@@ -71,7 +71,7 @@ import type { ApiChatPolicy, ModelOption, PermissionMode, RunEvent, SpendCapRefu
 import { deliberate } from '../errors.ts';
 import { openStream, type SseStream } from '../sse.ts';
 import { ClientToolRegistry } from './openai-tools.ts';
-import { spendGate } from './spend.ts';
+import { fromChat, spendGate } from './spend.ts';
 
 /** Claudio's own parameters travel as headers: strict SDKs refuse body fields they do not know. */
 export const CHAT_ID_HEADER = 'x-claudio-chat-id';
@@ -295,6 +295,61 @@ const AMOUNT = /^\d{1,6}(?:\.\d{1,6})?$/;
  */
 export function isConfinedRequest(core: Pick<Core, 'profile'>, read: (name: string) => string | undefined): boolean {
   return core.profile === 'headless' || read(WORKSPACE_HEADER) !== undefined;
+}
+
+/** `rule` is within `ceiling`: listed as is, or a scoped `Tool(...)` under a bare `Tool` the ceiling allows whole */
+function ruleWithin(rule: string, ceiling: ReadonlySet<string>): boolean {
+  if (ceiling.has(rule)) return true;
+  const scoped = /^([A-Za-z0-9_]+)\(/.exec(rule);
+  return scoped !== null && ceiling.has(scoped[1] ?? '');
+}
+
+/**
+ * Why a chat's token may not start or continue a `/v1` chat with these headers, or null when it may
+ * (docs/openai-compatible-api.md). An agent narrows the chat it starts but never
+ * widens it past what `POST /chats` would give it, which is the app's default preset with the
+ * configured budget: `workFields` keeps the tools and the budget out of that route's body, and these
+ * headers are the same choices by another door. So every declared rule must lie within the default
+ * preset, a chat that declares rules or names another preset must keep every denial the default
+ * preset has (rules without its `disallowedTools` would lift them), and a budget may only be lower.
+ * `[]` with client tools always passes: that chat lists none of Claude Code's tools. Turns only ever
+ * narrow, and the system prompt grants nothing, so neither is checked. Call it after
+ * `requestPolicyOf`, which has already refused malformed values.
+ */
+export function chatTokenWidening(
+  core: Pick<Core, 'config' | 'profile' | 'toolPresets'>,
+  read: (name: string) => string | undefined,
+  context: { clientTools: boolean },
+): string | null {
+  const fallback = core.profile === 'headless' ? null : core.toolPresets.defaultPreset();
+  const ceiling = new Set(fallback?.allowedTools ?? []);
+  const denied = fallback?.disallowedTools ?? [];
+  const outside = (rules: readonly string[]): string[] => rules.filter((rule) => !ruleWithin(rule, ceiling));
+  const named = (rules: readonly string[]): string => rules.map((rule) => `\`${rule}\``).join(', ');
+  const why = fallback ? `the default tool preset '${fallback.id}'` : 'no tool preset';
+
+  const listed = read(ALLOWED_TOOLS_HEADER);
+  if (listed !== undefined) {
+    const declared = JSON.parse(listed) as string[];
+    if (!(declared.length === 0 && context.clientTools)) {
+      const extra = outside(declared);
+      if (extra.length > 0) return `A chat's token cannot declare ${named(extra)} in ${headerName(ALLOWED_TOOLS_HEADER)}: an agent may only narrow ${why}.`;
+      if (denied.length > 0) return `A chat's token cannot send ${headerName(ALLOWED_TOOLS_HEADER)} while ${why} denies ${named(denied)}: the declared rules would lift those denials. Leave the header out.`;
+    }
+  }
+  const presetId = read(TOOL_PRESET_HEADER);
+  const preset = presetId === undefined || presetId === fallback?.id ? undefined : core.toolPresets.get(presetId);
+  if (preset) {
+    const extra = outside(preset.allowedTools);
+    if (extra.length > 0) return `A chat's token cannot name the tool preset '${preset.id}': it allows ${named(extra)}, outside ${why}.`;
+    const lifted = denied.filter((rule) => !(preset.disallowedTools ?? []).includes(rule));
+    if (lifted.length > 0) return `A chat's token cannot name the tool preset '${preset.id}': it does not deny ${named(lifted)}, which ${why} does.`;
+  }
+  const budget = read(MAX_BUDGET_HEADER);
+  if (budget !== undefined && Number(budget) > core.config.chatBudgetUsd) {
+    return `A chat's token cannot raise ${headerName(MAX_BUDGET_HEADER)} above the configured chat budget of ${String(core.config.chatBudgetUsd)} US dollars.`;
+  }
+  return null;
 }
 
 /**
@@ -978,6 +1033,10 @@ export const openAiRoutes: FastifyPluginAsync<OpenAiRouteOptions> = async (app, 
     const cwdHeader = header(req, CWD_HEADER);
     const cwd = cwdHeader === undefined ? undefined : cwdOf(core, cwdHeader);
     const policy = requestPolicyOf(core, (name) => header(req, name), { cwd, schema: turn.jsonSchema !== undefined, clientTools: request.tools.length > 0 });
+    if (fromChat(req)) {
+      const widening = chatTokenWidening(core, (name) => header(req, name), { clientTools: request.tools.length > 0 });
+      if (widening) throw fail({ kind: 'forbidden', message: widening });
+    }
     // The policy is in the seed: the same history with another workspace, other tools or other
     // ceilings is another conversation, never the old chat on new rules (D8)
     const seed: OpenAiKeySeed = { ...turn.keySeed, policy: openAiPolicyKey(policy) };

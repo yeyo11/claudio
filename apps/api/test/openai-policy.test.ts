@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig } from '@claudio/core';
 import type { ApiChatPolicy, ToolPreset, Workspace } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
-import { requestPolicyOf } from '../src/routes/openai.ts';
+import { chatTokenWidening, requestPolicyOf } from '../src/routes/openai.ts';
 import { standInGuard } from './fixtures/declared-guard.ts';
 import { signInDefault } from './helpers.ts';
 
@@ -190,6 +190,53 @@ test('an invalid header value is a 400 invalid_request_error naming the header, 
       assert.match(assertError(await res.json(), 'invalid_request_error', 'invalid_request_error').error.message, message);
     }
   }
+});
+
+// ---------- a chat's token ----------
+
+test("a chat's token narrows the default preset and the budget but never widens them", () => {
+  const preset = (id: string, allowedTools: string[], disallowedTools: string[] = []): ToolPreset => ({ id, name: id, description: '', allowedTools, disallowedTools });
+  const fallback = preset('dev', ['Read', 'Grep', 'Bash', 'Edit'], ['Bash(git push *)']);
+  const open = preset('open', ['Read', 'Bash', 'Edit']);
+  const strict = preset('strict', ['Read'], ['Bash(git push *)', 'WebFetch']);
+  const wide = preset('wide', ['Read', 'WebFetch']);
+  const store = (def: ToolPreset | null) =>
+    ({ get: (id: string) => [fallback, open, strict, wide].find((p) => p.id === id), defaultPreset: () => def }) as unknown as Core['toolPresets'];
+  const check = (headers: Record<string, string>, def: ToolPreset | null = fallback, clientTools = false, profile: Core['profile'] = 'full') =>
+    chatTokenWidening({ config: { ...core.config, chatBudgetUsd: 2 }, profile, toolPresets: store(def) }, (name) => headers[name], { clientTools });
+
+  assert.equal(check({}), null, 'no header: the default preset, as POST /chats gives it');
+  assert.equal(check({ 'x-claudio-tool-preset': 'dev' }), null, 'naming the default preset is no widening');
+  assert.equal(check({ 'x-claudio-tool-preset': 'strict' }), null, 'a narrower preset that keeps every denial');
+  assert.match(check({ 'x-claudio-tool-preset': 'wide' }) ?? '', /allows `WebFetch`/);
+  assert.match(check({ 'x-claudio-tool-preset': 'open' }) ?? '', /does not deny `Bash\(git push \*\)`/, 'dropping a denial is widening');
+  assert.match(check({ 'x-claudio-allowed-tools': '["Bash"]' }) ?? '', /would lift those denials/, 'rules without the preset\'s denials');
+  assert.match(check({ 'x-claudio-allowed-tools': '["WebFetch"]' }) ?? '', /cannot declare `WebFetch`/);
+  assert.equal(check({ 'x-claudio-allowed-tools': '["Read","Bash(ls *)"]' }, open), null, 'a scoped rule under a bare tool the ceiling allows');
+  assert.match(check({ 'x-claudio-allowed-tools': '["Bash"]' }, null) ?? '', /no tool preset/, 'no default preset: nothing to declare');
+  assert.equal(check({ 'x-claudio-allowed-tools': '[]' }, fallback, true), null, '[] with client tools lists none of Claude Code\'s tools');
+  assert.match(check({ 'x-claudio-allowed-tools': '["Read"]' }, open, false, 'headless') ?? '', /no tool preset/, 'headless has no default preset');
+  assert.equal(check({ 'x-claudio-max-budget-usd': '2' }), null);
+  assert.equal(check({ 'x-claudio-max-budget-usd': '0.5', 'x-claudio-max-turns': '50' }), null, 'a lower budget and any turns narrow');
+  assert.match(check({ 'x-claudio-max-budget-usd': '2.01' }) ?? '', /cannot raise X-Claudio-Max-Budget-Usd/);
+});
+
+test("a chat's token that widens a /v1 chat is a 403 permission_denied on both endpoints; the owner's is not", async () => {
+  const chat = core.security.chatTokens.mint('chat-x1');
+  const asChat = { authorization: `Bearer ${chat}` };
+  const widening: Array<Record<string, string>> = [{ 'x-claudio-allowed-tools': JSON.stringify(['Bash']) }, { 'x-claudio-max-budget-usd': String(core.config.chatBudgetUsd + 1) }];
+  for (const headers of widening) {
+    for (const res of [await completions({ model: 'sonnet', messages: [user('widen')] }, { ...headers, ...asChat }), await responses({ model: 'sonnet', input: 'widen' }, { ...headers, ...asChat })]) {
+      assert.equal(res.status, 403, JSON.stringify(headers));
+      assertError(await res.json(), 'invalid_request_error', 'permission_denied');
+    }
+  }
+  const plain = await completions({ model: 'sonnet', messages: [user('narrow enough')] }, { 'x-claudio-max-turns': '3', ...asChat });
+  assert.equal(plain.status, 200, await plain.clone().text());
+  await plain.json();
+  const owner = await completions({ model: 'sonnet', messages: [user('the owner widens')] }, { 'x-claudio-max-budget-usd': String(core.config.chatBudgetUsd + 1) });
+  assert.equal(owner.status, 200, await owner.clone().text());
+  await owner.json();
 });
 
 test('a write tool in a workspace is refused before anything starts', async () => {
