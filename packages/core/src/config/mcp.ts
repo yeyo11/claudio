@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { McpHealthStatus, McpScope, McpServerEntry, McpServerHealth } from '@claudio/shared';
+import type { ChildProcesses } from '../child-processes.ts';
 import { execCli } from '../cli.ts';
 import type { CoreConfig } from '../paths.ts';
 import { restoreSecrets } from '../security/redact.ts';
@@ -52,7 +53,10 @@ export class McpConfig {
   /** The connection check under way per scope, so concurrent callers share it. */
   private readonly healthPending = new Map<string, Promise<McpServerHealth[]>>();
 
-  constructor(private readonly config: CoreConfig) {}
+  constructor(
+    private readonly config: CoreConfig,
+    private readonly processes?: ChildProcesses,
+  ) {}
 
   private async read(scope: ConfigScope, mcpScope: McpScope): Promise<ServerMap> {
     if (mcpScope === 'project') {
@@ -119,7 +123,7 @@ export class McpConfig {
     const running = this.healthPending.get(key);
     if (running) return running;
     const promise: Promise<McpServerHealth[]> = (async () => {
-      const res = await execCli(this.config, ['mcp', 'list'], { cwd, timeoutMs: HEALTH_TIMEOUT_MS });
+      const res = await execCli(this.config, ['mcp', 'list'], { cwd, timeoutMs: HEALTH_TIMEOUT_MS, processes: this.processes });
       return parseMcpHealth(res.stdout);
     })().finally(() => {
       if (this.healthPending.get(key) === promise) this.healthPending.delete(key);

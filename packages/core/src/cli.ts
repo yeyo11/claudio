@@ -5,6 +5,7 @@ import type { AuthStatus, CliInfo, TokenSource } from '@claudio/shared';
 import type { CliSession } from './cli-facts.ts';
 import type { CoreConfig } from './paths.ts';
 import { childEnv } from './child-env.ts';
+import type { ChildProcesses } from './child-processes.ts';
 import { cliSessionRecords } from './processes.ts';
 
 /** What `claude auth status` says of the CLI's own login; the account in use is added where accounts are known */
@@ -16,13 +17,21 @@ interface ExecResult {
   code: number | null;
 }
 
+/**
+ * Runs the CLI once. `processes` is for a probe nothing is lost by ending: the owner's shutdown
+ * ends it and waits for it, and one asked for after that is not started and answers as failed.
+ */
 export function execCli(
   config: CoreConfig,
   args: string[],
-  opts: { cwd?: string; timeoutMs?: number } = {},
+  opts: { cwd?: string; timeoutMs?: number; processes?: ChildProcesses } = {},
 ): Promise<ExecResult> {
   return new Promise((resolvePromise) => {
-    execFile(
+    if (opts.processes?.closed) {
+      resolvePromise({ stdout: '', stderr: 'not started: Claudio is shutting down', code: 1 });
+      return;
+    }
+    const child = execFile(
       config.claudeBin,
       args,
       { cwd: opts.cwd, timeout: opts.timeoutMs ?? 20_000, maxBuffer: 16 * 1024 * 1024, env: childEnv('claude-code') },
@@ -31,6 +40,7 @@ export function execCli(
         resolvePromise({ stdout, stderr: stderr || (error && code !== 0 ? error.message : ''), code });
       },
     );
+    opts.processes?.add(child);
   });
 }
 
@@ -43,10 +53,10 @@ function which(bin: string): string | null {
 }
 
 /** Detects the Claude Code installation available in the container. */
-export async function detectCli(config: CoreConfig): Promise<CliInfo> {
+export async function detectCli(config: CoreConfig, processes?: ChildProcesses): Promise<CliInfo> {
   const path = which(config.claudeBin);
   if (!path) return { installed: false, version: null, path: null, error: `'${config.claudeBin}' was not found in PATH` };
-  const res = await execCli(config, ['--version']);
+  const res = await execCli(config, ['--version'], { processes });
   if (res.code !== 0) return { installed: false, version: null, path, error: res.stderr.trim() };
   return { installed: true, version: res.stdout.trim().split(' ')[0] ?? null, path };
 }
@@ -60,9 +70,9 @@ function tokenSource(config: CoreConfig): TokenSource {
   return 'none';
 }
 
-export async function getAuthStatus(config: CoreConfig): Promise<CliAuth> {
+export async function getAuthStatus(config: CoreConfig, processes?: ChildProcesses): Promise<CliAuth> {
   const source = tokenSource(config);
-  const res = await execCli(config, ['auth', 'status', '--json']);
+  const res = await execCli(config, ['auth', 'status', '--json'], { processes });
   try {
     const json = JSON.parse(res.stdout) as Record<string, unknown>;
     return {
@@ -124,16 +134,17 @@ export async function listActiveCliSessions(
   opts: {
     /** Asked right before a CLI would be started: false (the caller closed while the records were read) starts none */
     live?: () => boolean;
+    processes?: ChildProcesses;
   } = {},
 ): Promise<{ sessions: Array<Omit<CliSession, 'live'>>; spawned: boolean }> {
   const records = await cliSessionRecords(config.configDir);
   if (records) return { sessions: records, spawned: false };
   if (opts.live && !opts.live()) return { sessions: [], spawned: false };
-  return { sessions: await agentsFromCli(config), spawned: true };
+  return { sessions: await agentsFromCli(config, opts.processes), spawned: true };
 }
 
-async function agentsFromCli(config: CoreConfig): Promise<Array<Omit<CliSession, 'live'>>> {
-  const res = await execCli(config, ['agents', '--json']);
+async function agentsFromCli(config: CoreConfig, processes?: ChildProcesses): Promise<Array<Omit<CliSession, 'live'>>> {
+  const res = await execCli(config, ['agents', '--json'], { processes });
   try {
     const arr = JSON.parse(res.stdout) as Array<Record<string, unknown>>;
     if (!Array.isArray(arr)) return [];

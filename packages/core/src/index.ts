@@ -1004,7 +1004,7 @@ export class Core {
     this.startSubsystem('spend', () => this.spend.start());
     this.orchestrator.workflowRecords = (sessionId) => this.sessions.workflows(sessionId, true);
     this.orchestrator.workflowJournal = (sessionId, runId, from) => this.sessions.workflowJournal(sessionId, runId, from);
-    this.mcp = new McpConfig(config);
+    this.mcp = new McpConfig(config, this.children);
     this.toolPresets = new ToolPresetStore(config);
     this.health = new HealthService(this.runtime, this.db);
     this.orchestrator.health = (task) => {
@@ -1147,6 +1147,7 @@ export class Core {
     });
     this.startSubsystem('healthMonitor', () => this.healthMonitor.start());
     this.chats = new ChatService({
+      processes: this.children,
       health: this.health,
       config,
       runtime: this.runtime,
@@ -1736,7 +1737,7 @@ export class Core {
         if (!this.closed) console.warn(`restore: ${errorMessage(error)}`);
       },
     );
-    this.connectors = new Connectors(config, { account: () => this.accounts.ref(DEFAULT_ID) });
+    this.connectors = new Connectors(config, { account: () => this.accounts.ref(DEFAULT_ID), processes: this.children });
     this.projectDocs = new ProjectDocsService({ config, runtime: this.runtime, connectors: this.connectors });
     // A project's agent file is also a team member's: the team announces it, however it was written
     this.resources = new ConfigResources((change) => {
@@ -2040,9 +2041,9 @@ export class Core {
     const gen = this.systemGen;
     const at = Date.now();
     const promise: Promise<SystemRead> = (async () => {
-      const cli = await detectCli(this.config);
+      const cli = await detectCli(this.config, this.children);
       const auth = cli.installed
-        ? await getAuthStatus(this.config)
+        ? await getAuthStatus(this.config, this.children)
         : { loggedIn: false, tokenSource: 'none' as const, error: 'Claude Code CLI not installed' };
       if (this.credentials.active && auth.tokenSource.startsWith('env-')) {
         auth.tokenSource = auth.tokenSource === 'env-oauth-token' ? 'wrapper-oauth-token' : 'wrapper-api-key';

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { userScope } from '../src/config/scope.ts';
 import { Core } from '../src/index.ts';
 import { tempConfig } from './helpers.ts';
 
@@ -69,5 +70,31 @@ test('shutting the core down ends the host CLI probes it started, and resolves o
     assert.equal(started().length, 2);
   } finally {
     process.env.PATH = before;
+  }
+});
+
+test('shutting the core down ends the CLI probes it started, and starts no other', async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'claudio-shutdown-cli-'));
+  const pids = join(bin, 'pids');
+  // `exec` keeps the pid: the one written is the process the shutdown has to end
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho $$ >> '${pids}'\nexec sleep 300\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const core = new Core({ ...tempConfig(), claudeBin: join(bin, 'claude') });
+  const started = (): number[] => (existsSync(pids) ? readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+  try {
+    await core.restored;
+    const before = started().length;
+    const reads = [core.system(true), core.mcp.health(userScope(core.config))];
+    for (let i = 0; i < 200 && started().length < before + 2; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(started().length >= before + 2, 'the version probe and the connection check are running');
+
+    await core.shutdown();
+    assert.deepEqual(started().filter(alive), [], 'a probe outlived the shutdown');
+    const count = started().length;
+    await Promise.allSettled(reads);
+    await core.mcp.health(userScope(core.config));
+    assert.equal(started().length, count, 'nothing is started after the shutdown');
+  } finally {
+    for (const pid of started().filter(alive)) process.kill(pid, 'SIGKILL');
   }
 });

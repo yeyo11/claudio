@@ -24,6 +24,7 @@ import type { Workspaces } from './workspaces/index.ts';
 import { overlaps } from './workspaces/settings.ts';
 import type { CliSession, TranscriptSummary } from './cli-facts.ts';
 import type { HealthService } from './health-service.ts';
+import type { ChildProcesses } from './child-processes.ts';
 import { backgroundLogs, isLiveCliSession, listActiveCliSessions, stopBackgroundSession } from './cli.ts';
 import type { Orchestrator } from './orchestrator.ts';
 import type { CoreConfig } from './paths.ts';
@@ -145,6 +146,8 @@ export interface Placement {
 }
 
 export interface ChatServiceDeps {
+  /** Ends the CLI list probe with the core that owns it */
+  processes?: ChildProcesses;
   config: CoreConfig;
   runtime: ChatManager;
   /** Turns the tool preset and MCP servers a request picks into what the CLI is given */
@@ -365,7 +368,7 @@ export class ChatService {
     const at = Date.now();
     const promise: Promise<CliSession[]> = (async () => {
       // The records are read first; a core that closed meanwhile starts no CLI on its way out
-      const { sessions: agents, spawned } = await listActiveCliSessions(this.deps.config, { live: () => !this.closed });
+      const { sessions: agents, spawned } = await listActiveCliSessions(this.deps.config, { live: () => !this.closed, processes: this.deps.processes });
       const value = await Promise.all(
         agents.map(async (agent) => ({
           ...agent,

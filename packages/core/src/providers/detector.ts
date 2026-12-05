@@ -598,9 +598,9 @@ export class ProviderDetector {
       if (given) return given;
       if (this.deps.readClaude && !override) return this.deps.readClaude();
       const config = { ...this.deps.config, claudeBin: binaryPath };
-      const cli = await detectCli(config);
+      const cli = await detectCli(config, this.deps.processes);
       const auth = cli.installed
-        ? await getAuthStatus(config)
+        ? await getAuthStatus(config, this.deps.processes)
         : { loggedIn: false, tokenSource: 'none' as const, error: cli.error ?? '' };
       return { cli, auth };
     };

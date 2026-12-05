@@ -1,6 +1,7 @@
 import type { AccountRef } from '@claudio/accounts';
 import type { Connector, ConnectorAction, ConnectorAuthorisation, ConnectorGuide, ConnectorKind, ConnectorLimit, ConnectorsOverview, LiveMcpServer } from '@claudio/shared';
 import { parseMcpHealth } from './config/mcp.ts';
+import type { ChildProcesses } from './child-processes.ts';
 import { execCli } from './cli.ts';
 import { childEnv } from './child-env.ts';
 import type { CoreConfig } from './paths.ts';
@@ -149,6 +150,8 @@ export interface ConnectorsOptions {
   account?: () => AccountRef;
   probeCeilingMs?: number;
   probePollMs?: number;
+  /** The owner's short-lived helpers, which its shutdown ends */
+  processes?: ChildProcesses;
 }
 
 export class Connectors {
@@ -178,7 +181,7 @@ export class Connectors {
     if (!refresh && this.cache && Date.now() - Date.parse(this.cache.checkedAt) < TTL_MS) return this.cache;
     const probed = await this.probe();
     // The scrape stays as the fallback until the CLI ships `mcp list --json`
-    const res = probed ? { stdout: '', stderr: '', code: 0 } : await execCli(this.config, ['mcp', 'list'], { timeoutMs: HEALTH_TIMEOUT_MS });
+    const res = probed ? { stdout: '', stderr: '', code: 0 } : await execCli(this.config, ['mcp', 'list'], { timeoutMs: HEALTH_TIMEOUT_MS, processes: this.opts.processes });
     const connectors = probed ?? parseConnectors(res.stdout);
     const listed = new Set(connectors.map((c) => c.kind));
     const overview: ConnectorsOverview = {
