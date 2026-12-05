@@ -9,6 +9,8 @@ import type { DecisionRecord, Execution, ProviderMove } from '@claudio/shared';
 import type { LegacyRun, StoredChat } from '../src/chat-records.ts';
 import { CHAT_ENTRIES_SCHEMA_VERSION, CONTEXT_CONTROL_SCHEMA_VERSION, type HousekeepingClaim, PROVIDER_ROTATION_SCHEMA_VERSION,CHAT_PROVIDER_SCHEMA_VERSION, CHECKS_SCHEMA_VERSION, CODE_HOSTS_SCHEMA_VERSION, Db, DECISION_SIGNALS_SCHEMA_VERSION as MIGRATIONS_WITH_SIGNALS, ISSUE_SCOPE_SCHEMA_VERSION, ISSUES_SCHEMA_VERSION, JEV_COST_SCHEMA_VERSION, MERGES_SCHEMA_VERSION, migrate, RENAME_SCHEMA_VERSION, REVIEW_GATE_SCHEMA_VERSION, REVIEWS_SCHEMA_VERSION, SPEND_SCHEMA_VERSION, WORK_ITEMS_SCHEMA_VERSION } from '../src/db.ts';
 import { Orchestrator } from '../src/orchestrator.ts';
+import { AgentMessages, type AgentMessageHost } from '../src/agent-messages.ts';
+import { WorkspaceStore } from '../src/workspaces/store.ts';
 import { orchestrationPullRequestOf, type OrchestrationPullRequestRow } from '../src/orchestration-pr-rows.ts';
 import { changeRequestMergeOf, pullRequestOf, reviewDraftOf, reviewPostOf, type ChangeRequestMergeRow, type PullRequestRow, type ReviewDraftRow, type ReviewPostRow } from '../src/work-item-rows.ts';
 import { ChatManager } from '../src/chats.ts';
@@ -748,6 +750,26 @@ test('closed moves are pruned and open waits never are', () => {
   assert.equal(db.pruneProviderMoves(at(30)), 1);
   assert.deepEqual(db.providerMoves().map((m) => m.id), ['old-wait']);
   assert.deepEqual(db.providerMoves({ chatId: 'c2', state: 'waiting' }).map((m) => m.id), ['old-wait']);
+  db.close();
+});
+
+test('a write SQLite gives up on itself fails with what happened, not with the rollback that found nothing to undo', () => {
+  const db = new Db(tempConfig());
+  const sql = db.connection;
+  // A disk that fills: SQLite ends the transaction on its own
+  const pages = (sql.prepare('PRAGMA page_count').get() as { page_count: number }).page_count;
+  sql.exec(`PRAGMA max_page_count = ${String(pages + 2)}`);
+  assert.throws(() => db.appendUsagePoints([{ account: 'a'.repeat(4_000_000), window: 'five_hour', at: at(1), pct: 1 }]), /database or disk is full/);
+  sql.exec('PRAGMA max_page_count = 1000000');
+
+  // The same ending, asked for by a trigger, in the writes that keep a transaction of their own
+  for (const table of ['chat_compactions', 'workspaces', 'agent_messages']) {
+    sql.exec(`CREATE TRIGGER end_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ROLLBACK, 'the write gave out'); END`);
+  }
+  assert.throws(() => db.claimHousekeeping('c1', compactionClaim('k1', at(10)), at(1)), /the write gave out/);
+  assert.throws(() => new WorkspaceStore(sql).reserve({ id: 'w1', source: 'upload', host: null, at: at(1), expiresAt: at(2) }, 5), /the write gave out/);
+  const messages = new AgentMessages(sql, {} as AgentMessageHost);
+  assert.throws(() => messages.write('c1', 'agent', { words: 'hi', text: 'hi', source: 'person' }), /the write gave out/);
   db.close();
 });
 

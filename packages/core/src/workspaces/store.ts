@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Workspace } from '@claudio/shared';
+import { rollback } from '../rollback.ts';
 
 interface Row {
   id: string;
@@ -62,7 +63,7 @@ export class WorkspaceStore {
       this.sql.exec('COMMIT');
       return true;
     } catch (err) {
-      this.sql.exec('ROLLBACK');
+      rollback(this.sql);
       throw err;
     }
   }

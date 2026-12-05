@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { gitAsyncText, watchWorktrees } from './git.ts';
+import { rollback } from './rollback.ts';
 import { errorMessage } from '@claudio/shared';
 
 /**
@@ -490,7 +491,7 @@ export class RepoPlaces {
         for (const row of rows) this.upsertStmt.run(row.dir, row.commonDir, row.mainCheckout, row.worktree, row.subdir, row.branch, row.source, row.seenAt, row.goneAt);
         this.db.exec('COMMIT');
       } catch (err) {
-        this.db.exec('ROLLBACK');
+        rollback(this.db);
         throw err;
       }
     } catch (err) {
