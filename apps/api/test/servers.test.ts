@@ -3,7 +3,7 @@ import { promises as dns } from 'node:dns';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { request as httpRequest, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
-import { connect, type AddressInfo } from 'node:net';
+import { connect, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, type Duplex } from 'node:stream';
@@ -702,6 +702,58 @@ test('a WebSocket upgrade through the gateway passes on what the browser sent wi
   await until(() => Buffer.concat(fromBrowser).toString('latin1').includes('EARLY-BYTES'), 'the bytes sent with the head reaching the remote');
   socket.write('LATER-BYTES');
   await until(() => Buffer.concat(fromBrowser).toString('latin1') === 'EARLY-BYTESLATER-BYTES', 'the later bytes, after the early ones and once');
+});
+
+test('a browser that resets while the remote is still answering the upgrade leaves no socket open on the remote', async (t) => {
+  const h = await hub(t);
+  // The remote holds its 101 until the test says so
+  let asked: Duplex | undefined;
+  let remoteClosed = false;
+  const f = await fake(t, {
+    upgrade: (_req, socket) => {
+      asked = socket;
+      const gone = (): void => {
+        remoteClosed = true;
+      };
+      socket.on('error', gone).on('end', gone).on('close', gone);
+      socket.resume();
+    },
+  });
+  t.after(() => asked?.destroy());
+  f.state.route = (req, res) => {
+    if (req.method !== 'POST' || req.url !== '/api/terminals/t1/ticket') return false;
+    send(res, 200, { ticket: 'tkt-1', expiresAt: new Date(Date.now() + 30_000).toISOString() });
+    return true;
+  };
+  const server = await pairWithFake(h, [{ url: f.base, kind: 'lan' }]);
+  const minted = await through(h, server.id, 'POST', '/api/terminals/t1/ticket', {}, { origin: h.url });
+  assert.equal(minted.statusCode, 200, minted.body);
+
+  // The hub's end of the browser's connection, to know when the reset has reached it
+  let hubSide: Socket | undefined;
+  h.app.server.once('connection', (accepted: Socket) => (hubSide = accepted));
+  const socket = connect(h.port, '127.0.0.1');
+  t.after(() => socket.destroy());
+  socket.on('error', () => undefined);
+  await new Promise<void>((resolve) => socket.once('connect', resolve));
+  socket.write(
+    [
+      `GET /api/servers/${server.id}/api/terminals/t1/socket?ticket=tkt-1 HTTP/1.1`,
+      `Host: 127.0.0.1:${String(h.port)}`,
+      `Origin: ${h.url}`,
+      'Connection: Upgrade',
+      'Upgrade: websocket',
+      'Sec-WebSocket-Version: 13',
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+      '',
+      '',
+    ].join('\r\n'),
+  );
+  await until(() => asked !== undefined, 'the upgrade reaching the remote');
+  socket.resetAndDestroy();
+  await until(() => hubSide?.destroyed === true, 'the reset reaching the hub');
+  asked?.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: fake-accept\r\n\r\n');
+  await until(() => remoteClosed, 'the hub closing its socket to the remote');
 });
 
 test('a token the remote revoked shows as needs-pairing, never as the hub’s own sign-in lapsing', async (t) => {

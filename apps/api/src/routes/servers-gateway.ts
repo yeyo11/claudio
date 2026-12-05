@@ -480,6 +480,12 @@ export const gatewayRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
     reply.hijack();
     const client: Socket = req.raw.socket;
     const upstream = outcome.socket;
+    // A browser that reset while the remote was answering has already emitted its `close`: nothing
+    // below would hear it again, and the remote's socket would stay open with no reader
+    if (client.destroyed) {
+      upstream.destroy();
+      return reply;
+    }
     const lines = ['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade'];
     for (const name of ['sec-websocket-accept', 'sec-websocket-extensions', 'sec-websocket-protocol']) {
       const value = outcome.headers[name];
