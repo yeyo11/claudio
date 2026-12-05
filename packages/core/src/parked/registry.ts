@@ -5,7 +5,7 @@ import { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { MCP_ENTRY_ENV } from '../claudio-mcp.ts';
 import { CHAT_TOKEN_MAX_AGE_MS, chatTokenHash, type StoredChatTokens } from '../security/chat-tokens.ts';
-import { descendantsOf, processEntry, processTable } from '../processes.ts';
+import { descendantsOf, killGroup, processEntry, processTable } from '../processes.ts';
 import { ParkedProcess, type ParkedLedger } from './process.ts';
 import { CliProcessStore, type CliProcessRow, type ProcessIdentity } from './store.ts';
 import { PARKED_FILES, PARKED_LAYOUT, wrapperScript } from './wrapper.ts';
@@ -140,7 +140,7 @@ export class ParkedProcesses implements ParkedLedger, StoredChatTokens {
    * Starts a CLI under the wrapper and returns it running. The FIFO is opened here, read-write and
    * non-blocking, before the wrapper exists: a FIFO opened that way never waits for the other end,
    * what is written meanwhile waits in the pipe, and libuv writes the rest as the CLI reads.
-   * Throws when the directory or the FIFO cannot be made; a wrapper that cannot be executed is the
+   * Throws when the directory, the FIFO or the row cannot be made; a wrapper that cannot be executed is the
    * process's `error`, as a child's would be.
    */
   start(spec: ParkedSpawn): ParkedProcess {
@@ -179,24 +179,32 @@ export class ParkedProcesses implements ParkedLedger, StoredChatTokens {
     }
     const parked = new ParkedProcess({ id, dir, scope, child, fifo, ledger: this, from: 0, ...(this.pollMs !== undefined ? { pollMs: this.pollMs } : {}) });
     if (child.pid !== undefined) {
-      this.store.insert({
-        id,
-        chatId: spec.chatId,
-        layout: PARKED_LAYOUT,
-        dir,
-        scope,
-        wrapper: { pid: child.pid, started: processEntry(child.pid)?.started ?? 0 },
-        cli: null,
-        owner: this.owner,
-        leaseUntil: new Date(this.leaseUntilMs()).toISOString(),
-        committedOffset: 0,
-        stdinSeq: 0,
-        turnOffset: null,
-        tokenHash: spec.env.CLAUDIO_API_TOKEN ? chatTokenHash(spec.env.CLAUDIO_API_TOKEN) : null,
-        payloadDir: payloadDirOf(spec.env),
-        cliVersion: this.cliVersion(),
-        startedAt: new Date(this.now()).toISOString(),
-      });
+      try {
+        this.store.insert({
+          id,
+          chatId: spec.chatId,
+          layout: PARKED_LAYOUT,
+          dir,
+          scope,
+          wrapper: { pid: child.pid, started: processEntry(child.pid)?.started ?? 0 },
+          cli: null,
+          owner: this.owner,
+          leaseUntil: new Date(this.leaseUntilMs()).toISOString(),
+          committedOffset: 0,
+          stdinSeq: 0,
+          turnOffset: null,
+          tokenHash: spec.env.CLAUDIO_API_TOKEN ? chatTokenHash(spec.env.CLAUDIO_API_TOKEN) : null,
+          payloadDir: payloadDirOf(spec.env),
+          cliVersion: this.cliVersion(),
+          startedAt: new Date(this.now()).toISOString(),
+        });
+      } catch (error) {
+        // With no row nothing would ever find this process again: it ends now, with all it started
+        killGroup(child, 'SIGKILL');
+        parked.detach();
+        rmSync(dir, { recursive: true, force: true });
+        throw error;
+      }
       this.live.set(id, parked);
       this.armRenewal();
     }

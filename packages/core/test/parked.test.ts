@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readlinkSync, closeSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, readlinkSync, closeSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,6 +131,33 @@ test('the files of a parked process are its owner\'s alone', async () => {
   for (const name of ['fifo', 'input', 'output', 'errors', 'script', 'lease', 'pid'] as const) assert.equal(mode(join(parked.dir, PARKED_FILES[name])), '600', name);
   parked.kill('SIGKILL');
   await once(parked, 'close');
+});
+
+test('a start whose row cannot be written leaves no process and no directory behind', async () => {
+  const r = rig();
+  const registry = r.registry();
+  let wrapper = 0;
+  r.store.insert = (row) => {
+    wrapper = row.wrapper.pid;
+    throw new Error('database or disk is full');
+  };
+  const groupRuns = (): boolean => {
+    try {
+      process.kill(-wrapper, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    assert.throws(() => launch(registry, r.dataDir), /database or disk is full/);
+    assert.ok(wrapper > 0);
+    await until(groupRuns, (runs) => !runs, 'the wrapper and the CLI to be gone', 5_000);
+    assert.deepEqual(readdirSync(registry.root), []);
+    assert.deepEqual(registry.held(), []);
+  } finally {
+    if (wrapper > 0 && groupRuns()) process.kill(-wrapper, 'SIGKILL');
+  }
 });
 
 test('ending the input lets the CLI read EOF and exit, and its row and directory go with it', async () => {
