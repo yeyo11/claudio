@@ -961,7 +961,7 @@ project's Memory module on.
 | POST | `/memory-proposals/:proposalId/approve` | Approve a proposal, optionally with edited `text` (and, for a `rule` target, another `file`), and write it to its target: `CLAUDE.md`, a memory file, the journal, or a path-scoped rule in `.claude/rules/<file>` (new, appended when its paths are the same, 409 when they differ); a chat's token gets 403 |
 | POST | `/memory-proposals/:proposalId/reject` | Reject a proposal, with an optional `reason`; nothing is written; a chat's token gets 403 |
 | GET | `/projects/:id/lessons?status=` | A project's lessons (`active` by default, or `proposed`, `retired`, `rejected`, `superseded`, `all`) and what a run is handed now (`handed`) |
-| GET | `/projects/:id/lessons/export` | Every lesson of the project, any status, as a JSON download; nothing reads lessons back in |
+| GET | `/projects/:id/lessons/export` | Every lesson of the project, any status, as a JSON download (accepts `?token=`); nothing reads lessons back in |
 | GET | `/projects/:id/lessons/jobs?limit=` | The project's lesson mining jobs, newest first (20 by default, 100 at most) |
 | GET | `/lessons/global?status=` | Global lessons, with what a chat outside any project is handed |
 | GET | `/lessons/settings` | The global lesson settings (`lessons.json`) |

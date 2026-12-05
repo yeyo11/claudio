@@ -51,13 +51,14 @@ const OWN_ORIGIN_CHECK = new Set(['POST /terminals/:id/ticket']);
 
 /**
  * `EventSource` and the browser's own GETs (an `<img src>`, a link) cannot carry an
- * `Authorization` header, so these six accept the credential as `?token=`. They are the only
+ * `Authorization` header, so these seven accept the credential as `?token=`. They are the only
  * ones: a token in a query string ends up in access logs, and a route that can be called with
  * `fetch` has no excuse. `GET /api/events` is the one the plan names; the chat stream is the same
  * kind of `EventSource`, an attachment is what the chat renders inline, and a transcript export is
  * a download link the browser follows itself — fetching a whole transcript into a blob to save it
  * would hold it twice in memory for no gain. A project export is the same download, only longer,
- * and so is an eval run's.
+ * and so are an eval run's and a project's lessons (the Lessons tab links to it with the token, as
+ * it does the others, so without it the link answered 401 wherever a token or OIDC is on).
  */
 const QUERY_TOKEN = new Set([
   'GET /events',
@@ -66,6 +67,7 @@ const QUERY_TOKEN = new Set([
   'GET /chats/:id/export',
   'GET /projects/:id/export',
   'GET /eval-runs/:runId/export',
+  'GET /projects/:id/lessons/export',
 ]);
 
 /**
