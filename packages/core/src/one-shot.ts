@@ -20,7 +20,7 @@ export interface OneShotRuntime {
 /** What a one-shot chat may do: nothing. It has no tool, so the policy states that outright. */
 export const NO_TOOLS_POLICY: ToolPolicy = { read: { allow: false }, edit: { allow: 'none' }, commands: { allow: 'none' }, network: 'deny', gitPush: 'deny' };
 
-/** How long a stopped chat gets to end before it is removed regardless */
+/** How long a stopped chat gets to end before its caller stops waiting for it */
 const EXIT_GRACE_MS = 5_000;
 
 export interface OneShotSpec {
@@ -72,7 +72,13 @@ async function dispose(runtime: OneShotRuntime, id: string): Promise<void> {
   let grace: NodeJS.Timeout | undefined;
   await Promise.race([runtime.exited(id), new Promise((r) => (grace = setTimeout(r, EXIT_GRACE_MS)))]).catch(() => undefined);
   if (grace) clearTimeout(grace);
-  runtime.remove(id);
+  if (runtime.remove(id)) return;
+  // Still alive: the grace is as long as the stop's own before SIGKILL, so a CLI that has to be killed
+  // is not gone yet. The caller is not held for it; the chat goes when the process does
+  void runtime
+    .exited(id)
+    .then(() => runtime.remove(id))
+    .catch(() => undefined);
 }
 
 /** Starts the chat, waits for its result under the deadline and the signal, and always disposes of it */

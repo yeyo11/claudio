@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
-import type { ChatRuntime, NewChat, RunResult } from '../src/chats.ts';
+import { ChatManager, type ChatRuntime, type NewChat, type RunResult } from '../src/chats.ts';
+import { Db } from '../src/db.ts';
 import { NO_TOOLS_POLICY, oneShotChat, runOneShot, type OneShotRuntime, type OneShotSpec } from '../src/one-shot.ts';
+import { tempConfig } from './helpers.ts';
 
 const ok: RunResult = { isError: false, result: '', structuredOutput: { lessons: [] }, costUsd: 0.002 };
 
@@ -89,4 +93,26 @@ test('the chat is started confined, with no tool, no API and no kept session', (
   assert.deepEqual(chat.toolConfig?.allowedTools, []);
   assert.equal(chat.effort, 'low');
   assert.equal(oneShotChat(spec()).effort, undefined, 'no effort when the settings name none');
+});
+
+test('a chat whose CLI only leaves when killed is removed once it has gone', async () => {
+  const config = tempConfig();
+  const bin = join(config.dataDir, 'deaf-cli.mjs');
+  writeFileSync(bin, "#!/usr/bin/env node\nprocess.on('SIGTERM', () => {});\nprocess.stdin.resume();\nsetInterval(() => {}, 1000);\n");
+  chmodSync(bin, 0o755);
+  mkdirSync(config.workspaceDir, { recursive: true });
+  const db = new Db({ ...config, claudeBin: bin });
+  const runs = new ChatManager({ ...config, claudeBin: bin }, db);
+  try {
+    // The deadline leaves the CLI the time to start ignoring the signal before the stop sends it
+    const out = await runOneShot(runs, spec({ deadlineMs: 1500 }));
+    assert.equal(out.kind, 'timeout');
+    const deadline = Date.now() + 10_000;
+    while (db.loadChats().length > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(db.loadChats(), [], 'neither its row nor the chat is left behind');
+    assert.deepEqual(runs.list(), []);
+  } finally {
+    await runs.stopAll(500);
+    db.close();
+  }
 });
