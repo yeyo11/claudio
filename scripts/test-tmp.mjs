@@ -59,8 +59,11 @@ const clean = () => {
   rmSync(run, { recursive: true, force: true });
 };
 
+// Node takes navigator.languages and Intl's default locale from the machine's locale, and the web tests
+// assert en-US wording: pin it so a test run does not depend on whose machine it is (an unknown locale
+// falls back to en-US). A test that needs another language sets it itself.
 const preload = join(dirname(fileURLToPath(import.meta.url)), 'test-tmp-preload.mjs');
-const child = spawn(command, args, { stdio: 'inherit', env: { ...process.env, TMPDIR: run, TMP: run, TEMP: run, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`.trim() } });
+const child = spawn(command, args, { stdio: 'inherit', env: { ...process.env, TMPDIR: run, TMP: run, TEMP: run, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`.trim() } });
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
     child.kill(signal);
