@@ -87,6 +87,10 @@
       "clientId": "ID de cliente",
       "clientIdHint": "Opcional. El cliente con el que tu proxy inicia sesión a los usuarios.",
       "oidcNoLogin": "Claudio solo valida un JWT: nunca habla con un endpoint de tokens. La credencial viene de un proxy delante de él, o se pega en la pantalla de acceso.",
+      "corsWildcard": {
+        "title": "Origen comodín ignorado",
+        "body": "La autenticación está desactivada, así que <mono>CLAUDIO_CORS_ORIGIN='*'</mono> no se aplica y Claudio rechaza las peticiones que llegan desde páginas de otros sitios. Cambia la autenticación a token u OIDC, o enumera los orígenes de esas páginas en lugar de <mono>*</mono>."
+      },
       "missing": {
         "token": "Fija un token abajo antes de activar la autenticación por token: sin uno, nadie podría entrar.",
         "oidc": "El emisor y la audiencia son obligatorios."

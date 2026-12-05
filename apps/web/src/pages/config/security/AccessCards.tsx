@@ -1,17 +1,20 @@
 import type { AuthConfig, AuthMode, OidcConfig } from '@claudio/shared';
+import { TriangleAlert } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, keys } from '../../../api';
 import { Switch } from '@claudio/ui/components/controls';
 import { useConfirm } from '@claudio/ui/components/Dialog';
 import { useToast } from '@claudio/ui/components/Toast';
+import { ICON } from '@claudio/ui/components/icons';
 import { Field, Segmented, Tag } from '@claudio/ui/components/ui';
 import { getToken } from '../../../lib/auth';
 import { SaveButton, SettingsBlock, SettingsReveal, SettingsRow } from '../groups/Block';
 import { OwnTokenForm, RevealedToken, useTokenActions } from './token';
 
 const MODES: AuthMode[] = ['none', 'token', 'oidc'];
+const MONO = { mono: <span className="mono" /> };
 const NO_OIDC: OidcConfig = { issuer: '', audience: '', clientId: '' };
 
 function useAuthUpdate() {
@@ -60,14 +63,13 @@ export function ReadOnlyCard({ auth }: { auth: AuthConfig }) {
 }
 
 /** The mode a request must satisfy: the primary control of Access & safety. */
-export function AccessCard({ auth }: { auth: AuthConfig }) {
+export function AccessCard({ auth, warned = false }: { auth: AuthConfig; /** The wildcard warning has shown on this visit: its room is kept */ warned?: boolean }) {
   const { t } = useTranslation('config');
   const toast = useToast();
   const confirm = useConfirm();
   const update = useAuthUpdate();
   const [mode, setMode] = useState<AuthMode>(auth.mode);
   const [oidc, setOidc] = useState<OidcConfig>(auth.oidc ?? NO_OIDC);
-
   const oidcComplete = oidc.issuer.trim() !== '' && oidc.audience.trim() !== '';
   const oidcChanged = JSON.stringify(auth.oidc ?? NO_OIDC) !== JSON.stringify(oidc);
   // What the server would refuse: named up front instead of after the click
@@ -154,6 +156,18 @@ export function AccessCard({ auth }: { auth: AuthConfig }) {
             {t('shared.discard')}
           </button>
         </div>
+        {/* Below the buttons: the row just clicked must not move when a save ends the warning, and its room stays so nothing under it does either (I4). Read from the server's status, not the draft */}
+        <SettingsReveal open={auth.corsWildcardIgnored} hold={warned}>
+          <div className="alert alert-warn" role="status">
+            <TriangleAlert {...ICON} className="alert-icon" />
+            <div className="alert-body stack-tight">
+              <strong>{t('security.access.corsWildcard.title')}</strong>
+              <span>
+                <Trans t={t} i18nKey="security.access.corsWildcard.body" components={MONO} />
+              </span>
+            </div>
+          </div>
+        </SettingsReveal>
       </form>
     </SettingsBlock>
   );

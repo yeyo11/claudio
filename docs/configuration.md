@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-11-16T22:00:00Z
+updated_at: 2026-12-02T12:00:00Z
 tags:
     - configuration
     - environment
@@ -58,7 +58,7 @@ README's.
 | `CLAUDIO_LAN_PORT` | unset (the setting, `8791` by default) | The LAN listener's port. Set, it fixes the port and the setting reads it, read-only. Not a port from 0 to 65535 stops the server at startup (the setting takes 1024–65535; 0 is whatever is free, for tests) |
 | `CLAUDIO_LAN_BIND` | unset (the setting, every interface by default) | Comma-separated IPv4 addresses the LAN listener binds, instead of every interface. Set, it fixes the interfaces, read-only in Settings. Something that is not an IPv4 address, or `0.0.0.0` (leave the variable unset for every interface), stops the server at startup |
 | `TAILSCALE_BIN` | `tailscale` | The Tailscale CLI the tunnel runs |
-| `CLAUDIO_CORS_ORIGIN` | – (CORS off) | Comma-separated origins (or `*`, which echoes the caller) for external browser clients. The event streams obey this list too. The bundled UI never needs it: in dev it uses the Vite `/api` proxy, in production it is same-origin |
+| `CLAUDIO_CORS_ORIGIN` | – (CORS off) | Comma-separated origins (or `*`, which echoes the caller) for external browser clients. The event streams obey this list too. `*` is honoured only under `token` and `oidc`: while authentication is off (`none`) it is ignored, reads, writes and streams alike, with a warning in the log and in Settings → Access & safety, because it would hand the API to every page the owner visits. Explicit origins work in every mode. The bundled UI never needs it: in dev it uses the Vite `/api` proxy, in production it is same-origin |
 | `VITE_API_TARGET` | `http://localhost:8797` | Where the Vite dev server proxies `/api` |
 | `CLAUDIO_IDLE_TIMEOUT_MS` | `600000` | Idle runs are closed after this (they resume transparently) |
 | `CLAUDIO_WEB_DIST` | `apps/web/dist` (`/app/web` in the image) | Built UI the API serves (the desktop app points it at its bundled copy) |

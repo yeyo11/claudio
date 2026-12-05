@@ -124,7 +124,7 @@ export function originAllowed(req: FastifyRequest): boolean {
   const forwarding = forwardingOf(req);
   const host = (typeof forwarding === 'object' ? forwarding.host : req.headers.host)?.toLowerCase();
   if (host !== undefined && parsed.host.toLowerCase() === host) return true;
-  return process.env.CLAUDIO_CORS_ORIGIN?.trim() !== '*' && allowedOrigin(origin) !== null;
+  return process.env.CLAUDIO_CORS_ORIGIN?.trim() !== '*' && allowedOrigin(origin, req.authMode) !== null;
 }
 
 const isInteger = (value: unknown, min: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min;

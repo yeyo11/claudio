@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, keys } from '../../../api';
 import { ErrorBox, Skeleton } from '@claudio/ui/components/ui';
@@ -24,6 +25,10 @@ import { SettingsSection, type GroupScreenProps } from './Section';
 export function Access({ detail }: GroupScreenProps<'access'>) {
   const { t } = useTranslation(['config']);
   const auth = useQuery({ queryKey: keys.securityAuth, queryFn: api.securityAuth });
+  // Held here and not in the card, which is remounted from every saved copy: once the CORS warning has
+  // shown, a save that ends it keeps its room, and one that brings it back fills it
+  const [warned, setWarned] = useState(false);
+  if (auth.data?.corsWildcardIgnored && !warned) setWarned(true);
   // The sign-in cards and the LAN and tunnel cards describe the hub's own door: not drawn in a remote's Settings (plan D7)
   const hideAccess = useHubOnlyHidden('/settings/access#access');
   const hideRemote = useHubOnlyHidden('/settings/access#remote');
@@ -53,7 +58,7 @@ export function Access({ detail }: GroupScreenProps<'access'>) {
         {auth.data && (
           <>
             {/* Remounted from the server's copy whenever it changes, so the draft never outlives it */}
-            <AccessCard key={JSON.stringify(auth.data)} auth={auth.data} />
+            <AccessCard key={JSON.stringify(auth.data)} auth={auth.data} warned={warned} />
             <TokenCard auth={auth.data} />
             <ReadOnlyCard auth={auth.data} />
           </>

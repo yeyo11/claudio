@@ -5456,6 +5456,12 @@ export interface AuthConfig {
   firstRunPending: boolean;
   /** The token set is still the one a container made on its first start, used or not; a rotation ends it */
   firstRunToken: boolean;
+  /**
+   * `CLAUDIO_CORS_ORIGIN='*'` is set but ignored, because the mode is `none`: with nothing to
+   * authenticate, answering every page the owner visits would hand the API to any site. Explicit
+   * origins keep working. It turns false by itself once the mode is `token` or `oidc`.
+   */
+  corsWildcardIgnored: boolean;
 }
 
 /** The `421` body of a request for a host this wrapper does not answer to */

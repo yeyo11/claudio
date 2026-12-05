@@ -418,6 +418,7 @@
   "connector [Connector]",
   "context [ChatClient, ChatUiConfig, ChatUiProvider, StartChoices, chatKeys, useChatUi, useOptionalChatUi]",
   "context-model [CategoryGroups, CompactState, JOURNAL_ENTRY_MAX, MCP_SERVERS_SHOWN, categoryGroups, compactState, maskSecrets, middleCut, noteHeadline, shareText, windowOf]",
+  "cors [corsWildcardIgnored, isCorsWildcard]",
   "credits [formatCredits]",
   "cron [CronRunField, CronRuns, CronSpec, CronWords, describeCronIn, parseCron]",
   "cron-builder [CRON_MODES, CronMode, CronParts, DEFAULT_PARTS, buildCron, parseCron, timeZones]",

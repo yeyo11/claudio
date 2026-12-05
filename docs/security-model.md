@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-02T12:00:00Z
 tags:
     - security
     - secrets
@@ -59,10 +59,16 @@ setup are kept ([the plan](plans/in-app-setup.md), [setup.md](setup.md)), as bui
   fresh allowance at every poll of the owner's.
 - **Cross-site writes under `none`.** With nothing to authenticate, a body-less `POST` is a simple
   request no preflight stops, so a write whose `Origin` is not the page's own authority (or an origin
-  of `CLAUDIO_CORS_ORIGIN`), or that the browser marks `Sec-Fetch-Site: cross-site`, answers
+  listed in `CLAUDIO_CORS_ORIGIN`), or that the browser marks `Sec-Fetch-Site: cross-site`, answers
   `403 cross-site`. A request with neither header (a CLI, a script, a chat's `curl`) is not a
   browser's and passes. The terminal's ticket route compares the `Origin` itself and records the
-  refusal in the terminal's history.
+  refusal in the terminal's history. `CLAUDIO_CORS_ORIGIN='*'` is **ignored under `none`**, for
+  these writes, for reads and for the event streams: there is no credential a foreign page lacks, so
+  echoing every origin would let any site the owner visits write to and read this API. Under `token`
+  and `oidc` a foreign page has no bearer token, so the wildcard is harmless and echoes as
+  documented. The mode is read on every request, so switching it in the settings takes effect at
+  once; the server logs a warning at start and when the mode is switched to `none`, and
+  `GET /security/auth` reports `corsWildcardIgnored`.
 - **The audit trail** records every write under `/api`, by actor and route, never the body, in a log
   of the newest 50 000 rows. A write refused before its caller was identified (`anonymous`: 400,
   401, 403 cross-site, 421, 429) goes to a separate ring of the newest 1 000 (`audit_refusals`,

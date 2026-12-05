@@ -11,7 +11,7 @@ import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
 import type { Core } from '@claudio/core';
 import { deliberate } from './errors.ts';
 import { enforceHeadless, headlessNotFound } from './headless.ts';
-import { allowedOrigin } from './origins.ts';
+import { allowedOrigin, warnWildcardIgnored } from './origins.ts';
 import { registerOpenApi } from './openapi/plugin.ts';
 import { registerSecurity } from './security.ts';
 import { assetName, findPreviousAsset, namesFile, previousAssetDirs, requestPath } from './web-assets.ts';
@@ -118,6 +118,8 @@ export function redactUrl(url: string): string {
 
 export interface AppOptions {
   logLevel?: string;
+  /** Where the log lines go instead of stdout: for tests that read what the server says */
+  logStream?: { write(line: string): void };
   /** Built UI to serve; skipped when the directory does not exist */
   webDist?: string;
   /** For tests that look into the OpenAI surface's client-tool sessions; one of its own when absent */
@@ -130,6 +132,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
   const app = Fastify({
     logger: {
       level: options.logLevel ?? process.env.LOG_LEVEL ?? 'info',
+      ...(options.logStream ? { stream: options.logStream } : {}),
       serializers: {
         // Fastify's own shape, with the credentials in the URL taken out
         req: (req) => ({ method: req.method, url: redactUrl(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }),
@@ -153,7 +156,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
   // from this same origin. Enable it only for external browser clients, and from the same list
   // the hijacked streams read, so there is one answer to who may read this API.
   if (process.env.CLAUDIO_CORS_ORIGIN) {
-    await app.register(cors, { origin: (origin, cb) => cb(null, allowedOrigin(origin) !== null) });
+    await app.register(cors, { origin: (origin, cb) => cb(null, allowedOrigin(origin, core.security.mode) !== null) });
   }
 
   // Core throws plain Errors for bad input / missing things; map them to 4xx instead of 500.
@@ -192,6 +195,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
 
   // Before every route: the guard must also cover /docs and the OpenAPI document
   const guard = registerSecurity(app, core);
+  warnWildcardIgnored(app.log, core.security.mode);
 
   // The terminal's byte stream. Registered before the routes so each socket route is seen as one;
   // the sockets are closed with the server, whether or not their peer answers the handshake.

@@ -87,6 +87,10 @@
       "clientId": "Client ID",
       "clientIdHint": "Optional. The client your proxy signs users in with.",
       "oidcNoLogin": "Claudio only validates a JWT: it never talks to a token endpoint. The credential comes from a proxy in front of it, or is pasted on the sign-in screen.",
+      "corsWildcard": {
+        "title": "Wildcard origin ignored",
+        "body": "Authentication is off, so <mono>CLAUDIO_CORS_ORIGIN='*'</mono> does not apply and browser pages on other sites are refused. Switch authentication to a token or OIDC, or list their origins instead of <mono>*</mono>."
+      },
       "missing": {
         "token": "Set a token below before turning token authentication on: without one nobody could get in.",
         "oidc": "The issuer and the audience are required."

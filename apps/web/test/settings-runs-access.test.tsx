@@ -37,10 +37,10 @@ const APP: AppSettings = {
 };
 const AUTH: AuthConfig = { mode: 'token', tokenSet: true, readOnly: false, oidc: null } as unknown as AuthConfig;
 
-function render(children: ReactNode, path = '/settings/access') {
+function render(children: ReactNode, path = '/settings/access', auth: AuthConfig = AUTH) {
   const client = new QueryClient();
   client.setQueryData(keys.appSettings, APP);
-  client.setQueryData(keys.securityAuth, AUTH);
+  client.setQueryData(keys.securityAuth, auth);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -155,4 +155,30 @@ test('Spanish: the consequences in the glossary words', async () => {
   const html = text(render(<RunsCard saved={APP} />, '/settings/runs'));
   assert.ok(html.includes('Cada herramienta pregunta antes de ejecutarse.'));
   assert.ok(html.includes('Hasta 8 ejecuciones a la vez; un chat nuevo por encima se rechaza.'));
+});
+
+test('the wildcard-origin alert shows only while the server says the wildcard is ignored', async () => {
+  const none = { ...AUTH, mode: 'none' } as AuthConfig;
+  const ignored = { ...none, corsWildcardIgnored: true } as AuthConfig;
+  // Static markup escapes the quote of CLAUDIO_CORS_ORIGIN='*'
+  const plain = (html: string) => text(html).replaceAll('&#x27;', "'");
+  const shown = render(<Access />, '/settings/access', ignored);
+  assert.match(shown, /class="alert alert-warn" role="status"/);
+  assert.ok(plain(shown).includes("Wildcard origin ignored Authentication is off, so CLAUDIO_CORS_ORIGIN='*' does not apply"));
+  // text() leaves a space where a tag was, so the closing mono tag shows as a gap before the full stop
+  assert.match(plain(shown), /Switch authentication to a token or OIDC, or list their origins instead of \* \./);
+
+  // The reveal keeps its content so it can fold away smoothly: closed, it is inert and not `is-open`
+  const openWarning = /settings-reveal is-open"><div class="settings-reveal-body"><div class="alert alert-warn" role="status"/;
+  assert.match(shown, openWarning);
+  assert.doesNotMatch(render(<Access />, '/settings/access', { ...none, corsWildcardIgnored: false } as AuthConfig), openWarning);
+  // A token mode has nothing to warn about: the flag is false there and the page draws none
+  assert.doesNotMatch(render(<Access />, '/settings/access', { ...AUTH, corsWildcardIgnored: false } as AuthConfig), openWarning);
+
+  await speak('es');
+  const spanish = plain(render(<Access />, '/settings/access', ignored));
+  assert.ok(spanish.includes('Origen comodín ignorado'));
+  assert.ok(spanish.includes("La autenticación está desactivada, así que"));
+  assert.ok(spanish.includes('no se aplica y Claudio rechaza las peticiones que llegan desde páginas de otros sitios.'));
+  assert.ok(!spanish.includes('Wildcard origin ignored'));
 });

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, isServerActor, type AgentReadRefusal, type Core, type RuntimeHosts } from '@claudio/core';
-import type { ChatOrigin, HostRefusal } from '@claudio/shared';
+import type { AuthMode, ChatOrigin, HostRefusal } from '@claudio/shared';
 import { allowedOrigin } from './origins.ts';
 import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
 
@@ -736,6 +736,9 @@ export interface Guard {
 export function registerSecurity(app: FastifyInstance, core: Core): Guard {
   // `null` and not a string: Fastify v5 refuses a shared reference, and the value is per request
   app.decorateRequest('actor', null);
+  // The mode as it is when asked, for what has no `core` at hand (a hijacked stream); a getter, so
+  // nothing keeps a copy that a switch in the settings would leave stale
+  app.decorateRequest('authMode', { getter: () => core.security.mode });
 
   // Read on every request, because the settings page can change it, but only rebuilt when it did:
   // the store hands out the same array until then. It comes from the core rather than from
@@ -850,7 +853,7 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
     // With nothing to authenticate, the browser itself is the only thing that tells a page of this
     // app from a page of any other site that posts here: a body-less POST is a simple request no
     // preflight stops (report §8.8). Guarded modes need a bearer token, which no page sends unasked
-    if (mode === 'none' && guarded && MUTATING.has(req.method) && !(route !== null && OWN_ORIGIN_CHECK.has(route)) && crossSite(req)) {
+    if (mode === 'none' && guarded && MUTATING.has(req.method) && !(route !== null && OWN_ORIGIN_CHECK.has(route)) && crossSite(req, mode)) {
       req.actor = 'anonymous';
       void reply.status(403).send({ error: 'a page of another site cannot change anything here', code: 'cross-site' });
       return reply;
@@ -1071,9 +1074,9 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
  * `CLAUDIO_CORS_ORIGIN` passes; otherwise the page must have been served from the authority it is
  * writing to (behind the dev server, the one it forwarded). An opaque origin (`null`) is never ours.
  */
-function crossSite(req: FastifyRequest): boolean {
+function crossSite(req: FastifyRequest, mode: AuthMode): boolean {
   const origin = req.headers.origin;
-  if (origin !== undefined && allowedOrigin(origin) !== null) return false;
+  if (origin !== undefined && allowedOrigin(origin, mode) !== null) return false;
   if (req.headers['sec-fetch-site'] === 'cross-site') return true;
   if (origin === undefined) return false;
   let host: string;
@@ -1091,5 +1094,7 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Who made the request: a token id, an OIDC subject, `desktop`, `chat:<chatId>`, `server:<tokenId>` for a paired hub, `webhook`, `anonymous` for a refused host, or `local` when nothing guards the API */
     actor: string | null;
+    /** The auth mode right now, read when asked: it can change under a running server */
+    readonly authMode: AuthMode;
   }
 }

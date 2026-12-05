@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { corsWildcardIgnored } from '@claudio/shared';
 import type { AuthConfig, AuthMode, AuthTokenResult, OidcConfig, SetAuthTokenRequest, UpdateAuthConfigRequest } from '@claudio/shared';
 import { writeAtomic } from '../config/files.ts';
 import type { AuthEnv, CoreConfig } from '../paths.ts';
@@ -288,6 +289,8 @@ export class AuthStore {
       readOnly: this.stored.readOnly,
       firstRunPending: this.firstRunPending,
       firstRunToken: Boolean(this.stored.tokenHash) && this.stored.tokenId === FIRST_RUN_TOKEN_ID,
+      // Read from the environment per call: the mode changes at runtime, and so may a test's variable
+      corsWildcardIgnored: corsWildcardIgnored(process.env.CLAUDIO_CORS_ORIGIN, this.stored.mode),
     };
   }
 

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type { Core } from '@claudio/core';
 import type { AuditFilter, ClaimHostResult, SetAuthTokenRequest, UpdateAuthConfigRequest } from '@claudio/shared';
+import { warnWildcardIgnored } from '../origins.ts';
 import { LOOPBACK, hostNameOf, isOwnerActor } from '../security.ts';
 import { revokeTerminalAccess } from '../terminal-socket.ts';
 import { count } from './chats.ts';
@@ -14,7 +15,10 @@ export const securityRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { 
   app.get('/security/auth', () => core.security.config);
   app.put<{ Body: UpdateAuthConfigRequest }>('/security/auth', async (req) => {
     const before = JSON.stringify(core.security.config);
+    const modeBefore = core.security.mode;
     const config = await core.security.update(req.body ?? {});
+    // Only the switch to `none` is news: a save that leaves the mode alone said it already
+    if (config.mode !== modeBefore) warnWildcardIgnored(req.log, config.mode);
     // A shell is the largest change there is: read-only closes every one, and refuses new ones (the gate)
     if (config.readOnly) await core.terminals.closeAll('read-only');
     // A terminal socket was let in under the old rules: it reconnects through the gate as it is now

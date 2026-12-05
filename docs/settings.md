@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T20:00:00Z
-updated_at: 2026-11-13T23:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - settings
     - information-architecture
@@ -26,7 +26,7 @@ long list) opens as a detail screen with a back link. The decision behind this l
 | **Extensions** | Plugins, Skills, Agents, Commands, Workflows, Tool presets, each a row with its count and where they come from |
 | **Decisions** | Who answers, the cap per decision, the decision points (the Supervisor among them) and a link to every decision |
 | **Runs & spend** | Default permission mode, concurrent runs, the daily spend cap, Evals, Machine (a detail: the machine's readings now, a week of their history and each chat's share; see [resource-control.md](resource-control.md)) |
-| **Access & safety** | Access (mode, token, read-only), Allowed hosts, Remote access, Secrets, Guards, Terminal, the Audit log, Agent reads |
+| **Access & safety** | Access (mode, with a warning while `CLAUDIO_CORS_ORIGIN='*'` is ignored because the mode is `none`, whose room is kept when a save ends it; token; read-only), Allowed hosts, Remote access, Secrets, Guards, Terminal, the Audit log, Agent reads |
 
 The sidebar has 11 entries: Connectors is no longer one, it is a section of Connections. The
 sidebar and the settings nav are the only two levels of navigation; there are no chips or sub-tabs
