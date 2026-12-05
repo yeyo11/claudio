@@ -480,8 +480,8 @@ test('a start that races authentication being turned off never leaves the listen
   assert.equal(w.core.security.mode, 'none');
   assert.notEqual(lan(w).state, 'listening');
   assert.deepEqual(w.core.appSettings.runtimeHosts.list(), []);
-  const now = lan(w).port;
-  assert.equal((await onLan(now, '/api/health', { host: `127.0.0.1:${String(now)}` })).status, 0, `port ${String(now)} (was ${String(port)})`);
+  // The port it had: `lan(w).port` reads 0 once closed, and Node takes port 0 as unset and dials 443
+  assert.equal((await onLan(port, '/api/health', { host: `127.0.0.1:${String(port)}` })).status, 0, `port ${String(port)} still answers`);
 });
 
 // F3: `0.0.0.0` is an IPv4 address, so the list took it: the listener then bound every interface
