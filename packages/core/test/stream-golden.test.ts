@@ -21,6 +21,15 @@ const fixture = (...parts: string[]) => fileURLToPath(new URL(join('./fixtures',
 /** The checkout the fixtures are read from: the prompts of a replay name them by absolute path */
 const FIXTURES = fixture();
 const golden = (name: string) => fixture('golden', `stream-${name}.json`);
+function matchesGolden(file: string, actual: unknown): void {
+  // A missing golden is a failure: writing it would make the test pass on whatever it saw first
+  if (process.env.UPDATE_GOLDEN) {
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
+  }
+  assert.ok(existsSync(file), `golden ${file} is missing: run with UPDATE_GOLDEN=1 to record it`);
+  assert.deepEqual(actual, JSON.parse(readFileSync(file, 'utf8')));
+}
 
 async function until<T>(read: () => T | undefined | null | false, what: string, ms = 8000): Promise<T> {
   const deadline = Date.now() + ms;
@@ -133,10 +142,7 @@ for (const [name, drive] of Object.entries(SCENARIOS)) {
       const id = await drive(r);
       const stored = readChat(r, id);
       const actual = stable({ summary: stored.summary, events: stored.events, heard: r.heard }, r.root);
-      const file = golden(name);
-      mkdirSync(join(file, '..'), { recursive: true });
-      if (process.env.UPDATE_GOLDEN || !existsSync(file)) writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
-      assert.deepEqual(actual, JSON.parse(readFileSync(file, 'utf8')));
+      matchesGolden(golden(name), actual);
     } finally {
       r.close();
     }
@@ -197,9 +203,7 @@ test('the stream of "compact" reads the recorded manual compaction, and the one 
   assert.deepEqual(withMode.filter((e) => e.kind === 'compacting'), [{ kind: 'compacting', active: true }, { kind: 'compacting', active: false }]);
 
   const actual = stable({ manual: folded(manual), failed: folded(failed), withMode }, '/no/root/in/a/stream');
-  const file = fixture('golden', 'stream-compact.json');
-  if (process.env.UPDATE_GOLDEN || !existsSync(file)) writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
-  assert.deepEqual(actual, JSON.parse(readFileSync(file, 'utf8')));
+  matchesGolden(golden('compact'), actual);
 });
 
 // The reviewer runs of docs/plans/review-gate.md ("Recorded facts"), recorded with scripts/review-facts.mjs.
@@ -261,10 +265,7 @@ const guardEvents = (lines: string[], guarded: boolean): DriverEvent[] => {
   return events.filter((e) => e.kind.startsWith('guard') || e.kind === 'unreadable' || e.kind === 'stderr');
 };
 const matchGolden = (name: string, actual: unknown) => {
-  const file = fixture('golden', `stream-guard-${name}.json`);
-  const value = stable(actual, '/no/root/in/a/stream');
-  if (process.env.UPDATE_GOLDEN || !existsSync(file)) writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
-  assert.deepEqual(value, JSON.parse(readFileSync(file, 'utf8')));
+  matchesGolden(golden(`guard-${name}`), stable(actual, '/no/root/in/a/stream'));
 };
 
 test('the guard markers of a recorded blocked call, an arming and a pass are read into guard events', () => {

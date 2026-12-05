@@ -122,6 +122,8 @@ test('the argv and command of a chat are what they were before chats.ts was spli
   }
   assert.ok(actual.guarded?.[0]?.includes('--include-hook-events'));
   assert.ok(!actual.new?.[0]?.includes('--settings'));
-  if (process.env.UPDATE_GOLDEN || !existsSync(GOLDEN)) writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
+  // A missing golden is a failure: writing it would make the test pass on whatever it saw first
+  if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
+  assert.ok(existsSync(GOLDEN), 'golden claude-args.json is missing: run with UPDATE_GOLDEN=1 to record it');
   assert.deepEqual(actual, JSON.parse(readFileSync(GOLDEN, 'utf8')));
 });

@@ -87,10 +87,12 @@ function harness(adapter: ReviewsTarget['adapter'], repo: HostRepo, diff?: strin
 function golden(name: string, calls: string[]): void {
   const file = join(GOLDEN, `${name}.log`);
   const actual = `# ${name}\n${calls.join('\n')}\n`;
-  if (process.env.UPDATE_GOLDEN || !existsSync(file)) {
+  // A missing golden is a failure: writing it would make the test pass on whatever it saw first
+  if (process.env.UPDATE_GOLDEN) {
     mkdirSync(GOLDEN, { recursive: true });
     writeFileSync(file, actual);
   }
+  assert.ok(existsSync(file), `golden ${name} is missing: run with UPDATE_GOLDEN=1 to record it`);
   assert.equal(actual, readFileSync(file, 'utf8'));
 }
 
