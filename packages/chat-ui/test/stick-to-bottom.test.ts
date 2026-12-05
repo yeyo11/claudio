@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { goToEnd, scrollVerdict, type EndScroller } from '../src/composer/stick-to-bottom';
+import { setMotionPreference } from '@claudio/ui/lib/motion';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { goToEnd, scrollVerdict, useStickToBottom, type EndScroller } from '../src/composer/stick-to-bottom';
 
 test('a scroll up that is not the reader, while the end is followed, is taken back to the end', () => {
   // Far from the end and near it alike: with every row on screen measured nothing resizes, and only this brings the view back
@@ -64,4 +67,31 @@ test('with no windowed list, the end is written by hand, at once or gliding', ()
   goToEnd(el, false, null);
   goToEnd(el, true, null);
   assert.deepEqual(el.writes, ['scrollTop 1400', 'scrollTo 1400 smooth']);
+});
+
+test('jumping to the latest message at motion level off moves there at once, without a glide', () => {
+  // The system asks for nothing here: the level is the one chosen in Appearance
+  Object.assign(globalThis, {
+    window: { matchMedia: () => ({ matches: false }) },
+    document: { documentElement: { dataset: {} } },
+  });
+  const el = scroller();
+  let jump: () => void = () => {};
+  renderToStaticMarkup(
+    createElement(function Probe() {
+      jump = useStickToBottom({ current: el as unknown as HTMLElement }, false).jumpToLatest;
+      return null;
+    }),
+  );
+  // Within reach of the end, so at full it glides
+  el.scrollTop = 300;
+  el.writes.length = 0;
+  jump();
+  assert.deepEqual(el.writes, ['scrollTo 1400 smooth']);
+  setMotionPreference('off');
+  el.scrollTop = 300;
+  el.writes.length = 0;
+  jump();
+  assert.deepEqual(el.writes, ['scrollTop 1400']);
+  setMotionPreference('full');
 });

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { MotionLevel } from '@claudio/ui/lib/motion';
 
 // The motion level decides whether anything on screen loops. What matters is that it is decided
@@ -69,6 +72,23 @@ test('a stored value that is not a level is ignored rather than stamped', async 
 test('the operating system asking for reduced motion wins over what is stored', async () => {
   const { root } = await load({ reduced: true, stored: 'full' });
   assert.equal(root.dataset.motion, 'off');
+});
+
+test('every smooth scroll asks the motion level first, so off is not overridden from script', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  // These two are handed the answer by their caller, which is the one that asks
+  const writers = ['packages/chat-ui/src/composer/stick-to-bottom.ts', 'packages/ui/src/components/VirtualList.tsx'];
+  const unasked = ['apps/web/src', 'packages/chat-ui/src', 'packages/ui/src'].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !writers.includes(`${dir}/${file}`))
+      .flatMap((file) =>
+        readFileSync(join(root, dir, file), 'utf8')
+          .split('\n')
+          .filter((line) => /behavior:.*'smooth'/.test(line) && !line.includes('motionLevel()'))
+          .map((line) => `${dir}/${file}: ${line.trim()}`),
+      ),
+  );
+  assert.deepEqual(unasked, []);
 });
 
 test('choosing a level stores it, and choosing the default stops storing anything', async () => {

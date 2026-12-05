@@ -1,6 +1,7 @@
 import { ArrowDownToLine, ArrowUpToLine } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { motionLevel } from '../lib/motion';
 import { Tooltip } from './controls/Tooltip';
 import { ICON_SM } from './icons';
 
@@ -54,8 +55,7 @@ export function ScrollJump({ screens = 2, label = 'transcript' }: { screens?: nu
   const jump = (to: 'top' | 'bottom') => {
     const el = scroller.current;
     if (!el) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({ top: to === 'top' ? 0 : el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+    el.scrollTo({ top: to === 'top' ? 0 : el.scrollHeight, behavior: motionLevel() === 'off' ? 'auto' : 'smooth' });
   };
 
   return (

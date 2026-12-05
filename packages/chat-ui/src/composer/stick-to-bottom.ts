@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ScrollToEnd } from '@claudio/ui/components/VirtualList';
+import { motionLevel } from '@claudio/ui/lib/motion';
 
 /** Closer to the end than this is at the end: coming back there follows again. */
 const NEAR_END_PX = 80;
@@ -102,8 +103,7 @@ export function useStickToBottom(ref: RefObject<HTMLElement | null>, mounted: bo
    */
   const toEnd = useCallback((el: HTMLElement) => {
     const end = el.scrollHeight - el.clientHeight;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || end - el.scrollTop > el.clientHeight * GLIDE_LIMIT_SCREENS) {
+    if (motionLevel() === 'off' || end - el.scrollTop > el.clientHeight * GLIDE_LIMIT_SCREENS) {
       gliding.current = false;
       writeEnd(el, false);
       return;

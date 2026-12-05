@@ -510,7 +510,7 @@
   "model [SUGGEST_PARAM, SourcePhrase, initialSelection, isRunning, latestFocus, readPhrases, selectedPending, stillRunning, suggestRequest, workItemProposals]",
   "more-notes [useMoreNotes]",
   "motion [AnimatePresence, Collapse, DotTone, EASE_OUT, PageTransition, ProgressRing, SPRING, SlidingIndicator, Stagger, StatusDot, UsageTone, motion, usageTone, useIndicatorId, useReducedMotion]",
-  "motion [DEFAULT_MOTION, MotionLevel, resetMotionPreference, setMotionPreference, useAnimationFrameIndex, useClockTick, useDecorativeMotion, useMotionLevel, useMotionPreference, useReducedMotionForced]",
+  "motion [DEFAULT_MOTION, MotionLevel, motionLevel, resetMotionPreference, setMotionPreference, useAnimationFrameIndex, useClockTick, useDecorativeMotion, useMotionLevel, useMotionPreference, useReducedMotionForced]",
   "moveMenu [useMoveMenu]",
   "names [freeName, renamedContent, useTakenNames]",
   "nav [NavItem, isActive, navTarget]",

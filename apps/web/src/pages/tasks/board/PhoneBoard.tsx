@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { MoreActions } from '@claudio/ui/components/controls/MoreActions';
 import type { MenuEntry } from '@claudio/ui/components/controls/Menu';
 import { nameHue } from '@claudio/ui/components/icons';
+import { motionLevel } from '@claudio/ui/lib/motion';
 import { PriorityMark, WorkItemKey, WorkItemStatusIcon, WorkItemTypeIcon } from '../../../components/work-item-icons';
 import { Segmented } from '@claudio/ui/components/ui';
 import { columnMeta, stripNamesAssignee, taskPath, workItemLiveState, workItemStrip } from '../../../lib/work-items';
@@ -73,7 +74,7 @@ export function PhoneBoard({
 
   const jump = (status: WorkItemStatus) => {
     setJumped(status);
-    sections.current.get(status)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    sections.current.get(status)?.scrollIntoView({ block: 'start', behavior: motionLevel() === 'off' ? 'auto' : 'smooth' });
   };
 
   return (

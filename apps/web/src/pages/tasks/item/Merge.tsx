@@ -11,6 +11,7 @@ import { Spinner } from '@claudio/ui/components/Spinner';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Segmented } from '@claudio/ui/components/ui';
 import { timeAgo } from '@claudio/ui/lib/format';
+import { motionLevel } from '@claudio/ui/lib/motion';
 import {
   actionLabelKey,
   armBody,
@@ -41,7 +42,7 @@ const openId = (pr: WorkItemPullRequest | null | undefined): string | undefined 
 const toneBadge = (tone: MergeTone): string => (tone === 'live' ? 'badge badge-active' : tone === 'ok' ? 'badge badge-ok' : `badge badge-${tone}`);
 
 /** Scrolls to the review block, where the person asks for reviewers. */
-const showReview = () => document.querySelector('.rv')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+const showReview = () => document.querySelector('.rv')?.scrollIntoView({ block: 'start', behavior: motionLevel() === 'off' ? 'auto' : 'smooth' });
 
 /**
  * The merge block of the item's open pull request or merge request, under the review block: the
