@@ -1,4 +1,5 @@
-import { lstat, mkdir, readlink, realpath, rename, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readlink, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
 /**
@@ -27,13 +28,27 @@ export async function throughLinks(file: string): Promise<string> {
 }
 
 /**
- * Write through a temp file so a reader never sees a half-written file. The temp file is made
- * beside the real target, on its filesystem, because a rename does not cross one.
+ * Write through a temp file so a reader never sees a half-written file, and the CLI never reads a
+ * half-written config. The temp file is made beside the real target, on its filesystem, because a
+ * rename does not cross one. `mode` is given to the temp file at creation rather than applied
+ * afterwards: a document that holds a secret must never exist, not even for an instant, at whatever
+ * the umask allows.
+ *
+ * Its name is unique to the call, not to the process: two saves of one file in flight at once (an
+ * await sits between the write and the rename) would otherwise share a temp file, so one rename
+ * would find it gone or move the other's half-written bytes. Concurrent saves each land whole, the
+ * last rename winning; a caller that reads, changes and writes must still serialise its own turns.
+ * A save that fails leaves no temp file.
  */
 export async function writeAtomic(file: string, content: string, mode?: number): Promise<void> {
   const target = await throughLinks(file);
   await mkdir(dirname(target), { recursive: true });
-  const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  await writeFile(tmp, content, mode === undefined ? 'utf8' : { encoding: 'utf8', mode });
-  await rename(tmp, target);
+  const tmp = `${target}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmp, content, mode === undefined ? 'utf8' : { encoding: 'utf8', mode });
+    await rename(tmp, target);
+  } catch (error) {
+    await rm(tmp, { force: true });
+    throw error;
+  }
 }
