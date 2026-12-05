@@ -55,6 +55,21 @@ test('an empty variable is not a setting, so a compose file passing VAR= through
   assert.equal(c.defaultPermissionMode, 'acceptEdits');
 });
 
+test('a run count or permission mode in the environment that names nothing stops the start', () => {
+  // `Number('eight')` is NaN, which no comparison against the run count ever exceeds: the cap was gone
+  for (const value of ['eight', '0', '-1', '2.5', '65']) {
+    assert.throws(() => config({ CLAUDIO_MAX_CONCURRENT_RUNS: value }), /CLAUDIO_MAX_CONCURRENT_RUNS: .* from 1 to 64/, value);
+  }
+  // Passed to the CLI as is, a misspelt mode failed every chat the moment it started
+  for (const value of ['bypasspermissions', 'accept-edits']) {
+    assert.throws(() => config({ CLAUDIO_DEFAULT_PERMISSION_MODE: value }), /CLAUDIO_DEFAULT_PERMISSION_MODE: .* is not one of acceptEdits/, value);
+  }
+  const c = config({ CLAUDIO_MAX_CONCURRENT_RUNS: ' 64 ', CLAUDIO_DEFAULT_PERMISSION_MODE: ' plan ' });
+  assert.deepEqual([c.maxConcurrentRuns, c.defaultPermissionMode], [64, 'plan']);
+  // The CLI still takes its older name for `manual`, so a deploy that uses it keeps starting
+  assert.equal(config({ CLAUDIO_DEFAULT_PERMISSION_MODE: 'default' }).defaultPermissionMode, 'manual');
+});
+
 test('a value in the environment beats the file, and the file cannot be written for it', async () => {
   const c = config({ CLAUDIO_MAX_CONCURRENT_RUNS: '3' });
   writeFileSync(fileOf(c), JSON.stringify({ maxConcurrentRuns: 20, defaultPermissionMode: 'plan' }));

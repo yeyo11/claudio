@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PERMISSION_MODES, type AllowedHostLayers, type AppSettings, type AppSettingSource, type AppSettingValues, type PermissionMode } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
 import type { ClaudioEventInput } from './events.ts';
-import { APP_SETTING_ENV, DEFAULT_APP_SETTINGS, hostPatternProblem, MAX_DAILY_SPEND_CAP_USD, MAX_OPENAI_TOOL_CALL_TIMEOUT_MINUTES, normalizeSpendCap, normalizeToolCallTimeout, type CoreConfig } from './paths.ts';
+import { APP_SETTING_ENV, DEFAULT_APP_SETTINGS, hostPatternProblem, MAX_CONCURRENT_RUNS, MAX_DAILY_SPEND_CAP_USD, MAX_OPENAI_TOOL_CALL_TIMEOUT_MINUTES, normalizeSpendCap, normalizeToolCallTimeout, type CoreConfig } from './paths.ts';
 
 /*
  * Settings that used to be read from the environment once, at startup, and can now change while
@@ -22,7 +22,6 @@ const KEYS = Object.keys(APP_SETTING_ENV) as (keyof AppSettingValues)[];
 
 /** A list typed in a form, not a place to paste a zone file: past this it is a mistake. */
 const MAX_HOSTS = 100;
-const MAX_CONCURRENT_RUNS = 64;
 /** What a host name or an IP literal is made of, plus `*` for the one pattern form the guard knows */
 const HOST_CHARS = /^[a-z0-9.*:-]+$/;
 /** An exact DNS name of at least two labels: what a tunnel provider hands out */

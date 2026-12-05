@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-11-16T22:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - configuration
     - environment
@@ -28,8 +28,8 @@ README's.
 | `CLAUDIO_PROFILE` | `full` | What the server registers and starts: `full` is the app; `headless` is an AI backend for one project, serving only the API such a client calls, with every chat a confined API chat ([workspaces.md](workspaces.md), [deploy.md](deploy.md#headless-next-to-a-project)). The headless image sets it. Any other value stops the start. `GET /api/system` carries it as `profile` |
 | `CLAUDIO_DATA_DIR` | `./data` | Wrapper state. One server at a time: it takes `<data>/server.lock` first, and a second one on the same directory exits with code 73 without touching it ([security-model.md](security-model.md)) |
 | `CLAUDIO_SECRET_KEY` | – | 32 bytes as hex: the key the secret vault (`secrets.json`) seals the keys and tokens Claudio hands a CLI with. The desktop app passes its own. Without it the Docker image makes one beside the data on the first write (`secret.key`, mode 600), which protects a copy of the files but not the volume, so passing it here is the recommended setup; a source install without it keeps the values plain at 0600. The server drops it from its environment once read |
-| `CLAUDIO_DEFAULT_PERMISSION_MODE` | `acceptEdits` (`bypassPermissions` in the image, `dontAsk` in the headless one) | Mode for runs that do not set one. A headless server refuses to start with any mode but `dontAsk`. Without the variable it is editable in Settings → Runs & spend and applies to the next run; set, it is shown read-only there. Empty counts as unset |
-| `CLAUDIO_MAX_CONCURRENT_RUNS` | `8` | Max simultaneous `claude` processes (1 to 64). Editable in Settings → Runs & spend unless set here, like the mode above. Empty counts as unset |
+| `CLAUDIO_DEFAULT_PERMISSION_MODE` | `acceptEdits` (`bypassPermissions` in the image, `dontAsk` in the headless one) | Mode for runs that do not set one. A headless server refuses to start with any mode but `dontAsk`. Without the variable it is editable in Settings → Runs & spend and applies to the next run; set, it is shown read-only there. Empty counts as unset; a value that is not a permission mode stops the start (`default`, the CLI's older name for `manual`, is read as `manual`) |
+| `CLAUDIO_MAX_CONCURRENT_RUNS` | `8` | Max simultaneous `claude` processes (1 to 64). Editable in Settings → Runs & spend unless set here, like the mode above. Empty counts as unset; anything but a whole number from 1 to 64 stops the start |
 | `CLAUDIO_SETUP_SEEN` | off | `on` records that the setup assistant was finished or skipped. Without the variable the assistant writes it to `app-settings.json` (`POST /api/setup/seen`). The older `CLAUDIO_PROVIDERS_STEP_SEEN`, and a `providersStepSeen` already stored, still count. Empty counts as unset |
 | `CLAUDIO_PUSH_SUBJECT` | `https://github.com/yeyo11/claudio` | The VAPID `sub` claim of every Web Push this server signs: a `mailto:` or `https:` a push service can complain to, naming a real domain — Apple refuses the whole JWT with `403 BadJwtToken` for something like `mailto:claudio@localhost`. Changing it takes effect on the next start, keypair and registered installs untouched |
 | `CLAUDIO_AUTH_MODE` | `none` (in the image: unset makes a first-run token, see below) | `none`, `token` or `oidc`. **Seeds** an install that has no `auth.json` yet; after that the setting saved from the UI wins. In the image, `none` set here is always respected and logs one line saying the terminal and in-app updates need a token. See [securing.md](securing.md) |

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T18:00:00Z
-updated_at: 2026-10-20T18:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - settings
     - configuration
@@ -91,6 +91,11 @@ and keep showing the list read-only, which is safe.
 **An empty variable counts as unset.** Compose passes `VAR=` through. Before, an empty
 `CLAUDIO_MAX_CONCURRENT_RUNS` became `0` (a wrapper that could start no run), and an empty mode was
 passed to the CLI as is. Now either one means the default, and the setting stays editable in the UI.
+
+**A variable that names nothing stops the start.** Both are held to the rule a write is held to (below).
+A misspelt count read as `NaN`, which no count of running chats exceeds, so the limit was gone; a
+misspelt mode reached the CLI, which refused every chat. `default`, the CLI's older name for
+`manual`, is still accepted and read as `manual`.
 
 **In the Docker image, the permission mode is read-only in the UI.** The image sets
 `CLAUDIO_DEFAULT_PERMISSION_MODE=bypassPermissions` in its `ENV`, so there the environment owns it.
