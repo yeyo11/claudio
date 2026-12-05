@@ -1093,6 +1093,21 @@
   color: var(--text-muted);
 }
 
+/* As `.shimmer` does (styles/motion.css): standing still, it is plain muted text */
+:root:is([data-motion='subtle'], [data-motion='off']) .streaming-thinking-label {
+  animation: none !important;
+  background: none;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-thinking-label {
+    animation: none;
+    background: none;
+    color: var(--text-muted);
+  }
+}
+
 @media (max-width: 900px) {
 .msg-sidechain {
     margin-left: 14px;
