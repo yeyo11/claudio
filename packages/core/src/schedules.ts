@@ -297,6 +297,8 @@ export class Scheduler {
   private readonly launching = new Set<string>();
   /** Ended by `close`: a chat target waiting for a place gives up with the process */
   private readonly placeWait = new AbortController();
+  /** The place waits a tick handed off, so it goes on judging the other schedules' slots meanwhile */
+  private readonly waits = new Set<Promise<ScheduleRun>>();
   /** What a tick or a drain could not do: said, at most once a minute, rather than swallowed */
   private readonly failures = new ThrottledLog('schedules');
   /** Where `schedule.changed` and `schedule.fired` go; the API's global feed */
@@ -588,7 +590,7 @@ export class Scheduler {
         if (this.busy(stored.id)) continue;
         const at = new Date(this.clock()).toISOString();
         if (!this.runs.take(run.id, at)) continue; // another process started it
-        await this.launch(stored, { ...run, at, status: 'started' });
+        await this.launch(stored, { ...run, at, status: 'started' }, true);
       }
     } catch (error) {
       if (!this.closed) this.failures.failed(new Error(`draining the queued runs: ${errorMessage(error)}`));
@@ -638,7 +640,7 @@ export class Scheduler {
     if (overlap === 'parallel' || !this.busy(stored.id)) {
       // A queued run still waiting when its predecessor has already ended is older news than this slot
       for (const dropped of this.runs.supersede(stored.id, null, replaced)) this.fired(stored, dropped);
-      await this.fire(stored, slot);
+      await this.fire(stored, slot, true);
       return;
     }
     const run: ScheduleRun = { id: randomUUID(), scheduleId: stored.id, at: new Date(this.clock()).toISOString(), slot, status: 'overlapped' };
@@ -678,8 +680,8 @@ export class Scheduler {
       status: 'skipped',
       error:
         slots.length === 1
-          ? `The ${first} slot passed while Claudio was not running, so it was skipped, not run late.`
-          : `${slots.length} slots between ${first} and ${last} passed while Claudio was not running, so they were skipped, not run late.`,
+          ? `The ${first} slot passed while Claudio was not running or not watching the clock, so it was skipped, not run late.`
+          : `${slots.length} slots between ${first} and ${last} passed while Claudio was not running or not watching the clock, so they were skipped, not run late.`,
     };
     if (this.runs.claim(run)) this.fired(stored, run);
   }
@@ -718,7 +720,8 @@ export class Scheduler {
     return (target.kind === 'chat' ? target.chat.model : target.spec.model) ?? null;
   }
 
-  private async fire(stored: StoredSchedule, slot: string | null): Promise<ScheduleRun> {
+  /** `fromTick`: see {@link launch}; a person's "run now" waits for its place in full. */
+  private async fire(stored: StoredSchedule, slot: string | null, fromTick = false): Promise<ScheduleRun> {
     const run: ScheduleRun = {
       id: randomUUID(),
       scheduleId: stored.id,
@@ -737,7 +740,12 @@ export class Scheduler {
     // Claimed before launching: a crash in between leaves a run that started nothing, which is
     // better than a chat that starts twice
     if (!this.runs.claim(run)) return run;
-    return this.launch(stored, run);
+    return this.launch(stored, run, fromTick);
+  }
+
+  /** Resolves once every place wait a tick handed off has ended: for tests, and for a caller that must know. */
+  async settled(): Promise<void> {
+    await Promise.all([...this.waits]);
   }
 
   /**
@@ -745,14 +753,31 @@ export class Scheduler {
    * a place (the run slots full, the machine short of memory) waits for one, as an orchestration
    * target's tasks do, instead of failing the slot for good; the wait ends with the process.
    */
-  private async launch(stored: StoredSchedule, run: ScheduleRun): Promise<ScheduleRun> {
+  private async launch(stored: StoredSchedule, run: ScheduleRun, fromTick = false): Promise<ScheduleRun> {
     this.launching.add(stored.id);
+    // Set when the place wait goes on without the tick: the wait, not this call, then ends `launching`
+    let handedOff = false;
     try {
       const target = stored.target;
-      const outcome =
-        target.kind === 'chat'
-          ? { chatId: (await startWhenAdmitted(() => this.launcher.chat(target.chat), { signal: this.placeWait.signal, deadline: Date.now() + PLACE_WAIT_MS })).id }
-          : { orchestrationId: this.launcher.orchestration(withoutWorkItems(target.spec)).id };
+      let outcome: { chatId: string } | { orchestrationId: string };
+      if (target.kind !== 'chat') {
+        outcome = { orchestrationId: this.launcher.orchestration(withoutWorkItems(target.spec)).id };
+      } else if (!fromTick) {
+        outcome = { chatId: (await startWhenAdmitted(() => this.launcher.chat(target.chat), { signal: this.placeWait.signal, deadline: Date.now() + PLACE_WAIT_MS })).id };
+      } else {
+        try {
+          outcome = { chatId: (await this.launcher.chat(target.chat)).id };
+        } catch (error) {
+          if (!isTransientRefusal(error) || this.closed) throw error;
+          // Refused a place: the tick must not wait up to PLACE_WAIT_MS for it. While it held the tick,
+          // every other schedule's slot went stale and was recorded as missed. The wait goes on by itself, the schedule
+          // stays busy through `launching` until it ends, and `close()` aborts it as before.
+          handedOff = true;
+          const wait: Promise<ScheduleRun> = this.launch(stored, run).finally(() => this.waits.delete(wait));
+          this.waits.add(wait);
+          return run;
+        }
+      }
       this.runs.finish(run.id, { status: 'started', ...outcome });
       return this.fired(stored, { ...run, ...outcome });
     } catch (error) {
@@ -762,7 +787,7 @@ export class Scheduler {
       this.runs.finish(run.id, { status: 'failed', error: message });
       return this.fired(stored, { ...run, status: 'failed', error: message });
     } finally {
-      this.launching.delete(stored.id);
+      if (!handedOff) this.launching.delete(stored.id);
     }
   }
 }

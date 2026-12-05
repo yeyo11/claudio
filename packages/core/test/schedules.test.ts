@@ -228,6 +228,54 @@ test('a scheduled chat refused a run slot waits for one, as an orchestration tar
   scheduler.close();
 });
 
+test('a chat waiting for a place does not hold the tick: the other schedules fire on time, and it stays busy meanwhile', async () => {
+  const { scheduler, state } = rig();
+  const waiting = await scheduler.create({ ...daily, name: 'waiting', cron: '0 9 * * *', overlap: 'skip' });
+  const other = await scheduler.create({ name: 'other', cron: '1 9 * * *', timezone: 'UTC', target: { kind: 'orchestration', spec: { name: 'tidy', tasks: [{ id: 'a', name: 'tidy', prompt: 'tidy up' }] } } });
+  state.slotRefusals = 1_000_000;
+
+  state.now = at('2026-09-20T09:00:10Z');
+  // Once, this tick waited up to PLACE_WAIT_MS (30 min) for the refused chat, and every slot due meanwhile went stale
+  await scheduler.tick();
+  assert.equal(scheduler.history(waiting.id)[0]?.status, 'started', 'claimed, waiting for its place');
+  assert.equal(scheduler.history(waiting.id)[0]?.chatId, undefined);
+
+  state.now = at('2026-09-20T09:01:10Z');
+  await scheduler.tick();
+  const [fired] = scheduler.history(other.id);
+  assert.equal(fired?.status, 'started', fired?.error ?? '');
+  assert.equal(fired?.orchestrationId, 'orch-1');
+  assert.ok(!scheduler.history(other.id).some((r) => r.status === 'skipped'), 'no slot of the other schedule was missed');
+
+  // The waiting schedule is still busy: its next slot meets its overlap policy instead of starting twice
+  state.now = at('2026-09-21T09:00:10Z');
+  await scheduler.tick();
+  assert.equal(scheduler.history(waiting.id)[0]?.status, 'overlapped');
+
+  // A place frees up: the handed-off wait starts the chat and records it
+  state.slotRefusals = 0;
+  await scheduler.settled();
+  const started = scheduler.history(waiting.id).find((r) => r.slot === '2026-09-20T09:00:00.000Z');
+  assert.equal(started?.status, 'started');
+  assert.equal(started?.chatId, 'chat-1');
+  scheduler.close();
+});
+
+test('a scheduler closed while a tick handed off a place wait lets it go without failing or writing', async () => {
+  const { scheduler, state, open } = rig();
+  const { id } = await scheduler.create(daily);
+  state.slotRefusals = 1_000_000;
+  state.now = at('2026-09-20T09:00:10Z');
+  await scheduler.tick();
+  scheduler.close();
+  await scheduler.settled();
+  // Read back through a new scheduler on the same data: the closed one has let its store go
+  const reopened = open();
+  assert.notEqual(reopened.history(id)[0]?.status, 'failed');
+  assert.equal(state.chats.length, 0);
+  reopened.close();
+});
+
 test('a scheduler closed while a chat waits for a slot lets the wait go without failing or writing', async () => {
   const { scheduler, state } = rig();
   const { id } = await scheduler.create(daily);
