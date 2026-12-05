@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-13T18:00:00Z
-updated_at: 2026-11-16T21:00:00Z
+updated_at: 2026-12-05T23:09:11Z
 tags:
     - plan
     - study
@@ -263,7 +263,7 @@ So today none of the owner's accounts would keep working past its plan. The owne
 - `isUsingOverage` "stays true at hard exhaustion (status rejected)".
 - `overageDisabledReason` takes values such as `out_of_credits`, `org_level_disabled`, `member_level_disabled` and `overage_not_provisioned`.
 
-Spike S1 (t5, [credits-in-the-stream](decisions/credits-in-the-stream.md)) settled it: SDK 0.3.325's `sdk.d.ts` types `isUsingOverage`, `overageStatus` and `overageDisabledReason` (with no doc comment), and the reference's prose documents only `errorCode`, `canUserPurchaseCredits`, `hasChargeableSavedPaymentMethod` and `overageEnabled`. Claudio must not decide on `isUsingOverage` alone: no recorded event ever had it true. Claudio's stream parser already reads these fields when present (`stream.ts:288-291`). The legacy `provider_limits` row of 2026-10-30 holds `overage: {status: rejected, using: false, disabledReason: out_of_credits}`.
+Spike S1 (t5, [credits-in-the-stream](../decisions/credits-in-the-stream.md)) settled it: SDK 0.3.325's `sdk.d.ts` types `isUsingOverage`, `overageStatus` and `overageDisabledReason` (with no doc comment), and the reference's prose documents only `errorCode`, `canUserPurchaseCredits`, `hasChargeableSavedPaymentMethod` and `overageEnabled`. Claudio must not decide on `isUsingOverage` alone: no recorded event ever had it true. Claudio's stream parser already reads these fields when present (`stream.ts:288-291`). The legacy `provider_limits` row of 2026-10-30 holds `overage: {status: rejected, using: false, disabledReason: out_of_credits}`.
 
 ### What the CLI does at a plan limit
 
@@ -555,7 +555,7 @@ now sees an early reset only through a reading (a Refresh on the Accounts page g
 
 ### t5, spikes S1 and S4 (branch `docs/credits-in-the-stream`)
 
-Written up in [credits-in-the-stream](decisions/credits-in-the-stream.md); docs only, no turn run.
+Written up in [credits-in-the-stream](../decisions/credits-in-the-stream.md); docs only, no turn run.
 
 - **S1.** SDK 0.3.325 types the three overage fields with no comment; the reference prose documents `errorCode: credits_required` (CLI 2.1.181+, "included usage exhausted, user must buy credits") and `overageEnabled` (only on `allowed_warning`, 2.1.295+), not the other three. `unifiedWindows` is not typed at all. No recorded event has `isUsingOverage: true`.
 - **S4.** `get_usage` types `extra_usage.is_enabled`, `monthly_limit`, `used_credits` (experimental); `disabled_reason` and `spend_limit_reached` are observed only. No account was at a limit on 2026-11-14, so what it answers at a limit and its time then are **not observed**; below a limit it answered the windows, resets and credits on all three accounts, in 5 s (decision of 2026-10-17) to 11-15 s (loaded, four accounts).

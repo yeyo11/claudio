@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-15T14:00:00Z
-updated_at: 2026-11-15T20:00:00Z
+updated_at: 2026-12-05T23:09:11Z
 tags:
     - decision
     - spike
@@ -12,7 +12,7 @@ tags:
 ---
 # Spikes: parked CLI processes (S1 to S6)
 
-The six spikes of [survive-restarts](plans/survive-restarts.md#8-spikes), task `t2`, run on 2026-11-15
+The six spikes of [survive-restarts](../plans/survive-restarts.md#8-spikes), task `t2`, run on 2026-11-15
 against Claude Code **2.1.322** (real CLI for S2, the e2e fake CLI for S1), on the owner's Linux
 desktop (systemd 259, user manager lingering, ext4 `/home`, tmpfs `/tmp`). Everything ran in
 scratch directories under `/tmp/t2` and `~/.cache`, with a scratch `CLAUDE_CONFIG_DIR` and `env -i`.
