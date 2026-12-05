@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-11-21T00:00:00Z
+updated_at: 2026-12-06T12:00:00Z
 tags:
     - accounts
     - rotation
@@ -661,7 +661,9 @@ tell a refused credential from an unreachable network. The four raw answers are 
   down.
 
 Settings are `<data>/accounts.json` (`GET`/`PUT /accounts/settings`): `rotateOnLimit`, `threshold`,
-`hysteresis`, `cooldownSeconds`, `strategy`, `preferred` and `order`.
+`hysteresis`, `cooldownSeconds`, `strategy`, `preferred` and `order`. Writes of that file, and of
+`accounts/limits.json`, go one at a time in the order they were made, and a re-read of the settings
+file while one is pending keeps what the server holds.
 
 ### A crash is a log line
 

@@ -298,7 +298,8 @@ export class AccountStore {
    * the terminal wakes the work waiting for one.
    */
   reload(): void {
-    if (!existsSync(this.file)) return;
+    // While a write is on its way the file is behind this store: reading it would take the change back
+    if (this.unwritten > 0 || !existsSync(this.file)) return;
     let text: string;
     try {
       text = readFileSync(this.file, 'utf8');
@@ -319,13 +320,26 @@ export class AccountStore {
 
   /** The file as last read or written, to tell another process's write from none */
   private lastText: string | null = null;
+  /** The writes in line, so they land in the order they were made: two at once could finish in either */
+  private writing: Promise<void> = Promise.resolve();
+  /** Changes held in memory and not yet in the file */
+  private unwritten = 0;
 
   private async save(): Promise<void> {
     // Only the settings the person stored: a key left out reads as its default, today's or a later one
     const settings = Object.fromEntries(SETTING_KEYS.filter((key) => this.settingKeys.has(key)).map((key) => [key, this.stored.settings[key]]));
     const text = `${JSON.stringify({ ...this.stored, settings }, null, 2)}\n`;
-    await writeAtomic(this.file, text, 0o600);
-    this.lastText = text;
+    this.unwritten += 1;
+    const write = this.writing.then(async () => {
+      try {
+        await writeAtomic(this.file, text, 0o600);
+        this.lastText = text;
+      } finally {
+        this.unwritten -= 1;
+      }
+    });
+    this.writing = write.catch(() => undefined);
+    await write;
     this.changed();
   }
 
@@ -578,6 +592,7 @@ export class AccountStore {
     const mode = this.stored.settings.newAccountConfig;
     this.stored.accounts.push({ id, kind: request.kind, alias, enabled: true, links: [], identity: { ...NO_IDENTITY, signedIn: request.kind !== 'login' }, config: { mode } });
     // The links join the record as they are made; a failure leaves no half-made account behind
+    this.unwritten += 1; // the secret is written before the account is saved: no reload in between
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       // An account born independent starts where one that turns independent does: from a copy (D2)
@@ -591,6 +606,8 @@ export class AccountStore {
     } catch (error) {
       this.stored.accounts = this.stored.accounts.filter((x) => x.id !== id);
       throw error;
+    } finally {
+      this.unwritten -= 1;
     }
     await this.save();
     return this.get(id);
@@ -757,8 +774,8 @@ export class AccountStore {
     if (settings.preferred === id) settings.preferred = null;
     settings.order = settings.order.filter((x) => x !== id);
     settings.credits = Object.fromEntries(Object.entries(settings.credits).filter(([x]) => x !== id));
-    await this.readings.forget(id);
-    await this.save();
+    // Saved first thing: a reload while the reading is forgotten would bring the account back
+    await Promise.all([this.save(), this.readings.forget(id)]);
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<Account> {
