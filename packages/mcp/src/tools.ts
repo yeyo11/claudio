@@ -44,7 +44,11 @@ export const num = (args: Record<string, unknown>, key: string): number | undefi
 };
 export const need = (args: Record<string, unknown>, key: string): string => text(args, key) ?? '';
 /** One path segment: an id or a key from the model must never reach past its own place in the path */
-export const seg = (value: string): string => encodeURIComponent(value);
+export const seg = (value: string): string => {
+  // Encoding cannot save these two: `URL` resolves `.` and `..`, written as `%2e` too, so the request would reach another route
+  if (value === '.' || value === '..') throw new Error(`'${value}' is not an id`);
+  return encodeURIComponent(value);
+};
 
 export const KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
 export const PAGE_MAX = 50;

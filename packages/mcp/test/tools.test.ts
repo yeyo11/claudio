@@ -156,6 +156,23 @@ test('a guarded API says what is missing, and a wrong wrapper is named', async (
   await assert.rejects(down.get('/projects'), /could not reach http:\/\/wrong\.test:1\/api: ECONNREFUSED/);
 });
 
+test('an id that is a dot segment never reaches another route: the call is refused and nothing is sent', async () => {
+  const before = s.seen.length;
+  const calls: Array<[string, Record<string, unknown>]> = [
+    // Resolved by `URL`, these asked for `/orchestrations/`, `/api/` and `/api/permissions`
+    ['get_orchestration', { orchestrationId: '.' }],
+    ['get_orchestration', { orchestrationId: '..' }],
+    ['get_chat', { chatId: '..' }],
+    ['retry_orchestration_task', { orchestrationId: s.orchestration.id, taskId: '..' }],
+  ];
+  for (const [name, args] of calls) {
+    const result = await s.call(name, args);
+    assert.equal(result.isError, true, `${name}: ${result.text.slice(0, 200)}`);
+    assert.match(result.text, /is not an id/, name);
+  }
+  assert.deepEqual(s.seen.slice(before).map((r) => `${r.method} ${new URL(r.url).pathname}`), []);
+});
+
 test('packages/mcp/src holds no default URL or port', () => {
   const dir = fileURLToPath(new URL('../src', import.meta.url));
   for (const file of readdirSync(dir)) {

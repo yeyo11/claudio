@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-11-10T14:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - mcp
     - assistant
@@ -36,6 +36,9 @@ Anthropic package. The MCP protocol (JSON-RPC 2.0 over stdio, one message per li
 
 Every read tool is a `GET` on a route that already exists. The client's `request` and `get` refuse any
 other method; the write tools below go through `send`, the only way to write.
+
+An id or a key a tool puts in a path fills one segment of it. `.` and `..` are refused before anything is
+sent: encoded or not, a URL resolves them, and the call would reach a route the tool does not declare.
 
 | Tool | Returns |
 |---|---|
