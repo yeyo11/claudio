@@ -71,6 +71,8 @@ function terminalChat(config: ReturnType<typeof tempConfig>, sessionId: string, 
 }
 
 const DAY = '2026-03-10T10:00:00Z';
+/** Noon of 10 March where the tests run: usage is dated by the local day, which no UTC instant gives in every zone */
+const LOCAL_NOON = new Date(2026, 2, 10, 12).toISOString();
 
 // ---------- context in use ----------
 
@@ -252,7 +254,7 @@ test('a range keeps only the days asked for, and no cost at all reads as none, n
 test('the report reads every chat through the service, worker and housekeeping chats included', async () => {
   const { config, core } = setup();
   try {
-    terminalChat(config, 'usage-1', [{ id: 'm1', model: 'claude-opus-5', at: DAY, in: 7, out: 3 }]);
+    terminalChat(config, 'usage-1', [{ id: 'm1', model: 'claude-opus-5', at: LOCAL_NOON, in: 7, out: 3 }]);
     const report = await core.chats.usage();
     assert.equal(report.total.total.total, 10);
     assert.equal(report.days[0]?.day, '2026-03-10');

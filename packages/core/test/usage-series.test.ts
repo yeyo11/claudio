@@ -132,7 +132,8 @@ test('a chat from a terminal shows up by tokens in the breakdown and the series,
     mkdirSync(dir, { recursive: true });
     const line = (id: string, at: string, model: string, text: string): string =>
       JSON.stringify({ type: 'assistant', uuid: id, timestamp: at, cwd, sessionId: 'svc-1', isSidechain: false, message: { id, role: 'assistant', model, content: [{ type: 'text', text }], usage: { input_tokens: 4, output_tokens: 6 } } });
-    writeFileSync(join(dir, 'svc-1.jsonl'), `${line('m1', '2026-03-10T10:00:00Z', 'claude-opus-5', 'hi')}\n`);
+    // Local noon: the report dates usage by the day where it runs, which no UTC instant gives in every zone
+    writeFileSync(join(dir, 'svc-1.jsonl'), `${line('m1', new Date(2026, 2, 10, 12).toISOString(), 'claude-opus-5', 'hi')}\n`);
     const breakdown = await core.chats.usageBreakdown({ from: '2026-03-10', to: '2026-03-10' });
     assert.deepEqual(breakdown.byModel.map((m) => [m.key, m.costUsd, m.tokens]), [['claude-opus-5', null, 10]]);
     const series = await core.chats.usageSeries('week', { from: '2026-03-10', to: '2026-03-10' });
