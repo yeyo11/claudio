@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-15T12:00:00Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-05T09:00:00Z
 tags:
     - plan
     - study
@@ -720,7 +720,7 @@ layer 3 continues, as after t3.
 
 | Piece | As built |
 |---|---|
-| Shutdown | `ChatManager.detachParked()`, called by `Core.shutdownOnce` before the permission broker denies what waits, and first thing in `stopAll`: every parked process stops being read and written (`ParkedProcess.detach`: tails stopped, the server's FIFO writer closed without SIGUSR1, so the CLI's input stays open), sends no signal, its pending turn end is committed, its row released (`owner` NULL), and its chat written with the execution open. Chats on pipes stop as before |
+| Shutdown | `ChatManager.detachParked()`, called by `Core.shutdownOnce` before the permission broker denies what waits, and first thing in `stopAll`: every parked process stops being read and written (`ParkedProcess.detach`: tails stopped, the server's FIFO writer closed without SIGUSR1, so the CLI's input stays open), sends no signal, its pending turn end is committed, its row released (`owner` NULL), and its chat written with the execution open. The chat's timers (idle, continuation, guard arming, read-back) are disarmed with it, so none of them ends, stops or fails a chat that is the next server's. Chats on pipes stop as before |
 | Adoption | `restore` → `adoptLeftBehind`: for each row whose owner is gone and whose chat the restore kept with that execution open, `ParkedProcesses.adopt(row)` checks layout, wrapper and CLI by pid and start time and that no `exit.code` exists, then `CliProcessStore.take` (`UPDATE … WHERE owner_pid IS ? AND owner_started IS ?`, the owner it read). The chat's execution is open again, its written messages are not "lost", and `wire()` (split out of `spawnProcess`) attaches the driver with a `SessionAdoption`. The process's end is found by polling the wrapper (500 ms), which is no child of the new server, then `exit.code` as before |
 | Replay | From `committed_offset`, through the fold, before `restore` resolves (`ParkedProcess.caughtUp`), so the orchestrator's and the flow's recovery see a turn that ended in the gap as ended. A turn the row or the execution marks open reads `busy` at once |
 | Re-attach | After the replay, not waited for: `DriverSession.reattach()` sends `initialize` under a fresh request-id prefix (the old server's ids may still be answered) and reads `response.pending_permission_requests`. Listed requests are asked again; with an empty or missing list, the replay's `can_use_tool` requests with no answer and no cancel are. `in.jsonl`'s `control_response` ids seed the control channel, which never answers or refuses one id twice |

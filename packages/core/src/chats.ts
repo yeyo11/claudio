@@ -2206,11 +2206,8 @@ export class ChatManager extends EventEmitter {
     if (!this.config.parked || this.stopParkedAtShutdown) return [];
     const left = new Set(this.parked.detach());
     const chats = [...this.chats.values()].filter((chat) => chat.proc instanceof ParkedProcess && left.has(chat.proc));
-    for (const chat of chats) {
-      // Its timers would end its input or stop it: neither reaches the process any more, and neither is wanted
-      if (chat.idleTimer) clearTimeout(chat.idleTimer);
-      chat.idleTimer = null;
-    }
+    // Its timers would end its input, stop it or fail it, and write that down: the chat is the next server's now
+    for (const chat of chats) this.clearProcessTimers(chat);
     this.persist(...chats);
     return chats.map((chat) => chat.id);
   }
@@ -3303,11 +3300,7 @@ export class ChatManager extends EventEmitter {
    * restore closes it as interrupted by a restart and layer 3 continues it or offers Resume.
    */
   private leaveCut(chat: LiveChat): void {
-    for (const timer of [chat.idleTimer, chat.continueTimer, chat.armingTimer, chat.settleTimer]) if (timer) clearTimeout(timer);
-    chat.idleTimer = null;
-    chat.continueTimer = null;
-    chat.armingTimer = null;
-    chat.settleTimer = null;
+    this.clearProcessTimers(chat);
     this.removeGuardTmp(chat);
     chat.idleSince = null;
     chat.endedAt = now();
@@ -3318,6 +3311,15 @@ export class ChatManager extends EventEmitter {
     chat.setStatus('stopped');
     // Written with the execution still open: `endedAt` null and `turnOpen` true are what restore reads
     this.persist(chat);
+  }
+
+  /** Disarms everything that would act on the chat's process later on */
+  private clearProcessTimers(chat: LiveChat): void {
+    for (const timer of [chat.idleTimer, chat.continueTimer, chat.armingTimer, chat.settleTimer]) if (timer) clearTimeout(timer);
+    chat.idleTimer = null;
+    chat.continueTimer = null;
+    chat.armingTimer = null;
+    chat.settleTimer = null;
   }
 
   /** Accounts announced (`account.credits`) as running a turn on their credits, with the local day */

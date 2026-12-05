@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,7 @@ import { tempConfig } from './helpers.ts';
 // whose rows name an owner that no longer runs. Over the control fake CLI only: no real turn.
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude-control.mjs', import.meta.url));
+const GUARDED_FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 const STORE_MODULE = fileURLToPath(new URL('../src/parked/store.ts', import.meta.url));
 const REGISTRY_MODULE = fileURLToPath(new URL('../src/parked/registry.ts', import.meta.url));
 const DEAD = { pid: 999_999_999, started: 1 };
@@ -113,6 +114,33 @@ test('a shutdown lets a parked CLI go mid-turn, and the next start adopts it: th
     }
   } finally {
     delete process.env.FAKE_CLAUDE_SPAWNS;
+  }
+});
+
+test('a chat let go while its guard was still arming is not failed by the server that let it go', async () => {
+  const config = { ...parkedConfig(), claudeBin: GUARDED_FAKE };
+  process.env.FAKE_CLAUDE_NO_ARM = '1';
+  process.env.CLAUDIO_GUARD_ARM_MS = '200';
+  const before = server(config);
+  try {
+    const guards = { rules: ['integrity' as const], mode: 'enforce' as const, settingsPath: join(config.dataDir, 'guard.settings.json'), rulesSha256: 'a'.repeat(64) };
+    writeFileSync(guards.settingsPath, '{}');
+    const chat = before.runs.start({ prompt: 'first', cwd: config.workspaceDir, guards });
+    const parked = before.runs.parked.held()[0] as ParkedProcess;
+    const cli = await until(() => parked.cli(), (c) => c !== null, 'the CLI pid');
+    before.runs.detachParked();
+    // A shutdown can take longer than what was left of the arming time
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(before.runs.get(chat.id)?.error, null);
+    assert.equal(before.runs.get(chat.id)?.executions[0]?.outcome, null, 'the execution stays open for the next server');
+    assert.equal(processEntry(cli?.pid ?? 0)?.started, cli?.started, 'the CLI still runs');
+  } finally {
+    delete process.env.FAKE_CLAUDE_NO_ARM;
+    delete process.env.CLAUDIO_GUARD_ARM_MS;
+    // Let go of, so no signal of this server reaches it: it is stopped as the next start would
+    await before.runs.parked.reap();
+    await before.runs.stopAll(500);
+    before.db.close();
   }
 });
 
