@@ -14,13 +14,14 @@ import { limitRows } from '../../../lib/limit-rows';
  */
 export function LimitBars({ status }: { status: ProviderStatus }) {
   const { t } = useTranslation('providers');
+  // A window in the person's words (`five_hour` reads "5 h"); one Claudio does not know reads "usage limit".
+  // Called before the early return: a hook after it would change the hook count when the first reading arrives
+  const name = useLimitWindowName();
   const limit = status.limit;
   if (!limit) return null;
   // An unknown reading is not drawn: its windows are old and their resets are past
   const rows = limit.state === 'unknown' ? [] : limitRows(limit);
   const exhausted = limit.state === 'exhausted';
-  // A window in the person's words (`five_hour` reads "5 h"); one Claudio does not know reads "usage limit"
-  const name = useLimitWindowName();
   const source = limit.source === 'stream' ? t('limit.source.stream') : limit.source === 'probe' ? t('limit.source.probe') : t('limit.source.failure');
 
   return (
