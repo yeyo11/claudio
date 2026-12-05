@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   createLane,
@@ -103,6 +103,27 @@ describe('eval lanes', () => {
       () => ensureLanesRoot(root),
       (e: unknown) => e instanceof LanesError && e.code === 'lanes-root-contaminated' && e.path === join(tmp, 'CLAUDE.md'),
     );
+  });
+
+  it('does not look above the folder its walk is told to stop at, and still checks that folder', () => {
+    const below = join(tmp, 'below');
+    const lanes = join(below, 'lanes');
+    writeFileSync(join(tmp, 'CLAUDE.md'), 'x');
+    mkdirSync(below);
+    assert.doesNotThrow(() => ensureLanesRoot(lanes, below));
+    writeFileSync(join(below, 'CLAUDE.local.md'), 'x');
+    assert.throws(() => ensureLanesRoot(lanes, below), (e: unknown) => e instanceof LanesError && e.path === join(below, 'CLAUDE.local.md'));
+  });
+
+  it('walks every ancestor when nothing tells it where to stop', () => {
+    const lanes = join(tmp, 'a', 'b', 'lanes');
+    writeFileSync(join(tmp, 'CLAUDE.md'), 'x');
+    assert.throws(() => ensureLanesRoot(lanes, null), (e: unknown) => e instanceof LanesError && e.path === join(tmp, 'CLAUDE.md'));
+  });
+
+  it('ignores what the host holds above the test run\'s own tmp', () => {
+    // scripts/test-tmp-preload.mjs ends the walk at the run's TMPDIR: a stray file higher up is not this test's
+    assert.equal((globalThis as Record<symbol, unknown>)[Symbol.for('claudio.evalLanesWalkStop')], resolve(tmpdir()));
   });
 
   it('puts the root under CLAUDIO_EVALS_DIR or the data dir, never a fixed /tmp', () => {

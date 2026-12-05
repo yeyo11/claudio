@@ -26,10 +26,24 @@ export function lanesRoot(dataDir: string, env: NodeJS.ProcessEnv = process.env)
   return resolve(set ? set : join(dataDir, 'eval-lanes'));
 }
 
-/** Creates the root (0700) and refuses it when it or an ancestor carries instructions the agent would read. */
-export function ensureLanesRoot(root: string): void {
+/**
+ * The test preload's flag (scripts/test-tmp-preload.mjs): the run's own tmp. A test's lanes sit under
+ * it and its fake CLI reads nothing above, so a stray `CLAUDE.md` on the host must not fail the suite.
+ * A flag on the process and not a variable, so nobody can narrow the check on a running server.
+ */
+function testWalkStop(): string | null {
+  const stop = (globalThis as Record<symbol, unknown>)[Symbol.for('claudio.evalLanesWalkStop')];
+  return typeof stop === 'string' ? stop : null;
+}
+
+/**
+ * Creates the root (0700) and refuses it when it or an ancestor carries instructions the agent would
+ * read. The walk goes to the filesystem root unless `stopAt`, itself still checked, ends it.
+ */
+export function ensureLanesRoot(root: string, stopAt: string | null = testWalkStop()): void {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   chmodSync(root, 0o700);
+  const last = stopAt === null ? null : realpathSync(stopAt);
   for (let dir = realpathSync(root); ; dir = dirname(dir)) {
     for (const entry of MEMORY_ENTRIES) {
       const found = join(dir, entry);
@@ -41,7 +55,7 @@ export function ensureLanesRoot(root: string): void {
         );
       }
     }
-    if (dirname(dir) === dir) break;
+    if (dir === last || dirname(dir) === dir) break;
   }
 }
 

@@ -32,6 +32,10 @@ globalThis[Symbol.for('claudio.accountPluginsOff')] = true;
 // Same for the MCP sign-ins of shared accounts (packages/accounts/src/sign-ins.ts): a test's Core must
 // not rewrite the credentials files of its accounts' dirs.
 globalThis[Symbol.for('claudio.accountSignInsOff')] = true;
+// An eval run refuses a lanes folder below a CLAUDE.md or .claude (packages/core/src/evals/lanes.ts),
+// which on a real host may sit anywhere above the system tmp. Under a test the walk ends at this run's
+// own tmp, so only what a test puts there counts.
+globalThis[Symbol.for('claudio.evalLanesWalkStop')] = resolve(tmpdir());
 
 const made = new Set();
 const track = (dir) => {

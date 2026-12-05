@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T14:00:00Z
-updated_at: 2026-10-16T18:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - evals
     - team
@@ -72,7 +72,9 @@ chat code. Claudio folds the tool calls out of the stream and checks them in pla
   `CLAUDIO_EVALS_DIR` or `<dataDir>/eval-lanes/`, never under the repository (Claude Code reads
   `CLAUDE.md` from parent directories, so the checkout's own would leak in). Lanes are reset between
   samples, removed when the run ends, and swept at start and hourly. A lanes root with a `CLAUDE.md`
-  or `.claude/` in an ancestor is refused with `lanes-root-contaminated`.
+  or `.claude/` in an ancestor is refused with `lanes-root-contaminated`. In the unit tests only, the
+  walk ends at the test run's own tmp (a process flag `scripts/test-tmp-preload.mjs` sets), so what
+  the host holds above the system tmp cannot fail the suite.
 - **Git hooks are off** for every git command an eval runs (`core.hooksPath=/dev/null`,
   `core.fsmonitor=false`).
 - **At a usage limit a sample is not scored.** It is run again from scratch after the reset, never
