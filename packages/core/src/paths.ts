@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { isIPv4 } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
@@ -440,6 +440,21 @@ export function ensureProviderHomes(env: NodeJS.ProcessEnv, dataDir: string): st
   return homes;
 }
 
+/**
+ * Takes the group's and everyone else's permissions off a path of Claudio's state, which holds
+ * transcripts: the usual umask leaves them readable by any user of the machine. A path that is not
+ * there is skipped, and one this user may not change (a volume owned by another) is reported rather
+ * than stopping the start.
+ */
+export function closeToOthers(path: string): void {
+  try {
+    const { mode } = statSync(path);
+    if (mode & 0o077) chmodSync(path, mode & 0o7700);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`${path} stays open to other users of this machine: ${(err as Error).message}`);
+  }
+}
+
 /** The data directory `loadConfig` uses, computed without creating or reading anything: the server locks it first */
 export function dataDirFrom(env: NodeJS.ProcessEnv = process.env): string {
   return resolve(env.CLAUDIO_DATA_DIR ?? join(baseDir(), 'data'));
@@ -456,6 +471,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
   for (const dir of [workspaceDir, dataDir]) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   }
+  closeToOthers(dataDir);
   ensureProviderHomes(env, dataDir);
   const parked = parkedFromEnv(env);
   return {

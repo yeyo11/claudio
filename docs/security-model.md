@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - security
     - secrets
@@ -71,6 +71,15 @@ setup are kept ([the plan](plans/in-app-setup.md), [setup.md](setup.md)), as bui
 - **Remote access** is tailnet-only (`tailscale serve`, never Funnel), and refuses to open while the
   auth mode is `none` ([tunnel.md](tunnel.md)). The host allowlist is in
   [deploy.md](deploy.md#the-host-allowlist-and-why-a-proxy-has-to-be-told-about-it).
+
+## The data directory
+
+The data directory holds transcripts, the audit log and the rest of Claudio's state, so only the
+user that runs Claudio may enter it. Each start takes the group's and other users' permissions off
+the directory, one an earlier start made under the usual umask (755) included, and off `wrapper.db`
+with its `-wal` and `-shm` (600). A directory this user does not own, such as a volume mounted for
+it, cannot be changed: the start goes on and logs one line saying so. The workspace is the person's
+own files and is left as their umask makes them.
 
 ## The secret vault
 

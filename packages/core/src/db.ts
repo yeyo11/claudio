@@ -59,7 +59,7 @@ import type {
 } from '@claudio/shared';
 import { chatsFromRuns, LEGACY_PROVIDER, type ChatRecord, type LegacyRun, type StoredChat } from './chat-records.ts';
 import { recomputeResumedCosts } from './session-totals.ts';
-import type { CoreConfig } from './paths.ts';
+import { closeToOthers, type CoreConfig } from './paths.ts';
 import { insertDecisionReplay, readDecisionLabels, readDecisionReplays, readLatestDecisionReplay } from './decisions/replay-rows.ts';
 import { pruneWebhookDeliveries } from './webhook-store.ts';
 
@@ -2244,7 +2244,10 @@ export class Db {
   private readonly movesPruneTimer: NodeJS.Timeout;
 
   constructor(config: CoreConfig) {
-    this.db = new DatabaseSync(join(config.dataDir, 'wrapper.db'));
+    const file = join(config.dataDir, 'wrapper.db');
+    this.db = new DatabaseSync(file);
+    // Before the journal mode: SQLite gives the `-wal` and `-shm` it makes the database's own mode
+    for (const path of [file, `${file}-wal`, `${file}-shm`]) closeToOthers(path);
     // WAL lets readers run while a writer holds the lock; busy_timeout absorbs the contention
     // between processes instead of throwing SQLITE_BUSY at whoever lost the race. It goes first:
     // switching the journal mode takes a lock too, and a process opening the file while another

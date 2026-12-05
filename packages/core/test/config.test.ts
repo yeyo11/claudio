@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -9,6 +9,7 @@ import { parseVariant, projectScope, userScope } from '../src/config/scope.ts';
 import { ConfigResources } from '../src/config/resources.ts';
 import { childEnv, useVaultForChildren } from '../src/child-env.ts';
 import { CredentialStore } from '../src/credentials.ts';
+import { Db } from '../src/db.ts';
 import { SecretVault } from '../src/secret-vault.ts';
 import { ensureProviderHomes, loadConfig } from '../src/paths.ts';
 import { encodeProjectId, Workspace } from '../src/workspace.ts';
@@ -161,6 +162,32 @@ test('the tunnel is offered by default, and in the Docker image only once its en
   for (const value of ['yes', 'enabled', 'of']) {
     assert.throws(() => loadConfig({ ...base, CLAUDIO_TUNNEL: value }), /CLAUDIO_TUNNEL/, value);
   }
+});
+
+test('the data directory and the database are closed to other users, new ones and ones an earlier start left open', (t) => {
+  const umask = process.umask(0o022);
+  t.after(() => process.umask(umask));
+  const root = join(scratch, 'private');
+  const env = { CLAUDE_CONFIG_DIR: join(root, 'claude'), CLAUDIO_DATA_DIR: join(root, 'data'), CLAUDIO_WORKSPACE_DIR: join(root, 'workspace') };
+  const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+  const database = join(env.CLAUDIO_DATA_DIR, 'wrapper.db');
+  const files = [database, `${database}-wal`, `${database}-shm`];
+
+  const config = loadConfig(env);
+  assert.equal(mode(env.CLAUDIO_DATA_DIR), '700');
+  const first = new Db(config);
+  assert.deepEqual(files.map(mode), ['600', '600', '600']);
+
+  // What an earlier version left behind under the usual umask, with its connection still open
+  chmodSync(env.CLAUDIO_DATA_DIR, 0o755);
+  for (const file of files) chmodSync(file, 0o644);
+  const second = new Db(loadConfig(env));
+  assert.equal(mode(env.CLAUDIO_DATA_DIR), '700');
+  assert.deepEqual(files.map(mode), ['600', '600', '600']);
+  second.close();
+  first.close();
+  // The workspace is the person's own files, left as their umask makes them
+  assert.equal(mode(env.CLAUDIO_WORKSPACE_DIR), '755');
 });
 
 test('the LAN listener is off unless the launcher says on or auto, and its port and addresses are checked at start', () => {
