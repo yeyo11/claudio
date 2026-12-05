@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-19T07:37:05Z
-updated_at: 2026-11-17T10:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - desktop
     - electron
@@ -286,7 +286,8 @@ ends everything, and the next start continues each cut turn (layer 3).
 mount goes with the daemon that holds it. A value in the environment, `off` included, wins
 ([configuration.md](configuration.md)).
 
-Logs: the daemon writes `daemon.log` beside `desktop.log` and `server.log`.
+Logs: the daemon writes `daemon.log` beside `desktop.log` and `server.log`. Each rotates past 5 MB, while
+it is written as well as on open, and keeps three older files (`server.log.1` to `.3`).
 
 ## Updating
 

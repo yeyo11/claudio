@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-11-16T22:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - configuration
     - environment
@@ -69,7 +69,7 @@ README's.
 | `CLAUDIO_PARKED_PROCESSES` | on in the desktop app (`.deb`, a checkout), off elsewhere | `on`/`1`/`true`/`yes` starts each chat's CLI detached, in a systemd user scope where a user manager runs and under `setsid` otherwise, with its stdin a FIFO and its output in files under `<data>/procs/`, so that it can outlive the server ([plans/survive-restarts.md](plans/survive-restarts.md), layer 2). A shutdown then lets them run on and the next start adopts them (t4); a start with it off stops what a previous server left and layer 3 continues its turn. The desktop's daemon sets it to `on` for the server it starts, since it keeps the control plane alive when the window closes (t6, [desktop.md](desktop.md#work-that-outlives-the-window)); not under the AppImage, whose files go when its mount does (S5), nor in the container or `pnpm dev`, where nothing keeps a server alive past its own exit. A value in the environment, `off` included, always wins |
 | `CLAUDIO_HANDOVER_SECONDS` | `300` | With parked processes: how long a parked CLI may go on with an open turn while no server holds it; past that its turn is ended with SIGINT. A whole number from 30 to 86400, or the server stops at startup |
 | `CLAUDIO_PARKED_SCOPES` | on | `off` keeps parked CLIs out of systemd scopes (plain `setsid`), even where a user manager runs |
-| `LOG_LEVEL` | `info` | Fastify/pino log level (`trace` … `fatal`, or `silent`) |
+| `LOG_LEVEL` | `info` | Fastify/pino log level (`trace` … `fatal`, or `silent`). At `info` a request writes a line only when it errored, answered 500 or more, or took over a second; `debug` and `trace` write every request |
 
 Claudio sets two variables for every chat it starts, so an agent that calls the REST API reaches the
 wrapper that runs it and not another one on the same machine: `CLAUDIO_API_URL` (this server's API,

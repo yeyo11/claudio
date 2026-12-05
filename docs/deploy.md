@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-21T07:35:14Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - deploy
     - docker
@@ -189,6 +189,9 @@ proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection "upgrade";
 proxy_read_timeout 1h;
 ```
+
+Both services log through Docker's `json-file` driver with `max-size: 10m` and `max-file: 3`: Docker's
+default keeps a container's whole log. With `docker run`, pass the same as `--log-opt`.
 
 ### The host allowlist, and why a proxy has to be told about it
 

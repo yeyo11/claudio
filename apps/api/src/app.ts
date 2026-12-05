@@ -13,6 +13,7 @@ import { deliberate } from './errors.ts';
 import { enforceHeadless, headlessNotFound } from './headless.ts';
 import { allowedOrigin } from './origins.ts';
 import { registerOpenApi } from './openapi/plugin.ts';
+import { RequestLog, reported } from './request-log.ts';
 import { registerSecurity } from './security.ts';
 import { assetName, findPreviousAsset, namesFile, previousAssetDirs, requestPath } from './web-assets.ts';
 import { chatRoutes } from './routes/chats.ts';
@@ -118,6 +119,8 @@ export function redactUrl(url: string): string {
 
 export interface AppOptions {
   logLevel?: string;
+  /** Where the log lines go instead of stdout: for tests that read what the server says */
+  logStream?: { write(line: string): void };
   /** Built UI to serve; skipped when the directory does not exist */
   webDist?: string;
   /** For tests that look into the OpenAI surface's client-tool sessions; one of its own when absent */
@@ -130,11 +133,13 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
   const app = Fastify({
     logger: {
       level: options.logLevel ?? process.env.LOG_LEVEL ?? 'info',
+      ...(options.logStream ? { stream: options.logStream } : {}),
       serializers: {
         // Fastify's own shape, with the credentials in the URL taken out
         req: (req) => ({ method: req.method, url: redactUrl(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }),
       },
     },
+    logController: new RequestLog(),
     // The event stream is a hijacked, never-ending response: without this a browser tab left open
     // keeps close() waiting until the orchestrator SIGKILLs the process
     forceCloseConnections: true,
@@ -162,7 +167,10 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
     // A refusal's status is its type's (`statusCode`: `NotFoundError` is 404), never its wording
     const status = err.statusCode ?? (refusal ? 400 : 500);
     // A bug here is ours to find: a 400 nobody logs is a server fault blamed on the caller
-    if (!refusal || status >= 500) app.log.error({ err, url: req.url }, 'request failed');
+    if (!refusal || status >= 500) {
+      app.log.error({ err, url: redactUrl(req.url) }, 'request failed');
+      reported.add(req);
+    }
     // A server fault's message stays inside unless it was written for the person (`expose`)
     const exposed = (err as { expose?: unknown }).expose === true;
     // A refusal a client acts on by its kind (why no pull request can be opened) names it as a code

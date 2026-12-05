@@ -42,6 +42,11 @@ services:
     restart: unless-stopped
     # Time for SIGTERM to stop the chats and close the store before Docker sends SIGKILL
     stop_grace_period: 30s
+    logging: &logging # Docker's default keeps the whole log forever
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   proxy:
     profiles: [tls]
@@ -67,6 +72,7 @@ services:
       timeout: 5s
       retries: 3
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   claude-config:
