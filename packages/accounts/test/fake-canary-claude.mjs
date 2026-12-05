@@ -50,6 +50,20 @@ if (args[0] === '--version') {
     }
   }
 } else if (args.includes('--input-format')) {
+  // A CLI that is still writing under its HOME while it shuts down, as the real one does
+  if (mode === 'writes-on-exit') {
+    process.on('SIGTERM', () => {
+      setTimeout(() => {
+        mkdirSync(join(process.env.HOME, '.cache', 'late'), { recursive: true });
+        process.exit(0);
+      }, 300);
+    });
+  }
+  // The first session never answers a polite end
+  if (mode === 'ignores-term' && !existsSync(`${seenLog}.deaf`)) {
+    writeFileSync(`${seenLog}.deaf`, '');
+    process.on('SIGTERM', () => {});
+  }
   let buffer = '';
   let asked = 0;
   process.stdin.setEncoding('utf8');

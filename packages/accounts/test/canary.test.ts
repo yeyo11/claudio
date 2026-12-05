@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -145,6 +145,22 @@ describe('the CLI canary', () => {
     assert.deepEqual(readdirSync(work).filter((n) => n.startsWith('claudio-canary-')), before);
   });
 
+  for (const [mode, behaviour] of [
+    ['writes-on-exit', 'waits for a CLI that still writes while it shuts down, so its temp dir stays removed'],
+    ['ignores-term', 'kills a CLI that ignores the end of its session, and does not return while it runs'],
+  ] as const) {
+    it(behaviour, async () => {
+      const tmp = mkdtempSync(join(work, `${mode}-`));
+      const children: ChildProcess[] = [];
+      const result = await runCanary({ claude: claude(mode), version: 'x', tmp, timeoutMs: 15_000, onSpawn: (child) => children.push(child) });
+      assert.equal(result.state, 'pass');
+      assert.deepEqual(children.filter((c) => c.exitCode === null && c.signalCode === null).map((c) => c.pid), []);
+      // Long enough for a child that was only signalled to have written
+      await new Promise((r) => setTimeout(r, 600));
+      assert.deepEqual(readdirSync(tmp), []);
+    });
+  }
+
   it('judges a result complete only when every check is in it', () => {
     const one: CliCanary = { version: '1', checkedAt: '2026-01-01T00:00:00Z', state: 'pass', checks: [{ id: 's1', state: 'pass', observed: '' }] };
     assert.equal(isCompleteCanary(one), false);
@@ -161,9 +177,12 @@ describe('the CLI canary', () => {
     }
   })();
   it('runs its checks against the installed CLI without leaving its temp dir', { skip: real === null ? 'no claude binary' : false, timeout: 180_000 }, async () => {
-    const result = await runCanary({ version: real ?? '', tmp: work });
+    const tmp = mkdtempSync(join(work, 'real-'));
+    const result = await runCanary({ version: real ?? '', tmp });
     assert.deepEqual(result.checks.map((c) => c.id), ['s1', 's2', 's3c', 's6']);
     assert.ok(!result.checks.some((c) => c.state === 'error' && /ENOENT/.test(c.observed)));
-    assert.equal(existsSync(join(work, 'claudio-canary-')), false);
+    // The CLI recreates directories under its HOME while it shuts down: give a child left running the time to
+    await new Promise((r) => setTimeout(r, 3_000));
+    assert.deepEqual(readdirSync(tmp), []);
   });
 });

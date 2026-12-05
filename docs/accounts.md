@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-11-21T00:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - accounts
     - rotation
@@ -817,7 +817,9 @@ S2, S3c and S6 of [the plan](plans/account-configuration-and-project-rules.md)):
 
 It costs nothing and touches nothing of a person's: every process gets an environment built from
 nothing (a `PATH`, and a `HOME`, `XDG_*`, `TMPDIR` and `CLAUDE_CONFIG_DIR` under one fresh temp dir,
-which is removed afterwards), so no token, key or real config dir can reach it. No check starts a
+which is removed afterwards), so no token, key or real config dir can reach it. A session's process is
+waited for until it has exited (killed if it has not 5 s after being asked to end) before that removal:
+the CLI still writes under its `HOME` while it shuts down, and would put directories of the temp dir back. No check starts a
 turn or needs an account; one the CLI refuses for a missing sign-in reads `needs-sign-in` and is not
 retried, and one that could not run (no binary, a timeout, a server that never settled) reads
 `error`, which says nothing of the CLI. The local server it talks to listens on loopback only. On

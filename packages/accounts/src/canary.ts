@@ -41,6 +41,8 @@ export interface CanaryOptions {
 const DEFAULT_TIMEOUT_MS = 40_000;
 /** The project server's status is `pending` for a moment after `initialize`; this long is waited for it to settle */
 const SETTLE_MS = 20_000;
+/** How long a session's process has to end after being asked to, before it is killed */
+const END_GRACE_MS = 5_000;
 
 /** A line of the CLI's own words about being signed out: enough to say "needs sign-in" instead of "error" */
 const SIGNED_OUT = /not (?:logged|signed) in|log ?in required|sign ?in required|please (?:run )?\/?login|no (?:account|credentials)/i;
@@ -221,13 +223,20 @@ function mcpServer(): Promise<{ server: Server; port: number }> {
 
 interface Session {
   ask(subtype: string): Promise<Record<string, unknown>>;
-  end(): void;
+  /** Ends the process and resolves once it has exited: until then it may still write into the sandbox */
+  end(): Promise<void>;
 }
 
 /** One `claude -p --input-format stream-json` process that answers control requests, with no turn */
 function session(claude: string, env: NodeJS.ProcessEnv, cwd: string, timeoutMs: number, onSpawn?: (child: ChildProcess) => void): Session {
   const child = spawn(claude, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] });
   onSpawn?.(child);
+  // Listened for from the start, so a CLI that ended by itself is not waited for. `error` is a spawn
+  // that never made a process; `close` would also wait for whatever inherited its pipes.
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve());
+    child.once('error', () => resolve());
+  });
   const waiting = new Map<string, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>();
   let ended: Error | null = null;
   const fail = (error: Error): void => {
@@ -279,8 +288,11 @@ function session(claude: string, env: NodeJS.ProcessEnv, cwd: string, timeoutMs:
         waiting.set(id, { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) });
         child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: id, request: { subtype } })}\n`);
       }),
-    end: () => {
+    end: async () => {
       child.kill();
+      const timer = setTimeout(() => child.kill('SIGKILL'), END_GRACE_MS);
+      await exited;
+      clearTimeout(timer);
     },
   };
 }
@@ -331,7 +343,7 @@ async function checkS3c(sandbox: Sandbox, claude: string, timeoutMs: number, set
         const runs = await readFile(marks, 'utf8').then((t) => t.length, () => 0);
         return { status, helperRuns: runs };
       } finally {
-        s.end();
+        await s.end();
       }
     };
     const without = await observe(false);
@@ -420,7 +432,7 @@ async function checkS6(sandbox: Sandbox, claude: string, timeoutMs: number, sett
         await s.ask('initialize');
         return await statusOf(s, name, settleMs);
       } finally {
-        s.end();
+        await s.end();
       }
     };
     const without = await observe(false);
