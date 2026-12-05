@@ -657,7 +657,10 @@ export class ChatManager extends EventEmitter {
       for (const { chat, recordJson, executionJson } of candidates) this.saved.set(chat.id, { record: recordJson, executions: executionJson });
       // A retired chat whose row went is gone, as a restart would find it
       this.chats.forgetRetired(trimmed);
-      for (const id of trimmed) this.saved.delete(id);
+      for (const id of trimmed) {
+        this.saved.delete(id);
+        this.publisher.forget(id);
+      }
     } catch (err) {
       // Persistence must never take the live chat down with it, but it must not fail unseen: the
       // chats stay dirty, so the next save tries them again

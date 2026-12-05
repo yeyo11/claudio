@@ -242,3 +242,26 @@ test('stopping every chat waits for their processes, and kills one that ignores 
     db.close();
   }
 });
+
+test('a chat the table trims is forgotten by what announces changes too', async () => {
+  const { config, db, runs } = rig();
+  // Not observable from outside: the announcements keep a snapshot of each chat to compare it with
+  const { snapshots } = (runs as unknown as { publisher: { snapshots: Map<string, unknown> } }).publisher;
+  try {
+    const id = await ended(runs, config.workspaceDir, 'oldest');
+    assert.deepEqual(runs.retireEnded(Date.now() + runs.retireAfterMs + 1000), [id]);
+    assert.ok(snapshots.has(id), 'a retired chat is still listed, and still compared with');
+    // The table filled up with newer chats since, as many as it keeps
+    const record = db.loadChat(id)?.record;
+    assert.ok(record);
+    const later = new Date(Date.now() + 1000).toISOString();
+    db.saveChats(Array.from({ length: 200 }, () => ({ record: { ...record, id: randomUUID(), createdAt: later }, executions: [] })), null);
+    await ended(runs, config.workspaceDir, 'one more');
+    assert.equal(db.loadChat(id), null, 'its row was trimmed');
+    assert.equal(runs.get(id), null);
+    assert.equal(snapshots.has(id), false);
+  } finally {
+    await runs.stopAll(500);
+    db.close();
+  }
+});
