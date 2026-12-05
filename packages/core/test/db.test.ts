@@ -751,6 +751,31 @@ test('closed moves are pruned and open waits never are', () => {
   db.close();
 });
 
+test('the account history keeps 90 days of readings and the newest 2000 events, trimmed at start and daily', (t) => {
+  const day = 86_400_000;
+  const now = Date.parse('2026-09-18T20:00:00.000Z');
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now });
+  const config = tempConfig();
+  const ago = (days: number) => new Date(now - days * day).toISOString();
+  const event = (detail: string) => ({ ts: ago(0), event: 'switch', from: 'a', to: 'b', reason: 'limit', detail, data: null });
+  const first = new Db(config);
+  first.appendUsagePoints([91, 89.5, 1].map((days) => ({ account: 'a', window: 'five_hour' as const, at: ago(days), pct: days })));
+  for (let i = 0; i < 2_001; i++) first.appendRotationEvent(event(String(i)));
+  first.close();
+
+  const db = new Db(config);
+  const kept = () => db.usageHistory().map((p) => p.pct);
+  const events = () => db.rotationEvents({ limit: 5_000 });
+  assert.deepEqual(kept(), [89.5, 1], 'a start drops what is past 90 days');
+  assert.deepEqual([events().length, events()[0]?.detail], [2_000, '1']);
+
+  db.appendRotationEvent(event('later'));
+  t.mock.timers.tick(day);
+  assert.deepEqual(kept(), [1], 'a server that stays up trims them too');
+  assert.deepEqual([events().length, events().at(-1)?.detail], [2_000, 'later']);
+  db.close();
+});
+
 test('the cost backfill prices only the jev rows that kept tokens and lost their cost', () => {
   const raw = new DatabaseSync(':memory:');
   // A database as the release before the backfill left it: migrated up to it, not migrated whole and

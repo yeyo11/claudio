@@ -74,6 +74,8 @@ import { pruneWebhookDeliveries } from './webhook-store.ts';
  */
 
 const KEEP_ROTATION_EVENTS = 2_000;
+/** How long a usage reading stays in the history: well past the 30 days the chart reaches */
+const KEEP_USAGE_MS = 90 * 24 * 60 * 60 * 1000;
 /** Guard events kept: the newest rows */
 export const KEEP_GUARD_EVENTS = 20_000;
 /** Agents' reads of teammates' copies kept: the newest rows */
@@ -2241,7 +2243,7 @@ function isConstraintError(err: unknown): boolean {
 export class Db {
   private readonly db: DatabaseSync;
   private auditWrites = 0;
-  private readonly movesPruneTimer: NodeJS.Timeout;
+  private readonly historyPruneTimer: NodeJS.Timeout;
 
   constructor(config: CoreConfig) {
     this.db = new DatabaseSync(join(config.dataDir, 'wrapper.db'));
@@ -2257,10 +2259,10 @@ export class Db {
     pruneWebhookDeliveries(this.db);
     pruneGuardEvents(this.db);
     pruneAgentReads(this.db);
-    this.pruneProviderMoves();
+    this.pruneHistory();
     // A server that stays up for weeks prunes the history daily too; unref'd so it never keeps a process alive
-    this.movesPruneTimer = setInterval(() => this.pruneProviderMoves(), 24 * 60 * 60 * 1000);
-    this.movesPruneTimer.unref();
+    this.historyPruneTimer = setInterval(() => this.pruneHistory(), 24 * 60 * 60 * 1000);
+    this.historyPruneTimer.unref();
   }
 
   /**
@@ -2286,6 +2288,12 @@ export class Db {
       this.db.exec('ROLLBACK');
       throw err;
     }
+  }
+
+  private pruneHistory(): void {
+    this.pruneProviderMoves();
+    this.pruneRotationEvents();
+    this.pruneUsageHistory(new Date(Date.now() - KEEP_USAGE_MS).toISOString());
   }
 
   // ---------- rotation events ----------
@@ -3708,7 +3716,7 @@ export class Db {
   }
 
   close(): void {
-    clearInterval(this.movesPruneTimer);
+    clearInterval(this.historyPruneTimer);
     this.db.close();
   }
 }

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-11-21T00:00:00Z
+updated_at: 2026-12-05T12:00:00Z
 tags:
     - accounts
     - rotation
@@ -351,8 +351,9 @@ draws a bar for the session, the week and each scoped limit ("7 days · Fable") 
 (neutral under 60 %, warn from 60 %, bad from 75 %), then the credits line and how old the reading is.
 
 The latest reading per account is `<data>/accounts/limits.json`; the history is the `usage_history`
-rows and each switch or wait a `rotation_events` row. An account with neither reading is `unknown`,
-and an unknown account is allowed.
+rows and each switch or wait a `rotation_events` row. Both are trimmed when the database opens and
+once a day: readings older than 90 days go, and the newest 2,000 events stay. An account with neither
+reading is `unknown`, and an unknown account is allowed.
 
 ## Sign-in state
 
