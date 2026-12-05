@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { useNavigate } from 'react-router-dom';
 import { api, keys, useOverview } from '../../../api';
 import { ChatToolsPicker, type ToolChoices } from '../../../components/ChatToolsPicker';
@@ -81,7 +82,7 @@ export function WorkOnDialog({ item, onClose }: { item: Pick<WorkItem, 'id' | 'k
               aria-label={tn('new.permissionMode')}
               value={permissionMode}
               onChange={setPermissionMode}
-              options={[{ value: '', label: tn('new.permissionModeDefault', { mode: defaultMode }) }, ...PERMISSION_MODES.map((m) => ({ value: m, label: m }))]}
+              options={[{ value: '', label: tn('new.permissionModeDefault', { mode: modeLabel(defaultMode) }) }, ...PERMISSION_MODES.map((m) => ({ value: m, label: modeLabel(m) }))]}
             />
           </Field>
         </div>

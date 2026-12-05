@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { api, keys, useOrchestrations } from '../../api';
 import { EffortField } from '../../components/EffortPicker';
 import { isEffort } from '@claudio/shared';
@@ -360,7 +361,7 @@ export function ScheduleForm({ schedule, initialCron, defaultCwd, onClose }: { s
               aria-label={t('form.permissionMode')}
               value={permissionMode}
               onChange={setPermissionMode}
-              options={PERMISSION_MODES.map((mode) => ({ value: mode, label: mode }))}
+              options={PERMISSION_MODES.map((mode) => ({ value: mode, label: modeLabel(mode) }))}
             />
           </Field>
         </div>

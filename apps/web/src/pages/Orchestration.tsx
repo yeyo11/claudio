@@ -14,6 +14,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, keys, useOrchestrations, useProjects } from '../api';
 import { ActivityTicker } from '@claudio/ui/components/ActivityTicker';
@@ -354,7 +355,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
                   <Select<PermissionMode | ''>
                     value={permissionMode}
                     onChange={setPermissionMode}
-                    options={[{ value: '', label: t('config:orchestration.default') }, ...PERMISSION_MODES.map((m) => ({ value: m, label: m }))]}
+                    options={[{ value: '', label: t('config:orchestration.default') }, ...PERMISSION_MODES.map((m) => ({ value: m, label: modeLabel(m) }))]}
                   />
                 </Field>
                 <Field label={t('config:orchestration.engine')} hint={engineReason ? t('config:orchestration.plannerReason', { reason: engineReason }) : undefined}>

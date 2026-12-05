@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { SendHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, keys, useOverview } from '../../../api';
 import { ChatToolsPicker, type ToolChoices } from '../../../components/ChatToolsPicker';
@@ -54,9 +55,10 @@ export default function QuickStartWidget({ project, title, id }: WidgetProps) {
     const found = presets.data?.presets.find((p) => p.id === presetId);
     return found ? found.name : t('widgets.quickStart.noPreset');
   })();
+  const mode = permissionMode || overview.data?.system.defaultPermissionMode;
   const status = [
     model.trim() || t('widgets.quickStart.defaultModel'),
-    permissionMode || overview.data?.system.defaultPermissionMode || t('widgets.quickStart.defaultMode'),
+    mode ? modeLabel(mode) : t('widgets.quickStart.defaultMode'),
     presetName,
     tools.mcp ? t('widgets.quickStart.mcpChosen', { count: tools.mcp.servers.length }) : t('widgets.quickStart.mcpDefault'),
   ].join(' · ');
@@ -106,8 +108,8 @@ export default function QuickStartWidget({ project, title, id }: WidgetProps) {
                 value={permissionMode}
                 onChange={setPermissionMode}
                 options={[
-                  { value: '', label: t('chats:new.permissionModeDefault', { mode: overview.data?.system.defaultPermissionMode ?? '…' }) },
-                  ...PERMISSION_MODES.map((m) => ({ value: m, label: m })),
+                  { value: '', label: t('chats:new.permissionModeDefault', { mode: modeLabel(overview.data?.system.defaultPermissionMode ?? '…') }) },
+                  ...PERMISSION_MODES.map((m) => ({ value: m, label: modeLabel(m) })),
                 ]}
               />
             </Field>
