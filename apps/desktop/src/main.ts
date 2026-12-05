@@ -44,7 +44,7 @@ import {
   type UpdaterEngine,
   type UpdateState,
 } from './updater.ts';
-import { openPathFromArgv, relaunchArgs, reopenPlan } from './window-lifecycle.ts';
+import { closeWith, openPathFromArgv, relaunchArgs, reopenPlan } from './window-lifecycle.ts';
 import { restoreWindowState } from './window-state.ts';
 import { errorMessage } from '@claudio/shared';
 
@@ -990,9 +990,7 @@ function createWindow(): void {
       return { action: 'deny' };
     });
     // The server goes with the main window: nothing is left for a terminal window to attach to
-    win?.once('closed', () => {
-      if (!child.isDestroyed()) child.close();
-    });
+    if (win) closeWith(win, child);
   });
 
   // The server can vanish under a loaded page (e.g. reload after a crash): offer a restart instead of Chromium's error page

@@ -50,3 +50,24 @@ export function openPathFromArgv(argv: readonly string[]): string | null {
   }
   return null;
 }
+
+/** What `closeWith` uses of an Electron window */
+export interface ClosableWindow {
+  once(event: 'closed', listener: () => void): unknown;
+  removeListener(event: 'closed', listener: () => void): unknown;
+  isDestroyed(): boolean;
+  close(): void;
+}
+
+/**
+ * Closes `child` when `parent` closes. A child closed first takes its listener off the parent: the
+ * main window lives much longer than the terminal windows detached from it, and would otherwise keep
+ * one listener, and the closed window with it, for each of them.
+ */
+export function closeWith(parent: ClosableWindow, child: ClosableWindow): void {
+  const closeChild = (): void => {
+    if (!child.isDestroyed()) child.close();
+  };
+  parent.once('closed', closeChild);
+  child.once('closed', () => void parent.removeListener('closed', closeChild));
+}
