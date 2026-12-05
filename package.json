@@ -28,18 +28,40 @@
     "desktop:dist": "pnpm --filter @claudio/desktop dist:linux"
   },
   "pnpm": {
-    "//": "undici arrives with the Scalar docs viewer and every 7.x below 7.30.1 carries advisories pnpm audit reports as high (7.30.1 fixes GHSA-xjj6-f33q-929c, a denial of service through excessive content-encodings). Nothing here calls undici on purpose (the OIDC verifier goes through globalThis.fetch), but it ships in the image. Caret and not >=: undici 8 is a major the Scalar packages were not written against. CI runs pnpm audit --audit-level=high, so the next one fails a pull request instead of waiting for an audit. source-map-js reaches the tree through vite > postcss; 1.2.1 has GHSA-68fv-2mgg-jv7q (event-loop denial of service through source-map section offsets) and 1.2.2 patches it within the same major.",
+    "//": "undici arrives with the Scalar docs viewer and every 7.x below 7.30.1 carries advisories pnpm audit reports as high (7.30.1 fixes GHSA-xjj6-f33q-929c, a denial of service through excessive content-encodings). Nothing here calls undici on purpose (the OIDC verifier goes through globalThis.fetch), but it ships in the image. Caret and not >=: undici 8 is a major the Scalar packages were not written against. CI runs pnpm audit --audit-level=high, so the next one fails a pull request instead of waiting for an audit. source-map-js reaches the tree through vite > postcss; 1.2.1 has GHSA-68fv-2mgg-jv7q (event-loop denial of service through source-map section offsets) and 1.2.2 patches it within the same major. cross-spawn 7.0.x (eslint, electron-builder) and minimatch 11.0.x (@fastify/static > glob) carry advisories patched within their major.",
     "overrides": {
       "undici": "^7.30.1",
-      "source-map-js": "^1.2.2"
+      "source-map-js": "^1.2.2",
+      "cross-spawn": "^7.1.1",
+      "minimatch@^11.0.0": "^11.0.8",
+      "tar@^7.0.0": "^7.5.24"
     },
     "auditConfig": {
       "ignoreGhsas": [
         "GHSA-ch52-4w7c-c8xp",
-        "GHSA-fc5q-39xc-vjpf"
+        "GHSA-fc5q-39xc-vjpf",
+        "GHSA-25mm-r35j-6hgm",
+        "GHSA-3wwj-8j6r-q339",
+        "GHSA-4pf9-5fpx-xmr6",
+        "GHSA-6wwr-g865-f46r",
+        "GHSA-72fp-85cc-g945",
+        "GHSA-7c32-79xj-j3jp",
+        "GHSA-9239-v992-p74f",
+        "GHSA-98v3-7xjr-fg83",
+        "GHSA-9hmx-4f52-v64x",
+        "GHSA-ffhw-4r4q-5cwv",
+        "GHSA-gvrf-jx37-rjv5",
+        "GHSA-hqgx-p3r3-2cfg",
+        "GHSA-jmj2-9c5q-vw73",
+        "GHSA-mhqm-9wj8-w7r4",
+        "GHSA-mpg7-vg3p-wc3m",
+        "GHSA-qv2w-fc3h-pm27",
+        "GHSA-rgjp-p5j7-w36x",
+        "GHSA-wpwg-r92p-fjjh",
+        "GHSA-xm6h-2993-3ch9"
       ]
     },
-    "//auditConfig": "GHSA-ch52-4w7c-c8xp (http-cache-semantics <=4.2.0, max-stale) has no patched release. It reaches the tree only through apps/desktop's electron-builder (@electron/get > got > cacheable-request), a dev dependency that downloads Electron while packaging the desktop app: no server, image or app code uses it, and there is no shared cache to leak across users. Remove this entry once a patched http-cache-semantics exists and override to it instead. GHSA-fc5q-39xc-vjpf (picomatch <=4.0.7, ReDoS through single-branch repeated extglobs) has no patched release either: 4.0.7 is the latest published. It reaches the tree only through apps/desktop's electron-builder (app-builder-lib > @electron/rebuild > node-gyp > tinyglobby), which matches globs written in the build configuration while packaging, never input from a person or a network, and nothing in the server, image or app code loads it. Remove this entry once a patched picomatch exists."
+    "//auditConfig": "GHSA-ch52-4w7c-c8xp (http-cache-semantics <=4.2.0, max-stale) has no patched release. It reaches the tree only through apps/desktop's electron-builder (@electron/get > got > cacheable-request), a dev dependency that downloads Electron while packaging the desktop app: no server, image or app code uses it, and there is no shared cache to leak across users. Remove this entry once a patched http-cache-semantics exists and override to it instead. GHSA-fc5q-39xc-vjpf (picomatch <=4.0.7, ReDoS through single-branch repeated extglobs) has no patched release either: 4.0.7 is the latest published. It reaches the tree only through apps/desktop's electron-builder (app-builder-lib > @electron/rebuild > node-gyp > tinyglobby), which matches globs written in the build configuration while packaging, never input from a person or a network, and nothing in the server, image or app code loads it. Remove this entry once a patched picomatch exists. The 19 node-tar entries (GHSA-25mm-r35j-6hgm to GHSA-xm6h-2993-3ch9) are patched only in tar 8. tar reaches the tree only through apps/desktop's electron-builder (app-builder-lib and @electron/rebuild > node-gyp), a dev dependency that unpacks build tooling and Node headers while packaging; no server, image or app code loads it. Overriding to tar 8 breaks node-gyp 12.4.0 (`node-gyp install` fails with `extract needs input or file`). Remove these entries once node-gyp and app-builder-lib depend on tar 8."
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
