@@ -13,6 +13,7 @@
  * `data-hidden` on `<html>` follows the tab's visibility: `styles/motion.css` pauses every
  * animation while it is set, so a tab left open in the background is not burning frames.
  */
+import { MotionGlobalConfig } from 'motion/react';
 import { useSyncExternalStore } from 'react';
 
 export type MotionLevel = 'full' | 'subtle' | 'off';
@@ -41,6 +42,9 @@ const effective = (): MotionLevel => (osReduced?.matches ? 'off' : preference);
 
 function apply(): void {
   document.documentElement.dataset.motion = effective();
+  // The motion library animates from script, which no stylesheet reaches, and its `useReducedMotion`
+  // asks the operating system alone. Told here, every animation of it jumps to its end at `off`.
+  MotionGlobalConfig.skipAnimations = effective() === 'off';
 }
 
 function notify(): void {

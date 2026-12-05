@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-11-21T00:30:00Z
+updated_at: 2026-12-05T00:00:00Z
 tags:
     - design-system
     - web
@@ -2363,7 +2363,9 @@ Every loop respects the motion setting:
 
 - **`[data-motion='subtle']`:** transitions only. No loops, no energy, no ping, no shimmer, and the
   braille glyph holds still.
-- **`[data-motion='off']`** and **`prefers-reduced-motion`:** nothing animates.
+- **`[data-motion='off']`** and **`prefers-reduced-motion`:** nothing animates. The stylesheet stops
+  what CSS moves; the `motion` library animates from script, so `lib/motion.ts` tells it to jump to
+  the end of every animation (`MotionGlobalConfig.skipAnimations`) while the level is `off`.
 - **Background tab:** no loop (`data-hidden`): each animation gets one pass at most, never a pause,
   so an entrance that starts invisible still ends visible.
 

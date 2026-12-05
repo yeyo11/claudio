@@ -88,3 +88,35 @@ test('a hidden tab is marked, so the stylesheet can pause every loop, and unmark
   setHidden(false);
   assert.equal(root.dataset.hidden, 'false');
 });
+
+// Node draws no frames and the motion library asks for them when it is first imported, so give it a clock
+Object.assign(globalThis, { requestAnimationFrame: (run: (time: number) => void) => setTimeout(() => run(performance.now()), 16) });
+
+/** What the motion library has reached of a ten-second count, a quarter of a second in */
+async function reachedByTheLibrary(): Promise<number> {
+  const { animate } = await import('motion/react');
+  let reached = 0;
+  const controls = animate(0, 100, { duration: 10, ease: 'linear', onUpdate: (value) => (reached = value) });
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  controls?.stop();
+  return reached;
+}
+
+test('at off the motion library jumps to the end, and animates again once the level is back', async () => {
+  const { setMotionPreference } = await load({ stored: 'off' });
+  assert.equal(await reachedByTheLibrary(), 100);
+  setMotionPreference('full');
+  assert.ok((await reachedByTheLibrary()) < 50);
+  setMotionPreference('off');
+  assert.equal(await reachedByTheLibrary(), 100);
+});
+
+test('the operating system asking for reduced motion stops the motion library too', async () => {
+  await load({ reduced: true });
+  assert.equal(await reachedByTheLibrary(), 100);
+});
+
+test('at subtle the motion library still runs its transitions', async () => {
+  await load({ stored: 'subtle' });
+  assert.ok((await reachedByTheLibrary()) < 50);
+});
