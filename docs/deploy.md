@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-21T07:35:14Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-06T00:00:00Z
 tags:
     - deploy
     - docker
@@ -330,6 +330,12 @@ What the headless profile requires and changes:
   restarted.
 - **Retention.** A chat idle 30 days (`CLAUDIO_CHAT_RETENTION_DAYS`) is deleted, with the CLI's
   session file, since both hold what it read of a repository.
+- **Uploads are not covered by retention.** Files attached to messages live in `/data/uploads/`, one
+  folder per upload (`<id>/` with the file and its `meta.json`), and nothing removes them: not when
+  their chat is deleted, retired or aged out. On a long-lived headless install the folder only
+  grows. Clear it by hand when it matters: a folder whose id no chat message refers to any more is
+  safe to delete, and so is the whole directory when no chat is running (a chat that read an
+  upload earlier then finds the file missing).
 - **Workspaces live in `/workspaces`** inside the container, not on a volume: each is a copy, gone two
   hours after its last use.
 
