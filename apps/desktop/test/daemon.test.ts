@@ -203,7 +203,12 @@ test('the daemon leaves daemon.json, owner-only, with its pid, start time, proto
   assert.equal(record.unit, 'claudio-daemon-test.service');
   assert.equal(record.url, null, 'no server listens before a window hands its facts');
   assert.ok(record.token.length >= 40);
-  assert.notEqual(harness().daemon.state().token, record.token, 'every daemon has its own credential');
+  const other = harness();
+  assert.notEqual(other.daemon.state().token, record.token, 'every daemon has its own credential');
+  // Left running it keeps its socket open, and the runner then never ends without --test-force-exit
+  await until(() => readDaemonRecord(other.dir) !== null);
+  await other.daemon.stop('detach');
+  await other.exit;
   await h.daemon.stop('detach');
   assert.equal(await h.exit, 0);
   assert.equal(readDaemonRecord(h.dir), null, 'the record goes with the daemon that wrote it');
