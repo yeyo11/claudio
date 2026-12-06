@@ -1127,7 +1127,7 @@
     "rules_one": "{{count}} regla",
     "rules_other": "{{count}} reglas",
     "defaultMode": "Modo predeterminado",
-    "defaultModeHint": "permissions.defaultMode: cómo se tratan las llamadas a herramientas cuando no coincide ninguna regla.",
+    "defaultModeHint": "permissions.defaultMode: cómo se tratan las llamadas a herramientas cuando no coincide ninguna regla. Se aplica al CLI fuera de Claudio; los chats que inicia Claudio usan el modo de permisos predeterminado de Claudio.",
     "ruleSyntax": "Sintaxis de las reglas: <mono>Tool</mono> o <mono>Tool(specifier)</mono>, p. ej. <mono>Bash(git status)</mono>, <mono>Bash(npm run test:*)</mono>, <mono>Read(./secrets/**)</mono>, <mono>WebFetch(domain:example.com)</mono>, <mono>mcp__server__tool</mono>. Deny gana a ask y ask gana a allow.",
     "ruleLists": {
       "allow": "Permitir · Se ejecuta sin preguntar",

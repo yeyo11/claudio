@@ -1127,7 +1127,7 @@
     "rules_one": "{{count}} rules",
     "rules_other": "{{count}} rules",
     "defaultMode": "Default mode",
-    "defaultModeHint": "permissions.defaultMode: how tool calls are handled when no rule matches.",
+    "defaultModeHint": "permissions.defaultMode: how tool calls are handled when no rule matches. It applies to the CLI outside Claudio; chats Claudio starts use Claudio's own default permission mode.",
     "ruleSyntax": "Rule syntax: <mono>Tool</mono> or <mono>Tool(specifier)</mono>, e.g. <mono>Bash(git status)</mono>, <mono>Bash(npm run test:*)</mono>, <mono>Read(./secrets/**)</mono>, <mono>WebFetch(domain:example.com)</mono>, <mono>mcp__server__tool</mono>. Deny wins over ask, ask wins over allow.",
     "ruleLists": {
       "allow": "Allow · Runs without asking",
