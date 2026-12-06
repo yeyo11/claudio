@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-11-21T00:00:00Z
+updated_at: 2026-12-06T00:00:00Z
 tags:
     - accounts
     - rotation
@@ -659,6 +659,9 @@ tell a refused credential from an unreachable network. The four raw answers are 
   ids of those chats in `chats` (`AccountInUseResponse`): stop them or move them first. Before this
   a removed account made the next result of that chat throw inside the fold and take the server
   down.
+- **Removing the only account a rotation rule allows** answers `409 account-only-allowed` and names
+  the rule: with its `order` emptied the rule would allow no account, and the API itself refuses to
+  save such a rule. Add another account to the rule, or delete the rule, and remove it again.
 
 Settings are `<data>/accounts.json` (`GET`/`PUT /accounts/settings`): `rotateOnLimit`, `threshold`,
 `hysteresis`, `cooldownSeconds`, `strategy`, `preferred` and `order`.

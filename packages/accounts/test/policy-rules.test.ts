@@ -99,10 +99,12 @@ describe('project rules in a policy', () => {
     assert.deepEqual(after?.order, [a]);
     // The reserve sits on the first of the order now
     assert.deepEqual(after?.reserve, { percent: 10 });
+    // The only account the rule allows stays until the rule is changed: an empty order would allow none
+    await assert.rejects(s.remove(a), /only one allowed by a rotation rule/);
+    assert.deepEqual(s.policyFor('rm')?.order, [a]);
+    await s.deletePolicy(p.id);
     await s.remove(a);
-    const empty = s.policyFor('rm');
-    assert.equal(empty?.id, p.id);
-    assert.equal(empty?.reserve, undefined);
+    assert.equal(s.policyFor('rm'), null);
   });
 
   it('reads a hand-edited file defensively: a bad preferred or reserve is dropped, not trusted', async () => {
