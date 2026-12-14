@@ -1,0 +1,9 @@
+{
+  "name": "claudio-run-query-bench",
+  "private": true,
+  "type": "module",
+  "description": "Prototype and measurement for docs/plans/cli-tools-audit.md (Part B); not a workspace package",
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
+  }
+}
