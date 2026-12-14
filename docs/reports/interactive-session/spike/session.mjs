@@ -20,7 +20,6 @@ export function loadPty() {
   const candidates = [
     process.env.SPIKE_NODE_PTY,
     join(here, '../../../../packages/core/package.json'),
-    '/home/yeyo/Escritorio/claudio/packages/core/package.json',
   ].filter(Boolean);
   for (const c of candidates) {
     try {
