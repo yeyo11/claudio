@@ -1893,12 +1893,30 @@ export const AUDIT_ROUTE_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m =
 /** The migration that moved anonymous refusals into their own ring: a test starts a database from just before it */
 export const AUDIT_REFUSALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE audit_refusals')) + 1;
 
+/** How long a process opening the database waits for another one's upgrade before it gives up */
+const MIGRATION_BUSY_TIMEOUT_MS = 60_000;
+
 /**
  * Applies the migrations a database has not run yet, up to schema version `until` (every one by
  * default). Exported so a test can build a database as an older release left it.
  */
 export function migrate(db: DatabaseSync, until = MIGRATIONS.length): void {
   const target = Math.min(until, MIGRATIONS.length);
+  // A process that finds another one upgrading waits for its whole chain, not for one write: SQLite's
+  // lock is not fair, and the upgrading process takes it back between two migrations before a waiter's
+  // busy handler wakes up. On a loaded machine (or a big database) that chain outlasts the usual
+  // busy_timeout, and the second process would fail to start with "database is locked"
+  const row = db.prepare('PRAGMA busy_timeout').get() as Record<string, unknown> | undefined;
+  const previous = Number(Object.values(row ?? {})[0] ?? 0);
+  db.exec(`PRAGMA busy_timeout = ${String(MIGRATION_BUSY_TIMEOUT_MS)}`);
+  try {
+    migrateUnder(db, target);
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${String(previous)}`);
+  }
+}
+
+function migrateUnder(db: DatabaseSync, target: number): void {
   for (;;) {
     // One transaction per migration: a failure leaves user_version behind, never half a schema.
     // IMMEDIATE, and the version read inside it: two processes opening an old database at once

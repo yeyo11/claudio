@@ -506,3 +506,38 @@ describe('models from initialize', () => {
     assert.deepEqual(parseInitialize({}).models, []);
   });
 });
+
+describe('the store against reads of its own file', () => {
+  it('an account being added survives the reloads every request makes while it is written', async () => {
+    const own = mkdtempSync(join(tmpdir(), 'accounts-reload-'));
+    try {
+      const s = new AccountStore({ dataDir: join(own, 'data'), defaultDir, claude: FAKE, env: env() });
+      await s.add({ kind: 'token', alias: 'first', secret: 'sk-first' });
+      let done = false;
+      const adding = s.add({ kind: 'token', alias: 'second', secret: 'sk-second' }).finally(() => (done = true));
+      // GET /accounts re-reads the file: one such request on every turn of the loop while the add is under way
+      while (!done) {
+        s.reload();
+        await new Promise((r) => setImmediate(r));
+      }
+      const second = await adding;
+      s.reload();
+      assert.ok(s.list().some((a) => a.id === second.id), 'the new account is listed');
+      assert.ok(readFileSync(join(own, 'data', 'accounts.json'), 'utf8').includes(second.id), 'and written');
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+
+  it('saves that overlap land in the order they were made, so the file ends with the latest state', async () => {
+    const own = mkdtempSync(join(tmpdir(), 'accounts-order-'));
+    try {
+      const s = new AccountStore({ dataDir: join(own, 'data'), defaultDir, claude: FAKE, env: env() });
+      const made = await Promise.all(['a', 'b', 'c', 'd'].map((alias) => s.add({ kind: 'token', alias, secret: `sk-${alias}` })));
+      const file = readFileSync(join(own, 'data', 'accounts.json'), 'utf8');
+      for (const a of made) assert.ok(file.includes(a.id), `${a.alias ?? a.id} is in the file`);
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+});

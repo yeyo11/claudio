@@ -76,7 +76,8 @@ jobs:
         run: |
           sha=$(sed -n 's/^ARG CLAUDE_CODE_INSTALLER_SHA256=//p' docker/Dockerfile)
           test -n "$sha"
-          curl -fsSL -o /tmp/claude-install.sh https://claude.ai/install.sh
+          # A TLS handshake cut short (curl exit 35) failed a shard once: retried like any transient error
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /tmp/claude-install.sh https://claude.ai/install.sh
           echo "$sha  /tmp/claude-install.sh" | sha256sum -c -
           bash /tmp/claude-install.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

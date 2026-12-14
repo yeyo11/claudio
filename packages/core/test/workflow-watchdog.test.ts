@@ -57,6 +57,7 @@ function rig() {
   return {
     open,
     graph,
+    records,
     release: () => writeFileSync(join(records, 'release'), ''),
     close: () => {
       for (const core of cores) {
@@ -120,6 +121,27 @@ test("a workflow whose end only its record tells is settled from the record, and
     assert.equal(done.status, 'completed', JSON.stringify(done.tasks.map((t) => [t.id, t.status, t.error])));
     assert.deepEqual(states(done), [['one', 'completed']]);
     await until(() => core.runtime.get(leadOf(done))?.pid === null, 'the leftover lead to be stopped');
+  } finally {
+    r.close();
+  }
+});
+
+test('a graph launched before the start-up recovery ran keeps its watcher, and still settles from a record written before it', async () => {
+  const r = rig();
+  try {
+    const core = r.open();
+    core.orchestrator.workflowGraceMs = 300;
+    const started = r.graph(core, { one: 'fine LINGER QUIET-END' });
+    // The recovery runs once the chats are restored, which a loaded machine delays past the end of a
+    // quick workflow: it must not follow the graph afresh, or the end the record already holds is older
+    // than the watch and is never taken
+    await until(() => {
+      const lead = core.orchestrator.get(started.id)?.workflow?.runId;
+      return lead && existsSync(join(r.records, `${lead}.json`));
+    }, 'the workflow to write its record');
+    core.orchestrator.recover();
+    const done = await ended(core, started.id, 90_000);
+    assert.equal(done.status, 'completed', JSON.stringify(done.tasks.map((t) => [t.id, t.status, t.error])));
   } finally {
     r.close();
   }

@@ -440,6 +440,11 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
      * in the portalled menu. A synthetic click takes Radix's touch path, which opens and selects.
      */
     async select(triggerSelector, optionText) {
+      // A trigger disabled while its form saves (a rule the server already stored, whose answer the
+      // page has not heard yet) swallows the click, and the menu it should open never comes
+      await this.waitFor(`const el=document.querySelector(${JSON.stringify(triggerSelector)});return !!el && !el.disabled && !el.hasAttribute('data-disabled');`, {
+        label: `an enabled ${triggerSelector}`,
+      });
       await this.click(triggerSelector, undefined, 300);
       await this.click('[role=listbox] [role=option]', optionText, 400);
     },
@@ -501,6 +506,12 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
      * trimmed to what is needed to fix them. `rules` is axe's own `{ id: { enabled } }` map.
      */
     async axe({ include, rules = {} } = {}) {
+      // A toast fades in and out on opacity, which reduced motion keeps: scanned half faded, its text
+      // reads as low contrast. Wait for every toast to be fully shown, or gone
+      await this.waitFor(`return [...document.querySelectorAll('.toasts .toast')].every((t) => getComputedStyle(t).opacity === '1')`, {
+        timeout: 5000,
+        label: 'the toasts to settle before axe scans',
+      }).catch(() => undefined);
       const loaded = await send('Runtime.evaluate', { expression: `typeof window.axe === 'object'`, returnByValue: true });
       if (!loaded.result.result.value) {
         const injected = await send('Runtime.evaluate', { expression: axeScript() });

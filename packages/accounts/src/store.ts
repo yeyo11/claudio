@@ -298,6 +298,10 @@ export class AccountStore {
    * the terminal wakes the work waiting for one.
    */
   reload(): void {
+    // A write of ours still on its way carries every change made here, and the file read now would be
+    // an older copy of it: adopting that would drop the change from memory (an account just added
+    // missing from the list served right after) until the next read
+    if (this.writing > 0) return;
     if (!existsSync(this.file)) return;
     let text: string;
     try {
@@ -320,13 +324,29 @@ export class AccountStore {
   /** The file as last read or written, to tell another process's write from none */
   private lastText: string | null = null;
 
-  private async save(): Promise<void> {
+  /** Writes started and not finished yet */
+  private writing = 0;
+  /** The last write in line: each waits for the one before, so they land in the order they were made */
+  private writes: Promise<void> = Promise.resolve();
+
+  private save(): Promise<void> {
     // Only the settings the person stored: a key left out reads as its default, today's or a later one
     const settings = Object.fromEntries(SETTING_KEYS.filter((key) => this.settingKeys.has(key)).map((key) => [key, this.stored.settings[key]]));
     const text = `${JSON.stringify({ ...this.stored, settings }, null, 2)}\n`;
-    await writeAtomic(this.file, text, 0o600);
-    this.lastText = text;
-    this.changed();
+    // Some saves are not awaited (the links a run's reconcile records): two writes in flight could
+    // rename out of order and leave the file with the older state, which the next reload then serves
+    this.writing += 1;
+    const write = this.writes.catch(() => undefined).then(async () => {
+      try {
+        await writeAtomic(this.file, text, 0o600);
+        this.lastText = text;
+      } finally {
+        this.writing -= 1;
+      }
+      this.changed();
+    });
+    this.writes = write;
+    return write;
   }
 
   /**
@@ -576,10 +596,13 @@ export class AccountStore {
     const id = `acc-${randomUUID().slice(0, 8)}`;
     const dir = this.dirOf(id);
     const mode = this.stored.settings.newAccountConfig;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    // The secret goes first: from the record's push to its save nothing may wait, or a reload in between
+    // (any request re-reads the file) would take the account back out before it is written
+    if (request.kind !== 'login') await writeAtomic(join(dir, SECRET_FILE), `${request.secret?.trim()}\n`, 0o600);
     this.stored.accounts.push({ id, kind: request.kind, alias, enabled: true, links: [], identity: { ...NO_IDENTITY, signedIn: request.kind !== 'login' }, config: { mode } });
     // The links join the record as they are made; a failure leaves no half-made account behind
     try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
       // An account born independent starts where one that turns independent does: from a copy (D2)
       if (mode === 'independent') {
         const aside = join(dir, ASIDE_DIR, asideStamp());
@@ -587,7 +610,6 @@ export class AccountStore {
         if (failed.length) throw new Error(`could not copy the shared configuration into ${dir}: ${failed.map((s) => s.name).join(', ')}`);
       }
       this.reconcile(id, { save: false });
-      if (request.kind !== 'login') await writeAtomic(join(dir, SECRET_FILE), `${request.secret?.trim()}\n`, 0o600);
     } catch (error) {
       this.stored.accounts = this.stored.accounts.filter((x) => x.id !== id);
       throw error;

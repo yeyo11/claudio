@@ -844,8 +844,13 @@ export class Orchestrator {
   recover(): void {
     this.closeStepWaits();
     for (const orch of this.items.values()) {
-      // A workflow kept running through the restart waits for its limit: watched again, so it is never left unwatched
-      if (orch.status === 'running' && orch.engine === 'workflow' && orch.workflow?.runId) this.followWorkflow(orch, orch.workflow.runId);
+      // A workflow kept running through the restart waits for its limit: watched again, so it is never left
+      // unwatched. Only one with no watcher: recovery runs once the chats are restored, and a graph launched
+      // before that is already followed. Following it afresh would move the time its record must postdate
+      // past an end already written, and the graph would never settle from it
+      if (orch.status === 'running' && orch.engine === 'workflow' && orch.workflow?.runId && !this.workflowWatchers.has(orch.id) && !this.workflowLaunching.has(orch.id)) {
+        this.followWorkflow(orch, orch.workflow.runId);
+      }
       if (orch.status !== 'running' || orch.engine !== 'graph') continue;
       // A task that waits for a limit to reset was not cut off: the rotation re-arms the wait and replays
       // its turn, so it stays running rather than go on in a second execution
