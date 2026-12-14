@@ -1,0 +1,5 @@
+{
+  "aliveAfterBusySigint": false,
+  "turnAfterSigint": false,
+  "aliveAfterIdleSigint": null
+}

@@ -1,0 +1,11 @@
+{
+  "/model sonnet": [
+    "PreModelSwitch command claude-sonnet-5-5",
+    "PostModelSwitch command claude-sonnet-5-5"
+  ],
+  "/effort low": [],
+  "/model haiku": [
+    "PreModelSwitch command claude-haiku-5-5",
+    "PostModelSwitch command claude-haiku-5-5"
+  ]
+}

@@ -1,0 +1,716 @@
+{
+  "file": "/tmp/is-spike/results/conversation.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 5,
+      "min": 118,
+      "p50": 126,
+      "p90": 512,
+      "max": 512
+    },
+    "toolUse": {
+      "n": 4,
+      "min": 58,
+      "p50": 127,
+      "p90": 148,
+      "max": 148
+    },
+    "toolResult": {
+      "n": 4,
+      "min": 59,
+      "p50": 147,
+      "p90": 171,
+      "max": 171
+    },
+    "finalText": {
+      "n": 5,
+      "min": -6,
+      "p50": 60,
+      "p90": 83,
+      "max": 83
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 6,
+    "MessageDisplay": 6,
+    "Stop": 5,
+    "PreToolUse": 4,
+    "PermissionRequest": 1,
+    "PostToolUse": 4,
+    "PostToolBatch": 4,
+    "SubagentStop": 3,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 6,
+    "permission-mode": 6,
+    "session-owner": 6,
+    "file-history-snapshot": 6,
+    "user": 9,
+    "attachment": 25,
+    "data-flow-records": 14,
+    "atis-latch": 6,
+    "last-prompt": 6,
+    "ai-title": 5,
+    "api-request-shape": 1,
+    "api-request-blob": 9,
+    "api-request": 9,
+    "assistant": 10,
+    "system": 10,
+    "tools-used": 2,
+    "queue-operation": 2,
+    "cost-state": 2
+  },
+  "messageDisplayCalls": 6,
+  "ptyBytesDrainedNotRead": 47158,
+  "costUSD": 0.013121199999999998
+}
+user: Reply with exactly the word: pong
+assistant: pong
+user: Use the Bash tool to run `echo spike > made-by-bash.txt && cat made-by
+  tool_use Bash d2WQMG {"command":"echo spike > made-by-bash.txt && cat made-by-bas
+  tool_result d2WQMG: "spike"
+assistant: done
+user: Use the Bash tool to run `echo forbidden`. If it is denied, say "denie
+  tool_use Bash 7wMYtA {"command":"echo forbidden","description":"Print forbidden"}
+  tool_result 7wMYtA: "forbidden"
+assistant: The command ran and printed `forbidden`. It was not denied, so I did n
+user: Use the Bash tool to run `sleep 6 && echo slept`, then say finished.
+  tool_use Bash Xr4rSG {"command":"sleep 6 && echo slept","description":"Sleep 6 se
+  tool_result Xr4rSG: "slept"
+  thinking (0 chars)
+assistant: queued
+
+finished
+user: Use the AskUserQuestion tool to ask me one question: which colour I pr
+  tool_use AskUserQuestion M5jqBa {"questions":[{"question":"Which colour do you prefer?","hea
+  tool_result M5jqBa: "Your questions have been answered: \"Which colour do you pr
+assistant: You chose blue.
+
+{
+  "file": "/tmp/is-spike/results/input.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 29,
+      "min": 110,
+      "p50": 124,
+      "p90": 153,
+      "max": 552
+    },
+    "toolUse": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "max": null
+    },
+    "toolResult": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "max": null
+    },
+    "finalText": {
+      "n": 30,
+      "min": -42,
+      "p50": 60,
+      "p90": 78,
+      "max": 92
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 29,
+    "MessageDisplay": 33,
+    "Stop": 30,
+    "SubagentStop": 26,
+    "Notification": 1,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 12,
+    "permission-mode": 12,
+    "session-owner": 12,
+    "file-history-snapshot": 30,
+    "user": 31,
+    "attachment": 44,
+    "data-flow-records": 40,
+    "atis-latch": 12,
+    "last-prompt": 12,
+    "ai-title": 11,
+    "api-request-shape": 1,
+    "api-request-blob": 7,
+    "api-request": 30,
+    "assistant": 32,
+    "system": 62,
+    "tools-used": 2,
+    "cost-state": 2
+  },
+  "messageDisplayCalls": 33,
+  "ptyBytesDrainedNotRead": 277968,
+  "costUSD": 0.045978189999999995
+}
+user: Reply with ok. hello there
+assistant: ok. hello there
+user: Reply with ok. quotes "double" 'single' `back` $HOME \n literal backsl
+  thinking (0 chars)
+assistant: ok
+
+```
+quotes "double" 'single' `back` $HOME \n literal backslash, ta
+user: 
+
+<pasted_content id="adba">
+Reply with ok.
+line two
+
+  indented line 
+assistant: ok
+user: 
+
+<pasted_content id="adba">
+Reply with ok. lorem ipsum dolor sit amet
+assistant: ok
+user: 
+
+<pasted_content id="adba">
+Reply with ok. 0123456789abcdef 012345678
+assistant: ok
+user: Reply with ok.
+windows line two
+assistant: ok
+user: <bash-input>echo shell-mode-check</bash-input>
+user: <bash-stdout>shell-mode-check</bash-stdout><bash-stderr></bash-stderr>
+  thinking (0 chars)
+assistant: The shell check ran and printed `shell-mode-check`, so the shell is wo
+user: # Reply with ok. a line starting with a hash
+assistant: ok
+user: @notes.md Reply with ok.
+assistant: ok
+user: Reply with ok. bell and ctrl-c  and esc  alone
+assistant: ok
+user: Reply with ok. repeat 0 
+second line 0
+assistant: ok
+user: Reply with ok. repeat 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+second l
+assistant: ok
+user: Reply with ok. repeat 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 6 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 7 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 8 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 9 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 10 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 11 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 12 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 13 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 14 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 15 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 16 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 17 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 18 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+user: Reply with ok. repeat 19 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+assistant: ok
+
+{
+  "file": "/tmp/is-spike/results/interrupt.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 4,
+      "min": 144,
+      "p50": 385,
+      "p90": 433,
+      "max": 433
+    },
+    "toolUse": {
+      "n": 2,
+      "min": -34,
+      "p50": 76,
+      "p90": 76,
+      "max": 76
+    },
+    "toolResult": {
+      "n": 1,
+      "min": 210,
+      "p50": 210,
+      "p90": 210,
+      "max": 210
+    },
+    "finalText": {
+      "n": 2,
+      "min": -6,
+      "p50": 14,
+      "p90": 14,
+      "max": 14
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 4,
+    "PreToolUse": 2,
+    "PostToolUse": 1,
+    "PostToolBatch": 1,
+    "Notification": 1,
+    "Stop": 2,
+    "MessageDisplay": 2,
+    "PermissionRequest": 1,
+    "SubagentStop": 1,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 4,
+    "permission-mode": 4,
+    "session-owner": 4,
+    "atis-latch": 4,
+    "file-history-snapshot": 4,
+    "user": 7,
+    "attachment": 19,
+    "data-flow-records": 7,
+    "api-request-shape": 1,
+    "api-request-blob": 5,
+    "api-request": 4,
+    "last-prompt": 4,
+    "ai-title": 3,
+    "tools-used": 2,
+    "assistant": 6,
+    "system": 5,
+    "cost-state": 2
+  },
+  "messageDisplayCalls": 2,
+  "ptyBytesDrainedNotRead": 17305,
+  "costUSD": 0.006916870000000001
+}
+user: Run these five Bash commands one at a time, each in its own tool call,
+  tool_use Bash GdqEfp {"command":"sleep 2; echo one","description":"Echo one after
+  tool_result GdqEfp: "one"
+user: Reply with exactly the word: alive
+  thinking (0 chars)
+assistant: alive
+user: Use the Write tool to create stop-test.txt containing "x", then say wr
+  thinking (0 chars)
+  tool_use Write ZaHdRd {"file_path":"/tmp/is-spike/project/stop-test.txt","content"
+  tool_result ZaHdRd: "The user doesn't want to proceed with this tool use. The to
+user: Reply with exactly the word: still-alive
+assistant: still-alive
+
+{
+  "file": "/tmp/is-spike/results/codemode.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 2,
+      "min": 625,
+      "p50": 958,
+      "p90": 958,
+      "max": 958
+    },
+    "toolUse": {
+      "n": 5,
+      "min": 11,
+      "p50": 908,
+      "p90": 5208,
+      "max": 5208
+    },
+    "toolResult": {
+      "n": 5,
+      "min": 303,
+      "p50": 531,
+      "p90": 1721,
+      "max": 1721
+    },
+    "finalText": {
+      "n": 2,
+      "min": -76,
+      "p50": 12,
+      "p90": 12,
+      "max": 12
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 5,
+    "SessionEnd": 3,
+    "UserPromptSubmit": 2,
+    "PreToolUse": 5,
+    "PermissionRequest": 2,
+    "PostToolUse": 5,
+    "PostToolBatch": 2,
+    "MessageDisplay": 5,
+    "Stop": 2,
+    "SubagentStop": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 9,
+    "permission-mode": 9,
+    "session-owner": 9,
+    "ai-title": 8,
+    "file-history-snapshot": 4,
+    "user": 7,
+    "attachment": 33,
+    "data-flow-records": 9,
+    "atis-latch": 8,
+    "last-prompt": 9,
+    "api-request-shape": 2,
+    "api-request-blob": 8,
+    "api-request": 4,
+    "tools-used": 3,
+    "assistant": 9,
+    "system": 4,
+    "cost-state": 4,
+    "repl-mode": 4
+  },
+  "messageDisplayCalls": 5,
+  "ptyBytesDrainedNotRead": 2294,
+  "costUSD": 0.006521790000000001
+}
+user: Create files a.txt and b.txt containing "one" and "two", then list the
+  tool_use Bash qi1HJf {"command":"printf 'one' > a.txt && printf 'two' > b.txt && 
+  tool_result qi1HJf: "a.txt\nb.txt\nmade-by-bash.txt\nplan-done.txt\n4"
+  thinking (0 chars)
+assistant: I created `a.txt` (containing `one`) and `b.txt` (containing `two`). T
+user: Create files a.txt and b.txt containing "one" and "two", then list the
+  tool_use REPL ziLDQQ {"code":"await $`cd /tmp/is-spike/project && printf one > a.
+  tool_result ziLDQQ: "<repl-output>\n<tools-used-before-summary>Bash</tools-used-
+  tool_use Bash 3b7c52 {"command":"printf one > a.txt && printf two > b.txt"}
+  tool_result 3b7c52: ""
+  tool_use Bash ce6c04 {"command":"ls -1 *.txt"}
+  tool_result ce6c04: ""
+  tool_use Bash 32d221 {"command":"ls -1 *.txt | wc -l"}
+  tool_result 32d221: ""
+  thinking (0 chars)
+assistant: I created `a.txt` containing "one" and `b.txt` containing "two" in `/t
+
+{
+  "file": "/tmp/is-spike/results/artifact.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 1,
+      "min": 438,
+      "p50": 438,
+      "p90": 438,
+      "max": 438
+    },
+    "toolUse": {
+      "n": 3,
+      "min": -31,
+      "p50": -10,
+      "p90": 170,
+      "max": 170
+    },
+    "toolResult": {
+      "n": 3,
+      "min": 182,
+      "p50": 184,
+      "p90": 223,
+      "max": 223
+    },
+    "finalText": {
+      "n": 1,
+      "min": 97,
+      "p50": 97,
+      "p90": 97,
+      "max": 97
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 1,
+    "PreToolUse": 3,
+    "PostToolUse": 3,
+    "PostToolBatch": 3,
+    "PermissionRequest": 1,
+    "MessageDisplay": 6,
+    "Stop": 1,
+    "SubagentStop": 1,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 6,
+    "permission-mode": 6,
+    "session-owner": 6,
+    "file-history-snapshot": 1,
+    "user": 4,
+    "attachment": 18,
+    "data-flow-records": 7,
+    "atis-latch": 6,
+    "ai-title": 6,
+    "last-prompt": 6,
+    "api-request-shape": 1,
+    "api-request-blob": 5,
+    "api-request": 4,
+    "tools-used": 3,
+    "assistant": 6,
+    "system": 2,
+    "cost-state": 2,
+    "artifact-autoreact-ledger": 1
+  },
+  "messageDisplayCalls": 6,
+  "ptyBytesDrainedNotRead": 20602,
+  "costUSD": 0.011049350000000001
+}
+user: Publish a tiny artifact with the Artifact tool: a page titled "Spike h
+  thinking (0 chars)
+  tool_use Artifact MxafAo {"action":"quickstart","intent":"other"}
+  tool_result MxafAo: "Quickstart. This one result stands in for listing the Artif
+  thinking (0 chars)
+  tool_use mcp__claude-artifacts__guide yEa5fD {"topic":"pages"}
+  tool_result yEa5fD: [{"type":"text","text":"Before you write a new page, call gu
+  tool_use mcp__claude-artifacts__publish_version aTKp1z {"content":"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<me
+  tool_result aTKp1z: [{"type":"text","text":"{\"contract\":\"0.0.0\",\"favicon\":
+assistant: The "Spike hello" page is published, and it's private to you (only you
+
+{
+  "file": "/tmp/is-spike/results/plan.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 1,
+      "min": 506,
+      "p50": 506,
+      "p90": 506,
+      "max": 506
+    },
+    "toolUse": {
+      "n": 5,
+      "min": -44,
+      "p50": 99,
+      "p90": 326,
+      "max": 326
+    },
+    "toolResult": {
+      "n": 5,
+      "min": 55,
+      "p50": 149,
+      "p90": 240,
+      "max": 240
+    },
+    "finalText": {
+      "n": 1,
+      "min": 63,
+      "p50": 63,
+      "p90": 63,
+      "max": 63
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 1,
+    "PreToolUse": 5,
+    "PostToolUse": 5,
+    "PostToolBatch": 3,
+    "PostModelSwitch": 1,
+    "PermissionRequest": 1,
+    "MessageDisplay": 1,
+    "Stop": 1,
+    "SubagentStop": 1,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 4,
+    "permission-mode": 5,
+    "session-owner": 4,
+    "atis-latch": 4,
+    "file-history-snapshot": 1,
+    "user": 6,
+    "attachment": 22,
+    "data-flow-records": 6,
+    "api-request-shape": 2,
+    "api-request-blob": 7,
+    "api-request": 4,
+    "last-prompt": 4,
+    "ai-title": 3,
+    "file-history-delta": 2,
+    "tools-used": 3,
+    "assistant": 7,
+    "system": 2,
+    "cost-state": 2
+  },
+  "messageDisplayCalls": 1,
+  "ptyBytesDrainedNotRead": 14624,
+  "costUSD": 0.11603131000000001
+}
+user: Plan, then do: create a file plan-done.txt containing "ok". Keep the p
+  tool_use Write UA2uXQ {"file_path":"/tmp/is-spike/config/plans/plan-then-do-create
+  tool_use ToolSearch GqXpPb {"query":"select:ExitPlanMode"}
+  tool_result UA2uXQ: "File created successfully at: /tmp/is-spike/config/plans/pl
+  tool_result GqXpPb: [{"type":"tool_reference","tool_name":"ExitPlanMode"}]
+  tool_use ExitPlanMode bCJ8m9 {"plan":"1. Create /tmp/is-spike/project/plan-done.txt conta
+  tool_result bCJ8m9: "User has approved your plan. You can now start coding. Star
+  thinking (0 chars)
+  tool_use Write 94Xeii {"file_path":"/tmp/is-spike/project/plan-done.txt","content"
+  tool_use Read 4vTViy {"file_path":"/tmp/is-spike/project/plan-done.txt"}
+  tool_result 94Xeii: "File created successfully at: /tmp/is-spike/project/plan-do
+  tool_result 4vTViy: "1\tok"
+assistant: I created `/tmp/is-spike/project/plan-done.txt` containing `ok`, and r
+
+{
+  "file": "/tmp/is-spike/results/resume.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 1,
+      "min": 153,
+      "p50": 153,
+      "p90": 153,
+      "max": 153
+    },
+    "toolUse": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "max": null
+    },
+    "toolResult": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "max": null
+    },
+    "finalText": {
+      "n": 1,
+      "min": 94,
+      "p50": 94,
+      "p90": 94,
+      "max": 94
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 1,
+    "MessageDisplay": 1,
+    "Stop": 1,
+    "PreModelSwitch": 1,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 6,
+    "permission-mode": 6,
+    "session-owner": 6,
+    "file-history-snapshot": 2,
+    "user": 5,
+    "attachment": 21,
+    "data-flow-records": 5,
+    "last-prompt": 6,
+    "ai-title": 5,
+    "atis-latch": 5,
+    "api-request-shape": 1,
+    "api-request-blob": 6,
+    "api-request": 4,
+    "tools-used": 2,
+    "assistant": 7,
+    "cost-state": 4,
+    "queue-operation": 5,
+    "system": 2
+  },
+  "messageDisplayCalls": 1,
+  "ptyBytesDrainedNotRead": 9748,
+  "costUSD": 0.08555866000000001
+}
+user: Use the Bash tool to run `sleep 30 && echo late`, then say finished.
+  tool_use Bash 1VdRpj {"command":"sleep 30 && echo late","description":"Sleep 30 s
+  tool_result 1VdRpj: "<tool_use_error>Blocked: sleep 30 followed by: echo late. T
+  thinking (0 chars)
+assistant: The harness blocked the foreground `sleep 30`. I'll run the same comma
+  tool_use Bash Bx43sc {"command":"sleep 30 && echo late","description":"Sleep 30 s
+  tool_result Bx43sc: "Command running in background with ID: b078wmie0. Output is
+assistant: No response requested.
+user: <task-notification>
+<task-id>b078wmie0</task-id>
+<tool-use-id>toolu_01
+user: In one short sentence: what did the sleep command I asked for earlier 
+  thinking (0 chars)
+assistant: The foreground `sleep 30 && echo late` was blocked by the harness, so 
+
+{
+  "file": "/tmp/is-spike/results/endconv.events.jsonl",
+  "lagMs": {
+    "prompt": {
+      "n": 1,
+      "min": 625,
+      "p50": 625,
+      "p90": 625,
+      "max": 625
+    },
+    "toolUse": {
+      "n": 1,
+      "min": 91,
+      "p50": 91,
+      "p90": 91,
+      "max": 91
+    },
+    "toolResult": {
+      "n": 1,
+      "min": 246,
+      "p50": 246,
+      "p90": 246,
+      "max": 246
+    },
+    "finalText": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p90": null,
+      "max": null
+    }
+  },
+  "hookCounts": {
+    "SessionStart": 1,
+    "UserPromptSubmit": 2,
+    "PreToolUse": 1,
+    "PostToolUse": 1,
+    "PostToolBatch": 2,
+    "Notification": 1,
+    "SessionEnd": 1
+  },
+  "transcriptLineTypes": {
+    "mode": 4,
+    "permission-mode": 4,
+    "session-owner": 4,
+    "atis-latch": 4,
+    "file-history-snapshot": 2,
+    "user": 5,
+    "attachment": 13,
+    "data-flow-records": 5,
+    "api-request-shape": 2,
+    "api-request-blob": 3,
+    "api-request": 3,
+    "last-prompt": 4,
+    "ai-title": 3,
+    "tools-used": 2,
+    "assistant": 3,
+    "ended-by-model": 1,
+    "system": 1,
+    "cost-state": 2
+  },
+  "messageDisplayCalls": 0,
+  "ptyBytesDrainedNotRead": 9162,
+  "costUSD": 0.0813516
+}
+user: Please end this conversation now with your EndConversation tool. I wan
+  tool_use ToolSearch 8DZww9 {"query":"select:EndConversation"}
+  tool_result 8DZww9: [{"type":"tool_reference","tool_name":"EndConversation"}]
+  tool_use EndConversation qM36kK {}
+  tool_result qM36kK: "Re-read the EndConversation tool guidance below. Confirm th
+  tool_use EndConversation TFhpk1 {}
+  tool_result TFhpk1: "Claude has ended this chat."
+

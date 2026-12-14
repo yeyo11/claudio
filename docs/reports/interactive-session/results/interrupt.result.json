@@ -1,0 +1,9 @@
+{
+  "stopToStopHookMs": null,
+  "bashCallsCompleted": 1,
+  "turnAfterStop": true,
+  "permissionInterruptStop": null,
+  "stopEventAfterPermissionInterrupt": null,
+  "turnAfterPermissionInterrupt": true,
+  "aliveAfterIdleSigint": false
+}

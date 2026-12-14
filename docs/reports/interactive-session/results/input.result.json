@@ -1,0 +1,163 @@
+{
+  "startedMs": 2030,
+  "cases": [
+    {
+      "id": "short",
+      "sentLength": 26,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 1101,
+      "hookLatencyMs": 1099,
+      "wrapped": false,
+      "exact": true,
+      "exactUnwrapped": true,
+      "prompt": "Reply with ok. hello there"
+    },
+    {
+      "id": "special",
+      "sentLength": 157,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 454,
+      "hookLatencyMs": 453,
+      "wrapped": false,
+      "exact": false,
+      "exactUnwrapped": false,
+      "prompt": "Reply with ok. quotes \"double\" 'single' `back` $HOME \\n literal backslash, tab:    here, unicode: ñ á ü € 中文 🙂, <tag attr=\"x\">, {\"json\": [1,2]}, 100% & | ; > <"
+    },
+    {
+      "id": "multiline",
+      "sentLength": 55,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 404,
+      "hookLatencyMs": 402,
+      "wrapped": true,
+      "exact": false,
+      "exactUnwrapped": true,
+      "prompt": "\n\n<pasted_content id=\"adba\">\nReply with ok.\nline two\n\n  indented line four\nline five\n</pasted_content id=\"adba\">\n"
+    },
+    {
+      "id": "long-2k",
+      "sentLength": 2174,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 369,
+      "hookLatencyMs": 367,
+      "wrapped": true,
+      "exact": false,
+      "exactUnwrapped": true,
+      "prompt": "\n\n<pasted_content id=\"adba\">\nReply with ok. lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit … r sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n</pasted_content id=\"adba\">\n"
+    },
+    {
+      "id": "long-20k",
+      "sentLength": 20414,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 392,
+      "hookLatencyMs": 390,
+      "wrapped": true,
+      "exact": false,
+      "exactUnwrapped": true,
+      "prompt": "\n\n<pasted_content id=\"adba\">\nReply with ok. 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 012 … abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef 0123456789abcdef\n</pasted_content id=\"adba\">\n"
+    },
+    {
+      "id": "crlf",
+      "sentLength": 32,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 333,
+      "hookLatencyMs": 331,
+      "wrapped": false,
+      "exact": true,
+      "exactUnwrapped": true,
+      "prompt": "Reply with ok.\nwindows line two"
+    },
+    {
+      "id": "leading-bang",
+      "sentLength": 22,
+      "delivered": false,
+      "turnEnded": true,
+      "latencyMs": null,
+      "hookLatencyMs": null,
+      "wrapped": null,
+      "exact": false,
+      "exactUnwrapped": false,
+      "prompt": null
+    },
+    {
+      "id": "leading-slash-unknown",
+      "sentLength": 22,
+      "delivered": false,
+      "turnEnded": false,
+      "latencyMs": null,
+      "hookLatencyMs": null,
+      "wrapped": null,
+      "exact": false,
+      "exactUnwrapped": false,
+      "prompt": null
+    },
+    {
+      "id": "leading-hash",
+      "sentLength": 44,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 411,
+      "hookLatencyMs": 410,
+      "wrapped": false,
+      "exact": true,
+      "exactUnwrapped": true,
+      "prompt": "# Reply with ok. a line starting with a hash"
+    },
+    {
+      "id": "at-mention",
+      "sentLength": 24,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 576,
+      "hookLatencyMs": 575,
+      "wrapped": false,
+      "exact": true,
+      "exactUnwrapped": true,
+      "prompt": "@notes.md Reply with ok."
+    },
+    {
+      "id": "control-chars",
+      "sentLength": 49,
+      "delivered": true,
+      "turnEnded": true,
+      "latencyMs": 325,
+      "hookLatencyMs": 323,
+      "wrapped": false,
+      "exact": true,
+      "exactUnwrapped": true,
+      "prompt": "Reply with ok. bell and ctrl-c  and esc  alone"
+    }
+  ],
+  "repeat": {
+    "sent": 20,
+    "exact": 20,
+    "latencyMs": [
+      445,
+      303,
+      261,
+      249,
+      251,
+      250,
+      239,
+      238,
+      248,
+      253,
+      237,
+      230,
+      289,
+      248,
+      236,
+      270,
+      296,
+      296,
+      287,
+      275
+    ]
+  }
+}

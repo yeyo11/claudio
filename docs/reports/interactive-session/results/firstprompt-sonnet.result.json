@@ -1,0 +1,34 @@
+[
+  {
+    "i": 0,
+    "sessionStartMs": 943,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 803
+  },
+  {
+    "i": 1,
+    "sessionStartMs": 935,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1098
+  },
+  {
+    "i": 2,
+    "sessionStartMs": 2107,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1726
+  },
+  {
+    "i": 3,
+    "sessionStartMs": 1946,
+    "firstTry": false,
+    "afterEnterRetry": true,
+    "exact": true,
+    "upsMs": 8478
+  }
+]

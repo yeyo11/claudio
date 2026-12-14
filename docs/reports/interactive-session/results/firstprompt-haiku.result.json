@@ -1,0 +1,82 @@
+[
+  {
+    "i": 0,
+    "sessionStartMs": 1895,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1772
+  },
+  {
+    "i": 1,
+    "sessionStartMs": 1671,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1246
+  },
+  {
+    "i": 2,
+    "sessionStartMs": 772,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 521
+  },
+  {
+    "i": 3,
+    "sessionStartMs": 592,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 558
+  },
+  {
+    "i": 4,
+    "sessionStartMs": 900,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1096
+  },
+  {
+    "i": 5,
+    "sessionStartMs": 1100,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1024
+  },
+  {
+    "i": 6,
+    "sessionStartMs": 1299,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1012
+  },
+  {
+    "i": 7,
+    "sessionStartMs": 875,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 617
+  },
+  {
+    "i": 8,
+    "sessionStartMs": 967,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 705
+  },
+  {
+    "i": 9,
+    "sessionStartMs": 1241,
+    "firstTry": true,
+    "afterEnterRetry": false,
+    "exact": true,
+    "upsMs": 1076
+  }
+]
