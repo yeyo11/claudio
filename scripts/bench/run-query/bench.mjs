@@ -9,7 +9,7 @@
 //
 // Modes: `classic` (`--tools=`, every MCP tool loaded whole), `toolsearch` (`--tools=ToolSearch`,
 // the CLI defers the MCP tools and loads them on demand), `runq` (classic plus the prototype
-// server.mjs). `--condition assistant` runs with the assistant's real guide appended
+// server.mjs), `shipped` (the server's own run_query, with `--server tree`). `--condition assistant` runs with the assistant's real guide appended
 // (assistant-prompt.ts), `--permission-mode default` and `--permission-prompts none` instead of the
 // audit's bare `dontAsk`. `--server tree` runs this tree's packages/mcp through tsx instead of the
 // desktop's bundle. `--cold 1` (with the assistant condition) writes the guide to the cache again.
@@ -41,7 +41,9 @@ const model = args.model ?? 'sonnet';
 const condition = args.condition ?? 'audit';
 const server = args.server ?? 'bundle';
 const out = join(HERE, 'results', args.raw ?? 'raw.jsonl');
-const guide = condition === 'assistant' ? execFileSync(process.execPath, ['--import', 'tsx', join(HERE, 'assistant-prompt.ts')], { cwd: ROOT, encoding: 'utf8' }) : null;
+// The shipped run_query is one of the server's reads: every other mode runs without it, its guide line included
+const guideOf = (without) => execFileSync(process.execPath, ['--import', 'tsx', join(HERE, 'assistant-prompt.ts'), ...(without ? ['--without', without] : [])], { cwd: ROOT, encoding: 'utf8' });
+const guides = condition === 'assistant' ? { shipped: guideOf(null), other: guideOf('run_query') } : null;
 
 /** The read tools of Claudio's MCP server, by the names the CLI gives them, as packages/mcp/src/names.ts lists them. */
 function readTools() {
@@ -95,6 +97,25 @@ const TASKS = {
     ],
     truth: async () => (await apiGet('/chats', { state: 'working', limit: 500 })).length,
     grade: (answer, truths) => truths.includes(answer?.working),
+  },
+  T5: {
+    what: 'multi-step: what is in progress on every board, and whether a chat works on each project now',
+    prompt: `For every project with the board module on: which work items are in progress, and how many chats are working in that project right now? ${JSON_TAIL} Shape: {"<project name>": {"inProgress": ["<work item key>"], "chatsWorking": <number>}} with every such project.`,
+    truth: async () => {
+      const projects = (await apiGet('/projects')).filter((p) => (p.modules ?? []).includes('board'));
+      const working = await apiGet('/chats', { state: 'working', limit: 1000 });
+      const out = {};
+      for (const p of projects) {
+        const board = await apiGet(`/projects/${p.id}/work-items/board`);
+        const keys = (board.columns.find((c) => c.status === 'in_progress')?.items ?? []).map((i) => i.key).sort();
+        out[p.name] = { inProgress: keys, chatsWorking: working.filter((c) => c.project?.id === p.id).length };
+      }
+      return JSON.stringify(sortKeys(out));
+    },
+    grade: (answer, truths) => {
+      const got = Object.fromEntries(Object.entries(answer ?? {}).map(([name, v]) => [name, { inProgress: [...(v?.inProgress ?? [])].sort(), chatsWorking: v?.chatsWorking }]));
+      return truths.includes(JSON.stringify(sortKeys(got)));
+    },
   },
   T3: {
     what: "wide: every project's board, counted per column",
@@ -162,7 +183,10 @@ function run(mode, task) {
   // each run would write the whole prompt cache again (a chat of Claudio's keeps its directory too)
   const dir = join(tmpdir(), `runq-bench-${condition}-${mode}`);
   mkdirSync(dir, { recursive: true });
-  const allowed = [...readTools(), ...(mode === 'runq' ? ['mcp__claudio_query__run_query'] : [])];
+  const shipped = 'mcp__claudio__run_query';
+  const reads = readTools();
+  const allowed = [...reads.filter((t) => mode === 'shipped' || t !== shipped), ...(mode === 'runq' ? ['mcp__claudio_query__run_query'] : [])];
+  const guide = guides === null ? null : mode === 'shipped' ? guides.shipped : guides.other;
   // Claudio's assistant launch (claudioMcpSync): only this server, no built-in tool, no settings, dontAsk
   // A task of several turns is one session fed over stdin, as a chat of Claudio's is
   const argv = [
@@ -170,6 +194,8 @@ function run(mode, task) {
     `--mcp-config=${mcpConfig(dir, mode)}`, '--strict-mcp-config', `--tools=${mode === 'toolsearch' ? 'ToolSearch' : ''}`, '--setting-sources=',
     ...(guide === null ? ['--permission-mode', 'dontAsk'] : ['--restricted', '--permission-mode', 'default', '--permission-prompts', 'none', '--append-system-prompt', coldPrefix() + guide]),
     `--allowedTools=${allowed.join(',')}`,
+    // A server that has the shipped tool offers it to every mode but `shipped`: taken out of the model's list
+    ...(mode !== 'shipped' && reads.includes(shipped) ? [`--disallowedTools=${shipped}`] : []),
   ];
   return new Promise((resolve) => {
     const started = Date.now();

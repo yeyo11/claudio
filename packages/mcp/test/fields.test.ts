@@ -26,6 +26,7 @@ test('no read tool indents its answer: compact JSON is one line', async () => {
     list_milestones: { projectId: s.project.id },
     list_assistant_proposals: { projectId: s.project.id },
     preview_schedule: { cron: '0 3 * * *' },
+    run_query: { code: 'return (await api.get("/projects")).map((p) => ({ name: p.name, modules: p.modules }));' },
   };
   for (const name of CLAUDIO_MCP_READ_TOOL_NAMES) {
     // Each needs a record the seed does not have: a chat, a planner's draft, a schedule, a template

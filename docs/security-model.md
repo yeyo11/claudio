@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-15T16:00:00Z
 tags:
     - security
     - secrets
@@ -401,6 +401,11 @@ may do is decided by construction, per route (decision D1 of
   the daily spend cap in `PUT /settings/app`, a project's tracker, lessons and providers in its
   settings document, and the guard settings.
 - **The audit** names the chat on every write it makes (`chat:<id>`).
+- **`run_query` runs a model's program, never with the token.** The program runs in QuickJS compiled
+  to WebAssembly, a new instance per call with limits on time, memory, stack and calls; its only I/O
+  is `api.get` on the `GET` routes the curated read tools use, which the MCP server sends with the
+  chat's token on its behalf. The token, the network, the files and the process never reach it, and
+  no write route is on the list ([plans/mcp-run-query.md](plans/mcp-run-query.md)).
 
 ## A chat cannot approve its own memory
 

@@ -31,6 +31,7 @@ export const CLAUDIO_MCP_READ_TOOL_NAMES = [
   'list_schedules',
   'get_schedule_runs',
   'preview_schedule',
+  'run_query',
 ] as const;
 
 export type ClaudioMcpReadToolName = (typeof CLAUDIO_MCP_READ_TOOL_NAMES)[number];

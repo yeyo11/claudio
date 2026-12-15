@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-11-10T14:00:00Z
+updated_at: 2026-12-15T16:00:00Z
 tags:
     - mcp
     - assistant
@@ -13,7 +13,7 @@ tags:
 Claudio ships a small MCP server, named **`claudio`**, so a chat can look things up in the wrapper that
 runs it: "how is AGN-12 going?", "why did the verification of orchestration 7 fail?". The CLI starts it
 from a config file Claudio hands over with `--mcp-config`, and it calls the REST API at
-`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 25 read tools (CW-6, `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md) and the two template reads of D12), thirty-two
+`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 26 read tools (CW-6, `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, and `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md)), thirty-two
 write tools (CW-17, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)) and seven reads of
 teammates' shared copies (R13, [below](#teammates-shared-copies)). What they answer, how a large
 answer is cut and which routes they may call were set by
@@ -30,7 +30,8 @@ Claudio reaches Claude Code only through its CLI, and the CLI reaches Claudio th
 configured. The server makes HTTP calls only to `CLAUDIO_API_URL`, never to Anthropic, and uses no
 Anthropic package. The MCP protocol (JSON-RPC 2.0 over stdio, one message per line: `initialize`,
 `notifications/initialized`, `ping`, `tools/list`, `tools/call`) is written by hand in
-`packages/mcp`, which has no runtime dependency apart from the types of `@claudio/shared`.
+`packages/mcp`, which has one runtime dependency apart from the types of `@claudio/shared`:
+`quickjs-wasi`, the WebAssembly sandbox `run_query` runs a program in ([below](#run_query)).
 
 ## The tools
 
@@ -64,6 +65,7 @@ other method; the write tools below go through `send`, the only way to write.
 | `list_schedules` | the schedules, oldest first: cron, zone, enabled, overlap policy, last and next fire, and what each starts, from `GET /schedules` |
 | `get_schedule_runs` | one schedule's history, newest first, 25 unless `limit` (at most 50) says otherwise, from `GET /schedules/:id/runs` |
 | `preview_schedule` | what a cron expression will do (in words, its zone, its next fires, or the field that is wrong) from `GET /schedules/preview`; nothing is saved |
+| `run_query` | what a short read-only program returns, after it read any of the routes above ([below](#run_query)) |
 
 The names live in `packages/mcp/src/names.ts` (`CLAUDIO_MCP_SERVER`, `CLAUDIO_MCP_READ_TOOLS`); a test
 keeps the catalogue in `tools.ts` equal to that list, and the allow list is built from it.
@@ -89,6 +91,30 @@ none) and `transcript`: `from`, `total`, `entries` and `olderBefore` (the `befor
 summary` (the default) thinking is dropped and every string of a tool's input and every tool result is
 cut at 500 characters; `full` keeps the blocks, and the budget below applies. The detail and the
 prompts are read at once, not one after the other.
+
+### run_query
+
+`run_query { code }` runs a short JavaScript program the model writes and answers only what it
+returns: the one read for "each X with its Y" and totals across records, where the curated tools
+would put every list in the conversation. `code` (at most 20,000 characters) is the body of an async
+function; `await api.get(path, query?)` returns a route's parsed JSON. The tool's description lists
+the routes and the meaning of their key fields (a board column's `count` leaves epics out; a task's
+`error` is why it failed), since a program reads the API's raw fields.
+
+- **The sandbox** is QuickJS-NG compiled to WebAssembly (`quickjs-wasi`, pinned), a new instance per
+  call: 30 s for the whole run, 64 MiB, a 512 KiB stack, 50 calls, made one at a time. No `fetch`,
+  timers, modules, files or console; what the guest writes never reaches the JSON-RPC stream. Only
+  strings cross the boundary.
+- **The routes** are the `GET` routes the curated reads declare (`routes`), built from them, so no
+  write, teammate read or export is on the list; a path's `:param` is one plain segment and the query
+  flat values. The server sends each request with the chat's token, which the program never sees,
+  and names it `run_query` in `x-claudio-tool`.
+- **The answer** goes through the same budget as every tool ([below](#fields-of-the-list-tools)); one
+  route's answer over 8 MB is refused to the program.
+
+Why it exists, the risks of the engine and how each is answered, and the measurement are in
+[plans/mcp-run-query.md](plans/mcp-run-query.md). The bundle inlines the 620 KB `quickjs.wasm` into
+`mcp.mjs` (`apps/api/scripts/bundle.mjs`), so every runtime still ships one file.
 
 ## Fields of the list tools
 

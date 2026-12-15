@@ -17,5 +17,8 @@
     "@claudio/shared": "workspace:*",
     "fastify": "^5.12.8",
     "tsx": "^4.23.15"
+  },
+  "dependencies": {
+    "quickjs-wasi": "3.7.1"
   }
 }

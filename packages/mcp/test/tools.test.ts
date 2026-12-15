@@ -63,6 +63,7 @@ test('every tool is called once and answers with the seeded data', async () => {
     ['list_schedules', {}, '['],
     ['preview_schedule', { cron: '0 3 * * *', timezone: 'UTC' }, 'valid'],
     ['list_orchestration_templates', {}, '['],
+    ['run_query', { code: 'const projects = await api.get("/projects"); return projects.map((p) => p.name);' }, 'Shop'],
   ];
   for (const [name, args, expected] of calls) {
     const result = await s.call(name, args);

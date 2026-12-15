@@ -1,6 +1,7 @@
 import type { ApiClient, Query } from './client.ts';
 import type { ClaudioMcpToolName } from './names.ts';
 import { accountRows, boardRows, chatRows, chatView, documentPage, documentRows, flowRunRows, journalRows, milestoneRows, objs, orchestrationRows, projectRows, proposalRows, providerRows, scheduleRows, scheduleRunRows, teamRows, type Obj } from './fields.ts';
+import { runQueryTool } from './run-query.ts';
 import type { Property, Schema } from './schema.ts';
 import { errorMessage, isRecord } from '@claudio/shared';
 
@@ -116,7 +117,8 @@ async function proposalsOf(api: ApiClient, project: string, status: string, kind
   return out;
 }
 
-export const TOOLS: readonly Tool[] = [
+/** The curated reads, each a projection of one or a few routes; `run_query` is built on their routes */
+const CURATED_READS: readonly Tool[] = [
   {
     name: 'list_projects',
     description: 'Lists every project Claudio knows, with its key prefix and modules. Use it first to find a project id.',
@@ -407,3 +409,6 @@ export const TOOLS: readonly Tool[] = [
     run: (args, api) => api.get('/schedules/preview', pick(args, ['cron', 'timezone', 'count'])),
   },
 ];
+
+/** Every read, in the order of `CLAUDIO_MCP_READ_TOOL_NAMES` */
+export const TOOLS: readonly Tool[] = [...CURATED_READS, runQueryTool(CURATED_READS)];

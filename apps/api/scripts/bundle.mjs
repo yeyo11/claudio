@@ -12,12 +12,24 @@
 // the bundles below: node-pty, which only terminal-host.mjs loads, and @number0/iroh, which only
 // collab-host.mjs loads, lazily, so a machine where it cannot load runs everything else as before.
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+
+// run_query's sandbox (packages/mcp/src/sandbox.ts) instantiates QuickJS from these bytes. The module
+// that reads them from the package is replaced by the bytes themselves, so mcp.mjs stays one file in
+// the desktop app, the image and an update overlay, with nothing to stage beside it.
+const quickjsWasm = createRequire(`${root}../../packages/mcp/package.json`).resolve('quickjs-wasi/quickjs.wasm');
+const inlineQuickjsWasm = {
+  name: 'inline-quickjs-wasm',
+  setup(b) {
+    b.onResolve({ filter: /(^|[\\/])quickjs-wasm\.ts$/ }, () => ({ path: quickjsWasm, namespace: 'quickjs-wasm' }));
+    b.onLoad({ filter: /.*/, namespace: 'quickjs-wasm' }, () => ({ contents: readFileSync(quickjsWasm), loader: 'binary' }));
+  },
+};
 
 await build({
   // Both outputs repeat the code they share on purpose: splitting would emit a chunk beside them,
@@ -38,6 +50,7 @@ await build({
     cli: `${root}src/cli/main.ts`,
   },
   external: ['node-pty', '@number0/iroh'],
+  plugins: [inlineQuickjsWasm],
   outdir: `${root}dist`,
   outExtension: { '.js': '.mjs' },
   bundle: true,

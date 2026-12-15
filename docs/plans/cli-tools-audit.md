@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-14T22:47:27.786312213Z
-updated_at: 2026-12-15T12:00:00Z
+updated_at: 2026-12-15T16:00:00Z
 tags:
     - plan
     - cli
@@ -263,6 +263,9 @@ result size. Two conditions: its description names each route's fields and their
 shared types, not only the paths; and the bench is run again on the shipped tool, with the
 assistant's system prompt, before it is turned on by default. Writes stay out of it: each write is
 a separate tool the person confirms.
+
+Built as [plans/mcp-run-query.md](mcp-run-query.md) (2026-12-15) and measured again there with the
+assistant's prompt and flags: on by default.
 
 ## Outcome
 
