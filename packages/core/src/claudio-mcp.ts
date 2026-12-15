@@ -16,7 +16,11 @@ export interface ClaudioMcpLaunch {
   mcp: McpSelection & { config: string };
   /** `--allowedTools`: the read tools, by the names the CLI gives them */
   allowedTools: string[];
-  /** `--tools=` and `--setting-sources=`, both empty: no built-in tool, no settings file */
+  /**
+   * `--tools=` and `--setting-sources=`, both empty: no built-in tool, no settings file. `ToolSearch`
+   * stays out too: deferring the server's tools cut what each request reads but cost the assistant
+   * 1.7–3× more per conversation (docs/plans/cli-tools-audit.md, measured on CLI 2.1.334)
+   */
   confine: ChatConfinement;
   /** Whatever is not allowed is denied, not prompted */
   permissionMode: PermissionMode;

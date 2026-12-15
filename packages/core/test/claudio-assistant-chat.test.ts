@@ -65,6 +65,9 @@ async function stopped(core: Core, id: string): Promise<void> {
 function assertConfined(argv: string, language: 'English' | 'Spanish' = 'English'): void {
   const args = argv.split(' ');
   assert.ok(args.includes('--tools='), 'no built-in tool');
+  // Deferring the server's tools behind ToolSearch was measured and costs the assistant more
+  // (docs/plans/cli-tools-audit.md): every definition stays loaded, read from the prompt cache
+  assert.ok(!args.some((a) => a.startsWith('--tools=') && a.includes('ToolSearch')), 'no ToolSearch');
   assert.ok(args.includes('--setting-sources='), 'no settings file');
   assert.ok(args.includes('--strict-mcp-config'), 'only the claudio server');
   assert.equal(args.filter((a) => a.startsWith('--mcp-config=')).length, 1);

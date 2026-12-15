@@ -7,15 +7,23 @@
 //
 //   node scripts/bench/run-query/bench.mjs --mode classic,runq --task T1,T2,T3 --reps 3 --cap 8
 //
+// Modes: `classic` (`--tools=`, every MCP tool loaded whole), `toolsearch` (`--tools=ToolSearch`,
+// the CLI defers the MCP tools and loads them on demand), `runq` (classic plus the prototype
+// server.mjs). `--condition assistant` runs with the assistant's real guide appended
+// (assistant-prompt.ts), `--permission-mode default` and `--permission-prompts none` instead of the
+// audit's bare `dontAsk`. `--server tree` runs this tree's packages/mcp through tsx instead of the
+// desktop's bundle. `--cold 1` (with the assistant condition) writes the guide to the cache again.
+// `--raw <file>` writes the records under results/ to another file.
+//
 // Needs CLAUDIO_API_URL and CLAUDIO_API_TOKEN (a chat's own), and CLAUDIO_MCP_BUNDLE with
 // CLAUDIO_NODE (the desktop's /opt/Claudio/resources/server/mcp.mjs run by /opt/Claudio/claudio as
 // Node), or the defaults below. Only GET requests reach the API: the classic run allows only the
 // server's read tools, and run_query can name only GET routes.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..', '..');
@@ -30,7 +38,10 @@ const taskIds = (args.task ?? 'T1,T2,T3').split(',');
 const reps = Number(args.reps ?? 3);
 const cap = Number(args.cap ?? 8);
 const model = args.model ?? 'sonnet';
-const out = join(HERE, 'results', 'raw.jsonl');
+const condition = args.condition ?? 'audit';
+const server = args.server ?? 'bundle';
+const out = join(HERE, 'results', args.raw ?? 'raw.jsonl');
+const guide = condition === 'assistant' ? execFileSync(process.execPath, ['--import', 'tsx', join(HERE, 'assistant-prompt.ts')], { cwd: ROOT, encoding: 'utf8' }) : null;
 
 /** The read tools of Claudio's MCP server, by the names the CLI gives them, as packages/mcp/src/names.ts lists them. */
 function readTools() {
@@ -75,6 +86,16 @@ const TASKS = {
       return truths.includes(got) && whys;
     },
   },
+  T4: {
+    what: 'three questions in one chat: what is working, which projects have a board, then T1 again',
+    turns: [
+      'Which projects have the board module on? Just their names.',
+      'Which orchestrations are running right now? One line each.',
+      `How many chats are working right now in Claudio? ${JSON_TAIL} Shape: {"working": <number>}`,
+    ],
+    truth: async () => (await apiGet('/chats', { state: 'working', limit: 500 })).length,
+    grade: (answer, truths) => truths.includes(answer?.working),
+  },
   T3: {
     what: "wide: every project's board, counted per column",
     prompt: `Summarise the board of every project that has the board module on: for each such project, how many work items each column shows. ${JSON_TAIL} Shape: {"<project name>": {"<column status>": <count>}} with every such project, columns with zero items left out.`,
@@ -110,33 +131,63 @@ function lastJson(text) {
   }
 }
 
+/** This tree's server as Claudio runs it from source (`mcpCommand` in packages/core/src/claudio-mcp.ts). */
+function sourceServer(env) {
+  const tsx = join(ROOT, 'packages', 'mcp', 'node_modules', 'tsx', 'dist', 'loader.mjs');
+  const { ELECTRON_RUN_AS_NODE: _, ...rest } = env;
+  return { command: process.execPath, args: ['--import', pathToFileURL(tsx).href, join(ROOT, 'packages', 'mcp', 'src', 'main.ts')], env: rest };
+}
+
 /** The config file Claudio writes for its MCP server (packages/core/src/claudio-mcp.ts), plus run_query in that mode. */
 function mcpConfig(dir, mode) {
   const env = { CLAUDIO_API_URL: API, CLAUDIO_CHAT_ID: process.env.CLAUDIO_CHAT_ID ?? 'bench', CLAUDIO_API_TOKEN: TOKEN, CLAUDIO_VERSION: 'bench', ELECTRON_RUN_AS_NODE: '1' };
-  const servers = { claudio: { command: NODE, args: [BUNDLE], env } };
+  const servers = { claudio: server === 'tree' ? sourceServer(env) : { command: NODE, args: [BUNDLE], env } };
   if (mode === 'runq') servers.claudio_query = { command: process.execPath, args: [join(HERE, 'server.mjs')], env: { CLAUDIO_API_URL: API, CLAUDIO_API_TOKEN: TOKEN } };
   const file = join(dir, 'mcp.json');
   writeFileSync(file, JSON.stringify({ mcpServers: servers }));
   return file;
 }
 
+/**
+ * `--cold 1`: a line no other run has, at the head of the guide, so the guide and everything after it
+ * are written to the cache again. The tool definitions come before it and stay cached (checked: 77k
+ * still read); a new working directory changes nothing, the CLI keeps it out of the cached prefix.
+ */
+function coldPrefix() {
+  return args.cold ? `Bench run ${process.pid}-${Date.now()}.\n` : '';
+}
+
 function run(mode, task) {
   // One fixed directory per mode: the working directory is part of the system prompt, and a new one
   // each run would write the whole prompt cache again (a chat of Claudio's keeps its directory too)
-  const dir = join(tmpdir(), `runq-bench-${mode}`);
+  const dir = join(tmpdir(), `runq-bench-${condition}-${mode}`);
   mkdirSync(dir, { recursive: true });
   const allowed = [...readTools(), ...(mode === 'runq' ? ['mcp__claudio_query__run_query'] : [])];
   // Claudio's assistant launch (claudioMcpSync): only this server, no built-in tool, no settings, dontAsk
+  // A task of several turns is one session fed over stdin, as a chat of Claudio's is
   const argv = [
-    '-p', task.prompt, '--output-format', 'stream-json', '--verbose', '--model', model, '--no-session-persistence',
-    `--mcp-config=${mcpConfig(dir, mode)}`, '--strict-mcp-config', '--tools=', '--setting-sources=', '--permission-mode', 'dontAsk',
+    '-p', ...(task.turns ? ['--input-format', 'stream-json'] : [task.prompt]), '--output-format', 'stream-json', '--verbose', '--model', model, '--no-session-persistence',
+    `--mcp-config=${mcpConfig(dir, mode)}`, '--strict-mcp-config', `--tools=${mode === 'toolsearch' ? 'ToolSearch' : ''}`, '--setting-sources=',
+    ...(guide === null ? ['--permission-mode', 'dontAsk'] : ['--restricted', '--permission-mode', 'default', '--permission-prompts', 'none', '--append-system-prompt', coldPrefix() + guide]),
     `--allowedTools=${allowed.join(',')}`,
   ];
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn('claude', argv, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLAUDIO_API_URL: '', CLAUDIO_API_TOKEN: '', CLAUDIO_CHAT_ID: '' } });
+    const child = spawn('claude', argv, { cwd: dir, stdio: [task.turns ? 'pipe' : 'ignore', 'pipe', 'pipe'], env: { ...process.env, CLAUDIO_API_URL: '', CLAUDIO_API_TOKEN: '', CLAUDIO_CHAT_ID: '' } });
     let stdout = '';
-    child.stdout.on('data', (d) => (stdout += d));
+    const turns = [...(task.turns ?? [])];
+    const send = () => {
+      const next = turns.shift();
+      if (next === undefined) return child.stdin?.end();
+      child.stdin?.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: next } })}\n`);
+    };
+    if (task.turns) send();
+    child.stdout.on('data', (d) => {
+      const before = stdout.length;
+      stdout += d;
+      // The next turn goes in once the CLI has finished the last one
+      if (task.turns && /"type":"result"/.test(stdout.slice(Math.max(0, before - 20)))) send();
+    });
     child.stderr.on('data', () => {});
     const timer = setTimeout(() => child.kill('SIGTERM'), 600_000);
     child.on('exit', () => {
@@ -148,7 +199,10 @@ function run(mode, task) {
 
 function parse(stdout) {
   const events = stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
-  const result = events.findLast((e) => e.type === 'result');
+  const results = events.filter((e) => e.type === 'result');
+  // A session's last result carries its whole cost and usage, every turn's included
+  const result = results.at(-1);
+  if (process.env.BENCH_DEBUG) console.error(`results: ${results.map((r) => r.total_cost_usd).join(', ')}`);
   const ids = new Set();
   const calls = {};
   for (const e of events) {
@@ -191,7 +245,7 @@ for (let rep = Number(args.from ?? 1); rep <= reps; rep++) {
       spent += parsed.costUsd;
       if (process.env.BENCH_DEBUG) appendFileSync(process.env.BENCH_DEBUG, `${JSON.stringify({ id, mode, rep, before, after, answer, text: parsed.result?.result })}\n`);
       // No answer text is kept: it names the owner's projects and orchestrations
-      const record = { at: new Date().toISOString(), model, models: parsed.models, mode, task: id, rep, correct, requests: parsed.requests, calls: parsed.calls, usage: parsed.usage, costUsd: parsed.costUsd, wallMs, isError: parsed.result?.is_error ?? true };
+      const record = { at: new Date().toISOString(), condition, server, cache: args.cold ? 'guide uncached' : 'warm', model, models: parsed.models, mode, task: id, rep, correct, requests: parsed.requests, calls: parsed.calls, usage: parsed.usage, costUsd: parsed.costUsd, wallMs, isError: parsed.result?.is_error ?? true };
       appendFileSync(out, `${JSON.stringify(record)}\n`);
       console.error(`${id} ${mode} rep ${rep}: ${correct ? 'correct' : 'WRONG'} ${parsed.costUsd.toFixed(4)} USD, ${parsed.requests} requests, ${(wallMs / 1000).toFixed(0)} s, calls ${JSON.stringify(parsed.calls)} (spent ${spent.toFixed(3)})`);
     }

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-07T16:00:00Z
-updated_at: 2026-10-30T12:00:00Z
+updated_at: 2026-12-15T05:00:00Z
 tags:
     - assistant
     - mcp
@@ -68,7 +68,7 @@ whatever a request or the stored record held, from the `claudioAssistant` marker
 | Flag | Value |
 |---|---|
 | `--mcp-config` + `--strict-mcp-config` | only the `claudio` server |
-| `--tools=`, `--setting-sources=` | empty: no built-in tool, no user settings |
+| `--tools=`, `--setting-sources=` | empty: no built-in tool, no user settings. Not even `ToolSearch`: deferring the server's tools was measured and costs more ([plans/cli-tools-audit.md](plans/cli-tools-audit.md#deferring-the-assistants-mcp-tools-measured-2026-12-15)) |
 | `--allowedTools` | the read tools, and the seven `collab_*` reads while it may read teammates' copies; **no write tool** |
 | `--permission-mode` | the CLI's default (Claudio's name for it is `manual`), never accept-edits, auto or bypass |
 | permission prompts | `host`: a prompt reaches the person in the chat |
