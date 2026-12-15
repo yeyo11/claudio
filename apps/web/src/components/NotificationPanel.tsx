@@ -85,7 +85,8 @@ function NotificationItem({ n, onOpen }: { n: AppNotification; onOpen: (n: AppNo
     <li>
       <button
         type="button"
-        className={`notif-item notif-${n.tone} ${n.priority === 'high' && !n.resolved ? 'notif-high' : ''} ${n.read ? '' : 'is-unread'}`}
+        // The warn band means the person must act; a high-priority info item (an agent's PushNotification) only interrupts
+        className={`notif-item notif-${n.tone} ${n.priority === 'high' && n.tone === 'warn' && !n.resolved ? 'notif-high' : ''} ${n.read ? '' : 'is-unread'}`}
         onClick={() => onOpen(n)}
       >
         <span className="notif-icon">

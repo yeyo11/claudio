@@ -56,12 +56,40 @@ export function stillQueuedOf(response: Record<string, unknown>, capabilities: R
   return Array.isArray(listed) && listed.every((id): id is string => typeof id === 'string') ? listed : null;
 }
 
+/**
+ * The `system/init` capability that lets a host mark a skipped `AskUserQuestion` question with
+ * `unanswered` in `updatedInput.annotations` (Agent SDK reference, `AskUserQuestion`: "Set
+ * `unanswered` only when `SDKSystemMessage.capabilities` lists `ask_user_question_unanswered_v1`").
+ */
+export const ASK_UNANSWERED = 'ask_user_question_unanswered_v1';
+
+/**
+ * The answer's input without the `unanswered` marks a process that did not advertise
+ * {@link ASK_UNANSWERED} was never promised to read. The page marks every skip; the skip is still
+ * said in `answers`, which every CLI reads.
+ */
+export function withAdvertisedAnnotations(input: Record<string, unknown>, capabilities: ReadonlySet<string>): Record<string, unknown> {
+  const annotations = input.annotations;
+  if (capabilities.has(ASK_UNANSWERED) || !annotations || typeof annotations !== 'object' || Array.isArray(annotations)) return input;
+  const kept: Record<string, unknown> = {};
+  for (const [question, note] of Object.entries(annotations)) {
+    if (!note || typeof note !== 'object' || Array.isArray(note)) {
+      kept[question] = note;
+      continue;
+    }
+    const { unanswered: _unanswered, ...rest } = note as Record<string, unknown>;
+    if (Object.keys(rest).length > 0) kept[question] = rest;
+  }
+  const { annotations: _annotations, ...without } = input;
+  return Object.keys(kept).length > 0 ? { ...without, annotations: kept } : without;
+}
+
 /** A person's decision in the shape `can_use_tool` expects; allowing always carries the input. */
-function toControlDecision(decision: PermissionDecision, input: Record<string, unknown>): Record<string, unknown> {
+function toControlDecision(decision: PermissionDecision, input: Record<string, unknown>, capabilities: ReadonlySet<string>): Record<string, unknown> {
   if (decision.behavior === 'deny') return { behavior: 'deny', message: decision.message ?? 'denied' };
   return {
     behavior: 'allow',
-    updatedInput: decision.updatedInput ?? input,
+    updatedInput: decision.updatedInput ? withAdvertisedAnnotations(decision.updatedInput, capabilities) : input,
     ...(decision.updatedPermissions?.length ? { updatedPermissions: decision.updatedPermissions } : {}),
   };
 }
@@ -160,14 +188,14 @@ export class ControlChannel {
   }
 
   /** The answer goes to the process that asked, and nobody is waiting for it once that is gone. */
-  answer(requestId: string, decision: PermissionDecision): void {
+  answer(requestId: string, decision: PermissionDecision, capabilities: ReadonlySet<string> = new Set()): void {
     const input = this.asked.get(requestId) ?? {};
     this.asked.delete(requestId);
     if (!this.io.up() || this.answered.has(requestId)) return;
     this.answered.add(requestId);
     this.write({
       type: 'control_response',
-      response: { subtype: 'success', request_id: requestId, response: toControlDecision(decision, input) },
+      response: { subtype: 'success', request_id: requestId, response: toControlDecision(decision, input, capabilities) },
     });
   }
 

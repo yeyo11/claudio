@@ -13,6 +13,17 @@ import type { DriverEvent, SessionInit } from './providers/driver.ts';
 /** The next `seq` of a chat's stored entries; read once from the table, so a resumed chat carries on after what an earlier process wrote */
 const entrySeq = new WeakMap<LiveChat, number>();
 
+/** The lead's `EnterWorktree`/`ExitWorktree` calls still waiting for their result, by tool use id */
+const worktreeCalls = new WeakMap<LiveChat, Map<string, 'enter' | 'exit'>>();
+/** The `PushNotification` calls already passed on, so a line read twice does not notify twice */
+const notified = new WeakMap<LiveChat, Set<string>>();
+
+/** What a chat's `PushNotification` call asks to tell the person (Agent SDK `PushNotificationInput`) */
+export interface AgentNotification {
+  toolUseId: string;
+  message: string;
+}
+
 /**
  * Records what a non-Claude chat streamed as rows, the transcript of a provider that keeps none
  * Claudio can read. Claude's own JSONL is its transcript, so it is not copied.
@@ -233,6 +244,9 @@ export function foldEvent(host: ChatHost, chat: LiveChat, event: DriverEvent): v
       recordEntry(host, chat, entry);
       // The lead's scheduling calls and their results: what it left to fire later in this process
       if (chat.scheduled.observe(entry)) host.scheduleChanged(chat);
+      // The lead's own calls and their results: a subagent's worktree is its own
+      if (!entry.isSidechain) followWorktree(host, chat, entry);
+      passOnNotifications(host, chat, entry);
       // The agent can start a turn on its own (e.g. after a background task notification)
       if (entry.role === 'assistant' && chat.status === 'idle') {
         if (chat.idleTimer) clearTimeout(chat.idleTimer);
@@ -647,6 +661,56 @@ function askPermission(host: ChatHost, chat: LiveChat, question: Extract<DriverE
  * keyed by the call that launched it. To the chat's ticker a subagent is the call that started it,
  * which stays open until the subagent reports back.
  */
+/**
+ * The lead moved into a worktree (`EnterWorktree`) or back out of it (`ExitWorktree`): the chat
+ * follows it on the call's result, from the documented output (`worktreePath`, `originalCwd`), not on
+ * the next turn's `init`, so the rest of this turn's edits are looked for where they land. Git has one
+ * more or one fewer worktree, which every list of them reads again.
+ */
+function followWorktree(host: ChatHost, chat: LiveChat, entry: Extract<DriverEvent, { kind: 'message' }>['entry']): void {
+  for (const block of entry.blocks) {
+    if (block.type === 'tool_use' && (block.name === 'EnterWorktree' || block.name === 'ExitWorktree')) {
+      const calls = worktreeCalls.get(chat) ?? new Map<string, 'enter' | 'exit'>();
+      calls.set(block.id, block.name === 'EnterWorktree' ? 'enter' : 'exit');
+      worktreeCalls.set(chat, calls);
+    } else if (block.type === 'tool_result') {
+      const calls = worktreeCalls.get(chat);
+      const call = calls?.get(block.toolUseId);
+      if (!calls || !call) continue;
+      calls.delete(block.toolUseId);
+      const output = !block.isError && block.detail?.kind === 'data' ? block.detail.value : null;
+      if (!output || typeof output !== 'object') continue;
+      const o = output as Record<string, unknown>;
+      const dir = call === 'enter' ? o.worktreePath : o.originalCwd;
+      if (typeof dir !== 'string' || !dir) continue;
+      worktreesChanged();
+      if (chat.workingDir === dir) continue;
+      chat.workingDir = dir;
+      chat.activity.setCwd(dir);
+      host.persist(chat);
+    }
+  }
+}
+
+/**
+ * A `PushNotification` call is the agent asking for the person: Claudio has no Remote Control for
+ * the CLI to push through, so it tells the person itself, as a notification of the chat. Read from
+ * the call's documented input; what the CLI answered the model stays as it was.
+ */
+function passOnNotifications(host: ChatHost, chat: LiveChat, entry: Extract<DriverEvent, { kind: 'message' }>['entry']): void {
+  for (const block of entry.blocks) {
+    if (block.type !== 'tool_use' || block.name !== 'PushNotification') continue;
+    const input = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>) : {};
+    const message = typeof input.message === 'string' ? input.message.trim() : '';
+    if (!message) continue;
+    const seen = notified.get(chat) ?? new Set<string>();
+    if (seen.has(block.id)) continue;
+    seen.add(block.id);
+    notified.set(chat, seen);
+    host.emit('chat-notification', chat.id, { toolUseId: block.id, message } satisfies AgentNotification);
+  }
+}
+
 function trackActivity(chat: LiveChat, entry: Extract<DriverEvent, { kind: 'message' }>['entry']): void {
   if (entry.isSidechain) return trackBranch(chat, entry);
   for (const block of entry.blocks) {

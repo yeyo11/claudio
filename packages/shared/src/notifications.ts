@@ -368,6 +368,25 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
         }),
       ];
 
+    case 'run.notification':
+      // The agent asked for the person: a chat that is housekeeping has nobody to ask
+      if (event.internal) return [];
+      return [
+        draft(event, {
+          key: `agent-notification:${event.runId}:${event.toolUseId}`,
+          dedupeMs: 0,
+          kind: 'run',
+          // The tool is meant for when the person should look now, so it reaches them at the default level
+          priority: 'high',
+          tone: 'info',
+          title: event.runName,
+          body: event.message,
+          href: chatHref(event.runId),
+          runId: event.runId,
+          orchestrationId: event.orchestrationId,
+        }),
+      ];
+
     case 'run.limitWaiting':
       if (event.internal) return [];
       return [

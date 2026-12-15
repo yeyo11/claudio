@@ -54,7 +54,7 @@ test('a Monitor event opens a turn with no user line on the stream; only its res
   assert.deepEqual(result?.origin, { kind: 'task-notification', producer: 'session-task' });
 });
 
-test('a ToolSearch result is a list of tool references, which the transcript reads as bare type tags', () => {
+test('a ToolSearch result is a list of tool references, which the transcript reads as the names of the tools it loaded', () => {
   // Recorded the same day: every deferred built-in (CronCreate, Monitor, TaskStop…) is loaded this way first
   const entry = normalizeMessage({
     type: 'user',
@@ -67,7 +67,7 @@ test('a ToolSearch result is a list of tool references, which the transcript rea
   });
   const block = entry?.blocks[0];
   assert.ok(block && block.type === 'tool_result');
-  assert.equal(block.content, '[tool_reference]\n[tool_reference]');
+  assert.equal(block.content, 'CronCreate\nCronList');
 });
 
 test('in the session file the prompt a cron fired is meta, so the transcript leaves it out', () => {

@@ -1,4 +1,4 @@
-import { Check, Circle, CircleDot } from 'lucide-react';
+import { Bell, Check, Circle, CircleDot } from 'lucide-react';
 import { Fragment, Suspense, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { withoutStderrTail } from '@claudio/shared';
@@ -18,9 +18,12 @@ import {
   asInput,
   capText,
   checklistOf,
+  fetchUrl,
   fieldsOf,
+  findingsOf,
   langOfPath,
   lensOf,
+  loadedTools,
   patchCounts,
   READ_CAP_LINES,
   readResult,
@@ -28,6 +31,7 @@ import {
   readText,
   relativePath,
   searchOptions,
+  WEB_FETCH_AGENT,
   type ChecklistStatus,
   type Field,
   type TreeNode,
@@ -260,23 +264,29 @@ function GenericLens({ call }: { call: StepCall }) {
 function BashLens({ call }: { call: StepCall }) {
   const { t } = useTranslation('chat');
   const o = asInput(call.input);
-  const timeout = typeof o.timeout === 'number' ? o.timeout : null;
+  // A Monitor names its deadline `timeout_ms` and always runs in the background; it may watch a socket instead of a command
+  const monitor = call.name === 'Monitor';
+  const timeout = typeof o.timeout === 'number' ? o.timeout : typeof o.timeout_ms === 'number' ? o.timeout_ms : null;
   const detail = call.result?.detail?.kind === 'command' ? call.result.detail : null;
   const failed = call.result?.isError === true;
+  const inBackground = monitor || o.run_in_background === true;
   const background = Boolean(detail?.backgroundTaskId) || o.run_in_background === true;
+  const socket = monitor && !str(o.command) ? str(asInput(o.ws).url) : '';
   return (
     <>
       <Zone label={t('transcript.call.input')}>
-        <CodeBlock code={str(o.command)} lang="bash" />
-        {(timeout !== null || o.run_in_background === true) && (
-          <div className="call-meta">
-            {timeout !== null && <span>{`timeout ${formatDuration(timeout)}`}</span>}
-            {o.run_in_background === true && <span>{t('transcript.call.background')}</span>}
+        {/* The row's hint may cut the description short: the opened row reads it whole */}
+        {str(o.description) && <p className="small">{str(o.description)}</p>}
+        {socket ? <span className="call-meta">{socket}</span> : <CodeBlock code={str(o.command)} lang="bash" />}
+        {(timeout !== null || inBackground) && (
+          <div className="call-meta call-note">
+            {timeout !== null && <span>{t('transcript.call.timeout', { duration: formatDuration(timeout) })}</span>}
+            {inBackground && <span>{t('transcript.call.background')}</span>}
           </div>
         )}
       </Zone>
       {call.result &&
-        (background && detail ? (
+        ((background && detail) || monitor ? (
           <Zone label={t('transcript.call.output')}>
             <p className="small muted">{t('transcript.call.launched')}</p>
           </Zone>
@@ -423,17 +433,20 @@ function FileList({ files }: { files: string[] }) {
 function FetchLens({ call }: { call: StepCall }) {
   const { t } = useTranslation('chat');
   const o = asInput(call.input);
+  const url = fetchUrl(call.input);
+  // The `web-fetch` subagent answers as any subagent does: its report, then the CLI's bookkeeping
+  const agent = str(o.subagent_type) === WEB_FETCH_AGENT;
   const detail = call.result?.detail?.kind === 'fetch' ? call.result.detail : null;
   const facts = [detail?.status != null ? String(detail.status) : null, detail?.bytes != null ? formatBytes(detail.bytes) : null].filter(Boolean);
   return (
     <>
       <Zone label={t('transcript.call.input')}>
-        <span className="call-meta">{str(o.url)}</span>
+        {url && <span className="call-meta">{url}</span>}
         {str(o.prompt) && <p className="small">{str(o.prompt)}</p>}
       </Zone>
       {call.result && (
         <Zone label={t('transcript.call.output')}>
-          <Capped text={call.result.content}>{(shown) => <RichText text={shown} />}</Capped>
+          <Capped text={agent ? agentReport(call.result.content) : call.result.content}>{(shown) => <RichText text={shown} />}</Capped>
           {facts.length > 0 && <div className="call-meta">{facts.join(' · ')}</div>}
         </Zone>
       )}
@@ -511,7 +524,88 @@ function TodoLens({ call }: { call: StepCall }) {
   );
 }
 
-const LENS_VIEWS = { bash: BashLens, read: ReadLens, edit: EditLens, search: SearchLens, fetch: FetchLens, websearch: WebSearchLens, agent: AgentLens, todo: TodoLens, generic: GenericLens };
+/** `ToolSearch` loads deferred tools: what it loaded is the whole story, each tool by its name. */
+function ToolSearchLens({ call }: { call: StepCall }) {
+  const { t } = useTranslation('chat');
+  const result = call.result;
+  const tools = useMemo(() => (result ? loadedTools(result.content, result.detail) : []), [result]);
+  if (!result) return null;
+  return (
+    <Zone label={t('transcript.call.loaded')}>
+      {tools.length > 0 ? <FileList files={tools} /> : <p className="muted small">{t('transcript.call.noToolLoaded')}</p>}
+    </Zone>
+  );
+}
+
+/** `ReportFindings`: a review's findings as a list to read, each where it is and what would go wrong. */
+function FindingsLens({ call }: { call: StepCall }) {
+  const { t } = useTranslation('chat');
+  const { cwd } = useRiskContext();
+  const findings = useMemo(() => findingsOf(call.input), [call.input]);
+  if (findings.length === 0 && Array.isArray(asInput(call.input).findings)) {
+    return (
+      <Zone label={t('transcript.call.findings')}>
+        <p className="muted small">{t('transcript.call.noFindings')}</p>
+      </Zone>
+    );
+  }
+  if (findings.length === 0) return <GenericLens call={call} />;
+  return (
+    <Zone label={t('transcript.call.findings')}>
+      <ul className="call-findings">
+        {findings.map((finding, i) => (
+          <li key={i}>
+            <span className="call-finding-where">
+              {finding.file && <code>{finding.line !== null ? `${relativePath(finding.file, cwd)}:${finding.line}` : relativePath(finding.file, cwd)}</code>}
+              {(finding.category || finding.verdict) && (
+                <span className="call-finding-kind">{[finding.category, finding.verdict ? t(`transcript.call.verdict.${finding.verdict}`) : null].filter(Boolean).join(' · ')}</span>
+              )}
+              {finding.outcome && (
+                <Tag tone={finding.outcome === 'fixed' ? 'ok' : undefined}>{t(`transcript.call.outcome.${finding.outcome}`)}</Tag>
+              )}
+            </span>
+            {finding.summary && <span className="call-finding-summary">{finding.summary}</span>}
+            {finding.failureScenario && <span className="call-finding-scenario">{finding.failureScenario}</span>}
+          </li>
+        ))}
+      </ul>
+    </Zone>
+  );
+}
+
+/**
+ * `PushNotification`: what the agent wanted the person told. Claudio raises it as a notification of
+ * its own, so the CLI's answer about its own channels ("Remote Control inactive") is left to Raw.
+ */
+function NotifyLens({ call }: { call: StepCall }) {
+  const { t } = useTranslation('chat');
+  const message = str(asInput(call.input).message);
+  return (
+    <Zone label={t('transcript.call.notification')}>
+      {message && <p className="small">{message}</p>}
+      <div className="call-meta call-note">
+        <span>
+          <Bell {...ICON_SM} aria-hidden /> {t('transcript.call.notified')}
+        </span>
+      </div>
+    </Zone>
+  );
+}
+
+const LENS_VIEWS = {
+  bash: BashLens,
+  read: ReadLens,
+  edit: EditLens,
+  search: SearchLens,
+  fetch: FetchLens,
+  websearch: WebSearchLens,
+  agent: AgentLens,
+  todo: TodoLens,
+  toolsearch: ToolSearchLens,
+  findings: FindingsLens,
+  notify: NotifyLens,
+  generic: GenericLens,
+};
 
 /** What the row always showed: the input's JSON and the result's text, for whoever needs them. */
 export function RawBody({ call }: { call: StepCall }) {
@@ -540,7 +634,7 @@ export function ToolBody({ call, running }: { call: StepCall; running: boolean }
   const { t } = useTranslation('chat');
   const [raw, setRaw] = useState(false);
   const failed = call.result?.isError === true;
-  const Lens = LENS_VIEWS[lensOf(call.name)];
+  const Lens = LENS_VIEWS[lensOf(call.name, call.input)];
   // A result that carried the harness's markers says so in the page's words; the output stays verbatim
   const notes = useMemo(() => (call.result ? readHarnessNotes(call.result.content).notes : []), [call.result]);
   return (

@@ -106,6 +106,7 @@ import { startGuardSweep } from './guards/files.ts';
 import { GuardLauncher, type GuardRequest } from './guards/launch.ts';
 import { guardPolicyOf } from './guards/resolve.ts';
 import type { ChatGuardPlan } from './live-chat.ts';
+import type { AgentNotification } from './chat-fold.ts';
 import { GuardSettingsStore } from './guards/settings.ts';
 import { GuardEventStore } from './guards/events.ts';
 import { SpendGate } from './spend.ts';
@@ -1654,6 +1655,11 @@ export class Core {
     // Every verdict the guard gives a chat is a row of the audit trail (docs/plans/guards.md, D10):
     // Settings' Recent blocks and the "N blocked" chips of tasks and flow runs read nothing else
     this.runtime.on('chat-guard', (chatId: string, guard: RunGuardEvent) => this.recordGuard(chatId, guard));
+    // A chat's `PushNotification` call reaches the person through Claudio's own notifications
+    this.runtime.on('chat-notification', (chatId: string, note: AgentNotification) => {
+      const ref = runRefOr(chatId, this.runtime.get(chatId));
+      this.events.emit({ type: 'run.notification', title: `${ref.runName}: ${note.message}`, ...ref, toolUseId: note.toolUseId, message: note.message });
+    });
     // The graphs a restart cut off go on in the chats it restores, so only once those are back
     // Started last of all, once the chats it may resume or start are restored, so a slot judged at
     // boot finds the runtime it launches into ready

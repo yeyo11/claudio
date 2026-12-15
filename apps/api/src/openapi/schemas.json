@@ -8496,6 +8496,9 @@
         "$ref": "#/components/schemas/RunLimitWaitingEvent"
       },
       {
+        "$ref": "#/components/schemas/RunNotificationEvent"
+      },
+      {
         "$ref": "#/components/schemas/RunAccountRotatedEvent"
       },
       {
@@ -9314,6 +9317,72 @@
       "type"
     ],
     "description": "Work stopped to wait for its provider's limit to reset."
+  },
+  "RunNotificationEvent": {
+    "type": "object",
+    "properties": {
+      "runId": {
+        "type": "string"
+      },
+      "runName": {
+        "type": "string"
+      },
+      "sessionId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Null until the CLI reports the session id"
+      },
+      "orchestrationId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Set for a worker of an orchestration"
+      },
+      "internal": {
+        "type": "boolean",
+        "description": "Housekeeping runs (planner, auth check) that consumers usually leave out of notifications"
+      },
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "run.notification"
+      },
+      "toolUseId": {
+        "type": "string",
+        "description": "The call that asked, which tells two notifications of one chat apart"
+      },
+      "message": {
+        "type": "string",
+        "description": "What the agent wrote for the person, as it wrote it"
+      }
+    },
+    "required": [
+      "at",
+      "id",
+      "internal",
+      "message",
+      "orchestrationId",
+      "runId",
+      "runName",
+      "sessionId",
+      "title",
+      "toolUseId",
+      "type"
+    ],
+    "description": "The agent asked for the person with Claude Code's `PushNotification` tool. Claudio passes the call's `message` on as a notification of the chat, whatever the CLI did with it on its own channels."
   },
   "RunAccountRotatedEvent": {
     "type": "object",

@@ -17,7 +17,8 @@ and the `capabilities` of `system/init`) that Claudio does not handle, what each
 today, and what Claudio should support, in which order. A second part measures whether a read-only
 "code mode" tool in Claudio's own MCP server, `run_query`, would cut what the assistant spends.
 
-Status: **proposed** (2026-12-14). Nothing in the product changes with this document; it adds unit
+Status: **proposed** (2026-12-14); items 3 to 6 **built** (2026-12-15, see [Outcome](#outcome)).
+Items 1 and 2 are built separately. Nothing in the product changes with this document; it adds unit
 tests that pin the CLI facts below on captured fixtures, and a benchmark folder with the `run_query`
 prototype. Branch: `docs/cli-tools-audit`.
 
@@ -145,16 +146,16 @@ refused with an error, so the CLI is never left waiting; none arrived in the pro
    `nextFireAt`/`scheduledFor`), and the result's documented `origin` once it arrives. Show a Monitor
    event's `<event>` text in its notice, live and reloaded. Read the `/loop` line a wakeup prints as
    the wakeup, not as the person's command.
-3. **Cheap rows.** `ToolSearch`: "Loaded CronCreate, CronList" from the references' `tool_name`.
+3. **(Built.) Cheap rows.** `ToolSearch`: "Loaded CronCreate, CronList" from the references' `tool_name`.
    `Monitor`: the bash lens (description, command). `ReportFindings`: a findings list (file:line,
    summary, failure scenario, category). The `web-fetch` subagent: the fetch lens on its URL.
-4. **`PushNotification` reaches the person.** Read the call's documented input and raise Claudio's
+4. **(Built.) `PushNotification` reaches the person.** Read the call's documented input and raise Claudio's
    own notification (in-app, push while open, the desktop's), with the chat as its target. The CLI's
    own result stays as it is.
-5. **Follow a worktree the agent entered.** On an `EnterWorktree`/`ExitWorktree` result, refresh the
+5. **(Built.) Follow a worktree the agent entered.** On an `EnterWorktree`/`ExitWorktree` result, refresh the
    Worktrees list and point the chat's working directory at the `worktreePath` the documented output
    gives, without waiting for the next `init`.
-6. **A skip on questions**: a "Skip" on `AskUserQuestion` that answers with `unanswered` when the
+6. **(Built.) A skip on questions**: a "Skip" on `AskUserQuestion` that answers with `unanswered` when the
    capability is advertised.
 
 Later, or not at all: MCP Apps (`mcp_tool_ui_meta_v1` and `readMcpResource`) is the one large piece,
@@ -262,6 +263,39 @@ result size. Two conditions: its description names each route's fields and their
 shared types, not only the paths; and the bench is run again on the shipped tool, with the
 assistant's system prompt, before it is turned on by default. Writes stay out of it: each write is
 a separate tool the person confirms.
+
+## Outcome
+
+Items 3 to 6, built on 2026-12-15 (branch `feat/cli-tools-rows`). Every shape read is the Agent SDK
+reference's (`PushNotificationInput`, `ReportFindingsInput`, `EnterWorktreeOutput`,
+`ExitWorktreeOutput`, `MonitorInput`, `AskUserQuestion`); `ToolSearch` has no documented type, so its
+row reads what 2.1.334 recorded (`tool_reference` blocks, `{matches, query}`).
+
+- **3. Rows.** `ToolSearch`, `ReportFindings`, `PushNotification`, `Monitor` (the bash lens) and the
+  `web-fetch` subagent (the fetch lens on the first URL of its task) have lenses of their own
+  ([chat-tool-rows-and-branches.md](../chat-tool-rows-and-branches.md#the-lenses)). `normalizeMessage`
+  now reads a `tool_reference` block as its `tool_name`, so the transcript text says
+  `CronCreate\nCronList` instead of `[tool_reference]` twice (the pinning test was changed with it).
+- **4. `PushNotification`.** Each call becomes a `run.notification` event and a `high` notification of
+  the chat ([notifications.md](../notifications.md#when-the-agent-asks-for-the-person)). It is read
+  from the call's input as it streams, not from its result, which only says what the CLI's own channels
+  did.
+- **5. Worktrees.** On the lead's `EnterWorktree` result the chat's working directory becomes the
+  output's `worktreePath`, and on `ExitWorktree` its `originalCwd`, mid-turn; a failed call or a
+  subagent's moves nothing. `worktreesChanged()` makes every cached worktree list read git again, and
+  the chat is written, so the Worktrees view and the chat's placement follow at their next read.
+- **6. Skip.** The question prompt has "Skip question" (`.question-skip`). A skipped question is
+  settled: its tab shows the skip icon and "skipped", the header counts skipped questions apart from
+  answered ones, and the next open question comes up. Nothing is sent until the person presses Answer,
+  even with a single question. Choosing or typing an answer takes the skip back. The
+  answer follows the SDK reference: `answers[question]` is "The user skipped this question" and
+  `annotations[question].unanswered` is `skipped`. The page always marks it; the Claude Code driver
+  (`withAdvertisedAnnotations` in `providers/claude-code/control.ts`) drops the mark unless the
+  process's `init` advertised `ask_user_question_unanswered_v1`, as the reference requires.
+- **Tests.** `packages/chat-ui/test/tool-lens.test.ts` (lenses, hints, findings, the skip's answer),
+  `packages/core/test/cli-tool-follow.test.ts` (worktree, notification, the capability gate),
+  `packages/shared/test/notifications.test.ts`; the fake CLI's `tool:` step and `ask:
+  AskUserQuestion` (`e2e/fake-cli/README.md`), and `e2e/specs/chat-cli-tools.spec.mjs`.
 
 ## Related
 

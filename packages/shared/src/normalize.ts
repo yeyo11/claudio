@@ -15,6 +15,8 @@ function stringifyToolResult(content: unknown): string {
     return content
       .map((c) => {
         if (c && typeof c === 'object' && 'text' in c && typeof c.text === 'string') return c.text;
+        // A `ToolSearch` answers with the tools it loaded; their names are what the result says
+        if (c && typeof c === 'object' && 'tool_name' in c && typeof c.tool_name === 'string' && c.tool_name) return c.tool_name;
         if (c && typeof c === 'object' && 'type' in c) return `[${String(c.type)}]`;
         return '';
       })

@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { callHint } from '../src/lib/chat-steps';
+import { questionAnswer, SKIPPED_ANSWER } from '../src/lib/question-answer';
 import {
   agentInBackground,
   agentReport,
   capText,
   checklistOf,
+  fetchUrl,
   fieldsOf,
+  findingsOf,
   langOfPath,
   lensOf,
+  loadedTools,
   patchCounts,
   readResult,
   readSearch,
@@ -16,6 +20,7 @@ import {
   relativePath,
   RESULT_CAP_CHARS,
   searchOptions,
+  selectedTools,
   toolHint,
   treeOf,
   TREE_ITEMS,
@@ -43,6 +48,10 @@ test('each tool of the CLI gets its own lens, and an MCP tool or an unknown one 
     ['Task', 'agent'],
     ['TodoWrite', 'todo'],
     ['TaskUpdate', 'todo'],
+    ['Monitor', 'bash'],
+    ['ToolSearch', 'toolsearch'],
+    ['ReportFindings', 'findings'],
+    ['PushNotification', 'notify'],
     ['Skill', 'generic'],
     ['AskUserQuestion', 'generic'],
     ['mcp__pando__kb_search_documents', 'generic'],
@@ -65,7 +74,7 @@ test("a Read's text loses the CLI's line-number prefixes and keeps the number it
 });
 
 test('the folded line says what each tool was pointed at', () => {
-  assert.deepEqual(toolHint('Bash', { command: 'pnpm test', description: 'Run the tests' }, CWD, callHint), { text: 'Run the tests' });
+  assert.deepEqual(toolHint('Bash', { command: 'pnpm test', description: 'Run the tests' }, CWD, callHint), { text: 'Run the tests', label: true });
   const long = `echo ${'x'.repeat(200)}`;
   assert.equal(toolHint('Bash', { command: long }, CWD, callHint).text.length, 80);
   assert.deepEqual(toolHint('Read', { file_path: `${CWD}/packages/shared/src/normalize.ts`, offset: 1, limit: 40 }, CWD, callHint), { text: 'packages/shared/src/normalize.ts:1–40' });
@@ -197,4 +206,63 @@ test('a patch counts its added and removed lines, not its headers', () => {
 test("an agent call description is a label in the UI font, and its fallback is not", () => {
   assert.deepEqual(toolHint("Agent", { description: "Audit the overflow", subagent_type: "qa" }, CWD, callHint), { text: "Audit the overflow", label: true });
   assert.equal(toolHint("Agent", { subagent_type: "qa" }, CWD, callHint).label, undefined);
+});
+
+// The tools of CLI 2.1.334 the audit found reading poorly (docs/plans/cli-tools-audit.md, item 3)
+
+test('a ToolSearch row names the tools it loaded, not the reference tags the result is made of', () => {
+  assert.deepEqual(selectedTools('select:CronCreate,CronList'), ['CronCreate', 'CronList']);
+  assert.equal(selectedTools('notebook jupyter'), null);
+  assert.deepEqual(toolHint('ToolSearch', { query: 'select:CronCreate,CronList' }, CWD, callHint), { text: 'CronCreate, CronList' });
+  assert.deepEqual(toolHint('ToolSearch', { query: 'notebook jupyter', max_results: 5 }, CWD, callHint), { text: 'notebook jupyter' });
+  // The matches the CLI records beside the result win; else each line names one tool
+  assert.deepEqual(loadedTools('CronCreate\nCronList', { kind: 'data', value: { matches: ['CronCreate', 'CronList'], query: 'select:CronCreate,CronList' } }), ['CronCreate', 'CronList']);
+  assert.deepEqual(loadedTools('Monitor', undefined), ['Monitor']);
+  // A transcript read before the names were: the bare tags say nothing and are left out
+  assert.deepEqual(loadedTools('[tool_reference]\n[tool_reference]', undefined), []);
+});
+
+test('a fetch through the web-fetch subagent reads as a fetch of its address', () => {
+  const input = { description: 'Read the tools reference', subagent_type: 'web-fetch', prompt: 'Read https://code.claude.com/docs/en/tools-reference. List the tools.' };
+  assert.equal(lensOf('Agent', input), 'fetch');
+  assert.equal(lensOf('Agent', { subagent_type: 'Explore' }), 'agent');
+  assert.equal(fetchUrl(input), 'https://code.claude.com/docs/en/tools-reference');
+  assert.deepEqual(toolHint('Agent', input, CWD, callHint), { text: 'code.claude.com' });
+  // Without an address in its task, its description says what it went for
+  assert.deepEqual(toolHint('Agent', { description: 'Read the docs', subagent_type: 'web-fetch', prompt: 'the docs' }, CWD, callHint), { text: 'Read the docs', label: true });
+  assert.equal(fetchUrl({ url: 'https://example.com/a' }), 'https://example.com/a');
+});
+
+test('a Monitor reads as the command it watches, and a PushNotification as its message', () => {
+  assert.deepEqual(toolHint('Monitor', { description: 'Watch the build', command: 'tail -f build.log', timeout_ms: 300000 }, CWD, callHint), { text: 'Watch the build', label: true });
+  assert.deepEqual(toolHint('PushNotification', { message: 'The build is red', status: 'proactive' }, CWD, callHint), { text: 'The build is red', label: true });
+});
+
+test('ReportFindings reads as a list of findings with where each one is, its verdict and its outcome', () => {
+  const input = {
+    level: 'high',
+    findings: [
+      { file: '/home/user/claudio/src/a.ts', line: 12, summary: 'Off by one', failure_scenario: 'The last item is dropped', category: 'correctness', verdict: 'CONFIRMED', outcome: 'fixed' },
+      { file: 'src/b.ts', summary: 'Leaks a timer', failure_scenario: 'The process never exits', verdict: 'MAYBE' },
+      { line: 3 },
+    ],
+  };
+  assert.deepEqual(findingsOf(input), [
+    { file: '/home/user/claudio/src/a.ts', line: 12, summary: 'Off by one', failureScenario: 'The last item is dropped', category: 'correctness', verdict: 'CONFIRMED', outcome: 'fixed' },
+    // A verdict the SDK does not type is not shown as one
+    { file: 'src/b.ts', line: null, summary: 'Leaks a timer', failureScenario: 'The process never exits', category: null, verdict: null, outcome: null },
+  ]);
+  assert.deepEqual(toolHint('ReportFindings', input, CWD, callHint), { text: '', findings: 3, label: true });
+  assert.deepEqual(findingsOf({ findings: [] }), []);
+});
+
+test('a skipped question is answered in words the model reads and marked unanswered beside them', () => {
+  const questions = [{ question: 'Which database?' }, { question: 'Which port?' }];
+  const values: Record<string, string[]> = { 'Which port?': ['5432'] };
+  const answer = questionAnswer({ questions, annotations: { 'Which database?': { notes: 'asked twice' } } }, questions, (q) => values[q] ?? [], new Set(['Which database?']));
+  assert.deepEqual(answer.answers, { 'Which database?': SKIPPED_ANSWER, 'Which port?': '5432' });
+  assert.deepEqual(answer.annotations, { 'Which database?': { notes: 'asked twice', unanswered: 'skipped' } });
+  // Answered after all: the answer wins and nothing is marked
+  const later = questionAnswer({ questions }, questions, () => ['Postgres'], new Set(['Which database?']));
+  assert.equal('annotations' in later, false);
 });

@@ -2663,6 +2663,14 @@ a.cont-from:hover { color: var(--fg); }
 .call-checklist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); }
 .call-checklist li { display: flex; align-items: center; gap: 8px; }
 .call-checklist .word { font-size: var(--fs-small); color: var(--fg-3); }
+/* A review's findings (ReportFindings): file:line in mono with its tags, then the summary and, quieter, the failure scenario. */
+.call-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-small); min-width: 0; }
+.call-findings li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.call-finding-where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.call-finding-where code { font-family: var(--mono); color: var(--fg-2); overflow-wrap: anywhere; }
+.call-finding-kind { color: var(--fg-2); }
+.call-finding-summary { color: var(--fg); overflow-wrap: anywhere; }
+.call-finding-scenario { color: var(--fg-2); overflow-wrap: anywhere; }
 .call-more { align-self: flex-start; height: 26px; padding: 0 8px; font-size: var(--fs-small); }
 .call-raw { align-self: flex-end; height: 26px; padding: 0 8px; font-size: var(--fs-small); color: var(--fg-3); }
 

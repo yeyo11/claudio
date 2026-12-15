@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T18:30:00Z
-updated_at: 2026-11-13T18:00:00Z
+updated_at: 2026-12-15T12:00:00Z
 tags:
     - notifications
     - push
@@ -53,6 +53,26 @@ Plan: [plans/agent-run-improvements.md](plans/agent-run-improvements.md).
   priority, whose text says which point, why, and that today's behaviour runs again until the person
   sets it to Active; it opens Settings → Decisions
   ([decision-engine.md](decision-engine.md#demotion)).
+
+## When the agent asks for the person
+
+Plan: [plans/cli-tools-audit.md](plans/cli-tools-audit.md), item 4. Claude Code's `PushNotification`
+tool sends a desktop notification, or a phone push through Remote Control; a chat Claudio runs has
+neither, so the CLI answers "Mobile push not sent (Remote Control inactive)" and nothing reached the
+person. Now:
+
+- `foldEvent` (`packages/core/src/chat-fold.ts`) reads each `PushNotification` call's documented input
+  (`message`) as it streams, once per call, from the lead or a subagent, and Core emits
+  **`run.notification`** (`runId`, `toolUseId`, `message`).
+- `notificationsFor` makes a `run` draft of it: `high`, tone `info`, the chat's name as the title, the
+  agent's message as the body, the chat as the link, key `agent-notification:<chat>:<call>`. `high`
+  because the tool is meant for when the person should look now, so it interrupts at the default
+  level: a toast in the open page, a system notification for a hidden tab (and the desktop app), and a
+  push to a subscribed phone. An internal (housekeeping) chat makes none.
+- In the bell it is an info item. The warn band (`.notif-high`) is drawn only for a high item whose
+  tone is `warn`, something the person must act on; the agent's message asks for attention, not
+  authorisation.
+- The CLI's own answer to the model stays as it was; the transcript row says Claudio passed it on.
 
 ## Join requests
 

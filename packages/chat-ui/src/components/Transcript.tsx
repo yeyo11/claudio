@@ -1,13 +1,13 @@
 import type { ChatChildren, ChatScheduleEvent, ContentBlock, EditStep, SentToAgent, TranscriptEntry } from '@claudio/shared';
 import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useChatUi, useOptionalChatUi } from '../lib/context';
 import { teammateRead, type TeammateRead } from '../lib/teammate-reads';
 import { upperFirst, useAgentName, useRiskContext } from '../lib/agent';
-import { toolHint, type ToolHint } from '../lib/tool-lens';
+import { lensOf, toolHint, type ToolHint } from '../lib/tool-lens';
 import { isLeadRelay, listedAgents, readAgentEntry, readHarnessNotes, sentMessageOf, systemFolds, systemLabelKey, systemWords, type AgentEntry } from '../lib/agent-messages';
 import { withRelays, type ListedRow } from '../lib/relay-rows';
 import { AgentDirectoryScope, AgentMessageCard, LeadRelayRow, RelayRow, endName, endOf, SystemRow, useAgentDirectory, type AgentDirectory, type AgentEnd } from './AgentMessages';
@@ -487,11 +487,14 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
   const { t } = useTranslation('chat');
   const running = call.result === null && !settled && call.name !== null;
   const outcome = call.result ? (call.result.isError ? 'error' : 'ok') : running ? 'running' : 'none';
-  const Icon = call.name ? toolIcon(call.name) : CircleAlert;
+  // A delegation to the `web-fetch` subagent is a fetch, and shows as one
+  const Icon = call.name ? toolIcon(lensOf(call.name, call.input) === 'fetch' ? 'WebFetch' : call.name) : CircleAlert;
   const agentId = subagents && isDelegation(call.name) ? subagents.find(call.input) : null;
   const { cwd } = useRiskContext();
   const directory = useAgentDirectory();
   const hint = agentToolHint(call, directory, t) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || t('transcript.empty') });
+  const hintId = useId();
+  const hintText = hint.items !== undefined ? t('transcript.call.items', { count: hint.items }) : hint.findings !== undefined ? t('transcript.call.findingsCount', { count: hint.findings }) : hint.text;
   // Scored from the input, so a call still waiting for its result already shows it
   const risk = useToolRisk(call.name, call.input);
   const read = teammateRead(call.name, call.input);
@@ -506,8 +509,9 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
           <>
             {running ? <Spinner className="fold-icon" /> : <Icon {...ICON_SM} className="fold-icon" />}
             <span className="tool-name">{call.name !== null ? toolKindLabel(call.name) : (call.result?.isError ? t('transcript.toolError') : t('transcript.toolResult'))}</span>
-            <span className={hint.label ? 'tool-hint is-label' : 'tool-hint'}>
-              {hint.items !== undefined ? t('transcript.call.items', { count: hint.items }) : hint.text}
+            {/* The line may end in an ellipsis: its whole text is the hint's description, and the opened row's body */}
+            <span className={hint.label ? 'tool-hint is-label' : 'tool-hint'} aria-describedby={hintText ? hintId : undefined}>
+              {hintText}
               {hint.aside && <span className="tool-hint-aside"> {hint.aside}</span>}
             </span>
             {read && <TeammateReadHint read={read} />}
@@ -520,6 +524,11 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
       >
         <ToolBody call={call} running={running} />
       </Collapsible>
+      {hintText && (
+        <span id={hintId} hidden>
+          {hint.aside ? `${hintText} ${hint.aside}` : hintText}
+        </span>
+      )}
       {agentId && subagents && (
         <Tooltip content={t('transcript.openSubagent')}>
           <button type="button" className="icon-btn call-open" aria-label={t('transcript.openSubagent')} onClick={() => subagents.open(agentId)}>

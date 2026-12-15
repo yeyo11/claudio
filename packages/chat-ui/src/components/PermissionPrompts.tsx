@@ -1,6 +1,6 @@
 import type { PermissionDecision, PermissionRequest, PermissionUpdate } from '@claudio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCheck, ChevronLeft, ChevronRight, ClipboardList, MessageCircleQuestion, Plug, ShieldQuestion, X } from 'lucide-react';
+import { Check, CheckCheck, ChevronLeft, ChevronRight, ClipboardList, MessageCircleQuestion, Plug, ShieldQuestion, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router-dom';
@@ -11,6 +11,7 @@ import i18n from 'i18next';
 import { chatKeys, useChatUi } from '../lib/context';
 import { useChatPermissions } from '../lib/chats';
 import { PROMPT_PARAM } from '../lib/permission-param';
+import { questionAnswer } from '../lib/question-answer';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { formatDateTimeIn, localTimeZone } from '@claudio/ui/lib/format';
@@ -227,23 +228,34 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
   const [tab, setTab] = useState('0');
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
+  // A question skipped counts as settled; choosing or writing an answer to it takes the skip back
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
 
   const index = Math.min(Number(tab), Math.max(questions.length - 1, 0));
   const current = questions[index];
   const valueOf = (q: Question) => [...(picked[q.question] ?? []), ...(other[q.question]?.trim() ? [other[q.question]?.trim() ?? ''] : [])];
+  const settled = (q: Question) => valueOf(q).length > 0 || skipped.has(q.question);
+  const unskip = (q: Question) => {
+    if (!skipped.has(q.question)) return;
+    const next = new Set(skipped);
+    next.delete(q.question);
+    setSkipped(next);
+  };
   const answered = questions.filter((q) => valueOf(q).length > 0).length;
-  const complete = questions.length > 0 && answered === questions.length;
+  const skippedCount = questions.filter((q) => valueOf(q).length === 0 && skipped.has(q.question)).length;
+  const complete = questions.length > 0 && questions.every(settled);
   const go = (i: number) => setTab(String(Math.max(0, Math.min(i, questions.length - 1))));
 
   /** After a single choice, move on to the next question still open; stay put on the last one. */
   const advanceFrom = (i: number, justAnswered: string) => {
-    const next = questions.findIndex((q, j) => j > i && q.question !== justAnswered && valueOf(q).length === 0);
+    const next = questions.findIndex((q, j) => j > i && q.question !== justAnswered && !settled(q));
     if (next !== -1) go(next);
   };
   const toggle = (q: Question, label: string) => {
     const chosen = picked[q.question] ?? [];
+    unskip(q);
     if (q.multiSelect) {
       setPicked({ ...picked, [q.question]: chosen.includes(label) ? chosen.filter((l) => l !== label) : [...chosen, label] });
       return;
@@ -256,8 +268,17 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
   const submit = () =>
     answer.mutate({
       behavior: 'allow',
-      updatedInput: { ...request.input, answers: Object.fromEntries(questions.map((q) => [q.question, valueOf(q).join(', ')])) },
+      updatedInput: questionAnswer(request.input, questions, (question) => valueOf({ question }), skipped),
     });
+  /** A skip settles the question and brings up the next open one; the answers still go when the person sends them */
+  const skip = (q: Question) => {
+    const next = new Set(skipped).add(q.question);
+    setPicked({ ...picked, [q.question]: [] });
+    setOther({ ...other, [q.question]: '' });
+    setSkipped(next);
+    const open = questions.findIndex((o, j) => j !== index && valueOf(o).length === 0 && !next.has(o.question));
+    if (open !== -1) go(open);
+  };
 
   return (
     <li className="permission permission-question" id={promptDomId(request.id)} tabIndex={-1} aria-live="polite">
@@ -267,6 +288,7 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
         {questions.length > 1 && (
           <span className="muted small">
             {t('permissions.answeredCount', { answered, total: questions.length })}
+            {skippedCount > 0 && ` · ${t('permissions.skippedCount', { count: skippedCount })}`}
           </span>
         )}
       </div>
@@ -286,6 +308,11 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
                     <Check {...ICON_SM} className="text-ok" />
                     <span className="sr-only">{t('permissions.answered')}: </span>
                   </>
+                ) : skipped.has(q.question) ? (
+                  <>
+                    <SkipForward {...ICON_SM} className="muted" />
+                    <span className="sr-only">{t('permissions.skipped')}: </span>
+                  </>
                 ) : (
                   <span className="question-num">{i + 1}</span>
                 )}
@@ -300,6 +327,7 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
           <p className="question-text">
             {current.question}
             {current.multiSelect && <span className="muted small"> · {t('permissions.pickAny')}</span>}
+            {skipped.has(current.question) && <span className="muted small"> · {t('permissions.skipped')}</span>}
           </p>
           <div
             className="question-options"
@@ -341,6 +369,7 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
             disabled={answer.isPending}
             onChange={(e) => {
               const value = e.target.value;
+              if (value.trim()) unskip(current);
               setOther({ ...other, [current.question]: value });
               // A written answer replaces the picked one where only one is allowed
               if (!current.multiSelect && value.trim()) setPicked({ ...picked, [current.question]: [] });
@@ -382,6 +411,11 @@ function QuestionPrompt({ request }: { request: PermissionRequest }) {
                 {t('permissions.next')} <ChevronRight {...ICON_SM} />
               </button>
             </>
+          )}
+          {current && (
+            <button type="button" className="btn btn-small question-skip" disabled={answer.isPending || skipped.has(current.question)} onClick={() => skip(current)}>
+              <SkipForward {...ICON_SM} /> {t('permissions.skip')}
+            </button>
           )}
           <span className="question-spacer" />
           <button type="button" className="btn btn-small" disabled={answer.isPending} onClick={() => setDeclining(true)}>

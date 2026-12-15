@@ -122,6 +122,18 @@ test('a rate limit and the account it moved to are one kind', () => {
   assert.equal(draft.body, 'The turn stopped because the account ran out of quota.');
 });
 
+test("an agent's PushNotification reaches the person at the default level, with its own words and a link to the chat", () => {
+  const asked: ClaudioEvent = { type: 'run.notification', ...base('fix the build: The deploy is red'), ...run, toolUseId: 'toolu_1', message: 'The deploy is red' };
+  const draft = only(notificationsFor(asked));
+  assert.equal(draft.kind, 'run');
+  assert.equal(draft.title, 'fix the build');
+  assert.equal(draft.body, 'The deploy is red');
+  assert.equal(draft.href, '/chats/run1');
+  assert.equal(draft.key, 'agent-notification:run1:toolu_1');
+  assert.ok(interrupts(draft, 'important'), 'the agent asks for the person, which the default level lets through');
+  assert.deepEqual(notificationsFor({ ...(asked as Extract<ClaudioEvent, { type: 'run.notification' }>), internal: true }), []);
+});
+
 test('a wait for a reset is limit news', () => {
   const waiting = (resetsAt: string | null): ClaudioEvent => ({ type: 'run.limitWaiting', ...base("fix the build waits for Claude Code's limit to reset"), ...run, provider: 'claude-code', resetsAt });
   assert.equal(only(notificationsFor(waiting('2026-01-01T17:30:00Z'))).body, 'It goes on when the limit resets, at 2026-01-01 17:30 UTC.');

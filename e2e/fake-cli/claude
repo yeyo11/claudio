@@ -324,8 +324,9 @@ function init() {
     agents: [],
     skills: [],
     plugins: [],
-    // The interrupt's receipt (`still_queued`) is read only from a CLI that promises it here
-    capabilities: ['interrupt_receipt_v1'],
+    // The interrupt's receipt (`still_queued`) is read only from a CLI that promises it here, and a
+    // skipped question's `unanswered` mark is sent only to one that promises to read it
+    capabilities: ['interrupt_receipt_v1', 'ask_user_question_unanswered_v1'],
   });
 }
 // ---------- the hooks of --settings (g0's contract): SessionStart arms, PreToolUse can block ----------
@@ -499,7 +500,7 @@ function startTurn(message, uuid = null) {
   if (offset !== undefined) elapsedOffsetS = Number(offset);
   const steps = text
     .split('\n')
-    .map((l) => /^\s*(run|say|type|read|edit|write|skill|mcp|json|stream|hold|ask|agent|background|message|cron|crondelete|monitor):\s*(.+)$/.exec(l))
+    .map((l) => /^\s*(run|say|type|read|edit|write|skill|tool|mcp|json|stream|hold|ask|agent|background|message|cron|crondelete|monitor):\s*(.+)$/.exec(l))
     .filter((m) => m?.[2]?.trim())
     .map((m) => ({ kind: m[1], text: m[2].trim() }));
   const commands = steps.filter((s) => s.kind === 'run').map((s) => s.text);
@@ -645,6 +646,20 @@ function nextStep() {
     return;
   }
   if (step.kind === 'mcp') return mcpCall(own, step.text);
+  if (step.kind === 'tool') {
+    const id = newToolId();
+    const call = builtinCall(step.text);
+    assistant([{ type: 'tool_use', id, name: call.name, input: call.input }]);
+    own.current = { id, child: null, command: null };
+    setTimeout(() => {
+      if (turn !== own) return;
+      own.current = null;
+      const answered = call.answer();
+      toolResult(id, answered.content, answered.isError, answered.detail);
+      setTimeout(() => turn === own && nextStep(), SETTLE_MS);
+    }, READ_MS);
+    return;
+  }
   if (step.kind === 'ask') {
     // A Bash call the CLI asks permission for, as `--permission-prompt-tool stdio` makes it: the call,
     // then a `can_use_tool` control request; the turn waits for the answer. Allowed, the call answers
@@ -654,7 +669,7 @@ function nextStep() {
     // Claudio's own server, whose prompt is said in the person's words); allowed, it answers
     // `Allowed: <tool>` without calling the server
     const id = newToolId();
-    const mcp = /^(mcp__\S+)\s*(.*)$/.exec(step.text);
+    const mcp = /^(mcp__\S+|AskUserQuestion)\s*(.*)$/.exec(step.text);
     const toolName = mcp ? mcp[1] : 'Bash';
     let input = { command: step.text, description: `Run ${step.text}` };
     if (mcp) {
@@ -1218,6 +1233,58 @@ function afterTool(own) {
   }, SETTLE_MS);
 }
 
+/**
+ * A `tool: <Name> <json>` step: one call of a built-in tool the fake does not otherwise play, answered
+ * in the text and with the `tool_use_result` the Agent SDK reference types for it (`ToolSearch` as CLI
+ * 2.1.334 answered it: `tool_reference` blocks). `EnterWorktree` and `ExitWorktree` move the session
+ * for real, as `--worktree` does. Any other name is answered `ok`.
+ */
+function builtinCall(text) {
+  const match = /^(\S+)\s*(.*)$/.exec(text) ?? [];
+  const name = match[1] ?? 'Unknown';
+  let input = {};
+  try {
+    input = JSON.parse(match[2] || '{}');
+  } catch {
+    input = {};
+  }
+  const answer = () => {
+    switch (name) {
+      case 'ToolSearch': {
+        const names = /^select:(.*)$/.exec(String(input.query ?? ''))?.[1]?.split(',').map((n) => n.trim()).filter(Boolean) ?? [];
+        return { content: names.map((tool_name) => ({ type: 'tool_reference', tool_name })), isError: false, detail: { matches: names, query: input.query, total_deferred_tools: 30 } };
+      }
+      case 'PushNotification':
+        return { content: 'Mobile push not sent (Remote Control inactive).', isError: false, detail: { message: input.message, pushSent: false, localSent: false, disabledReason: 'no_transport' } };
+      case 'ReportFindings': {
+        const findings = Array.isArray(input.findings) ? input.findings : [];
+        return { content: `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'} reported.`, isError: false, detail: { count: findings.length, level: input.level, findings } };
+      }
+      case 'Monitor':
+        return { content: `Monitor started (task ${randomUUID().slice(0, 8)}).`, isError: false, detail: { taskId: randomUUID().slice(0, 8), timeoutMs: input.timeout_ms ?? 300000 } };
+      case 'EnterWorktree': {
+        const from = process.cwd();
+        enterWorktree(String(input.name ?? 'fake'));
+        worktreeOrigin = worktreeOrigin ?? from;
+        const worktreePath = process.cwd();
+        return { content: `Created worktree at ${worktreePath}`, isError: false, detail: { worktreePath, worktreeBranch: `worktree-${input.name ?? 'fake'}`, message: `Created worktree at ${worktreePath}` } };
+      }
+      case 'ExitWorktree': {
+        const worktreePath = process.cwd();
+        const originalCwd = worktreeOrigin ?? worktreePath;
+        process.chdir(originalCwd);
+        worktreeOrigin = null;
+        return { content: `Returned to ${originalCwd}`, isError: false, detail: { action: input.action ?? 'keep', originalCwd, worktreePath, message: `Returned to ${originalCwd}` } };
+      }
+      default:
+        return { content: 'ok', isError: false, detail: undefined };
+    }
+  };
+  return { name, input, answer };
+}
+/** Where an `EnterWorktree` step left from, for its `ExitWorktree` */
+let worktreeOrigin = null;
+
 /** The answer to a `can_use_tool` request an `ask:` step made. */
 function permissionAnswer(message) {
   const response = message.response ?? {};
@@ -1226,7 +1293,9 @@ function permissionAnswer(message) {
   const { id, command } = own.current;
   own.current = null;
   const allowed = response.response?.behavior === 'allow';
-  log('answered', { requestId: response.request_id, allowed });
+  // What the person answered travels as the call's input (an `AskUserQuestion`'s answers and annotations)
+  const updatedInput = response.response?.updatedInput;
+  log('answered', { requestId: response.request_id, allowed, ...(command === 'AskUserQuestion' && updatedInput ? { updatedInput } : {}) });
   toolResult(id, allowed ? `Allowed: ${command}` : 'Permission denied', !allowed);
   afterTool(own);
 }

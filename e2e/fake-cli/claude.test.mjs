@@ -441,6 +441,52 @@ test('--worktree works in a worktree of the repository, on its own branch, as th
   await c.done();
 });
 
+test('tool: plays the built-in tools as CLI 2.1.334 answers them, and EnterWorktree moves the session', async () => {
+  const git = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'Fake', GIT_AUTHOR_EMAIL: 'fake@example.com', GIT_COMMITTER_NAME: 'Fake', GIT_COMMITTER_EMAIL: 'fake@example.com' } });
+  const c = chat({ CLAUDIO_FAKE_CLI_READ_MS: '50' }, {
+    setup: (dir) => {
+      git(dir, 'init', '-q');
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'start');
+    },
+  });
+  c.say(
+    [
+      'tool: ToolSearch {"query":"select:CronCreate,CronList"}',
+      'tool: PushNotification {"message":"Build is red","status":"proactive"}',
+      'tool: ReportFindings {"findings":[{"file":"a.ts","line":3,"summary":"x","failure_scenario":"y"}]}',
+      'tool: EnterWorktree {"name":"probe"}',
+      'run: pwd',
+      'tool: ExitWorktree {"action":"keep"}',
+    ].join('\n'),
+  );
+  const result = () => c.next((e) => e.type === 'user' && e.message.content[0]?.type === 'tool_result');
+  const search = await result();
+  assert.deepEqual(search.message.content[0].content, [{ type: 'tool_reference', tool_name: 'CronCreate' }, { type: 'tool_reference', tool_name: 'CronList' }]);
+  assert.deepEqual(search.tool_use_result.matches, ['CronCreate', 'CronList']);
+  assert.equal((await result()).tool_use_result.disabledReason, 'no_transport');
+  assert.equal((await result()).tool_use_result.count, 1);
+  const entered = (await result()).tool_use_result;
+  assert.match(entered.worktreePath, /\/\.claude\/worktrees\/probe$/);
+  assert.equal((await result()).message.content[0].content, entered.worktreePath, 'the next command runs in the worktree');
+  const left = (await result()).tool_use_result;
+  assert.equal(left.worktreePath, entered.worktreePath);
+  assert.doesNotMatch(left.originalCwd, /worktrees/, 'leaving goes back to where the session started');
+  await c.next((e) => e.type === 'result');
+  await c.done();
+});
+
+test('ask: AskUserQuestion asks the question and logs the answers it was allowed with', async () => {
+  const c = chat({ CLAUDIO_FAKE_CLI_READ_MS: '50' });
+  c.say('ask: AskUserQuestion {"questions":[{"question":"Which database?","header":"DB","options":[{"label":"Postgres","description":""},{"label":"SQLite","description":""}],"multiSelect":false}]}');
+  const asked = await c.next((e) => e.type === 'control_request' && e.request.subtype === 'can_use_tool');
+  assert.equal(asked.request.tool_name, 'AskUserQuestion');
+  const updatedInput = { ...asked.request.input, answers: { 'Which database?': 'The user skipped this question' }, annotations: { 'Which database?': { unanswered: 'skipped' } } };
+  c.send({ type: 'control_response', response: { subtype: 'success', request_id: asked.request_id, response: { behavior: 'allow', updatedInput } } });
+  await c.next((e) => e.type === 'result');
+  assert.deepEqual(c.log().find((l) => l.event === 'answered')?.updatedInput, updatedInput);
+  await c.done();
+});
+
 test('with --replay-user-messages each message is read back under its id when a turn takes it', async () => {
   const c = chat({}, { args: ['--replay-user-messages'] });
   const send = (said, uuid) => c.send({ type: 'user', uuid, message: { role: 'user', content: said } });

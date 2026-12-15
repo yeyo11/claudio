@@ -104,6 +104,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'permission.resolved': true,
   'run.rateLimited': true,
   'run.limitWaiting': true,
+  'run.notification': true,
   'run.accountRotated': true,
   'account.switched': true,
   'account.credits': true,
@@ -346,6 +347,9 @@ export function targetsFor(event: ClaudioEvent): Target[] {
         [keys.providers, NOW], [['providers', 'waits'], NOW], [keys.overview, NOW], [keys.chats, LISTS],
         [keys.workItems, NOW], [['work-item'], NOW, 'no-diffs'], [['flow-runs'], NOW], [['flow'], NOW],
       ];
+    case 'run.notification':
+      // The notification is the whole of it: the chat it names reads its transcript from the stream
+      return [];
     case 'accounts.changed':
       // Every account fact on screen reads these: the list and the settings (['accounts'] prefix),
       // the view (`overview.accounts`), the account in use (`/auth`) and the providers' readings

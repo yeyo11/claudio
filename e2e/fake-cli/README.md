@@ -56,7 +56,7 @@ event), `--model` (`sonnet` → `claude-sonnet-5`; a full name is kept), `--perm
 `<repo>/.claude/worktrees/<name>` on a branch `worktree-<name>` (or reuses it) and works there, which
 is the `cwd` of its `init`; outside one it says so on stderr and works in place.
 
-**On start:** `{"type":"system","subtype":"init", cwd, model, permissionMode, tools:["Agent","Bash"], mcp_servers:[], claude_code_version, …}`.
+**On start:** `{"type":"system","subtype":"init", cwd, model, permissionMode, tools:["Agent","Bash"], mcp_servers:[], claude_code_version, capabilities:["interrupt_receipt_v1","ask_user_question_unanswered_v1"], …}`.
 No transcript is written to the config directory, unless `CLAUDIO_FAKE_CLI_TRANSCRIPT=1` or the
 scripts file has `"@transcript": true` (read when the process starts) and `CLAUDE_CONFIG_DIR` is set:
 then it appends to `$CLAUDE_CONFIG_DIR/projects/<cwd with every non-alphanumeric as ->/<session>.jsonl`
@@ -102,6 +102,15 @@ inside the orchestrator's own words, hence "contains"). The text is read line by
   structuredPatch, originalFile }`.
 - `skill: <name>` — one `Skill` call (`input: { skill }`), answered `Launching skill: <name>` with
   `tool_use_result: { success: true, commandName }`.
+- `tool: <Name> <json>` — one call of a built-in tool the other steps do not play, its `input` the JSON,
+  answered with the text and the `tool_use_result` the Agent SDK reference types for it:
+  `ToolSearch` (`select:A,B`) with `tool_reference` blocks and `{ matches, query, total_deferred_tools }`,
+  as CLI 2.1.334 answers; `PushNotification` with "Mobile push not sent (Remote Control inactive)." and
+  `{ message, pushSent: false, localSent: false, disabledReason: "no_transport" }`; `ReportFindings` with
+  "N findings reported." and `{ count, level, findings }`; `Monitor` with `{ taskId, timeoutMs }`;
+  `EnterWorktree` (`name`) moves the session into a worktree as `--worktree` does and answers
+  `{ worktreePath, worktreeBranch, message }`, and `ExitWorktree` moves it back and answers `{ action,
+  originalCwd, worktreePath, message }`. Any other name is answered `ok`. Held for `CLAUDIO_FAKE_CLI_READ_MS`.
 - `mcp: <server> <tool> <json>` — one MCP tool call (`name: "mcp__<server>__<tool>"`, `input` the JSON),
   as the CLI makes it: the server is the one the `--mcp-config` file names, started with its `command`,
   `args` and `env` (`${VAR}` expanded from the fake's own environment, as the CLI expands it, so Claudio's
@@ -186,7 +195,9 @@ inside the orchestrator's own words, hence "contains"). The text is read line by
   control request; the turn waits for the `control_response`. Allowed, the call answers
   `Allowed: <command>` (the command is not run); denied, `Permission denied` with `is_error`. Then the
   turn reads what was said meanwhile, as after a command. An interrupt while it waits withdraws the
-  question with a `control_cancel_request` and ends the turn.
+  question with a `control_cancel_request` and ends the turn. `ask: mcp__<server>__<tool> {json}` asks
+  for that MCP tool instead, and `ask: AskUserQuestion {json}` asks the question that input holds; the
+  log's `answered` line then carries the `updatedInput` it was allowed with (its `answers` and `annotations`).
 - `elapsed: <seconds>` — sets the heartbeat offset for this process from now on: a command then
   reports it has run that long, which is how a spec makes `hung-command` fire at once.
 - **What a result records beside it.** Every `tool_result` carries `tool_use_result` in the shape

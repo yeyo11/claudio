@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T14:00:00Z
-updated_at: 2026-11-14T15:10:00Z
+updated_at: 2026-12-15T12:00:00Z
 tags:
     - chat
     - transcript
@@ -109,18 +109,24 @@ identity's line rather than on a line of its own.
 
 ## The lenses
 
-`lensOf(name)` in `packages/chat-ui/src/lib/tool-lens.ts` picks the lens from the tool's name;
+`lensOf(name, input)` in `packages/chat-ui/src/lib/tool-lens.ts` picks the lens from the tool's name
+(and, for an `Agent` call, from its `subagent_type`);
 `components/ToolBody.tsx` draws it. Every lens has the same frame: one or two zones headed by a mono
 section label ("Call" / "Result", or "Change"), and a `Raw` / `Readable` toggle that swaps to the JSON
 of the input and the raw text of the result.
 
 | Tool | Call zone | Result zone |
 |---|---|---|
-| `Bash` | the command as shell code; `timeout` and "in the background" as a mono meta line | stdout as a terminal block; stderr under it as "Errors"; a warn tag "interrupted"; a backgrounded call reads "Launched in the background" |
+| `Bash` | the command as shell code; `timeout` and "in the background" as a note in the UI font | stdout as a terminal block; stderr under it as "Errors"; a warn tag "interrupted"; a backgrounded call reads "Launched in the background" |
+| `Monitor` | the command (or the socket URL of `ws`) as `Bash`'s, with `timeout_ms` and "in the background" | "Launched in the background": its output comes back as task notices |
 | `Read`, `NotebookRead` | none (the hint carries the path) | numbered, highlighted code from `startLine`, the `N\t` / `N→` prefixes stripped; 120 lines, then "Show all" |
 | `Edit`, `MultiEdit`, `Write`, `NotebookEdit` | the unified diff the CLI recorded, through the app's diff slot (zone "Change") | the error text when the call failed |
 | `Grep`, `Glob` | the pattern and the options that were set | files mode a list of relative paths, content mode the matching lines, count mode "N matches" |
 | `WebFetch` | URL and prompt | the answer as Markdown, with status and bytes when the detail has them |
+| `Agent` with `subagent_type: "web-fetch"` | the first URL of its task, and the task | the subagent's report as Markdown, without the CLI's bookkeeping; the row's hint is the host and its icon the globe |
+| `ToolSearch` | none (the hint names the tools a `select:` asked for, or the keyword query) | "Loaded tools": each tool by name, from the `matches` the CLI recorded, else from the result's lines |
+| `ReportFindings` | "Findings": per finding `file:line` in mono (relative to the chat), its category and verdict as muted words and its outcome as a tag ("fixed" in ok), the summary and, quieter, the failure scenario; the hint counts them | the raw toggle only |
+| `PushNotification` | "Notification": the message, and "Claudio passes it on to you as a notification" | none: the CLI's answer about its own channels ("Remote Control inactive") is in Raw |
 | `WebSearch` | the query | the answer as Markdown |
 | `Agent`, `Task` | kind and model as tags, "in the background", the prompt behind a closed fold | the report as Markdown; a background one "Launched in the background" |
 | `TodoWrite`, `Task*` planning tools | a checklist, one row per item with its status word | the raw toggle only |
@@ -138,6 +144,11 @@ Details that are not obvious from the table:
   `apps/web/src/components/changes/DiffSlot.tsx` over `DiffView`: unified, `trimEdges`, wrapped on a
   phone, held to 360 px with "Show all". The chat package never imports the comparator.
 - The sentence "This tool result is internal metadata…" of an `Agent` result is never shown.
+- A `ToolSearch` result is a list of `tool_reference` blocks; `normalizeMessage` reads each as its
+  `tool_name`, so search, export and the row all say which tools were loaded. A transcript read before
+  that said `[tool_reference]`, which the lens leaves out.
+- The CLI tools of 2.1.334 these rows cover, and why, are in
+  [plans/cli-tools-audit.md](plans/cli-tools-audit.md).
 
 ## The rules of the strip
 

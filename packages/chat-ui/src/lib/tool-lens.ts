@@ -7,10 +7,15 @@ import { readHarnessNotes } from './agent-messages';
  * recorded beside it. Pure, so what a reader sees for a given call is unit tested rather than eyeballed.
  */
 
-export type LensKind = 'bash' | 'read' | 'edit' | 'search' | 'fetch' | 'websearch' | 'agent' | 'todo' | 'generic';
+export type LensKind = 'bash' | 'read' | 'edit' | 'search' | 'fetch' | 'websearch' | 'agent' | 'todo' | 'toolsearch' | 'findings' | 'notify' | 'generic';
 
 const LENSES: Record<string, LensKind> = {
   Bash: 'bash',
+  // A command whose output lines come back as events (Agent SDK `MonitorInput`): read as a command
+  Monitor: 'bash',
+  ToolSearch: 'toolsearch',
+  ReportFindings: 'findings',
+  PushNotification: 'notify',
   Read: 'read',
   NotebookRead: 'read',
   Edit: 'edit',
@@ -30,8 +35,21 @@ const LENSES: Record<string, LensKind> = {
   TaskGet: 'todo',
 };
 
-/** The lens a tool's body is read through; an MCP tool and anything unknown get the generic one. */
-export const lensOf = (name: string | null): LensKind => (name ? (LENSES[name] ?? 'generic') : 'generic');
+/**
+ * The subagent claude.ai accounts fetch pages through since the CLI replaced `WebFetch` with it
+ * (2.1.287): `init.agents` lists it, and a fetch arrives as an `Agent` call naming it.
+ */
+export const WEB_FETCH_AGENT = 'web-fetch';
+
+const isWebFetchAgent = (name: string | null, input: unknown): boolean =>
+  (name === 'Agent' || name === 'Task') && asInput(input).subagent_type === WEB_FETCH_AGENT;
+
+/**
+ * The lens a tool's body is read through; an MCP tool and anything unknown get the generic one. A
+ * delegation to the `web-fetch` subagent is a fetch, so it reads as one.
+ */
+export const lensOf = (name: string | null, input?: unknown): LensKind =>
+  isWebFetchAgent(name, input) ? 'fetch' : name ? (LENSES[name] ?? 'generic') : 'generic';
 
 /** The longest result text drawn before "Show all", as the raw block always did. */
 export const RESULT_CAP_CHARS = 6000;
@@ -65,6 +83,8 @@ export interface ToolHint {
   items?: number;
   /** Words for the person (a name, a count), not a literal the machine reads: drawn in the UI font */
   label?: boolean;
+  /** How many findings a review reported, which the row words itself */
+  findings?: number;
 }
 
 /**
@@ -76,10 +96,11 @@ export function toolHint(name: string | null, input: unknown, cwd: string | null
   // A scheduled turn is known by what it will ask: prose, in the UI font (docs/scheduled-turns.md)
   if (name === 'CronCreate') return { text: oneLine(str(o.prompt)), label: true };
   if (name === 'ScheduleWakeup') return o.stop === true ? { text: fallback(input) } : { text: oneLine(str(o.reason) || str(o.prompt)), label: true };
-  switch (lensOf(name)) {
+  switch (lensOf(name, input)) {
     case 'bash': {
+      // The description is a sentence the model wrote, prose for the UI font; the command is a literal
       const description = oneLine(str(o.description));
-      if (description) return { text: description };
+      if (description) return { text: description, label: true };
       const command = oneLine(str(o.command));
       return { text: command.length > BASH_HINT_CHARS ? `${command.slice(0, BASH_HINT_CHARS - 1)}…` : command };
     }
@@ -97,8 +118,12 @@ export function toolHint(name: string | null, input: unknown, cwd: string | null
       const where = str(o.path);
       return where ? { text: str(o.pattern), aside: relativePath(where, cwd) } : { text: str(o.pattern) };
     }
-    case 'fetch':
-      return { text: hostOf(str(o.url)) };
+    case 'fetch': {
+      const url = fetchUrl(input);
+      if (url) return { text: hostOf(url) };
+      const description = oneLine(str(o.description));
+      return description ? { text: description, label: true } : { text: fallback(input) };
+    }
     case 'websearch':
       return { text: oneLine(str(o.query)) };
     case 'agent': {
@@ -112,9 +137,88 @@ export function toolHint(name: string | null, input: unknown, cwd: string | null
       if (subject) return { text: subject };
       return Array.isArray(o.todos) ? { text: '', items: items.length } : { text: fallback(input) };
     }
+    case 'toolsearch': {
+      const names = selectedTools(str(o.query));
+      return names ? { text: names.join(', ') } : { text: oneLine(str(o.query)) };
+    }
+    case 'findings':
+      return Array.isArray(o.findings) ? { text: '', findings: o.findings.length, label: true } : { text: fallback(input) };
+    case 'notify':
+      return { text: oneLine(str(o.message)), label: true };
     case 'generic':
       return { text: fallback(input) };
   }
+}
+
+/** Where a fetch points: `WebFetch`'s `url`, or the first address in the task a `web-fetch` subagent was given. */
+export function fetchUrl(input: unknown): string {
+  const o = asInput(input);
+  const url = str(o.url);
+  if (url) return url;
+  const found = /\bhttps?:\/\/[^\s<>"'`]+/.exec(str(o.prompt))?.[0] ?? '';
+  // A sentence often ends right after the address: its full stop or bracket is not part of it
+  return found.replace(/[.,;:!?)\]]+$/, '');
+}
+
+/** The tools a `ToolSearch` asked for by name (`select:CronCreate,CronList`); null for a keyword search. */
+export function selectedTools(query: string): string[] | null {
+  const match = /^\s*select:(.*)$/.exec(query);
+  if (!match) return null;
+  const names = (match[1] ?? '').split(',').map((n) => n.trim()).filter(Boolean);
+  return names.length > 0 ? names : null;
+}
+
+/**
+ * The tools a `ToolSearch` loaded: the `matches` the CLI recorded beside its result, else the result's
+ * lines, which name one tool each. Claudio read the references as `[tool_reference]` before it read
+ * their names, a tag that says nothing and is left out.
+ */
+export function loadedTools(text: string, detail: ToolResultDetail | undefined): string[] {
+  const matches = detail?.kind === 'data' ? asInput(detail.value).matches : undefined;
+  if (Array.isArray(matches)) return matches.filter((m): m is string => typeof m === 'string' && m.length > 0);
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^\[[a-z_]+\]$/.test(line));
+}
+
+export type FindingVerdict = 'CONFIRMED' | 'PLAUSIBLE';
+export type FindingOutcome = 'fixed' | 'skipped' | 'no_change_needed';
+const VERDICTS: readonly string[] = ['CONFIRMED', 'PLAUSIBLE'] satisfies FindingVerdict[];
+const OUTCOMES: readonly string[] = ['fixed', 'skipped', 'no_change_needed'] satisfies FindingOutcome[];
+
+/** One finding a `ReportFindings` call reported, as the Agent SDK's `ReportFindingsInput` types it. */
+export interface Finding {
+  file: string;
+  line: number | null;
+  summary: string;
+  failureScenario: string;
+  /** The model's own word for the kind of problem: shown as it wrote it */
+  category: string | null;
+  verdict: FindingVerdict | null;
+  outcome: FindingOutcome | null;
+}
+
+export function findingsOf(input: unknown): Finding[] {
+  const list = asInput(input).findings;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((raw): Finding[] => {
+    const f = asInput(raw);
+    const file = str(f.file);
+    const summary = str(f.summary) || str(f.short_summary);
+    if (!file && !summary) return [];
+    return [
+      {
+        file,
+        line: num(f.line),
+        summary,
+        failureScenario: str(f.failure_scenario),
+        category: str(f.category) || null,
+        verdict: VERDICTS.includes(str(f.verdict)) ? (str(f.verdict) as FindingVerdict) : null,
+        outcome: OUTCOMES.includes(str(f.outcome)) ? (str(f.outcome) as FindingOutcome) : null,
+      },
+    ];
+  });
 }
 
 function hostOf(url: string): string {

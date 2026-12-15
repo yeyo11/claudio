@@ -1,5 +1,6 @@
 // Shared icon defaults and the few icon pickers that depend on data (tool names, file names).
 import {
+  Bell,
   Bot,
   Braces,
   FileCode2,
@@ -9,10 +10,12 @@ import {
   FileTerminal,
   FileText,
   FileType2,
+  GitBranch,
   Globe,
   ListChecks,
   Plug,
   Search,
+  SearchCheck,
   SquareTerminal,
   Wand2,
   Wrench,
@@ -102,6 +105,9 @@ const TOOL_ICONS: Array<[RegExp, LucideIcon]> = [
   [/^(webfetch)/i, Globe],
   [/^(task|agent|sendmessage|listagents)/i, Bot],
   [/^(todo|task(create|get|list|update|output|stop))/i, ListChecks],
+  [/^pushnotification$/i, Bell],
+  [/^reportfindings$/i, SearchCheck],
+  [/^(enter|exit)worktree$/i, GitBranch],
   [/^skill/i, Wand2],
   [/^mcp__/i, Plug],
 ];

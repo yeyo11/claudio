@@ -191,7 +191,7 @@ class ClaudeCodeSession implements DriverSession {
   }
 
   answerPermission(requestId: string, decision: PermissionDecision): void {
-    this.control.answer(requestId, decision);
+    this.control.answer(requestId, decision, this.stream.capabilities());
   }
 
   readLine(line: string): void {

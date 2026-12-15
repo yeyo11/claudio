@@ -3077,6 +3077,16 @@ Variants the app drew where the reference had no class, mirrored in §19 of
   variants lose the old `grad-border`, and its look is restated in `chat.css`.
 - Paths inside a lens are relative to the chat's folder.
 - An `Edit` with no recorded patch uses the generic lens, not a diff.
+- `.call-findings` (2026-12-15, [plans/cli-tools-audit.md](plans/cli-tools-audit.md)): a review's
+  `ReportFindings`, one item per finding. `.call-finding-where` holds `file:line` in mono, the
+  category and verdict as muted words (`.call-finding-kind`), and the outcome as the one `Tag` (only
+  "fixed" carries a status colour, ok, with its word); `.call-finding-summary` in `--text`, `.call-finding-scenario` in `--text-muted`. No border:
+  space separates the findings.
+- `.question-skip`: "Skip question" in the question prompt's footer, a plain small button next to the
+  question navigation, before the spacer, so it stays with the question it skips on a phone. Skipping
+  never sends: Answer does. The header counts skipped questions apart ("1 of 2 answered · 1 skipped"). A skipped question's tab shows the skip icon (muted) and the word "skipped" to a screen
+  reader, and the question line adds "· skipped"; no status colour, since a skip is neither done nor a
+  failure.
 
 ### Servers: the page, its dialogs and the LAN card's fingerprint
 

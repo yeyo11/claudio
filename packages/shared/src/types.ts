@@ -7942,6 +7942,18 @@ export interface AccountsChangedEvent extends ClaudioEventBase {
   type: 'accounts.changed';
 }
 
+/**
+ * The agent asked for the person with Claude Code's `PushNotification` tool. Claudio passes the
+ * call's `message` on as a notification of the chat, whatever the CLI did with it on its own channels.
+ */
+export interface RunNotificationEvent extends ClaudioEventBase, RunEventRef {
+  type: 'run.notification';
+  /** The call that asked, which tells two notifications of one chat apart */
+  toolUseId: string;
+  /** What the agent wrote for the person, as it wrote it */
+  message: string;
+}
+
 /** Work stopped to wait for its provider's limit to reset. */
 export interface RunLimitWaitingEvent extends ClaudioEventBase, RunEventRef {
   type: 'run.limitWaiting';
@@ -10533,6 +10545,7 @@ export type ClaudioEvent =
   | PermissionResolvedEvent
   | RunRateLimitedEvent
   | RunLimitWaitingEvent
+  | RunNotificationEvent
   | RunAccountRotatedEvent
   | AccountSwitchedEvent
   | AccountCreditsEvent
