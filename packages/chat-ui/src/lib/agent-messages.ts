@@ -1,4 +1,4 @@
-import { entryText, readSystemMessage, type SystemMessage, type TranscriptEntry } from '@claudio/shared';
+import { entryText, readSystemMessage, SCHEDULE_CANCEL_PROMPT, type SystemMessage, type TranscriptEntry } from '@claudio/shared';
 
 /*
  * Which rendering a user-role entry takes when it was not typed by the person in the chat's composer
@@ -149,15 +149,21 @@ export function isLeadRelay(message: SystemMessage | null): message is SystemMes
 }
 
 /** The label key of a system row, under `chat:`; the relay row has its own (`system.relay`). */
-export function systemLabelKey(message: SystemMessage | null): 'system.auto' | 'system.supervisor' | 'system.cancel' | 'system.autoCancel' {
+export function systemLabelKey(message: SystemMessage | null): 'system.auto' | 'system.supervisor' | 'system.cancel' | 'system.autoCancel' | 'system.scheduleCancel' {
   if (!message) return 'system.auto';
   if (message.kind === 'cancel') return 'system.cancel';
+  if (message.kind === 'schedule-cancel') return 'system.scheduleCancel';
   if (message.kind === 'auto-cancel') return 'system.autoCancel';
   return message.source === 'supervisor' ? 'system.supervisor' : 'system.auto';
 }
 
 /** The words a system row shows on its one line: what follows the prefix, or the whole sentence when the prefix is all of it. */
 export function systemWords(message: SystemMessage | null, text: string): string {
+  // The request names the job's id and the tool to call: the person knows it by its prompt
+  if (message?.kind === 'schedule-cancel') {
+    const at = text.indexOf(SCHEDULE_CANCEL_PROMPT);
+    if (at >= 0) return text.slice(at + SCHEDULE_CANCEL_PROMPT.length).trim().split('\n')[0]?.trim() ?? '';
+  }
   const words = message?.words.trim() || text.trim();
   return words.split('\n').find((line) => line.trim())?.trim() ?? '';
 }

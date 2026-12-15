@@ -73,6 +73,9 @@ export interface ToolHint {
  */
 export function toolHint(name: string | null, input: unknown, cwd: string | null | undefined, fallback: (input: unknown) => string): ToolHint {
   const o = asInput(input);
+  // A scheduled turn is known by what it will ask: prose, in the UI font (docs/scheduled-turns.md)
+  if (name === 'CronCreate') return { text: oneLine(str(o.prompt)), label: true };
+  if (name === 'ScheduleWakeup') return o.stop === true ? { text: fallback(input) } : { text: oneLine(str(o.reason) || str(o.prompt)), label: true };
   switch (lensOf(name)) {
     case 'bash': {
       const description = oneLine(str(o.description));

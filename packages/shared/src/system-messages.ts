@@ -10,6 +10,23 @@ export const CHAT_HINT_PREFIX = 'A hint from the person following this chat:';
 /** ...and the notice of a command the person cancelled */
 export const CANCEL_NOTICE_PREFIX = 'A person cancelled the command';
 /**
+ * How the request to cancel a turn the agent scheduled begins (docs/scheduled-turns.md): the CLI keeps
+ * the job in its process with no control request for it, so the agent removes it with its own tool
+ */
+export const SCHEDULE_CANCEL_PREFIX = 'A person cancelled the scheduled task';
+/** Where that request names the prompt the job would have run, on a line of its own */
+export const SCHEDULE_CANCEL_PROMPT = 'Its prompt was:';
+
+/** The message that asks the agent to cancel one of its scheduled turns: `CronDelete` for a job, `ScheduleWakeup` with `stop` for a loop's wakeup */
+export function scheduleCancelText(fire: { id: string; source: 'cron' | 'wakeup'; prompt: string }): string {
+  const how =
+    fire.source === 'wakeup'
+      ? 'Stop the loop now: call ScheduleWakeup with `stop: true`.'
+      : `Delete it now: call CronDelete with id \`${unticked(fire.id)}\`.`;
+  return `${SCHEDULE_CANCEL_PREFIX} \`${unticked(fire.id)}\` in Claudio. ${how} Do nothing else, and say in one line that it is cancelled.\n\n${SCHEDULE_CANCEL_PROMPT} ${fire.prompt.trim()}`;
+}
+
+/**
  * How Claudio begins a hint nobody typed (Claudio's own, before the Supervisor had a prefix of its
  * own): the agent must not take it for the person's word.
  */
@@ -78,6 +95,7 @@ export type SystemMessageKind =
   | 'auto-hint'
   | 'cancel'
   | 'auto-cancel'
+  | 'schedule-cancel'
   | 'orchestration-hint'
   | 'note'
   | 'continuation'
@@ -113,6 +131,7 @@ const READERS: readonly { prefix: string; kind: SystemMessageKind; source: Syste
   { prefix: ORCHESTRATION_HINT_PREFIX, kind: 'orchestration-hint', source: 'person' },
   { prefix: AGENT_MESSAGE_PERSON_PREFIX, kind: 'agent-message-person', source: 'person' },
   { prefix: CANCEL_NOTICE_PREFIX, kind: 'cancel', source: 'person' },
+  { prefix: SCHEDULE_CANCEL_PREFIX, kind: 'schedule-cancel', source: 'person' },
   { prefix: SUPERVISOR_HINT_PREFIX, kind: 'auto-hint', source: 'supervisor' },
   { prefix: AGENT_MESSAGE_SUPERVISOR_PREFIX, kind: 'agent-message-auto', source: 'supervisor' },
   { prefix: AUTO_HINT_PREFIX, kind: 'auto-hint', source: 'claudio' },

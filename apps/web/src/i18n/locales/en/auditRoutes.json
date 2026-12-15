@@ -119,6 +119,7 @@
   "POST /chats/:id/notes": "Add a session note",
   "POST /chats/:id/permissions/:requestId": "Answer a prompt",
   "POST /chats/:id/resume": "Continue a chat in place",
+  "POST /chats/:id/scheduled/:jobId/cancel": "Cancel a turn the agent scheduled",
   "POST /chats/:id/stop": "Stop what is working on the chat",
   "POST /chats/:id/subagents/:agentId/messages": "Write to one subagent",
   "POST /chats/:id/supervisor/:proposalId/dismiss": "Dismiss the supervisor's proposal",

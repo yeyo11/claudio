@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { ChatNotFoundError } from './chat-errors.ts';
 import { AgentMessageRefusal, BRIDGE_WAIT_MAX_S } from './agent-messages.ts';
-import { AGENT_MESSAGE_AUTO_PREFIX, AGENT_MESSAGE_PERSON_PREFIX, AGENT_MESSAGE_SUPERVISOR_PREFIX, relayToSubagent, type RelayTarget, AUTO_CANCEL_NOTICE_PREFIX, AUTO_HINT_PREFIX, SUPERVISOR_HINT_PREFIX, NotFoundError, type BridgeNextResponse, type BridgeReport, type SubagentMessageReceipt, CANCEL_NOTICE_PREFIX, CHAT_HINT_PREFIX, EFFORT_LEVELS, entrySearchText, errorMessage, isEffort, recommendedEffort, runsElapsedMs, searchPattern, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentReadScope, type AgentTranscript, type ApiChatPolicy, type BackgroundTaskOutput, type CancelCommandRequest, type CancelCommandResult, type Chat, type ChatBackgroundTaskEntry, type ChatCompactAvailability, type ChatControl, type ChatDetail, type ChatEnvironment, type ChatExport, type ChatInterruptRequest, type ChatMcpServers, type ChatMessageReceipt, type ChatMessageRequest, type ChatMessageResponse, type ChatMessageSource, type ChatOrchestration, type ChatOrigin, type ChatProject, type ChatRef, type ChatSettingsUpdate, type ChatStartOptions, type ChatState, type ChatSubagentEntry, type ChatSummary, type ChatToolConfig, type ChatWorkflowEntry, type ChatWorktree, type ClaudioAssistantMarker, type EditStep, type Execution, type ForkChatRequest, type ModelOption, type NewChatRequest, type OrchestrationChatRole, type ProjectProvidersSettings, type ProviderCapability, type ProviderId, type ProviderMove, type ProviderMoveDecider, type ProviderMoveSubjectKind, type ProvidersSettings, type ProviderStatus, type ResumeChatRequest, type RunEvent, type ToolPolicy, type ToolPreset, type TranscriptEntry, type TranscriptSearchResult, type UsageBreakdown, type UsageBucket, type UsageReport, type UsageSeries } from '@claudio/shared';
+import { scheduleCancelText, AGENT_MESSAGE_AUTO_PREFIX, AGENT_MESSAGE_PERSON_PREFIX, AGENT_MESSAGE_SUPERVISOR_PREFIX, relayToSubagent, type RelayTarget, AUTO_CANCEL_NOTICE_PREFIX, AUTO_HINT_PREFIX, SUPERVISOR_HINT_PREFIX, NotFoundError, type BridgeNextResponse, type BridgeReport, type SubagentMessageReceipt, CANCEL_NOTICE_PREFIX, CHAT_HINT_PREFIX, EFFORT_LEVELS, entrySearchText, errorMessage, isEffort, recommendedEffort, runsElapsedMs, searchPattern, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentReadScope, type AgentTranscript, type ApiChatPolicy, type BackgroundTaskOutput, type CancelCommandRequest, type CancelCommandResult, type Chat, type ChatBackgroundTaskEntry, type ChatCompactAvailability, type ChatControl, type ChatDetail, type ChatEnvironment, type ChatExport, type ChatInterruptRequest, type ChatMcpServers, type ChatMessageReceipt, type ChatMessageRequest, type ChatMessageResponse, type ChatMessageSource, type ChatOrchestration, type ChatOrigin, type ChatProject, type ChatRef, type ChatSettingsUpdate, type ChatStartOptions, type ChatState, type ChatSubagentEntry, type ChatSummary, type ChatToolConfig, type ChatWorkflowEntry, type ChatWorktree, type ClaudioAssistantMarker, type EditStep, type Execution, type ForkChatRequest, type ModelOption, type NewChatRequest, type OrchestrationChatRole, type ProjectProvidersSettings, type ProviderCapability, type ProviderId, type ProviderMove, type ProviderMoveDecider, type ProviderMoveSubjectKind, type ProvidersSettings, type ProviderStatus, type ResumeChatRequest, type RunEvent, type ToolPolicy, type ToolPreset, type TranscriptEntry, type TranscriptSearchResult, type UsageBreakdown, type UsageBucket, type UsageReport, type UsageSeries } from '@claudio/shared';
 import { randomUUID } from 'node:crypto';
 import { TYPED_COMPACT } from './context-notes.ts';
 import { editStepsFromEntries, editStepsOf } from './edit-steps.ts';
@@ -485,6 +485,7 @@ export class ChatService {
       ...(runtime?.pendingAccount ? { pendingAccount: runtime.pendingAccount } : {}),
       ...(runtime?.accountWhy ? { accountWhy: runtime.accountWhy } : {}),
       ...(runtime?.pending?.length ? { pending: runtime.pending } : {}),
+      ...(own && runtime?.scheduled?.length ? { scheduled: runtime.scheduled } : {}),
       ...(runtime?.guards ? { guards: runtime.guards } : {}),
       policy: runtime?.policy ?? null,
       state,
@@ -764,7 +765,8 @@ export class ChatService {
     const page = await this.fromStores(id, (store, key) => store.page(key, opts));
     if (page) this.deps.transcriptRead?.(id, page.entries);
     const sent = this.deps.runtime.sentToAgents(id);
-    const toAgents = sent.length ? { toAgents: sent } : {};
+    const scheduleEvents = this.deps.runtime.scheduleEvents(id);
+    const toAgents = { ...(sent.length ? { toAgents: sent } : {}), ...(scheduleEvents.length ? { scheduleEvents } : {}) };
     if (page) return { chat, entries: page.entries, from: page.from, total: page.total, stream, ...toAgents };
     const messages = this.deps.runtime.messages(id) ?? [];
     const visible = opts.includeSidechains ? messages : messages.filter((m) => !m.isSidechain);
@@ -1144,6 +1146,24 @@ export class ChatService {
       // Read when its turn in the order comes: a process that ended meanwhile is not started again for a nudge
       if (this.deps.runtime.get(id)?.pid == null) throw new ChatConflictError('The chat has no live process to nudge. Send it a message to continue it.', null);
       return this.deps.runtime.sendMessage(id, `${prefix}\n\n${words}`, [], opts.messageId, undefined, { source, words });
+    });
+    return this.require(id);
+  }
+
+  /**
+   * Cancels a turn the chat's agent scheduled (`ChatScheduledFire`). The CLI keeps it in its process and
+   * has no control request for it, so the agent is asked to remove it with its own tool, as the CLI's
+   * docs tell a person to do (docs/scheduled-turns.md, "Cancelling"); the fire leaves the list when the
+   * tool's result says it is gone. The message goes in order with the chat's others, and waits for a
+   * running turn like any of them.
+   */
+  async cancelScheduled(id: string, jobId: string): Promise<ChatSummary> {
+    if (!this.deps.runtime.get(id)) throw new ChatNotFoundError();
+    const fire = this.deps.runtime.markCancelling(id, jobId);
+    if (!fire) throw new ChatConflictError('The chat has no scheduled turn by that id in its live process.', null);
+    await this.inOrder(id, () => {
+      if (this.deps.runtime.get(id)?.pid == null) throw new ChatConflictError('The chat has no live process: what its agent scheduled ended with it.', null);
+      return this.deps.runtime.sendMessage(id, scheduleCancelText(fire), [], undefined, undefined, { source: 'claudio' });
     });
     return this.require(id);
   }

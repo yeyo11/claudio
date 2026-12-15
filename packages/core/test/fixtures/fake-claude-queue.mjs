@@ -14,6 +14,10 @@
 //   BG <file>        the turn starts a command in the background and ends; the task runs until
 //                    <file> exists, then its notification comes (and the process stays up for it
 //                    after its input closes, as the CLI does)
+//   CRON <ms>        the turn schedules a one-shot `CronCreate` job due in <ms> and ends; when it is
+//                    due and no turn runs, the fake opens a turn by itself (init, the reply, a result
+//                    with no `origin`), as CLI 2.1.334 does (test/fixtures/replay/scheduled-turns-stream.jsonl).
+//                    The job lives in this process only: closing its input ends it unfired
 //   DROP …           queued during a turn, it is dropped when the turn ends, as a `UserPromptSubmit`
 //                    hook that ends the prompt drops it: never read back, never run
 //   (anything)       the turn answers and ends at once
@@ -34,6 +38,9 @@
 //   FAKE_NO_CAPABILITIES=1  leaves `capabilities` out of its init, as a CLI older than the field does,
 //                           while its interrupt still answers `still_queued`: a list it never promised
 //   FAKE_SKIP_FIRST_REPLAY=1  reads back nothing of its first turn, as a local command's turn does
+//   (always, with FAKE_QUEUE_LOG) { op: 'env', disableCron, hostScheduledRun } at the start: the
+//                           scheduler's variables it was given; and { op: 'origin', origin } for a user
+//                           line that carried one
 //
 // With `--replay-user-messages` it reads each message back as the CLI does (checked on CLI 2.1.288,
 // docs/reports/chat-audit/server.md): a `user` line with `isReplay: true` and the `uuid` it was sent
@@ -71,6 +78,8 @@ const log = (entry) => {
   if (process.env.FAKE_QUEUE_LOG) appendFileSync(process.env.FAKE_QUEUE_LOG, `${JSON.stringify(entry)}\n`);
 };
 
+log({ op: 'env', disableCron: process.env.CLAUDE_CODE_DISABLE_CRON ?? null, hostScheduledRun: process.env.CLAUDE_CODE_HOST_SCHEDULED_RUN ?? null });
+
 /** The turn running now: how to end it early, and the foreground call it waits on */
 let running = null;
 const queue = [];
@@ -99,7 +108,7 @@ function startTurn(prompt, ids = []) {
     ...(process.env.FAKE_INIT_VERSION ? { claude_code_version: process.env.FAKE_INIT_VERSION } : {}),
     ...(process.env.FAKE_NO_CAPABILITIES === '1' ? {} : { capabilities: ['interrupt_receipt_v1'] }),
   });
-  const hold = /^(HOLD|SILENT|AGENT|BG) (\S+)/m.exec(prompt);
+  const hold = /^(HOLD|SILENT|AGENT|BG|CRON) (\S+)/m.exec(prompt);
   let timer = null;
   const finish = (interrupted) => {
     if (timer) clearInterval(timer);
@@ -116,6 +125,7 @@ function startTurn(prompt, ids = []) {
   running = { finish, call: null };
   if (!hold) return finish(false);
   if (hold[1] === 'BG') return backgroundCommand(hold[2], finish);
+  if (hold[1] === 'CRON') return cronCreate(Number(hold[2]), finish);
   if (hold[1] === 'AGENT') return foregroundAgent(hold[2], finish);
   if (hold[1] === 'SILENT') out({ type: 'stream_event', session_id: sessionId, event: { type: 'message_start', message: { role: 'assistant' } } });
   timer = setInterval(() => {
@@ -171,6 +181,32 @@ function backgroundCommand(file, finish) {
     out({ type: 'system', subtype: 'task_notification', session_id: sessionId, task_id: taskId, status: 'completed', summary: 'done waiting' });
     if (inputClosed && !running && queue.length === 0 && background.size === 0) leave();
   }, 20);
+  finish(false);
+}
+
+function cronCreate(ms, finish) {
+  const id = `toolu_cron_${++calls}`;
+  const job = `c0ffee${String(calls).padStart(2, '0')}`;
+  const nextFireAt = Date.now() + ms;
+  const prompt = 'Say exactly: cron fired';
+  out({ type: 'assistant', session_id: sessionId, message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'CronCreate', input: { cron: '* * * * *', prompt, recurring: false } }] } });
+  out({
+    type: 'user',
+    session_id: sessionId,
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `Scheduled one-shot task ${job} (* * * * *). Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.` }] },
+    tool_use_result: { id: job, humanSchedule: '* * * * *', recurring: false, durable: false, nextFireAt },
+  });
+  const fire = setInterval(() => {
+    if (running || Date.now() < nextFireAt) return;
+    clearInterval(fire);
+    log({ op: 'cron-fired', id: job });
+    turns++;
+    out({ type: 'system', subtype: 'init', session_id: sessionId, cwd: process.cwd(), model: 'fake', permissionMode: 'default', tools: [] });
+    out({ type: 'assistant', session_id: sessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'cron fired' }] } });
+    out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: turnCost(), result: 'cron fired' });
+  }, 20);
+  // A session-only job dies with the process
+  fire.unref();
   finish(false);
 }
 
@@ -232,6 +268,7 @@ lines.on('line', (line) => {
     const text = typeof content === 'string' ? content : content.map((b) => b.text ?? '').join('\n');
     if (process.env.FAKE_QUEUE_LOG_IDS === '1') log({ op: 'stdin', text, uuid: typeof msg.uuid === 'string' ? msg.uuid : null });
     const uuid = typeof msg.uuid === 'string' ? msg.uuid : null;
+    if (msg.origin) log({ op: 'origin', origin: msg.origin });
     if (running) {
       log({ op: 'enqueue', text });
       queue.push({ text, uuid });

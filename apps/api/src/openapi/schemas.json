@@ -1725,6 +1725,13 @@
           }
         ],
         "description": "Which teammates' shared copies its agent may read now (docs/plans/collaborators-agent-access.md); null when it may read none. Only on a chat read alone, decided on its live process"
+      },
+      "scheduled": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatScheduledFire"
+        },
+        "description": "The turns its agent scheduled that have not fired, soonest first; absent when none or with no live process"
       }
     },
     "required": [
@@ -2961,6 +2968,65 @@
       }
     ],
     "description": "Why a chat may read teammates' copies through its token (docs/plans/collaborators-agent-access.md): `assistant` reads every copy whose sharer allows it, `project` only those of its own project."
+  },
+  "ChatScheduledFire": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The CLI's job id (`CronCreate`'s 8 characters), or `wakeup` for the loop's one wakeup"
+      },
+      "source": {
+        "$ref": "#/components/schemas/ChatScheduleSource"
+      },
+      "prompt": {
+        "type": "string",
+        "description": "What the agent will be told when it fires"
+      },
+      "cron": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The 5-field cron in the machine's local time; null for a wakeup"
+      },
+      "recurring": {
+        "type": "boolean"
+      },
+      "nextFireAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When it fires next (ISO), the CLI's jitter included where the CLI said it; null when unknown"
+      },
+      "keptUntil": {
+        "type": "string",
+        "description": "When Claudio stops keeping the chat's process up for it (ISO): 24 h after the person last wrote to the chat"
+      },
+      "cancelling": {
+        "type": "boolean",
+        "description": "A person asked the agent to cancel it and the agent has not yet"
+      }
+    },
+    "required": [
+      "id",
+      "source",
+      "prompt",
+      "cron",
+      "recurring",
+      "nextFireAt",
+      "keptUntil"
+    ],
+    "description": "A turn the chat's agent scheduled and that has not fired yet, as Claudio read it from the tools' documented inputs and outputs on the stream (docs/scheduled-turns.md). Only while Claudio has the chat's process: the CLI keeps these in that process."
+  },
+  "ChatScheduleSource": {
+    "type": "string",
+    "enum": [
+      "cron",
+      "wakeup"
+    ],
+    "description": "What scheduled a turn the agent starts later by itself: a `CronCreate` job, or the one pending wakeup of a self-paced `/loop` (`ScheduleWakeup`). Both live in the CLI process only (https://code.claude.com/docs/en/scheduled-tasks#limitations), so they fire only while it runs."
   },
   "AuthVerification": {
     "type": "object",
@@ -16177,6 +16243,13 @@
           }
         ],
         "description": "Which teammates' shared copies its agent may read now (docs/plans/collaborators-agent-access.md); null when it may read none. Only on a chat read alone, decided on its live process"
+      },
+      "scheduled": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatScheduledFire"
+        },
+        "description": "The turns its agent scheduled that have not fired, soonest first; absent when none or with no live process"
       }
     },
     "required": [
@@ -16895,6 +16968,13 @@
           "$ref": "#/components/schemas/SentToAgent"
         },
         "description": "What the person wrote straight to a subagent and the agent took: the lead's transcript has no line for it, so the page draws a row at `at`"
+      },
+      "scheduleEvents": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatScheduleEvent"
+        },
+        "description": "Scheduled turns that fired or were dropped, oldest first: the transcript has no line of the CLI's for either, so the page draws a row at `at`"
       }
     },
     "required": [
@@ -16931,6 +17011,48 @@
       "at"
     ],
     "description": "A person's message to one subagent that was delivered (`ChatDetail.toAgents`)."
+  },
+  "ChatScheduleEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "description": "ISO"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "fired",
+          "dropped"
+        ]
+      },
+      "source": {
+        "$ref": "#/components/schemas/ChatScheduleSource"
+      },
+      "jobId": {
+        "type": "string",
+        "description": "The CLI's job id, `wakeup` for a wakeup"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "recurring": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "at",
+      "kind",
+      "source",
+      "jobId",
+      "prompt",
+      "recurring"
+    ],
+    "description": "Something that happened to a scheduled turn, kept as a row so the transcript says it where the CLI's own lines do not (`ChatDetail.scheduleEvents`). `fired`: the agent started a turn on it, with no message of the person's. `dropped`: the process that held it ended first, so it never will."
   },
   "ChatBackgroundTaskEntry": {
     "type": "object",
@@ -17862,6 +17984,13 @@
           }
         ],
         "description": "Which teammates' shared copies its agent may read now (docs/plans/collaborators-agent-access.md); null when it may read none. Only on a chat read alone, decided on its live process"
+      },
+      "scheduled": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatScheduledFire"
+        },
+        "description": "The turns its agent scheduled that have not fired, soonest first; absent when none or with no live process"
       }
     },
     "required": [

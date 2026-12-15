@@ -12,10 +12,11 @@ import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { errorMessage, RESTART_CONTINUE_TEXT, type AccountChoiceWhy, type AccountLimit, type AccountSwitchReason, type ChatOrigin, type SpendPurpose, type AccountSwitchRefusalCode, type Attachment, type ChatActivity, type ChatClaudioMcp, type ChatMcpServers, type ChatMessageReceipt, type ChatMessageTaken, type ChatSettingsUpdate, type ChatStartOptions, type ChatToolConfig, type ClaudioAssistantMarker, type ClaudioMcpUnavailable, type ContextDetail, type Execution, type LiveMcpServer, type PermissionMode, type ProviderId, type ProviderLimit, type ProvidersSettings, type ResumeChatRequest, type RunEvent, type RunGuardEvent, type RunStatus, type SentToAgent, type TokenUsage, type ToolPolicy, type TranscriptEntry, type UsageHistoryPoint } from '@claudio/shared';
+import { errorMessage, RESTART_CONTINUE_TEXT, type AccountChoiceWhy, type AccountLimit, type AccountSwitchReason, type ChatOrigin, type SpendPurpose, type AccountSwitchRefusalCode, type Attachment, type ChatActivity, type ChatClaudioMcp, type ChatMcpServers, type ChatMessageReceipt, type ChatScheduleEvent, type ChatScheduledFire, type ChatMessageTaken, type ChatSettingsUpdate, type ChatStartOptions, type ChatToolConfig, type ClaudioAssistantMarker, type ClaudioMcpUnavailable, type ContextDetail, type Execution, type LiveMcpServer, type PermissionMode, type ProviderId, type ProviderLimit, type ProvidersSettings, type ResumeChatRequest, type RunEvent, type RunGuardEvent, type RunStatus, type SentToAgent, type TokenUsage, type ToolPolicy, type TranscriptEntry, type UsageHistoryPoint } from '@claudio/shared';
 import { activityKey } from './chat-activity.ts';
 import { executionOutcome } from './chat-model.ts';
 import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-fold.ts';
+import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
 import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER } from '@claudio/mcp';
 import { EnvironmentIndex } from './environments.ts';
 import type { AssistantChatOptions, ClaudioMcpIdentity, CollabMcpLaunch } from './claudio-mcp.ts';
@@ -521,6 +522,8 @@ export class ChatManager extends EventEmitter {
       learnWindows: (modelUsage) => this.learnWindows(modelUsage),
       maybeLimit: (chat) => this.maybeLimit(chat),
       turnOpenedByAgent: (chat) => this.checkCredits(chat, false),
+      scheduleEvent: (chat, kind, fire, at) => this.scheduleEvent(chat, kind, fire, at),
+      scheduleChanged: (chat) => this.scheduleChanged(chat),
       recordSpend: (chat, execution, usd) => this.recordSpend(chat, execution, usd),
       failProtocol: (chat, message) => this.failProtocol(chat, message),
       guardArmed: (chat) => this.guardArmed(chat),
@@ -1033,6 +1036,55 @@ export class ChatManager extends EventEmitter {
     return toAgents.length ? { ...summary, pending: [...(summary.pending ?? []), ...toAgents] } : summary;
   }
 
+  /** What became of the turns the chat's agent scheduled, oldest first: what the transcript draws a row for at each one's time */
+  scheduleEvents(id: string): ChatScheduleEvent[] {
+    try {
+      return this.db.scheduleEvents(id);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * A turn the agent scheduled fired or was lost with its process: a row the transcript keeps (the
+   * CLI's own lines say neither), and a notice the page draws as it happens.
+   */
+  private scheduleEvent(chat: LiveChat, kind: ChatScheduleEvent['kind'], fire: PendingFire, at = new Date().toISOString()): void {
+    const event: ChatScheduleEvent = { id: randomUUID(), at, kind, source: fire.source, jobId: fire.id, prompt: fire.prompt, recurring: fire.recurring };
+    try {
+      this.db.addScheduleEvent(chat.id, event);
+    } catch {
+      // The database closed under a shutdown: the page still hears it now
+    }
+    const what = fire.source === 'wakeup' ? 'Loop wakeup' : 'Scheduled task';
+    const text = kind === 'fired' ? `${what} fired: ${fire.prompt}` : `${what} dropped, its process ended before it fired: ${fire.prompt}`;
+    chat.push({ kind: 'notice', text, data: { reason: 'schedule', event, fires: chat.alive ? chat.scheduled.list() : [] } });
+  }
+
+  /**
+   * The list a chat's page shows over its composer, sent on the chat's own stream when it changes: the
+   * run events a list hears say nothing of it, and it changes rarely (a scheduling call, a cancel)
+   */
+  private scheduleChanged(chat: LiveChat): void {
+    const fires = chat.scheduled.list();
+    chat.push({ kind: 'notice', text: `Scheduled turns pending: ${fires.length}`, data: { reason: 'scheduled', fires } });
+  }
+
+  /**
+   * A person asks for a scheduled turn to be cancelled. The CLI keeps it in its process and offers no
+   * control request for it, so the agent is asked to do it with its own documented tool (`CronDelete`,
+   * or `ScheduleWakeup` with `stop: true`), as the CLI's docs tell a person to: "ask Claude to cancel
+   * it" (https://code.claude.com/docs/en/scheduled-tasks#manage-session-scoped-scheduled-tasks). Ending
+   * the process would not do: a resume restores the jobs. Answers the fire, marked as being cancelled.
+   */
+  markCancelling(id: string, jobId: string): ChatScheduledFire | null {
+    const chat = this.chats.get(id);
+    if (!chat?.alive) return null;
+    if (!chat.scheduled.markCancelling(jobId)) return null;
+    this.scheduleChanged(chat);
+    return chat.scheduled.list().find((fire) => fire.id === jobId) ?? null;
+  }
+
   /** The person's messages to subagents that were delivered, oldest first: what the lead's transcript is drawn with a row for */
   sentToAgents(id: string): SentToAgent[] {
     return this.agentMessages
@@ -1423,6 +1475,8 @@ export class ChatManager extends EventEmitter {
   private evictable(chat: LiveChat, at: number): boolean {
     if (chat.status !== 'idle' || chat.idleSince === null || chat.preparing > 0 || chat.pending.size > 0) return false;
     if (runsInBackground(chat.branches)) return false;
+    // What its agent scheduled would be lost with the process: kept like background work, up to its limit
+    if (chat.scheduled.holds(at)) return false;
     if (at - chat.idleSince >= idleTimeoutMs()) return true;
     return this.evictableApiChat(chat);
   }
@@ -2508,6 +2562,8 @@ export class ChatManager extends EventEmitter {
       ...(opts.agentsFile ? { agentsFile: opts.agentsFile } : {}),
       ...(opts.guards ? { guard: { settingsPath: opts.guards.settingsPath } } : {}),
       ...(this.loadsBridge(chat) ? { pluginDirs: [writeBridgeMod(this.config.dataDir)] } : {}),
+      ...(opts.keepAlive === false ? { oneTurn: true } : {}),
+      ...(opts.purpose === 'schedule' ? { hostScheduledRun: true } : {}),
       policy: opts.toolConfig?.policy ?? null,
     };
   }
@@ -2975,6 +3031,8 @@ export class ChatManager extends EventEmitter {
     chat.slotReserved = false;
     chat.procClosed = false;
     chat.procStartedAt = startedAt;
+    // The CLI keeps what its agent scheduled in this process alone
+    chat.scheduled = new ScheduledFires();
     // The chat's status follows the process it tracks and no other: an earlier process ending late
     // used to mark the chat failed while its current one was still working
     const current = () => chat.proc === proc;
@@ -3058,6 +3116,8 @@ export class ChatManager extends EventEmitter {
       this.emit('process-closed', chat.account ?? DEFAULT_ID);
       if (!current()) return;
       chat.procClosed = true;
+      // Nothing it scheduled can fire any more: each one says so where it would have fired
+      for (const fire of chat.scheduled.drain()) this.scheduleEvent(chat, 'dropped', fire);
       if (chat.guardState === 'arming' && !chat.stopRequested) this.guardUnarmed(chat, 'the process ended before the guard started');
       else if (chat.stopRequested) this.finalize(chat, 'stopped');
       else if (code === 0) this.finalize(chat, 'completed');
@@ -3150,6 +3210,8 @@ export class ChatManager extends EventEmitter {
   private writeUserMessage(chat: LiveChat, message: SentMessage, announce = true): void {
     const { text, attachments } = message;
     chat.lastUserTurn = { text, attachments: attachments.map((a) => a.id) };
+    // The keep-alive limit of what the agent scheduled counts from the person's last word
+    if (message.source === 'person') chat.scheduled.touch();
     if (chat.turnOver) {
       chat.turnMessages = [];
       chat.turnOver = false;
@@ -3170,7 +3232,9 @@ export class ChatManager extends EventEmitter {
   private deliver(chat: LiveChat, message: SentMessage, announce: boolean): void {
     const { text, attachments } = message;
     const uploads = this.uploads;
-    const shown = chat.session?.send({ id: message.id, text, attachments, ...(uploads ? { read: (id: string) => uploads.read(id).bytes } : {}) }) ?? text;
+    // A schedule's own prompt, the first its chat is sent, is the scheduled run; a person's later words are not
+    const scheduledRun = chat.opts.purpose === 'schedule' && !chat.created && message.source === 'person' && chat.turnMessages.length <= 1;
+    const shown = chat.session?.send({ id: message.id, text, attachments, ...(uploads ? { read: (id: string) => uploads.read(id).bytes } : {}), ...(scheduledRun ? { scheduledRun } : {}) }) ?? text;
     // Kept as rows: which uploads a chat has must be known for a chat not loaded since the start (a shared chat's copy)
     if (attachments.length) this.db.addChatUploads(chat.id, attachments.map((a) => a.id), new Date().toISOString());
     const entry = userEntry(message, shown);

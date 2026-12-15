@@ -132,8 +132,10 @@ class ClaudeCodeSession implements DriverSession {
     const { id, text, attachments, read } = turn;
     const content = attachments.length && read ? composeContent(text, attachments, read) : text;
     // The CLI keeps the line's `uuid` as the message's: its transcript line, the `source_uuid` of a
-    // message it reads mid-turn, and the replay that says it took the message all carry it
-    this.control.write({ type: 'user', ...(id ? { uuid: id } : {}), message: { role: 'user', content } });
+    // message it reads mid-turn, and the replay that says it took the message all carry it. A
+    // schedule's prompt is declared a scheduled run, which the process honours only when it was
+    // started with `CLAUDE_CODE_HOST_SCHEDULED_RUN` (`scheduleEnv`; agent-sdk/typescript, "Declare a scheduled run")
+    this.control.write({ type: 'user', ...(id ? { uuid: id } : {}), message: { role: 'user', content }, ...(turn.scheduledRun ? { origin: SCHEDULED_RUN_ORIGIN } : {}) });
     return Array.isArray(content) ? String((content.at(-1) as { text: string }).text) : text;
   }
 
@@ -208,6 +210,9 @@ class ClaudeCodeSession implements DriverSession {
     this.control.dispose(reason);
   }
 }
+
+/** The `origin` of a prompt a host sends on its own schedule (`fireReason` is a short lowercase token of the host's) */
+const SCHEDULED_RUN_ORIGIN = { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'scheduled' } as const;
 
 /**
  * Claude Code behind the driver interface: the CLI's own stream-json protocol, moved here as it was.

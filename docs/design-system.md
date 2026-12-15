@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-05T00:00:00Z
+updated_at: 2026-12-15T12:00:00Z
 tags:
     - design-system
     - web
@@ -250,6 +250,7 @@ reference's class next to it.** The e2e specs select several of the app's classe
 | `.fp`, `.fmap`, `.frow`, `.edit-step`, `.scrub`, `.why` | new: `.changes-print`, `.changes-map`, `.changes-file`, `.edit-step`, `.edit-scrub`, `.changes-why` | see §5 |
 | `.call-row`, `.call-head`, `.call-body`, `.call-zone`, `.call-label`, `.call-meta`, `.call-term`, `.call-stderr`, `.call-files`, `.call-fields`, `.call-tree`, `.call-diff`, `.call-checklist`, `.call-more`, `.call-raw` | `.call-row`, `.fold-call`, `.call-body` (kept), new: the same names in `packages/chat-ui/src/styles/transcript.css` | an opened tool call reads as what happened: see [Tool rows and live branches](#tool-rows-and-live-branches) |
 | `.chat-branches`, `-bar`, `-count`, `-now`, `-list`, `.chat-branch-row`, `-kind`, `-desc`, `-act`, `-time`, `.is-nested`, `.chat-launch`, `-mark`, `-what`, `-name`, `-state`, `-status`, `-facts`, `-open` | new: the same names in `packages/chat-ui/src/styles/chat.css` (`.chat-launch` kept, generalised) | what the chat delegates, folded over the composer and as a card under its step: see [Tool rows and live branches](#tool-rows-and-live-branches) |
+| `.chat-scheduled` (on `.chat-branches`), `-row`, `-main`, `-prompt`, `-facts`, `-late`, `-cancel`, `-rule`, `-list`, `-sheet`; `.notice.is-schedule`, `.is-schedule-dropped` (a Monitor's event is a plain `.notice`, `.is-monitor`, with no rule of its own) | new, in `packages/chat-ui/src/styles/chat.css` and `transcript.css` | the turns the agent scheduled, folded over the composer with a Cancel per row, and the transcript's row for a fired or dropped one and for a Monitor's event. Not live: no cyan and no motion; warn only for a dropped turn or one past the keep-alive limit ([scheduled-turns.md](scheduled-turns.md)) |
 
 These keep their behaviour and take the new styling: the controls in
 `packages/ui/src/components/controls`, and the primitives in `packages/ui/src/components/ui.tsx` and

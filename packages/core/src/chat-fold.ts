@@ -231,6 +231,8 @@ export function foldEvent(host: ChatHost, chat: LiveChat, event: DriverEvent): v
       const { entry } = event;
       trackActivity(chat, entry);
       recordEntry(host, chat, entry);
+      // The lead's scheduling calls and their results: what it left to fire later in this process
+      if (chat.scheduled.observe(entry)) host.scheduleChanged(chat);
       // The agent can start a turn on its own (e.g. after a background task notification)
       if (entry.role === 'assistant' && chat.status === 'idle') {
         if (chat.idleTimer) clearTimeout(chat.idleTimer);
@@ -246,6 +248,13 @@ export function foldEvent(host: ChatHost, chat: LiveChat, event: DriverEvent): v
           host.persist(chat);
           // The CLI goes on with the account it was launched on, whose plan may be spent by now
           host.turnOpenedByAgent(chat);
+          // No message of anyone's opened it: a job or a wakeup the agent scheduled that is due now is
+          // why, which the stream does not say in any documented field (a Monitor event's line is in
+          // the transcript, docs/scheduled-turns.md)
+          const fire = chat.scheduled.take();
+          // Dated just before the answer it started, so its row sits above it on the page and on a reload
+          const opening = entry.timestamp ? Date.parse(entry.timestamp) : Number.NaN;
+          if (fire) host.scheduleEvent(chat, 'fired', fire, Number.isFinite(opening) ? new Date(opening - 1).toISOString() : undefined);
         }
         if (event.stopReason !== undefined) chat.stopReason = event.stopReason;
         const text = entryText(entry);
@@ -510,7 +519,9 @@ export function goIdle(chat: LiveChat): void {
     // A caller preparing a turn for this process (`holdForTurn`) is about to write to it. Work the
     // agent runs in the background would be wound down by the CLI once its input ended (D3), so the
     // input stays open for as long as that work runs
-    if (chat.preparing > 0 || runsInBackground(chat.branches) || (chat.viewers > 0 && Date.now() - (chat.idleSince ?? 0) < viewedIdleMaxMs())) {
+    // What the agent scheduled fires only while this process lives: it is kept for it, up to the
+    // limit `scheduled.holds` keeps (docs/scheduled-turns.md)
+    if (chat.preparing > 0 || runsInBackground(chat.branches) || chat.scheduled.holds() || (chat.viewers > 0 && Date.now() - (chat.idleSince ?? 0) < viewedIdleMaxMs())) {
       chat.idleTimer = setTimeout(onIdle, idleTimeoutMs());
       chat.idleTimer.unref();
       return;

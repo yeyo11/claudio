@@ -119,6 +119,7 @@
   "POST /chats/:id/notes": "Añadir una nota de sesión",
   "POST /chats/:id/permissions/:requestId": "Responder a una petición de permiso",
   "POST /chats/:id/resume": "Continuar el mismo chat",
+  "POST /chats/:id/scheduled/:jobId/cancel": "Cancelar un turno que programó el agente",
   "POST /chats/:id/stop": "Detener lo que trabaja en el chat",
   "POST /chats/:id/subagents/:agentId/messages": "Escribir a un subagente",
   "POST /chats/:id/supervisor/:proposalId/dismiss": "Descartar la propuesta del supervisor",

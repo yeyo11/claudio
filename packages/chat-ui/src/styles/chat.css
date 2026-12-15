@@ -2929,6 +2929,101 @@ a.attachment-chip:hover {
 }
 
 /*
+ * The turns the agent scheduled (docs/scheduled-turns.md): the same neutral bar as what runs beside
+ * the chat, but nothing in it is live until one fires, so no cyan, spinner or motion. Only a turn set
+ * past the keep-alive limit takes a colour, warn, with its words.
+ */
+.chat-scheduled-icon {
+  flex: none;
+  color: var(--fg-2);
+}
+
+.chat-scheduled-late-icon {
+  flex: none;
+  color: var(--warn);
+}
+
+.chat-scheduled-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 2px 6px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.chat-scheduled-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px;
+  font-size: var(--fs-small);
+}
+
+.chat-scheduled-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-scheduled-prompt {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-scheduled-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-scheduled-late {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn);
+}
+
+.chat-scheduled-error {
+  color: var(--bad);
+}
+
+.chat-scheduled-cancel {
+  flex: none;
+}
+
+.chat-scheduled-rule {
+  margin: 4px 6px 0;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+}
+
+.chat-scheduled-sheet .chat-scheduled-list {
+  max-height: none;
+  padding: 0;
+  border-top: 0;
+}
+
+.chat-scheduled-sheet .chat-scheduled-row {
+  min-height: 56px;
+}
+
+.chat-scheduled-sheet .chat-scheduled-cancel {
+  min-height: 44px;
+}
+
+/*
  * A branch card under the step that started it (`.chat-launch`, styles/transcript.css), now for a
  * subagent and a background command too. A neutral surface: the live rail says it runs, and no
  * card takes a gradient, the workflow's included.

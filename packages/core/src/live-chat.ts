@@ -15,6 +15,7 @@ import type {
   ChatOrigin,
   ChatPendingBlocker,
   ChatPendingMessage,
+  ChatScheduledFire,
   ChatToolConfig,
   MessageUndeliveredReason,
   Effort,
@@ -42,6 +43,7 @@ import type { EnvironmentSink } from './environments.ts';
 import type { CoreConfig } from './paths.ts';
 import type { PermissionBroker } from './permissions.ts';
 import type { BranchTracker, DriverEvent, DriverSession, ModelUsage, PermissionQuestion, ProviderDriver } from './providers/driver.ts';
+import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
 import { legacyTotals, type SessionTotals } from './session-totals.ts';
 import { emptyTokenUsage } from './usage.ts';
 
@@ -411,6 +413,8 @@ export interface ChatRuntime {
   policy?: ApiChatPolicy | null;
   /** What a `/v1` request declared for this chat when it is not confined; only compared, never enforced */
   asked?: ApiChatPolicy | null;
+  /** The turns its agent scheduled that have not fired, while its process runs */
+  scheduled?: ChatScheduledFire[];
 }
 
 /** A shell command the process started and has had no answer to yet. */
@@ -460,6 +464,10 @@ export interface ChatHost {
   maybeLimit(chat: LiveChat): void;
   /** A turn opened that no message of Claudio's started (a task notification): whether its account's credits may pay for it is looked at now */
   turnOpenedByAgent(chat: LiveChat): void;
+  /** Something the agent scheduled fired (it opened this turn) or was lost with the process: written down and told to the page */
+  scheduleEvent(chat: LiveChat, kind: 'fired' | 'dropped', fire: PendingFire, at?: string): void;
+  /** What the agent has scheduled changed (a call's result, a cancel asked for): the page is told the new list */
+  scheduleChanged(chat: LiveChat): void;
   /** Writes one row of the daily spend ledger for a result: `usd` is the increase over the session's last report, null when the result carried no cost */
   recordSpend(chat: LiveChat, execution: Execution, usd: number | null): void;
   /** Ends the chat's execution as failed for a protocol fault and takes the process down */
@@ -555,6 +563,8 @@ export class LiveChat {
   slotReserved = false;
   /** Callers preparing a turn for the live process (`ChatManager.holdForTurn`): it is not ended for a slot meanwhile */
   preparing = 0;
+  /** What the agent scheduled in its current process (`CronCreate`, `ScheduleWakeup`): started again with each process */
+  scheduled = new ScheduledFires();
   partial: { block: 'text' | 'thinking'; text: string } | null = null;
   partialTimer: NodeJS.Timeout | null = null;
   private partialSentAt = 0;
@@ -1025,6 +1035,7 @@ export class LiveChat {
       ...(this.guards ? { guards: this.guards } : {}),
       ...(this.opts.apiPolicy ? { policy: this.opts.apiPolicy } : {}),
       ...(this.opts.apiAsked ? { asked: this.opts.apiAsked } : {}),
+      ...(this.alive && this.scheduled.size > 0 ? { scheduled: this.scheduled.list() } : {}),
     };
   }
 

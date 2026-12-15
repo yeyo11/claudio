@@ -348,5 +348,21 @@
     "resume": "Resume",
     "resuming": "Resuming…",
     "failed": "Could not resume the chat: {{error}}"
+  },
+  "scheduled": {
+    "title": "Scheduled turns",
+    "count_one": "{{count}} scheduled turn",
+    "count_other": "{{count}} scheduled turns",
+    "next": "next: {{time}}",
+    "once": "Once",
+    "recurring": "Recurring",
+    "loop": "Loop wakeup",
+    "pastLimit": "After the keep-alive limit: may not run",
+    "rule": "Claudio keeps this chat running for these turns until {{time}}. Writing to the chat extends it; a turn set later than that may not run.",
+    "cancel": "Cancel",
+    "cancelling": "Cancelling…",
+    "cancelFailed": "Could not cancel it: {{error}}",
+    "show": "Show the scheduled turns",
+    "hide": "Hide the scheduled turns"
   }
 }

@@ -491,6 +491,7 @@
     "openSubagent": "Abrir la transcripción del subagente",
     "notice": {
       "task": "Tarea en segundo plano",
+      "monitor": "Evento del monitor",
       "reminder": "Nota del sistema",
       "command": "Comando",
       "output": "Salida del comando",
@@ -512,6 +513,16 @@
         "until": " hasta las {{time}}",
         "waitOrOnce": "Espera al reinicio o usa otra cuenta una vez.",
         "wait": "El trabajo espera al reinicio."
+      }
+    },
+    "schedule": {
+      "cron": {
+        "fired": "Tarea programada ejecutada",
+        "dropped": "Tarea programada perdida"
+      },
+      "wakeup": {
+        "fired": "Reactivación del bucle ejecutada",
+        "dropped": "Reactivación del bucle perdida"
       }
     },
     "teammate": {
@@ -838,6 +849,7 @@
     "received": "Lo que recibió el agente",
     "cancel": "Cancelaste un comando",
     "autoCancel": "Claudio canceló un comando",
+    "scheduleCancel": "Cancelaste una tarea programada",
     "relay": "Tú → {{agent}}",
     "relayViaLead": "Tú → {{agent}} · vía principal",
     "supervisorViaLead": "Supervisor → {{agent}} · vía principal",

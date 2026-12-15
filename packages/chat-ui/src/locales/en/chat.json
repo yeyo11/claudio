@@ -491,6 +491,7 @@
     "openSubagent": "Open the subagent's transcript",
     "notice": {
       "task": "Background task",
+      "monitor": "Monitor event",
       "reminder": "System note",
       "command": "Command",
       "output": "Command output",
@@ -512,6 +513,16 @@
         "until": " until {{time}}",
         "waitOrOnce": "Wait for the reset, or use another account once.",
         "wait": "The work waits for the reset."
+      }
+    },
+    "schedule": {
+      "cron": {
+        "fired": "Scheduled task fired",
+        "dropped": "Scheduled task dropped"
+      },
+      "wakeup": {
+        "fired": "Loop wakeup fired",
+        "dropped": "Loop wakeup dropped"
       }
     },
     "teammate": {
@@ -838,6 +849,7 @@
     "received": "What the agent received",
     "cancel": "You cancelled a command",
     "autoCancel": "Claudio cancelled a command",
+    "scheduleCancel": "You cancelled a scheduled task",
     "relay": "You → {{agent}}",
     "relayViaLead": "You → {{agent}} · through the lead",
     "supervisorViaLead": "Supervisor → {{agent}} · through the lead",

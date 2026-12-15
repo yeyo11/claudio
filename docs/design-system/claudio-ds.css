@@ -2689,6 +2689,17 @@ a.cont-from:hover { color: var(--fg); }
 .m-screen .chat-branches-bar { height: 44px; padding: 0 16px; }
 .m-screen .chat-branch-row { min-height: 48px; padding: 0 10px; }
 
+/* The turns the agent scheduled (docs/scheduled-turns.md): the branches' bar, never live; warn only on a turn past the keep-alive limit */
+.chat-scheduled-icon { flex: none; color: var(--fg-2); }
+.chat-scheduled-late-icon, .chat-scheduled-late { color: var(--warn); }
+.chat-scheduled-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; scrollbar-gutter: stable; padding: 2px 6px 8px; border-top: 1px solid var(--line); }
+.chat-scheduled-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px; font-size: var(--fs-small); }
+.chat-scheduled-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.chat-scheduled-prompt { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; white-space: nowrap; }
+.chat-scheduled-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.chat-scheduled-rule { margin: 4px 6px 0; color: var(--fg-3); font-size: var(--fs-small); }
+.notice.is-schedule-dropped .notice-icon, .notice.is-schedule-dropped .notice-label { color: var(--warn); }
+
 /* A branch card under the step that started it: the record, with the live rail while it runs */
 .chat-launch { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-2); }
 .chat-launch.is-running { padding-left: 18px; }

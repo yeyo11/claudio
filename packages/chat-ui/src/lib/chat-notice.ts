@@ -10,7 +10,7 @@ import type { Account, NoRoomRule, RunEvent } from '@claudio/shared';
  * page can show them as what they are — something the system said, next to the conversation.
  */
 
-export type NoticeKind = 'task' | 'reminder' | 'command' | 'output' | 'interrupt' | 'compaction-failed' | 'account' | 'credits' | 'credits-stopped' | 'guard' | 'no-room';
+export type NoticeKind = 'task' | 'monitor' | 'reminder' | 'command' | 'output' | 'interrupt' | 'compaction-failed' | 'account' | 'credits' | 'credits-stopped' | 'guard' | 'no-room';
 
 export interface Notice {
   kind: NoticeKind;
@@ -40,6 +40,9 @@ const inner = (text: string, name: string): string => new RegExp(`<${name}>([\\s
 const INTERRUPT = /^\[Request interrupted[^\]]*\]$/;
 
 function taskNotice(raw: string): Notice {
+  // A Monitor's event opens a turn with no message of the person's: the event is what started it
+  const event = inner(raw, 'event');
+  if (event) return { kind: 'monitor', detail: event, body: inner(raw, 'summary').replace(/^Monitor event:\s*/, '') };
   const status = inner(raw, 'status');
   const summary = inner(raw, 'summary');
   const file = inner(raw, 'output-file');

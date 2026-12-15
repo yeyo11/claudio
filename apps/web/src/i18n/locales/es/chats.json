@@ -348,5 +348,21 @@
     "resume": "Reanudar",
     "resuming": "Reanudando…",
     "failed": "No se ha podido reanudar el chat: {{error}}"
+  },
+  "scheduled": {
+    "title": "Turnos programados",
+    "count_one": "{{count}} turno programado",
+    "count_other": "{{count}} turnos programados",
+    "next": "próximo: {{time}}",
+    "once": "Una vez",
+    "recurring": "Periódico",
+    "loop": "Reactivación del bucle",
+    "pastLimit": "Después del límite de actividad: puede no ejecutarse",
+    "rule": "Claudio mantiene este chat en marcha para estos turnos hasta el {{time}}. Escribir en el chat lo amplía; un turno programado para más tarde puede no ejecutarse.",
+    "cancel": "Cancelar",
+    "cancelling": "Cancelando…",
+    "cancelFailed": "No se ha podido cancelar: {{error}}",
+    "show": "Mostrar los turnos programados",
+    "hide": "Ocultar los turnos programados"
   }
 }

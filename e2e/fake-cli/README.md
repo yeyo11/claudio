@@ -143,6 +143,21 @@ inside the orchestrator's own words, hence "contains"). The text is read line by
   then a `task_started` (`task_type: "local_bash"`, `is_backgrounded: true`). The command runs for
   real beside the turn, as a child of the fake, and its end is a `task_notification` (`completed`, or
   `failed` when it did not exit 0), whether or not the turn is still running.
+- `cron: in <seconds> | <prompt>` — a one-shot `CronCreate` (`input: { cron, prompt, recurring: false }`,
+  the cron the minute it is due), answered as CLI 2.1.334 answers it (`tool_use_result: { id, humanSchedule,
+  recurring, durable: false, nextFireAt }`, ids `c0ffee01`, `c0ffee02`…). Once it is due and the process is
+  idle it fires as the recording does (`packages/core/test/fixtures/replay/scheduled-turns-stream.jsonl`): no
+  `user` line on the stream, a new `init`, the reply `Fired: <prompt>` and a `result` with no `origin`; the
+  session file gets an `isMeta` user line with the prompt. `cron: <five fields> | <prompt>` is a recurring
+  job, answered without `nextFireAt` and never fired. With `CLAUDE_CODE_DISABLE_CRON=1` the call fails
+  (`No such tool available`), as the CLI has no scheduler then. Jobs live in the process only.
+- `crondelete: <id>` — a `CronDelete` (`tool_use_result: { id }`; an unknown id fails). A message carrying
+  Claudio's cancel request (`call CronDelete with id \`<id>\``, docs/scheduled-turns.md) plays it with no
+  script, then says `Cancelled <id>.`
+- `monitor: <seconds> | <description> | <event>` — a `Monitor` call answered at once; that many seconds
+  later, once idle, its event opens a turn as CLI 2.1.334 does: the session file gets the plain `user`
+  line `<task-notification>…<event>EVENT</event>…` with `origin: { kind: "task-notification", producer:
+  "session-task" }`, and the stream a new `init`, the reply `Saw: <event>` and a `result` with that `origin`.
 - `json: <JSON on one line>` — the turn's `structured_output`, what `--json-schema` makes the CLI
   return beside its text: an assistant run's answer. A turn with a `json:` line and no `say:` ends
   with an empty `result` text.
@@ -310,5 +325,10 @@ With `CLAUDIO_FAKE_CLI_LOG` set, one JSON object per line, each with `at`, `pid`
 | `bridge-send` | `agentId`, `text`, `isDelivered`, `reason?` — a message the mod took and what it answered |
 | `background` | `toolUseId`, `taskId`, `command`, `commandPid` — a `background:` step's command |
 | `background-ended` | `toolUseId`, `taskId`, `code`, `signal` |
+| `cron` | `toolUseId`, `job`, `prompt`, `recurring`, `nextFireAt` (or `disabled: true`) — a `cron:` step |
+| `cron-fired` | `job`, `prompt` |
+| `cron-deleted` | `toolUseId`, `job`, `found` |
+| `monitor` | `toolUseId`, `taskId`, `description` — a `monitor:` step |
+| `monitor-event` | `taskId`, `event` |
 | `result` | `error`, `turns` |
 | `exit` | — |

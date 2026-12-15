@@ -492,12 +492,14 @@ function startTurn(message, uuid = null) {
   if (/^\/compact(\s|$)/.test(message.trim())) return startCompact(message, uuid);
   record({ type: 'user', uuid: uuid ?? randomUUID(), message: { role: 'user', content: message } });
   replay(message, uuid);
-  const text = scriptFor(message);
+  // Claudio's request to cancel a scheduled turn (docs/scheduled-turns.md) is done with the tool it names
+  const cancelled = /call CronDelete with id `([^`]+)`/.exec(message)?.[1];
+  const text = cancelled ? `crondelete: ${cancelled}\nsay: Cancelled ${cancelled}.` : scriptFor(message);
   const offset = /^\s*elapsed:\s*(\d+)\s*$/m.exec(text)?.[1];
   if (offset !== undefined) elapsedOffsetS = Number(offset);
   const steps = text
     .split('\n')
-    .map((l) => /^\s*(run|say|type|read|edit|write|skill|mcp|json|stream|hold|ask|agent|background|message):\s*(.+)$/.exec(l))
+    .map((l) => /^\s*(run|say|type|read|edit|write|skill|mcp|json|stream|hold|ask|agent|background|message|cron|crondelete|monitor):\s*(.+)$/.exec(l))
     .filter((m) => m?.[2]?.trim())
     .map((m) => ({ kind: m[1], text: m[2].trim() }));
   const commands = steps.filter((s) => s.kind === 'run').map((s) => s.text);
@@ -678,6 +680,9 @@ function nextStep() {
   if (step.kind === 'agent') return startAgent(own, step.text);
   if (step.kind === 'message') return messageAgent(own, step.text);
   if (step.kind === 'background') return startBackground(own, step.text);
+  if (step.kind === 'cron') return startCron(own, step.text);
+  if (step.kind === 'crondelete') return deleteCron(own, step.text);
+  if (step.kind === 'monitor') return startMonitor(own, step.text);
   const command = step.text;
   const id = newToolId();
   // With hooks the call is announced first and the hook answers after it, as the CLI streams them
@@ -1086,6 +1091,113 @@ function startBackground(own, command) {
   afterTool(own);
 }
 
+// ---------- scheduled turns: CronCreate, CronDelete and a Monitor's events ----------
+
+/**
+ * The jobs `cron:` steps scheduled in this process, by id, as CLI 2.1.334 keeps them: in memory only,
+ * gone when it exits (packages/core/test/fixtures/replay/scheduled-turns-stream.jsonl). A due one fires
+ * once the process is idle: no `user` line on the stream, only a new `init`, the reply and a result,
+ * and an `isMeta` user line with the prompt in the session file.
+ */
+const cronJobs = new Map();
+let cronCount = 0;
+/** A Monitor's events still to come, each due at a time, delivered when the process is idle */
+const monitorEvents = [];
+
+/** The five fields of a cron matching one moment, in local time as the CLI reads them */
+const cronAt = (ms) => {
+  const d = new Date(ms);
+  return `${d.getMinutes()} ${d.getHours()} ${d.getDate()} ${d.getMonth() + 1} *`;
+};
+
+/** `cron: in <seconds> | <prompt>` (one-shot, fires) or `cron: <five fields> | <prompt>` (recurring, listed only) */
+function startCron(own, text) {
+  const [when = '', ...rest] = text.split('|');
+  const prompt = rest.join('|').trim() || 'Say exactly: cron fired';
+  const inSeconds = /^\s*in\s+(\d+)\s*$/.exec(when)?.[1];
+  const recurring = inSeconds === undefined;
+  const nextFireAt = recurring ? null : Date.now() + Number(inSeconds) * 1000;
+  const cron = recurring ? when.trim() : cronAt(nextFireAt);
+  const id = newToolId();
+  const input = { cron, prompt, recurring };
+  assistant([{ type: 'tool_use', id, name: 'CronCreate', input }]);
+  if (env.CLAUDE_CODE_DISABLE_CRON === '1') {
+    // The scheduler is off: the CLI has no such tool
+    log('cron', { toolUseId: id, disabled: true });
+    toolResult(id, '<tool_use_error>Error: No such tool available: CronCreate</tool_use_error>', true, 'Error: No such tool available: CronCreate');
+    return afterTool(own);
+  }
+  const job = `c0ffee${String(++cronCount).padStart(2, '0')}`;
+  cronJobs.set(job, { id: job, prompt, cron, recurring, nextFireAt });
+  log('cron', { toolUseId: id, job, prompt, recurring, nextFireAt });
+  const content = recurring
+    ? `Scheduled recurring job ${job} (${cron}). Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.`
+    : `Scheduled one-shot task ${job} (${cron}). Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.`;
+  toolResult(id, content, false, { id: job, humanSchedule: cron, recurring, durable: false, ...(nextFireAt === null ? {} : { nextFireAt }) });
+  afterTool(own);
+}
+
+/** `crondelete: <id>`: the call Claudio's cancel asks for */
+function deleteCron(own, job) {
+  const id = newToolId();
+  assistant([{ type: 'tool_use', id, name: 'CronDelete', input: { id: job } }]);
+  const found = cronJobs.delete(job);
+  log('cron-deleted', { toolUseId: id, job, found });
+  if (found) toolResult(id, `Cancelled job ${job}.`, false, { id: job });
+  else toolResult(id, `<tool_use_error>No scheduled job with id '${job}'</tool_use_error>`, true, `Error: No scheduled job with id '${job}'`);
+  afterTool(own);
+}
+
+/** `monitor: <seconds> | <description> | <event>`: a Monitor started now whose one event arrives that many seconds later */
+function startMonitor(own, text) {
+  const [delay = '0', description = 'Watch', event = 'event'] = text.split('|').map((part) => part.trim());
+  const id = newToolId();
+  const taskId = `m${randomUUID().replaceAll('-', '').slice(0, 8)}`;
+  assistant([{ type: 'tool_use', id, name: 'Monitor', input: { description, command: 'true', persistent: false } }]);
+  toolResult(id, `Monitor started (task ${taskId}). You will be notified on each event.`, false, { taskId });
+  monitorEvents.push({ at: Date.now() + Number(delay) * 1000, taskId, description, event });
+  log('monitor', { toolUseId: id, taskId, description });
+  afterTool(own);
+}
+
+/**
+ * A turn nobody wrote, as the CLI opens one: a new `init`, the reply, a result. A cron fire's result
+ * has no `origin`; a Monitor's carries `{ kind: "task-notification" }` (agent-sdk SDKMessageOrigin).
+ */
+function agentTurn(reply, origin) {
+  turn = { steps: [], current: null, startedAt: Date.now(), interrupted: false, scripted: true, lastSaid: reply, structured: undefined, launches: [] };
+  init();
+  // Its lines are dated, as CLI 2.1.334 dates every stream line: the page places what started the turn by it
+  const message = { type: 'assistant', uuid: randomUUID(), parent_tool_use_id: null, timestamp: new Date().toISOString(), message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model, content: [{ type: 'text', text: reply }], usage: { input_tokens: contextTokens, output_tokens: 10 } } };
+  emit(message);
+  record({ type: 'assistant', uuid: message.uuid, message: message.message });
+  endTurn({ result: reply, origin });
+}
+
+const scheduler = setInterval(() => {
+  if (turn || inbox.length) return;
+  const now = Date.now();
+  const due = [...cronJobs.values()].find((job) => job.nextFireAt !== null && job.nextFireAt <= now);
+  if (due) {
+    cronJobs.delete(due.id);
+    log('cron-fired', { job: due.id, prompt: due.prompt });
+    record({ type: 'user', uuid: randomUUID(), isMeta: true, message: { role: 'user', content: due.prompt } });
+    agentTurn(`Fired: ${firstLine(due.prompt)}`);
+    return;
+  }
+  const at = monitorEvents.findIndex((e) => e.at <= now);
+  if (at >= 0) {
+    const [e] = monitorEvents.splice(at, 1);
+    log('monitor-event', { taskId: e.taskId, event: e.event });
+    // As CLI 2.1.334 writes it (scheduled-turns-session.jsonl): a plain user line with the documented origin
+    const content = `<task-notification>\n<task-id>${e.taskId}</task-id>\n<summary>Monitor event: "${e.description}"</summary>\n<event>${e.event}</event>\nIf this event is something the user would act on now, send a PushNotification. Routine or benign output doesn't need one.\n</task-notification>`;
+    record({ type: 'user', uuid: randomUUID(), message: { role: 'user', content }, origin: { kind: 'task-notification', producer: 'session-task' } });
+    agentTurn(`Saw: ${e.event}`, { kind: 'task-notification', producer: 'session-task' });
+  }
+}, 100);
+// Session-only, as the CLI's: nothing scheduled keeps the process up once its input closes
+scheduler.unref();
+
 /** The worker takes a moment before its next step, and reads what was said to it meanwhile. */
 function afterTool(own) {
   setTimeout(() => {
@@ -1143,7 +1255,7 @@ function finishStream(own) {
   }
 }
 
-function endTurn({ result = '', error = false, structured = undefined }) {
+function endTurn({ result = '', error = false, structured = undefined, origin = undefined }) {
   const startedAt = turn?.startedAt ?? Date.now();
   turn = null;
   turns++;
@@ -1159,6 +1271,7 @@ function endTurn({ result = '', error = false, structured = undefined }) {
     ...(structured === undefined ? {} : { structured_output: structured }),
     total_cost_usd: costUsd,
     usage: { input_tokens: 10, output_tokens: 10 },
+    ...(origin === undefined ? {} : { origin }),
   });
   log('result', { error, turns });
   // What was said during the turn and never answered is taken up now, one turn each

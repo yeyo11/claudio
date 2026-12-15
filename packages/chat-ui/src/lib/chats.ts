@@ -4,6 +4,7 @@ import { TRANSCRIPT_PAGE_MAX } from '@claudio/shared';
 import { onBackForwardCache } from '@claudio/ui/lib/page-cache';
 import type { Account, AgentTranscript, Chat, ChatDetail, RunEvent, TranscriptEntry } from '@claudio/shared';
 import { evictRuns, joinRun, joinToPage, trimRun, type Run } from './chat-pages';
+import { scheduledFiresOf, scheduleEventOf, withScheduledFires, withScheduleEvent } from './schedule-rows';
 import { accountSwitchText, configCrossing, creditsNotice, creditsText, noRoomNotice, noRoomText, switchedAccount, switchedByRotation, switchedFrom } from './chat-notice';
 import { appendStreamed, applyPartial, ChatStreamStore, spliceTail, streamedHeight, streamMark, type StreamingPartial, type StreamSnapshot } from './chat-stream';
 import { chatKeys as keys, useChatUi } from './context';
@@ -339,6 +340,18 @@ export function useChatStream(id: string, enabled: boolean): ChatStreamStore {
           isSidechain: false,
           parentToolUseId: null,
           blocks: [{ type: 'text', text: accountSwitchText(name ? (name.alias ?? name.email ?? name.id) : to, crossed, switchedByRotation(event)) }],
+        });
+        return;
+      }
+      const fires = scheduledFiresOf(event);
+      const scheduled = scheduleEventOf(event);
+      if (fires || scheduled) {
+        // A turn the agent scheduled fired or was dropped: its row goes where it happened, as a reload
+        // draws it. The list over the composer is the one the notice carries
+        client.setQueryData<ChatDetail>(transcript, (page) => {
+          if (!page) return page;
+          const withEvent = scheduled ? withScheduleEvent(page, scheduled) : page;
+          return fires ? withScheduledFires(withEvent, fires) : withEvent;
         });
         return;
       }

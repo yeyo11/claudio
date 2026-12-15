@@ -254,6 +254,9 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
     chats.cancelCommand(req.params.id, req.params.toolUseId, req.body ?? {}),
   );
 
+  // The agent is asked to remove what it scheduled: the CLI offers no other way (docs/scheduled-turns.md)
+  app.post<{ Params: { id: string; jobId: string } }>('/chats/:id/scheduled/:jobId/cancel', (req) => chats.cancelScheduled(req.params.id, req.params.jobId));
+
   // Sends a foreground call of the running turn to the background (`background_tasks`), so the agent reads what waits
   app.post<{ Params: { id: string; toolUseId: string } }>('/chats/:id/commands/:toolUseId/background', (req) => chats.backgroundCall(req.params.id, req.params.toolUseId));
 

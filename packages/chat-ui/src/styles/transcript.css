@@ -1261,8 +1261,16 @@
 .notice.is-interrupt .notice-icon,
 .notice.is-interrupt .notice-label,
 .notice.is-no-room .notice-icon,
-.notice.is-no-room .notice-label {
+.notice.is-no-room .notice-label,
+.notice.is-schedule-dropped .notice-icon,
+.notice.is-schedule-dropped .notice-label {
   color: var(--warn);
+}
+
+/* A scheduled turn's line says when it fired: the time stays on it, not only under the pointer */
+.notice.is-schedule .msg-time {
+  flex: none;
+  opacity: 1;
 }
 
 /* With something behind it, the line is the fold's trigger and keeps the same shape */

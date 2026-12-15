@@ -988,3 +988,56 @@ test('end: stopped ends a background subagent with that notification, and the br
   rmSync(config, { recursive: true, force: true });
   rmSync(mod, { recursive: true, force: true });
 });
+
+test('cron: schedules a one-shot job that fires as the CLI does, and Claudio\'s cancel deletes one with CronDelete', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'claudio-fake-cli-config-'));
+  try {
+    const c = chat({ CLAUDIO_FAKE_CLI_TRANSCRIPT: '1', CLAUDE_CONFIG_DIR: config });
+    c.say('cron: in 1 | Say exactly: tick\ncron: */5 * * * * | check the deploy\nsay: Scheduled.');
+    const created = await c.next((e) => e.type === 'user' && e.tool_use_result?.recurring === false);
+    assert.equal(created.tool_use_result.id, 'c0ffee01');
+    assert.ok(created.tool_use_result.nextFireAt > Date.now());
+    const recurring = await c.next((e) => e.type === 'user' && e.tool_use_result?.recurring === true);
+    await c.next((e) => e.type === 'result');
+    // The fire: a new init, the reply and a result with no origin, and no user line on the stream
+    await c.next((e) => e.type === 'system' && e.subtype === 'init', 4000);
+    assert.equal(text(await c.next((e) => e.type === 'assistant')), 'Fired: Say exactly: tick');
+    const fired = await c.next((e) => e.type === 'result');
+    assert.equal(fired.origin, undefined);
+    c.say(`A person cancelled the scheduled task \`${recurring.tool_use_result.id}\` in Claudio. Delete it now: call CronDelete with id \`${recurring.tool_use_result.id}\`.`);
+    const call = await c.next((e) => toolUse(e) && e.message.content[0].name === 'CronDelete');
+    assert.equal(call.message.content[0].input.id, 'c0ffee02');
+    assert.deepEqual((await c.next((e) => e.type === 'user' && e.tool_use_result?.id === 'c0ffee02')).tool_use_result, { id: 'c0ffee02' });
+    await c.next((e) => e.type === 'result');
+    const session = readFileSync(join(config, 'projects', c.dir.replace(/[^a-zA-Z0-9]/g, '-'), 'fake-session.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(session.some((l) => l.isMeta === true && l.message?.content === 'Say exactly: tick'));
+    await c.done();
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+  }
+});
+
+test('cron: with CLAUDE_CODE_DISABLE_CRON=1 the CLI has no such tool', async () => {
+  const c = chat({ CLAUDE_CODE_DISABLE_CRON: '1' });
+  c.say('cron: in 1 | Say exactly: tick');
+  const result = await c.next((e) => e.type === 'user' && e.message.content[0]?.type === 'tool_result');
+  assert.equal(result.message.content[0].is_error, true);
+  await c.done();
+});
+
+test('monitor: an event opens a turn whose result carries the task-notification origin, and the session file has its line', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'claudio-fake-cli-config-'));
+  try {
+    const c = chat({ CLAUDIO_FAKE_CLI_TRANSCRIPT: '1', CLAUDE_CONFIG_DIR: config });
+    c.say('monitor: 1 | Tick counter | tick 1\nsay: Watching.');
+    await c.next((e) => e.type === 'result');
+    assert.equal(text(await c.next((e) => e.type === 'assistant', 4000)), 'Saw: tick 1');
+    assert.deepEqual((await c.next((e) => e.type === 'result')).origin, { kind: 'task-notification', producer: 'session-task' });
+    const session = readFileSync(join(config, 'projects', c.dir.replace(/[^a-zA-Z0-9]/g, '-'), 'fake-session.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const line = session.find((l) => l.origin?.kind === 'task-notification');
+    assert.match(line?.message?.content ?? '', /<event>tick 1<\/event>/);
+    await c.done();
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+  }
+});

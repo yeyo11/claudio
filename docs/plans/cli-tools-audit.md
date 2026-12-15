@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-14T22:47:27.786312213Z
-updated_at: 2026-12-15T05:00:00Z
+updated_at: 2026-12-15T12:00:00Z
 tags:
     - plan
     - cli
@@ -124,7 +124,7 @@ refused with an error, so the CLI is never left waiting; none arrived in the pro
 
 ## What Claudio should support, in order
 
-1. **Stop losing scheduled work** (`CronCreate`, `ScheduleWakeup`). Everything needed is documented:
+1. **Built on 2026-12-15 ([[scheduled-turns]]).** **Stop losing scheduled work** (`CronCreate`, `ScheduleWakeup`). Everything needed is documented:
    the tools' inputs and their structured outputs (`nextFireAt`, `scheduledFor`, `stopped`,
    `CronDelete`'s `id`). Keep, per chat, the pending crons and wakeups those results announce. Then:
    - Treat a pending fire inside the viewed-idle limit as background work: the process stays up for
@@ -139,7 +139,7 @@ refused with an error, so the CLI is never left waiting; none arrived in the pro
      the process with `CLAUDE_CODE_HOST_SCHEDULED_RUN=1` and send it with `origin: {kind:
      "task-notification", subkind: "scheduled-trigger", fireReason: "scheduled"}`, the documented way
      to "declare a scheduled run", so the model frames it as a scheduled task, not as live input.
-2. **Say why the agent started a turn.** A turn that opens without a person's message gets a line of
+2. **Built on 2026-12-15 ([[scheduled-turns]]), except reading a wakeup's `/loop` line.** **Say why the agent started a turn.** A turn that opens without a person's message gets a line of
    its own in the transcript: "Scheduled task", "Loop wakeup" or "Background event", with the prompt
    when Claudio knows it (from the `CronCreate` or `ScheduleWakeup` input that scheduled it, matched by
    `nextFireAt`/`scheduledFor`), and the result's documented `origin` once it arrives. Show a Monitor
@@ -246,69 +246,7 @@ What the numbers say:
 - **What the definitions cost.** Every request of an assistant chat already reads about 75k cached
   tokens, much of it the definitions of the server's 58 tools (25 reads, 33 writes), loaded whole
   because `--tools=` leaves out `ToolSearch`. That is a separate cost worth its own look;
-  `run_query` does not change it. It was looked at the next day: see
-  [Deferring the assistant's MCP tools](#deferring-the-assistants-mcp-tools-measured-2026-12-15).
-
-## Deferring the assistant's MCP tools (measured 2026-12-15)
-
-The question: should a confined chat that loads MCP servers (the assistant above all) list
-`ToolSearch` in its `--tools`, so the CLI defers the servers' tools and loads each definition on
-demand, as it does in any chat whose built-in tools are not narrowed? **No, not today: it costs
-more.** The assistant keeps `--tools=`.
-
-What was checked first, on CLI 2.1.334 with this tree's MCP server (70 tools: 25 reads, 33 writes, 12
-owner writes):
-
-- With `--tools=ToolSearch` and the server, `init.tools` lists `ToolSearch` and the 70 MCP tools, and
-  the model has to call `ToolSearch` before any of them. The call needs no `--allowedTools` rule under
-  the assistant's `default` mode with prompts going nowhere.
-- It does not widen a confined chat: asked for `select:Bash,Read,Write,WebSearch,…`, it returned only
-  the MCP tool in the query. It loads definitions of tools the session already has, nothing else.
-- With `--tools=ToolSearch` and no MCP server, the model is offered no tool at all.
-
-How it was measured: `scripts/bench/run-query/bench.mjs` with `--condition assistant` (the
-assistant's real guide from `claudioAssistantPrompt`, `--restricted`, `--permission-mode default`,
-`--permission-prompts none`, `--strict-mcp-config`, `--setting-sources=`, the read tools in
-`--allowedTools`) and `--server tree` (this tree's `packages/mcp` through `tsx`), modes `classic`
-(`--tools=`) and `toolsearch` (`--tools=ToolSearch`), Sonnet (`claude-sonnet-5-5`), 3 repetitions
-per cell, interleaved. T1 and T2 are Part B's; **T4** is one session of three questions fed over
-stdin, as a chat of Claudio's is (the projects with a board, the running orchestrations, then T1).
-Medians (min–max and every run in `scripts/bench/run-query/results/tool-search.md` and
-`tool-search.jsonl`):
-
-| Task | Mode | Correct | Cost | Requests | Cache write | Cache write / request | Cache read | Output |
-|---|---|---|---|---|---|---|---|---|
-| T1 one call | `--tools=` | 3/3 | **$0.011** | 2 | 0.4k | 0.2k | 81.9k | 146 |
-| | `--tools=ToolSearch` | 3/3 | **$0.036** | 3 | 7.6k | 2.5k | 24.6k | 291 |
-| T1, guide not cached | `--tools=` | 3/3 | **$0.032** | 2 | 5.6k | 2.8k | 76.7k | 146 |
-| | `--tools=ToolSearch` | 3/3 | **$0.065** | 3 | 15.0k | 5.0k | 17.8k | 279 |
-| T2 chained | `--tools=` | 3/3 | **$0.165** | 5 | 29.7k | 5.9k | 282.5k | 1,750 |
-| | `--tools=ToolSearch` | 1/3 | **$0.181** | 6 | 38.1k | 5.1k | 123.2k | 1,786 |
-| T4 three questions | `--tools=` | 3/3 | **$0.037** | 6 | 0.7k | 0.1k | 282.9k | 575 |
-| | `--tools=ToolSearch` | 3/3 | **$0.064** | 8 | 12.6k | 1.8k | 95.4k | 830 |
-
-What the numbers say:
-
-- **The 75k are cache reads, not writes.** The tool definitions sit at the head of the prompt, the
-  same for every assistant chat, so they are written once and read by every request after, at a
-  tenth of the input price. Only the first request on an empty cache writes them: 41k written for
-  `--tools=` against 14k with `ToolSearch` (one run each, the probe before the bench). A line that
-  changes the guide leaves them cached too (the "guide not cached" rows still read 77k).
-- **Deferring trades cheap reads for writes and round trips.** It cuts what each request reads by
-  about 70 % (82k to 25k on T1), but every conversation then writes the definitions it loads (7.6k
-  on T1, 12.6k on T4), spends a request on `ToolSearch`, and the model reached for `get_overview`
-  in every run besides. The result is **2–3× the cost on a one-call question** and **1.7× on a
-  three-question chat**; a chained question is about even ($0.165 against $0.181, ranges
-  overlapping). Two of the three deferred T2 runs answered wrong (classic: none).
-- **What would change the answer**: many more requests per conversation than T4's eight (each
-  saves about 57k reads), a context window that fills up (the deferred chat carries 57k fewer
-  tokens), or a cache that is cold most of the time. None is the assistant's case today; revisit
-  when the server's tools grow much further, or when Claude Code can keep chosen tools loaded under
-  `ToolSearch` per tool rather than per server (`alwaysLoad`, which the `/v1` client-tools stub uses
-  for the whole server).
-
-Spend for this measurement: **about 2.3 USD** (1.87 USD in the recorded runs; the rest probes and
-runs discarded because a new working directory did not empty the cache).
+  `run_query` does not change it.
 
 Spend for this part: **about 1.6 USD** (0.93 USD in the recorded runs; the rest a first attempt
 whose working directory changed per run, a Haiku smoke test, and runs the account's five-hour limit
@@ -327,6 +265,6 @@ a separate tool the person confirms.
 
 ## Related
 
-[[providers.md]] · [[cli-surfaces.md]] · [[claudio-mcp-server.md]] · [[claudio-assistant.md]] ·
+[[providers.md]] · [[scheduled-turns.md]] · [[cli-surfaces.md]] · [[claudio-mcp-server.md]] · [[claudio-assistant.md]] ·
 [[chat-tool-rows-and-branches.md]] · [[plans/tool-rows-and-live-branches.md]] ·
 [[plans/survive-restarts.md]] · [[agent-messages.md]] · [[notifications.md]] · [[known-limitations.md]]

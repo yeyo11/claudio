@@ -180,6 +180,13 @@ export interface SessionLaunch {
    * `prompt` what the agent reads in place of the turn's prompt.
    */
   continueCut?: { maxAgeMs: number; prompt: string };
+  /**
+   * The process takes one turn and ends (`keepAlive: false`: an orchestration's worker, a flow run): it
+   * gets no scheduler, since nothing keeps it alive for what its agent would schedule (docs/scheduled-turns.md)
+   */
+  oneTurn?: true;
+  /** Started by one of Claudio's own Schedules: its prompt is declared a scheduled run (`UserTurn.scheduledRun`) */
+  hostScheduledRun?: true;
 }
 
 /** The process to start. `ChatManager` adds `CLAUDIO_CHAT_ID`, `CLAUDIO_API_URL` and the minted token itself. */
@@ -216,6 +223,12 @@ export interface UserTurn {
   attachments: Attachment[];
   /** The bytes of an attachment, for a provider that sends images and documents inline */
   read?: (uploadId: string) => Buffer;
+  /**
+   * The prompt one of Claudio's Schedules sends: the agent reads it as a scheduled task rather than as
+   * live input, where the provider has a way to say so (Claude Code: an `origin` of a scheduled trigger,
+   * in a process started with `hostScheduledRun`)
+   */
+  scheduledRun?: boolean;
 }
 
 /** What the agent said when it took an interrupt. */

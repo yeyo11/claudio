@@ -738,6 +738,8 @@ export function createApi(base: string | (() => string)) {
     interruptChat: (id: string, req?: ChatInterruptRequest) => request<ChatSummary>(`/chats/${enc(id)}/interrupt`, { method: 'POST', ...(req ? { body: req } : {}) }),
     /** Withdraws a message the agent has not read yet; 409 once it has */
     cancelChatMessage: (id: string, messageId: string) => request<ChatSummary>(`/chats/${enc(id)}/messages/${enc(messageId)}`, { method: 'DELETE' }),
+    /** Asks the agent to cancel a turn it scheduled (docs/scheduled-turns.md); 409 when the chat holds no such job */
+    cancelScheduled: (id: string, jobId: string) => request<ChatSummary>(`/chats/${enc(id)}/scheduled/${enc(jobId)}/cancel`, { method: 'POST' }),
     /** A person's words straight to one subagent; 409 when the chat is not running or the person stopped it */
     sendToSubagent: (chatId: string, agentId: string, req: SubagentMessageRequest) =>
       request<SubagentMessageReceipt>(`/chats/${enc(chatId)}/subagents/${enc(agentId)}/messages`, { method: 'POST', body: req }),

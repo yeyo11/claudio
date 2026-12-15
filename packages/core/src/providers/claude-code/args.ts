@@ -94,12 +94,32 @@ export function buildArgs(spec: SessionLaunch): string[] {
  * one, so a value in the server's own environment never makes a plain resume run the old turn again
  * beside the message it was started for (docs/cli-surfaces.md).
  */
-export function resumeEnv(spec: Pick<SessionLaunch, 'continueCut' | 'created'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function resumeEnv(spec: Pick<SessionLaunch, 'continueCut' | 'created' | 'oneTurn' | 'hostScheduledRun'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  scheduleEnv(spec, env);
   for (const name of Object.keys(env)) if (name.startsWith('CLAUDE_CODE_RESUME_')) delete env[name];
   if (!spec.continueCut || !spec.created) return env;
   env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN = '1';
   // A positive bound applies to every turn, those the CLI would otherwise only continue within six hours included
   env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS = String(Math.max(1, Math.round(spec.continueCut.maxAgeMs)));
   env.CLAUDE_CODE_RESUME_PROMPT = spec.continueCut.prompt;
+  return env;
+}
+
+/**
+ * The variables of the CLI's session scheduler (https://code.claude.com/docs/en/env-vars):
+ * - `CLAUDE_CODE_DISABLE_CRON=1` for a process that takes one turn and ends: `CronCreate` and `/loop`
+ *   become unavailable, so its agent never promises a later check that nothing would keep the process
+ *   alive for (https://code.claude.com/docs/en/scheduled-tasks#disable-session-scoped-scheduled-tasks).
+ *   Any other process inherits whatever the server's environment says.
+ * - `CLAUDE_CODE_HOST_SCHEDULED_RUN=1` for a chat one of Claudio's Schedules started: with it, a prompt
+ *   sent with a scheduled trigger's `origin` is framed to the model as a scheduled task rather than live
+ *   input; without it the CLI ignores that origin (https://code.claude.com/docs/en/agent-sdk/typescript,
+ *   "Declare a scheduled run"). Removed from every other process, so a value the server inherited never
+ *   reframes a person's own chat.
+ */
+export function scheduleEnv(spec: Pick<SessionLaunch, 'oneTurn' | 'hostScheduledRun'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (spec.oneTurn) env.CLAUDE_CODE_DISABLE_CRON = '1';
+  if (spec.hostScheduledRun) env.CLAUDE_CODE_HOST_SCHEDULED_RUN = '1';
+  else delete env.CLAUDE_CODE_HOST_SCHEDULED_RUN;
   return env;
 }

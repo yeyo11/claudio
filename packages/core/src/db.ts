@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { canaryState, DEFAULT_LEVEL, KINDS, LEVELS, type NotificationKind, type NotificationLevel } from '@claudio/shared';
 import type {
+  ChatScheduleEvent,
   AgentReadEntry,
   AuditEntry,
   AuditFilter,
@@ -97,6 +98,7 @@ const CHAT_ROW_TABLES = [
   'openai_responses',
   'openai_chat_prompts',
   'agent_messages',
+  'chat_schedule_events',
 ] as const;
 
 /**
@@ -1782,6 +1784,22 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
   // (t4 of docs/plans/survive-restarts.md, R1). Null on every other row, which the index leaves alone.
   `ALTER TABLE spend_ledger ADD COLUMN source TEXT;
    CREATE UNIQUE INDEX spend_ledger_source ON spend_ledger (source) WHERE source IS NOT NULL;`,
+
+  // What became of the turns a chat's agent scheduled in its CLI process (docs/scheduled-turns.md):
+  // `fired` when one opened a turn by itself, `dropped` when the process ended before it could. The
+  // transcript has no line of the CLI's that says either, so the page draws a row at `at` from these.
+  // Rows, because they accumulate as a recurring job fires.
+  `CREATE TABLE chat_schedule_events (
+     id        TEXT PRIMARY KEY,
+     chat_id   TEXT NOT NULL,
+     at        TEXT NOT NULL,
+     kind      TEXT NOT NULL,
+     source    TEXT NOT NULL,
+     job_id    TEXT NOT NULL,
+     prompt    TEXT NOT NULL,
+     recurring INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX chat_schedule_events_chat ON chat_schedule_events (chat_id, at);`,
 ];
 
 /**
@@ -2874,6 +2892,42 @@ export class Db {
   nativeSessionId(chatId: string): string | null {
     const row = this.db.prepare('SELECT native_session_id FROM chats WHERE id = ?').get(chatId) as { native_session_id: string | null } | undefined;
     return row?.native_session_id ?? null;
+  }
+
+  /** One thing that happened to a turn a chat's agent scheduled (`chat_schedule_events`) */
+  addScheduleEvent(chatId: string, event: ChatScheduleEvent): void {
+    prepared(this.db, 'INSERT OR IGNORE INTO chat_schedule_events (id, chat_id, at, kind, source, job_id, prompt, recurring) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      event.id,
+      chatId,
+      event.at,
+      event.kind,
+      event.source,
+      event.jobId,
+      event.prompt,
+      event.recurring ? 1 : 0,
+    );
+  }
+
+  /** A chat's schedule events, oldest first: the newest `limit`, which is more than a page of transcript ever spans */
+  scheduleEvents(chatId: string, limit = 500): ChatScheduleEvent[] {
+    const rows = prepared(this.db, 'SELECT id, at, kind, source, job_id, prompt, recurring FROM chat_schedule_events WHERE chat_id = ? ORDER BY at DESC LIMIT ?').all(chatId, limit) as unknown as Array<{
+      id: string;
+      at: string;
+      kind: string;
+      source: string;
+      job_id: string;
+      prompt: string;
+      recurring: number;
+    }>;
+    return rows.reverse().map((row) => ({
+      id: row.id,
+      at: row.at,
+      kind: row.kind === 'dropped' ? 'dropped' : 'fired',
+      source: row.source === 'wakeup' ? 'wakeup' : 'cron',
+      jobId: row.job_id,
+      prompt: row.prompt,
+      recurring: row.recurring === 1,
+    }));
   }
 
   /**

@@ -39,6 +39,7 @@ import { ChatHeader, type HeaderActions } from './chat/Header';
 import { LimitStopped } from './chat/LimitStopped';
 import { BlockedComposer, LimitBanner, useLimitState } from './chat/LimitBanner';
 import { RestartCutBanner, restartCut } from './chat/RestartCut';
+import { ScheduledTurns } from './chat/ScheduledTurns';
 import { ContextControlProvider } from './chat/ContextPanel';
 import { Inspector, useInspector } from './chat/Inspector';
 import { PartOf } from './chat/PartOf';
@@ -465,6 +466,7 @@ export function ChatView() {
                 edits={edits}
                 compactions={compactions}
                 relays={transcript.query.data?.toAgents}
+                scheduleEvents={transcript.query.data?.scheduleEvents}
               />
             )}
             {/* Pinned under the transcript: a chat waiting on a decision is stuck until it gets one */}
@@ -490,6 +492,7 @@ export function ChatView() {
         </div>
 
         {children && <LiveBranches branches={children} alive={chat.alive} onOpen={openBranch} />}
+        {chat.alive && <ScheduledTurns chatId={chat.id} fires={chat.scheduled} />}
         {composer === 'fork' && (
           <div className="chat-fork" role="group" aria-label={t('chat:sessionView.continueCopy')}>
             <div className="chat-fork-head">
