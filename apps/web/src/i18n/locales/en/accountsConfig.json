@@ -419,8 +419,10 @@
     "plugins": {
       "lead": "Plugins differ from the default:",
       "missing": "is missing",
-      "differing": "is at another version",
-      "after": "Claudio brings them in line by itself."
+      "behind": "is older than the default's",
+      "after": "Claudio brings them in line by itself.",
+      "manual_one": "Claudio cannot bring this one in line, so install or update it on this account yourself:",
+      "manual_other": "Claudio cannot bring these in line, so install or update them on this account yourself:"
     },
     "signIns": {
       "lead": "MCP sign-ins differ from the default:",

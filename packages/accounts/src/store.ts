@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
+import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountPlugins, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
 import { choose, reserveAccountOf, RESERVE_CAP, SHARED_CONFIG_GROUP, type Choice, type ChooseOptions } from './choose.ts';
 import { ASIDE_DIR, asideStamp, orphanDirs, reconcileAccountDir, removeLinks, type ReconcileReport } from './dirs.ts';
 import { applySteps, describeConfig, itemClass, planSwitch, planUseShared } from './config-mode.ts';
@@ -159,6 +159,8 @@ export interface AccountStoreOptions {
   beforeRun?: (account: { id: string; dir: string }) => void;
   /** How a shared account's MCP sign-ins stand against the default's, for `Account.config`; empty when absent */
   signInsOf?: (dir: string) => AccountSignIns;
+  /** How a shared account's plugins stand against the default's, for `Account.config`; the records' diff alone when absent */
+  pluginsOf?: (dir: string) => AccountPlugins;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -651,7 +653,7 @@ export class AccountStore {
     if (id === DEFAULT_ID) return null;
     const a = this.entry(id);
     const sw = a.config?.switching;
-    return describeConfig(this.dirOf(id), this.defaultDir, a.config?.mode ?? 'shared', sw ? { to: sw.to, start: sw.start } : null, sw ? undefined : this.opts.signInsOf);
+    return describeConfig(this.dirOf(id), this.defaultDir, a.config?.mode ?? 'shared', sw ? { to: sw.to, start: sw.start } : null, sw ? undefined : this.opts.signInsOf, this.opts.pluginsOf);
   }
 
   /**

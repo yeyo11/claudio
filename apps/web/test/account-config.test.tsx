@@ -27,7 +27,7 @@ const config = (over: Partial<AccountConfig> = {}): AccountConfig => ({
   items: [item({}), item({ name: 'agents', kind: 'dir' }), item({ name: 'projects', kind: 'dir', class: 'history' })],
   switching: null,
   keptAside: [],
-  plugins: { missing: [], differing: [] },
+  plugins: { missing: [], behind: [], manual: [] },
   signIns: { missing: [], ownOnly: [], rotating: [] },
   ...over,
 });
@@ -304,23 +304,38 @@ test('an account the project rule leaves out is offered for one turn only, and n
 // ---------- plugins of a shared account (T2's report) ----------
 
 test("a shared account whose plugins are not the default's says so in one warn line, the ids in mono", async () => {
-  const html = await card(account({ config: config({ plugins: { missing: ['code-review@official'], differing: ['sluice@sluice'] } }) }));
+  const html = await card(account({ config: config({ plugins: { missing: ['code-review@official'], behind: ['sluice@sluice'], manual: [] } }) }));
   const text = words(html);
-  assert.match(text, /Plugins differ from the default: code-review@official is missing, sluice@sluice is at another version\. Claudio brings them in line by itself\./);
+  assert.match(text, /Plugins differ from the default: code-review@official is missing, sluice@sluice is older than the default's\. Claudio brings them in line by itself\./);
   assert.match(html, /<span class="mono">code-review@official<\/span>/);
   assert.match(html, /account-config-plugins-word/);
   assert.match(html, /account-config-plugins-icon/, 'a status colour always comes with an icon and a word');
-  const es = words(await card(account({ config: config({ plugins: { missing: ['code-review@official'], differing: [] } }) }), 'es'));
+  assert.doesNotMatch(text, /cannot be brought in line/);
+  const es = words(await card(account({ config: config({ plugins: { missing: ['code-review@official'], behind: [], manual: [] } }) }), 'es'));
   assert.match(es, /code-review@official no está instalado/);
 });
 
-test('no plugins line for an independent account, which is meant to differ, nor when both lists are empty', async () => {
-  assert.doesNotMatch(await card(account({ config: config({ mode: 'independent', plugins: { missing: ['code-review@official'], differing: [] } }) })), /account-config-plugins/);
+test('a plugin only the person can bring in line is said apart, never promised to Claudio', async () => {
+  const text = words(await card(account({ config: config({ plugins: { missing: [], behind: [], manual: ['gone@anthropic-plugin-directory'] } }) })));
+  assert.match(text, /Plugins differ from the default: Claudio cannot bring this one in line, so install or update it on this account yourself: gone@anthropic-plugin-directory \./);
+  assert.doesNotMatch(text, /by itself/);
+  const bothHtml = await card(account({ config: config({ plugins: { missing: ['a@m'], behind: [], manual: ['b@m', 'c@m'] } }) }));
+  assert.match(words(bothHtml), /a@m is missing\. Claudio brings them in line by itself\. Claudio cannot bring these in line, so install or update them on this account yourself: b@m , c@m \./);
+  assert.match(bothHtml, /<span class="mono">b@m<\/span>, <span class="mono">c@m<\/span>/, 'one mono span per id, so each moves whole');
+  const es = words(await card(account({ config: config({ plugins: { missing: [], behind: [], manual: ['b@m'] } }) }), 'es'));
+  assert.match(es, /Claudio no puede igualar este, así que instálalo o actualízalo tú en esta cuenta: b@m \./);
+});
+
+test('no plugins line for an independent account, which is meant to differ, nor when every list is empty', async () => {
+  assert.doesNotMatch(await card(account({ config: config({ mode: 'independent', plugins: { missing: ['code-review@official'], behind: [], manual: ['x@y'] } }) })), /account-config-plugins/);
   assert.doesNotMatch(await card(account()), /account-config-plugins/);
-  assert.deepEqual(pluginDrift(config({ plugins: { missing: ['a@m'], differing: ['b@m'] } })), [
-    { id: 'a@m', missing: true },
-    { id: 'b@m', missing: false },
-  ]);
+  assert.deepEqual(pluginDrift(config({ plugins: { missing: ['a@m'], behind: ['b@m'], manual: ['c@m'] } })), {
+    auto: [
+      { id: 'a@m', reason: 'missing' },
+      { id: 'b@m', reason: 'behind' },
+    ],
+    manual: ['c@m'],
+  });
 });
 
 // ---------- MCP sign-ins of a shared account (S6-T3) ----------
