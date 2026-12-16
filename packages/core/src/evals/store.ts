@@ -16,6 +16,7 @@ import {
   type EvalVariant,
   type EvalVariantInfo,
 } from '@claudio/shared';
+import { rollback } from '../rollback.ts';
 
 /** Why a write was refused; `eval-running` is the API's 409 when a project already has a live run. */
 export class EvalStoreError extends Error {
@@ -242,7 +243,7 @@ export class EvalStore {
       this.db.exec('COMMIT');
       return out;
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      rollback(this.db);
       throw err;
     }
   }
