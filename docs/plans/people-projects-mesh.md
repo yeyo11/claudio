@@ -54,6 +54,8 @@ work should be coordinated, is neither shared nor spread across machines. In the
 - **One owner per shared project** signs its member list, as Collaborators' roster does today.
 - **Collaborators and Servers are removed completely**, with no migration.
 - **Rust** for the new networking and replication piece (§8).
+- **Claude account logins are never copied between devices**: the account list travels and each new
+  device signs in once with the in-app sign-in (§7.6).
 - **Memory becomes per project and shared** with the project's members, so anyone, person or agent,
   can look up what happened and the important decisions, through a ranked search such as **BM25**
   (§6).
@@ -477,7 +479,61 @@ default, and the owner may restrict it to some members), and the three memory le
 
 None for now; the spikes will raise their own.
 
-## 13. Sources
+## 13. Definition of done
+
+The plan is complete when every item below holds **on `main`**, each checked against the running app
+and not only the tests:
+
+1. Phase 0: memory search (FTS5 `bm25()`, the three levels with their filter, `memory_search` /
+   `memory_get`, handoff by relevance inside 16 KiB) merged; spike reports S1, S1b, S1c, S2, S3, S4
+   and S5 written under `docs/reports/` with their numbers, and every decision they forced recorded
+   in this plan.
+2. Phase 1: person key, device enrolment by code/QR with the §7.6 questions, revocation, recovery
+   file and recovery by another device, the *Me* page, the person's profile applied through the
+   existing reconcilers; Collaborators' code, routes, pages, MCP tools, docs and specs removed.
+3. Phase 2: every device as a daemon, the device switcher, pages and event streams forwarded over
+   iroh, aggregated views, Update all my devices, automatic placement of orchestration tasks; the
+   owner has gone phone → PC-Yeyo → PC-Rati with one PC off; Servers' code, routes, pages, docs and
+   specs removed.
+4. Phase 3: shared projects (owner-signed members, invites), the operation log with per-operation
+   validation, git refs always encrypted, several assignees, intake policies, *For you*, the All
+   projects board, project memory shared with structured decisions and approval rules.
+5. Phase 4: claims taken and renewed by Claudio, the project channel, direct messages, the wake
+   policy, the `mesh_*` MCP tools.
+6. Phase 5: external trackers synced against shared items.
+7. The `claudio-mesh` Rust daemon builds and ships in CI for linux x64/arm64 and macOS arm64, in the
+   .deb, AppImage, Docker image and Electron.
+8. Docs: `docs/people.md` (or the names the build settles) for each feature, `docs/status.md`,
+   `docs/rest-api.md`, `docs/cli-surfaces.md`, the design system for every new screen, this plan's
+   Outcome; every doc added to the knowledge base after its merge.
+9. Nothing open: no pull request of this plan left unmerged, `main`'s CI green after the last merge,
+   every worktree and branch of this plan removed.
+
+## 14. How it is delivered
+
+- **Order**: §9's phases, one pull request per phase at least (a phase may split), each from a fresh
+  branch of `main`. Phase 0's memory search and the spikes run in parallel.
+- **Design before code** for every screen: `design-with-references`, then `claudio-ui`, the owner's
+  choice recorded here, `/ui-review` before a UI task is called done.
+- **Built through Claudio's orchestrations**, with the orchestrating agent choosing each task's model
+  by its demands (opus for security, networking, crypto and architecture; sonnet for specified UI,
+  refactors and prose; haiku only for mechanical work), effort medium by default, high where security
+  decides; never the fable model.
+- **Checks**: everything through Sluice's `verify`; before every push of a pull request, the whole
+  e2e suite once (`gates: ["e2e"]`, no `extra_args`); CI watched with fail-fast and red checks fixed
+  at their cause, never rerun until green.
+- **Merging**: a pull request is merged (squash) when its CI is green and the owner has approved it,
+  or when the owner has said that green CI is enough for that phase. Never a push to `main`, never a
+  merge-train approval.
+- **The owner is asked** before anything that touches the network of their machines (PC-Yeyo,
+  PC-Rati), before any decision this plan leaves to them, and whenever a spike's numbers contradict
+  this plan.
+- **Commits and PRs** follow Conventional Commits, English, with no co-author line and no mention of
+  Claude or AI.
+- **Progress** is kept in this plan's Outcome section, phase by phase, so a new session picks up
+  where the last one stopped.
+
+## 15. Sources
 
 Checked 2026-12-16: [Claude Code agent teams](https://code.claude.com/docs/en/agent-teams.md) ·
 [Cursor, self-driving codebases](https://cursor.com/fr/blog/self-driving-codebases) ·
