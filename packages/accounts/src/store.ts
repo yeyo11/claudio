@@ -353,7 +353,7 @@ export class AccountStore {
    */
   async settled(): Promise<void> {
     // A write that lands can start another (a listener that reconciles), so wait until none is left
-    while (this.writing > 0) await this.writes.catch(() => undefined);
+    while (this.writes.pending > 0) await this.writes.idle();
   }
 
   /**
