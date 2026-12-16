@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T18:30:00Z
-updated_at: 2026-12-16T18:30:00Z
+updated_at: 2026-12-16T20:00:00Z
 tags:
     - plan
     - ci
@@ -11,7 +11,9 @@ tags:
 ---
 # Plan: a fast, trustworthy CI
 
-Status: **proposed** (2026-12-16). Nothing in it is built. Agents now open most pull requests, and
+Status: **decided** (2026-12-16): the owner chose phases 1 to 7 and dropped phase 8, and set the
+stretch budget as the target (§6). Nothing is built yet; each phase lands in its own pull request.
+Was: **proposed** (2026-12-16). Agents now open most pull requests, and
 every one of them waits on CI. The owner wants that wait short, and wants a red run to mean a real
 failure. This plan gives the diagnosis with our own numbers, what other teams did and what it cost
 them, a time budget, and phases ranked by impact and effort. **The owner picks the phases.** Each
@@ -357,18 +359,18 @@ about 7 to about 3 min, and p95 from about 10 to about 5.
 Mercadona's rule is that going over budget is a bug. These targets are for PR runs (attempt 1, with
 the 12-14 burst excluded), measured as in §1.3.
 
-| Metric | Today | Target after phases 1–3 | Stretch |
-|---|---|---|---|
-| Time to green, p50 | 17.0 min | **≤ 10 min** | ≤ 8 min |
-| Time to green, p95 | 21.6 min | **≤ 13 min** | ≤ 10 min |
-| Time to first red, p50 | 9.7 min | **≤ 6 min** | ≤ 4 min |
-| Time to first red, p95 | 14.4 min | **≤ 11 min** | ≤ 9 min |
-| First red from static checks (lint, typecheck, OpenAPI, `docs/status.md`) | 0.5–17 min | **≤ 3 min** | ≤ 2 min |
-| Docs-only PR, time to green | 17.3 min | **≤ 5 min** | ≤ 3 min |
-| Owner's PR, first job to green, p50 / p90 | 18.6 / 39 min | **≤ 11 / ≤ 20 min** | |
-| Runs that failed and then passed with no code change | 9 in 100 | **≤ 2 in 100** | 0 |
-| Job-minutes per clean run | about 59 | **≤ 70** | |
-| Jobs started by one full run | 8 | **≤ 12** | |
+| Metric | Today | Target (owner, 2026-12-16) |
+|---|---|---|
+| Time to green, p50 | 17.0 min | **≤ 8 min** |
+| Time to green, p95 | 21.6 min | **≤ 10 min** |
+| Time to first red, p50 | 9.7 min | **≤ 4 min** |
+| Time to first red, p95 | 14.4 min | **≤ 9 min** |
+| First red from static checks (lint, typecheck, OpenAPI, `docs/status.md`) | 0.5–17 min | **≤ 2 min** |
+| Docs-only PR, time to green | 17.3 min | **≤ 3 min** |
+| Owner's PR, first job to green, p50 / p90 | 18.6 / 39 min | **≤ 9 / ≤ 16 min** |
+| Runs that failed and then passed with no code change | 9 in 100 | **≤ 2 in 100** |
+| Job-minutes per clean run | about 59 | **≤ 70** |
+| Jobs started by one full run | 8 | **≤ 12** |
 
 How the targets were reached:
 
@@ -381,8 +383,16 @@ How the targets were reached:
   So the leg is about 5–6 min.
 - **e2e rebalanced on 6 shards (phase 3).** About 445 spec-s per shard, plus about 1.5 min of
   setup, build and CLI, gives about 9 min.
-- **Time to green** is the longer of the two legs plus the gate, so about 9–10 min. That is the
-  budget.
+- **Time to green** is the longer of the two legs plus the gate, so about 9–10 min after phases 2
+  and 3. The owner's target of 8 min needs about 1.5–2 min more, and it has to come from the e2e
+  leg without breaking the 12-job ceiling:
+  - cut each shard's setup (about 1.5 min of install, build and CLI install today): build once and
+    hand the bundle to the shards, cache the CLI download by its pinned installer hash;
+  - split the specs that set the balance floor (`merge` 168 s, `ui-invariants` 145 s, `overflow`
+    132 s), so 6 shards can sit near the 445 s mean;
+  - trim the fixed waits in the slowest specs (phase 4) and the slowest unit tests (phase 6).
+
+  If those miss, the next lever is 7 shards (13 jobs), decided with phase 1's numbers.
 
 ## 5. Phases, ranked
 
@@ -392,7 +402,7 @@ phase 1's script over at least 30 PR runs after it lands, against the baseline i
 | # | Phase | Impact | Effort | Jobs per full run |
 |---|---|---|---|---|
 | 1 | Measure: a script for the budget's numbers | enables the rest | low | — |
-| 2 | Split `checks`; audit off the critical path | **−7 to −8 min** to green; first red ≤ 3 min for static checks | low–medium | 8 → 10 (12 with phase 3) |
+| 2 | Split `checks`; audit off the critical path | **−7 to −8 min** to green; first red ≤ 2 min for static checks | low–medium | 8 → 10 (12 with phase 3) |
 | 3 | Rebalance e2e: fresh timings that cannot go stale, 6 shards | −3 to −4 min once phase 2 is in | low–medium | +2 shards |
 | 4 | Flakes at their root, plus a visible flake ledger | about −1 rerun in 10 runs; red means red | medium, ongoing | 0 (+1 non-blocking if quarantine is used) |
 | 5 | Docs-only path | −12 min on docs PRs | low | fewer on docs PRs |
@@ -437,7 +447,7 @@ phase 1's script over at least 30 PR runs after it lands, against the baseline i
   pre-push gate still runs all of it.
 - **Paid off when:**
   - the `checks` leg's p50 is ≤ 6 min;
-  - a static failure reports in ≤ 3 min;
+  - a static failure reports in ≤ 2 min;
   - time to green p50 ≤ 12 min (e2e becomes the limit);
   - job-minutes per clean run ≤ 70;
   - no new flaky test appears over 30 runs, and any that does goes to phase 4.
@@ -449,11 +459,14 @@ phase 1's script over at least 30 PR runs after it lands, against the baseline i
   - A script folds the median of recent CI runs into `e2e/timings.json`.
   - `ci-checks` fails when a spec is missing from the table (no more median fallback in silence).
   - Then go to 6 shards. This needs raising the `1 to 4` cap in `e2e.yml`.
-  - If needed, split `merge.spec` (168 s), the floor on balance, along its existing sections.
+  - Split the specs that set the balance floor (`merge` 168 s, `ui-invariants` 145 s, `overflow`
+    132 s) along their existing sections.
+  - Cut per-shard setup: build once and hand the bundle to the shards, and cache the Claude CLI
+    download keyed by the installer hash `docker/Dockerfile` pins.
 - **Paid off when:**
-  - the slowest shard's p50 is ≤ 9 min and its spread to the fastest is ≤ 60 s;
+  - the slowest shard's p50 is ≤ 8 min and its spread to the fastest is ≤ 60 s;
   - no spec is missing from the table;
-  - time to green p50 is ≤ 10 min with phase 2.
+  - time to green p50 is ≤ 8 min with phase 2.
 
 ### Phase 4. Flakes at their root, and a ledger that shows them
 
@@ -484,7 +497,7 @@ phase 1's script over at least 30 PR runs after it lands, against the baseline i
 
   Skip the rest of the unit tests, e2e and the `docker` step, and say on the run summary what was skipped.
   The rule is written as a *skip* condition, so an unknown path runs everything (freee).
-- **Paid off when** docs-only PRs reach green in ≤ 5 min, and no docs-only PR breaks the daily run
+- **Paid off when** docs-only PRs reach green in ≤ 3 min, and no docs-only PR breaks the daily run
   on `main` over 4 weeks.
 - **Affected-only unit tests** (`pnpm --filter "...[origin/main]"`) belong here too, but this plan
   does not propose them yet.
@@ -514,26 +527,25 @@ phase 1's script over at least 30 PR runs after it lands, against the baseline i
 - **Paid off when** full runs per merged PR fall from about 2 to about 1.2 without a rise in
   breakages on the daily run.
 
-### Phase 8. Faster runners (last)
+### Phase 8. Faster runners (dropped)
 
 GitHub's larger runners and third-party runners cost money on a repository whose standard runners
-are free. The speed claims are vendors' own. Consider this only if phases 2–3 miss the budget, and
-measure it on a branch first.
+are free, and the speed claims are vendors' own. **The owner dropped this phase on 2026-12-16:** the
+budget has to be met on the free standard runners.
 
-## 6. Decisions for the owner
+## 6. Decisions (owner, 2026-12-16)
 
-1. **Which phases to build, and in what order.** The recommendation is 1, then 2 and 3, then 4, and
-   5 alongside, since it is small. Then measure before 6–8.
-2. **Audit on PRs.** Should it block only PRs that change dependencies (the recommendation), always
-   block, or never block on PRs?
-3. **Quarantine.** Either fix flakes with no quarantine, as Mercadona did, or add a non-blocking
-   quarantine lane with an owner and an expiry. The recommendation is to start without one, and
-   add it only if phase 4's rerun rate stays above target.
-4. **Fork PRs.** 30 of 59 merged PRs waited about 8.5 days for workflow approval before CI ran. The
-   options are to keep "require approval", to approve only first-time contributors, or to give the
-   regular contributor a branch in this repository. This is a security choice on a public
-   repository, outside CI's speed but inside the time to merge.
-5. **Budget.** Is it p50 ≤ 10 min and p95 ≤ 13 min, or something tighter?
+1. **Phases.** All of 1 to 7, in the order 1, then 2 and 3, with 5 alongside, then 4, 6 and 7. Phase 8
+   (paid runners) is dropped.
+2. **Audit on PRs.** It blocks a PR only when the PR changes `package.json` or `pnpm-lock.yaml`;
+   otherwise it reports without failing `test`. The daily run on `main` keeps it blocking.
+3. **Quarantine.** None. Flaky tests are fixed at their cause (phase 4); a quarantine lane is
+   reconsidered only if reruns stay above 2 in 100 runs.
+4. **Fork PRs.** The regular contributor opens pull requests from branches in this repository
+   instead of a fork, so CI starts without an approval. That is a repository setting the owner
+   changes; nothing in the workflows changes for it.
+5. **Budget.** The stretch figures are the target: time to green p50 ≤ 8 min and p95 ≤ 10 min, time
+   to first red p50 ≤ 4 min (§4).
 
 ## Related
 
