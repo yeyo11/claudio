@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-17T01:30:00Z
 tags:
     - plan
     - ci
@@ -141,6 +141,7 @@ shards at once through Sluice's `e2e` gate.
 | `e2e/specs/merge.spec.mjs`, axe colour contrast on `.toast-title` | 49264387675 (shard 1/4), a branch without #223 | A toast scanned while it faded in (its opacity animates even under reduced motion). The colours themselves pass: `--text` on `--bg-hover` is about 14:1 in dark and 16:1 in light. | Fixed by #223 (`axe()` waits for every toast to be fully shown). Nothing to change. |
 | Claude CLI install, `curl` exit 35 | 49264457032 (shard 4/4), a branch without #223 | A TLS handshake cut short while downloading `install.sh`. That download had no retry. | Fixed by #223 (`--retry 5 --retry-all-errors`). The downloads inside the pinned `install.sh` still have no retry; see "Left open". |
 | `docker` job, `429 Too Many Requests` from `auth.docker.io` | 49905138566 and other runs of 2026-12-16 | Docker Hub's anonymous limit on the runners' shared IPs. | Fixed in #242: the base image comes from `public.ecr.aws/docker/library/node`, with the same digest. |
+| `e2e/specs/motion.spec.mjs`, "the terminal draws its cursor at off" | Not on CI: this round's own whole-suite run (Sluice job `1797458280506-1089444-327d6e`) | The spec found the cursor drawn and read it again in a second look. Right after the panel opens, xterm can leave the cursor out of the next render. | Fixed in #246: the cursor and its blink are read in the wait that finds it. Its terminal step alone, under a 6x throttle, failed 10 of 12 before and passed 10 of 10 after. |
 
 No e2e spec failed on CI after #223 landed (2026-12-14 15:38) except `search.spec`, by a scan of every
 failed or rerun CI run since then.
