@@ -665,6 +665,8 @@ export class Core {
       liveChatsOn: (account) => this.runtime.liveChatsOn(account),
       beforeRun: (account) => void this.accountSignIns.beforeSpawn(account),
       signInsOf: (dir) => this.accountSignIns.diff(dir),
+      // Read when an account is described, by which time the reconciler exists
+      pluginsOf: (dir) => this.accountPlugins.diff(dir),
     });
     this.accounts.onChange(() => this.accountsChangedSoon());
     this.providers = new ProviderDetector({

@@ -9,7 +9,7 @@ On this machine the e2e suite runs only as a Sluice job: `pnpm e2e` refuses to s
 (and outside CI). Every run boots a server and a headless Chrome per shard, and a few agents doing
 that at once, outside any queue, once froze the host. Sluice's queue admits the `e2e` gate only when
 the machine's budget has room for it, and caches a pass per git tree. CI runs the whole suite on
-every pull request, on four shards. The decision is in `docs/decisions/e2e-through-sluice.md`.
+every pull request, on six shards. The decision is in `docs/decisions/e2e-through-sluice.md`.
 
 ## Through Sluice (the default)
 
@@ -34,7 +34,7 @@ every pull request, on four shards. The decision is in `docs/decisions/e2e-throu
 
 ## In a pull request's CI
 
-CI runs the whole suite on four shards (`.github/workflows/e2e.yml`, called from `ci.yml`). When a
+CI runs the whole suite on six shards (`.github/workflows/e2e.yml`, called from `ci.yml`). When a
 shard fails, read it rather than guess: `gh run view <run id> --log-failed` for the end of the log,
 and `gh run download <run id> -n e2e-screenshots-<shard>` for its whole `e2e.log` and its
 screenshots. Then reproduce the failing spec through the `e2e` gate above.

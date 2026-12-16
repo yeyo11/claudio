@@ -24,10 +24,17 @@ concurrency:
 env:
   GENERATED_RELEASE_PR: ${{ startsWith(github.head_ref, 'release-please--') }}
 
+# One serial `checks` job used to run everything but e2e, and took 17.6 minutes at the median: it,
+# not the e2e shards, set the time to green, and a deterministic mistake in its last step waited
+# 17 minutes to be reported (docs/decisions/ci-split-checks.md). Its heavy steps now run side by
+# side: `static` (seconds-long checks, then the audit, the image and the e2e runner's own tests),
+# the core's tests in two parts, the API's, and the other packages'. Tiny steps stay batched in
+# `static`, since each job pays about half a minute of checkout and install. A full run starts 10
+# jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap.
 jobs:
   # Which jobs a change needs. A pull request that touches only documentation (docs/, or Markdown
   # anywhere) cannot change what the browser sees, so it skips the e2e shards and still gets its
-  # `test` check; the checks job runs anyway, since tests read the README and the docs. Anything
+  # `test` check; the other jobs run anyway, since tests read the README and the docs. Anything
   # that is not a pull request (the daily run, a manual one) runs everything, and release-please
   # pull requests skip the e2e shards as they always have.
   changes:
@@ -65,17 +72,22 @@ jobs:
             fi
           fi
 
-  checks:
+  # What fails deterministically and fast, first: lint, typecheck, then the `fast` group of
+  # scripts/ci-checks.mjs (OpenAPI drift, docs/status.md counts, the unit-test split's table, the
+  # build), so such a mistake reports in about a minute instead of 17. The audit, the image and the
+  # e2e runner's own tests come after them, so none can hide them again: a failing audit, first in
+  # the old job, hid lint, typecheck and the tests in 15 of its 22 failures (2026-11-11 to 12-16).
+  static:
     runs-on: ubuntu-latest
-    # Install, audit, typecheck, the unit tests, a build and the harness's own test take 5 to 7.5
-    # minutes, of which `pnpm test` is 2.6 to 3.9 (main runs 37197153734 and 37459090109, 2026-10-06).
-    # About 2.5x the slowest, rounded up to 5 minutes, so a slow runner does not fail a run that was
-    # going to pass. A test that hangs fails on its own long before: every package's runner has a
-    # per-test timeout (CW-27), and no test leaves a handle open, so each runner ends by itself. By 2026-11-10 the job took 19 minutes (PR #106,
-    # run 42881962365) against that limit of 20, and lint joined it: 30 keeps the same margin rule
-    timeout-minutes: 30
+    # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run, the image 1 minute and
+    # the runner's tests 3.7: 5.9 minutes. About 2.5x that, rounded up to 5 minutes, so a slow
+    # runner does not fail a run that was going to pass
+    timeout-minutes: 15
     steps:
+      # Two commits, so the audit can tell whether the pull request changes dependencies
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: pnpm/action-setup@v6
 
@@ -85,64 +97,52 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-
-      # A new high-severity advisory against a dependency fails the next pull request, including one
-      # that did not cause it. That is the trade: the daily run on main puts a ceiling of a day on
-      # how long the tree can carry one, instead of it waiting for somebody to run an audit by hand.
-      - name: No high-severity advisories in the dependency tree
-        run: pnpm audit --audit-level=high
-
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
 
-      # The OpenAPI drift, the docs/status.md counts (counted from the tree, never typed by hand),
-      # the build and the e2e runner's own tests (the split without a browser, then the real runner
-      # over probe specs). One script, the same the pre-push gate `ci-checks` runs, so a check CI
-      # adds here is one the push runs too
-      - name: OpenAPI drift, docs/status.md counts, build and the e2e runner's tests
-        run: pnpm ci:checks
+      # One script, the same the pre-push gate `ci-checks` runs, so a check CI adds here is one the
+      # push runs too
+      - name: OpenAPI drift, docs/status.md counts, the unit-test split's table and the build
+        run: node scripts/ci-checks.mjs --only fast
 
-  # The e2e suite, on 4 shards side by side, from e2e.yml.
-  e2e:
-    needs: changes
-    if: needs.changes.outputs.e2e == 'true'
-    uses: ./.github/workflows/e2e.yml
-    with:
-      shards: 4
-
-  # The one check main is protected on. It stands for the jobs above: the checks passed, and the e2e
-  # shards passed, or were skipped because the change did not need them. Named `test` so branch
-  # protection needs no change; it runs even when a job it needs failed, so it reports the failure
-  # instead of being skipped (a skipped required check would let a pull request merge).
-  test:
-    needs: [changes, checks, e2e]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checks passed, and the e2e shards passed or were not needed
+      # A new high-severity advisory against a dependency used to fail every open pull request,
+      # including those that could not have caused it, and turned them all red until somebody
+      # bumped the dependency (15 of the old job's 22 failures). The owner's rule (2026-12-16): a
+      # pull request that changes a package.json or the lockfile, and so can bring an advisory in,
+      # is blocked by one; any other pull request gets a warning and the job summary, and stays
+      # green. The daily run and a manual one block, which keeps a day as the ceiling on how long
+      # main can carry an advisory.
+      - name: No high-severity advisories in the dependency tree
         env:
-          CHANGES: ${{ needs.changes.result }}
-          CHECKS: ${{ needs.checks.result }}
-          E2E: ${{ needs.e2e.result }}
-          WANTED: ${{ needs.changes.outputs.e2e }}
+          EVENT: ${{ github.event_name }}
         run: |
-          echo "changes: $CHANGES, checks: $CHECKS, e2e: $E2E (needed: $WANTED)"
-          test "$CHANGES" = success
-          test "$CHECKS" = success
-          if [ "$WANTED" = true ]; then test "$E2E" = success; else test "$E2E" = skipped; fi
+          blocking=true
+          if [ "$EVENT" = pull_request ]; then
+            # No history to compare with (it should not happen) blocks rather than lets through
+            if ! files=$(git diff --name-only HEAD^1 HEAD); then
+              echo "no history to compare with: an advisory blocks"
+            elif grep -qE '(^|/)package\.json$|^pnpm-lock\.yaml$' <<< "$files"; then
+              echo "the pull request changes dependencies: an advisory blocks it"
+            else
+              echo "the pull request does not change dependencies: an advisory is reported, not blocking"
+              blocking=false
+            fi
+          fi
+          if pnpm audit --audit-level=high; then exit 0; fi
+          if [ "$blocking" = true ]; then exit 1; fi
+          echo "::warning title=pnpm audit::High-severity advisories in the dependency tree. Not caused by this pull request, which changes no dependency, so it does not fail; the daily run on main fails until they are fixed."
+          {
+            echo "### pnpm audit: high-severity advisories (not blocking)"
+            echo
+            echo "This pull request changes no package.json and not the lockfile, so the advisories do not fail it. The daily run on main fails until they are fixed."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-  docker:
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
-    runs-on: ubuntu-latest
-    # About 3x the slowest successful run (1.4 min over 76), rounded up to 5 minutes
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
       - name: Build the image
+        if: env.GENERATED_RELEASE_PR != 'true'
         run: docker build -f docker/Dockerfile -t claudio:ci .
+
       - name: Container makes a first-run token and reports a detected CLI
+        if: env.GENERATED_RELEASE_PR != 'true'
         run: |
           docker run -d --name claudio --init -p 8797:8797 claudio:ci
           for i in $(seq 1 30); do curl -fsS localhost:8797/api/health >/dev/null && break; sleep 1; done
@@ -157,3 +157,129 @@ jobs:
           # fake overlay in place, `claude` there is the overlay's (nothing is downloaded)
           docker exec claudio sh -c 'mkdir -p /data/cli/9.9.9/bin && printf "#!/bin/sh\necho overlay\n" > /data/cli/9.9.9/bin/claude && chmod +x /data/cli/9.9.9/bin/claude && ln -sfn 9.9.9 /data/cli/current'
           test "$(docker exec claudio bash -lc 'command -v claude')" = /data/cli/current/bin/claude
+
+      # The split without a browser, then the real runner over probe specs, which serves the
+      # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
+      # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
+      - name: The e2e runner's own tests
+        run: node scripts/ci-checks.mjs --only runner-tests
+
+  # The core's tests are the long pole: 318 files and about 1,300 CPU-seconds, a 10-minute window on
+  # their own. Two parts, cut by file over the seconds scripts/unit-timings.json records, longest
+  # first, as the e2e shards are cut; the `fast` checks fail when a test file is missing from that
+  # table, so the split cannot drift into guessing. Each part writes what its files took, uploaded
+  # so the table can be refreshed (`node scripts/unit-tests.mjs --record core <files>`).
+  unit-core:
+    name: unit-core (${{ matrix.part }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    # A part took 3.3 to 4.2 minutes with setup on PR #231's runs. About 2.5x the slowest, rounded up
+    # to 5 minutes. A hung test fails on its own first: the runner's per-test timeout is 4 minutes
+    timeout-minutes: 15
+    strategy:
+      # Both parts report: a failure in one says nothing about the other's files
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The core's tests, part ${{ matrix.part }} of ${{ strategy.job-total }}
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: node scripts/unit-tests.mjs core "$PART" --timings unit-core-timings.json
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-core-timings-${{ matrix.part }}
+          path: unit-core-timings.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The API's tests, about 720 CPU-seconds.
+  unit-api:
+    runs-on: ubuntu-latest
+    # 4 to 5.1 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The API's tests
+        run: node scripts/unit-tests.mjs api
+
+  # Every other package of `pnpm test` (the web, accounts, MCP, desktop, ui, chat-ui and shared) and
+  # the fake CLI's tests. The packages come from the root `test` script, so one added there runs
+  # here without a change to this file.
+  unit-rest:
+    runs-on: ubuntu-latest
+    # 3.4 to 4.4 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The other packages' tests and the fake CLI's
+        run: node scripts/unit-tests.mjs rest
+
+  # The e2e suite, on 6 shards side by side, from e2e.yml.
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/e2e.yml
+    with:
+      shards: '[1, 2, 3, 4, 5, 6]'
+
+  # The one check main is protected on. It stands for the jobs above: every job passed, and the e2e
+  # shards passed, or were skipped because the change did not need them. Named `test` so branch
+  # protection needs no change; it runs even when a job it needs failed, so it reports the failure
+  # instead of being skipped (a skipped required check would let a pull request merge). A job added
+  # above joins `needs` and the list below, or the gate stops standing for it.
+  test:
+    needs: [changes, static, unit-core, unit-api, unit-rest, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, and the e2e shards passed or were not needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          STATIC: ${{ needs.static.result }}
+          UNIT_CORE: ${{ needs.unit-core.result }}
+          UNIT_API: ${{ needs.unit-api.result }}
+          UNIT_REST: ${{ needs.unit-rest.result }}
+          E2E: ${{ needs.e2e.result }}
+          WANTED: ${{ needs.changes.outputs.e2e }}
+        run: |
+          echo "changes: $CHANGES, static: $STATIC, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, e2e: $E2E (needed: $WANTED)"
+          test "$CHANGES" = success
+          test "$STATIC" = success
+          test "$UNIT_CORE" = success
+          test "$UNIT_API" = success
+          test "$UNIT_REST" = success
+          if [ "$WANTED" = true ]; then test "$E2E" = success; else test "$E2E" = skipped; fi

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-16T21:00:00Z
+updated_at: 2026-12-17T00:30:00Z
 tags:
     - development
     - e2e
@@ -28,6 +28,7 @@ pnpm build && E2E_ALLOW_LOCAL=1 pnpm e2e <spec>  # outside the queue, only for a
                          # E2E_SERVER_START_TIMEOUT (120000 ms) bounds the wait for the API's /api/health
                          # E2E_SHARDS=N runs N isolated shards side by side (default: cores/2, at most 4);
                          # E2E_SHARD=k/N runs only shard k, as each CI job does (split: e2e/timings.json)
+                         # E2E_TIMINGS=<file> writes each passed spec's seconds there (one file per shard)
 E2E_ALLOW_LOCAL=1 E2E_LIVE=1 pnpm e2e chat # specs that talk to Claude (logged-in CLI, costs a few tokens)
 pnpm media        # re-record docs/media (needs pnpm build first)
 ```
@@ -66,8 +67,8 @@ The `e2e` gate (`pnpm run e2e:gate`: `pnpm build`, then the runner on two shards
 screenshots in `e2e-shots/`) waits for the machine's budget like any other job, and a pass is cached
 per tree; spec prefixes go after `--` (`sluice run e2e -v -- config palette`) or in `verify`'s
 `extra_args`. It has no hook: run it when a change needs it. CI runs the whole suite on every pull request
-(`.github/workflows/e2e.yml`, four shards, with each failed shard's `e2e.log` and screenshots as an
-artifact). How fast and how reliable CI is comes from `node scripts/ci-stats.mjs` and the weekly
+(`.github/workflows/e2e.yml`, six shards, with each failed shard's `e2e.log` and screenshots as an
+artifact, and every shard's timings as another). How fast and how reliable CI is comes from `node scripts/ci-stats.mjs` and the weekly
 `CI figures` workflow ([ci-stats.md](ci-stats.md)). The live specs (`E2E_LIVE=1`) need a logged-in
 CLI, so they are the one part that can only run here, by a person.
 
@@ -82,6 +83,45 @@ palette and the chats list. The health actions need a live CLI process, so the s
 in `e2e/fake-cli` — an executable that speaks just enough stream-json to hang a command, take a hint
 and be interrupted; every other spec keeps the real CLI. `E2E_LIVE=1 pnpm e2e chat` additionally
 holds a real conversation with Claude (streamed reply, follow-up turn, stop) using your login.
+
+### Keeping the shard timings fresh
+
+CI cuts the suite into six shards, longest spec first into the lightest shard, by the seconds in
+`e2e/timings.json` (`e2e/shards.mjs`). The split is only as good as that table. By 2026-12-16 it had
+gone five weeks without a refresh: thirteen specs were missing and one was `0.0`, so each weighed the
+median (13.6 s), and one shard ran about four minutes longer than the others. Three things keep it true
+now:
+
+- **Every CI shard records what it measured.** The runner writes each passed spec's seconds to
+  `E2E_TIMINGS` (`e2e-timings/timings-<k>.json`), and the shard uploads it as the
+  `e2e-timings-<k>` artifact on every run, green or red, kept 30 days.
+- **`ci-checks` fails on a stale table.** `node e2e/timings-update.mjs --check` (no network) fails
+  when a spec file has no positive timing, or when the table names a spec that no longer exists.
+  A renamed or deleted spec just drops out on the next refresh. A new spec needs a measure:
+  - run the refresh with `--run <run id>` once your pull request's shards have run it (the e2e
+    jobs do not wait for `checks`);
+  - or pass a local run's output, such as the Sluice `e2e` gate's log, with `--log <file>`;
+  - or write an estimate in seconds by hand until the next refresh.
+- **Each shard says when a spec drifts.** A step after the specs prints a notice, never a failure,
+  for each spec that ran at more than twice its table value and more than 20 s over it.
+
+To refresh the table, run `node e2e/timings-update.mjs` with a signed-in `gh`:
+
+- With no option, it reads the latest 10 green `ci.yml` runs that ran the e2e shards.
+- `--runs N` reads more or fewer runs, `--run <id>` reads given runs, and `--log <file>` reads saved
+  runner output. `--dry-run` prints the table instead of writing it.
+
+It reads each run's timing artifacts, or the shard logs of runs from before them (the runner's
+`✓ <spec> (<seconds>s)` lines), and takes each spec's median. A spec it saw no sample of keeps its
+old value: `chat.spec.mjs` is live-only and never runs in CI. Refresh the table when the drift
+notices pile up, or when the shards' `pnpm e2e` steps spread more than a minute apart, and commit it
+in a `ci:` or `test:` pull request of its own.
+
+On 2026-12-16 the table was rebuilt from ten green runs. The suite is about 2,660 spec-seconds, and
+six shards predict 443 to 444 s each. The longest spec, `merge.spec.mjs` at about 166 s, is well under
+that, so no spec had to be split to balance them. Before the specs, a shard spends about 25 s on
+checkout, install, build and the Claude CLI; the CLI's download is 5 to 7 s of that, too little to
+be worth a cache.
 
 **A spec that needs a decision point to really act** cannot just switch it to `active`: since the
 promotion gate, `PUT /decisions/settings` refuses an act point (or `lesson.mine`) that has not proven
@@ -108,9 +148,11 @@ queue and cache the agents on a machine share (`.sluice.toml`, 0.5.0 or later). 
 and `typecheck` before each commit, and `test` (`pnpm test` with `CI=1`) and `ci-checks` before each
 push, through the hooks in `.githooks/` (`git config core.hooksPath .githooks` once per clone;
 `sluice init` sets it). `ci-checks` is `scripts/ci-checks.mjs`: the OpenAPI drift, the
-`docs/status.md` counts, the build and the e2e runner's own tests, the same script CI's `checks` job
-calls, so a push runs every check of that job but `pnpm audit`. That job came to fail on checks only it ran
-(PR #106), which is why the two share one list. A tree that already passed is answered from the cache, so several agents verifying the same
+`docs/status.md` counts, the unit-test split's timing table, the build and the e2e runner's own
+tests, the same script CI's `static` job calls, so a push runs every check CI runs but `pnpm audit`
+and the image. CI's old `checks` job came to fail on checks only it ran (PR #106), which is why the
+two share one list. CI runs `pnpm test` in parts, through `scripts/unit-tests.mjs`
+([decisions/ci-split-checks.md](decisions/ci-split-checks.md)). A tree that already passed is answered from the cache, so several agents verifying the same
 commit run it once. Without `sluice` on the `PATH` the hooks do nothing. A fourth gate, `e2e`, has no
 hook: it runs the browser suite on demand ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)).
 An agent verifies with Sluice's `verify` tool instead of running the commands itself.

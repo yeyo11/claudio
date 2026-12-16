@@ -218,6 +218,8 @@ interface InFlight {
   reserve: number;
   chatId: string | null;
   done: Promise<void>;
+  /** Refused a run slot and back in the queue: its retry timer pumps the run, not its end */
+  requeued?: boolean;
 }
 
 interface Active {
@@ -691,7 +693,9 @@ export class EvalRunner {
         .catch((err: unknown) => console.warn(`[evals] sample ${next} failed: ${errorMessage(err)}`))
         .finally(() => {
           run.inflight.delete(next);
-          void this.pump(run);
+          // Pumping now would start the requeued sample again at once: while every slot stays taken
+          // that was a loop of refusals, each one resetting a lane with git (thousands a minute)
+          if (!entry.requeued) void this.pump(run);
         });
     }
   }
@@ -760,6 +764,7 @@ export class EvalRunner {
       if ('refused' in start) {
         // Not a verdict on the target: back in the queue, to try again when a slot is free
         store.requeueSample(sampleId);
+        entry.requeued = true;
         this.emitSample(run, sampleId);
         const timer = setTimeout(() => void this.pump(run), this.deps.retryMs ?? 3_000);
         timer.unref();
