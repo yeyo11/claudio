@@ -419,8 +419,10 @@
     "plugins": {
       "lead": "Los plugins no coinciden con los de la cuenta predeterminada:",
       "missing": "no está instalado",
-      "differing": "está en otra versión",
-      "after": "Claudio los iguala por sí solo."
+      "behind": "es más antiguo que el de la predeterminada",
+      "after": "Claudio los iguala por sí solo.",
+      "manual_one": "Claudio no puede igualar este, así que instálalo o actualízalo tú en esta cuenta:",
+      "manual_other": "Claudio no puede igualar estos, así que instálalos o actualízalos tú en esta cuenta:"
     },
     "signIns": {
       "lead": "Los inicios de sesión de MCP no coinciden con los de la cuenta predeterminada:",
