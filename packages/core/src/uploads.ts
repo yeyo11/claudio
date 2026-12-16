@@ -57,8 +57,8 @@ export function payloadName(name: string): string {
 /**
  * Files attached to messages, kept in the data dir rather than in any project: attaching a file must
  * not show up in a repository's `git status`. Every run is given read access to this directory.
- * Nothing deletes an upload yet, not even with its chat: a message may still point at one, and
- * telling which are unreferenced is a retention decision (documented in docs/deploy.md).
+ * Nothing deletes an upload yet, not even with its chat: a chat, a stored /v1 response or a
+ * share may still point at one, and nothing tells which are unreferenced (documented in docs/deploy.md).
  */
 export class UploadStore {
   readonly dir: string;

@@ -92,6 +92,15 @@ prefixes them with the project name (`claudio_wrapper-data`…), which is the fo
 `COMPOSE_PROJECT_NAME` is set. Run from another folder, it would start with three empty volumes: set
 `COMPOSE_PROJECT_NAME` in `.env` once, before the first start.
 
+### Uploads are kept
+
+Files attached to messages live under `uploads/` in the data directory (`/data/uploads/` in the
+image), one folder per upload with the file and its `meta.json`. Nothing deletes them: not when their
+chat is deleted, retired or aged out by retention, so the folder only grows. Deleting an upload breaks
+whatever still refers to it: a chat that read it, a stored `/v1` response (its `input_items` silently
+lose the image) and a collaborator's share. Clearing the whole folder is only safe together with the
+data it belongs to: the chats, responses and shares that refer to it.
+
 ### In short
 
 What the sections below say, in brief:
@@ -333,12 +342,6 @@ What the headless profile requires and changes:
   restarted.
 - **Retention.** A chat idle 30 days (`CLAUDIO_CHAT_RETENTION_DAYS`) is deleted, with the CLI's
   session file, since both hold what it read of a repository.
-- **Uploads are not covered by retention.** Files attached to messages live in `/data/uploads/`, one
-  folder per upload (`<id>/` with the file and its `meta.json`), and nothing removes them: not when
-  their chat is deleted, retired or aged out. On a long-lived headless install the folder only
-  grows. Clear it by hand when it matters: a folder whose id no chat message refers to any more is
-  safe to delete, and so is the whole directory when no chat is running (a chat that read an
-  upload earlier then finds the file missing).
 - **Workspaces live in `/workspaces`** inside the container, not on a volume: each is a copy, gone two
   hours after its last use.
 
