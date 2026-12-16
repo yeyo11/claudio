@@ -190,8 +190,8 @@ test('a chat with a CLI running keeps the files its start wrote when the next se
   const before = new ChatManager(config, db);
   const chat = before.start({ prompt: 'hello', cwd: config.workspaceDir });
   const parked = (await until(() => before.parked.held()[0], (p) => p !== undefined, 'the parked process')) as ParkedProcess;
-  // A clean shutdown lets the CLI go on and then no longer signals it; left running it keeps the
-  // runner open until the timeout. In a cleanup hook so a failed assertion does not leave it behind.
+  // Left running, the CLI keeps the runner open until the timeout. The hook covers an assertion that
+  // fails before the kill below; a clean shutdown detaches the process, and kill() is a no-op after it
   t.after(() => parked.kill('SIGKILL'));
   const kept = writeChatExtrasConfigSync(config.dataDir, chat.id, { demo: { command: 'x' } });
   const strangers = writeChatExtrasConfigSync(config.dataDir, '99999999-2222-4333-8444-555555555555', { demo: { command: 'x' } });
@@ -200,6 +200,9 @@ test('a chat with a CLI running keeps the files its start wrote when the next se
   await next.restore(new SessionStore(config));
   assert.equal(existsSync(kept), true, 'the running CLI still reads its --mcp-config');
   assert.equal(existsSync(strangers), false, 'a chat with no process has nothing to keep it');
+  const closed = once(parked, 'close');
+  parked.kill('SIGKILL');
+  await closed;
   await before.stopAll(500);
   await next.stopAll(500);
   db.close();
