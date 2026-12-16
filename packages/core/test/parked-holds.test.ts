@@ -189,7 +189,7 @@ test('a chat with a CLI running keeps the files its start wrote when the next se
   const db = new Db(config);
   const before = new ChatManager(config, db);
   const chat = before.start({ prompt: 'hello', cwd: config.workspaceDir });
-  await until(() => before.parked.held()[0], (p) => p !== undefined, 'the parked process');
+  const parked = (await until(() => before.parked.held()[0], (p) => p !== undefined, 'the parked process')) as ParkedProcess;
   const kept = writeChatExtrasConfigSync(config.dataDir, chat.id, { demo: { command: 'x' } });
   const strangers = writeChatExtrasConfigSync(config.dataDir, '99999999-2222-4333-8444-555555555555', { demo: { command: 'x' } });
   // Another server restores: the first one's process is held by a server that runs, so it is left alone
@@ -197,6 +197,11 @@ test('a chat with a CLI running keeps the files its start wrote when the next se
   await next.restore(new SessionStore(config));
   assert.equal(existsSync(kept), true, 'the running CLI still reads its --mcp-config');
   assert.equal(existsSync(strangers), false, 'a chat with no process has nothing to keep it');
+  // A clean shutdown lets the CLI go on and then no longer signals it; left running it keeps the
+  // runner open without --test-force-exit
+  const closed = once(parked, 'close');
+  parked.kill('SIGKILL');
+  await closed;
   await before.stopAll(500);
   await next.stopAll(500);
   db.close();
