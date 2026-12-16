@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-16T19:30:00Z
+updated_at: 2026-12-16T20:45:00Z
 tags:
     - plan
     - ci
@@ -35,10 +35,10 @@ harsher share of CPU than CI's 4-vCPU runner with four packages testing at once.
 | `packages/core/test/workflow-watchdog.test.ts`, "a workflow whose end only its record tells…" | 3 runs (43604489399, 49264416340, 49264605378), all before #223 | Product race: the start-up recovery followed afresh a graph launched before it ran, which moved the time the record must postdate past an end already written. | Fixed by #223 (2026-12-14). Proved here, see below. |
 | `packages/core/test/db.test.ts`, "two processes upgrading an old database…" | 49264605378, before #223 | SQLite's lock is not fair: the upgrading process takes it back between two migrations, so the waiter must outlast the whole chain, and 5 s of `busy_timeout` did not on a loaded runner. | Fixed by #223 (migrations wait up to 60 s for another process's upgrade). Proved here. |
 | `apps/api/test/accounts.test.ts`, "the API serves the configuration mode…" (`undefined` vs `'shared'`) | 49264425779, before #223 | A reload during `add()` dropped the account just added. | Fixed by #223. |
-| `apps/api/test/accounts.test.ts`, "PATCH renames and disables, and DELETE removes…" (500) | 49610626817, after #223 | Product race in `AccountStore.remove`, below. The 500 was the DELETE's, not the PATCH's. | Fixed in `fix/flaky-account-remove`. |
-| `apps/api/test/accounts.test.ts`, "refreshing reads the CLI itself…" (ENOENT on an account's `secret`) | 43761065257 | The same race: a removal whose `rm` failed had already deleted the secret and kept the record, a ghost the next refresh read. | Fixed with the one above. |
-| `packages/core/test/chat-delivery.test.ts`, S-10 (ENOTEMPTY removing the data dir) | 49862023737 | Product: `Core.shutdown()` resolved with a save of `accounts.json` still under way. | Fixed in `fix/flaky-shutdown-account-writes`. |
-| `packages/core/test/live-chat-guards.test.ts`, "holds the first message until the guard has armed" | 49834109805 | Test: it polled for a state that lives only while the process does. | Fixed in `fix/flaky-guard-arming`. |
+| `apps/api/test/accounts.test.ts`, "PATCH renames and disables, and DELETE removes…" (500) | 49610626817, after #223 | Product race in `AccountStore.remove`, below. The 500 was the DELETE's, not the PATCH's. | Fixed in #234. |
+| `apps/api/test/accounts.test.ts`, "refreshing reads the CLI itself…" (ENOENT on an account's `secret`) | 43761065257 | The same race: a removal whose `rm` failed had already deleted the secret and kept the record, a ghost the next refresh read. | Fixed with the one above, in #234. |
+| `packages/core/test/chat-delivery.test.ts`, S-10 (ENOTEMPTY removing the data dir) | 49862023737 | Product: `Core.shutdown()` resolved with a save of `accounts.json` still under way. | Fixed in #235. |
+| `packages/core/test/live-chat-guards.test.ts`, "holds the first message until the guard has armed" | 49834109805 | Test: it polled for a state that lives only while the process does. | Fixed in #237. |
 | `packages/core/test/limit-holds.test.ts`, "a wait for a reset days away sleeps…" | 43694514861 | The test compared the next look with now instead of with the last look. | Fixed by #144 (2026-11-15), the day of the run, which did not have it yet. |
 
 ### Accounts: the removal raced every listing
@@ -118,6 +118,13 @@ this round:
   (43661647814).
 - `packages/mcp`, "without a usable CLAUDIO_API_URL it exits with 1…" (43592518137 and 43574898578,
   the same day, on `main`).
+
+One more failed in this round's own verification, not on CI. `packages/core/test/adopt.test.ts`, "a
+graph task whose worker was adopted goes on in the same attempt and is not run again", timed out
+waiting for the graph to end in one full test gate (Sluice job `1797450350519-1089444-f300b8`, the
+tree of #237, which does not touch it). It passed when the gate ran again, and passed 12 of 12 runs
+alone under load. It is the next candidate. Its graph ends only through a worker adopted after a
+restart, which is the ground of the watchdog race #223 fixed.
 
 ## Related
 
