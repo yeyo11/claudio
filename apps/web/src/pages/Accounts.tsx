@@ -235,7 +235,10 @@ export function Accounts() {
     if (!account) return;
     const name = accountName(account);
     // A policy whose order lists only this account goes with it (it would allow none): named by what it governs
-    const orphaned = (policies.data ?? []).filter((policy) => policy.order && policy.order.length > 0 && policy.order.every((x) => x === id));
+    // One that governs nothing is not named, nor counted, so the sentence agrees with its list
+    const orphaned = (policies.data ?? []).filter(
+      (policy) => policy.order && policy.order.length > 0 && policy.order.every((x) => x === id) && (policy.projects.length > 0 || policy.looseChats === true),
+    );
     const governed = orphaned.flatMap((policy) => [
       ...policy.projects.map((project) => projects.data?.find((p) => p.id === project)?.name ?? project),
       ...(policy.looseChats ? [t('policies.looseChatsName')] : []),
