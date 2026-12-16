@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-12-16T21:00:00Z
+updated_at: 2026-12-16T23:00:00Z
 tags:
     - accounts
     - rotation
@@ -377,6 +377,42 @@ changes after `authFailedAt` (a new sign-in) or when a later run on the account 
 Accounts page and the status bar card show "Sign-in expired" with a "Sign in again" action
 (`POST /accounts/:id/login`) that reopens the sign-in panel. A default account found refused by a run
 counts as signed out, and readiness falls back to another signed-in account.
+
+### The same Claude account twice
+
+Two config dirs can be signed in as one Claude account: the CLI's own login and an added one signed
+in with the same browser session (2026-12-16, on the owner's machine: two cards with one email, and
+a rotation that counted two limits where the subscription has one). Claudio tells them apart by the
+Claude identity the CLI writes, never by the email:
+
+- **The identity** is `claudeAiOauth.accountUuid` with `organizationUuid` from the dir's
+  `.credentials.json`, else `oauthAccount.accountUuid` with `organizationUuid` from the CLI's config
+  file (a keychain login has no credentials file). Both are ids, not secrets; the file is read in the
+  same pass as the sign-in state (`readCredentials`, cached per file time) and no token leaves it.
+  The organisation is part of the key: one person in a personal plan and a Team seat has two
+  subscriptions and two limits. `token` and `api-key` accounts have none, and neither has the CLI's
+  own login while its runs get a token or key from the environment, which beats the dir's sign-in
+  (`packages/accounts/src/twins.ts`).
+- **A new duplicate is refused.** When the sign-in of a new account (`POST /accounts`) ends signed in
+  as a Claude account already here, the account is removed with its dir, and with it the credentials
+  the sign-in wrote; the sign-in ends `duplicate`, and its `account` is the one already here (the
+  CLI's own login when it is one of them, else the first added). The dialog says "This Claude
+  account is already here, as …" and offers to try again. Removing the new one is the least
+  surprising outcome: the person asked to add an account and gets no second card for the one they
+  had, and the one that stays keeps its history, rules and preference. A sign-in **again** of an
+  existing account (`POST /accounts/:id/login`) is never undone; if it now names another account's
+  identity, the two are flagged as below.
+- **Existing duplicates** are served on `Account.sameAs`, the ids of the other accounts with the same
+  identity (absent when there is none). The card shows a warn "Same account" tag with its icon, a
+  warn notice naming the twins, and on an added account (never the CLI's own login) "Remove
+  duplicate", which is the usual removal with its confirmation (`DELETE /accounts/:id`).
+- **One limit.** Each twin carries the one reading of the limit they share (`sharedLimit`): the one
+  that says it is out, with the latest return, else the newest reading, since each reading is a look
+  at the same counter. The store applies it in `list()`, so the cards, the overview and every choice
+  agree, and `choose` applies it again over its candidates' `limitGroup` (`shareLimits`), so a caller
+  that passes raw readings gets the same answer. A turn that died at the limit on one twin
+  (`failedOn`) counts as failed on all of them. The rotation therefore never moves work from a spent
+  account onto its twin, and waits for the reset when no other account has room.
 
 ### Checking a credential
 
@@ -1004,6 +1040,13 @@ account's reading), `rotation-card.test.tsx` and `chat-limit.test.tsx`; the e2e 
 `packages/accounts/test/cli-usage.test.ts` guards the parser (against a recorded real answer), the
 fold precedence and the per-model choice; `apps/api/test/accounts.test.ts` the refresh routes; and
 `apps/web/test/account-card.test.tsx` the card.
+
+The same Claude account twice is guarded by `packages/accounts/test/same-account.test.ts` (the
+identity from either file and per organisation, `sameAs` with no token or id served, the shared
+limit in `pick` and in the pure `choose`, a failed turn on one twin), `sign-in-state.test.ts` (the
+reading keeps only the ids beside the presence check), `apps/api/test/accounts.test.ts` (a new
+sign-in as an account already here ends `duplicate` and leaves no dir; the fake CLI's `as:<uuid>`
+code signs in as that account) and `apps/web/test/account-card.test.tsx` (the card in `en` and `es`).
 
 Credits: `packages/accounts/test/credits.test.ts` (the state and `choose`) and `credits-turn.test.ts`
 (the hint, the cap and `creditsMayPay` over the 2026-11-16 readings),

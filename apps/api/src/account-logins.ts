@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { login, type AccountStore, type LoginSession as CliLogin } from '@claudio/accounts';
-import type { AccountLoginSession, AccountLoginState } from '@claudio/shared';
+import { DEFAULT_ID, login, type AccountStore, type LoginSession as CliLogin } from '@claudio/accounts';
+import type { Account, AccountLoginSession, AccountLoginState } from '@claudio/shared';
 
 /** The CLI waits for a code the person never pastes; past this it is stopped like a setup sign-in. */
 const EXPIRES_MS = 15 * 60_000;
@@ -81,12 +81,20 @@ export class AccountLogins {
   private async finish(entry: Entry, code: number): Promise<void> {
     const { session } = entry;
     let state: AccountLoginState = entry.expired ? 'expired' : entry.cancelled ? 'cancelled' : 'failed';
-    let account = null;
+    let account: Account | null = null;
     if (!entry.cancelled && !entry.expired && code === 0) {
       try {
         account = await this.store.refresh(session.accountId);
         if (entry.existing) await this.store.clearAuthFailed(session.accountId);
         account = this.store.get(session.accountId);
+        const twin = entry.existing ? null : this.keptTwin(account.sameAs);
+        if (twin) {
+          // A new account that is a Claude account already here would be a second card with the same
+          // limit: it is not kept, and the person is told which one it is (accounts.md)
+          await this.store.remove(session.accountId);
+          this.finished(entry, 'duplicate', this.store.get(twin));
+          return;
+        }
         if (account.signedIn) {
           // A sign-in just proved itself: not expired, checked now
           await this.store.confirm(session.accountId);
@@ -103,6 +111,17 @@ export class AccountLogins {
       if (!entry.existing) await this.store.remove(session.accountId).catch(() => undefined);
       account = null;
     }
+    this.finished(entry, state, account);
+  }
+
+  /** Of the accounts a new one is the same as, the one that stays: the CLI's own login, else the first added */
+  private keptTwin(sameAs: readonly string[] | undefined): string | null {
+    if (!sameAs?.length) return null;
+    return sameAs.includes(DEFAULT_ID) ? DEFAULT_ID : (sameAs[0] ?? null);
+  }
+
+  private finished(entry: Entry, state: AccountLoginState, account: Account | null): void {
+    const { session } = entry;
     session.state = state;
     session.account = account;
     session.endedAt = new Date().toISOString();

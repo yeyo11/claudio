@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-15T12:00:00Z
+updated_at: 2026-12-16T23:00:00Z
 tags:
     - design-system
     - web
@@ -790,6 +790,16 @@ only the checks that did not pass, each a neutral name and a sentence in the per
 observed is English text and stays in the API and the log. The list stays while a run goes on, so
 nothing below it moves. It only reports: a failure changes nothing about how accounts work, and the
 copy says so (`.canary-row`, `.canary-state`, `.canary-result`, `.canary-detail`, `.canary-check`).
+
+### The same Claude account on two cards
+
+When two accounts are signed in as one Claude account (`Account.sameAs`, [accounts.md](accounts.md)),
+each card carries a warn `Tag` with the `Users` icon and the word "Same account", and under the head
+the notice `.account-notice.is-warn` (the expired-sign-in notice's shape, with a `--warn` rail on
+`--warn-soft`: nothing broke, the person tidies up) naming the twins and saying they share one limit.
+An added card, never the CLI's own login, offers "Remove duplicate" in its foot, the usual removal
+with its confirmation. A new sign-in that turns out to be an account already here ends in the
+sign-in panel's `.signin-result.warn`, with the `Users` icon and the account it is.
 
 ### An account's configuration, and a project's account rule
 
