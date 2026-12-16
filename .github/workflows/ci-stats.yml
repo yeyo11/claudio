@@ -1,0 +1,47 @@
+name: CI figures
+
+# The numbers of CI's time budget (docs/plans/ci-speed.md), once a week and on demand, in the run's
+# summary: time to green, time to first red and what failed first, flake events, jobs and
+# job-minutes per run, queue wait and the slow steps. It only reads the Actions API and never fails
+# a pull request, so it is not part of CI itself. See docs/ci-stats.md for what each figure means.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many of the latest completed ci.yml runs to read
+        type: number
+        default: 200
+      exclude:
+        description: Days (UTC, YYYY-MM-DD, space-separated) to leave out, for a queueing burst
+        type: string
+        default: ''
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  figures:
+    runs-on: ubuntu-latest
+    # 200 runs take under a minute of API calls (about 260 of them, against the token's 1000 an hour)
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: CI figures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.runs || 200 }}
+          EXCLUDE: ${{ inputs.exclude }}
+        run: |
+          set -- --runs "$RUNS"
+          for day in $EXCLUDE; do set -- "$@" --exclude "$day"; done
+          node scripts/ci-stats.mjs "$@" | tee -a "$GITHUB_STEP_SUMMARY"

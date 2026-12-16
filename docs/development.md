@@ -67,7 +67,8 @@ screenshots in `e2e-shots/`) waits for the machine's budget like any other job, 
 per tree; spec prefixes go after `--` (`sluice run e2e -v -- config palette`) or in `verify`'s
 `extra_args`. It has no hook: run it when a change needs it. CI runs the whole suite on every pull request
 (`.github/workflows/e2e.yml`, four shards, with each failed shard's `e2e.log` and screenshots as an
-artifact). The live specs (`E2E_LIVE=1`) need a logged-in
+artifact). How fast and how reliable CI is comes from `node scripts/ci-stats.mjs` and the weekly
+`CI figures` workflow ([ci-stats.md](ci-stats.md)). The live specs (`E2E_LIVE=1`) need a logged-in
 CLI, so they are the one part that can only run here, by a person.
 
 The browser suite boots its own wrapper with temporary config, workspace and data directories (on

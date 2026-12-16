@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -97,4 +97,24 @@ test('shutting the core down ends the CLI probes it started, and starts no other
   } finally {
     for (const pid of started().filter(alive)) process.kill(pid, 'SIGKILL');
   }
+});
+
+// A listing records the links it made with a save nobody awaits. One still under way when `shutdown`
+// resolved wrote `accounts.json` (and its temp file) into the data dir after the server had stopped,
+// and a test removing that dir failed with ENOTEMPTY (chat-delivery S-10 on CI).
+test('shutting the core down waits for the accounts file writes it started, so none lands after it', async () => {
+  const config = tempConfig();
+  const core = new Core({ ...config, claudeBin: '/nonexistent/claude' });
+  const file = join(config.dataDir, 'accounts.json');
+  const account = await core.accounts.add({ kind: 'token', alias: 'late', secret: 'sk-late' });
+  // An item the default dir gains: the next listing links it into the account and saves, unawaited
+  mkdirSync(config.configDir, { recursive: true });
+  writeFileSync(join(config.configDir, 'CLAUDE.md'), 'be brief');
+  core.accounts.list();
+  await core.shutdown();
+  const atShutdown = readFileSync(file, 'utf8');
+  await core.accounts.settled();
+  assert.equal(readFileSync(file, 'utf8'), atShutdown, 'nothing was written after the shutdown resolved');
+  const stored = JSON.parse(atShutdown) as { accounts: { id: string; links: string[] }[] };
+  assert.ok(stored.accounts.find((a) => a.id === account.id)?.links.includes('CLAUDE.md'), 'the link the listing made is in the file');
 });

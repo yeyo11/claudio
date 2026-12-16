@@ -4264,6 +4264,17 @@ export class Core {
       }),
     ]);
     clearTimeout(timer);
+    // After the chats ended: a chat's exit lists the accounts, and a listing records new links with a
+    // save nobody awaits. One still under way when the promise resolved left a temp file in the data
+    // dir of a server that had stopped (a test removing that dir failed with ENOTEMPTY)
+    await Promise.race([
+      this.accounts.settled(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
+        timer.unref();
+      }),
+    ]);
+    clearTimeout(timer);
     this.repos.flush();
     this.sessions.flush();
     this.db.close();
