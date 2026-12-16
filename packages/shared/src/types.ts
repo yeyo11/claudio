@@ -7138,15 +7138,20 @@ export interface AccountSignIns {
 }
 
 /**
- * The plugins of the default account that a shared account runs differently, by `plugin@marketplace`
- * id, read from the install records of both dirs. `missing`: not installed on the account. `differing`:
- * installed at another version. Claudio brings them to the default's with the CLI's own `claude plugin`
- * commands in the background, so a non-empty list usually means a pass is waiting (the account has a
- * live chat) or the last command failed. Only plugins the default has switched on are listed.
+ * The plugins of the default account that a shared account does not run as well as the default, by
+ * the default's `plugin@marketplace` id, from the install records of both dirs (docs/accounts.md,
+ * "Plugins of a shared account"). `missing`: not installed on the account. `behind`: installed at an
+ * older version. Claudio brings both in line with the CLI's own `claude plugin` commands in the
+ * background, so a non-empty list means a pass is waiting (the account has a live chat) or the last
+ * command failed. `manual`: what Claudio cannot bring in line and a person has to: a marketplace the
+ * CLI cannot add again, a plugin the CLI's directory does not offer on this account, or an update that
+ * stayed behind. A plugin the account runs newer than the default, or at a version that compares with
+ * nothing (`unknown`), is not listed. Only plugins the default has switched on are considered.
  */
 export interface AccountPlugins {
   missing: string[];
-  differing: string[];
+  behind: string[];
+  manual: string[];
 }
 
 /**

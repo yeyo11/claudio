@@ -14,12 +14,18 @@ export function configProblems(config: AccountConfig): AccountConfigItem[] {
 }
 
 /**
- * The plugins of a shared account that are not the default's, missing first: nothing for an
- * independent account, which is meant to differ, or when both lists are empty (the common case).
+ * The plugins of a shared account that do not match the default's: `auto`, what Claudio brings in
+ * line by itself (missing first, then older), and `manual`, what only a person can. Nothing for an
+ * independent account, which is meant to differ; an account that runs a plugin newer than the
+ * default is never served here, so the common case is two empty lists.
  */
-export function pluginDrift(config: AccountConfig): { id: string; missing: boolean }[] {
-  if (config.mode !== 'shared' || !config.plugins) return [];
-  return [...config.plugins.missing.map((id) => ({ id, missing: true })), ...config.plugins.differing.map((id) => ({ id, missing: false }))];
+export function pluginDrift(config: AccountConfig): { auto: { id: string; reason: 'missing' | 'behind' }[]; manual: string[] } {
+  if (config.mode !== 'shared' || !config.plugins) return { auto: [], manual: [] };
+  const { missing, behind, manual } = config.plugins;
+  return {
+    auto: [...missing.map((id) => ({ id, reason: 'missing' as const })), ...behind.map((id) => ({ id, reason: 'behind' as const }))],
+    manual,
+  };
 }
 
 /**
@@ -124,20 +130,37 @@ export function AccountConfigLine({
           )}
         </ul>
       )}
-      {/* Warn, never bad: Claudio brings them to the default's by itself, so a line here is a pass that waits or failed */}
-      {plugins.length > 0 && (
+      {/* Warn, never bad: what Claudio matches by itself is a pass that waits or failed, and what it cannot is said apart, with what the person does */}
+      {(plugins.auto.length > 0 || plugins.manual.length > 0) && (
         <p className="account-config-plugins small">
           <TriangleAlert {...ICON_SM} className="account-config-plugins-icon" aria-hidden />
           <span>
             <span className="account-config-plugins-word">{t('config.plugins.lead')}</span>{' '}
-            {plugins.map((plugin, i) => (
-              <Fragment key={plugin.id}>
-                {i > 0 && ', '}
-                <span className="mono">{plugin.id}</span> {t(plugin.missing ? 'config.plugins.missing' : 'config.plugins.differing')}
-              </Fragment>
-            ))}
-            {'. '}
-            {t('config.plugins.after')}
+            {plugins.auto.length > 0 && (
+              <>
+                {plugins.auto.map((plugin, i) => (
+                  <Fragment key={plugin.id}>
+                    {i > 0 && ', '}
+                    <span className="mono">{plugin.id}</span> {t(`config.plugins.${plugin.reason}`)}
+                  </Fragment>
+                ))}
+                {'. '}
+                {t('config.plugins.after')}
+              </>
+            )}
+            {plugins.auto.length > 0 && plugins.manual.length > 0 && ' '}
+            {plugins.manual.length > 0 && (
+              <>
+                {t('config.plugins.manual', { count: plugins.manual.length })}{' '}
+                {plugins.manual.map((id, i) => (
+                  <Fragment key={id}>
+                    {i > 0 && ', '}
+                    <span className="mono">{id}</span>
+                  </Fragment>
+                ))}
+                {'.'}
+              </>
+            )}
           </span>
         </p>
       )}

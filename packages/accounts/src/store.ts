@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
+import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountPlugins, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
 import { choose, reserveAccountOf, RESERVE_CAP, SHARED_CONFIG_GROUP, type Choice, type ChooseOptions } from './choose.ts';
 import { ASIDE_DIR, asideStamp, orphanDirs, reconcileAccountDir, removeLinks, type ReconcileReport } from './dirs.ts';
 import { applySteps, describeConfig, itemClass, planSwitch, planUseShared } from './config-mode.ts';
@@ -159,6 +159,8 @@ export interface AccountStoreOptions {
   beforeRun?: (account: { id: string; dir: string }) => void;
   /** How a shared account's MCP sign-ins stand against the default's, for `Account.config`; empty when absent */
   signInsOf?: (dir: string) => AccountSignIns;
+  /** How a shared account's plugins stand against the default's, for `Account.config`; the records' diff alone when absent */
+  pluginsOf?: (dir: string) => AccountPlugins;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -651,7 +653,7 @@ export class AccountStore {
     if (id === DEFAULT_ID) return null;
     const a = this.entry(id);
     const sw = a.config?.switching;
-    return describeConfig(this.dirOf(id), this.defaultDir, a.config?.mode ?? 'shared', sw ? { to: sw.to, start: sw.start } : null, sw ? undefined : this.opts.signInsOf);
+    return describeConfig(this.dirOf(id), this.defaultDir, a.config?.mode ?? 'shared', sw ? { to: sw.to, start: sw.start } : null, sw ? undefined : this.opts.signInsOf, this.opts.pluginsOf);
   }
 
   /**
@@ -773,9 +775,11 @@ export class AccountStore {
     const live = this.opts.liveChatsOn?.(id) ?? [];
     if (live.length) throw new AccountInUseError(id, live);
     const dir = this.dirOf(id);
-    // Links first, so nothing below follows one into the default dir
-    removeLinks(dir, this.defaultDir, a.links);
-    await rm(dir, { recursive: true, force: true });
+    // The record goes before the dir, and is saved in the same tick. Every listing brings each listed
+    // account's links up to date (`ref` reconciles, and that makes the dir), so while the record
+    // stood, any listing during the removal (another request, the debounced `accounts.changed`) put
+    // the dir and its links back under `rm`, which then failed with ENOTEMPTY. A reload between the
+    // change and the save would also have read the account back from the file
     this.stored.accounts = this.stored.accounts.filter((x) => x.id !== id);
     for (const p of this.stored.policies) {
       if (p.order) p.order = p.order.filter((x) => x !== id);
@@ -791,6 +795,10 @@ export class AccountStore {
     settings.credits = Object.fromEntries(Object.entries(settings.credits).filter(([x]) => x !== id));
     // Saved first thing: a reload while the reading is forgotten would bring the account back
     await Promise.all([this.save(), this.readings.forget(id)]);
+    // Links first, so nothing below follows one into the default dir. A dir that cannot be removed is
+    // left as an orphan, which start-up names (`orphans`)
+    removeLinks(dir, this.defaultDir, a.links);
+    await rm(dir, { recursive: true, force: true });
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<Account> {

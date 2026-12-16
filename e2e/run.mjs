@@ -23,7 +23,8 @@
 // split is greedy longest-first over e2e/timings.json (seconds per spec, checked in so every CI job
 // computes the same split; a spec missing from it weighs the median). fakeCli specs spread over the
 // shards like any other, and each shard runs its own last, behind one restart of its server. See
-// e2e/shards.mjs.
+// e2e/shards.mjs. E2E_TIMINGS=<file> writes the seconds of each spec that passed there as JSON, the
+// way e2e/timings.json holds them; CI uploads it from every shard (e2e/timings-update.mjs).
 // Collaborators (docs/plans/collaborators.md, C4): a spec that exports `peers = ['ben', …]` gets one
 // more wrapper per name, each with a sandbox, a port and a fake `claude` of its own, started before
 // it and stopped after it; its context gains `peers.<name>` (`api`, `dirs`, `fakeCli`, `baseUrl`,
@@ -54,6 +55,7 @@ import { launch } from './driver.mjs';
 import { runShards } from './parallel.mjs';
 import { freePort, killGroup } from './processes.mjs';
 import { defaultShardCount, groupSpecs, loadTimings, parseCount, parseShard, splitSpecs } from './shards.mjs';
+import { formatTable } from './timings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -534,6 +536,8 @@ startServer(firstToRun && wantsFake(firstToRun) ? 'fake' : 'real');
 
 let failed = 0;
 const failedFiles = [];
+// Seconds of every spec that passed, for E2E_TIMINGS
+const measured = {};
 let browser;
 try {
   await waitForServer();
@@ -573,7 +577,9 @@ try {
       await within(spec.default(context), limit, file);
       const errors = [...browser.page.takeErrors(), ...takePeerTabErrors()];
       check(errors.length === 0, `console errors:\n  ${[...new Set(errors)].join('\n  ')}`);
-      console.log(`✓ ${file} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+      const seconds = Number(((Date.now() - started) / 1000).toFixed(1));
+      measured[file] = seconds;
+      console.log(`✓ ${file} (${seconds.toFixed(1)}s)`);
     } catch (error) {
       failed++;
       failedFiles.push(file);
@@ -602,6 +608,16 @@ try {
 } finally {
   // The 'exit' handlers would do it too; closing here keeps the browser from lingering while the summary prints
   browser?.close();
+}
+// CI uploads this from every shard, green or red, and e2e/timings-update.mjs folds it into
+// e2e/timings.json: the split is only as good as that table, and it went stale once by hand
+if (process.env.E2E_TIMINGS) {
+  try {
+    mkdirSync(dirname(resolve(process.env.E2E_TIMINGS)), { recursive: true });
+    writeFileSync(process.env.E2E_TIMINGS, formatTable(measured));
+  } catch (error) {
+    console.log(`- could not write E2E_TIMINGS: ${error.message}`);
+  }
 }
 // The failed files come last, so the tail of the output (all a fixer may be shown) names them
 if (failedFiles.length) console.log(`\nfailed:\n${failedFiles.map((f) => `✗ ${f}`).join('\n')}`);

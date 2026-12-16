@@ -47,7 +47,7 @@ whole suite on every pull request. `E2E_ALLOW_LOCAL=1` is the owner's, to watch 
 never sets it, nor `SLUICE_JOB`.
 
 **Nothing reaches CI untested.** The pre-push hook runs `test` and `ci-checks` (`scripts/ci-checks.mjs`,
-the same script as CI's `checks` job). Before opening a pull request or pushing to one, also run the
+the same script CI's `static` job runs). Before opening a pull request or pushing to one, also run the
 whole e2e suite once: `verify` with `gates: ["e2e"]` and no `extra_args`. Spec prefixes are for
 iterating; they miss what a change breaks elsewhere (PR #106).
 
