@@ -536,9 +536,10 @@ and not only the tests:
 - **Order**: §9's phases, one pull request per phase at least (a phase may split), each from a fresh
   branch of `main`. Phase 0's memory search and the spikes run in parallel.
 - **Two machines.** Orchestrations and chats run on this machine and on PC-Rati, through each
-  Claudio's own API (the owner's authorisation, 2026-12-16), to work in parallel. Gates that need
-  Sluice (verify, e2e) run where Sluice is installed; a branch built on PC-Rati is checked here
-  before its pull request is pushed.
+  Claudio's own API (the owner's authorisation, 2026-12-16), to work in parallel. **Both machines run
+  Sluice and the toolchains** (PC-Rati: Node 22.24, pnpm, Sluice 0.12.2, Rust 1.100, set up on
+  2026-12-16), so a branch is verified on the machine that built it; checks are spread across both,
+  never all on one (the owner's rule).
 - **One orchestrator.** The agent running this plan's goal is the brain of the operation (the
   owner's words, 2026-12-16): it designs every task graph, chooses where each runs, launches and
   watches the orchestrations on both machines, integrates their branches and cleans up after them.
@@ -549,9 +550,9 @@ and not only the tests:
     are owned by one task at a time or changed in a short serial step between waves.
   - Every orchestration starts from current `main` on a branch of its own and is rebased onto `main`
     before its pull request; pull requests merge one at a time, the next rebased on the result.
-  - Work is placed by its needs: Sluice gates and the e2e suite here; research, spikes, Rust and
-    long-running builds on whichever machine has room; never two heavy builds on one machine while
-    gates run there.
+  - Work is placed by load: each machine's `sluice status` (budget, memory, running gates) and free
+    disk decide where the next orchestration and its gates go; never two heavy builds on one machine
+    while gates run there.
 - **The CI-speed work on PC-Rati comes first where it overlaps.** A chat on PC-Rati
   (`21048cb2`, from [plans/ci-speed.md](ci-speed.md) and its research) is speeding up CI and the
   local development flow (#230–#233, #239, #242 so far). It is watched until it has finished
