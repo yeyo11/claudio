@@ -773,9 +773,11 @@ export class AccountStore {
     const live = this.opts.liveChatsOn?.(id) ?? [];
     if (live.length) throw new AccountInUseError(id, live);
     const dir = this.dirOf(id);
-    // Links first, so nothing below follows one into the default dir
-    removeLinks(dir, this.defaultDir, a.links);
-    await rm(dir, { recursive: true, force: true });
+    // The record goes before the dir, and is saved in the same tick. Every listing brings each listed
+    // account's links up to date (`ref` reconciles, and that makes the dir), so while the record
+    // stood, any listing during the removal (another request, the debounced `accounts.changed`) put
+    // the dir and its links back under `rm`, which then failed with ENOTEMPTY. A reload between the
+    // change and the save would also have read the account back from the file
     this.stored.accounts = this.stored.accounts.filter((x) => x.id !== id);
     for (const p of this.stored.policies) {
       if (p.order) p.order = p.order.filter((x) => x !== id);
@@ -791,6 +793,10 @@ export class AccountStore {
     settings.credits = Object.fromEntries(Object.entries(settings.credits).filter(([x]) => x !== id));
     // Saved first thing: a reload while the reading is forgotten would bring the account back
     await Promise.all([this.save(), this.readings.forget(id)]);
+    // Links first, so nothing below follows one into the default dir. A dir that cannot be removed is
+    // left as an orphan, which start-up names (`orphans`)
+    removeLinks(dir, this.defaultDir, a.links);
+    await rm(dir, { recursive: true, force: true });
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<Account> {
