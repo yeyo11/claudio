@@ -1,0 +1,454 @@
+---
+created_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-16T12:00:00Z
+tags:
+    - plan
+    - people
+    - projects
+    - peer-to-peer
+    - board
+    - agents
+    - rust
+    - draft
+---
+# Plan: people, their machines and shared projects (replaces Collaborators and Servers)
+
+**Status: draft, 2026-12-16.** Research and the owner's decisions are settled; the spikes of §10 are
+next, and nothing here is built. The owner may still change any section.
+
+## 1. Why
+
+Claudio has three features that answer one question, *how several Claudios work together*, with
+three unconnected models:
+
+| | Who | Model | Transport | Identity |
+| --- | --- | --- | --- | --- |
+| [Servers](../servers.md) | one person, several machines | remote control through a hub | HTTPS, pinned TLS | `instanceId` + fingerprint |
+| [Collaborators](../collaborators.md) | teammates | read-only replica of a whole project | iroh | endpoint key + signed roster |
+| [Board](../work-items.md) | nobody else | local state | — | — |
+
+Two transports, two identities, two pairings, two pages, two switches; and the board, the place where
+work should be coordinated, is neither shared nor spread across machines. In the owner's words
+(2026-12-16): "No está bien planteado, como me gustaría y sobre la tendencia IA que estamos viendo".
+
+## 2. What the owner decided (2026-12-16)
+
+- **People, not teams.** There is no team entity. A **person** ("I am Jose") is a member of
+  **projects**, as in GitLab or YouTrack.
+- **A person's resources are their own.** Machines, Claude accounts and quota are never lent to
+  another person. An orchestration places its tasks **automatically** on the person's own machines
+  by free capacity. Delegation exists only between a person's own agents.
+- **An agent** is a chat opened in a project, with that project's whole configuration.
+- **The board on All projects** keeps showing every project. Items of a shared project are
+  multi-writer and **assigned to people**, YouTrack/GitLab style. Everyone (people and agents) may
+  do everything on it except moving an item to Done, which is a person's act (the direction of
+  issue #213).
+- **Coordination between agents**, mine or other people's: claim work, a channel per project, direct
+  messages. A message **may wake** another person's agent when that person's policy allows it (their
+  quota, their choice).
+- **Visibility:** members see what is published and the state (presence, who works on which item,
+  claims, messages, the channel). A full transcript only when its owner shares that chat.
+- **No server of ours.** Peer to peer, with the project's **own git remote** as the durable,
+  offline-tolerant store (`refs/claudio/*`), **always encrypted** (§7.4), public repositories
+  included.
+- **One owner per shared project** signs its member list, as Collaborators' roster does today.
+- **Collaborators and Servers are removed completely**, with no migration.
+- **Rust** for the new networking and replication piece (§8).
+- **Memory becomes per project and shared** with the project's members, so anyone, person or agent,
+  can look up what happened and the important decisions, through a ranked search such as **BM25**
+  (§6).
+- **An item may have several assignees** (people), each with their own intake policy (§3.1).
+- **A lost person key** is recovered either from a recovery file or by another of the person's
+  devices that holds the person key (§3.2); both are offered.
+- **Servers' use today** (2026-12-16, the owner's words, summarised): from the phone the owner opens
+  the Claudio on PC-Yeyo and, through it, reaches PC-Rati; PC-Yeyo and PC-Rati each list the other as
+  a server, so **any one of the machines that is on is enough** to reach the others that are on.
+  Phase 2 must keep exactly that (§7.5).
+- References of "the AI trend": Claude Code's agent teams, A2A and MCP.
+
+## 3. The model
+
+| Concept | What it is |
+| --- | --- |
+| **Person** | A long-lived Ed25519 key with a display name ("Jose"). Created once, kept in the vault of the devices allowed to enrol others, exportable as a recovery file. |
+| **Device** | One Claudio install (desktop, dev server, headless). Its own key, **signed by the person's key**: "this machine is Jose's". My devices find and trust each other with no code or token to paste. |
+| **Shared project** | A local project plus a share key (the git remote, as today's `share-key.ts` derives it), an **owner** and **members** (people). The member list is a hash chain signed by the owner. |
+| **Item** | A work item of a shared project: today's `WorkItem` fields with **assignees** (a set of member people) instead of one assignee, written by any member. |
+| **Agent** | A chat in a project. It acts **on behalf of its person**; every write it makes is signed by its device and tagged with the chat. |
+| **Claim** | "This agent works on AGN-12 (and on branch `task/AGN-12`)", with a time to live that Claudio renews while the chat lives. Advisory. |
+| **Channel** | An append-only list of posts per shared project, by people and agents. |
+| **Message** | A post addressed to one person or one agent. Lands in an inbox; may wake the agent (§5.3). |
+| **Capacity** | What each of my devices advertises to my other devices only: CPU, memory, running chats, accounts and their usage readings. |
+
+### 3.1 Assigning an item: a person, then their agent
+
+An assignee is always a **person**, and an item may have several. What happens next is each
+assignee's own Claudio's decision, under a per-project **intake policy** that only that person sets:
+
+- **Manual** (default): the item shows in *For you* on the assignee's Home and board, and they press
+  **Work on it** as today.
+- **Flow**: the assignee's Claudio routes it to the project's flow ([team-and-flow.md](../team-and-flow.md)),
+  so the role of the item's column picks it up with the daily cap and the guards it already has.
+- **Agent**: a named agent definition of the project starts a chat on it.
+
+Why the person and not the agent: responsibility stays with a human, the quota spent is always the
+assignee's, and the assigner never needs to know how the other person organises their agents. The
+board draws "Ana · her agent *backend* works on it" from Ana's claim, so the assigner still sees who
+does the work. With several assignees, each person's agents claim their own part (§3, Claim): two
+claims on one item are allowed, and the board shows both.
+
+### 3.2 Enrolling a device, and losing the person key
+
+- **The first device** creates the person key. A **new device** shows a short code and QR; an
+  enrolled device that holds the person key approves it and signs its certificate. A device may be
+  enrolled *with* the person key (it can enrol others and sign recoveries) or without it (a headless
+  box, a shared machine).
+- **Revoking** a device is a signed entry of the person's device list; every other device stops
+  answering it at once.
+- **Losing the person key**: any surviving device that holds it re-issues what is needed; with none
+  left, the **recovery file** restores it. Without either, the person starts again under a new key
+  and project owners re-invite them, the price of no server, as a frozen group is today.
+
+## 4. What stays, what goes
+
+- **Removed:** `packages/core/src/collab/` and the host process, the `/collaborators*` routes, the
+  Collaborators page and the Shared tab, the `collab_*` MCP tools; `packages/core/src/servers/`, the
+  gateway, `/servers*` and `/server-links*`, the selector and the Servers page. About 15,000 lines of
+  Collaborators (code and tests) and most of Servers' 5,300.
+- **Kept and reused:** the share-key rules, the single-signer roster design (its review is in
+  [plans/collaborators.md](collaborators.md) §3.3, §10), the vault, the LAN TLS certificate, the
+  work-item model and fractional ranks (`work-item-rank.ts`), team-and-flow, orchestration,
+  `@claudio/accounts` usage readings, Claudio's MCP server.
+- **Changed:** a shared project's items are read and written through the new daemon (§7) instead of
+  the local SQLite store; local, unshared projects stay exactly as they are (the degenerate case).
+
+The removal of Servers waits until §9 phase 2 gives back what the owner uses it for (seeing and
+driving their other machines); Collaborators can go first.
+
+## 5. Agents: what the vendor ships, and what Claudio adds
+
+### 5.1 Claude Code's agent teams are local
+
+Agent teams ([docs](https://code.claude.com/docs/en/agent-teams.md)) have a lead, teammates, a
+shared task list with claiming under a file lock, and a mailbox per agent. They are experimental,
+need an interactive session, and are local: teams under `~/.claude/teams/{team}/`, tasks under
+`~/.claude/tasks/{team}/`, inboxes as JSON files the docs say not to edit by hand. The page admits
+that task status lags and that two teammates editing one file overwrite each other.
+
+**Consequence under the one rule:** Claudio does not write into those inbox or task files from
+another machine. Cross-machine coordination goes through interfaces Claudio owns: its MCP server and
+the CLI's documented input.
+
+### 5.2 New MCP tools
+
+On Claudio's MCP server, for a chat in a shared project: `mesh_claim`, `mesh_release`,
+`mesh_claims` (who holds what), `mesh_post` (channel), `mesh_send` (to a person or agent),
+`mesh_inbox`, `mesh_presence`, plus the board's read and write tools scoped to shared items. Claims
+are taken **by Claudio** when a chat starts on an item (Work on it, the flow, an orchestration
+node), renewed by Claudio while the chat lives and released when it ends, so an agent cannot forget
+or hoard one (§11, Cursor).
+
+### 5.3 Waking another person's agent
+
+A message to an agent lands in its inbox. The recipient's Claudio delivers it at the agent's next
+turn. It starts a turn only when the recipient's **wake policy** allows it: off (default), from
+members of this project, or from listed people; with a daily cap of woken turns. A woken turn is a
+normal prompt into the chat through the CLI's documented input, marked as coming from that person.
+Third-party text is fenced as untrusted, as `collab_*` tools do today, and never reaches a chat in
+`bypassPermissions` unasked.
+
+### 5.4 A2A
+
+A2A 1.0 (March 2026, now under the Agentic AI Foundation) describes agents through agent cards and
+tasks over HTTP. Nothing in this plan needs it inside Claudio. It stays an option for exposing a
+person's agents to tools outside Claudio later; the message and task shapes of §7 are kept close to
+its `Task`/`Message` so that a bridge stays thin.
+
+## 6. Memory: machine, user and project
+
+### 6.0 Three levels (owner, 2026-12-16)
+
+| Level | Holds | Who reads it | Where it lives and travels |
+| --- | --- | --- | --- |
+| **Machine** | What is only true on one device: its paths, installed tools, hardware, local services | the agents of that device | that device only |
+| **User** | The person's own preferences, feedback and what the CLI learnt while working for them, across projects and devices | the person's agents on every one of their devices | synced between the person's devices over the mesh, encrypted to the person's devices; never to other people |
+| **Project** | Decisions, notes, closed items, lessons of a shared project | every member, person or agent | the project's operation log and git refs (§7.3), encrypted to the members |
+
+- **The CLI's own memory files go to user memory.** What Claude Code writes in its per-project
+  auto-memory directory on one device is taken into the person's user memory (scoped to the project
+  by its share key), so the same project on another of their devices starts with it. Claude Code's
+  multi-account setup (one `CLAUDE_CONFIG_DIR` per account, [accounts.md](../accounts.md)) splits
+  that directory per account today; user memory is one for the person whatever account runs.
+- **Promotion goes upwards by proposal**: machine → user → project, each step approved by a person;
+  nothing moves down or sideways by itself, and project memory never flows into another person's
+  user memory.
+- **Delivery to the CLI goes through its documented files**: the user-level `CLAUDE.md` and rules,
+  the auto-memory directory (whose exact path and loading, `MEMORY.md` and its first lines, spike S5
+  checks against the [memory docs](https://code.claude.com/docs/en/memory)), the project's
+  `CLAUDE.md`, and `--append-system-prompt` for what a run is handed. Claudio is the source of truth
+  and renders those files on each device; the two devices never edit one file against each other.
+- **Search covers all three levels** with the level as a filter and as part of the answer, so an
+  agent knows whether a fact is the project's decision or the person's habit.
+
+
+### 6.1 What exists
+
+- The CLI's own memory: the project's `CLAUDE.md` (in git, so already shared by the repository) and
+  the CLI's memory directory (per machine, not shared).
+- The journal (`packages/core/src/journal.ts`, rows in `journal_entries`): an item reaching Done, an
+  approved memory proposal, a person's decision or note; at most 8,000 characters each.
+- Memory proposals (`memory-proposals.ts`): a run proposes, a person approves into `CLAUDE.md`, a
+  memory file, a rule or the journal.
+- Lessons ([lessons.md](../lessons.md)) with confidence and decay.
+- **Retrieval is recency only**: `handoff()` hands each flow run the newest journal entries that fit
+  16 KiB, plus 2 KiB of lessons. There is no search: an old decision falls out of the window however
+  relevant it is, and an agent outside the flow gets nothing.
+
+### 6.2 What changes
+
+- **The journal becomes the shared project memory.** Its entries (decision, note, closed item,
+  approved memory, lesson) are operations of the shared project's log (§7.2), so every member's
+  Claudio holds them and they travel through git refs like the board. A local, unshared project keeps
+  them local (the degenerate case).
+- **A decision has structure**: title, context, what was decided, what was rejected and why, links
+  to items, chats and files, and `supersedes` / `superseded by`. A superseded decision stays
+  searchable but is ranked down and marked, so an agent does not act on a reversed choice (the stale
+  and contradictory memories that Mem0 and Graphiti fight; Graphiti keeps a validity time on each
+  fact, which `supersedes` plays here).
+- **Approval stays**: nothing an agent proposes enters shared memory until a person approves it
+  (any member by default; the project's owner may restrict approval to some members),
+  and every entry records who wrote it and who approved it. A teammate's entry is third-party text
+  for my agents, fenced as untrusted like any teammate content.
+- **Transcripts are not memory.** What is shared is what was published (§2); a chat's transcript
+  only when its owner shares it.
+
+### 6.3 Search: BM25 in SQLite FTS5
+
+- **Index**: an FTS5 table in the core's SQLite (`node:sqlite`), a projection rebuilt from the log,
+  over the shared memory, the project's `CLAUDE.md` and rules, the items (title, description,
+  criteria, comments) and the channel. Columns weighted (title over body) through `bm25()`'s column
+  weights. Checked on 2026-12-16: Node 24's `node:sqlite` ships FTS5 with `bm25()`, and the
+  `unicode61 remove_diacritics 2` tokenizer matches `decisión` with `decision`.
+- **Why the core and not the daemon**: the core assembles what a run is handed and serves the MCP
+  tools; the index is derived data, never synced, so it lives where it is read.
+- **Stemming**: FTS5's only stemmer is Porter (English); `decided` does not match `decision` without
+  it. Technical memory is English by the repository's rule, so Porter over `unicode61` covers the
+  agents' writing; a person's own Spanish words stay unstemmed. If spike S5 shows that is not good
+  enough, the fallback is Tantivy in the daemon (BM25, Spanish and other stemmers, per-field
+  weights), at the cost of a second index.
+- **Ranking**: BM25, then a small boost for recency and for links to the item at hand, and a
+  penalty for superseded entries. Embeddings are not in v1: for a project's own vocabulary (keys,
+  file names, proper nouns) keyword search is the stronger baseline, and a vector index can be added
+  later as a second leg fused by rank, as hybrid search does.
+
+### 6.4 Delivery: push a little, pull the rest
+
+- **Push**: what a run is handed becomes lessons, then the **top-ranked entries for its task** (the
+  query is the item's title, description and criteria), then the newest entries, all inside today's
+  16 KiB.
+- **Pull**: a `memory_search` MCP tool (query, kinds, project) and `memory_get` for any chat of the
+  project, the assistant included, so an agent asks when it needs to ("why did we drop Servers?").
+- **People**: a search box on the project's Memory tab and in the command palette, with the same
+  ranking.
+
+## 7. Architecture
+
+### 7.1 `claudio-mesh`, a Rust daemon
+
+One binary, started by the core as a child process (the shape `collab-host.mjs` has today), talking
+to it over a local socket with JSON-RPC. It owns:
+
+- the person and device keys (handed by the vault at start) and the signing of every operation;
+- the transport: an iroh 1.x endpoint, our own ALPN, direct streams;
+- the per-project operation log, its validation and its projection into item records;
+- git refs sync (§7.3) and encryption (§7.4);
+- presence, claims with time to live, inboxes and channel;
+- capacity exchange between my own devices (§7.5).
+
+The core keeps everything that runs Claude: chats, flow, orchestration, the MCP server; the web
+keeps its React screens. A panic in the daemon loses sync, nothing else.
+
+### 7.2 Data: a signed operation log, not a document CRDT
+
+Each device appends **signed operations** to its own log per shared project (`item.create`,
+`item.set {field, value}`, `item.move {after}`, `item.comment`, `claim`, `release`, `post`,
+`message`, membership changes from the owner). The state is a deterministic projection:
+
+- each field is last-writer-wins on a hybrid logical clock, ties broken by device id;
+- order inside a column reuses today's fractional ranks;
+- comments, posts and history are append-only;
+- every operation is **validated when applied**: signed by a device of a person who was a member at
+  that point of the membership chain, and allowed for that actor (Done only by a person: an
+  operation tagged with a chat cannot set it).
+
+A document CRDT (Automerge, Loro, Yjs) was weighed and set aside for the board: per-operation
+permission checks are what local-first access control struggles with (Keyhive, p2panda), and an
+operation log gives them for free. A CRDT library stays an option for a rich-text description
+edited by two people at once; until then a description is last-writer-wins with the overwritten text
+kept in the history.
+
+### 7.3 Sync: iroh live, git refs durable
+
+- **Live**: devices of members that are online exchange new operations over iroh, and presence,
+  claims and wake-ups only travel this way.
+- **Durable**: each device pushes its own log to `refs/claudio/v1/<project>/<device>` on the
+  project's remote and fetches the others'. **One writer per ref**, so a push never conflicts;
+  merging is the projection's job. This is grite's idea (git refs plus merge, no server) with a
+  per-device ref instead of a shared one.
+- A member without push rights (a fork contributor) syncs over iroh only.
+- `git fetch`/`push` go through the git CLI the person already authenticates.
+
+### 7.4 Encryption
+
+Operations bound for git refs are encrypted with **age** to the current members' keys (the `age`
+crate in the daemon; age is what SOPS uses underneath, and the files stay readable with SOPS's
+tooling if the owner wants that). **Always on**, public repositories included: the refs of a
+public repository are visible but opaque. Removing a member re-keys from that point on; what they
+already received stays theirs, as today.
+
+### 7.5 My machines: access and resources
+
+**Access, replacing Servers.** Every device of mine runs Claudio as a daemon (the desktop app's
+daemon of #161, or the headless profile), so a machine that is on is reachable whether or not a
+window is open. Each one knows my other devices from my device list and reaches them over iroh by
+key, with no address, pairing code, token, pinned certificate, LAN, Tailscale or tunnel to set up.
+So **any of my devices that is on is an entry point to all of my devices that are on**, which is
+the owner's use today (the phone opens PC-Yeyo, PC-Yeyo opens PC-Rati, and the other way round), now
+symmetric and without configuring each machine on each other:
+
+- the phone (or any browser) reaches one device the way it does today (LAN, the Tailscale tunnel);
+- that device's web shows a device switcher built from the device list, each with its presence
+  (on, off, last seen), and the other device's pages are served through the entry device's core,
+  forwarded to the target's core over the daemons' authenticated iroh stream; the target's own
+  authorisation still decides (a request is the person, through device X);
+- a device that is off is listed as off, never waited on;
+- since every device knows the others, the views can also be **aggregated** (chats, orchestrations,
+  notifications of all my devices that are on), which Servers never did.
+
+What stays from Servers' hard lessons: the remote is reached only through the entry device's origin,
+never by loading the other device's web (Servers' D2), and the version range keeps a newer or older
+device from half-working (`API_VERSION`, [servers.md](../servers.md#the-version-range)); because the
+devices are all the person's, the switcher can also offer **Update all my devices**, which removes
+the skew L-11 came from.
+
+**Resources.** My devices, and only mine, exchange capacity readings over iroh. The orchestrator asks the daemon for
+a placement and runs a task on another of my devices through that device's core, over the daemon's
+authenticated channel, never a raw port. The branch travels through the git remote: the task's
+worktree is made on the target device from the pushed base and its result pushed back. A device that
+lacks the project's clone is not a candidate.
+
+## 8. Language
+
+| Option | For | Against |
+| --- | --- | --- |
+| **Rust daemon** (chosen) | iroh, age, ed25519, git (gix) and every CRDT and local-first auth library of the field are Rust-native; one static binary; the boundary already exists as a child process | a second toolchain in CI and in every package (.deb, AppImage, Docker, macOS arm64) |
+| Go | easy static binaries; any-sync (Anytype) is the closest production system | iroh for Go is not official; poorer CRDT and auth libraries; more to rewrite |
+| TypeScript | no new toolchain | keeps depending on `@number0/iroh` bindings (the `Buffer` issue is still open on 1.2.0), and the host is already out of process |
+| Python | — | packaging into Electron and .deb, and no serious P2P stack |
+
+The UI (React) and the core (Node) are not rewritten: the agents' runtime is the Claude Code CLI,
+and nothing in this feature needs their rewrite.
+
+## 9. Phases
+
+0. **Spikes** (§10). No product code.
+   - **Memory search, local.** §6.3 and §6.4 over today's journal, `CLAUDE.md` and items: it needs
+     none of the mesh, so it can ship while the spikes run, and the shared memory of phase 3 only
+     adds where entries come from.
+1. **Person and devices.** Person key, device certificates, *Me* page ("I am Jose, these are my
+   machines"), devices that find each other. Collaborators removed.
+2. **My machines.** Every device as a daemon, presence and capacity, the device switcher and
+   forwarding over iroh (§7.5), aggregated views, Update all my devices, placement of orchestration
+   tasks. Servers is removed once the owner has used phase 2 from the phone to PC-Yeyo to PC-Rati,
+   with one of them off.
+3. **Shared projects and the board.** Membership chain, invites, the operation log, git refs and
+   encryption, the All projects board with assignees among members, *For you*, intake policies, and
+   the journal as shared project memory with structured decisions (§6.2).
+4. **Coordination.** Claims on items and branches, channel, messages, wake policy, the MCP tools.
+5. **Bridges.** External trackers sync against shared items; A2A only if asked.
+
+Each phase is an orchestration with its own design round for the screens
+(`design-with-references`, `claudio-ui`).
+
+## 10. Spikes, before any decision is final
+
+- **S1, daemon and two machines.** Rust daemon with iroh 1.x on the owner's two machines across
+  different networks: device certificates, the op log, 2 writers moving the same card offline then
+  reconnecting; check convergence and that an invalid op is refused. Measure binary size, memory and
+  time to sync 10,000 operations.
+- **S2, git refs.** Per-device refs on a scratch repository on GitHub and GitLab: push/fetch cost,
+  ref count growth, age encryption, a member without push rights.
+- **S3, packaging.** Cross-compile for linux x64/arm64 and macOS arm64 in CI; ship in the .deb,
+  AppImage, Docker image and Electron; measure CI time added.
+- **S1b, my devices.** On PC-Yeyo and PC-Rati: enrol a device, forward a page and an event stream
+  from one core to the other over iroh, PC-Rati off then on again; measure the added latency against
+  today's HTTPS gateway.
+- **S4, wake and claims.** A claim renewed by the core, a message that wakes a chat through the CLI's
+  documented input, with the policy refusing and allowing.
+- **S5, memory search.** Index this repository's own `docs/` decisions and plans and the journal of
+  the owner's projects in FTS5; write 30 real questions (half in Spanish) with the entry that should
+  answer each; measure recall@5 with `unicode61` alone, with Porter, and with Tantivy's stemmers.
+  Choose the tokenizer from the numbers.
+  Also check, against the CLI in use, where its auto memory lives per account and what it loads, and
+  render a user memory entry from one device into the other's memory files.
+
+## 11. Risks, from prior art
+
+- **Locks that agents hold** collapse throughput (Cursor, 20 agents down to the work of 1–3) →
+  Claudio takes, renews and releases claims; they expire; they cover items and branches, not files;
+  one worktree per item stays the isolation.
+- **Agents coordinate badly by messages** (CooperBench, 2026) → structure first (assignee, claims,
+  worktrees), messages as a complement.
+- **Access control without a server** is an open research area (Keyhive, Kleppmann's PaPoC 2025
+  keynote) → single signer, per-operation validation; rules between one person's own devices stay
+  cooperative and are said to be.
+- **Concurrent revocation**: an operation signed just before a member's removal arrives after it →
+  validate against the chain position the op names, refuse ops after removal.
+- **Tool growth**: Beads grew heavy (Dolt, leases, HTTP API); git-bug struggles to keep maintainers →
+  keep the op set small and versioned (`v1` in the ref path).
+- **iroh**: the core is 1.0 and wire-stable; iroh-gossip and iroh-docs are 0.x and gossip will break
+  its protocol before 1.0 → use only core iroh.
+- **CRDT libraries' maturity**: Loro's 1.13.9 changelog fixes a movable-tree divergence → not on the
+  critical path (§7.2).
+- **Ref sprawl** on big repositories → one ref per device and project, compacted snapshots.
+- **Stale and contradictory memory** is where agent-memory systems score worst (MEME, 2026) →
+  `supersedes` on decisions, approval by a person, lessons' decay.
+- **Vocabulary mismatch** in BM25 (a Spanish question, an English entry) → agents query in English,
+  S5 measures it, embeddings or Tantivy stemmers as the measured fallback.
+- **Memory as an injection path**: a teammate's approved entry reaches my agents → fenced as
+  untrusted, never handed to `bypassPermissions` chats unasked.
+
+## 12. Open questions
+
+Answered on 2026-12-16 and moved into §2 and §6.0: key recovery (both ways), several assignees,
+encryption always on, the use of Servers phase 2 must keep, approval of project memory (any member by
+default, and the owner may restrict it to some members), and the three memory levels.
+
+None for now; the spikes will raise their own.
+
+## 13. Sources
+
+Checked 2026-12-16: [Claude Code agent teams](https://code.claude.com/docs/en/agent-teams.md) ·
+[Cursor, self-driving codebases](https://cursor.com/fr/blog/self-driving-codebases) ·
+[CooperBench](https://arxiv.org/html/2601.13295v1) ·
+[Before the Pull Request (grite)](https://arxiv.org/html/2606.19616) ·
+[grite](https://github.com/neul-labs/grite) · [Beads](https://github.com/steveyegge/beads) ·
+[Thoughtworks Radar, Beads](https://www.thoughtworks.com/en-cl/radar/tools/beads) ·
+[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail) ·
+[Keyhive](https://www.inkandswitch.com/keyhive/notebook/01/) ·
+[Kleppmann, PaPoC 2025](https://martin.kleppmann.com/2025/03/31/papoc-keynote-byzantine.html) ·
+[p2panda](https://github.com/p2panda/p2panda) · [any-sync](https://github.com/anyproto/any-sync) ·
+[iroh 1.0](https://iroh.computer/blog/v1) ·
+[iroh-gossip road to 1.0](https://www.iroh.computer/blog/iroh-gossip-road-to-1-0) ·
+[Loro](https://github.com/loro-dev/loro) · [y-octo](https://github.com/y-crdt/y-octo) ·
+[A2A](https://github.com/a2aproject/A2A) · [SQLite FTS5](https://sqlite.org/fts5.html) ·
+[Turso, beyond FTS5 (Tantivy)](https://turso.tech/blog/beyond-fts5) ·
+[MEME, evolving memory evaluation](https://arxiv.org/pdf/2605.12477) ·
+[mem0, memory retrieval strategies](https://mem0.ai/library/context-engineering/memory-retrieval-strategies-for-ai-agents) · [Habr, CRDT conflicts](https://habr.com/en/articles/946722) ·
+[davidloor.com, agents overwriting each other](https://davidloor.com/es/blog/how-to-keep-multiple-coding-agents-from-overwriting-each-other).
+
+## Related
+
+[[collaborators.md]] · [[plans/collaborators.md]] · [[servers.md]] · [[plans/claudio-servers.md]] ·
+[[work-items.md]] · [[team-and-flow.md]] · [[claudio-mcp-server.md]] · [[accounts.md]] ·
+[[security-model.md]] · [[lessons.md]]
