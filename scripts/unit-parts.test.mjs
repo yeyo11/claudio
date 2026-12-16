@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileSeconds } from './test-timings-reporter.mjs';
-import { compareTimings, expandGlobs, globToMatcher, mergeTimings, parsePackageTest, parseRootTest, partFiles } from './unit-parts.mjs';
+import { compareDocReaders, compareTimings, expandGlobs, globToMatcher, mergeTimings, parsePackageTest, parseRootTest, partFiles, readsDocs } from './unit-parts.mjs';
 
 test('the root test script yields its packages in order and the command after them', () => {
   const parsed = parseRootTest('pnpm --filter @claudio/shared --filter @claudio/core test && node --test e2e/fake-cli/claude.test.mjs');
@@ -85,4 +85,36 @@ test('the timings reporter keeps one entry per file, from the event named by the
     yield { type: 'test:complete', data: { file: `${cwd}/test/a.test.ts`, nesting: 0, name: 'test/a.test.ts', details: { duration_ms: 20 } } };
   }
   assert.deepEqual(await fileSeconds(events(), cwd), { 'test/a.test.ts': 0.1, 'test/db.test.ts': 12.3 });
+});
+
+// The samples are built at run time: written out whole, they would make this file a docs reader too
+const opened = (quote, path) => `readFileSync(new URL(${quote}${path}${quote}, import.meta.url), 'utf8')`;
+const joined = (root, path) => `readFileSync(join(${root}, '${path}'), 'utf8')`;
+
+test("a test that opens the repository's docs or a top-level Markdown file is a docs reader", () => {
+  assert.ok(readsDocs(opened("'", '../../../docs/rest-api.md')));
+  assert.ok(readsDocs(opened('`', '../../../docs/design-system/illustrations/offline.svg')));
+  assert.ok(readsDocs(opened("'", '../../README.md')));
+  assert.ok(readsDocs(joined('REPO', 'docs/status.md')));
+  assert.ok(readsDocs(joined('ROOT', 'CONTRIBUTING.md')));
+});
+
+test('docs a test writes in a temp directory, or names as data, are not reads of the repository', () => {
+  assert.ok(!readsDocs("writeFileSync(join(dir, 'docs', 'specs', 'board.md'), '# Board');"));
+  assert.ok(!readsDocs("writeFileSync(join(root, 'README.md'), '# shop');"));
+  assert.ok(!readsDocs("assert.equal(liveFile('../../README.md', where, paths), 'README.md');"));
+  assert.ok(!readsDocs("new URL('../../../packages/core/test/fixtures/fake-claude.mjs', import.meta.url)"));
+  assert.ok(!readsDocs("{ root: 'docs', exists: true }"));
+});
+
+test('a docs reader missing from the list, and a listed file gone or no longer reading docs, are reported', () => {
+  const exists = (f) => f !== 'a/test/gone.test.ts';
+  const listed = ['a/test/doc.test.ts', 'a/test/gone.test.ts', 'b/test/was.test.ts'];
+  const readers = ['a/test/doc.test.ts', 'c/test/new.test.ts'];
+  assert.deepEqual(compareDocReaders(listed, readers, exists), {
+    unlisted: ['c/test/new.test.ts'],
+    gone: ['a/test/gone.test.ts'],
+    stale: ['b/test/was.test.ts'],
+  });
+  assert.deepEqual(compareDocReaders(['a/test/doc.test.ts'], ['a/test/doc.test.ts'], exists), { unlisted: [], gone: [], stale: [] });
 });

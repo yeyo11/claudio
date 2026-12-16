@@ -7,17 +7,19 @@
 //   node scripts/unit-tests.mjs core 1/2 [--timings <file>]   part 1 of the core's files, by recorded time
 //   node scripts/unit-tests.mjs api                           one package on its own
 //   node scripts/unit-tests.mjs rest                          every other package, then the root's tail
-//   node scripts/unit-tests.mjs --check                       the parts cover `pnpm test`, the table every file
+//   node scripts/unit-tests.mjs docs                          only the test files that read docs/ (DOC_TESTS)
+//   node scripts/unit-tests.mjs --check                       the parts cover `pnpm test`, the table every file,
+//                                                             and DOC_TESTS every test file that reads docs
 //   node scripts/unit-tests.mjs --record core <file>...       rebuild the core's table from measured runs
 //
 // `--timings` makes a split part also write each file's measured seconds (scripts/test-timings-reporter.mjs);
 // CI uploads them, and `--record` folds them back into scripts/unit-timings.json.
-import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseShard } from '../e2e/shards.mjs';
-import { compareTimings, expandGlobs, mergeTimings, parsePackageTest, parseRootTest, partFiles } from './unit-parts.mjs';
+import { compareDocReaders, compareTimings, expandGlobs, mergeTimings, parsePackageTest, parseRootTest, partFiles, readsDocs } from './unit-parts.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TABLE = join(ROOT, 'scripts/unit-timings.json');
@@ -28,6 +30,17 @@ const REPORTER = join(ROOT, 'scripts/test-timings-reporter.mjs');
 const PARTS = {
   core: { pkg: '@claudio/core', dir: 'packages/core', split: true },
   api: { pkg: '@claudio/api', dir: 'apps/api', split: false },
+};
+
+// The test files that read the repository's documentation, by package: all a pull request that
+// changes only docs/ or Markdown can break besides docs/status.md's counts, so CI's docs-only path
+// runs these and skips the other unit tests (docs/decisions/ci-docs-path-and-drafts.md). Listed by
+// hand rather than found at run time so the path stays a plain list; `--check` fails when a test
+// file reads docs and is not here, or an entry no longer does.
+const DOC_TESTS = {
+  'apps/api': ['test/rest-api-doc.test.ts'],
+  'apps/desktop': ['test/pages.test.ts', 'test/splash.test.ts'],
+  'packages/core': ['test/chat-notes.test.ts'],
 };
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -83,11 +96,39 @@ function check() {
     }
     if (extra.length > 0) problems.push(`scripts/unit-timings.json lists ${name} test file(s) that no longer exist: ${extra.join(', ')}. Remove them.`);
   }
+  problems.push(...checkDocTests());
   if (problems.length > 0) {
     for (const p of problems) console.error(`✗ ${p}`);
     process.exit(1);
   }
-  console.log(`✓ the CI parts cover pnpm test, and scripts/unit-timings.json lists every file of ${Object.keys(PARTS).filter((n) => PARTS[n]?.split).join(', ')}`);
+  console.log(`✓ the CI parts cover pnpm test, scripts/unit-timings.json lists every file of ${Object.keys(PARTS).filter((n) => PARTS[n]?.split).join(', ')}, and DOC_TESTS every test that reads docs`);
+}
+
+function checkDocTests() {
+  const listed = Object.entries(DOC_TESTS).flatMap(([dir, files]) => files.map((f) => `${dir}/${f}`));
+  // Tracked test files of every kind, so a reader in a package added later is found too
+  const tests = execFileSync('git', ['ls-files', '--', '*.test.ts', '*.test.tsx', '*.test.mjs'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\n')
+    .filter(Boolean);
+  const readers = tests.filter((f) => existsSync(join(ROOT, f)) && readsDocs(readFileSync(join(ROOT, f), 'utf8')));
+  const { unlisted, gone, stale } = compareDocReaders(listed, readers, (f) => existsSync(join(ROOT, f)));
+  const problems = [];
+  if (unlisted.length > 0) {
+    problems.push(`test file(s) read docs/ but are not in DOC_TESTS of scripts/unit-tests.mjs, so a docs-only pull request would not run them: ${unlisted.join(', ')}. Add each under its package.`);
+  }
+  if (gone.length > 0) problems.push(`DOC_TESTS of scripts/unit-tests.mjs lists test file(s) that no longer exist: ${gone.join(', ')}. Remove them.`);
+  if (stale.length > 0) problems.push(`DOC_TESTS of scripts/unit-tests.mjs lists test file(s) that no longer read docs/: ${stale.join(', ')}. Remove them.`);
+  return problems;
+}
+
+function runDocs() {
+  for (const [dir, files] of Object.entries(DOC_TESTS)) {
+    const { command } = parsePackageTest(readJson(join(ROOT, dir, 'package.json')).scripts?.test);
+    const [cmd, ...args] = command;
+    const pkgDir = join(ROOT, dir);
+    const PATH = [join(pkgDir, 'node_modules/.bin'), join(ROOT, 'node_modules/.bin'), process.env.PATH].join(delimiter);
+    run(cmd, [...args, ...files], { cwd: pkgDir, env: { ...process.env, PATH } });
+  }
 }
 
 function record(name, paths) {
@@ -133,10 +174,11 @@ const [first, ...rest] = process.argv.slice(2);
 if (first === '--check') check();
 else if (first === '--record') record(rest[0], rest.slice(1));
 else if (first === 'rest') runRest();
+else if (first === 'docs') runDocs();
 else if (first && PARTS[first]) {
   const part = PARTS[first];
   if (part.split) {
     const at = rest.indexOf('--timings');
     runSplit(first, part, rest[0], at >= 0 ? rest[at + 1] : undefined);
   } else run('pnpm', ['--filter', part.pkg, 'test']);
-} else fail(`usage: node scripts/unit-tests.mjs <${[...Object.keys(PARTS), 'rest'].join('|')}> [k/N] [--timings <file>] | --check | --record <part> <file>...`);
+} else fail(`usage: node scripts/unit-tests.mjs <${[...Object.keys(PARTS), 'rest', 'docs'].join('|')}> [k/N] [--timings <file>] | --check | --record <part> <file>...`);
