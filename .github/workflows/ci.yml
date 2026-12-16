@@ -30,7 +30,7 @@ env:
 # side: `static` (seconds-long checks, then the audit, the image and the e2e runner's own tests),
 # the core's tests in two parts, the API's, and the other packages'. Tiny steps stay batched in
 # `static`, since each job pays about half a minute of checkout and install. A full run starts 10
-# jobs plus the `test` gate; the plan caps it at 12 with the e2e shards it adds later.
+# jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap.
 jobs:
   # Which jobs a change needs. A pull request that touches only documentation (docs/, or Markdown
   # anywhere) cannot change what the browser sees, so it skips the e2e shards and still gets its
@@ -247,13 +247,13 @@ jobs:
       - name: The other packages' tests and the fake CLI's
         run: node scripts/unit-tests.mjs rest
 
-  # The e2e suite, on 4 shards side by side, from e2e.yml.
+  # The e2e suite, on 6 shards side by side, from e2e.yml.
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
     with:
-      shards: '[1, 2, 3, 4]'
+      shards: '[1, 2, 3, 4, 5, 6]'
 
   # The one check main is protected on. It stands for the jobs above: every job passed, and the e2e
   # shards passed, or were skipped because the change did not need them. Named `test` so branch

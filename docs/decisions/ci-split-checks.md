@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T22:00:00Z
-updated_at: 2026-12-16T22:00:00Z
+updated_at: 2026-12-17T00:30:00Z
 tags:
     - decision
     - ci
@@ -25,7 +25,7 @@ OpenAPI checks, so a deterministic mistake waited 17 minutes to be reported, and
 | `unit-core (1/2)`, `unit-core (2/2)` | the core's test files, cut in two by recorded seconds | the core was a 10-minute window alone |
 | `unit-api` | the API's tests | the second longest package |
 | `unit-rest` | every other package of `pnpm test` and the fake CLI's tests | about as long as one core part |
-| `e2e (k/4)` | the browser suite, from `e2e.yml` | as before |
+| `e2e (k/6)` | the browser suite, from `e2e.yml` | six shards since the balance of #233 (four before) |
 | `test` | the aggregate gate, the only required check | needs every job above and fails if any did not pass |
 
 `docker` joined `static` and `e2e / plan` is gone: `e2e.yml` takes its shards as a JSON list

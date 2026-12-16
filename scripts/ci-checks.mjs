@@ -22,8 +22,10 @@ const steps = [
   { id: 'docs-status', groups: ['fast'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
   { id: 'unit-parts', groups: ['fast'], name: "The unit-test split's own tests", cmd: 'node', args: ['--test', 'scripts/unit-parts.test.mjs'] },
   { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, and scripts/unit-timings.json every split file", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
+  // The CI shards are split on this table; a spec missing from it used to weigh the median in silence
+  { id: 'e2e-timings', groups: ['fast'], name: 'e2e/timings.json has a timing for every spec and none for a gone one', cmd: 'node', args: ['e2e/timings-update.mjs', '--check'] },
   { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
-  { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/harness.test.mjs'] },
+  { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/timings.test.mjs', 'e2e/harness.test.mjs'] },
 ];
 
 const at = process.argv.indexOf('--only');
