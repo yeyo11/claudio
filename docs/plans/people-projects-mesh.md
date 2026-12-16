@@ -159,7 +159,29 @@ normal prompt into the chat through the CLI's documented input, marked as coming
 Third-party text is fenced as untrusted, as `collab_*` tools do today, and never reaches a chat in
 `bypassPermissions` unasked.
 
-### 5.4 A2A
+### 5.4 How these messages look in a chat
+
+Asked by the owner on 2026-12-16. Messages between subagents of one session are already drawn as the
+agent message card (`.agent-msg`, `AgentMessageCard` in
+`packages/chat-ui/src/components/AgentMessages.tsx`, [design-system.md](../design-system.md#agent-messages-and-claudios-system-rows)):
+full width, `--bg-2`, the violet `--accent-2` rail that marks agents, a head reading
+`glyph · sender → receiver · tag · time`, a body folded to three lines. A message that crossed a
+machine or a person **reuses that card** and must be told apart **at a glance**:
+
+| Scope | What it adds to the card |
+| --- | --- |
+| Same session (today) | nothing |
+| Another of **my machines** | the sender's **device mark** in the head before its name (the device's monogram in its colour token, never a status hue) and the device name ("backend · PC-Rati"); the rail keeps the agents' violet |
+| **Another person's** agent | the person's **round avatar** in the head (people are round, roles are squircles, as on the board), "Ana · backend · PC-Ana", the existing quiet `.agent-msg-note` line saying it is a teammate's text read as data, and a rail variant that sets it apart from my own agents |
+| Sent by me to another machine or person | the same marks on the receiver's side of the arrow, and the delivery state (queued while the peer is off, delivered, read, **woke its agent**) |
+
+Rules that hold whatever the design round picks: the difference is never colour alone (a mark or a
+word with it, as every status is); no new gradient or moving element (a message is not live
+work); the receiver's machine or person is a link to its presence; Spanish and English copy through
+i18n. The exact marks, the rail variant and the phone layout are chosen in phase 4's design round
+(`design-with-references`, then `claudio-ui`), with the owner, before any code.
+
+### 5.5 A2A
 
 A2A 1.0 (March 2026, now under the Agentic AI Foundation) describes agents through agent cards and
 tasks over HTTP. Nothing in this plan needs it inside Claudio. It stays an option for exposing a
