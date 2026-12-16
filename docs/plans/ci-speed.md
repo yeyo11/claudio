@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T18:30:00Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-17T01:00:00Z
 tags:
     - plan
     - ci
@@ -12,9 +12,10 @@ tags:
 # Plan: a fast, trustworthy CI
 
 Status: **in progress** (2026-12-16). The owner chose phases 1 to 7, dropped phase 8 and set the
-stretch budget as the target (§6). Phase 1 is merged (#232); phases 2 (#231), 3 (#233) and the
-unit-test half of 4 (#234, #235, #237) are built. On 2026-12-16 the owner widened the plan to the
-local flow, where several agents verify on one machine (§7), and chose phases L1 to L6.
+stretch budget as the target (§6). Merged: phase 1 (#232), phase 2 (#231), phase 3 (#233), and
+part of phase 4 (#234, #235, #237, #238, #240, #242). The first run with phases 2 and 3 took 9.7
+minutes to green (17.0 before). On 2026-12-16 the owner widened the plan to the local flow, where
+several agents verify on one machine (§7), and chose phases L1 to L6.
 Was: **proposed** (2026-12-16). Agents now open most pull requests, and
 every one of them waits on CI. The owner wants that wait short, and wants a red run to mean a real
 failure. This plan gives the diagnosis with our own numbers, what other teams did and what it cost
