@@ -23,6 +23,7 @@ import { ReviewsError, type ReviewsService, type ReviewsTarget } from './hosts/r
 import type { PaceOutcome } from './hosts/pacer.ts';
 import { ADDRESS_REFUSALS, addressPromptFor, codeHostAdapter, failingChecks, fixPromptFor, HostFactsCache, threadsToAddress, type ChecksFailingNotice } from './pull-requests.ts';
 import { hostOf } from './work-item-rows.ts';
+import { rollback } from './rollback.ts';
 import { errorMessage } from '@claudio/shared';
 
 /**
@@ -553,7 +554,7 @@ export class OrchestrationPullRequestService {
           .run(new Date(now + CLAIM_TTL).toISOString(), row.id, new Date(now).toISOString()).changes === 1;
       this.sql.exec('COMMIT');
     } catch (err) {
-      this.sql.exec('ROLLBACK');
+      rollback(this.sql);
       throw err;
     }
     if (!claimed) return 'skipped';

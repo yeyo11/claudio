@@ -71,7 +71,7 @@ jobs:
     # minutes, of which `pnpm test` is 2.6 to 3.9 (main runs 37197153734 and 37459090109, 2026-10-06).
     # About 2.5x the slowest, rounded up to 5 minutes, so a slow runner does not fail a run that was
     # going to pass. A test that hangs fails on its own long before: every package's runner has a
-    # per-test timeout and forces its exit (CW-27). By 2026-11-10 the job took 19 minutes (PR #106,
+    # per-test timeout (CW-27), and no test leaves a handle open, so each runner ends by itself. By 2026-11-10 the job took 19 minutes (PR #106,
     # run 42881962365) against that limit of 20, and lint joined it: 30 keeps the same margin rule
     timeout-minutes: 30
     steps:

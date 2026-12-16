@@ -90,6 +90,10 @@ export default async ({ page, api, check, dirs }) => {
     const ruleOf = async () => (await api.get('/accounts/policies')).body.find((p) => p.projects.includes(projectId)) ?? null;
     check((await ruleOf()) !== null, 'Add a rule creates a policy for the project');
 
+    // The card is disabled while a change of the rule is on its way. The API answers with the new rule
+    // before the page has its answer, so each step waits for the card too
+    const cardIdle = () => page.waitFor(`return document.querySelector('.project-rule-card button[aria-label="Preferred account"]')?.disabled === false`, { label: 'the rule card ready for the next change' });
+
     // B may not work here: its switch off
     await page.eval(`[...document.querySelectorAll('.project-rule-accounts label')].find((l) => l.textContent.includes('e2e-config-b'))?.querySelector('button')?.click(); return true;`);
     let rule = null;
@@ -100,6 +104,7 @@ export default async ({ page, api, check, dirs }) => {
     }
     check(Array.isArray(rule?.order) && rule.order.includes(a.body.id) && !rule.order.includes(b.body.id), `the rule allows every account but the one turned off (${JSON.stringify(rule?.order)})`);
 
+    await cardIdle();
     await page.select('.project-rule-card button[aria-label="Preferred account"]', 'e2e-config-a');
     for (let i = 0; i < 20 && rule?.preferred !== a.body.id; i++) {
       await sleep(250);
@@ -107,6 +112,7 @@ export default async ({ page, api, check, dirs }) => {
     }
     check(rule?.preferred === a.body.id, `the preferred account is saved (${rule?.preferred})`);
 
+    await cardIdle();
     await page.eval(`[...document.querySelectorAll('.project-rule-card label')].find((l) => l.textContent.includes('Keep headroom'))?.querySelector('button')?.click(); return true;`);
     for (let i = 0; i < 20 && !rule?.reserve; i++) {
       await sleep(250);

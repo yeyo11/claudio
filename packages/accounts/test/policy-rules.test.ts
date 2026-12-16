@@ -99,10 +99,10 @@ describe('project rules in a policy', () => {
     assert.deepEqual(after?.order, [a]);
     // The reserve sits on the first of the order now
     assert.deepEqual(after?.reserve, { percent: 10 });
+    // The last account the rule allows takes the rule with it: an empty order would allow none
     await s.remove(a);
-    const empty = s.policyFor('rm');
-    assert.equal(empty?.id, p.id);
-    assert.equal(empty?.reserve, undefined);
+    assert.equal(s.policyFor('rm'), null);
+    assert.equal(s.policies().some((x) => x.id === p.id), false);
   });
 
   it('reads a hand-edited file defensively: a bad preferred or reserve is dropped, not trusted', async () => {
@@ -119,6 +119,22 @@ describe('project rules in a policy', () => {
     assert.equal(read?.preferred, undefined);
     assert.equal(read?.reserve, undefined);
     assert.equal(read?.strictConfig, undefined);
+  });
+
+  it('a stored rule with an empty order, which older removals left behind, is dropped on load', async () => {
+    const { s, a } = await withAccounts();
+    const kept = await s.createPolicy({ projects: ['order-kept'], order: [a] });
+    const broken = await s.createPolicy({ projects: ['order-empty'], order: [a] });
+    const { readFileSync } = await import('node:fs');
+    const file = join(dataDir, 'accounts.json');
+    const doc = JSON.parse(readFileSync(file, 'utf8')) as { policies: Record<string, unknown>[] };
+    const mine = doc.policies.find((x) => x.id === broken.id);
+    assert.ok(mine);
+    mine.order = [];
+    writeFileSync(file, JSON.stringify(doc));
+    const read = open();
+    assert.equal(read.policyFor('order-empty'), null);
+    assert.deepEqual(read.policyFor('order-kept')?.order, [a]);
   });
 
   it('allowsAccount: no rule allows every account, a rule allows what its order lists', () => {

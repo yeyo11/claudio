@@ -32,6 +32,7 @@ import {
 } from './code-host.ts';
 import type { HostResult } from './exec.ts';
 import { firstLine } from './redact.ts';
+import { rollback } from '../rollback.ts';
 
 // What a change request's review needs beyond the adapters: the threads cached by head, the person's
 // draft review as rows, one review posted with a marker and recovered after a timeout, replies,
@@ -451,7 +452,7 @@ export class ReviewsService {
       for (const draftId of ids) remove.run(draftId);
       this.deps.db.exec('COMMIT');
     } catch (error) {
-      this.deps.db.exec('ROLLBACK');
+      rollback(this.deps.db);
       throw error;
     }
   }

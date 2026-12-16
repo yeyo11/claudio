@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { BridgeNextResponse, BridgeReport, ChatMessageSource, ChatPendingMessage, MessageDelivery, MessageUndeliveredReason, SubagentMessageReceipt } from '@claudio/shared';
+import { rollback } from './rollback.ts';
 
 /**
  * Messages written straight to one subagent of a chat (docs/agent-messages.md, D2 of
@@ -171,7 +172,7 @@ export class AgentMessages {
         .run(id, chatId, agentId, message.source, message.words, message.text, at);
       this.sql.exec('COMMIT');
     } catch (err) {
-      this.sql.exec('ROLLBACK');
+      rollback(this.sql);
       throw err;
     }
     this.listed.add(chatId);
