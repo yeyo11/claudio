@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileSeconds } from './test-timings-reporter.mjs';
 import { compareTimings, expandGlobs, globToMatcher, mergeTimings, parsePackageTest, parseRootTest, partFiles } from './unit-parts.mjs';
 
 test('the root test script yields its packages in order and the command after them', () => {
@@ -71,4 +72,17 @@ test('measured runs rebuild the table for the current files only, and refuse to 
   const merged = mergeTimings(['a', 'b'], [{ a: 3, gone: 9 }, { b: 4, a: 5 }]);
   assert.deepEqual(merged, { a: 5, b: 4 });
   assert.throws(() => mergeTimings(['a', 'b'], [{ a: 3 }]), /no measurement for 1/);
+});
+
+test('the timings reporter keeps one entry per file, from the event named by the path it was given', async () => {
+  const cwd = '/repo/packages/core';
+  const file = `${cwd}/test/db.test.ts`;
+  async function* events() {
+    yield { type: 'test:complete', data: { file, nesting: 0, name: 'opens the database', details: { duration_ms: 900 } } };
+    yield { type: 'test:complete', data: { file, nesting: 1, name: 'test/db.test.ts', details: { duration_ms: 50 } } };
+    yield { type: 'test:pass', data: { file, nesting: 0, name: 'test/db.test.ts', details: { duration_ms: 1 } } };
+    yield { type: 'test:complete', data: { file, nesting: 0, name: 'test/db.test.ts', details: { duration_ms: 12_345 } } };
+    yield { type: 'test:complete', data: { file: `${cwd}/test/a.test.ts`, nesting: 0, name: 'test/a.test.ts', details: { duration_ms: 20 } } };
+  }
+  assert.deepEqual(await fileSeconds(events(), cwd), { 'test/a.test.ts': 0.1, 'test/db.test.ts': 12.3 });
 });

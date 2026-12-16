@@ -242,9 +242,9 @@ jobs:
       - name: The other packages' tests and the fake CLI's
         run: node scripts/unit-tests.mjs rest
 
-      # The split without a browser, then the real runner over probe specs (scripts/ci-checks.mjs,
-      # the same list the pre-push gate runs)
-      - name: The e2e runner's own tests
+      # A build, then the split without a browser and the real runner over probe specs, which serves
+      # apps/web/dist (scripts/ci-checks.mjs, the same list the pre-push gate runs)
+      - name: The web build and the e2e runner's own tests
         run: node scripts/ci-checks.mjs --only runner
 
   # The e2e suite, on 4 shards side by side, from e2e.yml.

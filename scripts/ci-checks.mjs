@@ -9,27 +9,29 @@
 //
 // CI runs the groups in different jobs: the `fast` ones are deterministic and take seconds, so the
 // `static` job reports them within two minutes, while the runner's own tests take about four minutes
-// and run beside the unit tests. They used to run last in one serial job, so a stale docs/status.md
-// was reported after 17 minutes.
+// and run beside the unit tests, after a build of their own (they start the real server over
+// apps/web/dist, and the build takes seconds). They all used to run last in one serial job, so a
+// stale docs/status.md was reported after 17 minutes.
 //
 // Left out on purpose: `pnpm audit` (it asks the registry, and a new advisory against a dependency
 // fails any branch, so it stays CI's) and the e2e suite (its own `e2e` gate).
 import { spawnSync } from 'node:child_process';
 
 const steps = [
-  { id: 'openapi', group: 'fast', name: 'OpenAPI schemas are up to date with the shared types', cmd: 'pnpm', args: ['--filter', '@claudio/api', 'openapi:schemas', '--check'] },
-  { id: 'docs-status', group: 'fast', name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
-  { id: 'unit-parts', group: 'fast', name: "The unit-test split's own tests", cmd: 'node', args: ['--test', 'scripts/unit-parts.test.mjs'] },
-  { id: 'unit-parts-check', group: 'fast', name: "CI's unit-test parts cover pnpm test, and scripts/unit-timings.json every split file", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
-  { id: 'build', group: 'fast', name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
-  { id: 'runner', group: 'runner', name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/harness.test.mjs'] },
+  { id: 'openapi', groups: ['fast'], name: 'OpenAPI schemas are up to date with the shared types', cmd: 'pnpm', args: ['--filter', '@claudio/api', 'openapi:schemas', '--check'] },
+  { id: 'docs-status', groups: ['fast'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
+  { id: 'unit-parts', groups: ['fast'], name: "The unit-test split's own tests", cmd: 'node', args: ['--test', 'scripts/unit-parts.test.mjs'] },
+  { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, and scripts/unit-timings.json every split file", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
+  // In both groups, so `--only runner` builds first
+  { id: 'build', groups: ['fast', 'runner'], name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
+  { id: 'runner', groups: ['runner'], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/harness.test.mjs'] },
 ];
 
 const at = process.argv.indexOf('--only');
 const only = at >= 0 ? process.argv[at + 1] : undefined;
-const chosen = only === undefined ? steps : steps.filter((s) => s.group === only || s.id === only);
+const chosen = only === undefined ? steps : steps.filter((s) => s.groups.includes(only) || s.id === only);
 if (chosen.length === 0) {
-  const names = [...new Set([...steps.map((s) => s.group), ...steps.map((s) => s.id)])];
+  const names = [...new Set([...steps.flatMap((s) => s.groups), ...steps.map((s) => s.id)])];
   console.error(`ci-checks: --only takes one of ${names.join(', ')}, got: ${only ?? '(nothing)'}`);
   process.exit(2);
 }

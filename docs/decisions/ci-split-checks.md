@@ -24,7 +24,7 @@ OpenAPI checks, so a deterministic mistake waited 17 minutes to be reported, and
 | `static` | install, lint, typecheck, `ci-checks.mjs --only fast` (OpenAPI drift, `docs/status.md` counts, the unit-test split's table and its tests, the build), `pnpm audit`, then the image build and smoke test (skipped on release-please pull requests) | the fast deterministic failures report in about 2 minutes; the audit and the image come last, so they hide nothing |
 | `unit-core (1/2)`, `unit-core (2/2)` | the core's test files, cut in two by recorded seconds | the core was a 10-minute window alone |
 | `unit-api` | the API's tests | the second longest package |
-| `unit-rest` | every other package of `pnpm test` and the fake CLI's tests, then `ci-checks.mjs --only runner` (the e2e runner's own tests) | about as long as one core part |
+| `unit-rest` | every other package of `pnpm test` and the fake CLI's tests, then `ci-checks.mjs --only runner` (a build, then the e2e runner's own tests, which serve `apps/web/dist`) | about as long as one core part |
 | `e2e (k/4)` | the browser suite, from `e2e.yml` | as before |
 | `test` | the aggregate gate, the only required check | needs every job above and fails if any did not pass |
 
