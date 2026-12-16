@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-21T07:35:14Z
-updated_at: 2026-12-05T12:00:00Z
+updated_at: 2026-12-16T00:00:00Z
 tags:
     - deploy
     - docker
@@ -91,6 +91,15 @@ The compose file keeps its original volume names so an existing setup keeps its 
 prefixes them with the project name (`claudio_wrapper-data`…), which is the folder's name unless
 `COMPOSE_PROJECT_NAME` is set. Run from another folder, it would start with three empty volumes: set
 `COMPOSE_PROJECT_NAME` in `.env` once, before the first start.
+
+### Uploads are kept
+
+Files attached to messages live under `uploads/` in the data directory (`/data/uploads/` in the
+image), one folder per upload with the file and its `meta.json`. Nothing deletes them: not when their
+chat is deleted, retired or aged out by retention, so the folder only grows. Deleting an upload breaks
+whatever still refers to it: a chat that read it, a stored `/v1` response (its `input_items` silently
+lose the image) and a collaborator's share. Clearing the whole folder is only safe together with the
+data it belongs to: the chats, responses and shares that refer to it.
 
 ### In short
 

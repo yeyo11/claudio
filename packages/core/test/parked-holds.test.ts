@@ -184,12 +184,15 @@ test('a restarted server binds the port its running CLIs hold: the one most of t
   await Promise.all([one, two, three].map((p) => once(p, 'close')));
 });
 
-test('a chat with a CLI running keeps the files its start wrote when the next server starts', async () => {
+test('a chat with a CLI running keeps the files its start wrote when the next server starts', async (t) => {
   const config = { ...tempConfig(), claudeBin: FAKE, parked: { handoverSeconds: 300, scopes: false } };
   const db = new Db(config);
   const before = new ChatManager(config, db);
   const chat = before.start({ prompt: 'hello', cwd: config.workspaceDir });
-  await until(() => before.parked.held()[0], (p) => p !== undefined, 'the parked process');
+  const parked = (await until(() => before.parked.held()[0], (p) => p !== undefined, 'the parked process')) as ParkedProcess;
+  // Left running, the CLI keeps the runner open until the timeout. The hook covers an assertion that
+  // fails before the kill below; a clean shutdown detaches the process, and kill() is a no-op after it
+  t.after(() => parked.kill('SIGKILL'));
   const kept = writeChatExtrasConfigSync(config.dataDir, chat.id, { demo: { command: 'x' } });
   const strangers = writeChatExtrasConfigSync(config.dataDir, '99999999-2222-4333-8444-555555555555', { demo: { command: 'x' } });
   // Another server restores: the first one's process is held by a server that runs, so it is left alone
@@ -197,6 +200,9 @@ test('a chat with a CLI running keeps the files its start wrote when the next se
   await next.restore(new SessionStore(config));
   assert.equal(existsSync(kept), true, 'the running CLI still reads its --mcp-config');
   assert.equal(existsSync(strangers), false, 'a chat with no process has nothing to keep it');
+  const closed = once(parked, 'close');
+  parked.kill('SIGKILL');
+  await closed;
   await before.stopAll(500);
   await next.stopAll(500);
   db.close();

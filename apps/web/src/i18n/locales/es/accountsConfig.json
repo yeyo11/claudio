@@ -155,7 +155,9 @@
   },
   "remove": {
     "title": "¿Quitar {{name}}?",
-    "body": "Claudio olvida la cuenta y borra su directorio de configuración. Los chats iniciados en ella conservan sus transcripciones."
+    "body": "Claudio olvida la cuenta y borra su directorio de configuración. Los chats iniciados en ella conservan sus transcripciones.",
+    "policiesDeleted_one": "La política de rotación de {{projects}} solo permite esta cuenta, así que también se elimina y lo que gobernaba sigue los ajustes de rotación globales.",
+    "policiesDeleted_other": "Las políticas de rotación de {{projects}} solo permiten esta cuenta, así que también se eliminan y lo que gobernaban sigue los ajustes de rotación globales."
   },
   "holdOut": {
     "title": "¿Apartar {{name}}?",

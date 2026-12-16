@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { AccountCliUsage, AccountLimit, AccountOverageHints, ProviderLimitState, RateLimitWindow, ScopedRateLimit } from '@claudio/shared';
-import { writeAtomic } from './fs.ts';
+import { WriteQueue, writeAtomic } from './fs.ts';
 import { EXHAUSTED, NEAR } from './thresholds.ts';
 import { isRecord } from '@claudio/shared';
 
@@ -311,6 +311,8 @@ function covers(reading: Reading, refused: boolean): boolean {
  */
 export class Readings {
   private kept = new Map<string, Reading>();
+  /** Of two writes at once, the older one could finish last and stand on disk */
+  private readonly writes = new WriteQueue();
 
   constructor(private readonly file: string | null = null) {
     if (file && existsSync(file)) {
@@ -364,7 +366,10 @@ export class Readings {
   }
 
   private async persist(): Promise<void> {
-    if (this.file) await writeAtomic(this.file, `${JSON.stringify({ accounts: Object.fromEntries(this.kept) }, null, 2)}\n`);
+    const { file } = this;
+    if (!file) return;
+    const text = `${JSON.stringify({ accounts: Object.fromEntries(this.kept) }, null, 2)}\n`;
+    await this.writes.run(() => writeAtomic(file, text));
   }
 
   /** When the CLI last answered `get_usage` for the account (epoch ms), or null. */
