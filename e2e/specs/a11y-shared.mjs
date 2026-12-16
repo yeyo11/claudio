@@ -53,9 +53,6 @@ const SOFT = { '--ok': '--ok-soft', '--warn': '--warn-soft', '--bad': '--bad-sof
 
 export async function tokenContrast(page, theme, problems) {
   const names = [...SURFACES, ...TEXTS, ...Object.values(SOFT), '--accent-text', '--gradient-accent'];
-  // Called before the theme's first navigation: on a loaded machine the stylesheet may not apply yet,
-  // and every token then reads empty
-  await page.waitFor(`return getComputedStyle(document.documentElement).getPropertyValue('--gradient-accent').trim() !== ''`, { label: 'the theme tokens' });
   const values = await page.eval(
     `const cs = getComputedStyle(document.documentElement); return Object.fromEntries(${JSON.stringify(names)}.map((n) => [n, cs.getPropertyValue(n).trim()]))`,
   );
