@@ -444,10 +444,11 @@ tell a refused credential from an unreachable network. The four raw answers are 
   - `strictConfig`: rotate only among accounts that share the configuration of the account the work
     is on; stored only when true.
   - `PUT` replaces the whole rule and checks it again, so a field left out is removed. Removing an
-    account takes it out of `order`, clears it from `preferred`, and drops a reserve left with no
-    account (or on one another rule reserves) rather than keep one that protects nothing. A hand-edited
-    file is read defensively: a `preferred` that is not a string, a `reserve` out of range or a
-    `strictConfig` that is not `true` is read as absent.
+    account takes it out of `order`, clears it from `preferred`, drops a reserve left with no
+    account (or on one another rule reserves) rather than keep one that protects nothing, and deletes
+    a rule it was the last account of. A hand-edited file is read defensively: a `preferred` that is
+    not a string, a `reserve` out of range or a `strictConfig` that is not `true` is read as absent,
+    and a rule stored with `order: []` (what removals left before) is dropped.
   - **A pin never overrides a rule (D10).** A chat started, resumed or forked with an `account` the
     rule of its project does not allow is refused `409` with `code: account-not-allowed`, before a
     process or a chat exists; so is a person's switch from the composer, `409` with
@@ -660,9 +661,10 @@ tell a refused credential from an unreachable network. The four raw answers are 
   ids of those chats in `chats` (`AccountInUseResponse`): stop them or move them first. Before this
   a removed account made the next result of that chat throw inside the fold and take the server
   down.
-- **Removing the only account a rotation rule allows** answers `409 account-only-allowed` and names
-  the rule: with its `order` emptied the rule would allow no account, and the API itself refuses to
-  save such a rule. Add another account to the rule, or delete the rule, and remove it again.
+- **Removing the last account a project rule allows** deletes the rule with it: a rule whose `order`
+  emptied would allow no account (the API refuses to save one), and its projects go back to the
+  global rotation. The confirmation names the projects whose rule goes. A sign-in that is cancelled
+  or fails removes its new account the same way.
 
 Settings are `<data>/accounts.json` (`GET`/`PUT /accounts/settings`): `rotateOnLimit`, `threshold`,
 `hysteresis`, `cooldownSeconds`, `strategy`, `preferred` and `order`. Writes of that file, and of

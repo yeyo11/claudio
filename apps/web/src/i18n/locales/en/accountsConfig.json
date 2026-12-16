@@ -155,7 +155,9 @@
   },
   "remove": {
     "title": "Remove {{name}}?",
-    "body": "Claudio forgets the account and deletes its config directory. Chats already started on it keep their transcripts."
+    "body": "Claudio forgets the account and deletes its config directory. Chats already started on it keep their transcripts.",
+    "policiesDeleted_one": "The rotation policy of {{projects}} allows only this account, so it is deleted too: those projects go back to the global rotation settings.",
+    "policiesDeleted_other": "The rotation policies of {{projects}} allow only this account, so they are deleted too: those projects go back to the global rotation settings."
   },
   "holdOut": {
     "title": "Hold out {{name}}?",

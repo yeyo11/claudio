@@ -48,21 +48,9 @@ export class AccountInUseError extends Error {
   }
 }
 
-/**
- * Removing the only account a project's rotation rule allows: the rule would be left with an empty
- * `order`, which no account satisfies (the API refuses to save such a rule), so the project could
- * run on nothing. The person changes the rule first; `projects` names what it governs.
- */
-export class AccountOnlyAllowedError extends Error {
-  readonly statusCode = 409;
-  readonly reason = 'account-only-allowed';
-  constructor(
-    readonly account: string,
-    readonly rules: readonly string[],
-  ) {
-    super(`account ${account} is the only one allowed by ${rules.length === 1 ? 'a rotation rule' : `${rules.length} rotation rules`} (${rules.join(', ')}); change the rule${rules.length === 1 ? '' : 's'} first`);
-    this.name = 'AccountOnlyAllowedError';
-  }
+/** A rule whose `order` lists no account: it would allow none, so it is not kept */
+function emptied(policy: RotationPolicy): boolean {
+  return Array.isArray(policy.order) && policy.order.length === 0;
 }
 
 interface StoredAccount {
@@ -252,6 +240,8 @@ function parse(doc: Record<string, unknown>): Stored {
   const policies = Array.isArray(doc.policies)
     ? doc.policies
         .filter((p): p is RotationPolicy => isRecord(p) && typeof p.id === 'string' && Array.isArray(p.projects))
+        // What removals before the rule above left behind: a rule that allows no account is no rule
+        .filter((p) => !emptied(p))
         .map(({ looseChats, preferred, reserve, strictConfig, ...p }) => ({
           ...p,
           ...(looseChats === true ? { looseChats: true } : {}),
@@ -772,9 +762,6 @@ export class AccountStore {
     const a = this.entry(id);
     const live = this.opts.liveChatsOn?.(id) ?? [];
     if (live.length) throw new AccountInUseError(id, live);
-    // An `order` that would empty leaves a rule no account satisfies; the person widens or moves it first
-    const alone = this.stored.policies.filter((p) => p.order && p.order.length > 0 && p.order.every((x) => x === id)).map((p) => p.id);
-    if (alone.length) throw new AccountOnlyAllowedError(id, alone);
     const dir = this.dirOf(id);
     // Links first, so nothing below follows one into the default dir
     removeLinks(dir, this.defaultDir, a.links);
@@ -784,6 +771,9 @@ export class AccountStore {
       if (p.order) p.order = p.order.filter((x) => x !== id);
       if (p.preferred === id) delete p.preferred;
     }
+    // A rule left with an empty `order` would allow no account at all (and the API refuses to save
+    // one): the rule goes with the last account it allowed, and its projects follow the global rules
+    this.stored.policies = this.stored.policies.filter((p) => !emptied(p));
     this.settleReserves();
     const { settings } = this.stored;
     if (settings.preferred === id) settings.preferred = null;

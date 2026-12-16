@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AccountLimit, AccountsSettings } from '@claudio/shared';
-import { AccountInUseError, AccountOnlyAllowedError, AccountStore, barTone, choose, DEFAULT_ID, fold, isOut, NEAR, parseUsage, readingFromEvent, Readings } from '../src/index.ts';
+import { AccountInUseError, AccountStore, barTone, choose, DEFAULT_ID, fold, isOut, NEAR, parseUsage, readingFromEvent, Readings } from '../src/index.ts';
 import { cliLogin } from '../src/usage.ts';
 import { bare } from './bare-choice.ts';
 
@@ -132,26 +132,19 @@ describe('removing an account a live chat runs on', () => {
   });
 });
 
-describe('removing the only account a rotation rule allows', () => {
-  it('is refused with 409 account-only-allowed naming the rule, and a rule with other accounts just loses it', async () => {
+describe('removing the last account a rotation rule allows', () => {
+  it('deletes that rule, and a rule with other accounts just loses it', async () => {
     const s = store();
     const a = await s.add({ kind: 'token', alias: 'a', secret: 'sk-a' });
     const b = await s.add({ kind: 'token', alias: 'b', secret: 'sk-b' });
     const alone = await s.createPolicy({ projects: ['p1'], order: [a.id] });
     const shared = await s.createPolicy({ projects: ['p2'], order: [a.id, b.id] });
-    const refused = await s.remove(a.id).then(
-      () => assert.fail('removed the only allowed account'),
-      (e: unknown) => e,
-    );
-    assert.ok(refused instanceof AccountOnlyAllowedError);
-    assert.equal(refused.statusCode, 409);
-    assert.equal(refused.reason, 'account-only-allowed');
-    assert.deepEqual(refused.rules, [alone.id]);
-    assert.ok(s.find(a.id), 'still there');
-    assert.deepEqual(s.policies().find((p) => p.id === alone.id)?.order, [a.id], 'the rule is untouched');
-    await s.deletePolicy(alone.id);
+    const open = await s.createPolicy({ projects: ['p3'] });
     await s.remove(a.id);
+    assert.equal(s.find(a.id), null);
+    assert.equal(s.policies().find((p) => p.id === alone.id), undefined, 'a rule that would allow no account is gone');
     assert.deepEqual(s.policies().find((p) => p.id === shared.id)?.order, [b.id]);
+    assert.ok(s.policies().find((p) => p.id === open.id), 'a rule with no order allows any account and stays');
   });
 });
 

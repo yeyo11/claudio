@@ -10,7 +10,7 @@ import { Spinner } from '@claudio/ui/components/Spinner';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Card, Empty, ErrorBox, Skeleton, StatusBadge } from '@claudio/ui/components/ui';
 import { PageHeader } from '../components/PageHeader';
-import { formatDateTime, timeAgo, toMs } from '@claudio/ui/lib/format';
+import { formatDateTime, formatList, timeAgo, toMs } from '@claudio/ui/lib/format';
 import { accountName, accountUsable, reservesByAccount, sortAccounts, usageStale, useAccountView } from '../lib/accounts';
 import { AccountCard } from './accounts/AccountCard';
 import { AccountConfigDialog } from './accounts/AccountConfigDialog';
@@ -234,7 +234,14 @@ export function Accounts() {
     const account = data.find((a) => a.id === id);
     if (!account) return;
     const name = accountName(account);
-    void confirm({ title: t('remove.title', { name }), body: t('remove.body'), confirmLabel: t('common:actions.remove'), danger: true }).then(async (ok) => {
+    // A policy whose order lists only this account goes with it (it would allow none): named by what it governs
+    const orphaned = (policies.data ?? []).filter((policy) => policy.order && policy.order.length > 0 && policy.order.every((x) => x === id));
+    const governed = orphaned.flatMap((policy) => [
+      ...policy.projects.map((project) => projects.data?.find((p) => p.id === project)?.name ?? project),
+      ...(policy.looseChats ? [t('policies.looseChatsName')] : []),
+    ]);
+    const body = governed.length > 0 ? `${t('remove.body')} ${t('remove.policiesDeleted', { count: orphaned.length, projects: formatList(governed) })}` : t('remove.body');
+    void confirm({ title: t('remove.title', { name }), body, confirmLabel: t('common:actions.remove'), danger: true }).then(async (ok) => {
       if (ok) await act(t('toast.removed', { name }), t('toast.removeFailed', { name }), () => api.removeAccount(id));
     });
   };
