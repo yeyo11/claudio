@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-16T21:00:00Z
+updated_at: 2026-12-16T22:00:00Z
 tags:
     - development
     - e2e
@@ -108,9 +108,11 @@ queue and cache the agents on a machine share (`.sluice.toml`, 0.5.0 or later). 
 and `typecheck` before each commit, and `test` (`pnpm test` with `CI=1`) and `ci-checks` before each
 push, through the hooks in `.githooks/` (`git config core.hooksPath .githooks` once per clone;
 `sluice init` sets it). `ci-checks` is `scripts/ci-checks.mjs`: the OpenAPI drift, the
-`docs/status.md` counts, the build and the e2e runner's own tests, the same script CI's `checks` job
-calls, so a push runs every check of that job but `pnpm audit`. That job came to fail on checks only it ran
-(PR #106), which is why the two share one list. A tree that already passed is answered from the cache, so several agents verifying the same
+`docs/status.md` counts, the unit-test split's timing table, the build and the e2e runner's own
+tests, the same script CI's `static` job calls, so a push runs every check CI runs but `pnpm audit`
+and the image. CI's old `checks` job came to fail on checks only it ran (PR #106), which is why the
+two share one list. CI runs `pnpm test` in parts, through `scripts/unit-tests.mjs`
+([decisions/ci-split-checks.md](decisions/ci-split-checks.md)). A tree that already passed is answered from the cache, so several agents verifying the same
 commit run it once. Without `sluice` on the `PATH` the hooks do nothing. A fourth gate, `e2e`, has no
 hook: it runs the browser suite on demand ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)).
 An agent verifies with Sluice's `verify` tool instead of running the commands itself.
