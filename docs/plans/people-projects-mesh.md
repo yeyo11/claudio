@@ -337,6 +337,52 @@ authenticated channel, never a raw port. The branch travels through the git remo
 worktree is made on the target device from the pushed base and its result pushed back. A device that
 lacks the project's clone is not a candidate.
 
+### 7.6 My configuration follows me
+
+Asked by the owner on 2026-12-16: plugins, MCP servers, credentials and the other settings of their
+Claude accounts are synced between their devices, as far as the vendor allows, and **asked when a new
+device is enrolled**.
+
+**Builds on what exists.** On one machine Claudio already keeps several accounts' configuration in
+line ([accounts.md](../accounts.md),
+[plans/account-configuration-and-project-rules.md](account-configuration-and-project-rules.md)):
+links for files the CLI only reads, plugins reconciled with `claude plugin` commands, user MCP
+servers through the `--mcp-config` overlay, and MCP sign-ins copied by the S6 reconciler. Every one
+of them takes the **default account** as its source. Across devices the source becomes the
+**person's profile**: the desired state, kept as operations in the person's own log, synced to their
+devices only and encrypted to them. Each device applies it to its default account with those same
+reconcilers, which then carry it to its shared accounts as today. No new way of touching the CLI.
+
+| What | Travels | How it is applied on a device |
+| --- | --- | --- |
+| Plugins, marketplaces, enabled plugins | yes | `claude plugin marketplace add`, `plugin install/update/uninstall --scope user` (the plugin reconciler) |
+| User MCP servers | yes | `claude mcp add -s user` and the overlay; a stdio server whose command is not found here is listed as "not installed on this device", not broken |
+| User `CLAUDE.md`, rules, agents, skills, commands, output styles, `keybindings.json` | yes | written as the files the CLI reads |
+| `settings.json` (permissions, env without secrets, hooks) | yes, per key | merged per key; a hook whose script path does not exist here is reported, not run |
+| Claudio's own settings (rotation rules, presets, guards, decision points) | yes | Claudio's own JSON documents |
+| MCP sign-ins with no refresh token, or seen not to rotate | yes, opt-in | the S6 reconciler's copy rules, now with a device as the source |
+| MCP sign-ins that rotate their refresh token | **no** | a sign-in once per device: two devices refreshing one grant would revoke it for every one (S6) |
+| API keys and the vault's secrets (code hosts, trackers) | yes, opt-in per secret | the vault on each device, encrypted to the person's devices |
+| **Claude account logins** (`claudeAiOauth`) | **no** | the account *list* travels (names, labels, rules), and the new device asks to sign in to each one with the in-app sign-in; copying an OAuth login between machines is a second login of ours in all but name, and a rotating refresh token used from two devices signs both out |
+| Usage history, transcripts, the CLI's caches and state file | no | per device; transcripts only by the person's explicit share (§2) |
+
+**Enrolment asks**, one switch per row above that travels (all on by default except secrets, which
+are listed one by one), and can be changed later per device on the *Me* page. A headless box or a
+shared machine can take the plugins and settings without any secret.
+
+**Rules that keep it sane.**
+
+- **Per-item last writer wins**, with the device that made each change recorded; a change made in a
+  terminal `claude` outside Claudio is picked up by watching the default account's files and becomes
+  an operation, tagged so its application on the other devices is never read back as a new change
+  (no ping-pong).
+- **Platform-specific values** (paths, binaries, macOS and Linux) are kept per device when they
+  differ; the profile holds the shared part and each device's override.
+- **A canary per CLI version**, as `runCanary` does for the accounts, before any reconciler writes
+  on a device; a failing check stops that kind of write and says so.
+- **What the vendor does not allow is not synced**: anything the CLI keeps in an undocumented place
+  stays out unless a canary guards its format, as `mcpOAuth` is guarded today.
+
 ## 8. Language
 
 | Option | For | Against |
@@ -356,7 +402,8 @@ and nothing in this feature needs their rewrite.
      none of the mesh, so it can ship while the spikes run, and the shared memory of phase 3 only
      adds where entries come from.
 1. **Person and devices.** Person key, device certificates, *Me* page ("I am Jose, these are my
-   machines"), devices that find each other. Collaborators removed.
+   machines"), devices that find each other, and the person's profile with the enrolment questions
+   (§7.6). Collaborators removed.
 2. **My machines.** Every device as a daemon, presence and capacity, the device switcher and
    forwarding over iroh (§7.5), aggregated views, Update all my devices, placement of orchestration
    tasks. Servers is removed once the owner has used phase 2 from the phone to PC-Yeyo to PC-Rati,
@@ -380,6 +427,10 @@ Each phase is an orchestration with its own design round for the screens
   ref count growth, age encryption, a member without push rights.
 - **S3, packaging.** Cross-compile for linux x64/arm64 and macOS arm64 in CI; ship in the .deb,
   AppImage, Docker image and Electron; measure CI time added.
+- **S1c, my configuration.** Enrol PC-Rati with the profile of PC-Yeyo: plugins, user MCP servers,
+  user files and one non-rotating MCP sign-in applied through the existing reconcilers; a stdio
+  server missing on the target; a change made in a terminal `claude` on one device reaching the other
+  once and only once.
 - **S1b, my devices.** On PC-Yeyo and PC-Rati: enrol a device, forward a page and an event stream
   from one core to the other over iroh, PC-Rati off then on again; measure the added latency against
   today's HTTPS gateway.
