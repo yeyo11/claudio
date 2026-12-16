@@ -103,13 +103,13 @@ jobs:
       - name: OpenAPI drift, docs/status.md counts, build and the e2e runner's tests
         run: pnpm ci:checks
 
-  # The e2e suite, on 4 shards side by side, from e2e.yml.
+  # The e2e suite, on 6 shards side by side, from e2e.yml.
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
     with:
-      shards: 4
+      shards: 6
 
   # The one check main is protected on. It stands for the jobs above: the checks passed, and the e2e
   # shards passed, or were skipped because the change did not need them. Named `test` so branch

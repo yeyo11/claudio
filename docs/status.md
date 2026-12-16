@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-05T00:00:00Z
+updated_at: 2026-12-16T22:00:00Z
 tags:
     - status
     - project-state
@@ -25,7 +25,7 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Source | 1,975 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,679 lines of `packages/shared/src/types.ts` |
 | REST | 48 route files, documented as OpenAPI 3.1 and served at `/docs` |
 | Tests | 753 unit and integration test files, plus 112 browser specs under `e2e/specs/` |
-| CI | `ci.yml` (a `checks` job: advisories, OpenAPI drift, typecheck, tests, build, the e2e runner's own tests; the e2e suite on four `e2e (k/4)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate; the image smoke test), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
+| CI | `ci.yml` (a `checks` job: advisories, OpenAPI drift, typecheck, tests, build, the e2e runner's own tests; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate; the image smoke test), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
 `packages/core` drives the agent CLIs and owns the store, `packages/mcp` is Claudio's own MCP
@@ -365,7 +365,7 @@ The older run on `main` (`d6269c4`), with three specs that failed in the full su
 is in [Before launching](plans/redesign-night-shift.md#before-launching). The browser suite runs headless Chrome over CDP against an isolated
 wrapper, with a time limit per spec and per run so it cannot hang, split into shards that run side by
 side (`E2E_SHARDS`, [plans/verify-faster.md](plans/verify-faster.md#what-1-built)). CI runs all of it on
-every pull request, the e2e suite as four parallel shards, which it skips when a pull request changes
+every pull request, the e2e suite as six parallel shards, which it skips when a pull request changes
 only documentation ([plans/ci-e2e-shards.md](plans/ci-e2e-shards.md#what-was-built)), and additionally fails
 on a high-severity advisory in the dependency tree or on OpenAPI schemas that have drifted from the
 shared types — after changing `packages/shared/src/types.ts`, run

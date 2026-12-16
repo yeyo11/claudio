@@ -34,7 +34,7 @@ every pull request, on four shards. The decision is in `docs/decisions/e2e-throu
 
 ## In a pull request's CI
 
-CI runs the whole suite on four shards (`.github/workflows/e2e.yml`, called from `ci.yml`). When a
+CI runs the whole suite on six shards (`.github/workflows/e2e.yml`, called from `ci.yml`). When a
 shard fails, read it rather than guess: `gh run view <run id> --log-failed` for the end of the log,
 and `gh run download <run id> -n e2e-screenshots-<shard>` for its whole `e2e.log` and its
 screenshots. Then reproduce the failing spec through the `e2e` gate above.

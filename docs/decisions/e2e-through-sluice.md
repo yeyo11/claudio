@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-24T16:00:00Z
-updated_at: 2026-11-10T23:45:00Z
+updated_at: 2026-12-16T22:00:00Z
 tags:
     - decision
     - e2e
@@ -72,7 +72,7 @@ Every pull request still runs the whole suite on GitHub.
 
 ## What it does not change
 
-- GitHub decides: no pull request merges without the four e2e shards of `e2e.yml`.
+- GitHub decides: no pull request merges without the e2e shards of `e2e.yml` (six since 2026-12-16).
 - The live specs (`E2E_LIVE=1`) still need a logged-in CLI and a person.
 
 ## Agent marks in the gate (2026-11-10)
