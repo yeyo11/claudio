@@ -79,10 +79,10 @@ jobs:
   # the old job, hid lint, typecheck and the tests in 15 of its 22 failures (2026-11-11 to 12-16).
   static:
     runs-on: ubuntu-latest
-    # Setup, lint, typecheck and the fast checks took 64 s on this job's first green run (PR #231),
-    # the image 1 minute and the runner's tests 4.4: about 6.5 minutes. About 2.5x that, rounded up
-    # to 5 minutes, so a slow runner does not fail a run that was going to pass
-    timeout-minutes: 20
+    # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run, the image 1 minute and
+    # the runner's tests 3.7: 5.9 minutes. About 2.5x that, rounded up to 5 minutes, so a slow
+    # runner does not fail a run that was going to pass
+    timeout-minutes: 15
     steps:
       # Two commits, so the audit can tell whether the pull request changes dependencies
       - uses: actions/checkout@v7
@@ -172,9 +172,9 @@ jobs:
   unit-core:
     name: unit-core (${{ matrix.part }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # A part took 3.3 to 3.5 minutes with setup on PR #231's runs. About 2.5x that, rounded up to 5
-    # minutes. A hung test fails on its own first: the runner's per-test timeout is 4 minutes
-    timeout-minutes: 10
+    # A part took 3.3 to 4.2 minutes with setup on PR #231's runs. About 2.5x the slowest, rounded up
+    # to 5 minutes. A hung test fails on its own first: the runner's per-test timeout is 4 minutes
+    timeout-minutes: 15
     strategy:
       # Both parts report: a failure in one says nothing about the other's files
       fail-fast: false
@@ -208,8 +208,8 @@ jobs:
   # The API's tests, about 720 CPU-seconds.
   unit-api:
     runs-on: ubuntu-latest
-    # 4 minutes with setup on PR #231's run; about 2.5x that, rounded up to 5 minutes
-    timeout-minutes: 10
+    # 4 to 5.1 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -230,7 +230,7 @@ jobs:
   # here without a change to this file.
   unit-rest:
     runs-on: ubuntu-latest
-    # 4.1 minutes of tests plus setup on PR #231's run; about 2.5x that, rounded up to 5 minutes
+    # 3.4 to 4.4 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

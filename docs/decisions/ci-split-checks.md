@@ -70,6 +70,27 @@ matrix. A full run starts 10 jobs plus `test`, against 8 plus `test` before; the
 - The daily run and a manual one block, so main carries an advisory for at most a day.
 - No history to compare with blocks rather than lets through.
 
+## Measured on its pull request (#231)
+
+Two green runs of the split, against the old job's 17.6-minute median:
+
+| Job | Run 49878557511 (runner's tests in `unit-rest`) | Run 49881738435 (as built) |
+|---|---|---|
+| `static` | 2.1 min | 5.9 min (lint, typecheck and the fast checks done at 69 s) |
+| `unit-core (1/2)`, `(2/2)` | 3.3, 3.5 min (split by file count) | 4.2, 3.5 min (split by measured seconds) |
+| `unit-api` | 4.0 min | 5.1 min |
+| `unit-rest` | 8.8 min | 3.4 min |
+| slowest e2e shard | 13.2 min | 12.9 min |
+| run, wall | 13.5 min | 13.2 min |
+
+- The non-e2e leg went from 17.6 to 5.9 minutes; the e2e shards (phase 3) are now the time to green.
+- `harness.test.mjs` needs `apps/web/dist`: in the old job it ran after `pnpm build` by order alone.
+  Moved to `unit-rest` without a build, it was still waiting on its 90-second limits after 6.7 minutes. It
+  now runs last in `static`, which builds in its fast checks.
+- The same core part took 3.3 minutes on one run and 4.2 on the next with nearly the same files:
+  runner-to-runner variance is as large as the split's imbalance, so the table needs refreshing
+  only when files move a lot, not on every run.
+
 ## Risks
 
 - Two core parts change which files run side by side. A test that fails only after the split is a
