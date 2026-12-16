@@ -21,20 +21,26 @@ requests. Every PR waits on CI, and a red run must mean a real failure. Deliver,
    report back. Do not build any phase until the owner picks which ones.
 3. Then build the chosen phases, one pull request per phase unless they are trivially small.
 
-## Our CI today (measured 2026-12-16 on 37 recent runs)
+## Our CI today (measured 2026-12-16 over the last 100 `ci.yml` runs; details in `measurement.md`)
 
-- `.github/workflows/ci.yml` has a serial `checks` job of 16–22 min: `pnpm audit`, OpenAPI drift,
-  typecheck, unit tests, build, and the e2e runner's own tests, one after another.
-- The e2e suite (headless Chrome over CDP, `e2e/`) runs in 4 shards of 10–14 min each, split by
-  file, not by duration.
-- Whole run: median about 18 min, p95 about 30 min. 3 runs were retried, 2 failed, 3 cancelled.
-- Known flaky tests: `e2e/search.spec.mjs` (failed twice in CI, passes alone),
-  `decisions-tab.test.tsx` (hangs under load), `servers.test.ts` (LAN listener timeout), and
-  `e2e/harness.test.mjs` (port 9000 held locally).
-- Fork pull requests need a maintainer to approve their workflow runs.
-- `measurement.md`, if present, has the per-job and per-spec numbers and how they were taken.
-  Re-measure with `gh run list` / `gh api repos/yeyo11/claudio/actions/runs/<id>/jobs` rather than
-  trusting old numbers.
+- **The critical path is `checks`, not e2e.** `checks` takes 17.6 min median (p95 21.7 min), serial:
+  install, `pnpm audit`, lint 7 s, typecheck 41 s, `pnpm test` 751 s, `ci:checks` 229 s (of which
+  226 s is the e2e runner's own tests, `shards.test.mjs` and `harness.test.mjs`).
+- **`pnpm test`:** core 605 s and api 372 s dominate; 745 test files, about 2170 CPU-s on 4 vCPU.
+- **e2e:** 4 shards, already split longest-first by `e2e/shards.mjs` from `e2e/timings.json`, but the
+  table is stale (13 specs missing, several drifted over 40 %), so shard 2 takes 861 s against about
+  605 s for the others. The largest spec (`merge.spec.mjs`, 168 s) is the balancing floor.
+- **Wall time to green:** about 17.5 min median, 21.5 min p90 per attempt; about 59 job-minutes per
+  clean run, 117 per merged PR (1.96 runs per PR).
+- **Reliability:** `checks` failed 21 % of the time, and 15 of those 22 failures were `pnpm audit`,
+  which runs first and hides lint, typecheck and tests (it also kept the daily run on `main` red).
+  e2e shards failed 2.9 %. Flaky candidates: `search.spec`, `workflow-watchdog.test.ts`,
+  `apps/api/test/accounts.test.ts`, `db.test.ts` ("database is locked"),
+  `live-chat-guards.test.ts`, `accounts-config.spec`, `merge.spec` (axe contrast on a toast).
+- **Docs-only PRs** skip e2e but still pay the full `checks` and `docker`.
+- **Queueing** was only a problem on 2026-12-14, a burst of fork-PR runs (54 min max wait).
+- The measuring agent's estimate: splitting `checks`, regenerating timings and 5–6 shards would
+  bring time to green from about 17.5 to 9–11 min.
 
 ## What the research says (one line each; details and sources in the reports)
 
