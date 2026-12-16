@@ -281,7 +281,10 @@ describe('what a listing and a choice read', () => {
 });
 
 describe('writes of one document', () => {
-  const read = (file: string): any => JSON.parse(readFileSync(file, 'utf8'));
+  const read = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
+  const policiesIn = (file: string) => (read(file) as { policies: unknown[] }).policies;
+  const accountsIn = (file: string) => (read(file) as { accounts: Record<string, unknown> }).accounts;
+  const thresholdIn = (file: string) => (read(file) as { settings: { threshold?: number } }).settings.threshold;
 
   // Two writes in flight could finish in either order, and the older one then stood on disk
   it('changes made at once all reach accounts.json and limits.json', async () => {
@@ -294,8 +297,8 @@ describe('writes of one document', () => {
         ...ids.map((id) => s.createPolicy({ projects: [`/work/${id}`] })),
         ...ids.map((id) => readings.observe(id, { source: 'stream', status: 'allowed', windows: {}, at: NOW })),
       ]);
-      assert.equal(read(join(dataDir, 'accounts.json')).policies.length, ids.length);
-      assert.equal(Object.keys(read(join(dataDir, 'limits.json')).accounts).length, ids.length);
+      assert.equal(policiesIn(join(dataDir, 'accounts.json')).length, ids.length);
+      assert.equal(Object.keys(accountsIn(join(dataDir, 'limits.json'))).length, ids.length);
     }
   });
 
@@ -308,7 +311,7 @@ describe('writes of one document', () => {
     await saving;
     assert.equal(s.settings().threshold, 60);
     await s.setSettings({ hysteresis: 5 });
-    assert.equal(read(join(dataDir, 'accounts.json')).settings.threshold, 60);
+    assert.equal(thresholdIn(join(dataDir, 'accounts.json')), 60);
   });
 
   it('a reload while an account is being added or removed keeps the change', async () => {
@@ -337,6 +340,6 @@ describe('writes of one document', () => {
     await assert.rejects(readings.observe('a', reading));
     rmSync(file, { recursive: true });
     await readings.observe('b', reading);
-    assert.deepEqual(Object.keys(read(file).accounts), ['a', 'b']);
+    assert.deepEqual(Object.keys(accountsIn(file)), ['a', 'b']);
   });
 });

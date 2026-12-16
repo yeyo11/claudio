@@ -9,7 +9,7 @@ import { choose, reserveAccountOf, RESERVE_CAP, SHARED_CONFIG_GROUP, type Choice
 import { ASIDE_DIR, asideStamp, orphanDirs, reconcileAccountDir, removeLinks, type ReconcileReport } from './dirs.ts';
 import { applySteps, describeConfig, itemClass, planSwitch, planUseShared } from './config-mode.ts';
 import { DEFAULT_ID, SECRET_FILE, type AccountRef } from './env.ts';
-import { writeAtomic } from './fs.ts';
+import { WriteQueue, writeAtomic } from './fs.ts';
 import { CREDENTIALS_FILE, identify, readCredentials, type Identity } from './identify.ts';
 import { apiKeyOf, checkCredential, usageOf, type CredentialCheck } from './cli-usage.ts';
 import { ModelCache, offers, type ModelsOptions } from './models.ts';
@@ -301,7 +301,7 @@ export class AccountStore {
     // A write of ours still on its way carries every change made here, and the file read now would be
     // an older copy of it: adopting that would drop the change from memory (an account just added
     // missing from the list served right after) until the next read
-    if (this.writing > 0) return;
+    if (this.writes.pending > 0) return;
     if (!existsSync(this.file)) return;
     let text: string;
     try {
@@ -324,29 +324,19 @@ export class AccountStore {
   /** The file as last read or written, to tell another process's write from none */
   private lastText: string | null = null;
 
-  /** Writes started and not finished yet */
-  private writing = 0;
-  /** The last write in line: each waits for the one before, so they land in the order they were made */
-  private writes: Promise<void> = Promise.resolve();
+  private readonly writes = new WriteQueue();
 
   private save(): Promise<void> {
     // Only the settings the person stored: a key left out reads as its default, today's or a later one
     const settings = Object.fromEntries(SETTING_KEYS.filter((key) => this.settingKeys.has(key)).map((key) => [key, this.stored.settings[key]]));
     const text = `${JSON.stringify({ ...this.stored, settings }, null, 2)}\n`;
-    // Some saves are not awaited (the links a run's reconcile records): two writes in flight could
-    // rename out of order and leave the file with the older state, which the next reload then serves
-    this.writing += 1;
-    const write = this.writes.catch(() => undefined).then(async () => {
-      try {
+    // Out of order, the older state would stand on disk and the next reload would serve it
+    return this.writes
+      .run(async () => {
         await writeAtomic(this.file, text, 0o600);
         this.lastText = text;
-      } finally {
-        this.writing -= 1;
-      }
-      this.changed();
-    });
-    this.writes = write;
-    return write;
+      })
+      .then(() => this.changed());
   }
 
   /**
