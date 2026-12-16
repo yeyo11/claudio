@@ -45,11 +45,14 @@ class FakeRuntime implements EvalRuntime {
   active = 0;
   maxActive = 0;
   refuse = 0;
+  /** Every start asked for, refused or not */
+  attempts = 0;
   behave: (n: number, opts: NewChat) => Behavior = () => ({});
   onStart: (opts: NewChat) => void = () => {};
   private readonly chats = new Map<string, { settle: (r: RunResult) => void; promise: Promise<RunResult>; messages: TranscriptEntry[]; events: RunEvent[]; account: string | null; open: boolean }>();
 
   start(opts: NewChat): { id: string } {
+    this.attempts++;
     if (this.refuse > 0) {
       this.refuse--;
       throw new RunSlotRefusal(2);
@@ -294,6 +297,20 @@ describe('instruction eval runner', () => {
     rt.behave = passes;
     rt.refuse = 2;
     const run = await runner.start(input(def({ cases: [def().cases[0]!] })));
+    const done = await ended(run.id);
+    assert.equal(done.outcome, 'completed');
+    assert.deepEqual(done.counts, { passed: 1 });
+  });
+
+  it('a start refused for a run slot is tried again on the retry timer, not at once in a loop', async () => {
+    rt.behave = passes;
+    rt.refuse = Number.MAX_SAFE_INTEGER;
+    runner = build({ retryMs: 100 });
+    const run = await runner.start(input(def({ cases: [def().cases[0]!] })));
+    await new Promise((r) => setTimeout(r, 450));
+    // About one try per retry: a loop that pumped again as each refused sample settled made hundreds
+    assert.ok(rt.attempts >= 2 && rt.attempts <= 8, `paced tries while every slot is taken (${rt.attempts})`);
+    rt.refuse = 0;
     const done = await ended(run.id);
     assert.equal(done.outcome, 'completed');
     assert.deepEqual(done.counts, { passed: 1 });

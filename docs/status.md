@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-05T00:00:00Z
+updated_at: 2026-12-17T00:30:00Z
 tags:
     - status
     - project-state
@@ -25,7 +25,7 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Source | 1,976 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,684 lines of `packages/shared/src/types.ts` |
 | REST | 48 route files, documented as OpenAPI 3.1 and served at `/docs` |
 | Tests | 753 unit and integration test files, plus 112 browser specs under `e2e/specs/` |
-| CI | `ci.yml` (a `checks` job: advisories, OpenAPI drift, typecheck, tests, build, the e2e runner's own tests; the e2e suite on four `e2e (k/4)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate; the image smoke test), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
+| CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
 `packages/core` drives the agent CLIs and owns the store, `packages/mcp` is Claudio's own MCP
@@ -313,7 +313,7 @@ sluice run e2e -v -- [specs]   # the browser suite, through Sluice's queue
 
 From 2026-10-17 to 2026-10-24 the browser suite ran only on GitHub ([decisions/e2e-on-github.md](decisions/e2e-on-github.md));
 since then it runs here as Sluice's `e2e` gate ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)).
-Every pull request runs it on four shards (`pnpm e2e:remote` was removed on 2026-11-07). The local runs below are from before 2026-10-17.
+Every pull request runs it on six shards (four until 2026-12-16) (`pnpm e2e:remote` was removed on 2026-11-07). The local runs below are from before 2026-10-17.
 
 Last run on 2026-10-07 by the final verification of the two roadmap plans
 ([the checks](plans/roadmap-completion.md#the-checks-2026-10-07)), on `main` at `a0d6f2967`
@@ -365,7 +365,7 @@ The older run on `main` (`d6269c4`), with three specs that failed in the full su
 is in [Before launching](plans/redesign-night-shift.md#before-launching). The browser suite runs headless Chrome over CDP against an isolated
 wrapper, with a time limit per spec and per run so it cannot hang, split into shards that run side by
 side (`E2E_SHARDS`, [plans/verify-faster.md](plans/verify-faster.md#what-1-built)). CI runs all of it on
-every pull request, the e2e suite as four parallel shards, which it skips when a pull request changes
+every pull request, the e2e suite as six parallel shards, which it skips when a pull request changes
 only documentation ([plans/ci-e2e-shards.md](plans/ci-e2e-shards.md#what-was-built)), and additionally fails
 on a high-severity advisory in the dependency tree or on OpenAPI schemas that have drifted from the
 shared types — after changing `packages/shared/src/types.ts`, run

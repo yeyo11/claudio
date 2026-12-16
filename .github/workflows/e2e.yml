@@ -1,7 +1,7 @@
 name: e2e
 
 # The browser suite in CI: ci.yml calls it for every pull request that needs it, with the whole
-# suite on 4 shards. On a developer's machine it runs as Sluice's `e2e` gate
+# suite on 6 shards. On a developer's machine it runs as Sluice's `e2e` gate
 # (docs/decisions/e2e-through-sluice.md).
 on:
   workflow_call:
@@ -11,50 +11,30 @@ on:
         type: string
         default: ''
       shards:
-        description: How many shards, 1 to 4
-        type: number
-        default: 4
+        description: >-
+          The shards, as a JSON list of their numbers: '[1, 2, 3, 4, 5, 6]' runs the suite on 6. A
+          list rather than a count because a matrix cannot count, and computing it took a job of its
+          own
+        type: string
+        default: '[1, 2, 3, 4, 5, 6]'
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      shards: ${{ steps.plan.outputs.shards }}
-      count: ${{ steps.plan.outputs.count }}
-      specs: ${{ steps.plan.outputs.specs }}
-    steps:
-      # Inputs reach the shell through the environment, never through the script text, and only
-      # spec-name characters pass
-      - id: plan
-        env:
-          SPECS: ${{ inputs.specs }}
-          SHARDS: ${{ inputs.shards }}
-        run: |
-          specs=$(printf '%s' "$SPECS" | tr ',' ' ' | xargs)
-          if [ -n "$specs" ] && ! printf '%s' "$specs" | grep -Eq '^[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)*$'; then
-            echo "::error::specs must be spec prefixes made of letters, digits, '.', '_' and '-', got: $SPECS"
-            exit 1
-          fi
-          case "$SHARDS" in 1|2|3|4) ;; *) echo "::error::shards must be 1 to 4, got: $SHARDS"; exit 1 ;; esac
-          echo "specs=$specs" >> "$GITHUB_OUTPUT"
-          echo "count=$SHARDS" >> "$GITHUB_OUTPUT"
-          echo "shards=$(seq -s, 1 "$SHARDS" | sed 's/^/[/; s/$/]/')" >> "$GITHUB_OUTPUT"
-          echo "### e2e: ${specs:-the whole suite} on $SHARDS shard(s)" >> "$GITHUB_STEP_SUMMARY"
-
-  # e2e/shards.mjs balances the shards over e2e/timings.json; at 4 each takes about 4.5 of the
-  # suite's 17-18 minutes. 4 is where a shard's suite stops being the longest part of the job:
-  # install, build and the CLI take about 2 minutes of it.
+  # e2e/shards.mjs balances the shards over e2e/timings.json, refreshed from these shards' own
+  # timing artifacts (e2e/timings-update.mjs). The suite is about 2,660 spec-seconds (2026-12-16), so
+  # 6 shards predict about 445 s each; the longest spec (merge, about 165 s) is far below that, so
+  # they balance without splitting specs. Setup before the specs (checkout, install, build, CLI) is
+  # about 25 s a shard. 6 is the most a full run can start beside the other jobs (12 at most, so a
+  # few runs side by side stay under GitHub's limit of concurrent jobs).
   shard:
-    needs: plan
-    name: e2e (${{ matrix.shard }}/${{ needs.plan.outputs.count }})
+    name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # About 6.5 minutes a shard (2 to set up, 4.5 of specs). About 2.5x that, rounded up to 5 minutes
+    # About 8 minutes a shard on 2026-12-16's measures. Kept at 20, about 2.5x, so a slow runner
+    # does not fail a run that was going to pass
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        shard: ${{ fromJSON(inputs.shards) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -71,7 +51,7 @@ jobs:
       # The e2e suite needs the CLI binary (plugins, MCP) but no login: it runs on empty temp dirs.
       # The installer is checked against the digest the Dockerfile pins rather than a second copy of
       # it, so rotating the pin is one edit and the two can never disagree about which script is
-      # trusted. The `docker` job builds the same pinned step, so this adds no new way to fail.
+      # trusted. CI's image build (the `static` job) runs the same pinned step, so this adds no new way to fail.
       - name: Install Claude Code
         run: |
           sha=$(sed -n 's/^ARG CLAUDE_CODE_INSTALLER_SHA256=//p' docker/Dockerfile)
@@ -83,21 +63,43 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # The output also goes to a file, uploaded with the screenshots, so a failed shard's whole log
-      # can be read rather than the tail GitHub's log view keeps
-      - name: End-to-end (headless Chrome), shard ${{ matrix.shard }} of ${{ needs.plan.outputs.count }}
+      # can be read rather than the tail GitHub's log view keeps. Inputs reach the shell through the
+      # environment, never through the script text, and only spec-name characters pass; the runner
+      # checks the shard itself (E2E_SHARD must be k/N)
+      - name: End-to-end (headless Chrome), shard ${{ matrix.shard }} of ${{ strategy.job-total }}
         env:
-          E2E_SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.count }}
+          E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           E2E_SHOTS: e2e-shots
-          SPECS: ${{ needs.plan.outputs.specs }}
+          E2E_TIMINGS: e2e-timings/timings-${{ matrix.shard }}.json
+          SPECS: ${{ inputs.specs }}
         run: |
+          SPECS=$(printf '%s' "$SPECS" | tr ',' ' ' | xargs)
+          if [ -n "$SPECS" ] && ! grep -Eq '^[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)*$' <<< "$SPECS"; then
+            echo "::error::specs must be spec prefixes made of letters, digits, '.', '_' and '-', got: $SPECS"
+            exit 1
+          fi
           mkdir -p e2e-shots
           set -o pipefail
           # word splitting is the point: SPECS is a checked list of prefixes
           # shellcheck disable=SC2086
           pnpm e2e $SPECS 2>&1 | tee e2e-shots/e2e.log
 
+      # Never fails the job: one slow run is noise, and the refresh decides on the median
+      - name: Specs that ran at more than twice their timing
+        if: ${{ !cancelled() }}
+        run: node e2e/timings-update.mjs --drift e2e-timings/timings-*.json
+
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-screenshots-${{ matrix.shard }}
           path: e2e-shots
+
+      # Every shard, green or red: e2e/timings-update.mjs rebuilds e2e/timings.json from these
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-timings-${{ matrix.shard }}
+          path: e2e-timings
+          if-no-files-found: ignore
+          retention-days: 30
