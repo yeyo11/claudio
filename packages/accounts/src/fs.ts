@@ -68,6 +68,11 @@ export class WriteQueue {
     return this.waiting;
   }
 
+  /** Resolves once the last write asked for so far has finished, whether it landed or failed */
+  idle(): Promise<void> {
+    return this.last.catch(() => undefined);
+  }
+
   run(write: () => Promise<void>): Promise<void> {
     this.waiting += 1;
     const next = this.last.catch(() => undefined).then(async () => {
