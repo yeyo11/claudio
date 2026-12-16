@@ -1,7 +1,7 @@
 name: e2e
 
 # The browser suite in CI: ci.yml calls it for every pull request that needs it, with the whole
-# suite on 4 shards. On a developer's machine it runs as Sluice's `e2e` gate
+# suite on 6 shards. On a developer's machine it runs as Sluice's `e2e` gate
 # (docs/decisions/e2e-through-sluice.md).
 on:
   workflow_call:
@@ -12,19 +12,24 @@ on:
         default: ''
       shards:
         description: >-
-          The shards, as a JSON list of their numbers: '[1, 2, 3, 4]' runs the suite on 4. A list
-          rather than a count because a matrix cannot count, and computing it took a job of its own
+          The shards, as a JSON list of their numbers: '[1, 2, 3, 4, 5, 6]' runs the suite on 6. A
+          list rather than a count because a matrix cannot count, and computing it took a job of its
+          own
         type: string
-        default: '[1, 2, 3, 4]'
+        default: '[1, 2, 3, 4, 5, 6]'
 
 jobs:
-  # e2e/shards.mjs balances the shards over e2e/timings.json; at 4 each takes about 4.5 of the
-  # suite's 17-18 minutes. 4 is where a shard's suite stops being the longest part of the job:
-  # install, build and the CLI take about 2 minutes of it.
+  # e2e/shards.mjs balances the shards over e2e/timings.json, refreshed from these shards' own
+  # timing artifacts (e2e/timings-update.mjs). The suite is about 2,660 spec-seconds (2026-12-16), so
+  # 6 shards predict about 445 s each; the longest spec (merge, about 165 s) is far below that, so
+  # they balance without splitting specs. Setup before the specs (checkout, install, build, CLI) is
+  # about 25 s a shard. 6 is the most a full run can start beside the other jobs (12 at most, so a
+  # few runs side by side stay under GitHub's limit of concurrent jobs).
   shard:
     name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # About 6.5 minutes a shard (2 to set up, 4.5 of specs). About 2.5x that, rounded up to 5 minutes
+    # About 8 minutes a shard on 2026-12-16's measures. Kept at 20, about 2.5x, so a slow runner
+    # does not fail a run that was going to pass
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -65,6 +70,7 @@ jobs:
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           E2E_SHOTS: e2e-shots
+          E2E_TIMINGS: e2e-timings/timings-${{ matrix.shard }}.json
           SPECS: ${{ inputs.specs }}
         run: |
           SPECS=$(printf '%s' "$SPECS" | tr ',' ' ' | xargs)
@@ -78,8 +84,22 @@ jobs:
           # shellcheck disable=SC2086
           pnpm e2e $SPECS 2>&1 | tee e2e-shots/e2e.log
 
+      # Never fails the job: one slow run is noise, and the refresh decides on the median
+      - name: Specs that ran at more than twice their timing
+        if: ${{ !cancelled() }}
+        run: node e2e/timings-update.mjs --drift e2e-timings/timings-*.json
+
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-screenshots-${{ matrix.shard }}
           path: e2e-shots
+
+      # Every shard, green or red: e2e/timings-update.mjs rebuilds e2e/timings.json from these
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-timings-${{ matrix.shard }}
+          path: e2e-timings
+          if-no-files-found: ignore
+          retention-days: 30

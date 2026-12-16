@@ -118,7 +118,15 @@ export async function runShards({ runner, args, shards, order, basePort, runLimi
   const runs = shards.map(async (shard, i) => {
     const k = i + 1;
     const child = spawn(process.execPath, [runner, ...args], {
-      env: { ...process.env, E2E_SHARD: `${k}/${count}`, E2E_SHARDS: '', E2E_PORT: String(ports[i]), E2E_CDP_PORT: '0' },
+      env: {
+        ...process.env,
+        E2E_SHARD: `${k}/${count}`,
+        E2E_SHARDS: '',
+        E2E_PORT: String(ports[i]),
+        E2E_CDP_PORT: '0',
+        // One file per shard, as CI writes them, rather than each child overwriting the others'
+        ...(process.env.E2E_TIMINGS ? { E2E_TIMINGS: process.env.E2E_TIMINGS.replace(/(\.json)?$/, `-${k}.json`) } : {}),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });
