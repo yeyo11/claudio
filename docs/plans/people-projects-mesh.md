@@ -635,6 +635,17 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   end. PC-Rati set up for checks (Node 22.24, pnpm, Sluice 0.12.2, Rust 1.100); the `rati` helper
   reaches it without prompts. The CI-speed chat `21048cb2` on PC-Rati is still working (#233, #239,
   #242 open): until it finishes, no task here touches CI files (§14).
+- **2026-12-17.** Plan PR #248 opened (all gates and the whole e2e suite passed locally). Freed
+  disk here by removing the worktrees of merged PRs #164, #165 and #172 and regenerable build caches
+  (96 % → 93 %). Launched:
+  - PC-Rati: graph `claudio-memory-search` (`1de8962a`), phase 0 memory search per §6.5, on
+    `feat/memory-search` (worktree `~/Escritorio/repos/projects/claudio-memsearch`). Owns
+    `packages/core/src/memory-search/`, `db.ts` (last migration), `journal.ts` handoff,
+    `packages/mcp`, memory types and routes, `docs/memory-search.md`, `docs/reports/memory-search-s5.md`.
+  - This PC: graph `claudio-mesh-spikes-local` (`894ce4e4`), the loopback-only parts of S1 and S2,
+    prototypes under `~/spikes/`, reports on `docs/mesh-spikes`. Owns `docs/reports/mesh-s1-local.md`
+    and `docs/reports/mesh-s2-local.md` only.
+  - Waiting on the owner: S1/S1b across the two PCs (network), S2 against GitHub/GitLab, merge rights.
 
 ## Related
 
