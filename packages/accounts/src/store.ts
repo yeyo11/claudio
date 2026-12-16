@@ -350,6 +350,16 @@ export class AccountStore {
   }
 
   /**
+   * Resolves once every write of `accounts.json` started so far has landed, failed ones included.
+   * Some saves are not awaited by whoever made them, so a process about to exit (or a test about to
+   * remove the data dir) waits here: a write still under way leaves its temp file beside the file.
+   */
+  async settled(): Promise<void> {
+    // A write that lands can start another (a listener that reconciles), so wait until none is left
+    while (this.writing > 0) await this.writes.catch(() => undefined);
+  }
+
+  /**
    * Calls `listener` after any account's reading or stored state changed (a new reading, a sign-in
    * marked or cleared, an account enabled, added or removed, the settings). Work waiting for an
    * account with room listens: the account it waits on is not always the one that comes back first
