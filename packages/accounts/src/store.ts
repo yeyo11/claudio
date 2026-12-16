@@ -779,8 +779,8 @@ export class AccountStore {
     if (settings.preferred === id) settings.preferred = null;
     settings.order = settings.order.filter((x) => x !== id);
     settings.credits = Object.fromEntries(Object.entries(settings.credits).filter(([x]) => x !== id));
-    await this.readings.forget(id);
-    await this.save();
+    // Saved first thing: a reload while the reading is forgotten would bring the account back
+    await Promise.all([this.save(), this.readings.forget(id)]);
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<Account> {

@@ -311,6 +311,8 @@ function covers(reading: Reading, refused: boolean): boolean {
  */
 export class Readings {
   private kept = new Map<string, Reading>();
+  /** The writes in line: of two at once, the older one could finish last and stand on disk */
+  private writing: Promise<void> = Promise.resolve();
 
   constructor(private readonly file: string | null = null) {
     if (file && existsSync(file)) {
@@ -364,7 +366,12 @@ export class Readings {
   }
 
   private async persist(): Promise<void> {
-    if (this.file) await writeAtomic(this.file, `${JSON.stringify({ accounts: Object.fromEntries(this.kept) }, null, 2)}\n`);
+    const { file } = this;
+    if (!file) return;
+    const text = `${JSON.stringify({ accounts: Object.fromEntries(this.kept) }, null, 2)}\n`;
+    const write = this.writing.then(() => writeAtomic(file, text));
+    this.writing = write.catch(() => undefined);
+    await write;
   }
 
   /** When the CLI last answered `get_usage` for the account (epoch ms), or null. */
