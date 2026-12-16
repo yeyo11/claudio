@@ -178,7 +178,14 @@ export default a11ySpec(async ({ page, api, problems, scan, fx }) => {
   ];
   // A terminal's own screen (what a phone opens) and the phone's list only exist while the feature is on; it
   // is off again when the scan ends. On a desktop /terminals redirects to the status bar's panel.
-  await api.put('/terminal/settings', { enabled: true });
+  // /bin/sh and not the machine's own shell: the scan reads the terminal's screen, and a login shell's
+  // prompt paints colours of its own (zsh, powerlevel...) that the contrast rule then judges. Not as a login
+  // shell either, or `sh -l` still reads the runner's profile.
+  const before = (await api.get('/terminal')).body?.settings ?? {};
+  const restore = { shell: before.shell ?? null, loginShell: before.loginShell ?? true };
+  const on = await api.put('/terminal/settings', { enabled: true, shell: '/bin/sh', loginShell: false });
+  // The PUT is all or nothing: refused, the terminal never opens and the scan would skip its screen in silence
+  if (on.status !== 200) throw new Error(`the terminal could not be turned on (${on.status} ${JSON.stringify(on.body)})`);
   const shell = await api.post('/terminals', { projectId: fx.projectId });
   const screen = shell.body?.id ? `/terminals/${shell.body.id}` : null;
   try {
@@ -199,6 +206,6 @@ export default a11ySpec(async ({ page, api, problems, scan, fx }) => {
     await scanCollaborators(page, api, scan, problems, fx.projectId);
   } finally {
     if (shell.body?.id) await api.del(`/terminals/${shell.body.id}`).catch(() => {});
-    await api.put('/terminal/settings', { enabled: false }).catch(() => {});
+    await api.put('/terminal/settings', { enabled: false, ...restore }).catch(() => {});
   }
 });

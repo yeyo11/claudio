@@ -1,0 +1,555 @@
+---
+created_at: 2026-12-16T18:30:00Z
+updated_at: 2026-12-16T20:00:00Z
+tags:
+    - plan
+    - ci
+    - e2e
+    - performance
+    - flaky
+    - agents
+---
+# Plan: a fast, trustworthy CI
+
+Status: **decided** (2026-12-16): the owner chose phases 1 to 7 and dropped phase 8, and set the
+stretch budget as the target (§6). Nothing is built yet; each phase lands in its own pull request.
+Was: **proposed** (2026-12-16). Agents now open most pull requests, and
+every one of them waits on CI. The owner wants that wait short, and wants a red run to mean a real
+failure. This plan gives the diagnosis with our own numbers, what other teams did and what it cost
+them, a time budget, and phases ranked by impact and effort. **The owner picks the phases.** Each
+phase is then built in its own pull request.
+
+## 1. Diagnosis: our CI today
+
+The numbers come from two passes on 2026-12-16 over `ci.yml` on `yeyo11/claudio`:
+
+- the last 100 runs (2026-12-06 to 12-16; 107 job sets, about 321 runner jobs);
+- the last 300 runs (2026-11-11 to 12-16, 390 job sets), for the percentiles that need more failures
+  than 100 runs hold.
+
+The repository is public, so every job runs on a GitHub-hosted standard runner with 4 vCPU and
+16 GB ([runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)).
+Each claim below names its window.
+
+### 1.1 Shape
+
+| Job | Needs | What it does, in order | Median |
+|---|---|---|---|
+| `changes` | none | decides whether e2e runs (it does not for docs-only and release-please PRs) | 8 s |
+| `checks` | none | install, `pnpm audit`, lint, typecheck, `pnpm test`, `pnpm ci:checks`, **serially** | 17.6 min |
+| `docker` | none | builds the image with no layer cache, then a smoke test | 68 s |
+| `e2e / plan` | `changes` | emits the shard matrix | 3 s |
+| `e2e (k/4)` ×4 | `plan` | install, build, install the Claude CLI, `pnpm e2e` with `E2E_SHARD=k/4` | 11 to 14.5 min |
+| `test` | all | the aggregate gate; the only required check | 3 s |
+
+`concurrency` with `cancel-in-progress` per ref is already on. `ci.yml` does not run on pushes to
+`main`, only on pull requests, on a daily schedule and on demand. TypeScript is already 7.0 (the
+native `tsc`), and the e2e runner does not retry anything. So two levers the research ranks high
+(`tsgo`, and "never retry silently") are already in place.
+
+### 1.2 Where the time goes
+
+**The critical path is `checks`, not e2e.** Over 54 successful PR runs with e2e, the critical path
+was 1044 s at the median and 1290 s at p90. The slowest e2e shard is 893 s.
+
+| Step of `checks` (successful jobs, n=217, 11-11 to 12-16) | Median | p90 | Starts at |
+|---|---|---|---|
+| `pnpm test` | 708 s | 901 s | 1.2 min |
+| `pnpm ci:checks` (226 s of it is `shards.test.mjs` + `harness.test.mjs`) | 228 s | 265 s | 12.9 min |
+| `pnpm typecheck` | 41 s | 55 s | 0.5 min |
+| `pnpm lint` | 7 s | 9 s | 0.3 min |
+| install, `pnpm audit` | 3 s, 1 s | | |
+
+- **`pnpm test`.** `pnpm test` runs 745 test files in 9 packages, 4 packages at a time. Each package
+  is one `tsx --test` process that runs its files in parallel.
+  - **core** (315 files, 1297 CPU-s) has a 605 s window and is the long pole.
+  - **api** (91 files, 723 CPU-s) has a 372 s window.
+  - **web** has 115 s, **accounts** 53 s and **mcp** 40 s. The rest take seconds.
+  - In total that is about 2170 CPU-s on 4 cores. The floor is about 540 s, so the step's 751 s runs
+    at about 72 % efficiency.
+  - The slowest single tests: accounts' CLI canary (52 s), a core argv test (25 s) and an api
+    connector test (21 s).
+- **e2e.**
+  - The split is greedy longest-first over `e2e/timings.json`, but that table is stale. It was last
+    touched 2026-11-09, and 14 of 111 specs have no usable timing: 13 are missing and one is 0.0.
+    `shards.mjs` weighs each of those at the median, 13.6 s. Yet `overflow.spec` really takes 132 s,
+    and `ui-invariants.spec` is listed at 30 s but takes 145 s.
+  - So shard 2 takes 861 s, against about 605 s for the others. Perfect balance on 4 shards would be
+    about 680 s.
+  - The largest spec (`merge.spec`, 168 s) is the floor on how finely the suite can balance. With
+    real durations, 5 shards give a max of 533 spec-s, 6 give 445 and 8 give 333, plus about 35 s
+    of setup per shard.
+- **Docs-only pull requests** skip e2e but save nothing on time to green (p50 17.3 min against 16.9
+  for a full run): `checks` sets the wall time either way, and `docker` still runs.
+
+### 1.3 Time to green and time to first red
+
+| Metric (PR runs, attempt 1, 11-11 to 12-16) | n | p50 | p90 | p95 |
+|---|---|---|---|---|
+| Time to green, one run | 134 | 17.0 min | 20.9 min | 21.6 min |
+| Time to first red signal, one run | 36 | 9.7 min | 13.0 min | 14.4 min |
+
+The first red depends on which step fails:
+
+| First failing step | n | Median |
+|---|---|---|
+| `pnpm audit` | 9 | 0.5 min |
+| `docker` build | 5 | 0.6 min |
+| `pnpm test` | 9 | 9.9 min |
+| an e2e shard | 10 | 12.2 min |
+| `ci:checks` (stale `docs/status.md` counts, OpenAPI drift) | 2 | 16.9 min |
+
+A deterministic `docs/status.md` mistake waits **17 minutes** to be reported, only because its step
+is last.
+
+Per merged PR (59 merged since 11-16), timed from the first job to the first fully green attempt:
+
+| PRs | n | p50 | p90 |
+|---|---|---|---|
+| The owner's | 22 | 18.6 min | 39.1 min |
+| Those that needed more than one attempt | 11 | 19.6 min | 56.3 min |
+
+A clean run costs about 59 job-minutes, and a merged PR 117 at the median, with 1.96 runs per PR.
+
+### 1.4 Reliability
+
+- **`checks` failed 21 % of the time** (22 of 105 job runs).
+  - 15 of those were `pnpm audit`. Because it runs first, a failing audit hid lint, typecheck and
+    the tests behind it.
+  - The daily run on `main` was red from 12-01 to 12-13, for audit, and is green since 12-14 (the
+    overrides in `package.json`).
+  - The cause is structural and is still there: the next advisory against any dependency fails
+    every open pull request, including ones that did not touch dependencies.
+- **e2e shards failed 2.9 % of the time** (10 of 344). 4 of those were one dependabot run that
+  really broke the code editor.
+- **9 commits failed and then passed on a rerun with no code change.** Those are our flaky
+  candidates:
+
+  | Candidate | Failures | How it failed |
+  |---|---|---|
+  | `e2e/specs/search.spec.mjs` | 2 | "the API finds every hit, loaded or not" |
+  | `packages/core/test/workflow-watchdog.test.ts` | 2 | graph end not seen in 90 s |
+  | `apps/api/test/accounts.test.ts` | 2 | two different tests (an install default, a PATCH 500) |
+  | `packages/core/test/db.test.ts` | 1 | "database is locked" in the two-process migration test |
+  | `packages/core/test/live-chat-guards.test.ts` | 1 | the guard did not arm in 15 s |
+  | `e2e/specs/accounts-config.spec.mjs` | 1 | a click on a listbox option timed out |
+  | `e2e/specs/merge.spec.mjs` | 1 | axe colour contrast on `.toast-title` |
+  | Claude CLI install | 1 | `curl` exit 35 (TLS) |
+
+- **Fixed waits in `e2e/`.** There are 174 literal `sleep(<ms>)` calls in 61 spec files, 80.6 s in
+  all if each runs once. The most common are `sleep(250)` ×49 and `sleep(300)` ×33. Not all are
+  wrong (some pace a typing simulation), but each one is a candidate under the rule in
+  [e2e-harness-waits.md](e2e-harness-waits.md).
+
+### 1.5 Queueing and fork approvals
+
+- **Queueing** matters only in bursts. The median wait is 2 s. On 2026-12-14 a batch of fork-PR
+  runs and reruns made 63 jobs wait more than 10 minutes, and one wait reached 54 minutes.
+  - A full PR run starts 8 jobs at once, so three runs side by side reach 20, the Free plan's limit
+    of concurrent jobs ([Actions limits](https://docs.github.com/en/actions/reference/limits); 40 on
+    Pro).
+  - **Every phase that adds jobs makes bursts worse**, so this plan counts jobs.
+- **Fork approvals** are not CI time, but they set the time to merge.
+  - 30 of the 59 merged PRs came from a fork, and they sat about 8.5 days in `action_required`
+    before any job ran.
+  - 43 of the 52 earlier attempts in the 100-run window were these approvals.
+  - Approval for fork workflows is a security setting on a public repository. It is a decision for
+    the owner (§6), not a phase.
+
+## 2. What the industry does
+
+Five research passes (English, Chinese, Russian, Japanese/French/Spanish/German, and the Mercadona
+Tech article the owner shared) were read for this plan. The figures are the sources' own. Vendor
+figures are marked as vendor figures. "Secondary" means the source was read through a retelling,
+not in the original.
+
+### 2.1 The case closest to ours: Mercadona Tech
+
+Mercadona Tech
+([LinkedIn, 2026-12-16](https://www.linkedin.com/pulse/cuando-la-ci-se-convirti%C3%B3-en-un-cuello-de-botella-mercadonatech-icqae/))
+merges 80 to 180 PRs a week, about 90 % of them written by Claude Code. They took the median from
+about 7 to about 3 min, and p95 from about 10 to about 5.
+
+- **What gave the most:** splitting one job into static checks plus tests, removing jobs that only
+  aggregated results, and 3 test shards. That took two days.
+- **Flakes:** retries went from about 5 % of runs to none. They fixed 13 root causes in about 32
+  PRs, with no retries, skips or quarantine. Each cause was reproduced on `main` by forcing its
+  trigger (clock, row order, random values) and each fix was proven with a mutation.
+  - Sharding alone would have brought new flakes, because changing a test's neighbours is what
+    triggered several of them.
+- **Fewer runs for nothing:** grouped Dependabot, no CI on changes that do not touch code, and
+  125 needless clock freezes removed.
+- **Lessons:** measure first (duration, runs per PR, retry rate, time to merge), set a time budget
+  and treat going over it as a bug.
+
+### 2.2 Split serial jobs; shard by recorded time
+
+- **Split the serial job, and drop `needs:` edges that only serialise.**
+  - Rakus ([JJUG CCC 2026](https://speakerdeck.com/takatty/cutting-ci-time-by-50-percent-with-gradle-and-github-actions-job-splitting-design-and-pitfalls))
+    halved test time with a 4-way matrix. Their lint had failed in 1.4 % of 1,856 runs, so tests
+    stopped waiting for it.
+  - A [Qiita write-up](https://qiita.com/gerrard15/items/aa584d7780810752e367) went from 5m06s to
+    3m12s by starting e2e beside `checks` instead of after it (a single run).
+  - Linear (secondary,
+    [byteiota](https://byteiota.com/ai-coding-broke-linears-ci-4-fixes-that-halved-wait-time/))
+    went the other way for tiny checks: it merged 7 small jobs into 2 and saved 11.8 % of its
+    runner-minutes. **Split the heavy steps, batch the tiny ones.**
+- **Shard by recorded duration, longest first, with a fallback for specs that have no data.**
+  - Pinterest ([InfoQ, 2025-12](https://www.infoq.com/news/2025/12/pinterest-ci-build-reduction))
+    cut its slowest shard by 55 %.
+  - Rakus took its shard spread from 215 s to about 15 s.
+  - freee ([2022](https://developers.freee.co.jp/entry/improving-ci-testing-for-next-quality)) went
+    from 33.8 min real against 17.0 ideal, to 9.5 against 8.6.
+  - VK ([Habr](https://habr.com/ru/companies/vk/articles/961616/)) saved 4 min with longest-first
+    ordering.
+  - Selectel ([Habr](https://habr.com/ru/articles/765012)) shows what goes wrong with count-based
+    shards: they finish at uneven times.
+  - Every team that keeps a timing table also has to keep it fresh. Ours went stale in five weeks.
+- **Add shards only after per-shard setup is cheap, and stop when efficiency falls.**
+  - Linear went from 4 to 8 shards only after cutting setup from 110–140 s to 67–73 s.
+  - CyberAgent ([2026-10](https://developers.cyberagent.co.jp/blog/archives/66439/)) measured 92 %
+    parallel efficiency at 4 workers and 76 % at 6, and stopped at 4.
+  - Uber ([2022](https://www.uber.com/blog/how-we-halved-go-monorepo-ci-build-time)) got less than
+    1/50 from 50 shards.
+
+### 2.3 Caches: measure against no cache
+
+- **pnpm.** KDDI ([Qiita, 2026-12-15](https://qiita.com/yuk046/items/d6357c96ccf0ccaec5fa))
+  measured a clean pnpm install at 51 s, against 67 s on a cache hit and 208 s on a miss.
+  - Linear dropped a 28 s `node_modules` restore for a 7.5 s filtered install.
+  - Our install takes 3 s with the store cached, so this is not a lever for us. It is a warning not
+    to add caches without measuring them.
+- **Task caches pay only where the task is slow.**
+  - Mercari's Turborepo remote cache
+    ([2026-02](https://engineering.mercari.com/en/blog/entry/20260216-turborepo-remote-cache-accelerating-ci-to-move-fast/))
+    took about 30 % off one repo and nothing off another, and has a 10 s cold start.
+  - Tencent ([2023](https://cloud.tencent.com/developer/article/2310246)) works through when a
+    remote cache is slower than running the task.
+  - Our build takes 2–3 s, so there is nothing to cache.
+
+### 2.4 Flaky tests are a process, not retries
+
+- **Fixed waits and front-end races are the usual root cause.**
+  - DeNA ([2026-03](https://engineering.dena.com/blog/2026/03/flaky-test-elimination-with-ai/))
+    removed 81 of 84 sleeps with coding agents, and CI fell from over 20 min to about 7. Their
+    warning: the agent called errors "unrelated" without checking, and kept deferring the real fix.
+  - SHE ([Kaigi on Rails 2024](https://speakerdeck.com/hatsu38/yue-9000ge-nozi-dong-tesutono-shi-jian-wo50fen-10fen-niduan-suo-flakytesutowo1-percent-yi-xia-niyi-etahua))
+    went from 59 sleeps to 13 and from 50 to 10 min.
+  - Doctolib ([On Rails podcast, 2025](https://podcast.rubyonrails.org/2462975/episodes/17891804-florent-beaurain-optimizing-rails-tests-at-doctolib-scale))
+    attributes 70–75 % of its e2e flakiness to front-end races, and caps how many e2e tests it has.
+- **Big tests are flakier.** At Google, large tests were flaky 14 % of the time against 0.5 % for
+  small ones ([2017](https://testing.googleblog.com/2017/04/where-do-our-flaky-tests-come-from.html)).
+  Push logic checks down to unit tests (SmartHR,
+  [2025](https://speakerdeck.com/qa/zi-dong-tesutonokosutotoxiang-kihe-tutemita): CI success went
+  from about 70 % to 95 %+).
+- **Detection.**
+  - Rerun a suspect 10 times on one commit (an [Alibaba Cloud community case](http://developer.aliyun.com/article/1763677)).
+  - Keep a per-test 7-day pass rate. hh.ru ([Habr, 2025](https://habr.com/ru/companies/hh/articles/923964))
+    quarantines below 70 %, with a task and an owner, and opens a task only between 85 and 95 %.
+  - GitHub ([2020](https://blog.github.com/engineering/engineering-principles/reducing-flaky-builds-by-18x/))
+    went from about 1 commit in 11 red from flakiness to 1 in 200 by detecting flakes on retry and
+    assigning the top ones.
+- **Make retries visible, never silent.**
+  - Sansan ([2025](https://buildersbox.corp-sansan.com/entry/2025/01/07/164549)) and Shopify
+    ([2019](https://shopify.engineering/unreasonable-effectiveness-test-retries-android-monorepo-case-study))
+    turn a pass-on-retry into a warning.
+  - 2GIS ([Habr, 2026](https://habr.com/ru/articles/995782)) alerts on every retry on `main`.
+- **Quarantine keeps running, has an owner and an expiry, and is left by hand.**
+  - Atlassian ([Flakinator](https://www.atlassian.com/blog/atlassian-engineering/taming-test-flakiness-how-we-built-a-scalable-tool-to-detect-and-manage-flaky-tests))
+    and PostHog ([2026](https://posthog.com/blog/10k-prs-a-month.md)) keep quarantined tests running
+    non-blocking.
+  - hh.ru keeps a never-quarantine list for critical tests, and 2GIS tracks time in quarantine as a
+    metric.
+  - Uber ([2024](https://www.uber.com/gb/en/blog/flaky-tests-overhaul/)) warns that quarantine
+    without ownership becomes a graveyard.
+
+### 2.5 Do less, safely
+
+- **Skip by path with *skip* conditions,** so an unknown file runs everything, and say on the PR
+  what was skipped (freee). An earlier skip bug at freee caused a production incident.
+- **Affected-only tests.**
+  - Cian ([Habr, 2025](https://habr.com/ru/post/958558)) halved unit-test time by mapping the diff
+    to modules and their dependents. That is `pnpm --filter "...[origin/main]"` in our terms.
+  - Shopify ([2020](https://shopify.engineering/spark-joy-by-running-fewer-tests)) kept 99.94 %
+    recall with a call-graph map, and still runs the full suite on every deploy.
+- **Selection has costs.**
+  - Anthropic
+    ([2026-09](https://claude.com/blog/agentic-coding-is-straining-ci-heres-how-we-scaled-test-impact-analysis-at-anthropic)):
+    CI jobs grew 25× in six months. Their selection service became the bottleneck and went stale,
+    and ended up mostly picking already-flaky tests.
+  - Moab (secondary, [Ecosistema Startup](https://ecosistemastartup.com/?p=137919)) refuses diff
+    selection on risk grounds and still keeps median CI under 1 min.
+  - The choice depends on what a missed regression costs.
+
+### 2.6 Agent-era load: two-step CI and merge queues
+
+- Mergify ([2026-07](https://mergify.com/blog/merge-queues-and-ai-coding-agents), vendor, no
+  numbers) proposes two steps: cheap checks on every push, and the heavy suite only when the PR is
+  ready or in a merge queue.
+- SmartHR runs e2e after merge, not on every branch push.
+- **A merge queue amplifies flakiness**, because one failure restarts every run behind it. Samsara
+  ([blog](https://www.samsara.com/ca/blog/improving-ci-cd-with-a-focus-on-developer-velocity)) fixed
+  flakes first.
+- Uber ([2025](https://www.uber.com/blog/slashing-ci-costs-at-uber)) cut builds per change by half
+  with speculative queues, at a compute cost that grows with queue depth.
+- Hooks that run CI's checks before push take load off CI (CircleCI,
+  [2026](https://circleci.com/blog/test-hooks-ai-development), vendor). We already have this: the
+  pre-push hook runs `test` and `ci-checks` through Sluice.
+
+### 2.7 Toolchain and hardware
+
+- **TypeScript 7** ([announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/))
+  is 7.7–11.9× faster on full builds, and Linear reported -73 % on typecheck. We are already on it:
+  our typecheck is 41 s.
+- **Oxlint** took 55–68 % off lint at Linear. Our lint is 7 s, so it is not worth it.
+- **Third-party runners** claim 2–3× (Depot, Blacksmith; vendor figures). Linear measured 34 %.
+  - Shopify ([2021](https://shopify.engineering/faster-shopify-ci)) and Tinybird
+    ([2023](https://www.tinybird.co/blog/better-ci-pipeline-with-data)) found that overhead and
+    contention mattered more than raw speed.
+  - Shopify capped the extra cost at +10 % and got its speed from removing overhead.
+
+### 2.8 Per community
+
+| Community | What sets it apart |
+|---|---|
+| English | Measurement and merge queues at scale (Shopify, Uber, GitHub, Atlassian). Retry-to-detect with an owner for the top flakes. Vendor claims are plentiful and unmeasured. |
+| Chinese | "Precise testing" (精准测试) as a named discipline: coverage maps plus call graphs (ByteDance SmartEye, about 40 % less time). Incremental coverage as a gate. Brute-force parallelism before selection. A quarantine state machine with expiry and escalation. |
+| Russian | Process rigour on flakes: statistical thresholds, SLAs, never-quarantine lists, no automatic exit (hh.ru, 2GIS). In-house per-test selection (T-Bank, Cian). Dashboards and an on-call rotation for CI (Avito). |
+| Japanese | Cost-aware sharding with a stopping point (CyberAgent, Offers). Evidence against caches (KDDI). Skip conditions rather than run conditions (freee). Agents used to remove sleeps (DeNA). |
+| French, Spanish, German | Doctolib: scored flakiness, e2e growth capped. Moab: sub-minute CI with no diff selection, on risk grounds. German sources were too thin to rank. |
+
+## 3. Risks and known pitfalls
+
+1. **More jobs, more queueing.** A full run starts 8 concurrent jobs today against a likely limit of
+   20. Each job added to the split or the shards brings the next burst closer.
+   - Mitigation: count jobs in every phase, merge tiny jobs (`changes` and `e2e / plan` become one;
+     `docker` and audit join the static job), and keep a full run at 12 jobs at most.
+2. **Setup per job eats the gain.** Every job pays about 20–35 s of checkout, pnpm, Node and
+   install, and a shard also pays build and the CLI install. Splitting a 41 s step into its own job
+   saves nothing.
+3. **Splitting can expose hidden coupling.**
+   - Core's files run in parallel in one process today. Two jobs change which files run side by
+     side, which is how Mercadona's sharding surfaced new flakes. `db.test.ts` "database is locked"
+     is that kind of test.
+   - A new red after a split has to be treated as a real finding, not rerun.
+4. **The required check stays `test`.** Branch protection names it, and a skipped required check
+   would let a PR merge. A new job must join `test`'s `needs`, and `test` must still fail when any of
+   them fails.
+5. **Local gates must keep matching CI.** `scripts/ci-checks.mjs` is the one list that both the
+   pre-push gate and CI run. A split must keep that single list (for example, a `--step` argument),
+   not copy the steps into YAML.
+6. **Timing tables go stale.** This is the cause of today's shard imbalance. Any timing-based split
+   needs a check or an automatic refresh, or it decays again.
+7. **Skipping by path can let a regression through.**
+   - Tests read `README.md` and `docs/` (the REST route table, `docs/status.md`), so "docs only"
+     does not mean "no tests".
+   - `ci.yml` does not run on `main` after a merge; only the daily run is a safety net. Anything we
+     skip on a PR is unchecked for up to a day.
+8. **Quarantine becomes a graveyard** without an owner, an expiry and a metric. Retries hide flakes
+   unless the pass-on-retry is reported.
+9. **Agents defer root fixes** (DeNA). An agent told to "fix a flaky test" tends to lengthen a wait
+   or weaken an assertion. [e2e-harness-waits.md](e2e-harness-waits.md) already forbids both.
+10. **Workflow changes are proven only by a CI run.** Every phase's PR has to be read on its own run,
+    and the numbers re-measured afterwards, not assumed.
+11. **Taking `pnpm audit` off the PR path** loses the PR-time gate that `ci.yml` describes. A new
+    advisory would then surface on the daily run, not on the next PR.
+
+## 4. Time budget
+
+Mercadona's rule is that going over budget is a bug. These targets are for PR runs (attempt 1, with
+the 12-14 burst excluded), measured as in §1.3.
+
+| Metric | Today | Target (owner, 2026-12-16) |
+|---|---|---|
+| Time to green, p50 | 17.0 min | **≤ 8 min** |
+| Time to green, p95 | 21.6 min | **≤ 10 min** |
+| Time to first red, p50 | 9.7 min | **≤ 4 min** |
+| Time to first red, p95 | 14.4 min | **≤ 9 min** |
+| First red from static checks (lint, typecheck, OpenAPI, `docs/status.md`) | 0.5–17 min | **≤ 2 min** |
+| Docs-only PR, time to green | 17.3 min | **≤ 3 min** |
+| Owner's PR, first job to green, p50 / p90 | 18.6 / 39 min | **≤ 9 / ≤ 16 min** |
+| Runs that failed and then passed with no code change | 9 in 100 | **≤ 2 in 100** |
+| Job-minutes per clean run | about 59 | **≤ 70** |
+| Jobs started by one full run | 8 | **≤ 12** |
+
+How the targets were reached:
+
+- **`checks` split (phase 2).** The leg becomes as long as its slowest piece:
+  - core alone on 4 cores is about 1297 CPU-s / 4 ≈ 5.5 min, plus setup. Split in two, about 3.5;
+  - api alone is about 3–3.5 min;
+  - the e2e runner's own tests take about 4.3 min;
+  - the static checks take about 1.5 min.
+
+  So the leg is about 5–6 min.
+- **e2e rebalanced on 6 shards (phase 3).** About 445 spec-s per shard, plus about 1.5 min of
+  setup, build and CLI, gives about 9 min.
+- **Time to green** is the longer of the two legs plus the gate, so about 9–10 min after phases 2
+  and 3. The owner's target of 8 min needs about 1.5–2 min more, and it has to come from the e2e
+  leg without breaking the 12-job ceiling:
+  - cut each shard's setup (about 1.5 min of install, build and CLI install today): build once and
+    hand the bundle to the shards, cache the CLI download by its pinned installer hash;
+  - split the specs that set the balance floor (`merge` 168 s, `ui-invariants` 145 s, `overflow`
+    132 s), so 6 shards can sit near the 445 s mean;
+  - trim the fixed waits in the slowest specs (phase 4) and the slowest unit tests (phase 6).
+
+  If those miss, the next lever is 7 shards (13 jobs), decided with phase 1's numbers.
+
+## 5. Phases, ranked
+
+Ranked by impact over effort. Every phase states how we will know it paid off, measured with
+phase 1's script over at least 30 PR runs after it lands, against the baseline in §1.
+
+| # | Phase | Impact | Effort | Jobs per full run |
+|---|---|---|---|---|
+| 1 | Measure: a script for the budget's numbers | enables the rest | low | — |
+| 2 | Split `checks`; audit off the critical path | **−7 to −8 min** to green; first red ≤ 2 min for static checks | low–medium | 8 → 10 (12 with phase 3) |
+| 3 | Rebalance e2e: fresh timings that cannot go stale, 6 shards | −3 to −4 min once phase 2 is in | low–medium | +2 shards |
+| 4 | Flakes at their root, plus a visible flake ledger | about −1 rerun in 10 runs; red means red | medium, ongoing | 0 (+1 non-blocking if quarantine is used) |
+| 5 | Docs-only path | −12 min on docs PRs | low | fewer on docs PRs |
+| 6 | Trim the slow unit tests and fixed e2e waits | −1 to −2 min | medium | 0 |
+| 7 | Two-step CI for drafts, then a merge queue | fewer full runs per PR | medium | fewer per PR |
+| 8 | Faster runners | unknown; vendor claims 2–3× | low effort, costs money | 0 |
+
+### Phase 1. Measure (do first, small)
+
+- **What.** `scripts/ci-stats.mjs` reads `gh api` and prints the table in §4: time to green, time to
+  first red by step, reruns with no code change, failures per test and spec, queue wait, and jobs
+  per run. It works over a window of runs or since a date.
+  - A weekly scheduled job prints the same table to the run summary. It is non-blocking and costs
+    one job a week.
+- **Why first.** Every source that improved CI measured before and after (Shopify, Tinybird, Avito,
+  Mercadona). Today's numbers came from one-off scripts that this plan cannot rerun.
+- **Paid off when** the script reproduces §1.3 within 5 % on the same window, and every later phase
+  quotes it.
+
+### Phase 2. Split `checks`, and take audit off the critical path (the biggest win)
+
+- **What.** Replace the serial `checks` job with parallel jobs, all in `test`'s `needs`:
+  - `static`: install, lint, typecheck, then the `ci-checks.mjs` steps that are not the runner's
+    tests (OpenAPI drift, `docs/status.md`, build), then the audit step and the `docker` image
+    build and smoke test, which today is a job of its own. About 2.5 min.
+  - `unit-core`, in 2 parts split by recorded duration, the same way as the e2e shards.
+  - `unit-api`.
+  - `unit-rest`: web, accounts, mcp, desktop, ui, chat-ui, shared and the fake-CLI tests, then the
+    e2e runner's own tests (`shards.test.mjs`, `harness.test.mjs`). About 2 + 3.8 min.
+
+  Merge `changes` and `e2e / plan` into one job. A full run with phase 3's 6 shards then starts 12
+  jobs (1 + 1 + 2 + 1 + 1 + 6) plus the `test` gate, against 8 today. The tiny steps stay batched,
+  as Linear did, so that the split does not buy speed with queueing.
+- **`pnpm audit`.**
+  - It becomes its own step in `static`, after the checks it used to hide.
+  - On a PR it blocks only when the PR changes `package.json` or `pnpm-lock.yaml`, which is when the
+    PR can cause an advisory. Otherwise it reports but does not fail `test`.
+  - The daily run on `main` keeps it blocking, so the one-day ceiling stays.
+  - This keeps the gate for the PRs that can introduce an advisory, and stops an unrelated advisory
+    from turning every open PR red and hiding its real results.
+- **`ci-checks.mjs`** stays the single list. It gains a way to run one step or a group, so the
+  pre-push gate still runs all of it.
+- **Paid off when:**
+  - the `checks` leg's p50 is ≤ 6 min;
+  - a static failure reports in ≤ 2 min;
+  - time to green p50 ≤ 12 min (e2e becomes the limit);
+  - job-minutes per clean run ≤ 70;
+  - no new flaky test appears over 30 runs, and any that does goes to phase 4.
+
+### Phase 3. Rebalance e2e, and keep it balanced
+
+- **What.**
+  - Have the runner write each spec's measured seconds as an artifact.
+  - A script folds the median of recent CI runs into `e2e/timings.json`.
+  - `ci-checks` fails when a spec is missing from the table (no more median fallback in silence).
+  - Then go to 6 shards. This needs raising the `1 to 4` cap in `e2e.yml`.
+  - Split the specs that set the balance floor (`merge` 168 s, `ui-invariants` 145 s, `overflow`
+    132 s) along their existing sections.
+  - Cut per-shard setup: build once and hand the bundle to the shards, and cache the Claude CLI
+    download keyed by the installer hash `docker/Dockerfile` pins.
+- **Paid off when:**
+  - the slowest shard's p50 is ≤ 8 min and its spread to the fastest is ≤ 60 s;
+  - no spec is missing from the table;
+  - time to green p50 is ≤ 8 min with phase 2.
+
+### Phase 4. Flakes at their root, and a ledger that shows them
+
+- **What.**
+  - Fix the 8 candidates in §1.4, one PR each, the way Mercadona did:
+    1. reproduce on `main` by forcing the trigger (load, order, clock);
+    2. fix the cause;
+    3. prove the fix by running the test 20 times under load, or by mutating the code under test.
+  - Then work through the 174 fixed sleeps, worst files first (`chat-audit-delivery`, `accounts`,
+    `merge`).
+  - Keep "no automatic retries". Phase 1's script reports every rerun that went green with no code
+    change as a flake event, so a silent rerun shows up in the weekly table.
+  - A quarantine lane is the owner's choice (§6). If we have one:
+    - the spec keeps running in a non-blocking job;
+    - it has an owner and an issue, and expires after 14 days;
+    - it is left by hand only;
+    - a never-quarantine list protects the critical paths (sign-in, chat, permissions).
+- **Paid off when** reruns with no code change are ≤ 2 in 100 runs over 4 weeks, and none of the 8
+  candidates fails again in that window.
+
+### Phase 5. A docs-only path
+
+- **What.** When only `docs/` or `*.md` change, run a short check and nothing else:
+  - lint;
+  - `ci-checks.mjs` without the build and the runner's tests;
+  - the tests that read documentation, found by grepping for the files they open and listed
+    explicitly.
+
+  Skip the rest of the unit tests, e2e and the `docker` step, and say on the run summary what was skipped.
+  The rule is written as a *skip* condition, so an unknown path runs everything (freee).
+- **Paid off when** docs-only PRs reach green in ≤ 3 min, and no docs-only PR breaks the daily run
+  on `main` over 4 weeks.
+- **Affected-only unit tests** (`pnpm --filter "...[origin/main]"`) belong here too, but this plan
+  does not propose them yet.
+  - Most changes touch `core` or `shared`, which fan out to nearly everything.
+  - With no post-merge run, a miss stays hidden for up to a day.
+  - Revisit after phase 2, if `unit-rest` turns out to matter.
+
+### Phase 6. Trim the slow tests
+
+- **What.**
+  - Profile the 20 slowest unit tests (the CLI canary at 52 s, the core argv test at 25 s, the api
+    connector test at 21 s), plus core's per-file setup. Cut their real waits the way
+    [e2e-harness-waits.md](e2e-harness-waits.md) does, and move what does not need a process or a
+    browser down a level.
+  - Try tsx/Node compile caching in CI only if a measurement says it helps.
+- **Paid off when** the `unit-core` and `unit-api` jobs' p50 drop by ≥ 20 %.
+
+### Phase 7. Two-step CI for agent PRs, then a merge queue (later, conditional)
+
+- **What.**
+  - Draft PRs run only the static and unit jobs; e2e runs when a PR is marked ready
+    (`ready_for_review`) or on demand.
+  - A merge queue (`merge_group`) comes only once phase 4 has rerun rates low. A queue multiplies
+    flakes (Samsara).
+- **Why later.** Phases 2–3 make the full run cheap enough that two steps may not pay. Measure runs
+  per PR first.
+- **Paid off when** full runs per merged PR fall from about 2 to about 1.2 without a rise in
+  breakages on the daily run.
+
+### Phase 8. Faster runners (dropped)
+
+GitHub's larger runners and third-party runners cost money on a repository whose standard runners
+are free, and the speed claims are vendors' own. **The owner dropped this phase on 2026-12-16:** the
+budget has to be met on the free standard runners.
+
+## 6. Decisions (owner, 2026-12-16)
+
+1. **Phases.** All of 1 to 7, in the order 1, then 2 and 3, with 5 alongside, then 4, 6 and 7. Phase 8
+   (paid runners) is dropped.
+2. **Audit on PRs.** It blocks a PR only when the PR changes `package.json` or `pnpm-lock.yaml`;
+   otherwise it reports without failing `test`. The daily run on `main` keeps it blocking.
+3. **Quarantine.** None. Flaky tests are fixed at their cause (phase 4); a quarantine lane is
+   reconsidered only if reruns stay above 2 in 100 runs.
+4. **Fork PRs.** The regular contributor opens pull requests from branches in this repository
+   instead of a fork, so CI starts without an approval. That is a repository setting the owner
+   changes; nothing in the workflows changes for it.
+5. **Budget.** The stretch figures are the target: time to green p50 ≤ 8 min and p95 ≤ 10 min, time
+   to first red p50 ≤ 4 min (§4).
+
+## Related
+
+[[plans/ci-e2e-shards.md]] · [[plans/ci-flaky-tests-2026-11-09.md]] ·
+[[plans/e2e-flakes-under-load.md]] · [[plans/e2e-harness-waits.md]] ·
+[[plans/ci-and-regression-open.md]] · [[decisions/e2e-through-sluice.md]] ·
+[[decisions/e2e-on-github.md]]

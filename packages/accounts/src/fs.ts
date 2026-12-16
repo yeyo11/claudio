@@ -52,3 +52,37 @@ export async function writeAtomic(file: string, content: string, mode?: number):
     throw error;
   }
 }
+
+/**
+ * The writes of one file, one at a time in the order they were asked for. Two `writeAtomic` calls in
+ * flight could rename out of order and leave the older state on disk; some saves are not awaited (the
+ * links a run's reconcile records), so the caller cannot serialise them itself. A write that fails
+ * rejects its own caller and does not stop the ones queued after it.
+ */
+export class WriteQueue {
+  private last: Promise<void> = Promise.resolve();
+  private waiting = 0;
+
+  /** Writes asked for and not finished: while one is, the file on disk is behind the caller's memory */
+  get pending(): number {
+    return this.waiting;
+  }
+
+  /** Resolves once the last write asked for so far has finished, whether it landed or failed */
+  idle(): Promise<void> {
+    return this.last.catch(() => undefined);
+  }
+
+  run(write: () => Promise<void>): Promise<void> {
+    this.waiting += 1;
+    const next = this.last.catch(() => undefined).then(async () => {
+      try {
+        await write();
+      } finally {
+        this.waiting -= 1;
+      }
+    });
+    this.last = next;
+    return next;
+  }
+}

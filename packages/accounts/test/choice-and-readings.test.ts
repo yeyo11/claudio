@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -129,6 +129,22 @@ describe('removing an account a live chat runs on', () => {
     live.clear();
     await s.remove(a.id);
     assert.equal(s.find(a.id), null, 'a nullable lookup: no throw for an account that is gone');
+  });
+});
+
+describe('removing the last account a rotation rule allows', () => {
+  it('deletes that rule, and a rule with other accounts just loses it', async () => {
+    const s = store();
+    const a = await s.add({ kind: 'token', alias: 'a', secret: 'sk-a' });
+    const b = await s.add({ kind: 'token', alias: 'b', secret: 'sk-b' });
+    const alone = await s.createPolicy({ projects: ['p1'], order: [a.id] });
+    const shared = await s.createPolicy({ projects: ['p2'], order: [a.id, b.id] });
+    const open = await s.createPolicy({ projects: ['p3'] });
+    await s.remove(a.id);
+    assert.equal(s.find(a.id), null);
+    assert.equal(s.policies().find((p) => p.id === alone.id), undefined, 'a rule that would allow no account is gone');
+    assert.deepEqual(s.policies().find((p) => p.id === shared.id)?.order, [b.id]);
+    assert.ok(s.policies().find((p) => p.id === open.id), 'a rule with no order allows any account and stays');
   });
 });
 
@@ -277,5 +293,69 @@ describe('what a listing and a choice read', () => {
     assert.equal(cliLogin(dir, root)?.email, 'b@example.com', 'a rewritten file is read again');
     rmSync(file);
     assert.equal(cliLogin(dir, root), null, 'a signed-out dir has no login');
+  });
+});
+
+describe('writes of one document', () => {
+  const read = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
+  const policiesIn = (file: string) => (read(file) as { policies: unknown[] }).policies;
+  const accountsIn = (file: string) => (read(file) as { accounts: Record<string, unknown> }).accounts;
+  const thresholdIn = (file: string) => (read(file) as { settings: { threshold?: number } }).settings.threshold;
+
+  // Two writes in flight could finish in either order, and the older one then stood on disk
+  it('changes made at once all reach accounts.json and limits.json', async () => {
+    for (let round = 0; round < 20; round++) {
+      const dataDir = mkdtempSync(join(root, 'many-'));
+      const s = new AccountStore({ dataDir, defaultDir: mkdtempSync(join(root, 'default-')), claude: FAKE, env: env() });
+      const readings = new Readings(join(dataDir, 'limits.json'));
+      const ids = Array.from({ length: 12 }, (_, i) => `a${i}`);
+      await Promise.all([
+        ...ids.map((id) => s.createPolicy({ projects: [`/work/${id}`] })),
+        ...ids.map((id) => readings.observe(id, { source: 'stream', status: 'allowed', windows: {}, at: NOW })),
+      ]);
+      assert.equal(policiesIn(join(dataDir, 'accounts.json')).length, ids.length);
+      assert.equal(Object.keys(accountsIn(join(dataDir, 'limits.json'))).length, ids.length);
+    }
+  });
+
+  it('a reload while a change is being written does not take it back', async () => {
+    const dataDir = mkdtempSync(join(root, 'reload-'));
+    const s = new AccountStore({ dataDir, defaultDir: mkdtempSync(join(root, 'default-')), claude: FAKE, env: env() });
+    await s.setSettings({ threshold: 70 });
+    const saving = s.setSettings({ threshold: 60 });
+    s.reload();
+    await saving;
+    assert.equal(s.settings().threshold, 60);
+    await s.setSettings({ hysteresis: 5 });
+    assert.equal(thresholdIn(join(dataDir, 'accounts.json')), 60);
+  });
+
+  it('a reload while an account is being added or removed keeps the change', async () => {
+    const s = store();
+    await s.setSettings({ threshold: 70 });
+    const adding = s.add({ kind: 'token', alias: 'spare', secret: 'sk-ant-oat-x' });
+    s.reload();
+    const { id } = await adding;
+    await s.observe(id, { source: 'stream', status: 'allowed', windows: {}, at: NOW });
+    // A reload as the reading is forgotten, once the account has left the list
+    const forget = s.readings.forget.bind(s.readings);
+    s.readings.forget = async (account) => {
+      s.reload();
+      await forget(account);
+    };
+    await s.remove(id);
+    assert.equal(s.find(id), null);
+  });
+
+  it('a write that fails does not stop the ones after it', async () => {
+    const dataDir = mkdtempSync(join(root, 'failed-'));
+    const file = join(dataDir, 'limits.json');
+    const readings = new Readings(file);
+    const reading = { source: 'stream' as const, status: 'allowed', windows: {}, at: NOW };
+    mkdirSync(file);
+    await assert.rejects(readings.observe('a', reading));
+    rmSync(file, { recursive: true });
+    await readings.observe('b', reading);
+    assert.deepEqual(Object.keys(accountsIn(file)), ['a', 'b']);
   });
 });
