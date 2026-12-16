@@ -676,25 +676,25 @@ test('who may read this API from a browser is decided in one place', async () =>
   const previous = process.env.CLAUDIO_CORS_ORIGIN;
   try {
     delete process.env.CLAUDIO_CORS_ORIGIN;
-    assert.equal(allowedOrigin('https://panel.example.com'), null);
+    assert.equal(allowedOrigin('https://panel.example.com', 'none'), null);
 
     process.env.CLAUDIO_CORS_ORIGIN = 'https://panel.example.com, https://other.example.com';
-    assert.equal(allowedOrigin('https://panel.example.com'), 'https://panel.example.com');
-    assert.equal(allowedOrigin('https://other.example.com'), 'https://other.example.com');
-    assert.equal(allowedOrigin('https://evil.example.com'), null);
+    assert.equal(allowedOrigin('https://panel.example.com', 'none'), 'https://panel.example.com');
+    assert.equal(allowedOrigin('https://other.example.com', 'none'), 'https://other.example.com');
+    assert.equal(allowedOrigin('https://evil.example.com', 'none'), null);
     // A prefix or a suffix of an allowed origin is another origin
-    assert.equal(allowedOrigin('https://panel.example.com.evil.test'), null);
-    assert.equal(allowedOrigin('panel.example.com'), null);
-    assert.equal(allowedOrigin(undefined), null);
+    assert.equal(allowedOrigin('https://panel.example.com.evil.test', 'none'), null);
+    assert.equal(allowedOrigin('panel.example.com', 'none'), null);
+    assert.equal(allowedOrigin(undefined, 'none'), null);
 
     process.env.CLAUDIO_CORS_ORIGIN = '*';
-    assert.equal(allowedOrigin('https://anything.example.com'), 'https://anything.example.com');
+    assert.equal(allowedOrigin('https://anything.example.com', 'token'), 'https://anything.example.com');
     // Nothing to echo, nothing to allow
-    assert.equal(allowedOrigin(undefined), null);
-    assert.equal(allowedOrigin(''), null);
+    assert.equal(allowedOrigin(undefined, 'token'), null);
+    assert.equal(allowedOrigin('', 'token'), null);
 
     process.env.CLAUDIO_CORS_ORIGIN = '   ';
-    assert.equal(allowedOrigin('https://panel.example.com'), null);
+    assert.equal(allowedOrigin('https://panel.example.com', 'none'), null);
 
     // The plugin answers from the same decision, and only for the origin it was told about
     process.env.CLAUDIO_CORS_ORIGIN = 'https://panel.example.com';

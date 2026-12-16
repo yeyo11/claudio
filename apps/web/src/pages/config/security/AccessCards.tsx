@@ -1,17 +1,20 @@
 import type { AuthConfig, AuthMode, OidcConfig } from '@claudio/shared';
+import { TriangleAlert } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, keys } from '../../../api';
 import { Switch } from '@claudio/ui/components/controls';
 import { useConfirm } from '@claudio/ui/components/Dialog';
 import { useToast } from '@claudio/ui/components/Toast';
+import { ICON_SM } from '@claudio/ui/components/icons';
 import { Field, Segmented, Tag } from '@claudio/ui/components/ui';
 import { getToken } from '../../../lib/auth';
 import { SaveButton, SettingsBlock, SettingsReveal, SettingsRow } from '../groups/Block';
 import { OwnTokenForm, RevealedToken, useTokenActions } from './token';
 
 const MODES: AuthMode[] = ['none', 'token', 'oidc'];
+const MONO = { mono: <span className="mono" /> };
 const NO_OIDC: OidcConfig = { issuer: '', audience: '', clientId: '' };
 
 function useAuthUpdate() {
@@ -67,7 +70,6 @@ export function AccessCard({ auth }: { auth: AuthConfig }) {
   const update = useAuthUpdate();
   const [mode, setMode] = useState<AuthMode>(auth.mode);
   const [oidc, setOidc] = useState<OidcConfig>(auth.oidc ?? NO_OIDC);
-
   const oidcComplete = oidc.issuer.trim() !== '' && oidc.audience.trim() !== '';
   const oidcChanged = JSON.stringify(auth.oidc ?? NO_OIDC) !== JSON.stringify(oidc);
   // What the server would refuse: named up front instead of after the click
@@ -112,6 +114,16 @@ export function AccessCard({ auth }: { auth: AuthConfig }) {
           />
           {/* The three modes' lines are of a length: two lines kept for each, so a choice moves nothing */}
           <p className="small muted settings-consequence-2">{t(`security.access.modes.${mode}.body`)}</p>
+          {/* The server's status, not the draft: what applies now. An older remote read through the gateway does not send it */}
+          {auth.corsWildcardIgnored === true && (
+            <p className="small muted" role="status" data-note="cors-wildcard">
+              <span className="text-warn meta-icon">
+                <TriangleAlert {...ICON_SM} />
+                {t('security.access.corsWildcard.title')}
+              </span>{' '}
+              <Trans t={t} i18nKey="security.access.corsWildcard.body" components={MONO} />
+            </p>
+          )}
         </SettingsRow>
 
         <SettingsReveal open={mode === 'oidc'}>

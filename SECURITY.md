@@ -50,7 +50,10 @@ Claudio can now guard the API, but it starts with the guard **off**, and turning
 - **Who may read this API from a browser is decided in one place** (`CLAUDIO_CORS_ORIGIN`), the event
   streams included. Setting that variable to anything used to make `/api/events` and
   `/api/chats/:id/stream` answer *any* origin; they now go through the same allowlist as every other
-  route.
+  route. One exception to the list: `CLAUDIO_CORS_ORIGIN='*'` is ignored while authentication is off
+  (`none`), for reads, writes, the streams and the terminal socket alike, because with nothing to
+  authenticate it would hand the API to every page the owner visits. Explicit origins work in every
+  mode, and the wildcard applies again once the mode is `token` or `oidc`.
 
 **Protected once you turn it on** (Settings → Security, or `CLAUDIO_AUTH_MODE` on a fresh install):
 

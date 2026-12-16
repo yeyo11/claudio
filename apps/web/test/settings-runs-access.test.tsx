@@ -37,10 +37,10 @@ const APP: AppSettings = {
 };
 const AUTH: AuthConfig = { mode: 'token', tokenSet: true, readOnly: false, oidc: null } as unknown as AuthConfig;
 
-function render(children: ReactNode, path = '/settings/access') {
+function render(children: ReactNode, path = '/settings/access', auth: AuthConfig = AUTH) {
   const client = new QueryClient();
   client.setQueryData(keys.appSettings, APP);
-  client.setQueryData(keys.securityAuth, AUTH);
+  client.setQueryData(keys.securityAuth, auth);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -155,4 +155,25 @@ test('Spanish: the consequences in the glossary words', async () => {
   const html = text(render(<RunsCard saved={APP} />, '/settings/runs'));
   assert.ok(html.includes('Cada herramienta pregunta antes de ejecutarse.'));
   assert.ok(html.includes('Hasta 8 ejecuciones a la vez; un chat nuevo por encima se rechaza.'));
+});
+
+test('the wildcard-origin note shows under the mode selector only while the server says the wildcard is ignored', async () => {
+  const none = { ...AUTH, mode: 'none' } as AuthConfig;
+  const ignored = { ...none, corsWildcardIgnored: true } as AuthConfig;
+  // Static markup escapes the quote of CLAUDIO_CORS_ORIGIN='*'
+  const plain = (html: string) => text(html).replaceAll('&#x27;', "'");
+  const note = /<p class="small muted" role="status" data-note="cors-wildcard"><span class="text-warn meta-icon"><svg/;
+  const shown = render(<Access />, '/settings/access', ignored);
+  assert.match(shown, note, 'a warn line with its icon, not a card');
+  assert.equal(shown.split('Wildcard origin ignored').length, 2, 'said once, in the note');
+  assert.ok(plain(shown).includes("Wildcard origin ignored Authentication is off, so CLAUDIO_CORS_ORIGIN='*' does not apply."));
+
+  assert.doesNotMatch(render(<Access />, '/settings/access', { ...none, corsWildcardIgnored: false } as AuthConfig), note);
+  // A remote on an older version does not send the flag: no note
+  assert.doesNotMatch(render(<Access />, '/settings/access', none), note);
+
+  await speak('es');
+  const spanish = plain(render(<Access />, '/settings/access', ignored));
+  assert.ok(spanish.includes("Origen comodín ignorado La autenticación está desactivada, así que CLAUDIO_CORS_ORIGIN='*' no se aplica."));
+  assert.ok(!spanish.includes('Wildcard origin ignored'));
 });
