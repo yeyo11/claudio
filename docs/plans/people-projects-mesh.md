@@ -530,6 +530,13 @@ and not only the tests:
   - Work is placed by its needs: Sluice gates and the e2e suite here; research, spikes, Rust and
     long-running builds on whichever machine has room; never two heavy builds on one machine while
     gates run there.
+- **The CI-speed work on PC-Rati comes first where it overlaps.** A chat on PC-Rati
+  (`21048cb2`, from [plans/ci-speed.md](ci-speed.md) and its research) is speeding up CI and the
+  local development flow (#230–#233, #239, #242 so far). It is watched until it has finished
+  completely (its chat idle with nothing pending, its pull requests merged or closed); then this
+  plan's branches are rebased onto `main` and adopt its flow (gates, shards, local checks) before
+  their next pull request. Until then no task of this plan edits `.github/workflows/`, `e2e/`'s
+  runner, `scripts/ci-checks.mjs` or `.sluice.toml`.
 - **Free space as work lands.** Disk is checked before each launch on both machines (PC-Rati was at
   91 % on 2026-12-16). As soon as a branch is integrated or merged, its worktrees are removed with
   `git worktree remove`, its local and remote branches deleted, and its build outputs (Rust `target/`,
