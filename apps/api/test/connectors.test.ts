@@ -19,6 +19,17 @@ const SERVERS = [
 ];
 const STUB = `#!/usr/bin/env node
 import { createInterface } from 'node:readline';
+// The app's start reads the CLI's version and sign-in: answered as the CLI does (signed out, as
+// fixtures/fake-claude.mjs says it), since a stand-in that read stdin for them held the start until
+// the read gave up, 20 s later
+if (process.argv[2] === '--version') {
+  console.log('2.1.300 (Claude Code)');
+  process.exit(0);
+}
+if (process.argv[2] === 'auth') {
+  console.log('{"loggedIn":false}');
+  process.exit(0);
+}
 const servers = ${JSON.stringify(SERVERS)};
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { request_id, request } = JSON.parse(line);
