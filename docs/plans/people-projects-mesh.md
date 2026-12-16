@@ -513,6 +513,29 @@ and not only the tests:
 
 - **Order**: §9's phases, one pull request per phase at least (a phase may split), each from a fresh
   branch of `main`. Phase 0's memory search and the spikes run in parallel.
+- **Two machines.** Orchestrations and chats run on this machine and on PC-Rati, through each
+  Claudio's own API (the owner's authorisation, 2026-12-16), to work in parallel. Gates that need
+  Sluice (verify, e2e) run where Sluice is installed; a branch built on PC-Rati is checked here
+  before its pull request is pushed.
+- **One orchestrator.** The agent running this plan's goal is the brain of the operation (the
+  owner's words, 2026-12-16): it designs every task graph, chooses where each runs, launches and
+  watches the orchestrations on both machines, integrates their branches and cleans up after them.
+- **Parallel without collisions.**
+  - Before launching, each orchestration gets an **ownership list** (packages, directories, files)
+    recorded in this plan's Outcome; two orchestrations running at once never own the same path, and
+    shared contracts (`packages/shared/src/types.ts`, OpenAPI schemas, i18n catalogs, `docs/status.md`)
+    are owned by one task at a time or changed in a short serial step between waves.
+  - Every orchestration starts from current `main` on a branch of its own and is rebased onto `main`
+    before its pull request; pull requests merge one at a time, the next rebased on the result.
+  - Work is placed by its needs: Sluice gates and the e2e suite here; research, spikes, Rust and
+    long-running builds on whichever machine has room; never two heavy builds on one machine while
+    gates run there.
+- **Free space as work lands.** Disk is checked before each launch on both machines (PC-Rati was at
+  91 % on 2026-12-16). As soon as a branch is integrated or merged, its worktrees are removed with
+  `git worktree remove`, its local and remote branches deleted, and its build outputs (Rust `target/`,
+  `node_modules` of removed worktrees, e2e artifacts) dropped; `git worktree prune` and a check that
+  nothing unmerged is lost run before any removal. A worktree with unmerged or uncommitted work is
+  never removed.
 - **Design before code** for every screen: `design-with-references`, then `claudio-ui`, the owner's
   choice recorded here, `/ui-review` before a UI task is called done.
 - **Built through Claudio's orchestrations**, with the orchestrating agent choosing each task's model
