@@ -5,12 +5,12 @@
 // this exists. Nothing here writes to the tree: every step only checks.
 //
 //   node scripts/ci-checks.mjs                 every step (the pre-push gate)
-//   node scripts/ci-checks.mjs --only <name>   one group (`fast`, `runner`) or one step, by its id
+//   node scripts/ci-checks.mjs --only <name>   one group (`fast`) or one step, by its id
 //
-// CI runs the groups in different jobs: the `fast` ones are deterministic and take seconds, so the
-// `static` job reports them within two minutes, while the runner's own tests take about four minutes
-// and run beside the unit tests, after a build of their own (they start the real server over
-// apps/web/dist, and the build takes seconds). They all used to run last in one serial job, so a
+// CI's `static` job runs the `fast` group right after lint and typecheck: those steps are
+// deterministic and take seconds, so they report within about a minute. The runner's own tests take
+// about four minutes and run last there, after the audit and the image (`--only runner-tests`; they
+// serve the apps/web/dist the build step made). They all used to run last in one serial job, so a
 // stale docs/status.md was reported after 17 minutes.
 //
 // Left out on purpose: `pnpm audit` (it asks the registry, and a new advisory against a dependency
@@ -22,9 +22,8 @@ const steps = [
   { id: 'docs-status', groups: ['fast'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
   { id: 'unit-parts', groups: ['fast'], name: "The unit-test split's own tests", cmd: 'node', args: ['--test', 'scripts/unit-parts.test.mjs'] },
   { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, and scripts/unit-timings.json every split file", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
-  // In both groups, so `--only runner` builds first
-  { id: 'build', groups: ['fast', 'runner'], name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
-  { id: 'runner', groups: ['runner'], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/harness.test.mjs'] },
+  { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
+  { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/harness.test.mjs'] },
 ];
 
 const at = process.argv.indexOf('--only');

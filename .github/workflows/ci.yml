@@ -27,10 +27,10 @@ env:
 # One serial `checks` job used to run everything but e2e, and took 17.6 minutes at the median: it,
 # not the e2e shards, set the time to green, and a deterministic mistake in its last step waited
 # 17 minutes to be reported (docs/decisions/ci-split-checks.md). Its heavy steps now run side by
-# side: `static` (seconds-long checks, then the audit and the image), the core's tests in two parts,
-# the API's, and the rest with the e2e runner's own tests. Tiny steps stay batched in `static`,
-# since each job pays about half a minute of checkout and install. A full run starts 10 jobs plus
-# the `test` gate; the plan caps it at 12 with the e2e shards it adds later.
+# side: `static` (seconds-long checks, then the audit, the image and the e2e runner's own tests),
+# the core's tests in two parts, the API's, and the other packages'. Tiny steps stay batched in
+# `static`, since each job pays about half a minute of checkout and install. A full run starts 10
+# jobs plus the `test` gate; the plan caps it at 12 with the e2e shards it adds later.
 jobs:
   # Which jobs a change needs. A pull request that touches only documentation (docs/, or Markdown
   # anywhere) cannot change what the browser sees, so it skips the e2e shards and still gets its
@@ -74,15 +74,15 @@ jobs:
 
   # What fails deterministically and fast, first: lint, typecheck, then the `fast` group of
   # scripts/ci-checks.mjs (OpenAPI drift, docs/status.md counts, the unit-test split's table, the
-  # build), so such a mistake reports in about 2 minutes instead of 17. The audit and the image come
-  # after them, so neither can hide them again: a failing audit, first in the old job, hid lint,
-  # typecheck and the tests in 15 of its 22 failures (2026-11-11 to 12-16).
+  # build), so such a mistake reports in about a minute instead of 17. The audit, the image and the
+  # e2e runner's own tests come after them, so none can hide them again: a failing audit, first in
+  # the old job, hid lint, typecheck and the tests in 15 of its 22 failures (2026-11-11 to 12-16).
   static:
     runs-on: ubuntu-latest
-    # Install, lint and typecheck take about 1.5 minutes, the image build and its smoke test about
-    # 1.5 more (1.4 at the slowest of 76 runs as a job of its own). About 2.5x the slowest, rounded
-    # up to 5 minutes, so a slow runner does not fail a run that was going to pass
-    timeout-minutes: 10
+    # Setup, lint, typecheck and the fast checks took 64 s on this job's first green run (PR #231),
+    # the image 1 minute and the runner's tests 4.4: about 6.5 minutes. About 2.5x that, rounded up
+    # to 5 minutes, so a slow runner does not fail a run that was going to pass
+    timeout-minutes: 20
     steps:
       # Two commits, so the audit can tell whether the pull request changes dependencies
       - uses: actions/checkout@v7
@@ -101,7 +101,7 @@ jobs:
       - run: pnpm typecheck
 
       # One script, the same the pre-push gate `ci-checks` runs, so a check CI adds here is one the
-      # push runs too. The `runner` group runs in `unit-rest`
+      # push runs too
       - name: OpenAPI drift, docs/status.md counts, the unit-test split's table and the build
         run: node scripts/ci-checks.mjs --only fast
 
@@ -158,6 +158,12 @@ jobs:
           docker exec claudio sh -c 'mkdir -p /data/cli/9.9.9/bin && printf "#!/bin/sh\necho overlay\n" > /data/cli/9.9.9/bin/claude && chmod +x /data/cli/9.9.9/bin/claude && ln -sfn 9.9.9 /data/cli/current'
           test "$(docker exec claudio bash -lc 'command -v claude')" = /data/cli/current/bin/claude
 
+      # The split without a browser, then the real runner over probe specs, which serves the
+      # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
+      # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
+      - name: The e2e runner's own tests
+        run: node scripts/ci-checks.mjs --only runner-tests
+
   # The core's tests are the long pole: 318 files and about 1,300 CPU-seconds, a 10-minute window on
   # their own. Two parts, cut by file over the seconds scripts/unit-timings.json records, longest
   # first, as the e2e shards are cut; the `fast` checks fail when a test file is missing from that
@@ -166,9 +172,9 @@ jobs:
   unit-core:
     name: unit-core (${{ matrix.part }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # A part is about 3.5 minutes of tests plus half a minute of setup. About 2.5x that, rounded up
-    # to 5 minutes. A hung test fails on its own first: the runner's per-test timeout is 4 minutes
-    timeout-minutes: 15
+    # A part took 3.3 to 3.5 minutes with setup on PR #231's runs. About 2.5x that, rounded up to 5
+    # minutes. A hung test fails on its own first: the runner's per-test timeout is 4 minutes
+    timeout-minutes: 10
     strategy:
       # Both parts report: a failure in one says nothing about the other's files
       fail-fast: false
@@ -199,11 +205,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The API's tests, about 6 minutes of window and 720 CPU-seconds on their own.
+  # The API's tests, about 720 CPU-seconds.
   unit-api:
     runs-on: ubuntu-latest
-    # About 6.5 minutes with setup; about 2.5x that, rounded up to 5 minutes
-    timeout-minutes: 20
+    # 4 minutes with setup on PR #231's run; about 2.5x that, rounded up to 5 minutes
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -220,13 +226,12 @@ jobs:
         run: node scripts/unit-tests.mjs api
 
   # Every other package of `pnpm test` (the web, accounts, MCP, desktop, ui, chat-ui and shared) and
-  # the fake CLI's tests, then the e2e runner's own tests: about 2 minutes and 4, together about as
-  # long as one core part. The packages come from the root `test` script, so one added there runs
+  # the fake CLI's tests. The packages come from the root `test` script, so one added there runs
   # here without a change to this file.
   unit-rest:
     runs-on: ubuntu-latest
-    # About 6.5 minutes with setup; about 2.5x that, rounded up to 5 minutes
-    timeout-minutes: 20
+    # 4.1 minutes of tests plus setup on PR #231's run; about 2.5x that, rounded up to 5 minutes
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -241,11 +246,6 @@ jobs:
 
       - name: The other packages' tests and the fake CLI's
         run: node scripts/unit-tests.mjs rest
-
-      # A build, then the split without a browser and the real runner over probe specs, which serves
-      # apps/web/dist (scripts/ci-checks.mjs, the same list the pre-push gate runs)
-      - name: The web build and the e2e runner's own tests
-        run: node scripts/ci-checks.mjs --only runner
 
   # The e2e suite, on 4 shards side by side, from e2e.yml.
   e2e:

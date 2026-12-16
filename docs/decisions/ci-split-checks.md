@@ -21,10 +21,10 @@ OpenAPI checks, so a deterministic mistake waited 17 minutes to be reported, and
 | Job | What | Why it is its own job |
 |---|---|---|
 | `changes` | decides whether the e2e shards run | as before |
-| `static` | install, lint, typecheck, `ci-checks.mjs --only fast` (OpenAPI drift, `docs/status.md` counts, the unit-test split's table and its tests, the build), `pnpm audit`, then the image build and smoke test (skipped on release-please pull requests) | the fast deterministic failures report in about 2 minutes; the audit and the image come last, so they hide nothing |
+| `static` | install, lint, typecheck, `ci-checks.mjs --only fast` (OpenAPI drift, `docs/status.md` counts, the unit-test split's table and its tests, the build), `pnpm audit`, the image build and smoke test (skipped on release-please pull requests), then `ci-checks.mjs --only runner-tests` (the e2e runner's own tests, over the build) | the fast deterministic failures report in about a minute; the audit, the image and the runner's tests come after, so they hide nothing |
 | `unit-core (1/2)`, `unit-core (2/2)` | the core's test files, cut in two by recorded seconds | the core was a 10-minute window alone |
 | `unit-api` | the API's tests | the second longest package |
-| `unit-rest` | every other package of `pnpm test` and the fake CLI's tests, then `ci-checks.mjs --only runner` (a build, then the e2e runner's own tests, which serve `apps/web/dist`) | about as long as one core part |
+| `unit-rest` | every other package of `pnpm test` and the fake CLI's tests | about as long as one core part |
 | `e2e (k/4)` | the browser suite, from `e2e.yml` | as before |
 | `test` | the aggregate gate, the only required check | needs every job above and fails if any did not pass |
 
@@ -35,9 +35,9 @@ matrix. A full run starts 10 jobs plus `test`, against 8 plus `test` before; the
 
 ## One list, no copied commands
 
-- `scripts/ci-checks.mjs` stays the one list of checks. `--only <group|step>` runs a group (`fast`,
-  `runner`) or one step; without it, every step runs, which is what the pre-push gate (`ci-checks` in
-  `.sluice.toml`) still does.
+- `scripts/ci-checks.mjs` stays the one list of checks. `--only <group|step>` runs a group (`fast`)
+  or one step by its id (`runner-tests`); without it, every step runs, which is what the pre-push
+  gate (`ci-checks` in `.sluice.toml`) still does.
 - `scripts/unit-tests.mjs` derives the unit-test parts from the root `test` script, which is
   unchanged and still what Sluice's `test` gate runs: `core` and `api` are named, `rest` is every
   other package that script filters plus its tail (the fake CLI's tests). A package added to the root
