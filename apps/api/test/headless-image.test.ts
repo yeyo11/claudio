@@ -20,13 +20,13 @@ function stage(name: string): string {
 
 test('`runtime` stays the last stage: a plain build and the server bundle\'s image inputs both read the last one', () => {
   const last = dockerfile.slice(dockerfile.lastIndexOf('\nFROM ') + 1);
-  assert.match(last, /^FROM node:26-bookworm-slim AS runtime$/m);
+  assert.match(last, /^FROM public\.ecr\.aws\/docker\/library\/node:26-bookworm-slim AS runtime$/m);
   assert.ok(dockerfile.indexOf(' AS headless') < dockerfile.indexOf(' AS runtime'));
 });
 
 test('the headless stage carries the server, the stub, the guard, the launcher and `claudio`, and nothing a person\'s Claudio adds', () => {
   const headless = stage('headless');
-  assert.match(headless, /^FROM node:26-bookworm-slim AS headless$/m);
+  assert.match(headless, /^FROM public\.ecr\.aws\/docker\/library\/node:26-bookworm-slim AS headless$/m);
   for (const file of ['api.mjs', 'mcp.mjs', 'guard.mjs', 'launcher.mjs']) {
     assert.match(headless, new RegExp(`^COPY --from=build --chown=root:root --chmod=0444 /app/apps/api/dist/${file.replace('.', '\\.')} /app/${file.replace('.', '\\.')}$`, 'm'), file);
   }

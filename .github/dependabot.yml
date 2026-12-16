@@ -45,6 +45,7 @@ updates:
     schedule:
       interval: monthly
     ignore:
-      # Odd Node majors never become LTS; stay on LTS images only
-      - dependency-name: node
+      # Odd Node majors never become LTS; stay on LTS images only. The base comes from ECR Public, and
+      # Dependabot names an image without its registry: `docker/library/node`
+      - dependency-name: docker/library/node
         versions: ["23.x", "25.x", "27.x", "29.x"]
