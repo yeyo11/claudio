@@ -24,6 +24,7 @@
   "connectors.spec.mjs": 2.2,
   "context-control.spec.mjs": 21.7,
   "controls.spec.mjs": 9.7,
+  "cors-warning.spec.mjs": 11.0,
   "create-ai-stream.spec.mjs": 3.1,
   "decisions.spec.mjs": 19.1,
   "detail.spec.mjs": 6.0,

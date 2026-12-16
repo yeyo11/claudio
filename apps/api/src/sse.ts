@@ -41,7 +41,7 @@ export interface StreamOptions {
 }
 
 export function openStream(req: FastifyRequest, reply: FastifyReply, options: StreamOptions = {}): SseStream {
-  const origin = allowedOrigin(req.headers.origin);
+  const origin = allowedOrigin(req.headers.origin, req.authMode);
   reply.hijack();
   reply.raw.writeHead(200, {
     ...options.headers,
