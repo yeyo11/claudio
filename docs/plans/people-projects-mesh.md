@@ -275,6 +275,26 @@ its `Task`/`Message` so that a bridge stays thin.
 - **People**: a search box on the project's Memory tab and in the command palette, with the same
   ranking.
 
+### 6.5 Phase 0 build: memory search on one machine
+
+Branch `feat/memory-search` from `main`, graph `claudio-memory-search`, built on PC-Rati. It needs no
+mesh: levels are this machine's (project: journal, the project's `CLAUDE.md` and `.claude/rules/`,
+work items; user: the user-level `CLAUDE.md` and rules; machine: the CLI's auto-memory files of each
+account dir). Structured decisions and shared entries come with phase 3. The UI search box waits for
+its design round with the owner; this phase ships the engine, the API, the MCP tools and the handoff.
+
+| id | Owns | Depends on | Model · effort |
+| --- | --- | --- | --- |
+| `m1-index` | `packages/core/src/memory-search/` (new): the FTS5 table and its migration in `db.ts` (appended last), indexer kept fresh from journal, work-item and file changes, `search({ q, projectId?, levels?, kinds?, limit })` with `bm25()` column weights (title over body), a recency boost and a link boost for a given item; the shared types (`MemorySearchHit`, `MemoryLevel`) in `packages/shared/src/types.ts`; routes `GET /memory/search` and `GET /projects/:id/memory/search`, `GET /memory/entries/:ref`, with OpenAPI summary and tag, `docs/rest-api.md` rows and regenerated schemas; tests | — | opus · medium |
+| `m2-mcp` | `memory_search` and `memory_get` in `packages/mcp` (read tools, compact JSON, teammate text fenced as today), offered to project chats and the assistant; tests | `m1-index` | sonnet · medium |
+| `m3-handoff` | `JournalService.handoff()`: lessons, then the entries ranked by `search()` with the item's title, description and criteria as the query, then the newest, inside 16 KiB; the `journal.relevance` point keeps its say over the order when it is on; tests | `m1-index` | opus · medium |
+| `m4-s5` | Spike S5: `docs/reports/memory-search-s5.md` with 30 real questions over this repository's docs and journal (half in Spanish), recall@5 for `unicode61`, `porter unicode61` and, as a comparison, Tantivy with Spanish and English stemmers in a throwaway Rust program outside the repo; the CLI's auto-memory paths per account and what it loads; a recommendation | `m1-index` | sonnet · high |
+| `m5-docs` | `docs/memory-search.md`, `docs/status.md`, `docs/claudio-mcp-server.md`, this plan's Outcome | all | sonnet · medium |
+
+Rules for every task: read this plan's §6 and §14, CLAUDE.md and CONTRIBUTING.md; touch only the
+row's paths; tests with every change; English; Conventional Commits; never push; verify through
+Sluice's `verify` tool; no change to CI files (§14).
+
 ## 7. Architecture
 
 ### 7.1 `claudio-mesh`, a Rust daemon
