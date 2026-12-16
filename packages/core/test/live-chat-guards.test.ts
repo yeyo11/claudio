@@ -8,7 +8,7 @@ import { ChatManager, type GuardSubject } from '../src/chats.ts';
 import { Db } from '../src/db.ts';
 import { writeGuardFiles } from '../src/guards/files.ts';
 import { DEFAULT_LIMITS, type GuardRulesFile } from '../src/guards/input.ts';
-import type { ChatGuardPlan } from '../src/live-chat.ts';
+import type { ChatGuardPlan, LiveChat } from '../src/live-chat.ts';
 import { tempConfig } from './helpers.ts';
 
 // A guarded chat against the fake CLI, which runs the real guard program from the `--settings` file
@@ -16,16 +16,6 @@ import { tempConfig } from './helpers.ts';
 
 const FAKE_CLAUDE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 const GUARD_ENTRY = fileURLToPath(new URL('../src/guards/main.ts', import.meta.url));
-
-async function until<T>(read: () => T | undefined | null | false, what: string, ms = 15000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const value = read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
 
 const ENV = ['FAKE_CLAUDE_NO_ARM', 'FAKE_CLAUDE_INTERRUPTS', 'FAKE_CLAUDE_PROMPTS', 'FAKE_CLAUDE_ARM_DELAY_MS', 'FAKE_CLAUDE_TIMELINE', 'CLAUDIO_GUARD_ARM_MS'];
 
@@ -90,10 +80,17 @@ describe('guarded chats', () => {
     process.env.FAKE_CLAUDE_ARM_DELAY_MS = '600';
     const chat = chats.start({ prompt: 'hello', name: 'guarded', keepAlive: false, guards: plan });
     assert.equal(chats.get(chat.id)?.guards?.state, 'arming');
+    // The guard state as it stood at each event of the chat. `armed` is shown only while the process
+    // lives, and arming, the one turn and the exit can all fall between two polls of a 10 ms loop:
+    // polling for it timed out on CI though the guard had armed
+    const states: Array<[string, string | undefined]> = [];
+    const live = (chats as unknown as { chats: Map<string, LiveChat> }).chats.get(chat.id);
+    live?.emitter.on('event', (event: RunEvent) => states.push([event.kind === 'message' ? `message:${event.entry?.role ?? ''}` : event.kind, chats.get(chat.id)?.guards?.state]));
     await new Promise((r) => setTimeout(r, 300));
     assert.ok(!existsSync(process.env.FAKE_CLAUDE_PROMPTS ?? ''), 'nothing was written to the process yet');
-    await until(() => chats.get(chat.id)?.guards?.state === 'armed', 'the guard to arm');
     await chats.exited(chat.id);
+    const sent = states.find(([kind]) => kind === 'message:user');
+    assert.deepEqual(sent, ['message:user', 'armed'], `the message went out once the guard had armed: ${JSON.stringify(states)}`);
     const timeline = readFileSync(process.env.FAKE_CLAUDE_TIMELINE ?? '', 'utf8').trim().split('\n');
     // The input ends once the one turn is over, after the message: the fake marks it too
     assert.deepEqual(timeline, ['armed', 'message', 'eof']);

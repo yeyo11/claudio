@@ -4,12 +4,12 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
+import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountPlugins, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
 import { choose, reserveAccountOf, RESERVE_CAP, SHARED_CONFIG_GROUP, type Choice, type ChooseOptions } from './choose.ts';
 import { ASIDE_DIR, asideStamp, orphanDirs, reconcileAccountDir, removeLinks, type ReconcileReport } from './dirs.ts';
 import { applySteps, describeConfig, itemClass, planSwitch, planUseShared } from './config-mode.ts';
 import { DEFAULT_ID, SECRET_FILE, type AccountRef } from './env.ts';
-import { writeAtomic } from './fs.ts';
+import { WriteQueue, writeAtomic } from './fs.ts';
 import { CREDENTIALS_FILE, identify, readCredentials, type Identity } from './identify.ts';
 import { apiKeyOf, checkCredential, usageOf, type CredentialCheck } from './cli-usage.ts';
 import { ModelCache, offers, type ModelsOptions } from './models.ts';
@@ -46,6 +46,11 @@ export class AccountInUseError extends Error {
     super(`account ${account} runs ${chats.length === 1 ? 'a live chat' : `${chats.length} live chats`} (${chats.join(', ')}); stop them or move them to another account first`);
     this.name = 'AccountInUseError';
   }
+}
+
+/** A rule whose `order` lists no account: it would allow none, so it is not kept */
+function emptied(policy: RotationPolicy): boolean {
+  return Array.isArray(policy.order) && policy.order.length === 0;
 }
 
 interface StoredAccount {
@@ -154,6 +159,8 @@ export interface AccountStoreOptions {
   beforeRun?: (account: { id: string; dir: string }) => void;
   /** How a shared account's MCP sign-ins stand against the default's, for `Account.config`; empty when absent */
   signInsOf?: (dir: string) => AccountSignIns;
+  /** How a shared account's plugins stand against the default's, for `Account.config`; the records' diff alone when absent */
+  pluginsOf?: (dir: string) => AccountPlugins;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
@@ -235,6 +242,8 @@ function parse(doc: Record<string, unknown>): Stored {
   const policies = Array.isArray(doc.policies)
     ? doc.policies
         .filter((p): p is RotationPolicy => isRecord(p) && typeof p.id === 'string' && Array.isArray(p.projects))
+        // What removals before the rule above left behind: a rule that allows no account is no rule
+        .filter((p) => !emptied(p))
         .map(({ looseChats, preferred, reserve, strictConfig, ...p }) => ({
           ...p,
           ...(looseChats === true ? { looseChats: true } : {}),
@@ -301,7 +310,7 @@ export class AccountStore {
     // A write of ours still on its way carries every change made here, and the file read now would be
     // an older copy of it: adopting that would drop the change from memory (an account just added
     // missing from the list served right after) until the next read
-    if (this.writing > 0) return;
+    if (this.writes.pending > 0) return;
     if (!existsSync(this.file)) return;
     let text: string;
     try {
@@ -324,29 +333,29 @@ export class AccountStore {
   /** The file as last read or written, to tell another process's write from none */
   private lastText: string | null = null;
 
-  /** Writes started and not finished yet */
-  private writing = 0;
-  /** The last write in line: each waits for the one before, so they land in the order they were made */
-  private writes: Promise<void> = Promise.resolve();
+  private readonly writes = new WriteQueue();
 
   private save(): Promise<void> {
     // Only the settings the person stored: a key left out reads as its default, today's or a later one
     const settings = Object.fromEntries(SETTING_KEYS.filter((key) => this.settingKeys.has(key)).map((key) => [key, this.stored.settings[key]]));
     const text = `${JSON.stringify({ ...this.stored, settings }, null, 2)}\n`;
-    // Some saves are not awaited (the links a run's reconcile records): two writes in flight could
-    // rename out of order and leave the file with the older state, which the next reload then serves
-    this.writing += 1;
-    const write = this.writes.catch(() => undefined).then(async () => {
-      try {
+    // Out of order, the older state would stand on disk and the next reload would serve it
+    return this.writes
+      .run(async () => {
         await writeAtomic(this.file, text, 0o600);
         this.lastText = text;
-      } finally {
-        this.writing -= 1;
-      }
-      this.changed();
-    });
-    this.writes = write;
-    return write;
+      })
+      .then(() => this.changed());
+  }
+
+  /**
+   * Resolves once every write of `accounts.json` started so far has landed, failed ones included.
+   * Some saves are not awaited by whoever made them, so a process about to exit (or a test about to
+   * remove the data dir) waits here: a write still under way leaves its temp file beside the file.
+   */
+  async settled(): Promise<void> {
+    // A write that lands can start another (a listener that reconciles), so wait until none is left
+    while (this.writes.pending > 0) await this.writes.idle();
   }
 
   /**
@@ -644,7 +653,7 @@ export class AccountStore {
     if (id === DEFAULT_ID) return null;
     const a = this.entry(id);
     const sw = a.config?.switching;
-    return describeConfig(this.dirOf(id), this.defaultDir, a.config?.mode ?? 'shared', sw ? { to: sw.to, start: sw.start } : null, sw ? undefined : this.opts.signInsOf);
+    return describeConfig(this.dirOf(id), this.defaultDir, a.config?.mode ?? 'shared', sw ? { to: sw.to, start: sw.start } : null, sw ? undefined : this.opts.signInsOf, this.opts.pluginsOf);
   }
 
   /**
@@ -766,21 +775,30 @@ export class AccountStore {
     const live = this.opts.liveChatsOn?.(id) ?? [];
     if (live.length) throw new AccountInUseError(id, live);
     const dir = this.dirOf(id);
-    // Links first, so nothing below follows one into the default dir
-    removeLinks(dir, this.defaultDir, a.links);
-    await rm(dir, { recursive: true, force: true });
+    // The record goes before the dir, and is saved in the same tick. Every listing brings each listed
+    // account's links up to date (`ref` reconciles, and that makes the dir), so while the record
+    // stood, any listing during the removal (another request, the debounced `accounts.changed`) put
+    // the dir and its links back under `rm`, which then failed with ENOTEMPTY. A reload between the
+    // change and the save would also have read the account back from the file
     this.stored.accounts = this.stored.accounts.filter((x) => x.id !== id);
     for (const p of this.stored.policies) {
       if (p.order) p.order = p.order.filter((x) => x !== id);
       if (p.preferred === id) delete p.preferred;
     }
+    // A rule left with an empty `order` would allow no account at all (and the API refuses to save
+    // one): the rule goes with the last account it allowed, and its projects follow the global rules
+    this.stored.policies = this.stored.policies.filter((p) => !emptied(p));
     this.settleReserves();
     const { settings } = this.stored;
     if (settings.preferred === id) settings.preferred = null;
     settings.order = settings.order.filter((x) => x !== id);
     settings.credits = Object.fromEntries(Object.entries(settings.credits).filter(([x]) => x !== id));
-    await this.readings.forget(id);
-    await this.save();
+    // Saved first thing: a reload while the reading is forgotten would bring the account back
+    await Promise.all([this.save(), this.readings.forget(id)]);
+    // Links first, so nothing below follows one into the default dir. A dir that cannot be removed is
+    // left as an orphan, which start-up names (`orphans`)
+    removeLinks(dir, this.defaultDir, a.links);
+    await rm(dir, { recursive: true, force: true });
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<Account> {

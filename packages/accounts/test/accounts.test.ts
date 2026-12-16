@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -536,6 +536,37 @@ describe('the store against reads of its own file', () => {
       const made = await Promise.all(['a', 'b', 'c', 'd'].map((alias) => s.add({ kind: 'token', alias, secret: `sk-${alias}` })));
       const file = readFileSync(join(own, 'data', 'accounts.json'), 'utf8');
       for (const a of made) assert.ok(file.includes(a.id), `${a.alias ?? a.id} is in the file`);
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+
+  it('an account removed while others list the accounts goes whole, its dir and its record', async () => {
+    const own = mkdtempSync(join(tmpdir(), 'accounts-remove-'));
+    try {
+      const s = new AccountStore({ dataDir: join(own, 'data'), defaultDir, claude: FAKE, env: env() });
+      // Several rounds: a listing has to land while `rm` walks the dir, which one round may miss
+      for (let round = 0; round < 10; round += 1) {
+        const a = await s.add({ kind: 'token', alias: `gone-${String(round)}`, secret: 'sk-gone' });
+        const dir = s.ref(a.id).dir;
+        // Every request lists the accounts, and a listing brings each account's links up to date
+        let removed = false;
+        const listing = (async () => {
+          while (!removed) {
+            s.list();
+            await new Promise((r) => setImmediate(r));
+          }
+        })();
+        try {
+          await s.remove(a.id);
+        } finally {
+          removed = true;
+          await listing;
+        }
+        assert.equal(existsSync(dir), false, 'the dir is gone');
+        s.reload();
+        assert.ok(!s.list().some((x) => x.id === a.id), 'and so is the record');
+      }
     } finally {
       rmSync(own, { recursive: true, force: true });
     }

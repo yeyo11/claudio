@@ -1,23 +1,43 @@
 #!/usr/bin/env node
-// The checks of CI's `checks` job that are not lint, typecheck or the unit tests, in one place, so
-// the pre-push gate (`ci-checks` in .sluice.toml) and CI run the same list and cannot drift apart.
-// Two pull requests reached CI with failures only CI ran (docs/status.md counts, then a build-time
-// check), which is why this exists. Nothing here writes to the tree: every step only checks.
+// The checks CI runs besides lint, typecheck and the unit tests, in one place, so the pre-push gate
+// (`ci-checks` in .sluice.toml) and CI run the same list and cannot drift apart. Two pull requests
+// reached CI with failures only CI ran (docs/status.md counts, then a build-time check), which is why
+// this exists. Nothing here writes to the tree: every step only checks.
+//
+//   node scripts/ci-checks.mjs                 every step (the pre-push gate)
+//   node scripts/ci-checks.mjs --only <name>   one group (`fast`) or one step, by its id
+//
+// CI's `static` job runs the `fast` group right after lint and typecheck: those steps are
+// deterministic and take seconds, so they report within about a minute. The runner's own tests take
+// about four minutes and run last there, after the audit and the image (`--only runner-tests`; they
+// serve the apps/web/dist the build step made). They all used to run last in one serial job, so a
+// stale docs/status.md was reported after 17 minutes.
 //
 // Left out on purpose: `pnpm audit` (it asks the registry, and a new advisory against a dependency
-// fails any branch, so it stays CI's daily ceiling) and the e2e suite (its own `e2e` gate).
+// fails any branch, so it stays CI's) and the e2e suite (its own `e2e` gate).
 import { spawnSync } from 'node:child_process';
 
 const steps = [
-  ['OpenAPI schemas are up to date with the shared types', 'pnpm', ['--filter', '@claudio/api', 'openapi:schemas', '--check']],
-  ['docs/status.md counts are up to date', 'node', ['scripts/docs-status.mjs', '--check']],
+  { id: 'openapi', groups: ['fast'], name: 'OpenAPI schemas are up to date with the shared types', cmd: 'pnpm', args: ['--filter', '@claudio/api', 'openapi:schemas', '--check'] },
+  { id: 'docs-status', groups: ['fast'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
+  { id: 'unit-parts', groups: ['fast'], name: "The unit-test split's own tests", cmd: 'node', args: ['--test', 'scripts/unit-parts.test.mjs'] },
+  { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, and scripts/unit-timings.json every split file", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
   // The CI shards are split on this table; a spec missing from it used to weigh the median in silence
-  ['e2e/timings.json has a timing for every spec and none for a gone one', 'node', ['e2e/timings-update.mjs', '--check']],
-  ['The web app builds', 'pnpm', ['build']],
-  ["The e2e runner's own tests", 'node', ['--test', 'e2e/shards.test.mjs', 'e2e/timings.test.mjs', 'e2e/harness.test.mjs']],
+  { id: 'e2e-timings', groups: ['fast'], name: 'e2e/timings.json has a timing for every spec and none for a gone one', cmd: 'node', args: ['e2e/timings-update.mjs', '--check'] },
+  { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
+  { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/timings.test.mjs', 'e2e/harness.test.mjs'] },
 ];
 
-for (const [name, cmd, args] of steps) {
+const at = process.argv.indexOf('--only');
+const only = at >= 0 ? process.argv[at + 1] : undefined;
+const chosen = only === undefined ? steps : steps.filter((s) => s.groups.includes(only) || s.id === only);
+if (chosen.length === 0) {
+  const names = [...new Set([...steps.flatMap((s) => s.groups), ...steps.map((s) => s.id)])];
+  console.error(`ci-checks: --only takes one of ${names.join(', ')}, got: ${only ?? '(nothing)'}`);
+  process.exit(2);
+}
+
+for (const { name, cmd, args } of chosen) {
   console.log(`\n== ${name}`);
   const started = Date.now();
   const run = spawnSync(cmd, args, { stdio: 'inherit' });

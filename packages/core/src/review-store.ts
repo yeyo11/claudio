@@ -13,6 +13,7 @@ import type {
   ReviewSide,
   ReviewVerdict,
 } from '@claudio/shared';
+import { rollback } from './rollback.ts';
 
 /** A refusal the API shows as is: the round cannot be claimed or changed in this state. */
 export class ReviewStoreError extends Error {
@@ -270,7 +271,7 @@ export class ReviewStore {
       this.db.exec('COMMIT');
       return out;
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      rollback(this.db);
       throw err;
     }
   }

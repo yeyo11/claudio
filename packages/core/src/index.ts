@@ -665,6 +665,8 @@ export class Core {
       liveChatsOn: (account) => this.runtime.liveChatsOn(account),
       beforeRun: (account) => void this.accountSignIns.beforeSpawn(account),
       signInsOf: (dir) => this.accountSignIns.diff(dir),
+      // Read when an account is described, by which time the reconciler exists
+      pluginsOf: (dir) => this.accountPlugins.diff(dir),
     });
     this.accounts.onChange(() => this.accountsChangedSoon());
     this.providers = new ProviderDetector({
@@ -4258,6 +4260,17 @@ export class Core {
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       Promise.allSettled([evals, rotation, terminals, collaborators, chats, tunnel, lan, servers, decisionReviews]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
+        timer.unref();
+      }),
+    ]);
+    clearTimeout(timer);
+    // After the chats ended: a chat's exit lists the accounts, and a listing records new links with a
+    // save nobody awaits. One still under way when the promise resolved left a temp file in the data
+    // dir of a server that had stopped (a test removing that dir failed with ENOTEMPTY)
+    await Promise.race([
+      this.accounts.settled(),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
         timer.unref();

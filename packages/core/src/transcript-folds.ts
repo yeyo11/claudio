@@ -1,5 +1,6 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { errorMessage } from '@claudio/shared';
+import { rollback } from './rollback.ts';
 
 /**
  * What one pass over a transcript left, as `transcript_folds` keeps it: the file as it was read
@@ -100,7 +101,7 @@ export class TranscriptFolds {
         }
         this.db.exec('COMMIT');
       } catch (err) {
-        this.db.exec('ROLLBACK');
+        rollback(this.db);
         throw err;
       }
     } catch (err) {

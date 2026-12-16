@@ -155,7 +155,9 @@
   },
   "remove": {
     "title": "Remove {{name}}?",
-    "body": "Claudio forgets the account and deletes its config directory. Chats already started on it keep their transcripts."
+    "body": "Claudio forgets the account and deletes its config directory. Chats already started on it keep their transcripts.",
+    "policiesDeleted_one": "The rotation policy of {{projects}} allows only this account, so it is deleted too, and what it governed follows the global rotation settings.",
+    "policiesDeleted_other": "The rotation policies of {{projects}} allow only this account, so they are deleted too, and what they governed follows the global rotation settings."
   },
   "holdOut": {
     "title": "Hold out {{name}}?",
@@ -417,8 +419,10 @@
     "plugins": {
       "lead": "Plugins differ from the default:",
       "missing": "is missing",
-      "differing": "is at another version",
-      "after": "Claudio brings them in line by itself."
+      "behind": "is older than the default's",
+      "after": "Claudio brings them in line by itself.",
+      "manual_one": "Claudio cannot bring this one in line, so install or update it on this account yourself:",
+      "manual_other": "Claudio cannot bring these in line, so install or update them on this account yourself:"
     },
     "signIns": {
       "lead": "MCP sign-ins differ from the default:",

@@ -64,6 +64,7 @@ import { recomputeResumedCosts } from './session-totals.ts';
 import { closeToOthers, type CoreConfig } from './paths.ts';
 import { insertDecisionReplay, readDecisionLabels, readDecisionReplays, readLatestDecisionReplay } from './decisions/replay-rows.ts';
 import { pruneWebhookDeliveries } from './webhook-store.ts';
+import { rollback } from './rollback.ts';
 
 /**
  * Embedded store for everything that is a stream rather than a document: rotation events today,
@@ -1954,7 +1955,7 @@ function migrateUnder(db: DatabaseSync, target: number): void {
       db.exec(`PRAGMA user_version = ${String(version + 1)}`);
       db.exec('COMMIT');
     } catch (err) {
-      db.exec('ROLLBACK');
+      rollback(db);
       throw err;
     }
   }
@@ -2327,7 +2328,7 @@ export class Db {
       this.db.exec('COMMIT');
       return out;
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      rollback(this.db);
       throw err;
     }
   }
@@ -2734,7 +2735,7 @@ export class Db {
       }
       this.db.exec('COMMIT');
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      rollback(this.db);
       // The unique indexes are the second line of defence: losing that race means another one is open
       if (isConstraintError(err)) return null;
       throw err;
@@ -2761,7 +2762,7 @@ export class Db {
       this.closeExpired(now);
       this.db.exec('COMMIT');
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      rollback(this.db);
       throw err;
     }
   }
@@ -4239,7 +4240,7 @@ export class CollabStore {
       this.sql.exec('COMMIT');
       return out;
     } catch (err) {
-      this.sql.exec('ROLLBACK');
+      rollback(this.sql);
       throw err;
     }
   }

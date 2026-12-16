@@ -86,9 +86,13 @@ pull request (`.github/workflows/e2e.yml`, six shards). The `run-e2e` skill has 
 [docs/decisions/e2e-through-sluice.md](docs/decisions/e2e-through-sluice.md) the reasons.
 `E2E_ALLOW_LOCAL=1` runs it here outside the queue, for a person watching one spec; agents never set it.
 
-CI runs the same checks, plus a Docker image build: a `checks` job (audit, typecheck, tests, build
-and the e2e runner's own tests) beside the six `e2e (k/6)` shards of `e2e.yml`, and a `test` job
-that passes when they all did. A pull request that changes only documentation (`docs/`, `*.md`) skips the e2e shards.
+CI runs the same checks, plus a Docker image build, as parallel jobs: `static` (lint, typecheck,
+the fast `ci-checks` steps, the audit, the image and the e2e runner's own tests), the unit tests in
+`unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`, and the six `e2e (k/6)` shards of
+`e2e.yml`, with a `test` job that passes when they all did
+([docs/decisions/ci-split-checks.md](docs/decisions/ci-split-checks.md)). `pnpm audit` fails a pull
+request only when it changes a `package.json` or `pnpm-lock.yaml`; the daily run fails on any
+advisory. A pull request that changes only documentation (`docs/`, `*.md`) skips the e2e shards.
 CI also regenerates the OpenAPI component schemas and fails if they differ from what you committed,
 so if you touched a shared type:
 

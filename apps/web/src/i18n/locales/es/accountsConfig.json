@@ -155,7 +155,9 @@
   },
   "remove": {
     "title": "¿Quitar {{name}}?",
-    "body": "Claudio olvida la cuenta y borra su directorio de configuración. Los chats iniciados en ella conservan sus transcripciones."
+    "body": "Claudio olvida la cuenta y borra su directorio de configuración. Los chats iniciados en ella conservan sus transcripciones.",
+    "policiesDeleted_one": "La política de rotación de {{projects}} solo permite esta cuenta, así que también se elimina y lo que gobernaba sigue los ajustes de rotación globales.",
+    "policiesDeleted_other": "Las políticas de rotación de {{projects}} solo permiten esta cuenta, así que también se eliminan y lo que gobernaban sigue los ajustes de rotación globales."
   },
   "holdOut": {
     "title": "¿Apartar {{name}}?",
@@ -417,8 +419,10 @@
     "plugins": {
       "lead": "Los plugins no coinciden con los de la cuenta predeterminada:",
       "missing": "no está instalado",
-      "differing": "está en otra versión",
-      "after": "Claudio los iguala por sí solo."
+      "behind": "es más antiguo que el de la predeterminada",
+      "after": "Claudio los iguala por sí solo.",
+      "manual_one": "Claudio no puede igualar este, así que instálalo o actualízalo tú en esta cuenta:",
+      "manual_other": "Claudio no puede igualar estos, así que instálalos o actualízalos tú en esta cuenta:"
     },
     "signIns": {
       "lead": "Los inicios de sesión de MCP no coinciden con los de la cuenta predeterminada:",
