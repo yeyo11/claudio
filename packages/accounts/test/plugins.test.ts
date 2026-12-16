@@ -5,13 +5,15 @@ import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { describeConfig } from '../src/config-mode.ts';
-import { diffPlugins, PLUGINS_RECORD, PluginReconciler, planPlugins, readPluginState, type PluginReconcilerOptions } from '../src/plugins.ts';
+import { compareInstalls, diffPlugins, directoryIds, PLUGINS_RECORD, PluginReconciler, planPlugins, readPluginState, repositoryKeyOf, type PluginReconcilerOptions } from '../src/plugins.ts';
 
 const FAKE = fileURLToPath(new URL('./fake-plugin-claude.mjs', import.meta.url));
 
 interface Catalog {
   sources: Record<string, string>;
   catalog: Record<string, Record<string, string>>;
+  /** The CLI's built-in directory as this account's CLI names it */
+  directory?: { name: string; url: string; path?: string; version: string }[];
   fail?: string[];
   hang?: boolean;
   delayMs?: number;
@@ -32,15 +34,21 @@ interface World {
   say: string[];
   setCatalog(c: Catalog): void;
   /** Writes the default's records: user-scope installs by id and version, the ones switched off, and the marketplaces' sources */
-  setDefault(installed: Record<string, string>, opts?: { off?: string[]; sources?: Record<string, unknown>; extra?: Record<string, unknown[]> }): void;
-  account(name: string, installed?: Record<string, string>, opts?: { known?: string[]; linked?: boolean }): string;
+  setDefault(installed: Record<string, Install>, opts?: { off?: string[]; sources?: Record<string, unknown>; extra?: Record<string, unknown[]> }): void;
+  account(name: string, installed?: Record<string, Install>, opts?: { known?: string[]; linked?: boolean }): string;
   calls(): { dir: string; args: string[]; started: number; ended: number; leaks: string[]; failed?: string }[];
   reconciler(targets: string[], extra?: Partial<PluginReconcilerOptions>): PluginReconciler;
 }
 
-function record(installed: Record<string, string>, extra: Record<string, unknown[]> = {}): string {
+/** A version alone, or the record's version with its time and, for the CLI's directory, its repository key */
+type Install = string | { version: string; at?: string; key?: string };
+
+function record(installed: Record<string, Install>, extra: Record<string, unknown[]> = {}): string {
   const plugins: Record<string, unknown[]> = {};
-  for (const [id, version] of Object.entries(installed)) plugins[id] = [{ scope: 'user', installPath: `/x/${id}/${version}`, version }];
+  for (const [id, install] of Object.entries(installed)) {
+    const { version, at, key } = typeof install === 'string' ? { version: install, at: undefined, key: undefined } : install;
+    plugins[id] = [{ scope: 'user', installPath: `/x/${id}/${version}`, version, ...(at ? { lastUpdated: at } : {}), ...(key ? { directoryRepositoryKey: key } : {}) }];
+  }
   return JSON.stringify({ version: 2, plugins: { ...plugins, ...extra } });
 }
 
@@ -98,7 +106,7 @@ function world(): World {
   return w;
 }
 
-const versionsOf = (dir: string): Record<string, string> => Object.fromEntries([...readPluginState(dir).installed]);
+const versionsOf = (dir: string): Record<string, string> => Object.fromEntries([...readPluginState(dir).installed].map(([id, p]) => [id, p.version]));
 const SLUICE = { source: 'github', repo: 'owner/sluice' };
 const OFFICIAL = { source: 'github', repo: 'anthropics/claude-plugins-official' };
 
@@ -115,11 +123,11 @@ describe('plugins of a shared account', () => {
     w.setDefault({ 'sluice@sluice': '0.12.1', 'code-review@official': '1.0.0' }, { sources: { sluice: SLUICE, official: OFFICIAL } });
     w.setCatalog({ sources: { 'owner/sluice': 'sluice', 'anthropics/claude-plugins-official': 'official' }, catalog: { sluice: { sluice: '0.12.1' }, official: { 'code-review': '1.0.0' } } });
     const acc = w.account('a1', { 'sluice@sluice': '0.5.0' }, { known: ['sluice'] });
-    assert.deepEqual(diffPlugins(w.def, acc), { missing: ['code-review@official'], differing: ['sluice@sluice'] });
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: ['code-review@official'], behind: ['sluice@sluice'], manual: [] });
     live = w.reconciler([acc]);
     await live.run();
     assert.deepEqual(versionsOf(acc), { 'sluice@sluice': '0.12.1', 'code-review@official': '1.0.0' });
-    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], differing: [] });
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: [], manual: [] });
     assert.deepEqual(w.say, []);
   });
 
@@ -178,7 +186,7 @@ describe('plugins of a shared account', () => {
     w.setDefault({ 'off@official': '1.0.0', 'on@official': '1.0.0' }, { off: ['off@official'], sources: { official: OFFICIAL }, extra: { 'scoped@official': [{ scope: 'project', projectPath: '/p', version: '9' }] } });
     w.setCatalog({ sources: { 'anthropics/claude-plugins-official': 'official' }, catalog: { official: { off: '1.0.0', on: '1.0.0', scoped: '9' } } });
     const acc = w.account('a1');
-    assert.deepEqual(diffPlugins(w.def, acc), { missing: ['on@official'], differing: [] });
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: ['on@official'], behind: [], manual: [] });
     live = w.reconciler([acc]);
     await live.run();
     assert.deepEqual(versionsOf(acc), { 'on@official': '1.0.0' });
@@ -275,7 +283,9 @@ describe('plugins of a shared account', () => {
     const calls = w.calls().length;
     await live.run();
     assert.equal(w.calls().length, calls);
-    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], differing: ['sluice@sluice'] });
+    // The records alone still read behind; the reconciler knows no command of Claudio's moves it
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: ['sluice@sluice'], manual: [] });
+    assert.deepEqual(live.diff(acc), { missing: [], behind: [], manual: ['sluice@sluice'] });
   });
 
   it('gives its commands no credential and none of the server environment', async () => {
@@ -316,6 +326,98 @@ describe('plugins of a shared account', () => {
     assert.deepEqual(w.calls(), []);
     assert.equal(w.say.length, 1);
     assert.match(w.say[0] ?? '', /a@odd/);
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: [], manual: ['a@odd'] }, 'served as something only a person can fix');
+  });
+
+  // The owner's machine on 0.20.0: the default's CLI had not run since its sign-in was emptied, the accounts' kept updating
+  it('does not hold an account that runs newer plugins than the default as drift, and starts nothing for it', async () => {
+    const w = world();
+    const yeyo = { source: 'directory', path: '/home/x/agents' };
+    w.setDefault(
+      {
+        'sluice@sluice': '0.12.1',
+        'warp@claude-code-warp': '2.2.0',
+        'base@yeyo11': { version: 'unknown', at: '2026-10-30T18:00:25.344Z' },
+        'playwright@official': { version: '13c93bde72a6', at: '2026-12-15T07:04:22.209Z' },
+        'superpowers@anthropic-plugin-directory': { version: '7.1.0-522986dabe61', at: '2026-12-15T07:04:23.798Z', key: 'github.com/obra/superpowers#' },
+      },
+      { sources: { sluice: SLUICE, 'claude-code-warp': { source: 'github', repo: 'warpdotdev/claude-code-warp' }, yeyo11: yeyo, official: OFFICIAL } },
+    );
+    w.setCatalog({ sources: {}, catalog: {} });
+    const acc = w.account(
+      'a1',
+      {
+        'sluice@sluice': '0.12.2',
+        'warp@claude-code-warp': '2.4.0',
+        'base@yeyo11': { version: '13312e8a27fe', at: '2026-11-16T11:50:57.045Z' },
+        'playwright@official': { version: '2495147df4e7', at: '2026-12-15T20:37:37.592Z' },
+        'superpowers@anthropic-plugin-directory': { version: '7.1.0-522986dabe61', at: '2026-12-12T06:42:18.374Z', key: 'github.com/obra/superpowers#' },
+      },
+      { known: ['sluice', 'claude-code-warp', 'yeyo11', 'official'] },
+    );
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: [], manual: [] });
+    live = w.reconciler([acc]);
+    await live.run();
+    assert.deepEqual(w.calls(), []);
+    assert.deepEqual(live.diff(acc), { missing: [], behind: [], manual: [] });
+  });
+
+  it('updates a plugin whose marketplace commit the account fetched before the default did', async () => {
+    const w = world();
+    w.setDefault({ 'playwright@official': { version: '2495147df4e7', at: '2026-12-15T20:00:00.000Z' } }, { sources: { official: OFFICIAL } });
+    w.setCatalog({ sources: {}, catalog: { official: { playwright: '2495147df4e7' } } });
+    const acc = w.account('a1', { 'playwright@official': { version: '13c93bde72a6', at: '2026-12-15T07:00:00.000Z' } }, { known: ['official'] });
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: ['playwright@official'], manual: [] });
+    live = w.reconciler([acc]);
+    await live.run();
+    assert.deepEqual(w.calls().map((c) => c.args.slice(1).join(' ')), ['marketplace update official', 'update playwright@official --scope user']);
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: [], manual: [] });
+  });
+
+  it("installs a plugin of the CLI's directory under the account's own name for it, with no marketplace to add", async () => {
+    const w = world();
+    const key = 'github.com/anthropics/claude-plugins-official#plugins/code-review';
+    w.setDefault({ 'code-review@anthropic-plugin-directory': { version: '1.0.1-13c93bde72a6', at: '2026-12-15T07:04:24.840Z', key } });
+    // The account's CLI named the directory's entries on its own: another entry got `code-review` first
+    w.setCatalog({
+      sources: {},
+      catalog: {},
+      directory: [
+        { name: 'code-review', url: 'https://github.com/someone/review', version: '0.1.0' },
+        { name: 'code-review-anthropics', url: 'https://github.com/anthropics/claude-plugins-official', path: 'plugins/code-review', version: '1.0.1-03ee161f621d' },
+      ],
+    });
+    const acc = w.account('a1');
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: ['code-review@anthropic-plugin-directory'], behind: [], manual: [] });
+    live = w.reconciler([acc]);
+    await live.run();
+    assert.deepEqual(
+      w.calls().map((c) => c.args.slice(1).join(' ')),
+      ['marketplace update anthropic-plugin-directory', 'list --available --json', 'install code-review-anthropics@anthropic-plugin-directory --scope user'],
+    );
+    assert.deepEqual(versionsOf(acc), { 'code-review-anthropics@anthropic-plugin-directory': '1.0.1-03ee161f621d' });
+    assert.deepEqual(diffPlugins(w.def, acc), { missing: [], behind: [], manual: [] }, 'matched by its repository, whatever its id');
+    assert.deepEqual(w.say, []);
+    // The next pass neither installs it again nor takes the account's name for a plugin the default dropped
+    const calls = w.calls().length;
+    await live.run();
+    assert.equal(w.calls().length, calls);
+    assert.deepEqual(JSON.parse(readFileSync(join(acc, PLUGINS_RECORD), 'utf8')), { installed: ['code-review-anthropics@anthropic-plugin-directory'] });
+  });
+
+  it("serves a plugin of the CLI's directory that the account's directory does not offer as one only a person can fix", async () => {
+    const w = world();
+    w.setDefault({ 'gone@anthropic-plugin-directory': { version: '1.0.0-abc', at: '2026-12-15T07:00:00.000Z', key: 'github.com/someone/gone#' } });
+    w.setCatalog({ sources: {}, catalog: {}, directory: [] });
+    const acc = w.account('a1');
+    live = w.reconciler([acc]);
+    await live.run();
+    await live.run();
+    assert.ok(!w.calls().some((c) => c.args[1] === 'install'));
+    assert.equal(w.calls().filter((c) => c.args[1] === 'list').length, 1, 'the second pass starts no process');
+    assert.deepEqual(live.diff(acc), { missing: [], behind: [], manual: ['gone@anthropic-plugin-directory'] });
+    assert.equal(w.say.length, 1, 'said once');
+    assert.match(w.say[0] ?? '', /gone@anthropic-plugin-directory.*github\.com\/someone\/gone#/);
   });
 
   it('runs a pass when the default records a new plugin, after the debounce, with no polling', async () => {
@@ -356,12 +458,44 @@ describe('plugins of a shared account', () => {
 
 describe('the plugin plan', () => {
   it('lists only user-scope plugins of the default that its settings do not switch off', () => {
-    const state = (installed: Record<string, string>, enabled: Record<string, boolean> = {}) => ({ installed: new Map(Object.entries(installed)), enabled: new Map(Object.entries(enabled)), marketplaces: new Map([['m', 'o/m']]), known: new Set<string>() });
+    const state = (installed: Record<string, string>, enabled: Record<string, boolean> = {}) => ({
+      installed: new Map(Object.entries(installed).map(([id, version]) => [id, { version, updated: '' }])),
+      enabled: new Map(Object.entries(enabled)),
+      marketplaces: new Map([['m', 'o/m']]),
+      known: new Set<string>(),
+    });
     const plan = planPlugins(state({ 'a@m': '1', 'b@m': '1' }, { 'b@m': false }), state({}), new Set());
     assert.deepEqual(plan.steps, [
       { kind: 'marketplace-add', marketplace: 'm', source: 'o/m' },
       { kind: 'install', id: 'a@m' },
     ]);
+  });
+
+  it('compares release numbers part by part, commits by when each record was written, and an unknown version with nothing', () => {
+    const at = (version: string, updated = '') => ({ version, updated });
+    assert.equal(compareInstalls(at('0.12.1'), at('0.12.2')), 'ahead');
+    assert.equal(compareInstalls(at('2.4.0'), at('2.2.0')), 'behind');
+    assert.equal(compareInstalls(at('0.9.0'), at('0.12.0')), 'ahead', 'numerically, not as text');
+    assert.equal(compareInstalls(at('1.1.1-13c93bde72a6', '2026-12-15T07:00:00Z'), at('1.1.1-2495147df4e7', '2026-12-15T20:00:00Z')), 'ahead');
+    assert.equal(compareInstalls(at('13c93bde72a6', '2026-12-15T20:00:00Z'), at('2495147df4e7', '2026-12-15T07:00:00Z')), 'behind');
+    assert.equal(compareInstalls(at('unknown', '2026-10-30T00:00:00Z'), at('13312e8a27fe', '2026-11-16T00:00:00Z')), 'incomparable');
+    assert.equal(compareInstalls(at('13c93bde72a6'), at('2495147df4e7')), 'incomparable', 'two commits with no time');
+    assert.equal(compareInstalls(at('1.0.0'), at('1.0.0')), 'same');
+  });
+
+  it("finds the account's id of a directory plugin by the repository the CLI records, at a root or in a sub-directory", () => {
+    assert.equal(repositoryKeyOf({ source: 'url', url: 'https://github.com/obra/superpowers.git', sha: 'x' }), 'github.com/obra/superpowers#');
+    assert.equal(repositoryKeyOf({ source: 'git-subdir', url: 'https://github.com/anthropics/claude-plugins-official', path: 'plugins/code-review' }), 'github.com/anthropics/claude-plugins-official#plugins/code-review');
+    assert.equal(repositoryKeyOf({ source: 'npm', package: 'x' }), null);
+    const output = JSON.stringify({
+      installed: [],
+      available: [
+        { pluginId: 'code-review-anthropics@anthropic-plugin-directory', source: { source: 'git-subdir', url: 'https://github.com/anthropics/claude-plugins-official', path: 'plugins/code-review' } },
+        { pluginId: 'other@claude-plugins-official', source: { source: 'url', url: 'https://github.com/obra/superpowers.git' } },
+      ],
+    });
+    assert.deepEqual([...directoryIds(output)], [['github.com/anthropics/claude-plugins-official#plugins/code-review', 'code-review-anthropics@anthropic-plugin-directory']]);
+    assert.equal(directoryIds('not json').size, 0);
   });
 
   it('reads an absent or unreadable record as empty and never throws', () => {
@@ -372,17 +506,17 @@ describe('the plugin plan', () => {
     const state = readPluginState(dir);
     assert.equal(state.installed.size, 0);
     assert.equal(state.enabled.size, 0);
-    assert.deepEqual(diffPlugins(dir, join(work, 'nowhere')), { missing: [], differing: [] });
+    assert.deepEqual(diffPlugins(dir, join(work, 'nowhere')), { missing: [], behind: [], manual: [] });
   });
 });
 
 describe('what the Accounts page is served', () => {
-  it('carries the plugins a shared account lacks or runs differently, and none for an independent one', () => {
+  it('carries the plugins a shared account lacks or runs older, apart from what only a person can fix, and none for an independent one', () => {
     const w = world();
-    w.setDefault({ 'sluice@sluice': '0.12.1', 'code-review@official': '1.0.0' });
-    const acc = w.account('a1', { 'sluice@sluice': '0.5.0' });
-    assert.deepEqual(describeConfig(acc, w.def, 'shared', null).plugins, { missing: ['code-review@official'], differing: ['sluice@sluice'] });
-    assert.deepEqual(describeConfig(acc, w.def, 'independent', null).plugins, { missing: [], differing: [] });
+    w.setDefault({ 'sluice@sluice': '0.12.1', 'code-review@official': '1.0.0', 'odd@odd': '1.0.0' }, { sources: { official: OFFICIAL } });
+    const acc = w.account('a1', { 'sluice@sluice': '0.5.0' }, { known: ['sluice'] });
+    assert.deepEqual(describeConfig(acc, w.def, 'shared', null).plugins, { missing: ['code-review@official'], behind: ['sluice@sluice'], manual: ['odd@odd'] });
+    assert.deepEqual(describeConfig(acc, w.def, 'independent', null).plugins, { missing: [], behind: [], manual: [] });
     assert.ok(!existsSync(join(acc, PLUGINS_RECORD)), 'reading it writes nothing');
   });
 });

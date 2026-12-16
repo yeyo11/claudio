@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-12-16T00:00:00Z
+updated_at: 2026-12-16T21:00:00Z
 tags:
     - accounts
     - rotation
@@ -42,10 +42,13 @@ unless you changed it.
     otherwise asks each account to sign in once ([below](#sign-ins-of-a-shared-account)).
   - **Plugins.** The plugins you switched on for the default account are installed on every shared
     account with the CLI's own `claude plugin` commands, in the background, and updated when the
-    default's version changes. An account with a live chat waits until it is free. When an account's
-    plugins are not yet the default's, its card says so in one line ("Plugins differ from the
-    default: code-review@official is missing, sluice@sluice is at another version"), in warn: Claudio
-    is still bringing them in line, or the last command failed and the server log says why.
+    account runs an older version than the default. An account that runs a newer one is left as it
+    is: Claudio only ever brings an account up. An account with a live chat waits until it is free.
+    When an account's plugins are not yet the default's, its card says so in one line, in warn:
+    "Plugins differ from the default: code-review@official is missing, sluice@sluice is older than
+    the default's. Claudio brings them in line by itself." (a pass waits, or the last command failed
+    and the server log says why), and apart what only you can fix: "Claudio cannot bring this one in
+    line, so install or update it on this account yourself: gone@anthropic-plugin-directory."
 - **Own.** The account keeps a configuration of its own. Switching to it starts from a copy of the
   shared files (or from nothing, if you choose so in the dialog); the dialog lists what is copied
   before anything happens. Switching back to Shared moves the account's own files aside into
@@ -722,9 +725,46 @@ vendor's installer stays the only writer of an install record and Claudio only r
 | The account | The commands |
 |---|---|
 | lacks a plugin the default has | `marketplace add <source>` when the account does not have the marketplace (the source is the one the default's records give: a GitHub repo, a git or https URL, or a path), `marketplace update <name>` when it does, then `install <id> --scope user` |
-| runs it at another version | `marketplace update <name>` (or the update sees the old catalog), then `update <id> --scope user`. Claudio cannot pin a version: an account whose marketplace has nothing newer stays behind, is listed as `differing`, and is not asked again until a version moves |
+| runs it at an older version (the rule below) | `marketplace update <name>` (or the update sees the old catalog), then `update <id> --scope user`. Claudio cannot pin a version: an account whose marketplace has nothing newer stays behind, is served as `manual`, and is not asked again until a version moves |
+| runs it at a newer version, or at one that compares with nothing | nothing: an update cannot go back, and the account is not drift |
+| lacks a plugin of the CLI's built-in directory (`…@anthropic-plugin-directory`) | `marketplace update anthropic-plugin-directory`, `list --available --json` to find the account's own id for the same repository, then `install <that id> --scope user`. No `marketplace add`: see below |
 | has a plugin Claudio installed that the default has dropped | `uninstall <id> --scope user` |
 | has a plugin a person installed there, that the default lacks | nothing: it is never removed. What Claudio installed is recorded in `<account dir>/.claudio-plugins.json`, and only that is ever uninstalled |
+
+**Older, newer or neither.** The default's `~/.claude` can go stale while the accounts keep
+updating: on the owner's machine its sign-in was emptied on 2026-12-15, no CLI ran there, and the
+accounts ran `sluice@sluice` 0.12.2 against its 0.12.1 and `warp@claude-code-warp` 2.4.0 against
+2.2.0. Counting that as drift kept a warning on every card that no command could clear. So
+`compareInstalls` decides, from the two install records:
+
+- two release numbers (`0.12.1`, `1.1.1-13c93bde72a6`) are compared part by part, numerically;
+- equal numbers, or versions that are a marketplace's commits (`13c93bde72a6`), go by the record's
+  `lastUpdated`: the one written later is the newer, because its CLI fetched the plugin after;
+- a version recorded as `unknown` (what the CLI writes for a `directory` marketplace, `base@yeyo11`)
+  or absent, or a record with no time, compares with nothing: not drift.
+
+Only `behind` is acted on and served. An account ahead of the default, or at a version that compares
+with nothing, is not listed anywhere.
+
+**The CLI's built-in directory.** Plugins installed from the CLI's plugin directory
+(`code-review@anthropic-plugin-directory`, `context7@…`, `frontend-design@…`) come from a marketplace
+that is not in `known_marketplaces.json`: the CLI fetches the directory's catalog by itself
+(`plugins/plugin-directory-cache-v2.json`, with `plugin-directory-bindings.json` and
+`plugin-catalog-cache.json` beside it). Checked on 2.1.334 in a scratch `CLAUDE_CONFIG_DIR` with no
+sign-in: `claude plugin install context7@anthropic-plugin-directory --scope user` installs it with no
+`marketplace add`, `marketplace update anthropic-plugin-directory` refreshes it, and `update` works
+too. One catch: each config dir names the directory's entries on its own, first come first named. The
+default's `code-review` is `code-review-anthropics` on a fresh dir (another entry had taken the bare
+name), and `install code-review@anthropic-plugin-directory` there fails with "not found … may be
+listed as: code-review-anthropics". The install record carries `directoryRepositoryKey`
+(`github.com/anthropics/claude-plugins-official#plugins/code-review`), so that key, not the id, is a
+directory plugin's identity: an account that has the same repository under another id has the
+plugin, and a missing one is installed under the id that `claude plugin list --available --json`
+gives that repository on the account (its `source` is a `url` or a `git-subdir` with `url` and
+`path`). Installing it adds the account's id to `enabledPlugins` of the shared `settings.json`; the
+default's CLI reads an enabled id it has not installed as nothing (checked with `plugin list`). A
+directory plugin the account's listing does not offer is served as `manual`, logged once, and not
+listed for again until a version moves.
 
 Only the user-scope plugins of the default that its settings do not switch off are held to
 (`enabledPlugins[id] !== false`): a project or local plugin belongs to a folder, and an install would
@@ -745,9 +785,14 @@ the server. A failed command is logged once (the same failure is not logged agai
 the next pass; a marketplace that could not be added skips its plugins' installs. `CLAUDIO_ACCOUNT_PLUGINS=off`
 stops the passes (the unit tests switch them off through the preload).
 
-**Served.** `Account.config.plugins` is `{ missing, differing }` (plugin ids), read from both dirs'
-records with no process: empty for an independent account, and for a shared one a non-empty list means
-a pass is waiting (a live chat), failed (the log says why) or cannot reach the default's version.
+**Served.** `Account.config.plugins` is `{ missing, behind, manual }`, by the default's plugin ids,
+read from both dirs' records with no process (`diffPlugins`), through the reconciler
+(`PluginReconciler.diff`), which moves to `manual` what its passes found no command of Claudio's can
+fix. Empty for an independent account. For a shared one, `missing` and `behind` mean a pass is waiting
+(a live chat) or failed (the log says why), and the card says Claudio brings them in line;
+`manual` is what only the person can: a marketplace whose source the default's records do not give,
+a directory plugin the account's directory does not offer, an update that stayed behind. The card
+says that apart, with no promise.
 
 **Concurrent writers (S2b).** The plan asked whether a linked `plugins/` survives concurrent CLIs.
 Twelve concurrent `claude plugin install` from two accounts with `plugins/` and `settings.json` both
@@ -976,7 +1021,11 @@ records and a marketplace clone per account dir, and writes `enabledPlugins` thr
 link): the commands and the dir they run in, a refresh before an update, what is never uninstalled,
 what the default switched off, no process when nothing differs, a live chat, a failure said once and
 retried, a hang ended at its timeout, no credential, one account at a time, the watch and the first
-pass, and the served `plugins`.
+pass, and the served `plugins`. The fake also plays the CLI's built-in directory (no `marketplace add`,
+names per dir, `list --available --json`, the repository key in the record): an account ahead of the
+default is not drift and starts nothing, a commit fetched before the default's is updated, a
+directory plugin is installed under the account's own id and kept, and one the directory does not
+offer is served as `manual`. `apps/web/test/account-config.test.tsx` holds the card's two groups.
 
 The configuration mode is guarded by `packages/accounts/test/config-mode.test.ts` (the install
 default, the reconciliation per mode, history in both modes, each switch, the plan writing nothing,

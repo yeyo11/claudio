@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-13T18:00:00Z
-updated_at: 2026-11-21T00:00:00Z
+updated_at: 2026-12-16T21:00:00Z
 tags:
     - plan
     - study
@@ -338,8 +338,8 @@ conflict).
 - `packages/shared/src/types.ts`: `AccountConfigMode = 'shared' | 'independent'`;
   `AccountConfigItem { name; kind: 'file' | 'dir'; class: 'config' | 'history'; state: 'linked' |
   'own' | 'missing' | 'conflict' | 'not-in-default' }`; `Account.config: { mode; state: 'ok' |
-  'repair' | 'conflict'; items: AccountConfigItem[]; plugins: { missing: string[]; differing:
-  string[] } }`; `AccountsSettings.newAccountConfig: AccountConfigMode` (default `shared`).
+  'repair' | 'conflict'; items: AccountConfigItem[]; plugins: { missing: string[]; behind:
+  string[]; manual: string[] } }`; `AccountsSettings.newAccountConfig: AccountConfigMode` (default `shared`).
 - Routes: `GET /accounts/:id/config`; `PUT /accounts/:id/config` `{ mode, start?: 'copy' | 'empty'
   | 'restore' }`; `POST /accounts/:id/config/repair`; `POST /accounts/:id/config/items/:name`
   `{ use: 'shared' | 'own' }`. Each with a summary and tag in `routes.ts`, a row in
@@ -1220,6 +1220,31 @@ the default to shared accounts, S6-D3 never copies a rotating server (the card a
 account). The canary check `s6` guards the key format and stops the copies when it fails, and the
 auth-failure cache line is removed with each copy. Open: nothing measured on a real rotating server
 (`openseo`, `stripe`, `context7` are listed as `rotating` until a refresh proves otherwise).
+
+## Plugin drift follow-up (2026-12-16)
+
+On 0.20.0 (CLI 2.1.334) every shared account's card said its plugins differed from the default's and
+that Claudio matched them by itself, and the line never cleared. Two causes, both measured on the
+owner's machine (records read only):
+
+1. **Accounts ahead of the default.** The default's sign-in had been emptied on 2026-12-15, so no CLI
+   ran in `~/.claude` and its plugins went stale while the accounts' CLIs kept updating (`sluice@sluice`
+   0.12.2 against 0.12.1, `warp@claude-code-warp` 2.4.0 against 2.2.0, `base@yeyo11` recorded as
+   `unknown` on the default and `13312e8a27fe` on the account). Any version mismatch was served as
+   `differing`, and `planPlugins` cannot downgrade, so the warning was permanent.
+2. **The CLI's built-in directory.** `…@anthropic-plugin-directory` plugins have no entry in
+   `known_marketplaces.json`, so the plan put them in `unreachable` and logged it for every account.
+
+Changes: versions are compared (`compareInstalls`: release numbers part by part, otherwise the later
+install record is the newer, `unknown` compares with nothing) and only an account that runs an older
+version is acted on. Directory plugins are installed with `claude plugin install` and no `marketplace
+add` (checked in a scratch config dir: it works with no sign-in), under the id the account's own
+`plugin list --available --json` gives the same repository, because each dir names the directory's
+entries on its own; the install record's `directoryRepositoryKey` is the plugin's identity.
+`AccountPlugins` is now `{ missing, behind, manual }`: the card says Claudio brings `missing` and
+`behind` in line, and says apart, with no promise, what only the person can fix (a marketplace with
+no source Claudio can add, a directory plugin the account's directory does not offer, an update that
+stayed behind). Detail in [[accounts.md]], "Plugins of a shared account".
 
 ## The owner's decisions (2026-11-13)
 
