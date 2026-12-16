@@ -1,11 +1,12 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-16T20:45:00Z
+updated_at: 2026-12-16T23:00:00Z
 tags:
     - plan
     - ci
     - tests
     - flaky
+    - e2e
 ---
 # The CI's flaky unit tests (2026-12)
 
@@ -125,6 +126,64 @@ waiting for the graph to end in one full test gate (Sluice job `1797450350519-10
 tree of #237, which does not touch it). It passed when the gate ran again, and passed 12 of 12 runs
 alone under load. It is the next candidate. Its graph ends only through a worker adopted after a
 restart, which is the ground of the watchdog race #223 fixed.
+
+## The browser half
+
+The e2e specs and CI steps that failed on CI and passed on a rerun of the same commit, read the same
+way. "Under load" for a browser spec means its tab slowed 6 times (Chrome's CPU throttling, the
+driver's `E2E_CPU_THROTTLE`, set for the reproduction only), with the copies of the spec running two
+shards at once through Sluice's `e2e` gate.
+
+| Candidate | Seen on CI | Cause | Where it stands |
+| --- | --- | --- | --- |
+| `e2e/specs/search.spec.mjs`, "the API finds every hit, loaded or not" | 49820131752, 49633751490 (shard 1/4) | Product race in `SessionStore.findFile`, below. The API answered 404 for a transcript just written. | Fixed in this change. |
+| `e2e/specs/accounts-config.spec.mjs`, a click on a listbox option timed out | 49264259500 (shard 4/4), a branch without 28237812 and #223 | The Preferred account Select was clicked while disabled by the save of the switch before it: the API had stored the rule, the page had not heard back yet. | Fixed on `main` by 28237812 (the spec waits for the card) and #223 (`select()` waits for an enabled trigger). Proved here, below. |
+| `e2e/specs/merge.spec.mjs`, axe colour contrast on `.toast-title` | 49264387675 (shard 1/4), a branch without #223 | A toast scanned while it faded in (its opacity animates even under reduced motion). The colours themselves pass: `--text` on `--bg-hover` is about 14:1 in dark and 16:1 in light. | Fixed by #223 (`axe()` waits for every toast to be fully shown). Nothing to change. |
+| Claude CLI install, `curl` exit 35 | 49264457032 (shard 4/4), a branch without #223 | A TLS handshake cut short while downloading `install.sh`. That download had no retry. | Fixed by #223 (`--retry 5 --retry-all-errors`). The downloads inside the pinned `install.sh` still have no retry; see "Left open". |
+| `docker` job, `429 Too Many Requests` from `auth.docker.io` | 49905138566 and other runs of 2026-12-16 | Docker Hub's anonymous limit on the runners' shared IPs. | Fixed in #242: the base image comes from `public.ecr.aws/docker/library/node`, with the same digest. |
+
+No e2e spec failed on CI after #223 landed (2026-12-14 15:38) except `search.spec`, by a scan of every
+failed or rerun CI run since then.
+
+### Search: a transcript the watcher had just reported answered 404
+
+While the transcript watcher runs and the listing has looked at every file once ("trusted"),
+`findFile` skips the disk for a session the listing does not know. It looks only at what the watcher
+reported since. Two windows broke that:
+
+- A listing takes the reports and clears them before it reads the files. A read of one chat during
+  that look found neither a report nor a listed entry.
+- Node's recursive watch names a new directory first, and the files already in it only after it has
+  walked the directory. A transcript written into a new project directory was unknown until the walk
+  ended. Claude Code makes that directory with a new project's first chat. `search.spec` makes it
+  and searches at once.
+
+- **Reproduction.** On `main`, a temporary spec that opened the app first (the event stream starts
+  the watcher, and the chat list makes the listing trusted, as an earlier spec does on a CI shard),
+  then ran `search.spec`. A temporary delay of 3 s on every event the watcher names inside a
+  directory stood in for the walk. It failed as on CI: `404 chat not found`.
+- **Fix.** `packages/core/src/sessions.ts`: what a look took from the reports stays visible
+  (`takenFiles`, `takenDirs`) until the look ends. `findFile` also tries `<dir>/<session>.jsonl` in
+  every project directory reported or taken. A session nobody wrote is still answered without a look
+  at the disk. `search.spec`'s check now says the status and what came back.
+- **Proof.** The same forced order passed with the fix. Without the delay, 12 copies of the
+  reproduction and `search.spec` passed 13 of 13 in one gate. Two new tests in
+  `transcript-listing.test.ts` cover the two windows.
+
+### Accounts-config: proved, not changed
+
+With the two waits of `main` taken out (cardIdle and `select()`'s wait for an enabled trigger), 6
+copies of the spec under a 6x throttle failed 6 of 6, and then 5 of 6, each with CI's "timed out
+waiting for: click [role=listbox] [role=option]". With the waits, 10 copies passed 10 of 10, and 6
+more passed 6 of 6 earlier. The copies cleared the project's folder between runs, because a project
+name cannot be created twice in one sandbox.
+
+### Left open
+
+- **The installer's own downloads.** `install.sh` (pinned by checksum) fetches the manifest and the
+  binary with a bare `curl -fsSL`, with no retry. A TLS blip there would still fail a shard. It has not
+  happened on CI. If it does, retry the whole install step (a loop of up to 3 runs of
+  `bash /tmp/claude-install.sh`), since the script cannot be edited.
 
 ## Related
 
