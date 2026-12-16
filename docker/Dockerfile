@@ -7,7 +7,10 @@
 # The Claude Code pin is read by two stages (image.json and the install), so it is declared once,
 # before the first FROM, and each stage re-declares it without a default.
 ARG CLAUDE_CODE_VERSION=2.1.302
-FROM node:26-bookworm-slim AS build
+# Node's official image, pulled from Docker's own copy on ECR Public: the same manifests and digests
+# as on Docker Hub, without Docker Hub's anonymous limits, which answered CI's shared runner IPs with
+# `429 Too Many Requests` and failed the build before it started
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim AS build
 # Node 25 stopped shipping corepack, so pnpm comes from npm, pinned to the root packageManager.
 RUN npm install -g pnpm@10.17.1
 WORKDIR /app
@@ -61,7 +64,7 @@ COPY --from=server-bundle /out /
 # collaborators host, nor docker/keys, so it never offers an in-app update (D6): the image is the
 # version. It comes before `runtime` on purpose: a plain `docker build` builds the last stage, and the
 # server bundle hashes the last stage as the image's inputs (apps/api/scripts/server-bundle.mjs).
-FROM node:26-bookworm-slim AS headless
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim AS headless
 
 # git and ripgrep are what Claude Code reads a workspace with; procps gives the server `ps` for its
 # children; curl is the installer's and the healthcheck's.
@@ -140,7 +143,7 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["node", "/app/launcher.mjs"]
 
 # The image proper
-FROM node:26-bookworm-slim AS runtime
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim AS runtime
 
 # Tools Claude Code relies on when working inside projects (openssh-client is git's, over ssh).
 RUN apt-get update \

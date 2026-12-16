@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-28T21:00:00Z
-updated_at: 2026-11-15T18:00:00Z
+updated_at: 2026-12-16T22:30:00Z
 tags:
     - plan
     - docker
@@ -239,7 +239,8 @@ Defects found on the way, all fixed by this plan:
 
 ### The image (`docker/Dockerfile`, stage `headless`)
 
-From `node:26-bookworm-slim`, with `ca-certificates`, `git`, `ripgrep`, `procps`, Claude Code
+From `node:26-bookworm-slim` (pulled as `public.ecr.aws/docker/library/node`, Docker's own copy of
+the official image on ECR Public, since Docker Hub's anonymous limits failed CI's builds with a 429), with `ca-certificates`, `git`, `ripgrep`, `procps`, Claude Code
 (pinned and checksummed as in `runtime`), and `/app/api.mjs`, `/app/mcp.mjs` (the `/v1` client-tool
 stub), `/app/guard.mjs`, `/app/launcher.mjs`, `/app/image.json`, `/app/cli.mjs` (linked as
 `/usr/local/bin/claudio`). Same user, root-owned read-only `/app`, the `/data` and
