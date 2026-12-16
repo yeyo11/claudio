@@ -607,6 +607,15 @@ Checked 2026-12-16: [Claude Code agent teams](https://code.claude.com/docs/en/ag
 [mem0, memory retrieval strategies](https://mem0.ai/library/context-engineering/memory-retrieval-strategies-for-ai-agents) · [Habr, CRDT conflicts](https://habr.com/en/articles/946722) ·
 [davidloor.com, agents overwriting each other](https://davidloor.com/es/blog/how-to-keep-multiple-coding-agents-from-overwriting-each-other).
 
+## Outcome
+
+Progress, newest last. Each entry: date, what landed or started, where it runs, what it owns.
+
+- **2026-12-16.** Plan written and agreed with the owner; the owner set the goal that runs it to the
+  end. PC-Rati set up for checks (Node 22.24, pnpm, Sluice 0.12.2, Rust 1.100); the `rati` helper
+  reaches it without prompts. The CI-speed chat `21048cb2` on PC-Rati is still working (#233, #239,
+  #242 open): until it finishes, no task here touches CI files (§14).
+
 ## Related
 
 [[collaborators.md]] · [[plans/collaborators.md]] · [[servers.md]] · [[plans/claudio-servers.md]] ·
