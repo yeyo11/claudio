@@ -895,6 +895,23 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
       which asks for permission in the terminal;
     - S1b's gateway comparison, which needs the owner's credential;
     - leaving the LAN (relays, two networks) for the rest of S1 and S1b.
+- **2026-12-17.** Phase 1, the parts with no UI, launched on `alpha/people-mesh`. Two graphs run
+  side by side and own disjoint paths:
+  - **This PC, `ab61ca38` (`claudio-mesh-phase1-daemon`), branch `feat/mesh-daemon`.**
+    - Builds the Rust daemon: identity, device certificates and their signed list, enrolment by
+      code over iroh, revocation, recovery file and recovery by another device, presence, and the
+      JSON-RPC socket.
+    - Then builds the core's client and supervisor for it.
+    - Owns `crates/claudio-mesh/`, `packages/core/src/mesh/`, `packages/core/test/mesh-*`,
+      `docs/mesh-daemon.md`, and the `.gitignore` and unit-timings entries for those.
+    - Its CI wiring waits for the CI freeze to lift (S3).
+  - **PC-Rati, `e0939b82` (`claudio-remove-collaborators`), branch `refactor/remove-collaborators`.**
+    - Removes Collaborators per §4.
+    - Owns everything Collaborators touched, plus `packages/core/src/index.ts`,
+      `packages/shared/src/types.ts`, the OpenAPI schemas, i18n, `docs/status.md`,
+      `docs/rest-api.md` and the web's navigation.
+  - The *Me* page and the enrolment screens wait for their design round with the owner.
+  - The CI-speed chat is still measuring runs (idle between them), so the freeze stays.
 
 ## Related
 
