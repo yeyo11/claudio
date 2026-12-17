@@ -172,6 +172,7 @@
     "test/memory.test.ts": 0.6,
     "test/mesh-binary.test.ts": 0.5,
     "test/mesh-client.test.ts": 1.0,
+    "test/mesh-core.test.ts": 2.0,
     "test/mesh-daemon.test.ts": 20.0,
     "test/mesh-service.test.ts": 3.0,
     "test/model-fallback.test.ts": 0.6,
