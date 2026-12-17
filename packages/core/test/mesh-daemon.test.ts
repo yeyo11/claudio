@@ -21,11 +21,12 @@ const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', impo
 const BUILD_TIMEOUT_MS = 12 * 60_000;
 
 function daemonBinary(): { bin: string } | { skip: string } {
-  const given = process.env[MESH_BIN_ENV];
+  // CI hands the binary to these tests alone: CLAUDIO_MESH_BIN would reach every other Core too
+  const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
   // A cold build of the crate (iroh and its tree) outlasts the runner's per-file test timeout, so CI never
   // builds it here: its `mesh-build` job builds the dist binary and the unit-core jobs hand it over in
-  // CLAUDIO_MESH_BIN (docs/mesh-daemon.md, "Packaging and CI"). Sluice sets CI too: a binary a local
+  // CLAUDIO_MESH_TEST_BIN (docs/mesh-daemon.md, "Packaging and CI"). Sluice sets CI too: a binary a local
   // build left behind only needs an incremental build
   if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
@@ -63,7 +64,7 @@ function device(name: string, bin: string, secretKey = randomBytes(32).toString(
 
 test('create a person, export the recovery file, enrol a second daemon, restart it from the vault, recover a third', { timeout: BUILD_TIMEOUT_MS + 120_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
   if (!('bin' in found)) return;
-  if (!process.env[MESH_BIN_ENV]) {
+  if (!process.env.CLAUDIO_MESH_TEST_BIN && !process.env[MESH_BIN_ENV]) {
     const built = spawnSync('cargo', ['build', '--quiet', '--manifest-path', join(CRATE, 'Cargo.toml')], { encoding: 'utf8', timeout: BUILD_TIMEOUT_MS });
     assert.equal(built.status, 0, `cargo build failed: ${built.error?.message ?? ''}\n${built.stderr}`);
   }

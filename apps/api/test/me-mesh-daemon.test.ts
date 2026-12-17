@@ -24,7 +24,8 @@ const BUILD_TIMEOUT_MS = 12 * 60_000;
 const PASSPHRASE = 'correct horse battery staple';
 
 function daemonBinary(): { bin: string } | { skip: string } {
-  const given = process.env[MESH_BIN_ENV];
+  // CI hands the binary to these tests alone: CLAUDIO_MESH_BIN would reach every other Core too
+  const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
   // Sluice sets CI too: a binary a local build left behind only needs an incremental build
   if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
@@ -103,7 +104,7 @@ const code = (body: unknown): string | undefined => (body as { code?: string } |
 
 test('create a person, download and recover the file, enrol a second core by code, rename and revoke it', { timeout: BUILD_TIMEOUT_MS + 180_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
   if (!('bin' in found)) return;
-  if (!process.env[MESH_BIN_ENV]) {
+  if (!process.env.CLAUDIO_MESH_TEST_BIN && !process.env[MESH_BIN_ENV]) {
     const built = spawnSync('cargo', ['build', '--quiet', '--manifest-path', join(CRATE, 'Cargo.toml')], { encoding: 'utf8', timeout: BUILD_TIMEOUT_MS });
     assert.equal(built.status, 0, `cargo build failed: ${built.error?.message ?? ''}\n${built.stderr}`);
   }

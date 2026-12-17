@@ -386,7 +386,7 @@ every change of the status.
   `PATH`, and that a file that is not executable, or a directory, is none.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
   on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. CI runs it: its `mesh-build`
-  job builds the `dist` binary and the `unit-core` parts hand it over in `CLAUDIO_MESH_BIN`. With `CI`
+  job builds the `dist` binary and the `unit-core` and `unit-api` jobs hand it over in `CLAUDIO_MESH_TEST_BIN`, which only the real-daemon tests read (`CLAUDIO_MESH_BIN` would reach every `Core` a test builds). With `CI`
   set (CI, and Sluice's gates) and no such variable it runs only when a local build left a binary,
   because a cold build outlasts the runner's per-file timeout. Three services on loopback
   with relays off: a person created on A and its recovery file exported, A's enrolment window

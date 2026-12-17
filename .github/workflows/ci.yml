@@ -247,7 +247,7 @@ jobs:
   #
   # The release binary, not a debug build: it is what ships, 6 MB against a debug build's 280, it built
   # in 1.4 minutes on 4 cores where a debug one took 2.3, and the real-daemon test
-  # (packages/core/test/mesh-daemon.test.ts) runs against it with CLAUDIO_MESH_BIN.
+  # (packages/core/test/mesh-daemon.test.ts) runs against it with CLAUDIO_MESH_TEST_BIN (only the real-daemon tests read it: the others must not find a binary).
   mesh-build:
     needs: changes
     if: needs.changes.outputs.mode == 'full'
@@ -358,10 +358,10 @@ jobs:
       - name: The core's tests, part ${{ matrix.part }} of ${{ strategy.job-total }}
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
-          # packages/core/test/mesh-daemon.test.ts skips in CI unless it is handed a binary
-          CLAUDIO_MESH_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
+          # The real-daemon tests read this variable, not CLAUDIO_MESH_BIN, which would reach every Core a test builds
+          CLAUDIO_MESH_TEST_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
         run: |
-          chmod +x "$CLAUDIO_MESH_BIN"
+          chmod +x "$CLAUDIO_MESH_TEST_BIN"
           node scripts/unit-tests.mjs core "$PART" --timings unit-core-timings.json
 
       - uses: actions/upload-artifact@v7
@@ -398,10 +398,10 @@ jobs:
 
       - name: The API's tests
         env:
-          # apps/api/test/me-mesh-daemon.test.ts skips in CI unless it is handed a binary
-          CLAUDIO_MESH_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
+          # The real-daemon tests read this variable, not CLAUDIO_MESH_BIN, which would reach every Core a test builds
+          CLAUDIO_MESH_TEST_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
         run: |
-          chmod +x "$CLAUDIO_MESH_BIN"
+          chmod +x "$CLAUDIO_MESH_TEST_BIN"
           node scripts/unit-tests.mjs api
 
   # Every other package of `pnpm test` (the web, accounts, MCP, desktop, ui, chat-ui and shared) and
