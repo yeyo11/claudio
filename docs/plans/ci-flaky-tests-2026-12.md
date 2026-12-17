@@ -301,6 +301,7 @@ shards at once through Sluice's `e2e` gate.
 | `docker` job, `429 Too Many Requests` from `auth.docker.io` | 49905138566 and other runs of 2026-12-16 | Docker Hub's anonymous limit on the runners' shared IPs. | Fixed in #242: the base image comes from `public.ecr.aws/docker/library/node`, with the same digest. |
 | `e2e/specs/motion.spec.mjs`, "the terminal draws its cursor at off" | Not on CI: this round's own whole-suite run (Sluice job `1797458280506-1089444-327d6e`) | The spec found the cursor drawn and read it again in a second look. Right after the panel opens, xterm can leave the cursor out of the next render. | Fixed in #246: the cursor and its blink are read in the wait that finds it. Its terminal step alone, under a 6x throttle, failed 10 of 12 before and passed 10 of 10 after. |
 | `e2e/harness.test.mjs`, "a spec that hangs trips its limit…" ("Chrome did not expose a debugging port in 30 s") | 49932856183 (`static`, the runner's own tests) | The job's first Chrome start, cold after `docker build`, beside the smoke-test container: Chrome had a fixed 30 s where the API has 120 s while it lives. | Fixed in this change, below. |
+| Shard `e2e (1/6)` ran until GitHub killed the job at 20 min, with no log and no artifact | 49989813113 (workflow_dispatch on `main`, 1e7bcc5b) | Not found: no trace survived. What was ruled out, and why the next one will name itself, below. | Made loud in this change: a watchdog process, a run limit under the job's, a log uploaded from every shard. |
 
 No e2e spec failed on CI after #223 landed (2026-12-14 15:38) except `search.spec`, by a scan of every
 failed or rerun CI run since then.
@@ -370,7 +371,83 @@ tests passed.
   reproduced locally: it needs a cold page cache, which takes root to force. The new log line is
   there to measure it on CI.
 
+### A shard that hung silently
+
+Run 49989813113, job `e2e / e2e (1/6)` (154090552120), on 1e7bcc5b. Every step up to "Install
+Claude Code" passed by 06:12:06Z. The step "End-to-end (headless Chrome), shard 1 of 6" ran until
+GitHub killed the job at its 20 minutes (06:31:36Z): about 1,170 s where that shard takes 450 to
+470 s. The job was marked done at 06:36:36Z, 5 minutes later, which is GitHub's cancel timeout: the
+step's processes did not end on the cancellation's signals either. Its five sibling shards passed,
+and the same split (#258's timings) passed on every other run of the day, about 30 shard-1 runs since
+00:17Z. A scan of every e2e job since 2026-12-10 (420 jobs) finds no other shard over 863 s.
+
+Nothing of it survived. The job log is gone (`BlobNotFound`), the screenshots upload ran only
+`if: failure()` and the timings upload only `if: ${{ !cancelled() }}`, and a timeout counts as a
+cancellation, so neither ran. The steps after it show no start at all.
+
+- **Why nothing fired.** The runner's limits were all timers of the process that hung, and the one
+  for the whole run, `E2E_TIMEOUT` (25 min), sat above the job's `timeout-minutes: 20`, so it could
+  never fire first. The per-spec limit cannot explain it either: the longest limits of that shard
+  (`merge` and `ui-overlays`, 600 s; `a11y-projects`, 300 s) put a spec that ran out its limit at
+  about 900 to 1,050 s into the step, and then the runner stops. So the hang sat outside every spec
+  timer, or kept the runner's event loop from running its timers, or starved the machine.
+- **What was checked and ruled out.**
+  - Every await of `e2e/run.mjs` outside a spec's `within()`: the API's start and restart (bounded,
+    120 s, each probe 5 s), the tab's reset and a failure's screenshots (each DevTools call 60 s),
+    stopping a server (synchronous, at most about 5 s). Not bounded: Chrome's own HTTP endpoints
+    (`/json` at launch, up to 60 tries with no timeout each; `/json/new` and `/json/close` for a
+    peer's tab) and the DevTools socket's opening, which waits for an `open` or an `error` that a
+    stuck handshake never sends. Each is now bounded (10 s a request, 15 s of tries, 60 s for the
+    socket). None of them shows a way to fail on CI, but each could hang without a timer.
+  - The 19 specs: no loop without an end (`eventually`, the specs' own `until`, `waitFor` all check
+    their deadline on each turn), no `timeout` export longer than 600 s. The synchronous calls are
+    bounded: `merge`'s `DatabaseSync` with `busy_timeout = 15000`, and `git` through `spawnSync` /
+    `execFileSync` on local repositories, with stdin closed.
+  - Something holding the step's pipe (`pnpm e2e | tee`) after the runner exits: the runner starts
+    its servers and Chrome with their own stdout ignored and stderr piped to itself, never to the
+    step's pipe, so none of them can keep `tee` waiting.
+  - Reproduction, on 1e7bcc5b through Sluice's `e2e` gate, each run on a tree of its own so none was
+    a cache hit: the 19 specs of that shard passed 4 of 4 (19 of 19 each, 234 to 495 s with the
+    build); its five fakeCli specs alone, behind the restart, passed 3 of 3 (213 to 223 s); with every
+    tab throttled 4 times (`E2E_CPU_THROTTLE`'s default set to 4 in a scratch commit), 16 specs passed,
+    `a11y-projects` in 143 s and `ui-overlays` in 113 s, before the job was cancelled at 605 s with
+    `merge` running because the session that queued it ended (a SIGTERM from the queue, not a hang).
+    No spec ran near its limit and no phase stalled.
+  - CI's history: the same split passed about 30 times on 2026-12-17 alone, so the hang is rare and
+    may be the runner's (a VM that stalls takes its log with it, and the steps after the hung one
+    never started), but nothing proves that either.
+- **What happens now.** The shard is watched from a second process, and every limit sits under the
+  job's, so the next hang fails with its name, a list of the processes, and an artifact:
+  - `e2e/watchdog.mjs` runs `e2e/run.mjs` as its child. The runner writes each phase it enters
+    (server start, Chrome launch, server restart, each spec, teardown) to the log as
+    `- HH:MM:SS +Ns <phase>: started (limit N s)` and to a pipe of the watchdog's (fd 3,
+    synchronously), with the process groups it starts, the directories it removes, and a beat every
+    second. The watchdog stops the run when a phase outlives its limit by 30 s, when the beat stops
+    for 120 s (`E2E_STALL_TIMEOUT`: a synchronous call that never returns), when the machine has had
+    less than 5 % of its memory available for 20 s (`E2E_MIN_FREE_MEMORY`), or when the run is 30 s
+    past `E2E_TIMEOUT` and did not stop itself. It prints why, with the phase and how long it ran,
+    then every process of the run with its state, what it waits in (`wchan`) and its memory, and the
+    machine's five largest processes. It sends SIGTERM, then SIGKILL after 10 s, stops every group
+    the runner reported and removes its directories, and exits 1. Every two minutes it also logs the
+    phase, the free memory and the load.
+  - The runner's own run-limit message names the phase it was in.
+  - `e2e.yml` sets `E2E_TIMEOUT` to 16 min, the step's `timeout-minutes` to 18 and the job's stays
+    20, so the run's own limit, then the watchdog, then the step's limit each come before GitHub's
+    kill of the job, and the uploads have 2 min. The log (`e2e-shots/e2e.log`, in
+    `e2e-screenshots-<k>`) and the timings are uploaded `if: always()`, from every shard.
+- **Proof.** `e2e/watchdog.test.mjs` tests the decisions on a clock passed in, and `supervise` against
+  stand-in runners: one blocked in `Atomics.wait` (stopped in about 3 s with a 1.5 s stall limit,
+  its group stopped and its directory removed), one in a phase nobody bounds while its loop turns,
+  one on a machine short of memory, and one that exits on its own and keeps its code.
+  `e2e/harness.test.mjs` has the real runner meet a spec that blocks its event loop for good: it
+  fails naming `spec probe.spec.mjs`, with no Chrome, server or sandbox left. The whole suite passed
+  through the watchdog (Sluice job `1797491265410-1089444-74ba42`, 112 of 112).
+
 ### Left open
+
+- **The cause of the shard that hung (49989813113).** Not reproduced and not found. The next one
+  stops at 16 min with its phase named, the processes of the run listed and `e2e.log` uploaded:
+  read that first (`gh run download <id> -n e2e-screenshots-<k>`).
 
 - **The installer's own downloads.** `install.sh` (pinned by checksum) fetches the manifest and the
   binary with a bare `curl -fsSL`, with no retry. A TLS blip there would still fail a shard. It has not
