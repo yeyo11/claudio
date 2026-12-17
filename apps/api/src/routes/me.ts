@@ -1,0 +1,86 @@
+import type { FastifyError, FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { MeshError, type Core } from '@claudio/core';
+import type { ApiError, MeshSettingsView, MeshStatus } from '@claudio/shared';
+
+/**
+ * The status and code each of the daemon's refusals answers with (docs/people.md, "Errors"). Every
+ * code is `mesh-<reason>`; a mesh that is not running is `503 mesh-unavailable`, whatever the
+ * client saw of it (never started, given up, or its connection just dropped).
+ */
+const MESH_STATUS: Record<string, number> = {
+  unavailable: 503,
+  disconnected: 503,
+  'bind-failed': 503,
+  timeout: 504,
+  'bad-params': 400,
+  'wrong-code': 400,
+  'wrong-passphrase': 400,
+  'bad-file': 400,
+  'no-such-device': 404,
+  'no-such-request': 404,
+  'bad-state': 409,
+  locked: 409,
+  'state-mismatch': 409,
+  'not-enrolled': 409,
+  'no-person-key': 409,
+  'device-offline': 409,
+  'enrol-failed': 409,
+  'enrol-unreachable': 502,
+};
+
+/** A reason the client gave because the connection is gone, which the person reads as "not running" */
+const AS_UNAVAILABLE: ReadonlySet<string> = new Set(['unavailable', 'disconnected']);
+
+/**
+ * Answers a `MeshError` itself, with its status and code; anything else goes on to the app's handler.
+ * The daemon's message names what was wrong with a request, never a passphrase or a file, so a refusal
+ * keeps it; a fault of the daemon (an answer of the wrong shape, an unknown error) does not.
+ */
+export function meshErrors(app: FastifyInstance): void {
+  app.setErrorHandler((err: FastifyError | Error, req: FastifyRequest, reply: FastifyReply) => {
+    if (!(err instanceof MeshError)) throw err;
+    const known = MESH_STATUS[err.reason];
+    const status = known ?? 502;
+    const code = AS_UNAVAILABLE.has(err.reason) ? 'mesh-unavailable' : `mesh-${err.reason}`;
+    if (known === undefined) req.log.warn({ reason: err.reason, url: req.routeOptions.url }, 'the mesh daemon failed a call');
+    const answer: ApiError & { code: string } = { error: known === undefined ? 'the mesh daemon failed' : err.message, code };
+    return reply.status(status).send(answer);
+  });
+}
+
+/**
+ * The person: who this device is, creating the person on the first device, the recovery file and
+ * recovery from it (docs/people.md). The person's only: every route is `person`, so a chat's token
+ * is refused, reads included. Bodies are never logged, and the passphrase and the file go to the
+ * daemon and nowhere else.
+ */
+export const meRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core }) => {
+  meshErrors(app);
+  const mesh = core.mesh;
+
+  // Never `503`: whether the mesh runs, and why not, is what this answers
+  app.get('/me', (): Promise<MeshStatus> => mesh.me());
+
+  app.post<{ Body: unknown }>('/me', async (req, reply) => {
+    await mesh.createPerson(req.body);
+    return reply.status(201).send(mesh.status satisfies MeshStatus);
+  });
+
+  // A download: the file is the person's to keep, sealed with the passphrase; nothing keeps a copy
+  app.post<{ Body: unknown }>('/me/recovery-file', async (req, reply) => {
+    const file = await mesh.exportRecoveryFile(req.body);
+    return reply
+      .header('content-type', 'application/json; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="claudio-recovery.json"')
+      .header('cache-control', 'no-store')
+      .send(file);
+  });
+
+  app.post<{ Body: unknown }>('/me/recover', async (req) => {
+    await mesh.recover(req.body);
+    return mesh.status satisfies MeshStatus;
+  });
+
+  app.get('/me/settings', (): MeshSettingsView => mesh.settingsView());
+  app.put<{ Body: unknown }>('/me/settings', (req): Promise<MeshSettingsView> => mesh.updateSettings(req.body));
+};
