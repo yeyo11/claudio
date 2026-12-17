@@ -114,6 +114,8 @@ test("a workflow whose end only its record tells is settled from the record, and
   try {
     const core = r.open();
     core.orchestrator.workflowGraceMs = 300;
+    // The record is read every ten ticks: ten seconds at the watcher's own pace, one here
+    core.orchestrator.workflowTickMs = 100;
     const started = r.graph(core, { one: 'fine LINGER QUIET-END' });
     // The stream never says the workflow ended and the lead stays up: before the watchdog, running for
     // ever. The record is read every ten ticks, which a loaded machine stretches
@@ -131,6 +133,8 @@ test('a graph launched before the start-up recovery ran keeps its watcher, and s
   try {
     const core = r.open();
     core.orchestrator.workflowGraceMs = 300;
+    // Its end is only in the record, read every ten ticks: ten seconds at the watcher's own pace, one here
+    core.orchestrator.workflowTickMs = 100;
     const started = r.graph(core, { one: 'fine LINGER QUIET-END' });
     // The recovery runs once the chats are restored, which a loaded machine delays past the end of a
     // quick workflow: it must not follow the graph afresh, or the end the record already holds is older

@@ -46,7 +46,10 @@ function runGuard(options: Options): Promise<Run> {
   });
 }
 
-describe('guard program', () => {
+// Each case starts the program for real, a Node process or two; the cases share nothing but the
+// corpus, which none of them changes, so a few run at a time. The suites inside stay in order: the
+// deadline case times a run, and more processes beside it would only make that number noisier
+describe('guard program', { concurrency: 4 }, () => {
   let env: CorpusEnv;
   let seq = 0;
   before(() => {

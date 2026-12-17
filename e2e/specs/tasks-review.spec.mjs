@@ -140,6 +140,7 @@ export default async ({ page, api, check, dirs }) => {
     await part('an API blip keeps the editor and its text (19)', async () => {
       const unblock = await page.blockUrls(['*/api/work-items/*']);
       await page.eval(`window.dispatchEvent(new Event('focus')); return true`);
+      // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
       await sleep(2500);
       check(await page.eval(`return !!document.querySelector('.dialog-drawer .workitem-description.is-editing') && !document.querySelector('.dialog-drawer .error-box, .dialog-drawer [role=alert]')`), 'a failed refetch leaves the open editor');
       await unblock();
@@ -180,6 +181,7 @@ export default async ({ page, api, check, dirs }) => {
       await page.focus('.workitem-description .cm-content');
       await page.type('Kept through a rename');
       await api.request('PATCH', `/projects/${project.id}`, { key: 'REV' });
+      // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
       await sleep(2500);
       check(
         await page.eval(`return document.querySelector('.workitem-description.is-editing .cm-content')?.textContent.includes('Kept through a rename') && !document.querySelector('[role=dialog]')`),

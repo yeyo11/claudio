@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T16:30:00Z
-updated_at: 2026-10-01T16:30:00Z
+updated_at: 2026-12-17T03:00:00Z
 tags:
     - plan
     - decision
@@ -52,6 +52,32 @@ or a wait for the thing the check is about to be drawn, followed by the same `ch
 Fixed sleeps after an action that only change local UI (opening a menu, pressing a key) were left as
 they were; so were sleeps before an API read, which are not about the page.
 
+## The second pass (2026-12)
+
+Phase 4 of [[plans/ci-speed.md]] counted 174 literal `sleep(<ms>)` calls in the specs. About half are
+the interval of a loop that polls a condition, which is already a wait on a condition. The rest stand
+alone, and only those were read, one by one:
+
+- **A sleep and then one read became a wait on the read.** There were 18, in `config`, `palette`,
+  `controls`, `tool-presets`, `orchestration-v2`, `team-gaps`, `shell`, `reviews` and `overflow`.
+  - A page read is a `page.waitFor` with the check's own words as its label.
+  - An API read goes through `eventually` (`e2e/specs/eventually.mjs`). It returns the probe's last
+    answer, truthy once the condition held or as it stood when the time ran out. The spec's check
+    then runs unchanged and says what it saw.
+  - Where Enter runs the palette's selected option, the spec now waits for the option it means to be
+    selected before pressing Enter, rather than for 300 ms.
+- **A wait for something not to happen stays.** Examples: no run starts, a reload does not bring a
+  card back, a failed refetch leaves the editor alone. No condition can end such a wait early. Those
+  without a comment now say so.
+- **Left as they were:**
+  - `chat-audit-delivery` runs only with `E2E_CHAT_AUDIT=1`, which neither CI nor the Sluice gate
+    sets, so a change there could not be proved.
+  - `merge` was out of scope.
+  - Pacing before a screenshot or an axe scan.
+  - A typed query whose debounce the page itself checks (the relate dialog's Enter).
+
+The converted specs passed through the `e2e` gate, and passed again with every tab slowed 6 times.
+
 ## Related
 
-[[plans/post-roadmap.md]] · [[plans/ci-e2e-shards.md]] · [[plans/verify-faster.md]] · [[status.md]]
+[[plans/post-roadmap.md]] · [[plans/ci-speed.md]] · [[plans/ci-e2e-shards.md]] · [[plans/verify-faster.md]] · [[status.md]]

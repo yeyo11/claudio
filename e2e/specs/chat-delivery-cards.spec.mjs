@@ -119,6 +119,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
       }, 'the card to go');
       check((after.box ?? '').includes(MSG), `the words are back in the box: ${JSON.stringify(after.box)}`);
       await open(id);
+      // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
       await sleep(800);
       check(!(await card()).rows.some((r) => r.text === MSG), 'a reload does not bring the card back');
       hold('delivery-w.hold');

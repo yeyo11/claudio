@@ -1,4 +1,5 @@
 // Settings: file explorer round trip (create, type, Ctrl+S, delete with confirmation) and guided settings.
+import { eventually } from './eventually.mjs';
 export default async ({ page, api, check }) => {
   await page.goto('/settings/claude-code/files', 1500);
   await page.click('button', 'New file');
@@ -22,8 +23,8 @@ export default async ({ page, api, check }) => {
   await page.click('button', 'Delete');
   await page.waitFor(`return !!document.querySelector('[role=dialog],[role=alertdialog]')`, { label: 'confirm dialog' });
   await page.eval(`const d=document.querySelector('[role=dialog],[role=alertdialog]');[...d.querySelectorAll('button')].find(b=>/delete/i.test(b.textContent)).click();return true`);
-  await page.sleep(1000);
-  check((await api.get('/config/files/content?root=user&path=hooks/e2e.sh')).status === 404, 'file deleted after confirmation');
+  const deleted = await eventually(async () => (await api.get('/config/files/content?root=user&path=hooks/e2e.sh')).status === 404);
+  check(deleted, 'file deleted after confirmation');
 
   // Guided settings write the same JSON the raw editor shows
   await page.goto('/settings/claude-code/behaviour', 1500);

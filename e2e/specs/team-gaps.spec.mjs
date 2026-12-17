@@ -34,8 +34,11 @@ export default async ({ page, api, check, dirs }) => {
     await page.key('k', 2);
     await page.waitFor(`return !!document.querySelector('[role=dialog][aria-label="Command palette"]')`, { label: 'palette open' });
     await page.type('project assistant');
-    await page.sleep(300);
-    const first = await page.eval(`return document.querySelector('.palette-option-title')?.textContent`);
+    // The list follows the typing a moment later: read it once its first option is the one asked for,
+    // or as it stands when the wait gives up, so the check below says what came first
+    const first = await page
+      .waitFor(`const t = document.querySelector('.palette-option-title')?.textContent; return t === 'Project assistant' ? t : null`, { label: 'the project assistant first' })
+      .catch(() => page.eval(`return document.querySelector('.palette-option-title')?.textContent`));
     check(first === 'Project assistant', `the palette offers the project's assistant (${first})`);
     await page.key('Enter');
     await page.waitFor(`return location.pathname === ${JSON.stringify(assistant)}`, { label: 'the palette opens the assistant' });

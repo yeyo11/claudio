@@ -218,6 +218,8 @@ const WORKFLOW_GRACE_MS = 60_000;
 const WORKFLOW_IDLE_MS = 30 * 60_000;
 /** The workflow watcher reads the run's record every this many ticks: the stream was seen to miss the end */
 const RECORD_EVERY_TICKS = 10;
+/** How often the workflow watcher ticks */
+const WORKFLOW_TICK_MS = 1000;
 /** A watchdog bound as a person reads it */
 const span = (ms: number): string => (ms >= 60_000 ? `${String(Math.round(ms / 60_000))} min` : `${String(Math.round(ms / 1000))} s`);
 const now = () => new Date().toISOString();
@@ -628,6 +630,8 @@ export class Orchestrator {
    */
   workflowGraceMs = WORKFLOW_GRACE_MS;
   workflowIdleMs = WORKFLOW_IDLE_MS;
+  /** How often the watcher looks at a followed workflow; its record is read every `RECORD_EVERY_TICKS` of these */
+  workflowTickMs = WORKFLOW_TICK_MS;
   /** Each followed workflow graph's last measure of progress, and when it last changed */
   private readonly workflowGrowth = new Map<string, { sign: string; at: number }>();
   /** What each workflow graph's run directory held at the latest journal read */
@@ -4371,7 +4375,7 @@ ${quoted}
           this.reapLead(orch, runId);
         }
       });
-    }, 1000);
+    }, this.workflowTickMs);
     watcher.unref();
     this.timers.add(watcher);
     this.workflowWatchers.set(orch.id, watcher);
