@@ -582,6 +582,14 @@ export class SessionStore {
   private readonly reportedFiles = new Set<string>();
   /** Project directories a file came into or left, by name */
   private readonly reportedDirs = new Set<string>();
+  /**
+   * What the look under way took from the reports and has not finished reading. Until it does, a
+   * read of one chat counts them as reported: the listing does not know them yet, and answering
+   * that such a chat has no transcript (or the summary it had before) is wrong for as long as a
+   * look takes, which on a loaded machine is long enough for a client to ask.
+   */
+  private readonly takenFiles = new Set<string>();
+  private readonly takenDirs = new Set<string>();
   /** When the last look at every file began; -Infinity before the first */
   private sweptAt = -Infinity;
   /** A look at every file is under way: until it ends, what the listing holds may predate the watch */
@@ -649,7 +657,9 @@ export class SessionStore {
       entry !== undefined &&
       entry.summary !== undefined &&
       !this.reportedFiles.has(file) &&
-      !this.reportedDirs.has(entry.projectId)
+      !this.takenFiles.has(file) &&
+      !this.reportedDirs.has(entry.projectId) &&
+      !this.takenDirs.has(entry.projectId)
     );
   }
 
@@ -687,8 +697,15 @@ export class SessionStore {
     this.reportedFiles.clear();
     this.reportedDirs.clear();
     if (!everything) {
-      await mapLimit(dirs, LIST_DIRS_AT_ONCE, (dir) => this.lookInto(dir));
-      await mapLimit(files, LIST_FILES_AT_ONCE, (file) => this.check(basename(dirname(file)), file));
+      for (const file of files) this.takenFiles.add(file);
+      for (const dir of dirs) this.takenDirs.add(dir);
+      try {
+        await mapLimit(dirs, LIST_DIRS_AT_ONCE, (dir) => this.lookInto(dir));
+        await mapLimit(files, LIST_FILES_AT_ONCE, (file) => this.check(basename(dirname(file)), file));
+      } finally {
+        this.takenFiles.clear();
+        this.takenDirs.clear();
+      }
       return;
     }
     this.unknown = false;
@@ -866,10 +883,16 @@ export class SessionStore {
     // cost a look into every project directory on each read
     if (this.trusted()) {
       const name = `${sessionId}.jsonl`;
-      const reported = [...this.reportedFiles].find((file) => basename(file) === name);
-      if (!reported) return null;
-      const at = { projectId: basename(dirname(reported)), file: reported };
-      return (await stat(reported).then(() => true, () => false)) ? at : null;
+      // A file reported on its own, or inside a project directory that was: the watcher can name a
+      // new directory before the files already in it
+      const candidates = [
+        ...[...this.reportedFiles, ...this.takenFiles].filter((file) => basename(file) === name),
+        ...[...this.reportedDirs, ...this.takenDirs].map((dir) => join(this.config.projectsDir, dir, name)),
+      ];
+      for (const file of new Set(candidates)) {
+        if (await stat(file).then((s) => s.isFile(), () => false)) return { projectId: basename(dirname(file)), file };
+      }
+      return null;
     }
     const dirs = await this.projectDirs();
     const hits = await mapLimit(dirs, LIST_FILES_AT_ONCE, async (dir) => {

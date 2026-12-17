@@ -1,5 +1,5 @@
 import type { Account, AccountCreditsUse } from '@claudio/shared';
-import { CircleCheck, CirclePause, FolderCog, LogIn, Star, Trash2, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CirclePause, FolderCog, LogIn, Star, Trash2, TriangleAlert, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MoreActions, type MenuItem } from '@claudio/ui/components/controls';
 import { ICON_SM } from '@claudio/ui/components/icons';
@@ -88,6 +88,7 @@ export function AccountCard({
   onRepairConfig,
   onUseSharedItem,
   reservedFor,
+  sameAs,
 }: {
   account: Account;
   /** What Claudio's work may do with the account's usage credits (its credits setting) */
@@ -108,6 +109,8 @@ export function AccountCard({
   onUseSharedItem?: (item: string) => void;
   /** The projects whose rule keeps headroom on this account while they have work */
   reservedFor?: string;
+  /** The names of the other accounts signed in as the same Claude account, as one list */
+  sameAs?: string;
 }) {
   const { t } = useTranslation(['accountsConfig', 'common']);
   const resetText = useResetText();
@@ -135,7 +138,8 @@ export function AccountCard({
           : []),
         { id: 'remove', label: t('card.remove'), icon: Trash2, destructive: true, disabled: busy, onSelect: onRemove },
       ];
-  const canPrefer = onPrefer !== undefined && !preferred && account.enabled && account.signedIn;
+  // Preferring one twin over the other changes nothing: they share one limit
+  const canPrefer = onPrefer !== undefined && !preferred && account.enabled && account.signedIn && !sameAs;
   const classes = ['card', 'account-card', current ? 'grad-border glow-top is-active' : '', exhausted || problem ? 'is-exhausted' : ''].filter(Boolean).join(' ');
 
   return (
@@ -161,6 +165,12 @@ export function AccountCard({
             )}
             {exhausted && <Tag tone="bad">{t('card.exhausted')}</Tag>}
             {paying && <Tag tone="warn">{t('card.onCredits')}</Tag>}
+            {/* On the added card only: the CLI's own login has its notice, and enough tags already */}
+            {sameAs && !isDefaultAccount(account) && (
+              <Tag tone="warn" icon={Users}>
+                {t('card.duplicate')}
+              </Tag>
+            )}
           </span>
           {sub && (
             <span className="account-sub">
@@ -183,6 +193,12 @@ export function AccountCard({
       {problem && (
         <p className="account-notice small" role="status">
           {t(problem === 'expired' ? 'card.expiredHint' : 'card.incompleteHint')}
+        </p>
+      )}
+
+      {sameAs && (
+        <p className="account-notice is-warn small" role="status">
+          {t('card.duplicateHint', { names: sameAs })}
         </p>
       )}
 
@@ -212,6 +228,13 @@ export function AccountCard({
             <button type="button" className="btn btn-small btn-primary" onClick={onSignInAgain} disabled={busy} aria-label={t('card.signInAgainFor', { name })}>
               <LogIn {...ICON_SM} />
               <span className="account-action-text">{t('card.signInAgain')}</span>
+            </button>
+          )}
+          {/* The added one goes, never the CLI's own login: removal is the existing one, with its confirmation */}
+          {sameAs && !isDefaultAccount(account) && (
+            <button type="button" className="btn btn-small" onClick={onRemove} disabled={busy} aria-label={t('card.removeDuplicateFor', { name })}>
+              <Trash2 {...ICON_SM} />
+              <span className="account-action-text">{t('card.removeDuplicate')}</span>
             </button>
           )}
           {canPrefer && (

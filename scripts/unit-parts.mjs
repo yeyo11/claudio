@@ -104,6 +104,33 @@ export function mergeTimings(files, measured) {
   return Object.fromEntries(files.map((f) => [f, merged[f]]));
 }
 
+// How a test opens a file of the repository's documentation: a URL climbing from the test to `docs/`
+// or to a top-level Markdown file (`new URL('../../../docs/rest-api.md', import.meta.url)`), or a path
+// joined to the repository root's constant (`join(REPO, 'docs/...')`). Paths a test builds in a temp
+// directory (`join(dir, 'docs', ...)`) and strings it only passes around are not reads, and match
+// neither.
+const DOC_READS = [/new URL\(\s*['"`](?:\.\.\/)+(?:docs\/|[A-Z][A-Z_]*\.md['"`])/, /\b(?:ROOT|REPO)\s*,\s*['"`](?:docs[/'"`]|[A-Z][A-Z_]*\.md['"`])/];
+
+/** Whether a test file's source reads the repository's documentation, so a docs-only change can break it. */
+export function readsDocs(source) {
+  return DOC_READS.some((re) => re.test(source));
+}
+
+/**
+ * The docs part's listed files against the test files that read documentation: a reader the list
+ * lacks would let a docs-only pull request break it unseen, and a listed file that is gone or no
+ * longer reads docs is a stale entry.
+ */
+export function compareDocReaders(listed, readers, exists) {
+  const known = new Set(listed);
+  const reading = new Set(readers);
+  return {
+    unlisted: readers.filter((f) => !known.has(f)).sort(),
+    gone: listed.filter((f) => !exists(f)).sort(),
+    stale: listed.filter((f) => exists(f) && !reading.has(f)).sort(),
+  };
+}
+
 /**
  * The local groups of the root script's packages: `groups` as given, after the packages that run as
  * parts of their own (`own`), and `others` with whatever is left. `others` is derived, never listed,
