@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { isValidShareKey, preferredRemote, remoteShareKey, shareIdOf, shareKeyFor } from '../src/collab/share-key.ts';
+import { isValidShareKey, preferredRemote, remoteShareKey, shareIdOf, shareKeyFor } from '../src/share-key.ts';
 import type { SshExec } from '../src/hosts/remote.ts';
 
 const noSsh: SshExec = () => Promise.reject(new Error('no ssh in tests'));

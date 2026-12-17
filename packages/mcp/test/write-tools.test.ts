@@ -4,7 +4,6 @@ import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_WRITE
 import { CAPABILITIES } from '../src/catalogue.ts';
 import { createClient, type FetchLike } from '../src/client.ts';
 import { createServer } from '../src/server.ts';
-import { COLLAB_TOOLS } from '../src/collab-tools.ts';
 import { TOOLS } from '../src/tools.ts';
 import { OWNER_TOOLS, WRITE_TOOLS } from '../src/write-tools.ts';
 import { ROUTE_DOCS } from '../../../apps/api/src/openapi/routes.ts';
@@ -179,7 +178,7 @@ function matches(route: string, method: string, url: string): boolean {
 
 test('every route a tool declares is a route of the API, and a chat token may call it (work)', () => {
   const docs = ROUTE_DOCS as Record<string, { access?: string }>;
-  for (const tool of [...TOOLS, ...WRITE_TOOLS, ...COLLAB_TOOLS]) {
+  for (const tool of [...TOOLS, ...WRITE_TOOLS]) {
     assert.ok(tool.routes.length > 0, `${tool.name} declares its routes`);
     for (const route of tool.routes) {
       assert.ok(route in docs, `${tool.name} calls ${route}, which the API does not have`);

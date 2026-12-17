@@ -180,7 +180,6 @@ add('access', 'guards', {
 });
 add('access', 'terminal', { enabled: {}, remote: {}, 'max-terminals': {}, 'idle-minutes': {}, scrollback: {}, shell: {} });
 add('access', 'audit', { log: { detail: 'audit' } });
-add('access', 'agent-reads', { log: { detail: 'agent-reads' } });
 
 // A remote scope's Settings do not draw the hub's own door (sign-in, LAN, tunnel), so search and the
 // palette must not offer it either: the scope is fixed for the page, so this is decided once

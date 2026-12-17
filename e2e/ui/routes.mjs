@@ -39,7 +39,6 @@ export const ROUTES = [
   { path: '/accounts' },
   { path: '/usage' },
   { path: '/schedules' },
-  { path: '/collaborators' },
   // Servers are on in the spec, with a long name of this Claudio's own (ui-invariants.spec.mjs): the
   // name's Save keeps its place while it shows and hides, so typing must move nothing (a 0.003 shift
   // at 320 before it did)

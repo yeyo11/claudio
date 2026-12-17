@@ -3,10 +3,10 @@ import { Board } from './board';
 import { Chats } from './chats';
 import { Claudio } from './claudio';
 import { CliMissing } from './cli-missing';
-import { Collaborators } from './collaborators';
 import { Connector } from './connector';
 import { Evals } from './evals';
 import { Install } from './install';
+import { Machines } from './machines';
 import { NoResults } from './no-results';
 import { NotFound } from './not-found';
 import { Offline } from './offline';
@@ -36,7 +36,7 @@ const ILLUSTRATIONS = {
   projects: [Projects, 'accent'],
   board: [Board, 'accent'],
   team: [Team, 'accent'],
-  collaborators: [Collaborators, 'accent'],
+  machines: [Machines, 'accent'],
   evals: [Evals, 'accent'],
   'no-results': [NoResults, 'accent'],
   'not-found': [NotFound, 'accent'],

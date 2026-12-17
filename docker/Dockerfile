@@ -60,8 +60,8 @@ COPY --from=server-bundle /out /
 # only through its token-guarded API, built with `--target headless` and published as
 # `<version>-headless`. It runs the same api.mjs under CLAUDIO_PROFILE=headless, which registers only
 # the API a project calls. It carries what that needs and nothing a person's Claudio adds: no web
-# build, gh, glab, Tailscale, youtrack-app, pnpm, python3, node-pty and the terminal host, iroh and the
-# collaborators host, nor docker/keys, so it never offers an in-app update (D6): the image is the
+# build, gh, glab, Tailscale, youtrack-app, pnpm, python3, node-pty and the terminal host,
+# nor docker/keys, so it never offers an in-app update (D6): the image is the
 # version. It comes before `runtime` on purpose: a plain `docker build` builds the last stage, and the
 # server bundle hashes the last stage as the image's inputs (apps/api/scripts/server-bundle.mjs).
 FROM public.ecr.aws/docker/library/node:26-bookworm-slim AS headless
@@ -277,13 +277,9 @@ COPY --chown=root:root --chmod=a=rX docker/keys/ /app/keys/
 COPY --from=build --chown=root:root --chmod=0444 /image.json /app/image.json
 # The person's terminals: the host process the server forks, and node-pty beside it, the one native
 # module (a prebuilt binary: nothing is compiled in either stage). The folder is the only
-# node_modules in the image, with @number0 below
+# node_modules in the image
 COPY --from=build --chown=root:root --chmod=0444 /app/apps/api/dist/terminal-host.mjs /app/terminal-host.mjs
 COPY --from=build --chown=root:root --chmod=a=rX /app/apps/api/dist/node_modules/node-pty /app/node_modules/node-pty
-# Collaborators: the iroh host the server forks when the feature is on, and @number0/iroh with its
-# Linux binding beside it (docs/plans/collaborators.md §3.2); without them the page says the host is unavailable
-COPY --from=build --chown=root:root --chmod=0444 /app/apps/api/dist/collab-host.mjs /app/collab-host.mjs
-COPY --from=build --chown=root:root --chmod=a=rX /app/apps/api/dist/node_modules/@number0 /app/node_modules/@number0
 COPY --from=build --chown=root:root --chmod=a=rX /app/apps/web/dist /app/web
 
 # Keeping .claude.json inside the config dir means one volume persists the whole account setup.
