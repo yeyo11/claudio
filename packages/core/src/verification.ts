@@ -6,6 +6,7 @@ import { EFFORT_LEVELS, isEffort, type Commit, type FixStopKind, type ReviewGate
 import { git } from './git.ts';
 import { flatten } from './health.ts';
 import { AGENT_RUN_ENV, processTable, terminateTree } from './processes.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { DELEGATION, FIX_ONE_AT_A_TIME, FIX_STOP_WHEN, FIXER_REPORT_ROWS, pasted, PASTED_NOTE, REAL_VERIFICATION, taskBlock, UNATTENDED } from './prompt-rules.ts';
 
 export const DEFAULT_VERIFY_MINUTES = 20;
@@ -196,7 +197,8 @@ export interface ReviewFixerContext {
 /** What the agent that fixes blocking review findings is told; the rules are the check fixer's. */
 export function reviewFixerPrompt(ctx: ReviewFixerContext): string {
   const finding = (f: ReviewFixerContext['findings'][number], i: number): string =>
-    `${String(i + 1)}. ${f.title}\n${pasted(
+    // The title is a reviewer's words, outside the block, so it is escaped as the block is
+    `${String(i + 1)}. ${escapeMentions(f.title)}\n${pasted(
       [`Where: ${f.path ? `${f.path}${f.line ? `:${String(f.line)}` : ''}` : 'no file'}`, `Evidence: ${f.evidence}`, `Failure scenario: ${f.failureScenario}`, f.verdictReason ? `The verifier's reason: ${f.verdictReason}` : ''].filter(Boolean).join('\n'),
     )}`;
   return [

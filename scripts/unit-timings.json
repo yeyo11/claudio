@@ -180,6 +180,7 @@
     "test/live-chat-stream-position.test.ts": 0.5,
     "test/memory-proposals-lesson.test.ts": 2.5,
     "test/memory.test.ts": 0.6,
+    "test/mention-escape.test.ts": 1.5,
     "test/model-fallback.test.ts": 0.6,
     "test/models.test.ts": 2,
     "test/no-app-imports.test.ts": 0.4,

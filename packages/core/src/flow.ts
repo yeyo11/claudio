@@ -20,6 +20,7 @@ import { callsOfTurn, commitCountSince, continuationEffect, continuationState, h
 import type { DecisionEngine, DecisionOutcome } from './decisions/engine.ts';
 import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisions/points.ts';
 import { DELEGATION, designSources, FIX_ONE_AT_A_TIME, FIX_STOP_WHEN, frontend, pasted, PASTED_NOTE, PATTERN_GROUNDING, REAL_VERIFICATION, scopeAndCompletion, thinkThrough, UNATTENDED, type DesignSources } from './prompt-rules.ts';
+import { escapeMentions, jsonForPrompt } from './prompt-data.ts';
 import { gitRaw } from './git.ts';
 import { translateClaudePolicy } from './providers/claude-code/policy.ts';
 import { rulesFor } from './tool-policy.ts';
@@ -604,7 +605,8 @@ function runLanguage(row: Pick<RunRow, 'language'>): ClaudioLanguage {
  * The instructions for Claude after it stay in English.
  */
 export function flowTitle(item: Pick<WorkItem, 'key' | 'title'>, role: string, language: ClaudioLanguage): string {
-  const title = item.title.replace(/\s+/g, ' ').trim();
+  // The title may be an issue's or an agent's words, and this line is part of the run's message
+  const title = escapeMentions(item.title.replace(/\s+/g, ' ').trim());
   return [roleTitleIn(role, language), item.key, ...(title ? [title] : [])].join(' · ');
 }
 
@@ -630,9 +632,8 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
  */
 export function checksFixPrompt(checks: readonly ChecksFixCheck[]): string {
   const clean = (text: string): string => text.replace(CONTROL, '');
-  const data = JSON.stringify(
+  const data = jsonForPrompt(
     checks.map((c) => ({ name: clean(c.name), state: clean(c.state), jobId: clean(c.jobId), url: c.url ? clean(c.url) : null, logTail: clean(c.logTail) })),
-    null,
     2,
   );
   // JSON escapes quotes and backslashes, not the slash of a closing tag
@@ -673,7 +674,7 @@ export interface ReviewFixThread {
 export function reviewFixPrompt(threads: readonly ReviewFixThread[]): string {
   const clean = (text: string): string => text.replace(CONTROL, '');
   const blocks = threads.map((t) => {
-    const data = JSON.stringify(
+    const data = jsonForPrompt(
       {
         threadId: clean(t.id),
         path: t.path ? clean(t.path) : null,
@@ -682,7 +683,6 @@ export function reviewFixPrompt(threads: readonly ReviewFixThread[]): string {
         diffHunk: t.diffHunk ? clean(t.diffHunk) : null,
         comments: t.comments.map((c) => ({ author: c.author ? clean(c.author) : null, body: clean(c.body) })),
       },
-      null,
       2,
     );
     return ['<review-comment>', data.replace(/<\/review-comment/gi, '<\\/review-comment'), '</review-comment>'].join('\n');

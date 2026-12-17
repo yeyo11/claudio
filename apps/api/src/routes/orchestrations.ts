@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { changeRequestRefusal, parseChangeScope, parseDiffContext, summarizeOrchestration, type Core, type DiffOptions } from '@claudio/core';
+import { agentWords } from '../agent-words.ts';
 import { fromChat, grantAfterOverride, spendGate } from './spend.ts';
 import { overrideWeakens, refuseWeakerOverride } from './guards.ts';
 import type {
@@ -164,7 +165,7 @@ export const orchestrationRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
   );
 
   app.post<{ Params: { id: string; taskId: string }; Body: TaskHintRequest }>('/orchestrations/:id/tasks/:taskId/hint', (req) =>
-    core.orchestrator.hintTask(req.params.id, req.params.taskId, req.body?.text ?? ''),
+    core.orchestrator.hintTask(req.params.id, req.params.taskId, agentWords(req, req.body?.text ?? '')),
   );
 
   // The same graph with corrections, as a new orchestration that records where it came from. Through
