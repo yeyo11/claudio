@@ -507,6 +507,98 @@ of the refs. Taken into the design, by the orchestrator, from their recommendati
 
 Left to the owner: §12, questions 1 and 2.
 
+### 7.6c What the LAN spikes changed (2026-12-17)
+
+These runs used the owner's two PCs on one LAN, with relays off:
+[reports/mesh-s1-lan.md](../reports/mesh-s1-lan.md),
+[reports/mesh-s1b.md](../reports/mesh-s1b.md) and
+[reports/mesh-s1c.md](../reports/mesh-s1c.md). They confirm the design. They also set the
+following, which overrides earlier sections where the two disagree.
+
+**Op log (§7.2)**
+
+- **An authentic op made after its author's removal is kept and excluded, never dropped.** Every
+  device keeps it in the log and leaves it out of the projection, so heads converge whatever order
+  the removal and the op arrive in. Compaction may drop such ops later.
+- **Verification is one hash chain plus one signature per run**: 3.8 µs per op, against 57 µs to
+  check every signature. A run that fails falls back to checking each op, and the daemon
+  rate-limits peers that make it do so.
+- **Edits close in time are a conflict.** Last-writer-wins between devices is only as good as their
+  clocks, and PC-Yeyo's jumped by up to 0.9 s. When two devices edit the same item within about 2 s,
+  the person is shown a conflict instead of a silent winner.
+
+**Connections and presence (§7.1, §7.5)**
+
+- **One connection per pair of devices.** The connection dialled by the lower device id wins, and a
+  newer connection from the same dialler replaces an old one.
+- **Presence uses an explicit heartbeat**, not iroh's defaults, which took 33 s to notice a killed
+  peer. The settings: a heartbeat every 1 s, offline after 3 s without a frame, and a QUIC idle
+  timeout just above that.
+  - Measured with these settings: a graceful stop is seen in 4 ms, a killed device in 3.3–3.8 s,
+    and a restarted daemon is back in 12–53 ms.
+  - A device that is off is answered `device-offline` at once, never waited on.
+- **What a refused peer still learns.** It completes the QUIC handshake, so it learns that a known
+  endpoint id answers at an address. It learns no certificate, name, head or op. Admission is
+  re-checked when membership changes, and a removed person's sessions are closed.
+
+**Enrolment (§3.2)**
+
+- A device is enrolled over iroh with a six-digit code bound to both endpoint ids.
+  - The person must confirm that the code matches on both screens, not only press *Approve*.
+  - The QR code carries the new device's id and address.
+  - The enrolling device rate-limits requests and caps how many can be pending.
+- The approving device records the new device's address, and the device list carries it to the
+  person's other devices.
+
+**Access through my devices (§7.5)**
+
+- **A forwarded request is "person P through device D".**
+  - It reaches the target core as a `device:<id>` actor, which the core's authorisation and audit
+    know, like `server:<tokenId>` today.
+  - It arrives over the daemon's local socket, never as a bearer token. In the spike, the daemon
+    held the owner's token, worth the whole account.
+  - On the entry device, the forwarding listener is a route of the core, behind the core's own
+    sign-in, not an open port of the daemon.
+- **Cost on a LAN.** Forwarding over the daemons' connection costs about 0.4 ms at the median over a
+  direct, already open HTTPS connection, and saves about 8 ms over one that has to set up TLS. An
+  event stream adds 0.3 ms per chunk.
+  - Bursts are about twice as slow (5,000 events: 249–325 ms against 110–148 ms). The phase 2 build
+    needs to tune the stream window and batch chunks into fewer frames.
+- **Streams.** A forwarded stream ends when its device goes away, and the client resumes it with
+  `Last-Event-ID`, which passes through intact. A restart of the target core, as opposed to its
+  daemon, sends `stream.resync`.
+
+**My configuration (§7.6)**
+
+- **The profile is a stream of signed per-item operations**, and enrolment is its first batch. It
+  is 92 KB signed (31 KB gzipped) for the owner's 39 items.
+- **Enrolment takes about 50 s**, almost all of it the vendor's plugin installs. Files, settings and
+  MCP servers apply first, in about 1 s; then each plugin shows its own progress.
+- **Values with a path are per device by default.** That covers marketplaces with a `directory` or
+  `file` source, stdio `command` and `args`, and hook scripts.
+  - Every path is checked against the `PATH` the daemon runs with. One that does not exist shows as
+    "not on this device", with the missing path.
+  - A directory plugin is keyed by its repository key, because its id differs between devices.
+- **Secrets inside server definitions** (`headers`, `env` values that look secret) travel with the
+  value withheld. The value joins the vault's opt-in secrets; until then the server shows "needs its
+  secret on this device".
+- **Text files merge three-way** against the last common value: `CLAUDE.md`, rules, agents and
+  skills. Only a conflicting hunk falls back to last-writer-wins, and the losing text is shown to
+  the person.
+- **No echo.** After each write, the applier keeps a per-item hash of what the CLI holds, re-reads
+  the item, and emits an operation if the result differs from what it wrote.
+- **Guards stay on each device.** `permissions`, `hooks`, `skipDangerousModePermissionPrompt` and
+  any setting that loosens a guard do not apply on another device until the person confirms them
+  there. A file watcher cannot tell an agent's edit from the person's.
+- **Sign-ins.** The S6 copy works across machines and CLI versions, but none of the owner's current
+  sign-ins qualify (all hold refresh tokens). Most MCP sign-ins will be one per device, and
+  enrolment lists them.
+
+**Packaging (§10, S3)**
+
+- Plan for 5.8 MB per architecture, 2.8 MB gzipped. The release build was byte-identical on the two
+  machines.
+
 ## 8. Language
 
 | Option | For | Against |
@@ -547,6 +639,8 @@ Each phase is an orchestration with its own design round for the screens
   different networks: device certificates, the op log, 2 writers moving the same card offline then
   reconnecting; check convergence and that an invalid op is refused. Measure binary size, memory and
   time to sync 10,000 operations.
+  The LAN half is done ([reports/mesh-s1-lan.md](../reports/mesh-s1-lan.md)). Still open: two
+  networks, NAT traversal and relays, IPv6, more than two devices, and the log on disk with an index.
 - **S2, git refs.** Per-device refs on a scratch repository on GitHub and GitLab: push/fetch cost,
   ref count growth, age encryption, a member without push rights.
 - **S3, packaging.** Cross-compile for linux x64/arm64 and macOS arm64 in CI; ship in the .deb,
@@ -555,9 +649,14 @@ Each phase is an orchestration with its own design round for the screens
   user files and one non-rotating MCP sign-in applied through the existing reconcilers; a stdio
   server missing on the target; a change made in a terminal `claude` on one device reaching the other
   once and only once.
+  Done over rsync ([reports/mesh-s1c.md](../reports/mesh-s1c.md)). Still open: the profile's push
+  over iroh, and more than two live devices.
 - **S1b, my devices.** On PC-Yeyo and PC-Rati: enrol a device, forward a page and an event stream
   from one core to the other over iroh, PC-Rati off then on again; measure the added latency against
   today's HTTPS gateway.
+  The LAN half is done ([reports/mesh-s1b.md](../reports/mesh-s1b.md)). Still open: the
+  comparison against today's gateway with the owner's credential, request bodies and the terminal
+  socket, a restart of the target core, and runs across networks through a relay.
 - **S4, wake and claims.** A claim renewed by the core, a message that wakes a chat through the CLI's
   documented input, with the policy refusing and allowing. The local part is done (§5.6). Still
   open:
@@ -782,6 +881,20 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - **S2 remote runs on GitHub and GitLab.**
   - **Age recipients use X25519.**
   - **The daemon binds the LAN from its first start.**
+- **2026-12-17.** LAN spikes `81201449` (S1-lan, S1b, S1c; Opus, 18.28 USD) ran between PC-Yeyo
+  and PC-Rati. UDP was checked to pass both ways with `ufw` untouched. They used ports 47300–47320,
+  with relays off and a 2 h automatic shutdown on both machines. No process or timer was left behind.
+  - Reports merged here; their findings are in §7.6c and the §10 statuses.
+  - The shutdown pattern `pkill -f claudio-mesh-spike` also matched the orchestration's own agents.
+    The task narrowed it to the spike's binary; later prompts name the binary path.
+  - `feat/memory-search-stoplist` passed every gate and the whole e2e suite on PC-Rati. It is open
+    as PR #260, stacked on #257.
+  - Waiting on the owner:
+    - approval of #248, #257 and #260 into `alpha/people-mesh`;
+    - creating the S2 scratch repositories (`yeyo11/claudio-mesh-scratch` on GitHub and GitLab),
+      which asks for permission in the terminal;
+    - S1b's gateway comparison, which needs the owner's credential;
+    - leaving the LAN (relays, two networks) for the rest of S1 and S1b.
 
 ## Related
 
