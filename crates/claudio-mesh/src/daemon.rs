@@ -404,7 +404,7 @@ impl Daemon {
             "person": id.list.as_ref().map(|l| l.person().to_string()),
             "personName": view.as_ref().and_then(|v| v.person_name.clone()),
             "holdsPersonKey": id.person_sk.is_some(),
-            "profileKey": id.profile_key.is_some(),
+            "holdsProfileKey": id.profile_key.is_some(),
             "addrs": mine.addrs,
             "relay": mine.relay,
             "qr": qr,

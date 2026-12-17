@@ -54,7 +54,7 @@ fn pair_with(s: &Scratch, binds: [String; 2]) -> (Node, Node, String, String) {
     let (keys, _) = b.events.wait("identity.keys", 10 * SECOND, |k| k["profileKey"].is_string());
     assert!(keys["personKey"].is_null(), "B was enrolled without the person key: {keys}");
     b.keep_keys(&keys);
-    assert_eq!(b.call("identity.status", json!({}))["profileKey"], json!(true));
+    assert_eq!(b.call("identity.status", json!({}))["holdsProfileKey"], json!(true));
     (a, b, a_id, b_id)
 }
 
@@ -246,7 +246,7 @@ fn a_device_not_enrolled_has_no_profile() {
     let e = a.call_err("profile.read", json!({}));
     assert_eq!(reason(&e), "locked");
     a.create_person("Jose");
-    assert_eq!(a.call("identity.status", json!({}))["profileKey"], json!(true));
+    assert_eq!(a.call("identity.status", json!({}))["holdsProfileKey"], json!(true));
     assert_eq!(a.call("profile.read", json!({}))["items"], json!([]));
     let e = a.call_err("profile.write", json!({"writes": [{"item": "settings:x", "colour": 1}]}));
     assert_eq!(reason(&e), "bad-params", "{e}");

@@ -93,7 +93,7 @@ test('a terminal change on one device reaches the other through the daemons, is 
   a.service.start();
   await a.service.ready();
   const created = await a.service.createPerson('Jose', 'A');
-  assert.equal(created.profileKey, true);
+  assert.equal(created.holdsProfileKey, true);
   assert.ok(a.vault.get(MESH_VAULT_TOOL).profileKey, 'A keeps the profile key in its vault');
   const qr = await until('A to show its QR payload', async () => (await a.service.identity()).qr);
   const b = device('B', found.bin);

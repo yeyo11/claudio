@@ -176,6 +176,8 @@ impl Node {
     pub fn start_with(scratch: &Scratch, name: &str, net_args: &[&str]) -> Node {
         let dir = scratch.0.join(name);
         std::fs::create_dir_all(&dir).unwrap();
+        // The daemon refuses a socket directory others can write to; a umask of 002 would leave it so
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
         let mut n = Node {
             name: name.into(),
             socket: dir.join("s"),

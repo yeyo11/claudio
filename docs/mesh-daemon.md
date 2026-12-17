@@ -266,7 +266,7 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `profileKey` (whether the profile key is held), `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
+| `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `holdsProfileKey`, `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
 | `identity.load` | `deviceKey`, `personKey?`, `profileKey?`, `deviceName?` | status |
 | `identity.createPerson` | `personName`, `deviceName` | status + `keys` |
 | `identity.recoverFromFile` | `file`, `passphrase`, `deviceName` | status + `keys` |

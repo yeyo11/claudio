@@ -40,7 +40,7 @@ const status = () => ({
   deviceId: stored ? stored.device : null, deviceName: stored ? stored.deviceName : null,
   person: stored ? stored.person : null, personName: stored ? stored.personName : null,
   holdsPersonKey: !!(keys && keys.personKey), addrs: ['127.0.0.1:1'], relay: null, qr: null, enrol: { state: 'idle' },
-  profileKey: !!(keys && keys.profileKey),
+  holdsProfileKey: !!(keys && keys.profileKey),
 });
 const fail = (reason, message) => { const e = new Error(message); e.reason = reason; throw e; };
 const methods = {

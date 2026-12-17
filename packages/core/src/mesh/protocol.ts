@@ -26,7 +26,7 @@ export interface MeshIdentityStatus {
   qr: string | null;
   enrol: MeshEnrolProgress;
   /** Whether the daemon holds the profile key: without it the person's profile can be neither read nor written here */
-  profileKey: boolean;
+  holdsProfileKey: boolean;
 }
 
 /** The secrets a call that creates key material answers with; only the vault keeps them */
@@ -301,7 +301,7 @@ const isIdentityStatus = shape<MeshIdentityStatus>({
   relay: nullable(isString),
   qr: nullable(isString),
   enrol: isEnrolProgress,
-  profileKey: isBoolean,
+  holdsProfileKey: isBoolean,
 });
 
 const isStatusWithKeys: MeshGuard<MeshIdentityStatus & { keys: MeshKeys }> = (value): value is MeshIdentityStatus & { keys: MeshKeys } =>
