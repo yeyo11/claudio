@@ -130,8 +130,11 @@ export default async ({ page, api, check, dirs }) => {
     await page.eval(`document.querySelector('.edit-step-diff').scrollLeft=0;return true`);
     await page.focus('.edit-step-diff');
     await page.press('ArrowRight');
-    await page.sleep(300);
-    const keyed = await page.eval(`return {left:document.querySelector('.edit-step-diff').scrollLeft,step:new URLSearchParams(location.search).get('step')}`);
+    // The scroll lands a frame or more after the key: read once it has moved, or as it is at the limit
+    const keyedNow = `return {left:document.querySelector('.edit-step-diff').scrollLeft,step:new URLSearchParams(location.search).get('step')}`;
+    const keyed = await page
+      .waitFor(`const k = (() => { ${keyedNow} })(); return k.left > 0 ? k : null`, { label: 'the diff scrolled by the arrow', timeout: 5000 })
+      .catch(() => page.eval(keyedNow));
     check(keyed.left > 0 && keyed.step === 'ovf-write', `→ on the focused diff scrolls it and stays on the step (${JSON.stringify(keyed)})`);
 
     // Side by side cuts each half at its column: one long line never pushes the "after" side away
