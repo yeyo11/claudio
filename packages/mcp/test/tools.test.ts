@@ -52,6 +52,7 @@ test('every tool is called once and answers with the seeded data', async () => {
     ['list_agents', { projectId: s.project.id }, '['],
     ['list_flow_runs', { projectId: s.project.id }, 'run-1'],
     ['get_journal', { projectId: s.project.id }, '{'],
+    ['memory_search', { query: 'shop' }, 'hits'],
     ['list_documents', { projectId: s.project.id }, 'plan.md'],
     ['read_document', { projectId: s.project.id, path: 'docs/plan.md' }, '# Shop plan'],
     ['list_chats', {}, '['],
@@ -86,7 +87,7 @@ test('every tool is called once and answers with the seeded data', async () => {
   const template = await s.call('get_orchestration_template', { templateId: 'nope' });
   assert.equal(template.isError, true);
   assert.match(template.text, /^get_orchestration_template failed: 404/);
-  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template']);
+  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template', 'memory_get']);
   assert.deepEqual([...covered].sort(), [...CLAUDIO_MCP_READ_TOOL_NAMES].sort());
 });
 

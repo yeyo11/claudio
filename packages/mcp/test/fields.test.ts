@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { CLAUDIO_MCP_READ_TOOL_NAMES } from '../src/names.ts';
-import { chatRows, documentRows, flowRunRows, journalRows, orchestrationRows, providerRows, accountRows, teamRows } from '../src/fields.ts';
+import { chatRows, documentRows, flowRunRows, journalRows, memoryEntry, memoryHits, orchestrationRows, providerRows, accountRows, teamRows } from '../src/fields.ts';
 import { seed, type Seeded } from './fixture.ts';
 
 let s: Seeded;
@@ -21,6 +21,7 @@ test('no read tool indents its answer: compact JSON is one line', async () => {
     list_agents: { projectId: s.project.id },
     list_flow_runs: { projectId: s.project.id },
     get_journal: { projectId: s.project.id },
+    memory_search: { query: 'shop' },
     list_documents: { projectId: s.project.id },
     read_document: { projectId: s.project.id, path: 'docs/plan.md' },
     list_milestones: { projectId: s.project.id },
@@ -30,7 +31,7 @@ test('no read tool indents its answer: compact JSON is one line', async () => {
   };
   for (const name of CLAUDIO_MCP_READ_TOOL_NAMES) {
     // Each needs a record the seed does not have: a chat, a planner's draft, a schedule, a template
-    if (name === 'get_chat' || name === 'get_orchestration_plan' || name === 'get_schedule_runs' || name === 'get_orchestration_template') continue;
+    if (name === 'get_chat' || name === 'get_orchestration_plan' || name === 'get_schedule_runs' || name === 'get_orchestration_template' || name === 'memory_get') continue;
     const { isError, text } = await s.call(name, args[name] ?? {});
     assert.equal(isError, false, name);
     assert.ok(!text.includes('\n'), `${name} is not on one line`);
