@@ -951,6 +951,19 @@ loaded into every session of that project.
 | PUT | `/memory/:project/:name` | Create or overwrite `name.md` — body `{ content }` |
 | DELETE | `/memory/:project/:name` | Delete a memory file |
 
+### Memory search
+
+A local keyword index (BM25 in SQLite FTS5) over memory of three levels: `project` (the journal, the
+project's `CLAUDE.md` and `.claude/rules/`, work items with their criteria and comments), `user`
+(`CLAUDE.md` and `rules/` of the default account's config dir) and `machine` (the CLI's auto-memory
+files of every account). Each hit names its `level`, `kind` and a `ref` to read the whole entry.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/memory/search?q=&levels=&kinds=&limit=&itemId=` | Memory of every level that answers `q`, best first: BM25 with the title over the body, a small recency boost and a boost for entries linked to `itemId`; `levels` and `kinds` are comma-separated filters; `limit` 10 by default, 50 at most |
+| GET | `/projects/:id/memory/search?q=&levels=&kinds=&limit=&itemId=` | The same, kept to the project's entries and its directory's auto-memory, plus the user's memory |
+| GET | `/memory/entries/:ref` | One whole entry of a hit, by its `ref` (`journal:<id>`, `item:<id>`, `file:<hash>`); 404 once it is gone |
+
 ## Project journal and memory proposals
 
 A project's journal is Claudio's record of decisions taken and items closed, handed to every flow run

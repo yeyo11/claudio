@@ -95,6 +95,19 @@ export const journalRows = (value: unknown): unknown =>
     };
   });
 
+/** Hits keep what picks one and what fetches it whole; the score only ordered them */
+export const memoryHits = (value: unknown): unknown =>
+  shaped(value, (result) => {
+    if (!isRecord(result) || !Array.isArray(result.hits)) return result;
+    return {
+      ...pick(result, ['query']),
+      hits: objs(result.hits).map((h) => pick(h, ['ref', 'level', 'kind', 'projectId', 'title', 'label', 'snippet', 'path', 'itemId', 'updatedAt'])),
+    };
+  });
+
+export const memoryEntry = (value: unknown): unknown =>
+  shaped(value, (entry) => (isRecord(entry) ? pick(entry, ['ref', 'level', 'kind', 'projectId', 'title', 'label', 'text', 'path', 'itemId', 'updatedAt']) : entry));
+
 /** A folder below `depth` keeps its counts and loses its entries, which `more` says are there */
 function documentRow(node: Obj, depth: number): Obj {
   const children = Array.isArray(node.children) ? objs(node.children) : null;

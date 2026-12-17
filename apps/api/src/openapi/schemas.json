@@ -8086,6 +8086,181 @@
       "lastUpdated"
     ]
   },
+  "MemorySearchResult": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string"
+      },
+      "hits": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemorySearchHit"
+        }
+      }
+    },
+    "required": [
+      "query",
+      "hits"
+    ]
+  },
+  "MemorySearchHit": {
+    "type": "object",
+    "properties": {
+      "ref": {
+        "type": "string",
+        "description": "Stable id of the entry, for `GET /memory/entries/:ref`: `journal:<id>`, `item:<id>` or `file:<hash>`"
+      },
+      "level": {
+        "$ref": "#/components/schemas/MemoryLevel"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/MemoryEntryKind"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The project it belongs to; null for user memory and for auto-memory of no imported project"
+      },
+      "title": {
+        "type": "string"
+      },
+      "label": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A journal entry's kind (`decision`, `note`…), an item's key, a file's name"
+      },
+      "snippet": {
+        "type": "string"
+      },
+      "score": {
+        "type": "number",
+        "description": "Higher is better: BM25 with the title weighted over the body, then the recency and link boosts"
+      },
+      "path": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The absolute path of a file entry; null for rows"
+      },
+      "itemId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The work item an entry is, or is about"
+      },
+      "updatedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "ref",
+      "level",
+      "kind",
+      "projectId",
+      "title",
+      "label",
+      "snippet",
+      "score",
+      "path",
+      "itemId",
+      "updatedAt"
+    ],
+    "description": "One search result, best first. `snippet` is the passage of the body that matched."
+  },
+  "MemoryLevel": {
+    "type": "string",
+    "enum": [
+      "project",
+      "user",
+      "machine"
+    ],
+    "description": "Whose a remembered fact is (docs/plans/people-projects-mesh.md §6.0): `project` is the project's own (journal, its `CLAUDE.md` and rules, its work items), `user` the person's across projects (the user-level `CLAUDE.md` and rules), `machine` what the CLI learnt on this device (its auto-memory files under each account's config dir)."
+  },
+  "MemoryEntryKind": {
+    "type": "string",
+    "enum": [
+      "journal",
+      "item",
+      "instructions",
+      "rule",
+      "memory"
+    ],
+    "description": "What an indexed entry is: a journal entry, a work item (title, description, criteria and comments), an instructions file (`CLAUDE.md`), a rule file (`.claude/rules/*.md`, or the user's `rules/`) or a file of the CLI's auto-memory."
+  },
+  "MemoryEntry": {
+    "type": "object",
+    "properties": {
+      "ref": {
+        "type": "string"
+      },
+      "level": {
+        "$ref": "#/components/schemas/MemoryLevel"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/MemoryEntryKind"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "label": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "text": {
+        "type": "string",
+        "description": "The text as indexed: a file's content, a journal entry's text, an item's description, criteria and comments"
+      },
+      "path": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "itemId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "updatedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "ref",
+      "level",
+      "kind",
+      "projectId",
+      "title",
+      "label",
+      "text",
+      "path",
+      "itemId",
+      "updatedAt"
+    ],
+    "description": "A whole indexed entry, as `GET /memory/entries/:ref` answers it."
+  },
   "PluginsOverview": {
     "type": "object",
     "properties": {
