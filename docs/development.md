@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T00:30:00Z
+updated_at: 2026-12-17T10:00:00Z
 tags:
     - development
     - e2e
@@ -67,6 +67,9 @@ The `e2e` gate (`pnpm run e2e:gate`: `pnpm build`, then the runner on two shards
 screenshots in `e2e-shots/`) waits for the machine's budget like any other job, and a pass is cached
 per tree; spec prefixes go after `--` (`sluice run e2e -v -- config palette`) or in `verify`'s
 `extra_args`. It has no hook: run it when a change needs it. CI runs the whole suite on every pull request
+that is ready for review and changes more than documentation; a draft gets it when it is marked
+ready, or on demand with `gh workflow run ci.yml --ref <branch>`
+([decisions/ci-docs-path-and-drafts.md](decisions/ci-docs-path-and-drafts.md))
 (`.github/workflows/e2e.yml`, six shards, with each failed shard's `e2e.log` and screenshots as an
 artifact, and every shard's timings as another). How fast and how reliable CI is comes from `node scripts/ci-stats.mjs` and the weekly
 `CI figures` workflow ([ci-stats.md](ci-stats.md)). The live specs (`E2E_LIVE=1`) need a logged-in
@@ -144,18 +147,52 @@ same way, with a one-off script against the same kind of sandbox.
 ## Checks through Sluice
 
 The repository's checks run through [Sluice](https://github.com/josegarridodigio/sluice), the verification
-queue and cache the agents on a machine share (`.sluice.toml`, 0.5.0 or later). Four gates run from hooks: `lint`
-and `typecheck` before each commit, and `test` (`pnpm test` with `CI=1`) and `ci-checks` before each
-push, through the hooks in `.githooks/` (`git config core.hooksPath .githooks` once per clone;
-`sluice init` sets it). `ci-checks` is `scripts/ci-checks.mjs`: the OpenAPI drift, the
-`docs/status.md` counts, the unit-test split's timing table, the build and the e2e runner's own
-tests, the same script CI's `static` job calls, so a push runs every check CI runs but `pnpm audit`
-and the image. CI's old `checks` job came to fail on checks only it ran (PR #106), which is why the
-two share one list. CI runs `pnpm test` in parts, through `scripts/unit-tests.mjs`
-([decisions/ci-split-checks.md](decisions/ci-split-checks.md)). A tree that already passed is answered from the cache, so several agents verifying the same
-commit run it once. Without `sluice` on the `PATH` the hooks do nothing. A fourth gate, `e2e`, has no
-hook: it runs the browser suite on demand ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)).
-An agent verifies with Sluice's `verify` tool instead of running the commands itself.
+queue and cache the agents on a machine share (`.sluice.toml`, 0.11.0 or later for `key_env`). The
+hooks in `.githooks/` run the gates: commit light, push complete.
+
+| When | Gates | What they run |
+|---|---|---|
+| each commit | `lint`, `typecheck` | what `verify` runs with no gate list |
+| each push | `test-core-1`, `test-core-2` | the core's test files, split in two by `scripts/unit-timings.json` |
+| | `test-api`, `test-accounts`, `test-mcp` | one package each |
+| | `test-web` | web, ui, chat-ui and shared |
+| | `test-others` | every other package of `pnpm test` (the desktop today), then its tail: the fake CLI's tests and the root scripts' tests |
+| | `e2e-runner` | `pnpm build`, then the e2e runner's own tests (`ci-checks.mjs --only runner-tests`) |
+| | `ci-checks` | `scripts/ci-checks.mjs --only fast`: the OpenAPI drift, the `docs/status.md` counts, the unit split and its coverage of these gates, the e2e timings table, the build |
+| on demand | `e2e` | the browser suite ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)) |
+
+The `test-*` gates run `scripts/unit-tests.mjs`, the script CI's unit jobs call, with a fixed number of
+test files at once that matches each gate's weight. Each skips a tree whose change only touches files
+its tests never read: documentation, `.github`, `.claude`, and the packages it neither imports nor
+reads. A docs-only commit is a cache hit for every test gate. `e2e-runner` runs only when `e2e/`,
+`scripts/ci-checks.mjs` or the root's manifests change. CI still runs everything on every pull request
+([decisions/local-verify-gates.md](decisions/local-verify-gates.md)). `pnpm test` stays the whole
+suite in one command.
+
+The pre-push hook runs the pre-push gates side by side and refuses a push whose tree has no pass.
+An agent's hook does not wait for a gate: it exits 3, and the agent verifies those gates and pushes
+again. So verify them once, on the tree you push, and only `lint` and `typecheck` on each commit
+before that. `node scripts/unit-tests.mjs --check` fails when a part of the suite, the hook or
+`[queue] gates` leaves a gate out. `ci-checks` and CI's `static` job share one list of checks
+(`scripts/ci-checks.mjs`), because CI's old `checks` job came to fail on checks only it ran (PR #106).
+CI runs `pnpm test` in parts through the same script
+([decisions/ci-split-checks.md](decisions/ci-split-checks.md)). A pull request that changes only
+documentation runs just the `docs` group of `ci-checks.mjs` (the `docs/status.md` counts) and
+`node scripts/unit-tests.mjs docs`, the test files that read `docs/`, listed in its `DOC_TESTS`;
+`unit-tests.mjs --check` fails when a test reads `docs/` and is missing from that list
+([decisions/ci-docs-path-and-drafts.md](decisions/ci-docs-path-and-drafts.md)).
+
+`pnpm install` points a clone at the hooks (`core.hooksPath=.githooks`) when it has none.
+`scripts/git-hooks.mjs`, the root `prepare` script, does nothing in CI, outside a git checkout, or
+when the clone already chose its hooks, and only reports a `core.hooksPath` set to something else.
+Keep the path relative. Git resolves a relative `.githooks` in each worktree, so a worktree runs the
+hooks that match its own `.sluice.toml`. An absolute path makes every worktree run the main
+checkout's hooks, which can ask for gates a branch doesn't have; the script says so and prints the
+command. A
+clone with no hooks pushed three of its nine pushes on 2026-12-16 with no Sluice pass at all. A
+tree that already passed is answered from the cache, so several agents verifying the same commit
+run it once. Without `sluice` on the `PATH` the hooks do nothing. An agent verifies with Sluice's
+`verify` tool instead of running the commands itself.
 Before a pull request is opened, and before each push to one, the whole suite runs once through that
 gate, with no spec prefixes. A change in how every run starts broke a spec no prefix of the change
 named (PR #106, `orchestration-v2`), and the cache makes a second run of the same tree free.

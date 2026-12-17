@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-24T16:00:00Z
-updated_at: 2026-12-16T22:00:00Z
+updated_at: 2026-12-17T10:00:00Z
 tags:
     - decision
     - e2e
@@ -85,6 +85,17 @@ with `exec env -u …` for those marks and the chat's API credentials, so no pro
 them. The daemon above the job still does until it is started from a clean environment; that is
 reported to Sluice. The person's own terminal is another server and its guard is unchanged.
 
+## Beside the pre-push gates (2026-12-17)
+
+The e2e runner's own tests left the `ci-checks` gate for a gate of their own, `e2e-runner`, which
+builds and then serves `apps/web/dist` like this one
+([local-verify-gates.md](local-verify-gates.md)). The `ci-checks` gate now builds into a scratch
+directory, so it no longer rewrites the build either gate is serving. `e2e` and `e2e-runner` both
+build into `apps/web/dist`, so don't verify them together on one worktree: one build empties the
+directory while the other's specs read it. The `e2e` gate keys on `node_modules/.modules.yaml`,
+`NODE_OPTIONS` and `NODE_ENV`, like every gate.
+
 ## Related
 
-[[decisions/e2e-on-github.md]] · [[development.md]] · [[resource-control.md]] · [[plans/ci-e2e-shards.md]] · [[plans/e2e-harness-waits.md]]
+[[decisions/e2e-on-github.md]] · [[development.md]] · [[resource-control.md]] · [[plans/ci-e2e-shards.md]] · [[plans/e2e-harness-waits.md]] ·
+[[decisions/local-verify-gates.md]]
