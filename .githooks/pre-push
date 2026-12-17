@@ -1,5 +1,20 @@
 #!/bin/sh
-set -e
+# Every pre-push gate of .sluice.toml, side by side: each is a cache hit when `verify` already passed
+# this tree, and otherwise queues in Sluice's daemon, which runs them as the budget allows. An agent's
+# hook that misses the cache exits 3 (fail-fast): verify these gates, then push again.
+# `node scripts/unit-tests.mjs --check` fails when this list and the pre-push gates differ.
 command -v sluice >/dev/null 2>&1 || exit 0
-sluice run --hook pre-push test
-sluice run --hook pre-push ci-checks
+gates="test-core-1 test-core-2 test-api test-accounts test-mcp test-web test-others e2e-runner ci-checks"
+
+pids=""
+for gate in $gates; do
+  sluice run --hook pre-push "$gate" &
+  pids="$pids $!"
+done
+status=0
+for pid in $pids; do
+  wait "$pid"
+  code=$?
+  if [ "$status" -eq 0 ] && [ "$code" -ne 0 ]; then status=$code; fi
+done
+exit "$status"
