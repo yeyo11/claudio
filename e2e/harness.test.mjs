@@ -128,6 +128,19 @@ test('a spec that hangs trips its limit and leaves no browser or server behind',
   assert.deepEqual(r.sandboxLeft, []);
 });
 
+test('a spec that blocks the event loop is stopped by the watchdog, by name, and leaves no browser or server behind', { skip }, async () => {
+  // No timer of the runner can fire: only the watchdog, in another process, can end this one
+  const blocking = `export default async () => { (await import('node:fs')).writeFileSync(READY, ''); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); };`;
+  const r = await run({ spec: blocking, beforeEnd: () => {}, env: { E2E_SPEC_TIMEOUT: '600000', E2E_STALL_TIMEOUT: '4000' } });
+  assert.equal(r.code, 1, r.output);
+  assert.match(r.output, /watchdog: the runner's event loop has not run for \d+\.\d s .*in spec probe\.spec\.mjs, running for/);
+  assert.match(r.output, /the processes of the run/);
+  assert.match(r.output, /spec probe\.spec\.mjs: started \(limit \d+ s\)/, 'the log names the phase as it begins');
+  assert.ok(r.during.length > 0);
+  assert.deepEqual(r.survivors, { chrome: [], server: false });
+  assert.deepEqual(r.sandboxLeft, []);
+});
+
 test('the run limit stops a run even when every spec is within its own', { skip }, async () => {
   // The run limit counts from the runner's start, the API's boot included, and that boot has taken
   // more than 12 s on a loaded machine: the limit has to leave the spec time to start at all
