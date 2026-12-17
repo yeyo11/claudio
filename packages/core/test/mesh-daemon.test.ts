@@ -12,7 +12,7 @@ import { SecretVault } from '../src/secret-vault.ts';
 
 /*
  * The core's mesh service over the real `claudio-mesh` daemon (crates/claudio-mesh), built here with
- * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise and in CI. Two
+ * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless the binary is handed over. Two
  * daemons on loopback with relays off: a person created on A, a recovery file exported, B enrolled by
  * the code A shows, both online, B restarted from its vault's keys, and C recovered from the file.
  */
@@ -23,9 +23,9 @@ const BUILD_TIMEOUT_MS = 12 * 60_000;
 function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
-  // A cold build of the crate (iroh and its tree) outlasts the runner's per-file test timeout, and CI has
-  // no cargo cache or Rust job yet (the plan's S3, after the CI-speed freeze): CI runs this only when a
-  // binary is handed to it
+  // A cold build of the crate (iroh and its tree) outlasts the runner's per-file test timeout, so CI never
+  // builds it here: its `mesh-build` job builds the dist binary and the unit-core jobs hand it over in
+  // CLAUDIO_MESH_BIN (docs/mesh-daemon.md, "Packaging and CI")
   if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
