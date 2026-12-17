@@ -1802,6 +1802,29 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      recurring INTEGER NOT NULL DEFAULT 0
    );
    CREATE INDEX chat_schedule_events_chat ON chat_schedule_events (chat_id, at);`,
+
+  // The memory search index (docs/plans/people-projects-mesh.md §6.3): an FTS5 projection of the
+  // journal, the work items and the memory files, derived and never synced. `memory_index_docs` holds
+  // what each entry was built from (`stamp`) and its FTS rowid, so a pass reindexes only what changed;
+  // `memory_index_meta` holds the index's version. The search service drops and rebuilds the FTS
+  // table when its version differs from the stored one (a tokenizer change, a new column), so this
+  // migration only has to give it a first shape.
+  `CREATE TABLE memory_index_meta (
+     key   TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );
+   CREATE TABLE memory_index_docs (
+     ref       TEXT PRIMARY KEY,
+     doc_rowid INTEGER NOT NULL,
+     source    TEXT NOT NULL,
+     stamp     TEXT NOT NULL
+   );
+   CREATE INDEX memory_index_docs_source ON memory_index_docs (source);
+   CREATE VIRTUAL TABLE memory_index USING fts5(
+     title, body, ref UNINDEXED, level UNINDEXED, kind UNINDEXED, project_id UNINDEXED, label UNINDEXED,
+     path UNINDEXED, item_id UNINDEXED, updated_at UNINDEXED,
+     tokenize = 'porter unicode61 remove_diacritics 2'
+   );`,
 ];
 
 /**
