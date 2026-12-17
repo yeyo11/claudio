@@ -45,6 +45,9 @@ const ROOT_TYPES = [
   // Servers: the remote side and the hub (docs/plans/claudio-servers.md, §9.1)
   'ServerMeta', 'ServerLinkCode', 'RedeemServerLinkRequest', 'CreateServerLinkRequest', 'ServerLinkGrant', 'ServerLink',
   'ClaudioServer', 'ServersSettings', 'AddServerRequest', 'ServerFingerprintConfirmation', 'UpdateServerRequest', 'ServerTestResult', 'RemoveServerResult', 'PairServerAgainResult', 'ServerPairing',
+  // People and devices over the mesh daemon (docs/people.md)
+  'MeshStatus', 'CreatePersonRequest', 'ExportRecoveryFileRequest', 'RecoverPersonRequest', 'MeshSettingsView', 'UpdateMeshSettingsRequest', 'MeshDeviceList', 'RenameDeviceRequest',
+  'OpenEnrolRequest', 'MeshEnrolWindow', 'MeshEnrolRequest', 'ApproveEnrolRequest', 'DenyEnrolRequest', 'StartEnrolRequest', 'MeshEnrolStarted', 'MeshPresence',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets

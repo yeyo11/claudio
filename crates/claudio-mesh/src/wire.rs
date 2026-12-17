@@ -7,9 +7,10 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::devlist::Entry;
 use crate::keys::{DeviceCert, hexb};
+use crate::profile::Op;
 use crate::state::KnownAddrs;
 
-/// Device to device: admission, the device list, address hints and the heartbeat.
+/// Device to device: admission, the device list, address hints, the heartbeat and the profile.
 pub const DEVICE_ALPN: &[u8] = b"claudio-mesh/device/1";
 /// A new device asks an enrolled device that holds the person key for a certificate.
 pub const ENROL_ALPN: &[u8] = b"claudio-mesh/enrol/1";
@@ -53,6 +54,21 @@ pub enum Ctl {
     },
     Pong {
         n: u64,
+    },
+    /// The profile ops held, per author: the highest seq and a hash of the set. Sent at the start of
+    /// every session; the peer answers with the ops of every author the two disagree on.
+    ProfileSummary {
+        authors: Vec<(Id, u64, Id)>,
+        /// Whether the sender holds the profile key; a peer that does hands it over
+        has_key: bool,
+    },
+    /// Profile ops: a catch-up, a new write, or ops forwarded from another device.
+    ProfileOps {
+        ops: Vec<Op>,
+    },
+    /// The person's profile key, for a device enrolled without the person key.
+    ProfileKey {
+        key: Id,
     },
 }
 

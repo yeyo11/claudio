@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T20:00:00Z
+updated_at: 2026-12-17T22:30:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -15,19 +15,22 @@ tags:
 [people, machines and shared projects plan](plans/people-projects-mesh.md) (§7.1). Phase 1 gives it a
 person's identity and devices: an Ed25519 person key, a key per device, device certificates, a
 signed device list (enrol, rename, revoke), enrolment of a new device by code over iroh, recovery of
-the person key, and presence between the person's devices. There are no shared projects yet: no op
-log, git refs or age encryption (phase 3).
+the person key, presence between the person's devices, and the person's profile (§7.6: the
+configuration of their Claude accounts, as signed and sealed operations between their devices,
+[mesh-profile.md](mesh-profile.md)). There are no shared projects yet: no project op log, git refs or
+age encryption (phase 3).
 
 The core talks to it only through JSON-RPC 2.0 on a Unix socket, through its client and supervisor
 in `packages/core/src/mesh/` ([The core side](#the-core-side)). Nothing in `Core`, the routes, the
-shared types or the web uses them yet. It is not built by CI or packaged yet: that waits for the CI
-freeze to lift (plan §14, spike S3).
+shared types or the web uses them yet. CI builds and checks it, and the .deb, the AppImage, the
+image and the server bundle carry it ([Packaging and CI](#packaging-and-ci), spike S3).
 
 - Code: `crates/claudio-mesh/` (its own `Cargo.toml` and `Cargo.lock`, edition 2024, no workspace
   at the repository root). `iroh` 1.7 with only `tls-ring`, `tokio`, `postcard`, `serde_json`,
   `blake3`, `argon2`, `chacha20poly1305`, and `subtle`, `zeroize` and `libc`, which iroh and the
   RustCrypto crates already pulled in; 367 crates in the lock file.
-- Checks: `cargo test` and `cargo clippy --all-targets -- -D warnings` in that directory.
+- Checks: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test
+  --locked` in that directory, which is what CI's `mesh` job runs.
 
 ## Running it
 
@@ -92,10 +95,12 @@ The daemon writes `state.json` in `--data-dir` (mode 0600 in a 0700 directory): 
 certificate, the device list, the address book and the port. **No secret key is ever written**; a
 test scans the data directory for them. The core's vault keeps the keys:
 
-- every call that creates key material answers with `keys: {deviceKey, personKey}` (hex), and the
-  daemon also emits an `identity.keys` event whenever they change (an enrolment that hands over the
-  person key, for example);
-- at each start the core calls `identity.load {deviceKey, personKey?}`. Until then the state is
+- every call that creates key material answers with `keys: {deviceKey, personKey, profileKey}`
+  (hex), and the daemon also emits an `identity.keys` event whenever they change (an enrolment that
+  hands over the person key, or another device handing over the profile key, for example);
+- at each start the core calls `identity.load {deviceKey, personKey?, profileKey?}`. A device
+  holding the person key derives the profile key itself (and emits `identity.keys` when the vault did
+  not hand it the same one). Until then the state is
   `locked` and `identity.status` names the device id, so the core knows which vault entry to read.
   A key that does not match the stored state is refused (`state-mismatch`).
 
@@ -218,6 +223,40 @@ replacing A, and has C enrol D.
 Close codes: 0 shutdown, 1 refused, 2 duplicate, 3 heartbeat lost, 4 revoked, 5 rate limited,
 6 enrolled, 7 overloaded.
 
+## The profile
+
+The person's profile (plan §7.6) is the desired configuration of their Claude accounts, kept by the
+daemon as operations in the person's own log and synced only between the person's devices.
+[mesh-profile.md](mesh-profile.md) says what travels, what never does, the switches, the canary and
+how the core collects and applies it; this is the daemon's part (`src/profile.rs`).
+
+- **An op** sets or removes one item (`<kind>:<name>`, kinds `plugin`, `marketplace`, `mcp`, `file`,
+  `settings`, `claudio`, `signin`, `secret`) in the shared scope or as an override for one device:
+  `{v, device, seq, atMs, c, item, scope, base, origin, body, sig}`. `device` wrote and signed it
+  (domain `claudio-mesh/profile-op`), `atMs` and `c` are a hybrid logical clock, `base` is the op of
+  the item the writer had seen and `origin` is `claudio`, `terminal` or `applied`. Its id is the
+  BLAKE3 hash of its encoding.
+- **Sealed.** The value is JSON sealed with XChaCha20-Poly1305 under the **profile key**, with the
+  author, item and scope as associated data. The key is `blake3::derive_key` of the person key; a
+  device enrolled without the person key receives it from another device over their session
+  (`ProfileKey` frame) and takes it only if it opens the ops it holds. It is never written: the
+  vault keeps it with the other keys. `profile.json` (0600) holds the sealed ops, the switches and
+  the clock.
+- **Last writer wins** per item and scope on `(atMs, c, device)`. An op of another device on the same
+  base as the winner, with another value, is the item's `conflict`. A device's effective value is its
+  override when it has one, else the shared value.
+- **Compaction.** Only the latest op per `(item, scope, author)` is kept (at most 16,384 ops, a value
+  at most 1 MiB): the rule depends only on the set of ops, so two devices holding the same ops hold
+  the same log. Ops of a revoked device are kept and left out of the projection.
+- **Sync** rides the admitted device session. At its start each side sends a `ProfileSummary` (per
+  author: the highest seq and a hash of its set of ops, and whether it holds the key); the other
+  answers with every op of each author they disagree on, in `ProfileOps` frames of about 2 MiB, and
+  with the key if the peer lacks it. New ops (written here or received) are forwarded at once to every
+  other connected device. An op is refused when its author is not a device of the person's list, its
+  signature fails, or its value does not open with the key.
+- **Switches** are this device's and never travel: one per kind that travels (on by default) and one
+  per secret item (off by default), plus the guard values the person confirmed here.
+
 ## The JSON-RPC API
 
 One JSON object per line on the socket. Only the daemon's user reaches it: the daemon binds it only
@@ -228,8 +267,8 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
-| `identity.load` | `deviceKey`, `personKey?`, `deviceName?` | status |
+| `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `holdsProfileKey`, `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
+| `identity.load` | `deviceKey`, `personKey?`, `profileKey?`, `deviceName?` | status |
 | `identity.createPerson` | `personName`, `deviceName` | status + `keys` |
 | `identity.recoverFromFile` | `file`, `passphrase`, `deviceName` | status + `keys` |
 | `identity.exportRecoveryFile` | `passphrase` | `{file}` |
@@ -244,13 +283,21 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `devices.rename` | `device`, `name` | `{}` |
 | `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs}]}` |
 | `presence.ping` | `device` | `{rttMs}` or `device-offline` |
+| `profile.read` | — | `{items: [{item, kind, on, value, source, shared, overrides, conflict}], switches}`: `value` is the effective one here (`source` `shared` or `override`, null when removed); `shared`, each of `overrides` (with `forDevice`) and `conflict` are `{op, device, atMs, origin, removed, value, base}` |
+| `profile.write` | `writes: [{item, value?, remove?, scope?: shared\|device, base?, origin?: claudio\|terminal\|applied}]` | `{written: [{item, op}], unchanged, refused: [{item, reason: switched-off\|too-large\|bad-item}]}`; a value equal to the current winner of its scope is `unchanged` |
+| `profile.switches` | — | `{plugins, mcpServers, userFiles, settings, claudioSettings, secrets: {item: bool}, confirmed: {item: op}}` |
+| `profile.setSwitches` | any of the five kinds, `secrets` (merged; secret items only) | the switches |
+| `profile.confirm` | `item`, `op` (null withdraws) | the switches |
 | `events.subscribe` | — | `{}`, then notifications on that connection |
 
 Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrolled`,
 `no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
-`wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`.
+`wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`,
+`no-profile-key` (the profile's methods before another device handed the profile key over).
 
-Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey}`,
+Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey,
+profileKey}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
+items here),
 `identity.revoked`, `devices.changed`, `enrol.request {device, name, address, expiresMs}`,
 `enrol.resolved {device, name, outcome}`, `enrol.completed {person, personName, device,
 holdsPersonKey}`, `enrol.failed {reason}`, `presence.online {device, name}`,
@@ -265,9 +312,9 @@ and replace a lost one.
 
 ## The core side
 
-`packages/core/src/mesh/` runs the daemon and is the only code that talks to it. It is not wired
-into `Core` yet: the task that adds the routes builds a `MeshService`, starts it and stops it in
-`Core.shutdown`.
+`packages/core/src/mesh/` runs the daemon and is the only code that talks to it. `Core.mesh`
+(`packages/core/src/mesh-host.ts`) starts it as the `mesh` subsystem and stops it in
+`Core.shutdown`; the person's routes over it are in [people.md](people.md).
 
 | File | What it holds |
 | --- | --- |
@@ -299,10 +346,15 @@ into `Core` yet: the task that adds the routes builds a `MeshService`, starts it
 
 ### The supervisor
 
-- **The binary** is the path a setting names (`binPath`, for the routes' task to wire) or
-  `CLAUDIO_MESH_BIN`. When neither names an executable file, `start` answers `unavailable:
-  no-binary` and nothing is spawned; the next `start` looks again, so a binary installed later is
-  found.
+- **The binary** is, in this order, the path a setting names (`binPath`, for the routes' task to
+  wire), the one packaged with Claudio (`<bundle folder>/mesh/claudio-mesh`, then
+  `<bundle folder>/../mesh/claudio-mesh`, then `<process.resourcesPath>/mesh/claudio-mesh`; see
+  [Packaging and CI](#packaging-and-ci)), `CLAUDIO_MESH_BIN`, and `claudio-mesh` on the `PATH`. Each
+  counts only when it is an executable file, so a stale setting falls through to the next. When none
+  is, `start` answers `unavailable: no-binary` and nothing is spawned; the next `start` looks again,
+  so a binary installed later is found. The packaged binary comes before the variable so that the
+  daemon shipped with a core is the one that runs with it (`meshBinary`, `packagedMeshBinaries`;
+  `packages/core/test/mesh-binary.test.ts`).
 - **It runs** `claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin [args]` with only
   `PATH` and `HOME` from the server's environment. stdin stays open and unread, so a core that dies
   without a word takes the daemon with it. The daemon's stderr goes to the log, line by line.
@@ -322,8 +374,8 @@ into `Core` yet: the task that adds the routes builds a `MeshService`, starts it
 
 ### The service and the vault
 
-The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey` and `personKey`,
-hex) and nowhere else:
+The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey`, `personKey` and
+`profileKey`, hex) and nowhere else:
 
 - **Only a sealed vault.** When the vault writes plain values (an install without
   `CLAUDIO_SECRET_KEY` or a key file), `start` answers `unavailable: vault-unsealed` and starts
@@ -375,10 +427,14 @@ every change of the status.
   from results and events, a `SIGKILL`ed daemon restarted and handed its keys, a stop that ends the
   process and its socket, keys missing or refused, a daemon given up as `kept-dying`, and the
   socket of a data directory whose path is too long, in a private directory.
+- `packages/core/test/mesh-binary.test.ts`: where the supervisor looks for the binary: the order of
+  the setting, the packaged paths (the desktop's and the image's layouts), the variable and the
+  `PATH`, and that a file that is not executable, or a directory, is none.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
-  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. CI skips it unless
-  `CLAUDIO_MESH_BIN` is set, because a cold build outlasts the runner's per-file timeout; S3 adds
-  the Rust job that builds the binary and runs it there. Three services on loopback
+  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. CI runs it: its `mesh-build`
+  job builds the `dist` binary and the `unit-core` and `unit-api` jobs hand it over in `CLAUDIO_MESH_TEST_BIN`, which only the real-daemon tests read (`CLAUDIO_MESH_BIN` would reach every `Core` a test builds). With `CI`
+  set (CI, and Sluice's gates) and no such variable it runs only when a local build left a binary,
+  because a cold build outlasts the runner's per-file timeout. Three services on loopback
   with relays off: a person created on A and its recovery file exported, A's enrolment window
   opened, B enrolled by the code typed on A (a wrong code refused first), both online, B's core
   restarted and B back online from its vault, and C recovered from the file
@@ -387,13 +443,14 @@ every change of the status.
 
 ## Tests and measurements
 
-26 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
+35 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
 code, the QR payload, the limiter, the state file, frames, the socket's directory, a revocation
-racing a session) and 12 integration tests that start real daemons on loopback with relays off and
+racing a session, and nine of the profile's) and 12 integration tests that start real daemons on loopback with relays off and
 drive them through the socket: enrolment of two devices, presence through stops, kills and
 restarts, revocation with three devices, admission against another person's device and a stolen
 certificate, recovery from the file, recovery by another device, the enrolment limits, the default
-bind, and the four tests of the security review below.
+bind, and the four tests of the security review below. `tests/profile.rs` adds four more for the
+profile ([mesh-profile.md](mesh-profile.md#tests-and-measurements)).
 
 Measured on 2026-12-17 on PC-Yeyo (debug build, loopback, `cargo test -- --test-threads=1`):
 
@@ -440,6 +497,49 @@ Also from the review:
 - **Plaintext wiped.** The recovery file's derived key, its plaintext and the person key's hex are
   held in `zeroize` buffers and wiped when dropped, on export and on recovery.
 
+## Packaging and CI
+
+Spike S3 of the plan ([reports/mesh-s3.md](reports/mesh-s3.md) has the measurements). The daemon is
+built with the `dist` profile (fat LTO, one codegen unit, `panic = "abort"`, `opt-level = "s"`,
+stripped): 5.7 MiB, 2.7 MiB gzipped, dynamically linked against glibc 2.34 at most (Debian 12 and
+Ubuntu 22.04 run it) and nothing else of the system's. Rust is pinned in one place,
+`.github/actions/mesh-rust/action.yml`, so CI, the release, the desktop build and the image's
+Dockerfile compile with the same compiler.
+
+**Where it ends up**
+
+| Package | Where | Built by |
+| --- | --- | --- |
+| .deb and AppImage (linux x64) | `<resources>/mesh/claudio-mesh` (`/opt/Claudio/resources/mesh/` in the .deb) | `desktop.yml`: the `mesh` job (`mesh.yml`) builds it, `linux` downloads it and `pnpm desktop:dist` stages it (`CLAUDIO_MESH_BIN`) |
+| Docker image | `/app/mesh/claudio-mesh`, root-owned and read-only; not in the headless image (a project's backend has no devices) | the Dockerfile's `mesh` stage (`rust:<pin>-bookworm`, `cargo build --profile dist`), beside the Node build |
+| Server bundle (in-app update) | `mesh/claudio-mesh` in the tarball, so `<data dir>/app/<version>/mesh/` once unpacked, and in the manifest's `files` | the same `mesh` stage: the build stage copies the binary into `apps/api/dist/mesh` before the bundle is cut |
+| Release assets | `claudio-mesh-<version>-linux-x64` and `-arm64` with a `.sha256`, attested | `mesh.yml`, on native runners for each architecture |
+
+`apps/api/scripts/bundle.mjs` stages `apps/api/dist/mesh/claudio-mesh` from `CLAUDIO_MESH_BIN` or
+the crate's own `target/dist/claudio-mesh`; from there electron-builder (`extraResources`), the
+image and the server bundle copy it. A local build without a binary has no mesh, and the supervisor
+says `no-binary`; `desktop.yml` refuses a package that has none. The core finds the binary beside
+its own bundle, so an in-app update's daemon is the one that matches its core (the overlay's
+`mesh/` comes first).
+
+**CI** (`.github/workflows/ci.yml`)
+
+- `mesh`: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test
+  --locked`, with the dependencies cached (`Swatinem/rust-cache`). A pass is also cached under a hash
+  of the crate's files and the toolchain pin, so the same files are never checked twice.
+- `mesh-build`: the `dist` binary, cached under the same kind of hash, uploaded as an artifact.
+  The `unit-core` parts download it and run with `CLAUDIO_MESH_BIN` set, which runs
+  `packages/core/test/mesh-daemon.test.ts` against the binary that ships.
+- A pull request that does not touch `crates/claudio-mesh` (or the toolchain pin) restores both from
+  the cache and compiles nothing. Caches are written by runs on the default branch only (the daily
+  run, the release), which pull requests read.
+- Both skip on the docs-only path, and the `test` gate requires them like the unit jobs.
+
+**Cross-compiling**: linux arm64 is built on GitHub's native arm64 runner (`ubuntu-24.04-arm`), not
+cross-compiled, so there is no cross toolchain to keep. The first CI run proves it; this machine has no arm64 linker, so the arm64
+build is untested here. The binary built in the image is not byte-identical to the host's (5,996,664
+bytes against 5,999,456): S1's identical build was between two machines with the same environment.
+
 ## Not done yet
 
 - Wiring `MeshService` into `Core` (the setting for the binary's path, the start, the stop in the
@@ -447,13 +547,18 @@ Also from the review:
   round: "add a device" opens and closes the window, lists requests by name and asks the person to
   type the code from the new device's screen, [finding 5](#security-review)), and §7.6's profile
   questions at enrolment.
-- CI and packaging (S3): cross-compiling and shipping the binary in the .deb, AppImage, Docker
-  image and Electron.
+- macOS arm64: no workflow of this repository builds or packages for macOS, so the daemon is not
+  built for it either (untried: nothing here has a macOS machine).
+- A package for Linux arm64: the daemon is built for it on every release and attached to the
+  release, but the app, the image and the server bundle are x64 only.
+- The first CI run's numbers ([reports/mesh-s3.md](reports/mesh-s3.md#still-to-measure-on-the-first-ci-run)).
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
   loopback; a device on another network is reached only through the relay URL it announced.
 - Cancelling a waiting `enrolStart` (it ends when the request expires or is denied).
+- The profile: its wiring into `Core`, the routes and screens, three-way merge of text files and
+  rotating the profile key after a revocation ([mesh-profile.md](mesh-profile.md#not-done-yet)).
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] ·
+[[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] ·
 [[security-model.md]] · [[collaborators.md]]

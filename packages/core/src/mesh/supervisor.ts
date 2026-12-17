@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MeshRpcClient } from './client.ts';
 import type { MeshEvent } from './protocol.ts';
 
@@ -15,6 +16,8 @@ import type { MeshEvent } from './protocol.ts';
 
 /** Where the daemon's binary is, when no setting names it */
 export const MESH_BIN_ENV = 'CLAUDIO_MESH_BIN';
+/** The daemon's file name, in a package and on the PATH */
+export const MESH_BIN_NAME = 'claudio-mesh';
 
 /** Past this a Unix socket path no longer fits `sun_path` (108 bytes on Linux, 104 on macOS) */
 const MAX_SOCKET_PATH = 100;
@@ -42,7 +45,7 @@ export interface MeshSupervisorListener {
 export interface MeshSupervisorOptions {
   /** The daemon's `--data-dir`: its state file, never a key */
   dataDir: string;
-  /** The binary, from a setting; else `CLAUDIO_MESH_BIN` */
+  /** The binary, from a setting; else the packaged one, `CLAUDIO_MESH_BIN` and the `PATH` (`meshBinary`) */
   binPath?: string | null;
   /** The socket; `<dataDir>/mesh.sock` by default, else see `meshSocketPath` */
   socketPath?: string;
@@ -60,16 +63,51 @@ export interface MeshSupervisorOptions {
   callTimeoutMs?: number;
 }
 
-/** The binary named by the setting or the environment, when it is there and executable */
-export function meshBinary(binPath: string | null | undefined, env: NodeJS.ProcessEnv = process.env): string | null {
-  const path = binPath || env[MESH_BIN_ENV];
-  if (!path) return null;
+/**
+ * Where a package puts the daemon, from the server bundle's own file: `mesh/claudio-mesh` beside it
+ * (the image's `/app/mesh`, and an in-app update's own copy, which unpacks to `<version>/mesh`), and
+ * beside the folder it sits in (the desktop app's `<resources>/mesh`, the bundle being in
+ * `<resources>/server`). `resourcesPath` is Electron's, when the core runs in its process. From
+ * source none of these exists, and the list finds no file.
+ */
+export function packagedMeshBinaries(
+  bundleFile: string = fileURLToPath(import.meta.url),
+  resourcesPath: string | undefined = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath,
+): string[] {
+  const dir = dirname(bundleFile);
+  const found = [join(dir, 'mesh', MESH_BIN_NAME), join(dir, '..', 'mesh', MESH_BIN_NAME)];
+  if (resourcesPath) found.push(join(resourcesPath, 'mesh', MESH_BIN_NAME));
+  return [...new Set(found)];
+}
+
+function executableFile(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
-    return path;
+    return statSync(path).isFile();
   } catch {
-    return null;
+    return false;
   }
+}
+
+/**
+ * The daemon's binary: the one the setting names, else the one packaged with the app (the desktop's
+ * resources, the image's `/app`, an update's own), else `CLAUDIO_MESH_BIN`, else `claudio-mesh` on the
+ * `PATH`. Each counts only when it is an executable file, so a stale setting falls through to the next.
+ * The packaged binary comes before the variable so that the daemon shipped with a core is the one that
+ * runs with it.
+ */
+export function meshBinary(
+  binPath: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  packaged: readonly string[] = packagedMeshBinaries(),
+): string | null {
+  for (const path of [binPath, ...packaged, env[MESH_BIN_ENV]]) if (path && executableFile(path)) return path;
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, MESH_BIN_NAME);
+    if (executableFile(candidate)) return candidate;
+  }
+  return null;
 }
 
 /** A directory of this user's that no one else may read, write or enter */
@@ -150,7 +188,7 @@ export class MeshSupervisor {
     if (this.failure) return this.failure;
     const bin = meshBinary(this.opts.binPath, this.opts.env ?? process.env);
     if (!bin) {
-      return this.giveUp({ reason: 'no-binary', message: `no mesh daemon binary: set ${MESH_BIN_ENV} or the setting to the claudio-mesh executable` });
+      return this.giveUp({ reason: 'no-binary', message: `no mesh daemon binary: none packaged with Claudio, none on the PATH; set ${MESH_BIN_ENV} or the setting to the claudio-mesh executable` });
     }
     const unsafe = this.prepareSocketDir();
     if (unsafe) return this.giveUp(unsafe);

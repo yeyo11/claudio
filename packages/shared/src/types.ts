@@ -9099,6 +9099,224 @@ export interface LanChangedEvent extends ClaudioEventBase {
   lan: LanStatus;
 }
 
+// ---------- People and devices: the mesh (docs/people.md) ----------
+//
+// The person and their devices, as the `claudio-mesh` daemon knows them (docs/mesh-daemon.md). The
+// shapes mirror `packages/core/src/mesh/protocol.ts`, minus every key: no route or event carries one.
+
+/** Whether the mesh runs here: `starting` also while a restart or a reconnection is under way */
+export type MeshAvailability = 'stopped' | 'starting' | 'running' | 'unavailable';
+
+/**
+ * Why the mesh cannot run here: no daemon binary (`binPath` or `CLAUDIO_MESH_BIN`), a vault that would
+ * keep the keys in clear (no `CLAUDIO_SECRET_KEY` or key file), a daemon that kept dying, or a socket
+ * directory that is not this user's and private.
+ */
+export type MeshUnavailableReason = 'no-binary' | 'vault-unsealed' | 'kept-dying' | 'unsafe-socket-dir';
+
+/**
+ * Who this device is: `new` (no person yet), `locked` (its state is there, its keys not handed over),
+ * `unenrolled`, `enrolling` (waiting for an enrolled device to approve it), `enrolled`, `revoked`.
+ */
+export type MeshIdentityState = 'new' | 'locked' | 'unenrolled' | 'enrolling' | 'enrolled' | 'revoked';
+
+/** This device's own enrolment: `waiting` carries the code the person types on the approving device */
+export type MeshEnrolProgress = { state: 'idle' } | { state: 'waiting'; code: string; target: string } | { state: 'failed'; reason: string };
+
+export interface MeshIdentity {
+  state: MeshIdentityState;
+  deviceId: string | null;
+  deviceName: string | null;
+  /** The person's public key, hex */
+  person: string | null;
+  personName: string | null;
+  /** This device holds the person key: it may approve new devices and sign recoveries */
+  holdsPersonKey: boolean;
+  /** This device holds the profile key: without it the person's profile can be neither read nor written here */
+  holdsProfileKey: boolean;
+  /** The addresses the daemon's endpoint is bound to */
+  addrs: string[];
+  relay: string | null;
+  /** The payload a new device reads (as a QR code or pasted) to dial this one; null before the endpoint binds */
+  qr: string | null;
+  enrol: MeshEnrolProgress;
+}
+
+/** `GET /me`: whether the mesh runs and who this device is */
+export interface MeshStatus {
+  availability: MeshAvailability;
+  /** Why the mesh cannot run, while `unavailable` */
+  unavailable: { reason: MeshUnavailableReason; message: string } | null;
+  /** The daemon's last answer about this device, while it runs */
+  identity: MeshIdentity | null;
+  /** The daemon holds this device's state but the vault has no key for it: recover or start over */
+  keysMissing: boolean;
+  /** Why the vault's keys were refused, when they were */
+  loadError: string | null;
+}
+
+/** `POST /me`: the first device creates the person */
+export interface CreatePersonRequest {
+  personName: string;
+  deviceName: string;
+}
+
+/** `POST /me/recovery-file`: the passphrase that seals the file; never stored or logged */
+export interface ExportRecoveryFileRequest {
+  passphrase: string;
+}
+
+/** `POST /me/recover`: the person's key back from a recovery file, on a device that has no person yet */
+export interface RecoverPersonRequest {
+  /** The recovery file's text, as `POST /me/recovery-file` handed it out */
+  file: string;
+  passphrase: string;
+  deviceName: string;
+}
+
+export interface MeshDevice {
+  /** The device's public key, hex */
+  device: string;
+  name: string;
+  enrolledMs: number;
+  holdsPersonKey: boolean;
+  /** Set once the device was revoked; a revocation is final */
+  revoked: { atMs: number; reason: string } | null;
+  /** This device */
+  self: boolean;
+  online: boolean;
+}
+
+/** `GET /devices`: the person's signed device list */
+export interface MeshDeviceList {
+  person: string | null;
+  personName: string | null;
+  devices: MeshDevice[];
+}
+
+/** `PATCH /devices/:id` */
+export interface RenameDeviceRequest {
+  name: string;
+}
+
+/** `POST /devices/enrol/open`: how long requests are taken, in ms (5 minutes by default, 10 at most) */
+export interface OpenEnrolRequest {
+  ttlMs?: number;
+}
+
+/** The enrolment window is open until `expiresMs` (epoch ms) */
+export interface MeshEnrolWindow {
+  expiresMs: number;
+}
+
+/** A new device waiting for approval. It carries no code: the person types the one the new device shows */
+export interface MeshEnrolRequest {
+  device: string;
+  name: string;
+  /** The address the request came from, when it came directly */
+  address: string | null;
+  atMs: number;
+  expiresMs: number;
+}
+
+/** `POST /devices/enrol/approve` */
+export interface ApproveEnrolRequest {
+  /** The requesting device's id, from `GET /devices/enrol/pending` */
+  device: string;
+  /** The six digits the person typed from the new device's screen; the third wrong one refuses the request */
+  code: string;
+  /** Hand the new device the person key too, so it can approve others and sign recoveries */
+  withPersonKey?: boolean;
+  /** A lost device this one replaces: it is revoked by the same approval */
+  replaces?: string;
+}
+
+/** `POST /devices/enrol/deny` */
+export interface DenyEnrolRequest {
+  device: string;
+}
+
+/** `POST /devices/enrol/start`, on the new device: the payload read from the approving device */
+export interface StartEnrolRequest {
+  qr: string;
+  deviceName: string;
+}
+
+/** The code the new device shows, for the person to type on the approving device */
+export interface MeshEnrolStarted {
+  code: string;
+  deviceId: string;
+  /** The device it dialled */
+  target: string;
+}
+
+/** One of the person's devices as presence sees it */
+export interface MeshPresence {
+  device: string;
+  name: string;
+  online: boolean;
+  sinceMs: number | null;
+  lastSeenMs: number | null;
+  rttMs: number | null;
+  addrs: string[];
+}
+
+/** `GET /me/settings` and `PUT /me/settings`: how the daemon is run here */
+export interface MeshSettings {
+  /** The `claudio-mesh` executable; null falls back to `CLAUDIO_MESH_BIN` */
+  binPath: string | null;
+  /** `n0` (n0's public relays, the default), `off`, or a comma-separated list of relay URLs */
+  relay: string | null;
+  /** Bind these `ip:port` addresses instead of every interface */
+  bind: string[];
+}
+
+export interface MeshSettingsView {
+  settings: MeshSettings;
+  /** The executable the next start runs, and where its path came from; null when there is none */
+  binary: { path: string; source: 'setting' | 'env' } | null;
+}
+
+/** `PUT /me/settings`: what is sent is changed, and the mesh starts again with it */
+export type UpdateMeshSettingsRequest = Partial<MeshSettings>;
+
+/** The mesh's availability or this device's identity changed. Carries the whole status. */
+export interface MeshStatusEvent extends ClaudioEventBase {
+  type: 'mesh.status';
+  mesh: MeshStatus;
+}
+
+/** The device list changed (an enrolment, a rename, a revocation): read `GET /devices` again */
+export interface MeshDevicesChangedEvent extends ClaudioEventBase {
+  type: 'mesh.devices';
+}
+
+/** One of the person's devices came online or went offline */
+export interface MeshPresenceEvent extends ClaudioEventBase {
+  type: 'mesh.presence';
+  device: string;
+  name: string;
+  online: boolean;
+  /** Why it went offline (`closed`, `timeout`, …); null when it came online */
+  reason: string | null;
+}
+
+/**
+ * An enrolment moved: a new device asked (`requested`, on the approving device), a request was
+ * settled there (`resolved`: approved, denied, expired…), or this device's own enrolment
+ * `completed` or `failed`.
+ */
+export type MeshEnrolChange =
+  | { kind: 'requested'; device: string; name: string; address: string | null; expiresMs: number }
+  | { kind: 'resolved'; device: string; name: string; outcome: string }
+  | { kind: 'completed'; person: string; personName: string | null; device: string; holdsPersonKey: boolean }
+  | { kind: 'failed'; reason: string };
+
+export interface MeshEnrolEvent extends ClaudioEventBase {
+  type: 'mesh.enrol';
+  enrol: MeshEnrolChange;
+}
+
 // ---------- Terminal: the person's own shell ----------
 
 /** What a terminal is opened in: a project's directory or worktree, a chat's working directory, or the workspace where chats outside any project run. */
@@ -10114,6 +10332,10 @@ export type ClaudioEvent =
   | DashboardLayoutChangedEvent
   | TunnelChangedEvent
   | LanChangedEvent
+  | MeshStatusEvent
+  | MeshDevicesChangedEvent
+  | MeshPresenceEvent
+  | MeshEnrolEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent

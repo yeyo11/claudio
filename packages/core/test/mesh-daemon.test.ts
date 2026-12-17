@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { SecretVault } from '../src/secret-vault.ts';
 
 /*
  * The core's mesh service over the real `claudio-mesh` daemon (crates/claudio-mesh), built here with
- * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise and in CI. Two
+ * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given or already built. Two
  * daemons on loopback with relays off: a person created on A, a recovery file exported, B enrolled by
  * the code A shows, both online, B restarted from its vault's keys, and C recovered from the file.
  */
@@ -21,12 +21,14 @@ const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', impo
 const BUILD_TIMEOUT_MS = 12 * 60_000;
 
 function daemonBinary(): { bin: string } | { skip: string } {
-  const given = process.env[MESH_BIN_ENV];
+  // CI hands the binary to these tests alone: CLAUDIO_MESH_BIN would reach every other Core too
+  const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
-  // A cold build of the crate (iroh and its tree) outlasts the runner's per-file test timeout, and CI has
-  // no cargo cache or Rust job yet (the plan's S3, after the CI-speed freeze): CI runs this only when a
-  // binary is handed to it
-  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  // A cold build of the crate (iroh and its tree) outlasts the runner's per-file test timeout, so CI never
+  // builds it here: its `mesh-build` job builds the dist binary and the unit-core jobs hand it over in
+  // CLAUDIO_MESH_TEST_BIN (docs/mesh-daemon.md, "Packaging and CI"). Sluice sets CI too: a binary a local
+  // build left behind only needs an incremental build
+  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };
@@ -62,7 +64,7 @@ function device(name: string, bin: string, secretKey = randomBytes(32).toString(
 
 test('create a person, export the recovery file, enrol a second daemon, restart it from the vault, recover a third', { timeout: BUILD_TIMEOUT_MS + 120_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
   if (!('bin' in found)) return;
-  if (!process.env[MESH_BIN_ENV]) {
+  if (!process.env.CLAUDIO_MESH_TEST_BIN && !process.env[MESH_BIN_ENV]) {
     const built = spawnSync('cargo', ['build', '--quiet', '--manifest-path', join(CRATE, 'Cargo.toml')], { encoding: 'utf8', timeout: BUILD_TIMEOUT_MS });
     assert.equal(built.status, 0, `cargo build failed: ${built.error?.message ?? ''}\n${built.stderr}`);
   }

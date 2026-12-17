@@ -8803,6 +8803,18 @@
         "$ref": "#/components/schemas/LanChangedEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshStatusEvent"
+      },
+      {
+        "$ref": "#/components/schemas/MeshDevicesChangedEvent"
+      },
+      {
+        "$ref": "#/components/schemas/MeshPresenceEvent"
+      },
+      {
+        "$ref": "#/components/schemas/MeshEnrolEvent"
+      },
+      {
         "$ref": "#/components/schemas/TerminalChangedEvent"
       },
       {
@@ -14213,6 +14225,471 @@
       "bind"
     ],
     "description": "`lan-settings.json`: whether, where and on which port the listener opens."
+  },
+  "MeshStatusEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.status"
+      },
+      "mesh": {
+        "$ref": "#/components/schemas/MeshStatus"
+      }
+    },
+    "required": [
+      "at",
+      "id",
+      "mesh",
+      "title",
+      "type"
+    ],
+    "description": "The mesh's availability or this device's identity changed. Carries the whole status."
+  },
+  "MeshStatus": {
+    "type": "object",
+    "properties": {
+      "availability": {
+        "$ref": "#/components/schemas/MeshAvailability"
+      },
+      "unavailable": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/MeshUnavailableReason"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "message"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why the mesh cannot run, while `unavailable`"
+      },
+      "identity": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MeshIdentity"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The daemon's last answer about this device, while it runs"
+      },
+      "keysMissing": {
+        "type": "boolean",
+        "description": "The daemon holds this device's state but the vault has no key for it: recover or start over"
+      },
+      "loadError": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why the vault's keys were refused, when they were"
+      }
+    },
+    "required": [
+      "availability",
+      "unavailable",
+      "identity",
+      "keysMissing",
+      "loadError"
+    ],
+    "description": "`GET /me`: whether the mesh runs and who this device is"
+  },
+  "MeshAvailability": {
+    "type": "string",
+    "enum": [
+      "stopped",
+      "starting",
+      "running",
+      "unavailable"
+    ],
+    "description": "Whether the mesh runs here: `starting` also while a restart or a reconnection is under way"
+  },
+  "MeshUnavailableReason": {
+    "type": "string",
+    "enum": [
+      "no-binary",
+      "vault-unsealed",
+      "kept-dying",
+      "unsafe-socket-dir"
+    ],
+    "description": "Why the mesh cannot run here: no daemon binary (`binPath` or `CLAUDIO_MESH_BIN`), a vault that would keep the keys in clear (no `CLAUDIO_SECRET_KEY` or key file), a daemon that kept dying, or a socket directory that is not this user's and private."
+  },
+  "MeshIdentity": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "$ref": "#/components/schemas/MeshIdentityState"
+      },
+      "deviceId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "deviceName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "person": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The person's public key, hex"
+      },
+      "personName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "holdsPersonKey": {
+        "type": "boolean",
+        "description": "This device holds the person key: it may approve new devices and sign recoveries"
+      },
+      "holdsProfileKey": {
+        "type": "boolean",
+        "description": "This device holds the profile key: without it the person's profile can be neither read nor written here"
+      },
+      "addrs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The addresses the daemon's endpoint is bound to"
+      },
+      "relay": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "qr": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The payload a new device reads (as a QR code or pasted) to dial this one; null before the endpoint binds"
+      },
+      "enrol": {
+        "$ref": "#/components/schemas/MeshEnrolProgress"
+      }
+    },
+    "required": [
+      "state",
+      "deviceId",
+      "deviceName",
+      "person",
+      "personName",
+      "holdsPersonKey",
+      "holdsProfileKey",
+      "addrs",
+      "relay",
+      "qr",
+      "enrol"
+    ]
+  },
+  "MeshIdentityState": {
+    "type": "string",
+    "enum": [
+      "new",
+      "locked",
+      "unenrolled",
+      "enrolling",
+      "enrolled",
+      "revoked"
+    ],
+    "description": "Who this device is: `new` (no person yet), `locked` (its state is there, its keys not handed over), `unenrolled`, `enrolling` (waiting for an enrolled device to approve it), `enrolled`, `revoked`."
+  },
+  "MeshEnrolProgress": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "idle"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "waiting"
+          },
+          "code": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "code",
+          "target"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "failed"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason"
+        ]
+      }
+    ],
+    "description": "This device's own enrolment: `waiting` carries the code the person types on the approving device"
+  },
+  "MeshDevicesChangedEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.devices"
+      }
+    },
+    "required": [
+      "at",
+      "id",
+      "title",
+      "type"
+    ],
+    "description": "The device list changed (an enrolment, a rename, a revocation): read `GET /devices` again"
+  },
+  "MeshPresenceEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.presence"
+      },
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it went offline (`closed`, `timeout`, …); null when it came online"
+      }
+    },
+    "required": [
+      "at",
+      "device",
+      "id",
+      "name",
+      "online",
+      "reason",
+      "title",
+      "type"
+    ],
+    "description": "One of the person's devices came online or went offline"
+  },
+  "MeshEnrolEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.enrol"
+      },
+      "enrol": {
+        "$ref": "#/components/schemas/MeshEnrolChange"
+      }
+    },
+    "required": [
+      "at",
+      "enrol",
+      "id",
+      "title",
+      "type"
+    ]
+  },
+  "MeshEnrolChange": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "requested"
+          },
+          "device": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "device",
+          "name",
+          "address",
+          "expiresMs"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resolved"
+          },
+          "device": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "device",
+          "name",
+          "outcome"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "completed"
+          },
+          "person": {
+            "type": "string"
+          },
+          "personName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "type": "string"
+          },
+          "holdsPersonKey": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "person",
+          "personName",
+          "device",
+          "holdsPersonKey"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "failed"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ]
+      }
+    ],
+    "description": "An enrolment moved: a new device asked (`requested`, on the approving device), a request was settled there (`resolved`: approved, denied, expired…), or this device's own enrolment `completed` or `failed`."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -21570,6 +22047,427 @@
       "previousToken"
     ],
     "description": "`POST /servers/:id/pair`: the server paired again in place (same id, name, colour, monogram and addresses, the identity and token of the new pairing), and what became of the token it replaced."
+  },
+  "CreatePersonRequest": {
+    "type": "object",
+    "properties": {
+      "personName": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "personName",
+      "deviceName"
+    ],
+    "description": "`POST /me`: the first device creates the person"
+  },
+  "ExportRecoveryFileRequest": {
+    "type": "object",
+    "properties": {
+      "passphrase": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "passphrase"
+    ],
+    "description": "`POST /me/recovery-file`: the passphrase that seals the file; never stored or logged"
+  },
+  "RecoverPersonRequest": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string",
+        "description": "The recovery file's text, as `POST /me/recovery-file` handed it out"
+      },
+      "passphrase": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "file",
+      "passphrase",
+      "deviceName"
+    ],
+    "description": "`POST /me/recover`: the person's key back from a recovery file, on a device that has no person yet"
+  },
+  "MeshSettingsView": {
+    "type": "object",
+    "properties": {
+      "settings": {
+        "$ref": "#/components/schemas/MeshSettings"
+      },
+      "binary": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "setting",
+                  "env"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "source"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The executable the next start runs, and where its path came from; null when there is none"
+      }
+    },
+    "required": [
+      "settings",
+      "binary"
+    ]
+  },
+  "MeshSettings": {
+    "type": "object",
+    "properties": {
+      "binPath": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The `claudio-mesh` executable; null falls back to `CLAUDIO_MESH_BIN`"
+      },
+      "relay": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`n0` (n0's public relays, the default), `off`, or a comma-separated list of relay URLs"
+      },
+      "bind": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Bind these `ip:port` addresses instead of every interface"
+      }
+    },
+    "required": [
+      "binPath",
+      "relay",
+      "bind"
+    ],
+    "description": "`GET /me/settings` and `PUT /me/settings`: how the daemon is run here"
+  },
+  "UpdateMeshSettingsRequest": {
+    "type": "object",
+    "properties": {
+      "binPath": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The `claudio-mesh` executable; null falls back to `CLAUDIO_MESH_BIN`"
+      },
+      "relay": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`n0` (n0's public relays, the default), `off`, or a comma-separated list of relay URLs"
+      },
+      "bind": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Bind these `ip:port` addresses instead of every interface"
+      }
+    },
+    "description": "`PUT /me/settings`: what is sent is changed, and the mesh starts again with it"
+  },
+  "MeshDeviceList": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "personName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshDevice"
+        }
+      }
+    },
+    "required": [
+      "person",
+      "personName",
+      "devices"
+    ],
+    "description": "`GET /devices`: the person's signed device list"
+  },
+  "MeshDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string",
+        "description": "The device's public key, hex"
+      },
+      "name": {
+        "type": "string"
+      },
+      "enrolledMs": {
+        "type": "number"
+      },
+      "holdsPersonKey": {
+        "type": "boolean"
+      },
+      "revoked": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "atMs": {
+                "type": "number"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "atMs",
+              "reason"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Set once the device was revoked; a revocation is final"
+      },
+      "self": {
+        "type": "boolean",
+        "description": "This device"
+      },
+      "online": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "enrolledMs",
+      "holdsPersonKey",
+      "revoked",
+      "self",
+      "online"
+    ]
+  },
+  "RenameDeviceRequest": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "description": "`PATCH /devices/:id`"
+  },
+  "OpenEnrolRequest": {
+    "type": "object",
+    "properties": {
+      "ttlMs": {
+        "type": "number"
+      }
+    },
+    "description": "`POST /devices/enrol/open`: how long requests are taken, in ms (5 minutes by default, 10 at most)"
+  },
+  "MeshEnrolWindow": {
+    "type": "object",
+    "properties": {
+      "expiresMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "expiresMs"
+    ],
+    "description": "The enrolment window is open until `expiresMs` (epoch ms)"
+  },
+  "MeshEnrolRequest": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "address": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The address the request came from, when it came directly"
+      },
+      "atMs": {
+        "type": "number"
+      },
+      "expiresMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "address",
+      "atMs",
+      "expiresMs"
+    ],
+    "description": "A new device waiting for approval. It carries no code: the person types the one the new device shows"
+  },
+  "ApproveEnrolRequest": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string",
+        "description": "The requesting device's id, from `GET /devices/enrol/pending`"
+      },
+      "code": {
+        "type": "string",
+        "description": "The six digits the person typed from the new device's screen; the third wrong one refuses the request"
+      },
+      "withPersonKey": {
+        "type": "boolean",
+        "description": "Hand the new device the person key too, so it can approve others and sign recoveries"
+      },
+      "replaces": {
+        "type": "string",
+        "description": "A lost device this one replaces: it is revoked by the same approval"
+      }
+    },
+    "required": [
+      "device",
+      "code"
+    ],
+    "description": "`POST /devices/enrol/approve`"
+  },
+  "DenyEnrolRequest": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "device"
+    ],
+    "description": "`POST /devices/enrol/deny`"
+  },
+  "StartEnrolRequest": {
+    "type": "object",
+    "properties": {
+      "qr": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "qr",
+      "deviceName"
+    ],
+    "description": "`POST /devices/enrol/start`, on the new device: the payload read from the approving device"
+  },
+  "MeshEnrolStarted": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "deviceId": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string",
+        "description": "The device it dialled"
+      }
+    },
+    "required": [
+      "code",
+      "deviceId",
+      "target"
+    ],
+    "description": "The code the new device shows, for the person to type on the approving device"
+  },
+  "MeshPresence": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "sinceMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "lastSeenMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rttMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "addrs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "online",
+      "sinceMs",
+      "lastSeenMs",
+      "rttMs",
+      "addrs"
+    ],
+    "description": "One of the person's devices as presence sees it"
   },
   "GuardSettingsView": {
     "type": "object",

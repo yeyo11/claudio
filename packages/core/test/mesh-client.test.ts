@@ -19,7 +19,7 @@ let sockets = 0;
 
 /** A whole `identity.status` answer: the client checks the shape of what the daemon answers */
 function statusOf(state: string): Record<string, unknown> {
-  return { state, deviceId: null, deviceName: null, person: null, personName: null, holdsPersonKey: false, addrs: [], relay: null, qr: null, enrol: { state: 'idle' } };
+  return { state, deviceId: null, deviceName: null, person: null, personName: null, holdsPersonKey: false, addrs: [], relay: null, qr: null, enrol: { state: 'idle' }, holdsProfileKey: false };
 }
 
 interface Request {
