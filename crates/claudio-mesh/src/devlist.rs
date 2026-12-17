@@ -11,7 +11,7 @@
 //! - a revocation is final: no later entry brings the device back, and a device revoked before its
 //!   enrolment arrived stays revoked.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use anyhow::{Result, anyhow, bail};
 use iroh::SecretKey;
@@ -226,43 +226,73 @@ impl DeviceList {
     }
 
     /// Adds every valid entry whose parents are known, in any order the entries come in.
+    ///
+    /// At most [`MAX_ENTRIES`] incoming entries are looked at: a list never holds more, and each one
+    /// costs a signature check. The rest are applied parents first in one pass (each entry counts
+    /// its missing parents and is released when the last one arrives), so a chain sent in reverse
+    /// costs the same as one sent in order.
     pub fn merge(&mut self, incoming: impl IntoIterator<Item = Entry>) -> MergeReport {
         let mut report = MergeReport::default();
-        let mut waiting: Vec<Entry> = Vec::new();
-        for e in incoming {
+        let mut waiting: HashMap<String, Entry> = HashMap::new();
+        let mut order: Vec<String> = Vec::new();
+        let mut skipped = 0usize;
+        for (i, e) in incoming.into_iter().enumerate() {
+            if i >= MAX_ENTRIES {
+                skipped += 1;
+                continue;
+            }
             let h = e.hash();
-            if self.entries.contains_key(&h) {
+            if self.entries.contains_key(&h) || waiting.contains_key(&h) {
                 continue;
             }
             match e.check(&self.person) {
-                Ok(()) => waiting.push(e),
+                Ok(()) => {
+                    order.push(h.clone());
+                    waiting.insert(h, e);
+                }
                 Err(err) => report.refused.push(format!("{}: {err:#}", &h[..12])),
             }
         }
-        loop {
-            let before = waiting.len();
-            let mut still = Vec::new();
-            for e in waiting {
-                if e.prev.iter().all(|p| self.entries.contains_key(p)) {
-                    if self.entries.len() >= MAX_ENTRIES {
-                        report.refused.push(format!("{}: the device list is full", &e.hash()[..12]));
-                        continue;
-                    }
-                    let h = e.hash();
-                    if self.entries.insert(h.clone(), e).is_none() {
-                        report.added.push(h);
-                    }
-                } else {
-                    still.push(e);
+        if skipped > 0 {
+            report.refused.push(format!("{skipped} entries past the {MAX_ENTRIES} a list holds"));
+        }
+        let mut missing: HashMap<&str, usize> = HashMap::new();
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+        let mut ready: VecDeque<&str> = VecDeque::new();
+        for h in &order {
+            let e = &waiting[h];
+            let parents: BTreeSet<&str> =
+                e.prev.iter().map(String::as_str).filter(|p| !self.entries.contains_key(*p)).collect();
+            for p in &parents {
+                children.entry(p).or_default().push(h);
+            }
+            if parents.is_empty() {
+                ready.push_back(h);
+            }
+            missing.insert(h, parents.len());
+        }
+        let mut done: HashSet<&str> = HashSet::new();
+        while let Some(h) = ready.pop_front() {
+            done.insert(h);
+            if self.entries.len() >= MAX_ENTRIES {
+                report.refused.push(format!("{}: the device list is full", &h[..12]));
+                continue;
+            }
+            let Some(e) = waiting.get(h) else { continue };
+            self.entries.insert(h.to_string(), e.clone());
+            report.added.push(h.to_string());
+            for c in children.remove(h).unwrap_or_default() {
+                let left = missing.get_mut(c).expect("every child counts its parents");
+                *left -= 1;
+                if *left == 0 {
+                    ready.push_back(c);
                 }
             }
-            waiting = still;
-            if waiting.is_empty() || waiting.len() == before {
-                break;
-            }
         }
-        for e in waiting {
-            report.refused.push(format!("{}: a parent entry is missing", &e.hash()[..12]));
+        for h in &order {
+            if !done.contains(h.as_str()) {
+                report.refused.push(format!("{}: a parent entry is missing", &h[..12]));
+            }
         }
         report
     }
@@ -453,6 +483,38 @@ mod tests {
         assert!(report.refused[0].contains("parent"));
         assert_eq!(partial.merge(all).added.len(), 3);
         assert_eq!(partial.view(), full.view());
+    }
+
+    /// Security review, finding 6: a chain sent newest first is applied in one merge, and a frame
+    /// with more entries than a list holds is cut before any signature is checked.
+    #[test]
+    fn a_reversed_chain_merges_whole_and_an_oversized_frame_is_cut() {
+        let jose = SecretKey::generate();
+        let (_, a) = device(&jose, "A");
+        let mut full = DeviceList::genesis(&jose, "Jose", a.clone()).unwrap();
+        for i in 0..300 {
+            full.append(&jose, Change::Rename { device: a.device.clone(), name: format!("A{i}") }).unwrap();
+        }
+        let mut reversed = full.entries();
+        reversed.reverse();
+        let mut other = DeviceList::new(full.person());
+        let report = other.merge(reversed);
+        assert!(report.refused.is_empty(), "{:?}", report.refused);
+        assert_eq!(report.added.len(), 302);
+        assert_eq!(other.view(), full.view());
+
+        let one = full.entries().pop().unwrap();
+        let mut flood = Vec::new();
+        for i in 0..MAX_ENTRIES as u64 + 500 {
+            flood.push(Entry { at_ms: i, ..one.clone() });
+        }
+        let report = DeviceList::new(full.person()).merge(flood);
+        assert!(report.added.is_empty());
+        assert!(
+            report.refused.iter().any(|r| r.starts_with("500 entries past")),
+            "{:?}",
+            report.refused.last()
+        );
     }
 
     #[test]

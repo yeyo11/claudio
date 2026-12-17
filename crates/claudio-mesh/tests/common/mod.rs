@@ -319,6 +319,8 @@ impl Drop for Node {
 /// approver's QR code, both show a code, the person confirms it on the approver.
 pub fn enrol(approver: &mut Node, new: &mut Node, approve: Value) -> Value {
     let qr = approver.qr();
+    // The person starts "add a device" on the approver, which opens its enrolment window
+    approver.call("devices.enrolOpen", json!({}));
     let name = new.name.clone();
     let start = new.call("devices.enrolStart", json!({"qr": qr, "deviceName": name}));
     new.keep_keys(&start["keys"]);
@@ -326,8 +328,10 @@ pub fn enrol(approver: &mut Node, new: &mut Node, approve: Value) -> Value {
     let new_id = start["deviceId"].as_str().unwrap().to_string();
     let (req, _) =
         approver.events.wait("enrol.request", Duration::from_secs(10), |p| p["device"] == json!(new_id));
-    assert_eq!(req["code"], json!(code), "both screens show the same code");
+    assert!(req.get("code").is_none(), "the approver does not show the code: {req}");
+    // The person types the code the new device shows
     let mut params = approve;
+    params["device"] = json!(new_id);
     params["code"] = json!(code);
     let approved = approver.call("devices.enrolApprove", params);
     assert_eq!(approved["device"], json!(new_id));

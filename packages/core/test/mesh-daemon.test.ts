@@ -83,14 +83,20 @@ test('create a person, export the recovery file, enrol a second daemon, restart 
   const b = device('B', found.bin);
   b.service.start();
   assert.equal((await b.service.ready()).identity?.state, 'new');
+  // The person starts "add a device" on A: only then does A take requests
+  const window = await a.service.enrolOpen();
+  assert.ok(window.expiresMs > Date.now());
   const started = await b.service.enrolStart(qr, 'B');
   assert.equal(started.code.length, 6);
   assert.equal('keys' in started, false);
   assert.ok(b.vault.get(MESH_VAULT_TOOL).deviceKey, 'the key B made for itself is in its vault before the approval');
 
   const request = await until('the request on A', () => a.events.find((e) => e.event === 'enrol.request' && e.params.device === started.deviceId));
-  assert.equal(request.event === 'enrol.request' && request.params.code, started.code);
-  const approved = await a.service.enrolApprove(started.code);
+  assert.equal('code' in request.params, false, 'A never shows the code');
+  // The person types on A the code B shows; a wrong one is refused
+  const wrong = started.code === '000000' ? '000001' : '000000';
+  await assert.rejects(a.service.enrolApprove(started.deviceId, wrong), (error: unknown) => (error as { reason?: string }).reason === 'wrong-code');
+  const approved = await a.service.enrolApprove(started.deviceId, started.code);
   assert.equal(approved.name, 'B');
   await until('B enrolled', () => b.events.some((e) => e.event === 'enrol.completed'));
   await until('B online on A', async () => (await a.service.presence()).some((p) => p.device === started.deviceId && p.online));

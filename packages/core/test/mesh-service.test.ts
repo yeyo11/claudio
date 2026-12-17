@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { MeshError } from '../src/mesh/protocol.ts';
 import { MESH_VAULT_TOOL, MeshService, type MeshServiceEvent, type MeshServiceStatus } from '../src/mesh/service.ts';
-import { MESH_BIN_ENV, meshSocketPath } from '../src/mesh/supervisor.ts';
+import { MESH_BIN_ENV, MeshSupervisor, meshSocketPath } from '../src/mesh/supervisor.ts';
 import { SecretVault, VAULT_FILE } from '../src/secret-vault.ts';
 
 /*
@@ -235,6 +235,44 @@ test('a daemon state whose keys the vault lost reads as keysMissing', async (t) 
   const refused = await retry.ready();
   assert.equal(refused.keysMissing, true);
   assert.match(refused.loadError ?? '', /not this device/);
+});
+
+test('a data directory too long for a socket path gets a private directory, never a name another user can take first', async (t) => {
+  const long = join(scratch, 'l'.repeat(120));
+  // $XDG_RUNTIME_DIR when it is this user's and private
+  const runtime = mkdtempSync(join(scratch, 'run-'));
+  assert.ok(meshSocketPath(long, { XDG_RUNTIME_DIR: runtime }).startsWith(join(runtime, 'claudio-mesh-')));
+  // Otherwise a directory of its own in the temp directory, under a name nobody can work out before
+  const open = mkdtempSync(join(scratch, 'open-'));
+  chmodSync(open, 0o755);
+  const first = meshSocketPath(long, { XDG_RUNTIME_DIR: open });
+  const second = meshSocketPath(long, {});
+  assert.equal(dirname(dirname(first)), tmpdir());
+  assert.notEqual(dirname(first), dirname(second), 'the name does not follow from the data directory');
+  assert.equal(existsSync(dirname(first)), false, 'made only when the daemon starts');
+
+  const saved = process.env.XDG_RUNTIME_DIR;
+  delete process.env.XDG_RUNTIME_DIR;
+  t.after(() => {
+    if (saved !== undefined) process.env.XDG_RUNTIME_DIR = saved;
+  });
+  const connected: string[] = [];
+  const supervisor = new MeshSupervisor({ dataDir: long, binPath: fakeBin, listener: { connected: () => connected.push('up') } });
+  t.after(() => supervisor.stop());
+  const socketDir = dirname(supervisor.socketPath);
+  assert.equal(dirname(socketDir), tmpdir());
+  assert.equal(supervisor.start(), null);
+  await until('the daemon', () => connected.length > 0);
+  const stat = lstatSync(socketDir);
+  assert.equal(stat.mode & 0o777, 0o700);
+  assert.equal(stat.uid, process.getuid?.());
+  await supervisor.stop();
+  assert.equal(existsSync(socketDir), false, 'the directory goes with the daemon');
+  // Started again, the directory is made again
+  connected.length = 0;
+  assert.equal(supervisor.start(), null);
+  await until('the daemon again', () => connected.length > 0);
+  assert.equal(lstatSync(socketDir).mode & 0o777, 0o700);
 });
 
 test('a daemon that keeps dying is given up as kept-dying', async () => {

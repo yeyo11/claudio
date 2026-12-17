@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { accessSync, constants, mkdirSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { MeshRpcClient } from './client.ts';
 import type { MeshEvent } from './protocol.ts';
 
@@ -20,7 +20,7 @@ export const MESH_BIN_ENV = 'CLAUDIO_MESH_BIN';
 const MAX_SOCKET_PATH = 100;
 const STOP_TIMEOUT_MS = 3_000;
 
-export type MeshUnavailableReason = 'no-binary' | 'vault-unsealed' | 'kept-dying';
+export type MeshUnavailableReason = 'no-binary' | 'vault-unsealed' | 'kept-dying' | 'unsafe-socket-dir';
 
 export interface MeshUnavailable {
   reason: MeshUnavailableReason;
@@ -44,7 +44,7 @@ export interface MeshSupervisorOptions {
   dataDir: string;
   /** The binary, from a setting; else `CLAUDIO_MESH_BIN` */
   binPath?: string | null;
-  /** The socket; `<dataDir>/mesh.sock` by default, or one in the temp directory when that path is too long */
+  /** The socket; `<dataDir>/mesh.sock` by default, else see `meshSocketPath` */
   socketPath?: string;
   /** Flags on top of the socket, data directory and `--exit-with-stdin` (`--relay off`, `--bind …`) */
   args?: readonly string[];
@@ -72,10 +72,33 @@ export function meshBinary(binPath: string | null | undefined, env: NodeJS.Proce
   }
 }
 
-export function meshSocketPath(dataDir: string): string {
+/** A directory of this user's that no one else may read, write or enter */
+export function privateDirectory(path: string): boolean {
+  try {
+    const stat = lstatSync(path);
+    const uid = process.getuid?.();
+    return stat.isDirectory() && (uid === undefined || stat.uid === uid) && (stat.mode & 0o077) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where the daemon's socket goes: `<dataDir>/mesh.sock`; when that path is too long for a Unix
+ * socket, `$XDG_RUNTIME_DIR` if it is a private directory of this user's; else a directory of its
+ * own in the temp directory, under a random name, which the supervisor makes 0700 when it starts
+ * the daemon. Never a name in a shared directory that another user could work out and bind first:
+ * the core hands whatever answers there the keys.
+ */
+export function meshSocketPath(dataDir: string, env: NodeJS.ProcessEnv = process.env): string {
   const beside = join(dataDir, 'mesh.sock');
   if (beside.length <= MAX_SOCKET_PATH) return beside;
-  return join(tmpdir(), `claudio-mesh-${createHash('sha256').update(dataDir).digest('hex').slice(0, 16)}.sock`);
+  const runtime = env.XDG_RUNTIME_DIR;
+  if (runtime && privateDirectory(runtime)) {
+    const inRuntime = join(runtime, `claudio-mesh-${createHash('sha256').update(resolve(dataDir)).digest('hex').slice(0, 16)}.sock`);
+    if (inRuntime.length <= MAX_SOCKET_PATH) return inRuntime;
+  }
+  return join(tmpdir(), `claudio-mesh-${randomBytes(8).toString('hex')}`, 'mesh.sock');
 }
 
 export class MeshSupervisor {
@@ -88,12 +111,15 @@ export class MeshSupervisor {
   private restartTimer: NodeJS.Timeout | null = null;
   private readyTimer: NodeJS.Timeout | null = null;
   private exited: Promise<void> = Promise.resolve();
+  /** The socket's directory when the supervisor made it (the temp directory case), removed at stop */
+  private madeSocketDir: string | null = null;
 
   constructor(private readonly opts: MeshSupervisorOptions) {
     this.socketPath = opts.socketPath ?? meshSocketPath(opts.dataDir);
     this.client = new MeshRpcClient({
       socketPath: this.socketPath,
       callTimeoutMs: opts.callTimeoutMs,
+      onRefusedSocket: (message) => opts.listener?.log?.(`claudio-mesh: ${message}`),
       onConnect: () => {
         if (this.readyTimer) clearTimeout(this.readyTimer);
         this.readyTimer = null;
@@ -115,17 +141,19 @@ export class MeshSupervisor {
   }
 
   /**
-   * Starts the daemon. A mesh given up for a missing binary looks for it again, so a binary
-   * installed later (or a setting changed) is picked up on the next start.
+   * Starts the daemon. A mesh given up for a missing binary (or an unsafe socket directory) looks
+   * again, so a binary installed later (or a setting changed) is picked up on the next start.
    */
   start(): MeshUnavailable | null {
     if (this.running) return null;
-    if (this.failure?.reason === 'no-binary') this.failure = null;
+    if (this.failure?.reason === 'no-binary' || this.failure?.reason === 'unsafe-socket-dir') this.failure = null;
     if (this.failure) return this.failure;
     const bin = meshBinary(this.opts.binPath, this.opts.env ?? process.env);
     if (!bin) {
       return this.giveUp({ reason: 'no-binary', message: `no mesh daemon binary: set ${MESH_BIN_ENV} or the setting to the claudio-mesh executable` });
     }
+    const unsafe = this.prepareSocketDir();
+    if (unsafe) return this.giveUp(unsafe);
     this.running = true;
     this.restarts.length = 0;
     this.spawn(bin);
@@ -141,12 +169,38 @@ export class MeshSupervisor {
     this.readyTimer = null;
     this.client.stop();
     const child = this.child;
-    if (!child) return this.exited;
-    const killTimer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
-    child.stdin?.end();
-    child.kill('SIGTERM');
-    await this.exited;
-    clearTimeout(killTimer);
+    if (child) {
+      const killTimer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
+      child.stdin?.end();
+      child.kill('SIGTERM');
+      await this.exited;
+      clearTimeout(killTimer);
+    } else {
+      await this.exited;
+    }
+    if (this.madeSocketDir) rmSync(this.madeSocketDir, { recursive: true, force: true });
+    this.madeSocketDir = null;
+  }
+
+  /**
+   * The socket's directory, when it is not the data directory: made 0700 if missing, and refused
+   * unless it is this user's and private. Someone who saw the name (a process's arguments are
+   * public) may make it first after a stop; then the mesh does not start rather than hand them the
+   * keys.
+   */
+  private prepareSocketDir(): MeshUnavailable | null {
+    const dir = dirname(this.socketPath);
+    if (resolve(dir) === resolve(this.opts.dataDir)) return null;
+    if (!existsSync(dir)) {
+      try {
+        mkdirSync(dir, { mode: 0o700 });
+        this.madeSocketDir = dir;
+      } catch (error) {
+        return { reason: 'unsafe-socket-dir', message: `the mesh socket's directory ${dir} could not be made: ${String(error)}` };
+      }
+    }
+    if (!privateDirectory(dir)) return { reason: 'unsafe-socket-dir', message: `the mesh socket's directory ${dir} is not a private directory of this user's` };
+    return null;
   }
 
   private spawn(bin: string): void {

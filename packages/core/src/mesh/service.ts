@@ -168,17 +168,32 @@ export class MeshService {
     return started;
   }
 
+  /** On the approving device, when the person starts "add a device": requests are taken until the answer's `expiresMs` */
+  async enrolOpen(ttlMs?: number): Promise<{ expiresMs: number }> {
+    return this.call('devices.enrolOpen', ttlMs === undefined ? {} : { ttlMs });
+  }
+
+  /** The person left "add a device": no more requests, and those waiting are refused */
+  async enrolClose(): Promise<void> {
+    await this.call('devices.enrolClose', {});
+  }
+
   async enrolPending(): Promise<MeshEnrolRequest[]> {
     return (await this.call('devices.enrolPending', {})).requests;
   }
 
-  /** On the approving device, with the code the person typed: signs the new device's certificate */
-  enrolApprove(code: string, options: { withPersonKey?: boolean; replaces?: string } = {}): Promise<{ device: string; name: string }> {
-    return this.call('devices.enrolApprove', { code, ...options });
+  /**
+   * On the approving device: signs the certificate of the request from `device` once `code` is the
+   * one the new device shows. The UI asks the person to type it from the new device's screen; the
+   * daemon never shows it on this side. A wrong code fails with `wrong-code`, and the third one
+   * refuses the request.
+   */
+  enrolApprove(device: string, code: string, options: { withPersonKey?: boolean; replaces?: string } = {}): Promise<{ device: string; name: string }> {
+    return this.call('devices.enrolApprove', { device, code, ...options });
   }
 
-  async enrolDeny(code: string): Promise<void> {
-    await this.call('devices.enrolDeny', { code });
+  async enrolDeny(device: string): Promise<void> {
+    await this.call('devices.enrolDeny', { device });
   }
 
   async revoke(device: string, reason?: string): Promise<void> {

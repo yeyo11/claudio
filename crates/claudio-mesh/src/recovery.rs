@@ -18,6 +18,7 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::devlist::Entry;
 use crate::keys::{now_ms, pk_hex, random_bytes, signed_msg, sk_from_hex, sk_hex};
@@ -116,11 +117,13 @@ impl RecoveryFile {
     }
 }
 
-fn derive(passphrase: &str, salt: &[u8], kdf: Kdf) -> Result<[u8; 32]> {
+/// The key and every plaintext buffer below are wiped when dropped, so the person key does not
+/// linger in freed memory after an export or a recovery.
+fn derive(passphrase: &str, salt: &[u8], kdf: Kdf) -> Result<Zeroizing<[u8; 32]>> {
     let params = Params::new(kdf.m_kib, kdf.t, kdf.p, Some(32)).map_err(|e| anyhow!("{e}"))?;
-    let mut key = [0u8; 32];
+    let mut key = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *key)
         .map_err(|e| anyhow!("argon2id: {e}"))?;
     Ok(key)
 }
@@ -157,9 +160,13 @@ pub fn seal(
         ciphertext: String::new(),
     };
     let key = derive(passphrase, &salt, kdf)?;
-    let body = serde_json::to_vec(&Sealed { person_key: sk_hex(person), entries, known })?;
+    let mut plain = Sealed { person_key: sk_hex(person), entries, known };
+    let body = serde_json::to_vec(&plain);
+    plain.person_key.zeroize();
+    let body = Zeroizing::new(body?);
     let aad = file.aad();
-    let sealed = XChaCha20Poly1305::new(&key.into())
+    let sealed = XChaCha20Poly1305::new_from_slice(&key[..])
+        .map_err(|_| anyhow!("a key of the wrong length"))?
         .encrypt(&XNonce::from(nonce), Payload { msg: &body, aad: &aad })
         .map_err(|_| anyhow!("sealing failed"))?;
     file.ciphertext = hex::encode(sealed);
@@ -186,11 +193,16 @@ pub fn open(text: &str, passphrase: &str) -> Result<Recovered> {
     let ciphertext = hex::decode(&file.ciphertext).context("ciphertext")?;
     let key = derive(passphrase, &salt, k)?;
     let aad = file.aad();
-    let body = XChaCha20Poly1305::new(&key.into())
-        .decrypt(&XNonce::from(nonce), Payload { msg: &ciphertext, aad: &aad })
-        .map_err(|_| anyhow!("wrong passphrase, or the file was changed"))?;
-    let sealed: Sealed = serde_json::from_slice(&body)?;
-    let person_key = sk_from_hex(&sealed.person_key)?;
+    let body = Zeroizing::new(
+        XChaCha20Poly1305::new_from_slice(&key[..])
+            .map_err(|_| anyhow!("a key of the wrong length"))?
+            .decrypt(&XNonce::from(nonce), Payload { msg: &ciphertext, aad: &aad })
+            .map_err(|_| anyhow!("wrong passphrase, or the file was changed"))?,
+    );
+    let mut sealed: Sealed = serde_json::from_slice(&body)?;
+    let person_key = sk_from_hex(&sealed.person_key);
+    sealed.person_key.zeroize();
+    let person_key = person_key?;
     if pk_hex(&person_key.public()) != file.person {
         bail!("the sealed key is not the person the file names");
     }

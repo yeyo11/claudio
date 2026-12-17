@@ -1,6 +1,7 @@
+import { lstatSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
-import { isRecord } from '@claudio/shared';
-import { MeshError, type MeshEvent, type MeshEventName, type MeshMethod, type MeshMethods } from './protocol.ts';
+import { errorMessage, isRecord } from '@claudio/shared';
+import { MESH_RESULT_GUARDS, MeshError, parseMeshEvent, type MeshEvent, type MeshMethod, type MeshMethods } from './protocol.ts';
 
 /*
  * The core's JSON-RPC 2.0 client of the `claudio-mesh` daemon: one JSON object per line on its Unix
@@ -8,24 +9,14 @@ import { MeshError, type MeshEvent, type MeshEventName, type MeshMethod, type Me
  * (`events.subscribe` is sent first on every connection). While started, a dropped connection is
  * dialled again with a backoff, so a daemon the supervisor restarts on the same socket is picked up
  * without anyone asking.
+ *
+ * Nothing is written on a connection until the socket file is known to be this user's: `identity.load`
+ * hands the daemon the keys, and a socket another user bound first must not get them. Every answer
+ * and event is checked against the protocol's shapes before it is handed on as its type.
  */
 
 /** The longest line accepted from the daemon; its own requests are capped at 1 MiB, a device list at 4 MiB */
 const MAX_LINE = 8 * 1024 * 1024;
-
-const EVENT_NAMES: ReadonlySet<string> = new Set<MeshEventName>([
-  'identity.keys',
-  'identity.revoked',
-  'devices.changed',
-  'enrol.request',
-  'enrol.resolved',
-  'enrol.completed',
-  'enrol.failed',
-  'presence.online',
-  'presence.offline',
-  'presence.refused',
-  'events.lagged',
-]);
 
 export interface MeshClientOptions {
   socketPath: string;
@@ -38,6 +29,10 @@ export interface MeshClientOptions {
   callTimeoutMs?: number;
   /** The wait before dialling again after `attempt` failures in a row; 50 ms doubling to 2 s by default */
   reconnectDelayMs?: (attempt: number) => number;
+  /** The user the socket file must belong to; this process's by default */
+  expectedUid?: number;
+  /** A connection was dropped unused because the socket is not this user's */
+  onRefusedSocket?(message: string): void;
 }
 
 interface Pending {
@@ -103,8 +98,11 @@ export class MeshRpcClient {
     });
   }
 
-  call<M extends MeshMethod>(method: M, params: MeshMethods[M]['params'], options: { timeoutMs?: number } = {}): Promise<MeshMethods[M]['result']> {
-    return this.send(method, params, options.timeoutMs) as Promise<MeshMethods[M]['result']>;
+  async call<M extends MeshMethod>(method: M, params: MeshMethods[M]['params'], options: { timeoutMs?: number } = {}): Promise<MeshMethods[M]['result']> {
+    const result = await this.send(method, params, options.timeoutMs);
+    const guard = MESH_RESULT_GUARDS[method];
+    if (!guard(result)) throw new MeshError('bad-answer', `the mesh daemon answered ${method} with a value of the wrong shape`);
+    return result;
   }
 
   /** A request without an id: the daemon runs it and answers nothing */
@@ -134,6 +132,12 @@ export class MeshRpcClient {
     this.buffer = '';
     socket.setEncoding('utf8');
     socket.on('connect', () => {
+      const refusal = this.untrustedSocket();
+      if (refusal) {
+        this.opts.onRefusedSocket?.(refusal);
+        socket.destroy();
+        return;
+      }
       void this.send('events.subscribe', {}, undefined, true).then(
         () => {
           if (this.socket !== socket) return;
@@ -162,6 +166,20 @@ export class MeshRpcClient {
       }, delay);
       this.retryTimer.unref?.();
     });
+  }
+
+  /** Why the socket must not be written to, or null when it is a socket of this user's */
+  private untrustedSocket(): string | null {
+    const uid = this.opts.expectedUid ?? process.getuid?.();
+    if (uid === undefined) return null;
+    try {
+      const stat = lstatSync(this.opts.socketPath);
+      if (!stat.isSocket()) return `${this.opts.socketPath} is not a socket`;
+      if (stat.uid !== uid) return `${this.opts.socketPath} is owned by uid ${stat.uid}, not ${uid}: nothing is sent to it`;
+      return null;
+    } catch (error) {
+      return `${this.opts.socketPath} cannot be checked: ${errorMessage(error)}`;
+    }
   }
 
   private dropped(wasUp: boolean): void {
@@ -206,9 +224,10 @@ export class MeshRpcClient {
       else pending.resolve(message.result ?? null);
       return;
     }
-    if (typeof message.method === 'string' && EVENT_NAMES.has(message.method)) {
-      const params = isRecord(message.params) ? message.params : {};
-      this.opts.onEvent?.({ event: message.method, params } as MeshEvent);
+    if (typeof message.method === 'string') {
+      // An event the protocol does not name, or whose params have another shape, is dropped
+      const event = parseMeshEvent(message.method, message.params);
+      if (event) this.opts.onEvent?.(event);
     }
   }
 }
