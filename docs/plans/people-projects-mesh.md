@@ -948,8 +948,16 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     delivery, no loss once an outbox keeps messages until acked, claims freed at TTL + grace after a
     cut. With Claudio's envelope, 14 of 14 injection samples with tools on did nothing. One finding
     outside the mesh: the CLI expands `@path` in text written to a chat's stdin, envelope or not,
-    attaching files without a tool call; tracked as its own issue, since agent messages and other
-    third-party text reach chats today.
+    attaching files without a tool call. Since agent messages and other third-party text reach
+    chats today, the fix went to `main` first (#284: every `@` in text that is not the person's own
+    is written as `\u0040`, [decisions/escape-at-mentions.md](../decisions/escape-at-mentions.md)),
+    released as 0.21.2 before this report was published (owner's choice).
+  - **Also merged:** #281 (the core wiring and the person's routes, #267), #283 (the person's
+    profile), #282 (S3: the daemon built, tested and shipped in CI and every package; the real-daemon
+    tests run in CI through `CLAUDIO_MESH_TEST_BIN`, which only they read).
+  - **Running:** the profile wired into Core with its routes (PC-Rati), forwarding between my devices
+    over iroh, phase 2's backend (PC-Rati), and phase 4's core side: claims, the wake policy and the
+    inbox (PC-Yeyo).
 
 ## Related
 
