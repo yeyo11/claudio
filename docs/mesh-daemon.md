@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T08:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -18,10 +18,10 @@ signed device list (enrol, rename, revoke), enrolment of a new device by code ov
 the person key, and presence between the person's devices. There are no shared projects yet: no op
 log, git refs or age encryption (phase 3).
 
-The core talks to it only through JSON-RPC 2.0 on a Unix socket. Nothing in the core, the routes,
-the shared types or the web uses it yet; the core's client and supervisor come next
-(`packages/core/src/mesh/`). It is not built by CI or packaged yet: that waits for the CI freeze to
-lift (plan §14, spike S3).
+The core talks to it only through JSON-RPC 2.0 on a Unix socket, through its client and supervisor
+in `packages/core/src/mesh/` ([The core side](#the-core-side)). Nothing in `Core`, the routes, the
+shared types or the web uses them yet. It is not built by CI or packaged yet: that waits for the CI
+freeze to lift (plan §14, spike S3).
 
 - Code: `crates/claudio-mesh/` (its own `Cargo.toml` and `Cargo.lock`, edition 2024, no workspace
   at the repository root). `iroh` 1.7 with only `tls-ring`, `tokio`, `postcard`, `serde_json`,
@@ -234,6 +234,110 @@ holdsPersonKey}`, `enrol.failed {reason}`, `presence.online {device, name}`,
 build's additions to the list the task named; the core needs them to show a request, refuse one,
 check a device now and replace a lost one.
 
+## The core side
+
+`packages/core/src/mesh/` runs the daemon and is the only code that talks to it. It is not wired
+into `Core` yet: the task that adds the routes builds a `MeshService`, starts it and stops it in
+`Core.shutdown`.
+
+| File | What it holds |
+| --- | --- |
+| `protocol.ts` | The methods, results, events and error reasons above, as types; `MeshError {reason, code}` |
+| `client.ts` | `MeshRpcClient`: one connection for calls and events, redialled with a backoff |
+| `supervisor.ts` | `MeshSupervisor`: finds the binary, runs it, restarts it, stops it |
+| `service.ts` | `MeshService`: the vault, the state the routes read, and the calls they make |
+
+### The client
+
+- One JSON object per line. Every connection sends `events.subscribe` first and counts as connected
+  only once it answered, so no event of a connection is missed between a call and its subscription.
+- Calls carry numeric ids; answers may come in any order. A call fails with a `MeshError` whose
+  `reason` is the daemon's `data.reason` (`bad-params` for `-32602`, `rpc` for any other error
+  without a reason), `timeout` after 30 s, or `disconnected` at once when no connection is up or when
+  it drops with the call in flight. Nothing is queued for a later connection: the caller sees the
+  daemon is not there.
+- While started, a dropped connection is dialled again: 50 ms doubling to 2 s. A daemon restarted
+  on the same socket is picked up the same way.
+- Events the protocol does not name are dropped; `notify` sends a request without an id.
+
+### The supervisor
+
+- **The binary** is the path a setting names (`binPath`, for the routes' task to wire) or
+  `CLAUDIO_MESH_BIN`. When neither names an executable file, `start` answers `unavailable:
+  no-binary` and nothing is spawned; the next `start` looks again, so a binary installed later is
+  found.
+- **It runs** `claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin [args]` with only
+  `PATH` and `HOME` from the server's environment. stdin stays open and unread, so a core that dies
+  without a word takes the daemon with it. The socket is `<data dir>/mesh.sock`, or
+  `claudio-mesh-<hash>.sock` in the temp directory when that path is longer than 100 bytes (a Unix
+  socket path holds 104 to 108). The daemon's stderr goes to the log, line by line.
+- **Ready** means the socket answered `events.subscribe`. A daemon that has not within 10 s is
+  killed and counts as dead.
+- **Restarts**: a daemon that exits unasked is started again after 0.5 s, doubling to 30 s. Five
+  restarts within a minute give it up as `unavailable: kept-dying` (the shape of the Collaborators
+  host).
+- **Stop**: stdin closed and SIGTERM, SIGKILL after 3 s, and `stop` waits for the exit. The daemon
+  removes its socket.
+
+### The service and the vault
+
+The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey` and `personKey`,
+hex) and nowhere else:
+
+- **Only a sealed vault.** When the vault writes plain values (an install without
+  `CLAUDIO_SECRET_KEY` or a key file), `start` answers `unavailable: vault-unsealed` and starts
+  nothing: the keys would sit on disk in clear. The desktop app and the Docker image have a key.
+- **Saved before the answer.** `createPerson`, `recoverFromFile` and `enrolStart` write the `keys`
+  of their result to the vault before they return, and an `identity.keys` event (an enrolment that
+  handed over the person key) is written as it arrives. The daemon always reports both keys, so the
+  entry is replaced whole; writes are chained, and an unchanged pair is not written again.
+- **Never passed on.** Results reach callers without `keys`, and `identity.keys` is not among the
+  events the service emits.
+- **Handed back at every connection.** The service reads `identity.status`; when the state is
+  `locked` (or `new` while the vault holds keys: the daemon's state file was lost), it calls
+  `identity.load` with the vault's keys and the host name as the device name. Only then does the
+  mesh read `running`, so no call races the load. A `locked` daemon whose keys the vault lacks, or
+  refused them (`state-mismatch`), reads `keysMissing` with the refusal in `loadError`: the device
+  can only be recovered or start over.
+
+`MeshService.status` is `{availability, unavailable, identity, keysMissing, loadError}`, where
+`availability` is `stopped`, `starting` (also while a restart or a redial runs), `running` or
+`unavailable`, and `identity` the last `identity.status`. The service re-reads it after
+`identity.revoked`, `enrol.completed`, `enrol.failed` and `devices.changed`.
+
+| Method | Daemon call |
+| --- | --- |
+| `start()`, `stop()`, `ready(timeoutMs)`, `on(listener)` | — |
+| `identity()` | `identity.status` |
+| `createPerson(personName, deviceName)` | `identity.createPerson` |
+| `exportRecoveryFile(passphrase)` → the file's text | `identity.exportRecoveryFile` |
+| `recoverFromFile(file, passphrase, deviceName)` | `identity.recoverFromFile` |
+| `devices()` | `devices.list` |
+| `enrolStart(qr, deviceName)` → `{code, deviceId, target}` | `devices.enrolStart` |
+| `enrolPending()`, `enrolApprove(code, {withPersonKey?, replaces?})`, `enrolDeny(code)` | `devices.enrol*` |
+| `revoke(device, reason?)`, `rename(device, name)` | `devices.revoke`, `devices.rename` |
+| `presence()`, `ping(device)` | `presence.list`, `presence.ping` |
+
+A call while the mesh is `stopped` or `unavailable` fails with reason `unavailable`.
+`on(listener)` receives the daemon's events (all but `identity.keys`) and `{event: 'status'}` on
+every change of the status.
+
+### Tests
+
+- `packages/core/test/mesh-client.test.ts`: the client against a fake socket server: results and
+  error reasons, notifications, events split across writes, answers out of order, timeouts, and a
+  connection dropped and a server gone and back.
+- `packages/core/test/mesh-service.test.ts`: the supervisor and the service over a fake daemon (a
+  Node script written at run time): no binary, an unsealed vault, keys sealed on disk and absent
+  from results and events, a `SIGKILL`ed daemon restarted and handed its keys, a stop that ends the
+  process and its socket, keys missing or refused, and a daemon given up as `kept-dying`.
+- `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
+  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. Three services on loopback
+  with relays off: a person created on A and its recovery file exported, B enrolled by the code,
+  both online, B's core restarted and B back online from its vault, and C recovered from the file
+  (after a wrong passphrase is refused). About 1.5 s with the daemon already built; a cold debug
+  build took 3 min 42 s on PC-Yeyo.
+
 ## Tests and measurements
 
 20 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
@@ -268,8 +372,9 @@ Measured on 2026-12-17 on PC-Yeyo (debug build, loopback, `cargo test -- --test-
 
 ## Not done yet
 
-- The core's client and supervisor (`packages/core/src/mesh/`), the *Me* page and the enrolment
-  screens (they wait for their design round), and §7.6's profile questions at enrolment.
+- Wiring `MeshService` into `Core` (the setting for the binary's path, the start, the stop in the
+  shutdown) and its routes; the *Me* page and the enrolment screens (they wait for their design
+  round), and §7.6's profile questions at enrolment.
 - CI and packaging (S3): cross-compiling and shipping the binary in the .deb, AppImage, Docker
   image and Electron.
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
