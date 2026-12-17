@@ -62,12 +62,19 @@ jobs:
           bash /tmp/claude-install.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # The output also goes to a file, uploaded with the screenshots, so a failed shard's whole log
-      # can be read rather than the tail GitHub's log view keeps. Inputs reach the shell through the
+      # The output also goes to a file, uploaded with the screenshots, so a shard's whole log can be
+      # read rather than the tail GitHub's log view keeps. Inputs reach the shell through the
       # environment, never through the script text, and only spec-name characters pass; the runner
-      # checks the shard itself (E2E_SHARD must be k/N)
+      # checks the shard itself (E2E_SHARD must be k/N).
+      # The limits nest, so a hang always ends with a name and an artifact rather than GitHub's kill
+      # of the job, which leaves neither (2026-12-17, docs/plans/ci-flaky-tests-2026-12.md): the run's
+      # own limit (E2E_TIMEOUT, 16 min, about twice a shard) ends it with the phase it was in; its
+      # watchdog (e2e/watchdog.mjs) 30 s later if the run could not; this step's limit at 18 min if
+      # even that failed; and the job's at 20, which leaves the uploads below their two minutes.
       - name: End-to-end (headless Chrome), shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+        timeout-minutes: 18
         env:
+          E2E_TIMEOUT: '960000'
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           E2E_SHOTS: e2e-shots
           E2E_TIMINGS: e2e-timings/timings-${{ matrix.shard }}.json
@@ -86,18 +93,22 @@ jobs:
 
       # Never fails the job: one slow run is noise, and the refresh decides on the median
       - name: Specs that ran at more than twice their timing
-        if: ${{ !cancelled() }}
+        if: always()
         run: node e2e/timings-update.mjs --drift e2e-timings/timings-*.json
 
+      # Every shard, green, red or stopped: its whole log (e2e.log) is the one trace a hang leaves, and
+      # a green shard's says how close each phase came to its limit. Screenshots exist only on a failure
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always()
         with:
           name: e2e-screenshots-${{ matrix.shard }}
           path: e2e-shots
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Every shard, green or red: e2e/timings-update.mjs rebuilds e2e/timings.json from these
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: always()
         with:
           name: e2e-timings-${{ matrix.shard }}
           path: e2e-timings
