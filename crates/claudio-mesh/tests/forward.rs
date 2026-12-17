@@ -273,6 +273,40 @@ fn answer(socket: &Path, id: &str, seen: &Seen) {
     }
 }
 
+/// A local HTTP/1.1 server on loopback answering every request with `page`, connections kept alive:
+/// the baseline a forwarded page is measured against.
+fn direct_http_server(page: &'static [u8]) -> std::net::SocketAddr {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(mut conn) = conn else { break };
+            conn.set_nodelay(true).unwrap();
+            thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                let mut got = Vec::new();
+                while let Ok(n) = conn.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    while let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                        got.drain(..end + 4);
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n",
+                            page.len()
+                        );
+                        if conn.write_all(&[head.as_bytes(), page].concat()).is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
 // ---- devices -----------------------------------------------------------------------------
 
 /// A created the person, B enrolled by its code; both online.
@@ -331,14 +365,42 @@ fn a_page_a_large_body_an_event_stream_and_a_websocket_reach_the_other_device() 
     assert!(who["from"]["person"].is_string());
     assert_eq!(who["headers"], json!({"accept": "application/json"}));
 
-    // Latency of a small page, kept-alive forwarding connection
-    let mut samples: Vec<Duration> = (0..200)
+    // Latency of a small page, kept-alive forwarding connection, against the same page asked
+    // directly of a local HTTP server on a kept-alive connection (what the entry core does for
+    // its own pages)
+    let direct = direct_http_server(br#"{"version":"test"}"#);
+    let mut conn = std::net::TcpStream::connect(direct).unwrap();
+    conn.set_nodelay(true).unwrap();
+    let mut direct_get = || {
+        conn.write_all(b"GET /api/meta HTTP/1.1\r\nhost: localhost\r\n\r\n").unwrap();
+        let mut buf = [0u8; 512];
+        let mut got = Vec::new();
+        while !got.ends_with(br#"{"version":"test"}"#) {
+            let n = conn.read(&mut buf).unwrap();
+            assert!(n > 0);
+            got.extend_from_slice(&buf[..n]);
+        }
+    };
+    for _ in 0..20 {
+        direct_get();
+        get(&a.socket, &b_id, "/api/meta").unwrap();
+    }
+    let mut direct_ms: Vec<Duration> = (0..300)
+        .map(|_| {
+            let t = Instant::now();
+            direct_get();
+            t.elapsed()
+        })
+        .collect();
+    let mut samples: Vec<Duration> = (0..300)
         .map(|_| {
             let t = Instant::now();
             get(&a.socket, &b_id, "/api/meta").unwrap();
             t.elapsed()
         })
         .collect();
+    timing("direct local HTTP page p50", percentile(&mut direct_ms, 0.5));
+    timing("direct local HTTP page p90", percentile(&mut direct_ms, 0.9));
     timing("forwarded page p50", percentile(&mut samples, 0.5));
     timing("forwarded page p90", percentile(&mut samples, 0.9));
 
