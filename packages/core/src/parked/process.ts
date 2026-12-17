@@ -51,6 +51,10 @@ export interface ParkedProcessInit {
 const PUNCH_BLOCK = 4096;
 /** How often the CLI is looked for after its wrapper was killed, until it is gone too */
 const CLI_GONE_POLL_MS = 50;
+/** How often a detaching server looks for the wrapper's hold on the FIFO before closing its own end */
+const INPUT_HANDOVER_POLL_MS = 20;
+/** The longest a detaching server keeps its end of the FIFO open for a wrapper that has not started */
+const INPUT_HANDOVER_MS = 10_000;
 
 const SIGNAL_NAMES = new Map<number, NodeJS.Signals>(Object.entries(constants.signals).map(([name, n]) => [n, name as NodeJS.Signals]));
 
@@ -90,9 +94,29 @@ class ParkedInput implements ChatProcessInput {
     return this.socket.write(text);
   }
 
-  mute(): void {
+  /**
+   * Writes nothing more, and closes this server's end of the FIFO once `held()` says the wrapper holds
+   * its own. A FIFO keeps its bytes only while some descriptor is open on it: a wrapper slow to start
+   * (a loaded machine) had not opened it yet when a shutdown closed the server's, the only one, and
+   * the kernel dropped the prompt just written. The CLI then waited for input that never came, and the
+   * turn never ended. Resolves once closed; after `waitMs` it closes all the same.
+   */
+  mute(held: () => boolean, waitMs: number): Promise<void> {
     this.muted = true;
-    this.socket.destroy();
+    if (held()) {
+      this.socket.destroy();
+      return Promise.resolve();
+    }
+    const until = Date.now() + waitMs;
+    return new Promise((resolve) => {
+      const poll = setInterval(() => {
+        if (!held() && Date.now() < until) return;
+        clearInterval(poll);
+        this.socket.destroy();
+        resolve();
+      }, INPUT_HANDOVER_POLL_MS);
+      poll.unref();
+    });
   }
 
   end(): void {
@@ -259,7 +283,24 @@ export class ParkedProcess extends EventEmitter implements ChatProcess {
     this.stopWatching();
     this.out?.stop();
     this.err?.stop();
-    this.stdin.mute();
+    this.inputReleased = this.stdin.mute(() => this.wrapperHoldsInput(), INPUT_HANDOVER_MS);
+  }
+
+  private inputReleased: Promise<void> = Promise.resolve();
+
+  /** Resolves once this server's end of the FIFO is closed: at a detach, not before the wrapper holds its own */
+  get released(): Promise<void> {
+    return this.inputReleased;
+  }
+
+  /**
+   * The wrapper opens the FIFO before it starts the CLI and writes the CLI's pid only after, so a pid
+   * file means the FIFO has a descriptor that outlives this server's. A wrapper that is gone will
+   * never hold it.
+   */
+  private wrapperHoldsInput(): boolean {
+    if (existsSync(this.file('pid'))) return true;
+    return this.pid === undefined || processEntry(this.pid) === null;
   }
 
   /** Starts handing over the CLI's lines: stdout with the offset after each, stderr as it comes. */

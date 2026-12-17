@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T01:30:00Z
+updated_at: 2026-12-17T15:00:00Z
 tags:
     - plan
     - ci
@@ -125,7 +125,70 @@ graph task whose worker was adopted goes on in the same attempt and is not run a
 waiting for the graph to end in one full test gate (Sluice job `1797450350519-1089444-f300b8`, the
 tree of #237, which does not touch it). It passed when the gate ran again, and passed 12 of 12 runs
 alone under load. It is the next candidate. Its graph ends only through a worker adopted after a
-restart, which is the ground of the watchdog race #223 fixed.
+restart, which is the ground of the watchdog race #223 fixed. It is taken below.
+
+### Adopt: a shutdown dropped the prompt it had just written
+
+- **Seen.** "a graph task whose worker was adopted goes on in the same attempt and is not run again"
+  timed out waiting for the graph to end, once in a full test gate. Its neighbour "a turn that ended
+  while no server was there is read from the replay…" fails the same way under load: it times out
+  waiting for the result written with nobody reading.
+- **Reproduced.** Alone, the test passed 12 of 12 under load, and so did runs with a delay forced
+  before the shutdown, before the restore or before the recovery. What reproduced it was the whole file,
+  four copies at a time pinned to two CPUs with two busy loops beside them. In two batches, 4 runs of
+  10 and 4 of 8 failed, on one of the two tests or the other. In a third batch of 8, none did.
+- **Looked at.** On a failure, the worker's `out.jsonl` was empty. Its `in.jsonl` recorded the
+  prompt as written, the `turn` file was there, and there was no `exit.code`. `ps` showed the fake CLI
+  alive for 20 s with no CPU time, waiting in `ep_poll`. It never read the prompt.
+- **Cause.** A FIFO keeps its bytes only while a descriptor is open on it. The server opens the FIFO
+  and writes the prompt at once, and the wrapper, a `sh` it has just spawned, opens its own end
+  later. These tests shut the server down right after the turn starts. On a loaded machine the
+  shutdown's `detach` closed the server's descriptor before the shell had run, and that descriptor was
+  the only one. The kernel dropped the prompt with it. The wrapper then opened an empty FIFO, and
+  the CLI waited for input that never came. The same holds outside the tests: a restart right after a
+  chat starts loses its first message.
+- **Fix.** On `detach`, `ParkedInput.mute` stops writing at once, as before, but closes the
+  descriptor only once the wrapper holds its own. A pid file means the wrapper holds it, since the
+  wrapper opens the FIFO before it starts the CLI and writes the pid after. A wrapper that is gone
+  never will. The wait lasts at most 10 s. `ParkedProcess.released` resolves when the descriptor is
+  closed, and `ChatManager.stopAll` waits for it, so a server that exits after its shutdown does not
+  close the descriptor early through its own exit.
+- **Proved.** A new test forces the trigger: "a prompt written just before the server lets go,
+  while the wrapper has not opened its end of the input yet, still reaches the CLI". It starts the
+  wrapper under a `sh` on `PATH` that sleeps for a second, checks the prompt is written and that there
+  is no pid file yet, and lets go. Without the fix it timed out in 2 runs of 2 (the CLI never answers).
+  With it, it passes. Under the load that reproduced the flake, the whole file then passed 24 of 24
+  (all 15 tests each time), where 8 of the 18 runs of the first two batches had failed without it.
+
+### Adopt: the second server read the row after the first had exited
+
+- **Seen.** "two servers starting at once never both adopt one process" failed once on CI with
+  `adopted, adopted` (run 49971874584, `unit-core (1/2)`, PR #258, which changes only
+  `e2e/timings.json`). It was the first CI run after #256. It failed in no other of the last 60 CI
+  runs. The `ERR_IPC_CHANNEL_CLOSED` in the same log comes from the terminal host of a
+  `terminals-lifetime` test, whose test passed. It is not part of this failure.
+- **A regression from #256?** No. #256 changed only what happens when a server lets go of its
+  processes. In this test the parent lets go after `parked.cli()` has read the `pid` file, so `mute`
+  finds the wrapper holding the FIFO and closes at once, as before. The two children only adopt. The
+  race has been in the test since it was written in #157.
+- **Cause.** The test's, not the product's. Each child is a server that busy-waits to a common
+  instant, reads the row, calls `adopt` and exits at once. A child scheduled late, past the moment the
+  other had adopted *and exited*, read a row whose owner was a dead process. Taking a process over
+  from a dead owner is what adoption is for, so it adopted too. That is two adoptions one after the
+  other, not two at once. The guarded `take` was never crossed: when both children read the row
+  together, one answers `taken` or `held`.
+- **Reproduced.** A delay of 300 ms forced in the second child, between the common instant and its
+  read, failed the test 2 of 2 with the CI's own `adopted, adopted`. A diagnostic line showed the late
+  child reading `owner` = the first child's pid, about 300 ms after that child had exited. Unforced,
+  24 runs of the test under load (4 copies pinned to two CPUs, two busy loops) passed. The children
+  reached the read up to 17 ms late, and a child took about 10 ms from its answer to its exit. CI's
+  window was the same, only wider.
+- **Fix.** Each child answers and then stays up until the parent closes its stdin. The parent does
+  that once both have answered, so a late reader always finds a live owner. The product is
+  unchanged, since the property this test guards held all along.
+- **Proved.** With the forced delay kept, the test passed 3 of 3 alone and 20 of 20 under load. In
+  every run one child answered `adopted` and the late one `held`. With the delay taken out, the whole
+  file passed 20 of 20 under load (all 15 tests each time).
 
 ## The browser half
 
@@ -142,6 +205,7 @@ shards at once through Sluice's `e2e` gate.
 | Claude CLI install, `curl` exit 35 | 49264457032 (shard 4/4), a branch without #223 | A TLS handshake cut short while downloading `install.sh`. That download had no retry. | Fixed by #223 (`--retry 5 --retry-all-errors`). The downloads inside the pinned `install.sh` still have no retry; see "Left open". |
 | `docker` job, `429 Too Many Requests` from `auth.docker.io` | 49905138566 and other runs of 2026-12-16 | Docker Hub's anonymous limit on the runners' shared IPs. | Fixed in #242: the base image comes from `public.ecr.aws/docker/library/node`, with the same digest. |
 | `e2e/specs/motion.spec.mjs`, "the terminal draws its cursor at off" | Not on CI: this round's own whole-suite run (Sluice job `1797458280506-1089444-327d6e`) | The spec found the cursor drawn and read it again in a second look. Right after the panel opens, xterm can leave the cursor out of the next render. | Fixed in #246: the cursor and its blink are read in the wait that finds it. Its terminal step alone, under a 6x throttle, failed 10 of 12 before and passed 10 of 10 after. |
+| `e2e/harness.test.mjs`, "a spec that hangs trips its limit…" ("Chrome did not expose a debugging port in 30 s") | 49932856183 (`static`, the runner's own tests) | The job's first Chrome start, cold after `docker build`, beside the smoke-test container: Chrome had a fixed 30 s where the API has 120 s while it lives. | Fixed in this change, below. |
 
 No e2e spec failed on CI after #223 landed (2026-12-14 15:38) except `search.spec`, by a scan of every
 failed or rerun CI run since then.
@@ -178,6 +242,38 @@ copies of the spec under a 6x throttle failed 6 of 6, and then 5 of 6, each with
 waiting for: click [role=listbox] [role=option]". With the waits, 10 copies passed 10 of 10, and 6
 more passed 6 of 6 earlier. The copies cleared the project's folder between runs, because a project
 name cannot be created twice in one sandbox.
+
+### The runner's first Chrome start, cold after the image build
+
+Run 49932856183, job `static`, step "The e2e runner's own tests": "a spec that hangs trips its limit
+and leaves no browser or server behind" failed with "the spec never started: … Chrome did not expose
+a debugging port in 30 s". Chrome printed only dbus noise, which every headless start on the runner
+prints. It was the job's first Chrome start, right after `docker build` and the image smoke test,
+with the smoke-test container still running. The API's boot before it took about 30 s, where it
+usually takes a few. Every later Chrome start of the same step was fast and the step's other 20
+tests passed.
+
+- **Cause.** The waits did not match. The runner gave the API 120 s to start while the process lived
+  ([e2e waits](e2e-harness-waits.md)), but gave Chrome a fixed 30 s, though a cold runner slows both
+  the same way. The harness test had its own fixed 120 s for the spec to start, shorter than the
+  runner's two limits together. Nothing recorded how long Chrome took, so a slow start went unseen
+  until it failed.
+- **Fix.**
+  - `e2e/driver.mjs`: `waitForDebuggingPort` gives Chrome the API's margin, 120 s
+    (`E2E_CHROME_START_TIMEOUT`), while Chrome lives. It fails at once, with Chrome's exit code and
+    output, when Chrome exits or cannot be spawned.
+  - `e2e/run.mjs` logs `- Chrome answered on its debugging port in N s` on every run, so a start
+    that creeps toward its limit shows in the CI logs before it fails one.
+  - `e2e/harness.test.mjs` waits for the spec to start until the runner exits (reported at once),
+    within 300 s, which outlasts both of the runner's own limits.
+  - `ci.yml`'s `static` job removes the smoke-test container (`docker rm -f`, `if: always()`)
+    before the runner tests, so they no longer share the runner with an idle Claudio.
+- **Proof.** Three new tests drive the wait with a stand-in Chrome. A slow one that keeps printing
+  dbus noise and exposes its port after 2 s, by the stderr line or by the file, is waited for. One
+  that exits is reported in about 0.4 s with its code and output, under a 120 s limit. A live,
+  silent one fails at its limit, naming the limit and the knob. The cold start itself was not
+  reproduced locally: it needs a cold page cache, which takes root to force. The new log line is
+  there to measure it on CI.
 
 ### Left open
 

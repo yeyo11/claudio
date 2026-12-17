@@ -347,6 +347,8 @@ function within(work, ms, what) {
 // Generous on purpose: a loaded machine (CI running suites side by side, shards starting together)
 // has taken well over 20 s to boot `pnpm`, `tsx` and the API. A server that died is reported at once.
 const SERVER_START_LIMIT_MS = envMs('E2E_SERVER_START_TIMEOUT', 120_000);
+// The same margin for Chrome, for the same reason; a Chrome that exits is reported at once (e2e/driver.mjs)
+const CHROME_START_LIMIT_MS = envMs('E2E_CHROME_START_TIMEOUT', 120_000);
 
 /**
  * Resolves once the API answers. `/api/health` is the probe because it is cheap and never measures
@@ -542,7 +544,9 @@ let browser;
 try {
   await waitForServer();
   // Chrome chooses its debugging port, so a second suite can run beside this one given its own E2E_PORT
-  browser = await launch({ baseUrl, port: Number(process.env.E2E_CDP_PORT ?? 0), shotsDir: process.env.E2E_SHOTS });
+  browser = await launch({ baseUrl, port: Number(process.env.E2E_CDP_PORT ?? 0), shotsDir: process.env.E2E_SHOTS, startLimitMs: CHROME_START_LIMIT_MS });
+  // On the record, so a start creeping toward its limit shows in CI logs before it fails one
+  console.log(`- Chrome answered on its debugging port in ${(browser.startMs / 1000).toFixed(1)} s`);
   for (const { file, spec, error } of ordered) {
     if (error) {
       failed++;

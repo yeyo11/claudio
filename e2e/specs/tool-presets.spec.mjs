@@ -2,6 +2,7 @@
 // Settings, the shipped ones are restored after an edit, and the New chat form offers the presets
 // beside the choice of MCP servers and says which one applies when none is picked. Starting a chat needs a logged-in CLI,
 // so what a chat runs with is covered by the core tests, not here.
+import { eventually } from './eventually.mjs';
 export default async ({ page, api, check }) => {
   const shipped = (await api.get('/config/tool-presets')).body.presets;
   check(shipped.some((p) => p.id === 'read-only') && shipped.every((p) => p.builtIn), 'the shipped presets are listed');
@@ -19,8 +20,8 @@ export default async ({ page, api, check }) => {
 
   // The default is picked in Settings and named by the New chat form
   await page.select('[aria-label="Default preset"]', 'E2E docs');
-  await page.sleep(600);
-  check((await api.get('/config/tool-presets')).body.defaultPresetId === 'e2e-docs', 'the default preset is stored');
+  const defaulted = await eventually(async () => (await api.get('/config/tool-presets')).body.defaultPresetId === 'e2e-docs');
+  check(defaulted, 'the default preset is stored');
   check((await page.eval(`return document.querySelector('[role=tabpanel] tbody')?.textContent ?? ''`)).includes('Default'), 'the default is marked in the list');
 
   await page.goto('/chats/new', 1200);
@@ -46,16 +47,20 @@ export default async ({ page, api, check }) => {
   await page.goto('/settings/extensions/tool-presets', 1200);
   await page.click('button', 'Restore shipped presets', 500);
   await page.eval(`const d=document.querySelector('[role=dialog],[role=alertdialog]');[...d.querySelectorAll('button')].find(b=>/restore/i.test(b.textContent)).click();return true`);
-  await page.sleep(1000);
-  const restored = (await api.get('/config/tool-presets')).body;
+  const restored = await eventually(async () => {
+    const body = (await api.get('/config/tool-presets')).body;
+    return body.presets.find((p) => p.id === 'read-only')?.name === readOnly.name ? body : null;
+  }) ?? (await api.get('/config/tool-presets')).body;
   const back = restored.presets.find((p) => p.id === 'read-only');
   check(back?.name === readOnly.name && JSON.stringify(back.allowedTools) === JSON.stringify(readOnly.allowedTools), 'the shipped preset is back as it ships');
   check(restored.presets.some((p) => p.id === 'e2e-docs') && restored.defaultPresetId === 'e2e-docs', 'restoring left our preset and the default alone');
 
   await page.click('button[aria-label="Remove E2E docs"]', undefined, 500);
   await page.eval(`const d=document.querySelector('[role=dialog],[role=alertdialog]');[...d.querySelectorAll('button')].find(b=>/remove/i.test(b.textContent)).click();return true`);
-  await page.sleep(1000);
-  const after = (await api.get('/config/tool-presets')).body;
+  const after = await eventually(async () => {
+    const body = (await api.get('/config/tool-presets')).body;
+    return body.presets.some((p) => p.id === 'e2e-docs') ? null : body;
+  }) ?? (await api.get('/config/tool-presets')).body;
   check(!after.presets.some((p) => p.id === 'e2e-docs'), 'the preset is removed after confirmation');
   check(after.defaultPresetId === null, 'removing the default preset clears the default');
 };
