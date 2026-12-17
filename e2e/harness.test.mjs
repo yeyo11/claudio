@@ -49,14 +49,19 @@ let nextPort = Number(process.env.E2E_HARNESS_PORT) || 8900 + (process.pid % 25)
 
 /**
  * Runs the real runner over one spec, or over `specs` (file name → source). `beforeEnd(ctx)` is
- * called once the spec says it started (a file it writes), while the browser is up.
+ * called once the spec says it started (a file it writes), while the browser is up. `timings` is the
+ * run's e2e/timings.json (the runner reads it beside its specs directory); `env` may name files in
+ * the run's directory as `DIR/...`, which `after(dir)` reads before the directory is removed.
  */
-async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}, beforeEnd }) {
+async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}, beforeEnd, timings, after }) {
   const dir = mkdtempSync(join(resolve(tmpdir()), 'claudio-harness-test-'));
   const tmp = join(dir, 'tmp');
   const specs = join(dir, 'specs');
   mkdirSync(tmp);
   mkdirSync(specs);
+  if (timings) writeFileSync(join(dir, 'timings.json'), JSON.stringify(timings));
+  env = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v.replace(/^DIR\//, `${dir}/`)]));
+  const started = Date.now();
   const ready = join(dir, 'ready');
   for (const [name, source] of Object.entries(sources)) writeFileSync(join(specs, name), source.replaceAll('READY', JSON.stringify(ready)));
   const port = nextPort;
@@ -97,8 +102,13 @@ async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}
   const answering = await Promise.all(Array.from({ length: PORTS_PER_RUN }, (_, i) => fetch(`http://127.0.0.1:${port + i}/api/system`).then(() => true, () => false)));
   const survivors = { chrome: alive(profiles()), server: answering.some(Boolean) };
   const sandboxLeft = readdirSync(tmp).filter((e) => e.startsWith('claudio-e2e-') && !e.startsWith('claudio-e2e-chrome-'));
-  rmSync(dir, { recursive: true, force: true });
-  return { ...result, output, during, survivors, sandboxLeft };
+  const seconds = (Date.now() - started) / 1000;
+  try {
+    after?.(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return { ...result, output, during, survivors, sandboxLeft, seconds };
 }
 
 /** Longer than the runner's own limits on the API's start and on Chrome's, 120 s each, together */
@@ -550,16 +560,6 @@ test('SIGTERM to a sharded run closes every shard’s browser and server', { ski
   assert.deepEqual(r.sandboxLeft, []);
 });
 
-test('the run limit of a sharded run closes every shard’s browser and server', { skip }, async () => {
-  // A spec that hangs in each shard, both within their own limit: only E2E_TIMEOUT in the parent ends them
-  const r = await run({ specs: { 'hang-a.spec.mjs': hang, 'hang-b.spec.mjs': hang }, env: { E2E_SHARDS: '2', E2E_SPEC_TIMEOUT: '600000', E2E_TIMEOUT: '30000' }, beforeEnd: () => {} });
-  assert.equal(r.code, 1, r.output);
-  assert.match(r.output, /the e2e run exceeded 30s/);
-  assert.ok(r.during.length > 0);
-  assert.deepEqual(r.survivors, { chrome: [], server: false });
-  assert.deepEqual(r.sandboxLeft, []);
-});
-
 test('outside CI the runner refuses to start unless inside a Sluice job or with E2E_ALLOW_LOCAL=1, and starts nothing', { skip }, async () => {
   const spec = probes['a.spec.mjs'];
   // This test itself runs inside Sluice's `test` gate, whose SLUICE_JOB the refused runs must not see
@@ -579,4 +579,37 @@ test('outside CI the runner refuses to start unless inside a Sluice job or with 
   assert.equal(allowed.code, 0, allowed.output);
   const queued = await run({ specs: { 'a.spec.mjs': spec }, env: { CI: '', SLUICE_JOB: 'job-1', E2E_ALLOW_LOCAL: '' } });
   assert.equal(queued.code, 0, queued.output);
+});
+
+test('a CI shard split in two parts: a hang fails by name at its recorded time’s limit, one that keeps its own at the run’s derived limit, and every part’s browser and server close', { skip }, async () => {
+  // CI's shape: E2E_SHARD=k/N with E2E_SHARDS=2. Each part gets one spec. a-hang has a recorded second,
+  // so it is held to the floor (3 s here) whatever it declares; b-hang keeps its declared 600 s, so only
+  // the part's run limit, 1 × its 1 s predicted + 30 s, can end it. The margin leaves the API and
+  // Chrome room to boot on a loaded machine
+  const fixed = `export const fixedTimeout = true;\n${hang}`;
+  let merged = null;
+  let parts = [];
+  const r = await run({
+    specs: { 'a-hang.spec.mjs': hang, 'b-hang.spec.mjs': fixed },
+    timings: { 'a-hang.spec.mjs': 1, 'b-hang.spec.mjs': 1 },
+    env: { E2E_SHARD: '1/1', E2E_SHARDS: '2', E2E_SPEC_TIMEOUT: '600000', E2E_SPEC_TIMEOUT_MIN: '3000', E2E_TIMEOUT_FACTOR: '1', E2E_TIMEOUT_MARGIN: '30000', E2E_TIMINGS: 'DIR/out/timings-1.json' },
+    beforeEnd: () => {},
+    after: (dir) => {
+      const out = join(dir, 'out');
+      if (existsSync(out)) parts = readdirSync(out);
+      if (existsSync(join(out, 'timings-1.json'))) merged = JSON.parse(readFileSync(join(out, 'timings-1.json'), 'utf8'));
+    },
+  });
+  assert.equal(r.code, 1, r.output);
+  assert.match(r.output, /- 2 parts in parallel/);
+  assert.ok(r.during.length > 0, 'a Chrome was running while the specs hung');
+  assert.match(r.output, /✗ a-hang\.spec\.mjs\n  a-hang\.spec\.mjs took longer than 3s\n  its limit: 3 × its 1 s in e2e\/timings\.json/);
+  assert.match(r.output, /\[part \d\] the e2e run exceeded 31s \(1 × 1 s predicted \+ 30 s \(E2E_TIMEOUT_FACTOR, E2E_TIMEOUT_MARGIN\)\) in spec b-hang\.spec\.mjs/);
+  // The runner's own limit ended it, not the watchdog's 30 s later nor the parent's after that
+  assert.doesNotMatch(r.output, /watchdog: /);
+  assert.ok(r.seconds < 31 + 25, `the run ended ${r.seconds.toFixed(1)} s after it started`);
+  assert.deepEqual(parts, ['timings-1.json'], 'one timings file for the shard, its parts folded in');
+  assert.deepEqual(merged, {}, 'neither spec passed, so neither has a time');
+  assert.deepEqual(r.survivors, { chrome: [], server: false });
+  assert.deepEqual(r.sandboxLeft, []);
 });

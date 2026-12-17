@@ -25,13 +25,18 @@ pnpm test         # unit tests (shared, core, mcp, web, ui, chat-ui, desktop) + 
 sluice run e2e -v -- [specs]  # browser suite here, through Sluice's queue (see below); agents use `verify`
 pnpm build && E2E_ALLOW_LOCAL=1 pnpm e2e <spec>  # outside the queue, only for a person watching one spec
                          # E2E_SPEC_TIMEOUT (180000 ms) and E2E_TIMEOUT (1500000 ms) bound a spec and the run
+                         # a spec timed in e2e/timings.json gets E2E_SPEC_TIMEOUT_FACTOR (3) times it, at least
+                         # E2E_SPEC_TIMEOUT_MIN (60000 ms), never above its own; 0 or `fixedTimeout` keeps its own
+                         # E2E_TIMEOUT_FACTOR (off; CI 1.5) lowers the run's limit to that times its predicted
+                         # seconds plus E2E_TIMEOUT_MARGIN (90000 ms) for the boots
                          # E2E_SERVER_START_TIMEOUT (120000 ms) bounds the wait for the API's /api/health
                          # a watchdog process stops a phase past its limit, an event loop stalled for
                          # E2E_STALL_TIMEOUT (120000 ms) or memory under E2E_MIN_FREE_MEMORY (0.05)
                          # for 20 s, by name (e2e/watchdog.mjs); E2E_WATCHDOG=off runs unwatched
                          # E2E_SHARDS=N runs N isolated shards side by side (default: cores/2, at most 4);
-                         # E2E_SHARD=k/N runs only shard k, as each CI job does (split: e2e/timings.json)
-                         # E2E_TIMINGS=<file> writes each passed spec's seconds there (one file per shard)
+                         # E2E_SHARD=k/N runs only shard k, as each CI job does (split: e2e/timings.json);
+                         # with E2E_SHARDS=M beside it, shard k runs as M parts side by side (CI: 2)
+                         # E2E_TIMINGS=<file> writes each passed spec's seconds there (the parts' folded in)
 E2E_ALLOW_LOCAL=1 E2E_LIVE=1 pnpm e2e chat # specs that talk to Claude (logged-in CLI, costs a few tokens)
 pnpm media        # re-record docs/media (needs pnpm build first)
 ```
@@ -93,7 +98,9 @@ holds a real conversation with Claude (streamed reply, follow-up turn, stop) usi
 ### Keeping the shard timings fresh
 
 CI cuts the suite into six shards, longest spec first into the lightest shard, by the seconds in
-`e2e/timings.json` (`e2e/shards.mjs`). The split is only as good as that table. By 2026-12-16 it had
+`e2e/timings.json` (`e2e/shards.mjs`), and each job cuts its shard again into two parts that run side
+by side, each with its own sandbox, server and Chrome
+([decisions/e2e-two-parts-per-shard.md](decisions/e2e-two-parts-per-shard.md)). The split is only as good as that table. By 2026-12-16 it had
 gone five weeks without a refresh: thirteen specs were missing and one was `0.0`, so each weighed the
 median (13.6 s), and one shard ran about four minutes longer than the others. Three things keep it true
 now:
