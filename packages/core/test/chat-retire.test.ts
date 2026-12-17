@@ -218,7 +218,7 @@ test('a spawn that throws at once ends the execution it began, and a new chat it
   }
 });
 
-test('stopping every chat waits for their processes, and kills one that ignores SIGTERM once the grace is over', async () => {
+test('stopping every chat waits for their processes, kills one that ignores SIGTERM once the grace is over, and resolves once it has closed', async () => {
   const scratch = tempConfig().dataDir;
   const bin = join(scratch, 'stubborn-claude.mjs');
   const ready = join(scratch, 'ready');
@@ -231,11 +231,15 @@ test('stopping every chat waits for their processes, and kills one that ignores 
     const chat = runs.start({ prompt: 'hello', cwd: config.workspaceDir, keepAlive: false });
     pid = await until(() => runs.get(chat.id)?.pid, 'the process to start');
     await until(() => existsSync(ready), 'the process to ignore SIGTERM');
+    // Its close is where a chat writes how it ended, so it must come before the stop resolves: the
+    // caller closes the database right after, and a write landing later was lost
+    let closed = false;
+    runs.on('process-closed', () => (closed = true));
     const started = Date.now();
     await runs.stopAll(400);
     assert.ok(Date.now() - started >= 350, 'it waited for the grace before giving up on SIGTERM');
-    const stubborn = pid;
-    await until(() => !alive(stubborn), 'the stubborn process to be killed');
+    assert.equal(closed, true, 'the killed process had closed, and its chat written, when the stop resolved');
+    assert.equal(alive(pid), false);
   } finally {
     // Whatever the outcome, the stub that ignores SIGTERM does not outlive the test
     if (pid !== null && alive(pid)) process.kill(pid, 'SIGKILL');

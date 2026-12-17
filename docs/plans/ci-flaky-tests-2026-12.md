@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T15:00:00Z
+updated_at: 2026-12-17T20:00:00Z
 tags:
     - plan
     - ci
@@ -40,6 +40,9 @@ harsher share of CPU than CI's 4-vCPU runner with four packages testing at once.
 | `apps/api/test/accounts.test.ts`, "refreshing reads the CLI itself…" (ENOENT on an account's `secret`) | 43761065257 | The same race: a removal whose `rm` failed had already deleted the secret and kept the record, a ghost the next refresh read. | Fixed with the one above, in #234. |
 | `packages/core/test/chat-delivery.test.ts`, S-10 (ENOTEMPTY removing the data dir) | 49862023737 | Product: `Core.shutdown()` resolved with a save of `accounts.json` still under way. | Fixed in #235. |
 | `packages/core/test/live-chat-guards.test.ts`, "holds the first message until the guard has armed" | 49834109805 | Test: it polled for a state that lives only while the process does. | Fixed in #237. |
+| `packages/core/test/parked-holds.test.ts`, "an adopted chat's CLI keeps calling the API with its old token…" | 49978602172, 49971874584, 49862023737 | Test: it read the CLI's `/proc/<pid>/environ` while the CLI was still in its `execve`, when the file reads empty. | Fixed here, see below. |
+| `packages/core/test/collab-sync.test.ts`, "three installs: sync of every kind…" (`timed out waiting for Cleo syncs Ana too`) | 49997361103 | Product, on the minimal preset: a joiner signed in by a relaying member kept no address for the owner, and the owner had none for it. | Fixed here, see below. |
+| `chats: saving the chats failed: statement has been finalized` (logged, not a failure) | 49997361103 and others | Mostly tests closing the database before their chats' processes close. Once the product's: `stopAll()` resolved before the CLI it killed had closed. | `stopAll()` fixed here; the test noise left. |
 | `packages/core/test/limit-holds.test.ts`, "a wait for a reset days away sleeps…" | 43694514861 | The test compared the next look with now instead of with the last look. | Fixed by #144 (2026-11-15), the day of the run, which did not have it yet. |
 
 ### Accounts: the removal raced every listing
@@ -190,6 +193,98 @@ restart, which is the ground of the watchdog race #223 fixed. It is taken below.
   every run one child answered `adopted` and the late one `held`. With the delay taken out, the whole
   file passed 20 of 20 under load (all 15 tests each time).
 
+### Parked holds: the CLI's environment read in the middle of its exec
+
+- **Seen.** "an adopted chat's CLI keeps calling the API with its old token…"
+  (`packages/core/test/parked-holds.test.ts`) failed at its first assertion,
+  `token.startsWith(CHAT_TOKEN_PREFIX)`, in `unit-core (1/2)` of runs 49978602172, 49971874584 and
+  49862023737, and passed on other runs of the same trees. The test reads the token the way the CLI
+  holds it, from `/proc/<cli pid>/environ`. The read did not throw, so the file was there and its
+  content had no `CLAUDIO_API_TOKEN=agc_…` in it.
+- **Not a neighbour.** Each test file runs in its own process. The test has its own `tempConfig()`
+  data dir, and the CLI's environment is built in `ChatManager` from the server's, with any inherited
+  `CLAUDIO_API_TOKEN` deleted and a freshly minted one set. Nothing another test does reaches it.
+- **Cause.** The test's. The wrapper writes the CLI's `pid` file right after its fork, before the
+  CLI's program runs, and `parked.cli()` accepts that pid as soon as its parent is the wrapper. The
+  fixture CLI starts through `#!/usr/bin/env node`, so the pid goes through two `execve`s. While the
+  kernel replaces a process's image, `/proc/<pid>/environ` reads **empty**: the new memory map is in
+  place before its environment bounds are set. A probe (a background job started by `sh` and read in
+  a loop from the moment its pid is written) saw this in every run: about 1 ms after the fork, after
+  reads that held the token, with `/proc/<pid>/exe` already `node`. That window lasts microseconds
+  when the CPU is free. On a loaded runner the exec can be preempted inside it, and the test's single
+  read landed there.
+- **The product is right.** It never reads the token back from the process. A token is checked
+  against the hash in the process's row, bound to the pid and the start time. Neither changes across
+  an exec. `claudioChildren()` (`processes.ts`) also reads `environ`, as a snapshot. A process caught
+  mid-exec is left out of that one listing, which errs on the safe side.
+- **Reproduced.** Unforced, the test passed 10 of 10 on one CPU with four busy loops. By the time
+  `start()` returns, the exec is usually over. Forced: the CLI was started through a shim that sleeps
+  100 ms and then `exec`s the fixture, the CLI's pid was taken the moment it was forked, and the
+  test's read was repeated for 400 ms with the same assertion on each read. The test failed 5 of 5,
+  each time on a read with no token.
+- **Fix.** Before it reads the environment, the test waits until the CLI has written to its output.
+  A line there means the process runs its own program, past every exec. The assertion is unchanged.
+- **Proved.** The same forced reproduction, with the wait added, passed 25 of 25 on one CPU with four
+  busy loops. The whole file passed 20 of 20 on two CPUs with four busy loops (all 11 tests each
+  time).
+
+### Collaborators: a joiner signed in through a relay could not find the owner again
+
+- **Seen.** "three installs: sync of every kind, live, a relayed join…"
+  (`packages/core/test/collab-sync.test.ts`) failed in `unit-core (2/2)` of run 49997361103 with
+  `timed out waiting for Cleo syncs Ana too`, after 37.5 s. The rest of the test takes about 8 s, so
+  the runner was not slow: one wait never ended.
+- **Cause.** The product's, on the minimal preset (no relay, no discovery), which the tests and the
+  e2e harness use. There an install dials a peer only by a ticket it was told (a `hello` carries one)
+  or over a connection already open (`reachable` in `service.ts`). Cleo joins while Ana, the owner,
+  is offline. Ben holds her request, Ana comes back and accepts it. Cleo's pass over her waiting
+  joins asks Ana (by the invite's ticket) and Ben for the chain. When the chain that signs her in
+  came from Ben while no connection to Ana was open, Cleo held no address for Ana: her runs failed
+  with `no address is known for the peer`, retried with backoff, for ever. Ana could not dial Cleo
+  either, as she had never heard from her. The invite in Cleo's hands carried Ana's ticket all along,
+  and it was dropped with the pending join.
+- **What closed the connection.** A trace of the failing run showed it: Cleo's first dial to Ana,
+  made while Ana was offline, completed when Ana came back on the same port. In the same
+  millisecond, a request that had waited on that dial for longer than the test's `idleMs` (3 s)
+  gave up and called `stalled`, which closes every connection to the peer, the new one included. In
+  production `idleMs` (30 s) is longer than the dial's own timeout (20 s), so this window is the
+  test's, but any dropped connection at that moment leaves the same dead end.
+- **Reproduced.** Unforced, on all 16 CPUs, 4 copies at a time: 1 failure in 16 runs, with the CI's
+  exact message, and in 6 of the 16 Cleo logged `no address` for Ana at least once (she recovered
+  only because a connection happened to be open). Pinning to 1 or 2 CPUs did not reproduce it: the
+  timing needs a fast machine, as on CI. Forced (a temporary line that closed Cleo's connection to Ana
+  when a relayed join completed): 3 of 4 runs failed with the same message.
+- **Fix.** `packages/core/src/collab/service.ts`: when a join completes, the joiner keeps the tickets
+  its invite carries (the owner's, and those of the members it names) as where to dial them, unless a
+  `hello` already told it one. Cleo then dials Ana herself, and her `hello` gives Ana her ticket.
+- **Proof.** A new test with an in-process network, "a member signed in through a relay while her way
+  to the owner was down reaches the owner by the invite, without discovery"
+  (`collab-join-answer.test.ts`), cuts the way between Cleo and Ana before Ana accepts. It failed 2 of
+  2 before the fix and passes after. The forced reproduction passed 12 of 12 with the fix.
+  `collab-sync.test.ts` passed 36 of 36 after it (24 on all CPUs, 4 at a time, and 12 pinned to 2
+  CPUs, 4 at a time), and no run logged `no address` for Ana.
+
+### Chats: "statement has been finalized" in the unit logs
+
+- **Seen.** The same shard logged `chats: saving the chats failed: statement has been finalized` 39
+  times, after tests of many files. It is `ChatManager.persist` writing a chat after the database it
+  writes to was closed.
+- **Mostly the tests'.** Most tests end with `runs.stopAll()` without awaiting it, then `db.close()`.
+  A chat writes how it ended when its process closes, which happens after that. The write fails,
+  `persist` keeps the chat dirty and logs it, and nothing else is affected. In production
+  `Core.shutdown()` awaits `stopAll()` before it closes the database.
+- **And once the product's.** "stopping every chat waits for their processes…"
+  (`chat-retire.test.ts`) awaits `stopAll()` and still logged it. `stopAll()` sends SIGKILL to a CLI
+  that ignored SIGTERM for the whole grace period, then resolved without waiting for it to close. So
+  in `Core.shutdown()` the chat's last write came after `db.close()`, and was lost.
+- **Fix.** `stopAll()` now waits for the processes it killed to close, bounded by the same grace
+  period. The test checks that the killed process has closed (its `process-closed` event, which
+  comes right before the write) when `stopAll()` resolves. It failed 3 of 3 before and passed 3 of 3
+  after, and the message is gone from its run.
+- **Left as it is.** Making every test await `stopAll()` was tried: it touched about 45 files and
+  still left 21 of the messages in core, from tests that close the store under other services. They
+  are noise, not failures. The tests were not changed.
+
 ## The browser half
 
 The e2e specs and CI steps that failed on CI and passed on a rerun of the same commit, read the same
@@ -206,6 +301,7 @@ shards at once through Sluice's `e2e` gate.
 | `docker` job, `429 Too Many Requests` from `auth.docker.io` | 49905138566 and other runs of 2026-12-16 | Docker Hub's anonymous limit on the runners' shared IPs. | Fixed in #242: the base image comes from `public.ecr.aws/docker/library/node`, with the same digest. |
 | `e2e/specs/motion.spec.mjs`, "the terminal draws its cursor at off" | Not on CI: this round's own whole-suite run (Sluice job `1797458280506-1089444-327d6e`) | The spec found the cursor drawn and read it again in a second look. Right after the panel opens, xterm can leave the cursor out of the next render. | Fixed in #246: the cursor and its blink are read in the wait that finds it. Its terminal step alone, under a 6x throttle, failed 10 of 12 before and passed 10 of 10 after. |
 | `e2e/harness.test.mjs`, "a spec that hangs trips its limit…" ("Chrome did not expose a debugging port in 30 s") | 49932856183 (`static`, the runner's own tests) | The job's first Chrome start, cold after `docker build`, beside the smoke-test container: Chrome had a fixed 30 s where the API has 120 s while it lives. | Fixed in this change, below. |
+| Shard `e2e (1/6)` ran until GitHub killed the job at 20 min, with no log and no artifact | 49989813113 (workflow_dispatch on `main`, 1e7bcc5b) | Not found: no trace survived. What was ruled out, and why the next one will name itself, below. | Made loud in this change: a watchdog process, a run limit under the job's, a log uploaded from every shard. |
 
 No e2e spec failed on CI after #223 landed (2026-12-14 15:38) except `search.spec`, by a scan of every
 failed or rerun CI run since then.
@@ -275,7 +371,83 @@ tests passed.
   reproduced locally: it needs a cold page cache, which takes root to force. The new log line is
   there to measure it on CI.
 
+### A shard that hung silently
+
+Run 49989813113, job `e2e / e2e (1/6)` (154090552120), on 1e7bcc5b. Every step up to "Install
+Claude Code" passed by 06:12:06Z. The step "End-to-end (headless Chrome), shard 1 of 6" ran until
+GitHub killed the job at its 20 minutes (06:31:36Z): about 1,170 s where that shard takes 450 to
+470 s. The job was marked done at 06:36:36Z, 5 minutes later, which is GitHub's cancel timeout: the
+step's processes did not end on the cancellation's signals either. Its five sibling shards passed,
+and the same split (#258's timings) passed on every other run of the day, about 30 shard-1 runs since
+00:17Z. A scan of every e2e job since 2026-12-10 (420 jobs) finds no other shard over 863 s.
+
+Nothing of it survived. The job log is gone (`BlobNotFound`), the screenshots upload ran only
+`if: failure()` and the timings upload only `if: ${{ !cancelled() }}`, and a timeout counts as a
+cancellation, so neither ran. The steps after it show no start at all.
+
+- **Why nothing fired.** The runner's limits were all timers of the process that hung, and the one
+  for the whole run, `E2E_TIMEOUT` (25 min), sat above the job's `timeout-minutes: 20`, so it could
+  never fire first. The per-spec limit cannot explain it either: the longest limits of that shard
+  (`merge` and `ui-overlays`, 600 s; `a11y-projects`, 300 s) put a spec that ran out its limit at
+  about 900 to 1,050 s into the step, and then the runner stops. So the hang sat outside every spec
+  timer, or kept the runner's event loop from running its timers, or starved the machine.
+- **What was checked and ruled out.**
+  - Every await of `e2e/run.mjs` outside a spec's `within()`: the API's start and restart (bounded,
+    120 s, each probe 5 s), the tab's reset and a failure's screenshots (each DevTools call 60 s),
+    stopping a server (synchronous, at most about 5 s). Not bounded: Chrome's own HTTP endpoints
+    (`/json` at launch, up to 60 tries with no timeout each; `/json/new` and `/json/close` for a
+    peer's tab) and the DevTools socket's opening, which waits for an `open` or an `error` that a
+    stuck handshake never sends. Each is now bounded (10 s a request, 15 s of tries, 60 s for the
+    socket). None of them shows a way to fail on CI, but each could hang without a timer.
+  - The 19 specs: no loop without an end (`eventually`, the specs' own `until`, `waitFor` all check
+    their deadline on each turn), no `timeout` export longer than 600 s. The synchronous calls are
+    bounded: `merge`'s `DatabaseSync` with `busy_timeout = 15000`, and `git` through `spawnSync` /
+    `execFileSync` on local repositories, with stdin closed.
+  - Something holding the step's pipe (`pnpm e2e | tee`) after the runner exits: the runner starts
+    its servers and Chrome with their own stdout ignored and stderr piped to itself, never to the
+    step's pipe, so none of them can keep `tee` waiting.
+  - Reproduction, on 1e7bcc5b through Sluice's `e2e` gate, each run on a tree of its own so none was
+    a cache hit: the 19 specs of that shard passed 4 of 4 (19 of 19 each, 234 to 495 s with the
+    build); its five fakeCli specs alone, behind the restart, passed 3 of 3 (213 to 223 s); with every
+    tab throttled 4 times (`E2E_CPU_THROTTLE`'s default set to 4 in a scratch commit), 16 specs passed,
+    `a11y-projects` in 143 s and `ui-overlays` in 113 s, before the job was cancelled at 605 s with
+    `merge` running because the session that queued it ended (a SIGTERM from the queue, not a hang).
+    No spec ran near its limit and no phase stalled.
+  - CI's history: the same split passed about 30 times on 2026-12-17 alone, so the hang is rare and
+    may be the runner's (a VM that stalls takes its log with it, and the steps after the hung one
+    never started), but nothing proves that either.
+- **What happens now.** The shard is watched from a second process, and every limit sits under the
+  job's, so the next hang fails with its name, a list of the processes, and an artifact:
+  - `e2e/watchdog.mjs` runs `e2e/run.mjs` as its child. The runner writes each phase it enters
+    (server start, Chrome launch, server restart, each spec, teardown) to the log as
+    `- HH:MM:SS +Ns <phase>: started (limit N s)` and to a pipe of the watchdog's (fd 3,
+    synchronously), with the process groups it starts, the directories it removes, and a beat every
+    second. The watchdog stops the run when a phase outlives its limit by 30 s, when the beat stops
+    for 120 s (`E2E_STALL_TIMEOUT`: a synchronous call that never returns), when the machine has had
+    less than 5 % of its memory available for 20 s (`E2E_MIN_FREE_MEMORY`), or when the run is 30 s
+    past `E2E_TIMEOUT` and did not stop itself. It prints why, with the phase and how long it ran,
+    then every process of the run with its state, what it waits in (`wchan`) and its memory, and the
+    machine's five largest processes. It sends SIGTERM, then SIGKILL after 10 s, stops every group
+    the runner reported and removes its directories, and exits 1. Every two minutes it also logs the
+    phase, the free memory and the load.
+  - The runner's own run-limit message names the phase it was in.
+  - `e2e.yml` sets `E2E_TIMEOUT` to 16 min, the step's `timeout-minutes` to 18 and the job's stays
+    20, so the run's own limit, then the watchdog, then the step's limit each come before GitHub's
+    kill of the job, and the uploads have 2 min. The log (`e2e-shots/e2e.log`, in
+    `e2e-screenshots-<k>`) and the timings are uploaded `if: always()`, from every shard.
+- **Proof.** `e2e/watchdog.test.mjs` tests the decisions on a clock passed in, and `supervise` against
+  stand-in runners: one blocked in `Atomics.wait` (stopped in about 3 s with a 1.5 s stall limit,
+  its group stopped and its directory removed), one in a phase nobody bounds while its loop turns,
+  one on a machine short of memory, and one that exits on its own and keeps its code.
+  `e2e/harness.test.mjs` has the real runner meet a spec that blocks its event loop for good: it
+  fails naming `spec probe.spec.mjs`, with no Chrome, server or sandbox left. The whole suite passed
+  through the watchdog (Sluice job `1797491265410-1089444-74ba42`, 112 of 112).
+
 ### Left open
+
+- **The cause of the shard that hung (49989813113).** Not reproduced and not found. The next one
+  stops at 16 min with its phase named, the processes of the run listed and `e2e.log` uploaded:
+  read that first (`gh run download <id> -n e2e-screenshots-<k>`).
 
 - **The installer's own downloads.** `install.sh` (pinned by checksum) fetches the manifest and the
   binary with a bare `curl -fsSL`, with no retry. A TLS blip there would still fail a shard. It has not
@@ -284,4 +456,4 @@ tests passed.
 
 ## Related
 
-[[plans/ci-flaky-tests-2026-11-09.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]
+[[plans/ci-flaky-tests-2026-11-09.md]] · [[collaborators.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]

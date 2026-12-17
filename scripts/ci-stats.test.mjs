@@ -70,6 +70,19 @@ test('time to first red is the first failed job, named with its failed step; the
   assert.equal(stats.timeToGreen.all.n, 0);
 });
 
+test('a job its own timeout killed counts as red, a run a newer push superseded does not', () => {
+  const stats = computeStats([
+    // The e2e shard is killed at its 20-minute limit: GitHub says cancelled, and the gate fails
+    run(1, [[job('static', 'success', 0, 6), job('e2e / e2e (1/6)', 'cancelled', 1, 21), job('test', 'failure', 21, 21.1)]]),
+    // A newer push cancels the whole run: the gate is cancelled too
+    run(2, [[job('static', 'cancelled', 0, 3), job('e2e / e2e (1/6)', 'cancelled', 1, 3), job('test', 'cancelled', 3, 3)]]),
+  ]);
+  assert.equal(stats.timeToFirstRed.n, 1);
+  assert.equal(stats.timeToFirstRed.p50, 21, "from the first job's start to the killed job's end");
+  assert.deepEqual(stats.firstRedBy.map((r) => r.what), ['e2e (shard)']);
+  assert.equal(stats.timeToGreen.all.n, 0);
+});
+
 test('a failed attempt followed by a green one on the same run is a flake event; a fix push is not', () => {
   const failed = [job('checks', 'failure', 0, 9, { steps: [step('Run pnpm test', 'failure', 1, 9)] }), job('test', 'failure', 9, 9)];
   const green = [job('checks', 'success', 30, 47), job('test', 'success', 47, 47)];
