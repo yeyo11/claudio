@@ -341,9 +341,11 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     const shell = await api.post('/terminals', { projectId });
     check(shell.status === 201, `a terminal was opened (${shell.status} ${JSON.stringify(shell.body)})`);
     terminalId = shell.body?.id ?? null;
+    // Read in the same look that finds the cursor drawn: right after the panel opens, xterm can draw
+    // it and leave it out of the next render, so a second read a moment later missed it at times
     const cursor = `
       const el = document.querySelector('.term .xterm-rows .xterm-cursor');
-      return { cursor: !!el, blink: !!document.querySelector('.term .xterm-cursor-blink') };`;
+      return el ? { cursor: true, blink: !!document.querySelector('.term .xterm-cursor-blink') } : null;`;
     for (const level of ['full', 'subtle', 'off']) {
       await page.eval(`localStorage.setItem('claudio-motion', '${level}');`);
       // The panel is the only desktop surface of a terminal: the status bar's item opens it
@@ -353,9 +355,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       await page.waitFor(`return !!document.querySelector('.term .xterm-helper-textarea')`, { label: 'the panel attaches a terminal' });
       await page.emulateFocus();
       await page.focus('.term .xterm-helper-textarea');
-      await page.waitFor(`return !!document.querySelector('.term .xterm-rows .xterm-cursor')`, { label: 'the panel draws the cursor' });
-      const seen = await page.eval(cursor);
-      check(seen.cursor, `the terminal draws its cursor at ${level}`);
+      const seen = await page.waitFor(cursor, { label: `the terminal draws its cursor at ${level}` });
       if (level === 'full') {
         check(seen.blink, 'the cursor blinks at full');
       } else {
