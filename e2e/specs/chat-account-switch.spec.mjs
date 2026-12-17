@@ -87,6 +87,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     check(listed.filter((r) => r.current).length === 1, 'the chat\'s own account is the one checked radio');
     await page.shot('chat-account-switch-menu');
     await clickRow('e2e-sw-limited');
+    // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
     await sleep(500);
     check((await detail(first.body.id)).account === start, 'choosing the exhausted account changes nothing');
 
