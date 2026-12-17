@@ -1166,7 +1166,14 @@
             "type": "null"
           }
         ],
-        "description": "Null until something was read"
+        "description": "Null until something was read. For an account signed in as the same Claude account as others (`sameAs`) it is the one reading of the limit they share: the newest, or the one that says it is out"
+      },
+      "sameAs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The other accounts signed in as the same Claude account (the same `accountUuid` and organisation in what the CLI wrote): one subscription with one usage limit, which rotation counts once. Absent when there is none, and always for `token` and `api-key` accounts, which carry no such identity."
       },
       "config": {
         "$ref": "#/components/schemas/AccountConfig",
@@ -32248,7 +32255,7 @@
             "type": "null"
           }
         ],
-        "description": "The account once the sign-in succeeded"
+        "description": "The account once the sign-in succeeded; for a `duplicate`, the account already here it is the same as"
       }
     },
     "required": [
@@ -32270,9 +32277,10 @@
       "succeeded",
       "failed",
       "expired",
-      "cancelled"
+      "cancelled",
+      "duplicate"
     ],
-    "description": "`expired`: the CLI waited for a code the person never pasted and the sign-in was stopped"
+    "description": "`expired`: the CLI waited for a code the person never pasted and the sign-in was stopped. `duplicate`: a new account signed in as a Claude account that is already here; it was not kept (its dir and the credentials the sign-in wrote are removed), and `account` is the one already here."
   },
   "AccountsRefreshResult": {
     "type": "object",

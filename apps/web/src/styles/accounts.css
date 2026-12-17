@@ -54,6 +54,12 @@
   color: var(--text);
 }
 
+/* Nothing broke: two cards are one Claude account, which the person tidies up */
+.account-notice.is-warn {
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+}
+
 .account-id {
   flex: 1;
   display: flex;

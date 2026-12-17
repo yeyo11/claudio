@@ -58,6 +58,36 @@ test('the card draws a bar for the session, the week and each model-scoped weekl
   assert.equal((html.match(/class="meter-track"/g) ?? []).length, 3);
 });
 
+test('a card that is the same Claude account as another says so in warn, with an icon and words, and offers removing the added one', async () => {
+  setLanguage('en');
+  await i18n.changeLanguage('en');
+  const card = (a: Account): string =>
+    renderToStaticMarkup(<AccountCard account={a} current={false} busy={false} onToggle={() => undefined} onRemove={() => undefined} onSignInAgain={() => undefined} sameAs="me@example.com (default)" />);
+  const added = card(account({ id: 'acc-1', sameAs: ['default'] }));
+  assert.match(added, /<span class="badge badge-warn"><svg[^>]*lucide-users[^]*?Same account/, 'the warn tag pairs an icon with its word');
+  assert.match(added, /account-notice is-warn[^>]*>This is the same Claude account as me@example\.com \(default\)\. They share one usage limit/);
+  assert.match(added, /aria-label="Remove duplicate: me@example\.com"/);
+  // The CLI's own login is never the one offered for removal
+  const own = card(account({ id: 'default', sameAs: ['acc-1'] }));
+  assert.match(own, /account-notice is-warn/);
+  assert.doesNotMatch(own, /Remove duplicate|badge-warn/);
+  // An account with no twin says nothing of the kind
+  assert.doesNotMatch(await render(account()), /Same account|Remove duplicate/);
+});
+
+test('the duplicate notice reads in Spanish from Spain', async () => {
+  setLanguage('es');
+  await i18n.changeLanguage('es');
+  const html = renderToStaticMarkup(
+    <AccountCard account={account({ id: 'acc-1', sameAs: ['default'] })} current={false} busy={false} onToggle={() => undefined} onRemove={() => undefined} onSignInAgain={() => undefined} sameAs="me@example.com (predeterminada)" />,
+  );
+  assert.match(html, /Misma cuenta/);
+  assert.match(html, /Es la misma cuenta de Claude que me@example\.com \(predeterminada\)/);
+  assert.match(html, /Quitar duplicada/);
+  setLanguage('en');
+  await i18n.changeLanguage('en');
+});
+
 test('credits that were never set up say nothing, and ones that were turned off say so', async () => {
   assert.doesNotMatch(await render(account()), /Credits|credits/);
   assert.match(await render(account({ limits: limit({ credits: credits({ everEnabled: true }) }) })), /No extra credits/);

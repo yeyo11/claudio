@@ -138,7 +138,11 @@
     },
     "noLimitsToken": "The CLI gives no usage for a token. Limits show here once a chat runs on this account.",
     "onCredits": "Using credits",
-    "reservedFor": "Keeps headroom for {{projects}} while it has work"
+    "reservedFor": "Keeps headroom for {{projects}} while it has work",
+    "duplicate": "Same account",
+    "duplicateHint": "This is the same Claude account as {{names}}. They share one usage limit, and rotation counts them as one.",
+    "removeDuplicate": "Remove duplicate",
+    "removeDuplicateFor": "Remove duplicate: {{name}}"
   },
   "toast": {
     "heldOut": "{{name}} is out of rotation",
@@ -214,6 +218,8 @@
     "starting": "Asking Claude Code for the sign-in page…",
     "failed": "The sign-in did not finish.",
     "expired": "The sign-in link expired.",
+    "duplicate": "This Claude account is already here, as {{name}}. Nothing was added.",
+    "duplicateHint": "To add another account, sign out of claude.ai in the browser first, or sign in from another browser profile.",
     "newLink": "Get a new link",
     "tryAgain": "Try again",
     "expiresIn": "expires in {{left}}"
