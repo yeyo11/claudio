@@ -15,6 +15,8 @@ import type { DecisionEngine } from './decisions/engine.ts';
 import { DocumentPathError, pathSegments } from './document-paths.ts';
 import type { ClaudioEventInput } from './events.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
+import type { MemorySearchQuery } from './memory-search/index.ts';
+import { MAX_QUERY_LENGTH } from './memory-search/query.ts';
 import { pasted, PASTED_NOTE } from './prompt-rules.ts';
 import { actorOf } from './work-item-rows.ts';
 import { PERSON, WorkItemError } from './work-item-validation.ts';
@@ -53,12 +55,17 @@ export interface JournalServiceDeps {
   decisions?: Pick<DecisionEngine, 'ask'>;
   /** The Lessons section of a project's runs; it opens the handoff and counts against its cap */
   lessons?: (projectId: string) => LessonSection;
+  /** The memory index's search, to put the entries that match a run's item first; without it the handoff is newest first */
+  search?: (query: MemorySearchQuery) => { hits: ReadonlyArray<{ ref: string; score: number }> };
 }
 
-/** What a run is about, for `journal.relevance`: the card or task it is handed the journal for */
+/** What a run is about: the card or task it is handed the journal for */
 export interface JournalTopic {
   title: string;
   criteria: string[];
+  description?: string | null;
+  /** The item itself: entries about it rank higher in the search */
+  itemId?: string | null;
 }
 
 /** Most relevant first: what the engine scored an entry decides only where it stands in the handoff */
@@ -66,6 +73,14 @@ const RELEVANCE_RANK: Record<string, number> = { essential: 3, relevant: 2, rela
 /** As many entries as the point's question batch holds (`points.ts`); older ones follow, newest first */
 const RELEVANCE_ENTRIES = 40;
 const RELEVANCE_LINES_MAX = 240;
+/** The search's own ceiling (`MEMORY_SEARCH_LIMIT_MAX`): the best matches, then the newest */
+const SEARCH_ENTRIES = 50;
+const JOURNAL_REF = 'journal:';
+/**
+ * Below this a hit matched only words every entry holds (`the`, `and`: FTS5 has no stop words), whose
+ * BM25 weight is clamped to about zero; it says nothing about the work and is left to the newest-first tail.
+ */
+const SEARCH_SCORE_MIN = 1e-3;
 
 /** What {@link JournalService.handoff} hands a flow run: the prompt text and what it holds. */
 export interface JournalHandoff {
@@ -109,6 +124,16 @@ interface EntryRow {
 }
 
 const KINDS: Record<JournalEntryKind, true> = { closed: true, decision: true, memory: true, note: true };
+
+/** The search query for a run's item: its title, description and criteria, kept under the search's length cap */
+function topicQuery(topic: JournalTopic): string {
+  const text = [topic.title, topic.description ?? '', ...topic.criteria].map((part) => part.trim()).filter(Boolean).join('\n');
+  if (text.length <= MAX_QUERY_LENGTH) return text;
+  // Cut at a word boundary: half a word would search for a word nobody wrote
+  const cut = text.slice(0, MAX_QUERY_LENGTH);
+  const space = cut.search(/\s\S*$/);
+  return space > 0 ? cut.slice(0, space) : cut;
+}
 
 export class JournalService {
   private readonly sql: DatabaseSync;
@@ -156,15 +181,20 @@ export class JournalService {
   }
 
   /**
-   * The handoff for a run about `topic`. With `journal.relevance` active the engine only orders the
-   * newest entries by how much the topic needs them; this code still renders, wraps and cuts them to
-   * the byte budget, so nothing the engine says can grow the handoff or drop the wrapper. Anything
-   * short of a confident answer is {@link handoff}.
+   * The handoff for a run about `topic`: the journal entries the memory search ranks best for the
+   * item's title, description and criteria first, then the newest, inside the same byte budget
+   * (docs/plans/people-projects-mesh.md §6.4). With `journal.relevance` active the engine then orders
+   * the head of that list by how much the topic needs each entry; this code still renders, wraps and
+   * cuts them to the byte budget, so nothing the engine says can grow the handoff or drop the
+   * wrapper. Anything short of a confident answer keeps the search's order, and a search that finds
+   * nothing or fails is {@link handoff}.
    */
   async handoffFor(projectId: string, topic: JournalTopic): Promise<JournalHandoff> {
-    const rows = this.recent(projectId);
+    const ranked = this.ranked(projectId, topic);
+    const rows = ranked ?? this.recent(projectId);
+    const order = ranked ? 'the ones that match this work first, then the newest' : 'newest first';
     const engine = this.deps.decisions;
-    if (!engine || rows.length < 2) return this.hand(projectId, rows);
+    if (!engine || rows.length < 2) return this.hand(projectId, rows, order);
     try {
       const head = rows.slice(0, RELEVANCE_ENTRIES);
       const outcome = await engine.ask(
@@ -183,18 +213,47 @@ export class JournalService {
         },
         { projectId },
       );
-      if (!outcome.act || !outcome.answers) return this.hand(projectId, rows);
+      if (!outcome.act || !outcome.answers) return this.hand(projectId, rows, order);
       const answers = outcome.answers;
       const rank = (row: EntryRow): number => {
         const answer = answers[row.id];
         return answer?.kind === 'score' ? (RELEVANCE_RANK[answer.value] ?? 1) : 1;
       };
-      // Array.sort is stable: equal scores keep the newest first
+      // Array.sort is stable: equal scores keep the order they came in, the search's or the newest first
       const ordered = [...head].sort((a, b) => rank(b) - rank(a));
       return this.hand(projectId, [...ordered, ...rows.slice(RELEVANCE_ENTRIES)], 'the ones this work needs most first');
     } catch {
-      return this.hand(projectId, rows);
+      return this.hand(projectId, rows, order);
     }
+  }
+
+  /**
+   * The project's journal entries that match `topic` best, then the newest not among them; null when
+   * there is no search, nothing to ask it or nothing it found, so the caller keeps the newest first.
+   * A search that fails is the same null: the handoff never waits on, or breaks with, the index.
+   */
+  private ranked(projectId: string, topic: JournalTopic): EntryRow[] | null {
+    const search = this.deps.search;
+    if (!search) return null;
+    const q = topicQuery(topic);
+    if (!q) return null;
+    let ids: string[];
+    try {
+      const { hits } = search({ q, projectId, levels: ['project'], kinds: ['journal'], limit: SEARCH_ENTRIES, itemId: topic.itemId ?? null });
+      ids = hits.filter((h) => h.score > SEARCH_SCORE_MIN && h.ref.startsWith(JOURNAL_REF)).map((h) => h.ref.slice(JOURNAL_REF.length));
+    } catch {
+      return null;
+    }
+    if (!ids.length) return null;
+    // The index is derived and may lag a removal: only rows that still exist, and of this project
+    const found = this.sql
+      .prepare(`SELECT * FROM journal_entries WHERE project_id = ? AND id IN (${ids.map(() => '?').join(', ')})`)
+      .all(projectId, ...ids) as unknown as EntryRow[];
+    if (!found.length) return null;
+    const byId = new Map(found.map((row) => [row.id, row]));
+    const best = ids.flatMap((id) => byId.get(id) ?? []);
+    const taken = new Set(best.map((row) => row.id));
+    return [...best, ...this.recent(projectId).filter((row) => !taken.has(row.id))];
   }
 
   /** The newest rows, as many as could ever fit the cap */

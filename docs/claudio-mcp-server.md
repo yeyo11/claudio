@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-17T03:00:00Z
 tags:
     - mcp
     - assistant
@@ -13,7 +13,7 @@ tags:
 Claudio ships a small MCP server, named **`claudio`**, so a chat can look things up in the wrapper that
 runs it: "how is AGN-12 going?", "why did the verification of orchestration 7 fail?". The CLI starts it
 from a config file Claudio hands over with `--mcp-config`, and it calls the REST API at
-`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 26 read tools (CW-6, `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, and `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md)), thirty-two
+`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 28 read tools (CW-6, `memory_search` and `memory_get` of [memory-search.md](memory-search.md), `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, and `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md)), thirty-two
 write tools (CW-17, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)) and seven reads of
 teammates' shared copies (R13, [below](#teammates-shared-copies)). What they answer, how a large
 answer is cut and which routes they may call were set by
@@ -58,6 +58,8 @@ sent: encoded or not, a URL resolves them, and the call would reach a route the 
 | `list_agents` | the agents a new chat in a project can start as (`GET /projects/:id/agents`): `name`, `description`, `source` (`project`, `user`, `plugin`), `plugin`, `tools`; the `agent` that `start_chat` takes |
 | `list_flow_runs` | a project's flow runs, filtered by agent, role, status, item |
 | `get_journal` | a project's journal |
+| `memory_search` | what Claudio remembers, best match first: journal entries, work items, `CLAUDE.md` files, rules and the CLI's auto-memory, from `GET /memory/search` or, with `project`, `GET /projects/:id/memory/search`; `query` (keywords, in English), `levels`, `kinds`, `limit` (10 by default, 50 at most). A hit is `ref`, `level`, `kind`, `projectId`, `title`, `label`, `snippet`, `path`, `itemId`, `updatedAt`, without the score ([memory-search.md](memory-search.md)) |
+| `memory_get` | one memory entry whole by the `ref` of a hit, with `text` for the `snippet` (`GET /memory/entries/:ref`) |
 | `list_documents` | a project's documents tree, two folder levels deep unless `depth` (1–16) says otherwise; a folder below it says `more: true` |
 | `read_document` | one file, a page of lines at a time: `offset` (lines skipped) and `limit` (default 200, at most 2 000); the answer says `lines: { from, to, total }` and `nextOffset` while there is more |
 | `list_chats` | the chats, filtered by project, state, origin; 25 unless `limit` (at most 50) says otherwise |

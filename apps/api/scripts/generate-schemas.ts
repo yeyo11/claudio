@@ -19,7 +19,7 @@ const ROOT_TYPES = [
   'Orchestration', 'OrchestrationSummary', 'OrchestrationSpec', 'OrchestrationTimings', 'PlanRequest', 'PlanDraftSummary', 'PermissionRequest', 'PermissionDecision', 'ResumeOrchestrationRequest',
   'SettingsDoc', 'InstructionsDoc', 'McpServerEntry', 'McpServerHealth', 'ConfigResource',
   'ConfigFileRoot', 'ConfigFileNode', 'ConfigFileContent', 'WriteConfigFileRequest',
-  'MemoryFile', 'MemoryProjectSummary', 'PluginsOverview', 'AvailablePlugin', 'PluginActionRequest', 'CliTextResult',
+  'MemoryFile', 'MemoryProjectSummary', 'MemorySearchResult', 'MemorySearchHit', 'MemoryEntry', 'MemoryLevel', 'MemoryEntryKind', 'PluginsOverview', 'AvailablePlugin', 'PluginActionRequest', 'CliTextResult',
   'Attachment',
   // Ephemeral workspaces (docs/plans/headless-image.md, D7)
   'Workspace', 'CreatedWorkspace', 'WorkspaceSkippedEntry', 'CreateWorkspaceRequest', 'WorkspaceRefusalCode',

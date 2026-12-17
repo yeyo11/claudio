@@ -6663,6 +6663,64 @@ export interface MemoryProjectSummary {
   lastUpdated: string | null;
 }
 
+// ---------- Memory search ----------
+
+/**
+ * Whose a remembered fact is (docs/plans/people-projects-mesh.md §6.0): `project` is the project's
+ * own (journal, its `CLAUDE.md` and rules, its work items), `user` the person's across projects (the
+ * user-level `CLAUDE.md` and rules), `machine` what the CLI learnt on this device (its auto-memory
+ * files under each account's config dir).
+ */
+export type MemoryLevel = 'project' | 'user' | 'machine';
+
+/**
+ * What an indexed entry is: a journal entry, a work item (title, description, criteria and
+ * comments), an instructions file (`CLAUDE.md`), a rule file (`.claude/rules/*.md`, or the user's
+ * `rules/`) or a file of the CLI's auto-memory.
+ */
+export type MemoryEntryKind = 'journal' | 'item' | 'instructions' | 'rule' | 'memory';
+
+/** One search result, best first. `snippet` is the passage of the body that matched. */
+export interface MemorySearchHit {
+  /** Stable id of the entry, for `GET /memory/entries/:ref`: `journal:<id>`, `item:<id>` or `file:<hash>` */
+  ref: string;
+  level: MemoryLevel;
+  kind: MemoryEntryKind;
+  /** The project it belongs to; null for user memory and for auto-memory of no imported project */
+  projectId: string | null;
+  title: string;
+  /** A journal entry's kind (`decision`, `note`…), an item's key, a file's name */
+  label: string | null;
+  snippet: string;
+  /** Higher is better: BM25 with the title weighted over the body, then the recency and link boosts */
+  score: number;
+  /** The absolute path of a file entry; null for rows */
+  path: string | null;
+  /** The work item an entry is, or is about */
+  itemId: string | null;
+  updatedAt: string | null;
+}
+
+export interface MemorySearchResult {
+  query: string;
+  hits: MemorySearchHit[];
+}
+
+/** A whole indexed entry, as `GET /memory/entries/:ref` answers it. */
+export interface MemoryEntry {
+  ref: string;
+  level: MemoryLevel;
+  kind: MemoryEntryKind;
+  projectId: string | null;
+  title: string;
+  label: string | null;
+  /** The text as indexed: a file's content, a journal entry's text, an item's description, criteria and comments */
+  text: string;
+  path: string | null;
+  itemId: string | null;
+  updatedAt: string | null;
+}
+
 // ---------- Plugins ----------
 
 export type PluginScope = 'user' | 'project' | 'local';
