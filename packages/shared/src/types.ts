@@ -9132,6 +9132,8 @@ export interface MeshIdentity {
   personName: string | null;
   /** This device holds the person key: it may approve new devices and sign recoveries */
   holdsPersonKey: boolean;
+  /** This device holds the profile key: without it the person's profile can be neither read nor written here */
+  holdsProfileKey: boolean;
   /** The addresses the daemon's endpoint is bound to */
   addrs: string[];
   relay: string | null;

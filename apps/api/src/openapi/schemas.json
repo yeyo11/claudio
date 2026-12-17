@@ -14373,6 +14373,10 @@
         "type": "boolean",
         "description": "This device holds the person key: it may approve new devices and sign recoveries"
       },
+      "holdsProfileKey": {
+        "type": "boolean",
+        "description": "This device holds the profile key: without it the person's profile can be neither read nor written here"
+      },
       "addrs": {
         "type": "array",
         "items": {
@@ -14404,6 +14408,7 @@
       "person",
       "personName",
       "holdsPersonKey",
+      "holdsProfileKey",
       "addrs",
       "relay",
       "qr",
