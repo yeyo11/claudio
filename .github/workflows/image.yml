@@ -29,7 +29,8 @@ jobs:
     # About 3x the slowest successful run (2.2 min over 32), rounded up to 5 minutes, plus 5 for the
     # headless image, which reuses the build stage and adds only its own. A release that runs long
     # blocks the queue behind it; failing fast leaves a draft to rebuild with the release workflow's
-    # `tag` input.
+    # `tag` input. The mesh daemon is compiled in the Dockerfile's own `mesh` stage, beside the Node build:
+    # 1.5 minutes cold with 4 cores at home, and a layer of the cache above while the crate is unchanged.
     timeout-minutes: 15
     permissions:
       contents: read

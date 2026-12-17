@@ -59,6 +59,12 @@ extraResources:
     to: server/node_modules/node-pty
   - from: ../web/dist
     to: web
+  # The mesh daemon (crates/claudio-mesh, docs/mesh-daemon.md), staged by the API's bundle script as
+  # dist/mesh/claudio-mesh from CLAUDIO_MESH_BIN. The core finds it at <resources>/mesh/claudio-mesh, beside
+  # the folder its bundle is in (packages/core/src/mesh/supervisor.ts). Outside app.asar like the server: it
+  # is a program to run. desktop.yml refuses a package without it; a local build without one just has no mesh
+  - from: ../api/dist/mesh
+    to: mesh
   # The daemon that supervises the server outside the window (src/daemon-entry.ts), run on the binary as
   # Node like server.mjs, and so outside app.asar like it (docs/desktop.md)
   - from: dist/daemon.cjs
