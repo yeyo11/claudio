@@ -151,7 +151,9 @@ test('entries about the item at hand rank first', () => {
   const other = journal.add('pa', { kind: 'note', text: 'Lemur notes', author: { kind: 'person', role: null } });
   const linked = journal.add('pa', { kind: 'note', text: 'Lemur notes', itemId: item.id, author: { kind: 'person', role: null } });
   const plain = index.search({ q: 'lemur' }).hits;
-  assert.equal(plain[0]?.score, plain[1]?.score);
+  // The same text a few milliseconds apart: only the recency boost, far below a part in a million, tells them apart
+  const [a, b] = [plain[0]?.score ?? 0, plain[1]?.score ?? 0];
+  assert.ok(Math.abs(a - b) <= Math.abs(a) * 1e-6, `${a} and ${b} should tie`);
   const boosted = index.search({ q: 'lemur', itemId: item.id }).hits;
   assert.deepEqual(refs(boosted), [`journal:${linked.id}`, `journal:${other.id}`]);
   assert.ok((boosted[0]?.score ?? 0) > (boosted[1]?.score ?? 0) * 1.4);
