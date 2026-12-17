@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T01:30:00Z
+updated_at: 2026-12-17T08:00:00Z
 tags:
     - plan
     - ci
@@ -125,7 +125,40 @@ graph task whose worker was adopted goes on in the same attempt and is not run a
 waiting for the graph to end in one full test gate (Sluice job `1797450350519-1089444-f300b8`, the
 tree of #237, which does not touch it). It passed when the gate ran again, and passed 12 of 12 runs
 alone under load. It is the next candidate. Its graph ends only through a worker adopted after a
-restart, which is the ground of the watchdog race #223 fixed.
+restart, which is the ground of the watchdog race #223 fixed. It is taken below.
+
+### Adopt: a shutdown dropped the prompt it had just written
+
+- **Seen.** "a graph task whose worker was adopted goes on in the same attempt and is not run again"
+  timed out waiting for the graph to end, once in a full test gate. Its neighbour "a turn that ended
+  while no server was there is read from the replay…" fails the same way under load: it times out
+  waiting for the result written with nobody reading.
+- **Reproduced.** Alone, the test passed 12 of 12 under load, and so did runs with a delay forced
+  before the shutdown, before the restore or before the recovery. What reproduced it was the whole file,
+  four copies at a time pinned to two CPUs with two busy loops beside them. In two batches, 4 runs of
+  10 and 4 of 8 failed, on one of the two tests or the other. In a third batch of 8, none did.
+- **Looked at.** On a failure, the worker's `out.jsonl` was empty. Its `in.jsonl` recorded the
+  prompt as written, the `turn` file was there, and there was no `exit.code`. `ps` showed the fake CLI
+  alive for 20 s with no CPU time, waiting in `ep_poll`. It never read the prompt.
+- **Cause.** A FIFO keeps its bytes only while a descriptor is open on it. The server opens the FIFO
+  and writes the prompt at once, and the wrapper, a `sh` it has just spawned, opens its own end
+  later. These tests shut the server down right after the turn starts. On a loaded machine the
+  shutdown's `detach` closed the server's descriptor before the shell had run, and that descriptor was
+  the only one. The kernel dropped the prompt with it. The wrapper then opened an empty FIFO, and
+  the CLI waited for input that never came. The same holds outside the tests: a restart right after a
+  chat starts loses its first message.
+- **Fix.** On `detach`, `ParkedInput.mute` stops writing at once, as before, but closes the
+  descriptor only once the wrapper holds its own. A pid file means the wrapper holds it, since the
+  wrapper opens the FIFO before it starts the CLI and writes the pid after. A wrapper that is gone
+  never will. The wait lasts at most 10 s. `ParkedProcess.released` resolves when the descriptor is
+  closed, and `ChatManager.stopAll` waits for it, so a server that exits after its shutdown does not
+  close the descriptor early through its own exit.
+- **Proved.** A new test forces the trigger: "a prompt written just before the server lets go,
+  while the wrapper has not opened its end of the input yet, still reaches the CLI". It starts the
+  wrapper under a `sh` on `PATH` that sleeps for a second, checks the prompt is written and that there
+  is no pid file yet, and lets go. Without the fix it timed out in 2 runs of 2 (the CLI never answers).
+  With it, it passes. Under the load that reproduced the flake, the whole file then passed 24 of 24
+  (all 15 tests each time), where 8 of the 18 runs of the first two batches had failed without it.
 
 ## The browser half
 
