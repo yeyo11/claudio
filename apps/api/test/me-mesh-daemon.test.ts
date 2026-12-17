@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -13,7 +13,7 @@ import { buildApp } from '../src/app.ts';
 
 /*
  * The person's routes over the real `claudio-mesh` daemon (crates/claudio-mesh), built with `cargo
- * build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise and in CI,
+ * build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given or already built,
  * where a cold build outlasts the per-file timeout. Three wrappers on loopback with relays off: the
  * person created on A and its recovery file downloaded, B enrolled by the code typed on A, renamed
  * and revoked, and C recovered from the file.
@@ -26,7 +26,8 @@ const PASSPHRASE = 'correct horse battery staple';
 function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
-  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  // Sluice sets CI too: a binary a local build left behind only needs an incremental build
+  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };
@@ -115,7 +116,8 @@ test('create a person, download and recover the file, enrol a second core by cod
   const aStatus = created.body as MeshStatus;
   assert.equal(aStatus.identity?.state, 'enrolled');
   assert.equal(aStatus.identity?.holdsPersonKey, true);
-  assert.equal(created.text.includes('Key"'), false, 'no key in the answer');
+  // holdsPersonKey is a flag; any other field named like a key would be key material
+  assert.deepEqual([...created.text.matchAll(/"(\w*Key)"\s*:/g)].map((m) => m[1]).filter((k) => k !== 'holdsPersonKey'), [], 'no key in the answer');
   assert.equal(code((await a.send('POST', '/api/me', { personName: 'Jose', deviceName: 'A' })).body), 'mesh-bad-state', 'one person per device');
   assert.equal((await a.send('POST', '/api/me/recovery-file', { passphrase: 'short' })).status, 400);
 

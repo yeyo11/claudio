@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T20:00:00Z
+updated_at: 2026-12-17T22:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -265,9 +265,9 @@ and replace a lost one.
 
 ## The core side
 
-`packages/core/src/mesh/` runs the daemon and is the only code that talks to it. It is not wired
-into `Core` yet: the task that adds the routes builds a `MeshService`, starts it and stops it in
-`Core.shutdown`.
+`packages/core/src/mesh/` runs the daemon and is the only code that talks to it. `Core.mesh`
+(`packages/core/src/mesh-host.ts`) starts it as the `mesh` subsystem and stops it in
+`Core.shutdown`; the person's routes over it are in [people.md](people.md).
 
 | File | What it holds |
 | --- | --- |
@@ -376,8 +376,9 @@ every change of the status.
   process and its socket, keys missing or refused, a daemon given up as `kept-dying`, and the
   socket of a data directory whose path is too long, in a private directory.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
-  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. CI skips it unless
-  `CLAUDIO_MESH_BIN` is set, because a cold build outlasts the runner's per-file timeout; S3 adds
+  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. With `CI` set (CI, and
+  Sluice's gates) it runs only when `CLAUDIO_MESH_BIN` is set or a local build left a binary,
+  because a cold build outlasts the runner's per-file timeout; S3 adds
   the Rust job that builds the binary and runs it there. Three services on loopback
   with relays off: a person created on A and its recovery file exported, A's enrolment window
   opened, B enrolled by the code typed on A (a wrong code refused first), both online, B's core
