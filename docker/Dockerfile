@@ -7,6 +7,18 @@
 # The Claude Code pin is read by two stages (image.json and the install), so it is declared once,
 # before the first FROM, and each stage re-declares it without a default.
 ARG CLAUDE_CODE_VERSION=2.1.302
+# The mesh daemon (crates/claudio-mesh, docs/mesh-daemon.md), compiled with the `dist` profile that ships:
+# fat LTO, size-optimised, 6 MB stripped. Its own stage, which sees only the crate, so a change to the web
+# or the API never rebuilds it and one to the crate never reinstalls the Node dependencies; the two stages
+# build side by side. Debian bookworm's glibc is the image's own (the binary needs 2.34 at most).
+# Rust is pinned like the compiler of CI and the release, .github/actions/mesh-rust.
+FROM public.ecr.aws/docker/library/rust:1.100.1-bookworm AS mesh
+WORKDIR /src
+COPY crates/claudio-mesh crates/claudio-mesh
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo build --locked --profile dist --manifest-path crates/claudio-mesh/Cargo.toml \
+ && install -D -m 0755 crates/claudio-mesh/target/dist/claudio-mesh /out/mesh/claudio-mesh
+
 # Node's official image, pulled from Docker's own copy on ECR Public: the same manifests and digests
 # as on Docker Hub, without Docker Hub's anonymous limits, which answered CI's shared runner IPs with
 # `429 Too Many Requests` and failed the build before it started
@@ -29,6 +41,9 @@ COPY packages packages
 COPY apps apps
 RUN pnpm --filter @claudio/web build \
  && pnpm --filter @claudio/api bundle
+# The daemon beside the bundles, where the core looks for it (/app/mesh in the image, <version>/mesh in an
+# update): after the bundle step, which clears dist/mesh, and part of the server bundle built from here
+COPY --from=mesh /out/mesh /app/apps/api/dist/mesh
 
 # What /app/image.json says about this image (version, imageInputs, node ABI, Claude Code pin): the
 # launcher and the server read it to decide which signed bundles this image can run (minImage).
@@ -281,6 +296,9 @@ COPY --from=build --chown=root:root --chmod=0444 /image.json /app/image.json
 COPY --from=build --chown=root:root --chmod=0444 /app/apps/api/dist/terminal-host.mjs /app/terminal-host.mjs
 COPY --from=build --chown=root:root --chmod=a=rX /app/apps/api/dist/node_modules/node-pty /app/node_modules/node-pty
 COPY --from=build --chown=root:root --chmod=a=rX /app/apps/web/dist /app/web
+# The mesh daemon, a program of the person's devices: root-owned and read-only like the rest of /app, so the
+# agents' user cannot swap it. The headless image has none: it is one project's backend, with no devices
+COPY --from=build --chown=root:root --chmod=a=rX /app/apps/api/dist/mesh /app/mesh
 
 # Keeping .claude.json inside the config dir means one volume persists the whole account setup.
 # CLAUDIO_DISTRIBUTION tells the UI this is a container, where updates, the terminal and the first-run

@@ -5,6 +5,9 @@ name: Server bundle
 # the release key, verifies the signature against the public keys the image carries, and attaches the
 # three files to the draft release. A container running that release's launcher downloads them from the
 # release (docs/plans/container-polish.md, D4). Without a tag it only builds, and signs nothing.
+# The mesh daemon rides in the tarball (mesh/claudio-mesh): the Dockerfile's `mesh` stage compiles it and
+# the build stage copies it into apps/api/dist before the bundle is cut, so it is the daemon of that very
+# code, and the manifest's `files` hash it.
 on:
   workflow_call:
     inputs:

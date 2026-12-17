@@ -1,0 +1,95 @@
+name: Mesh daemon
+
+# Reusable, like desktop.yml: desktop.yml calls it with the tag the release just made, and it can be run by
+# hand to get the binaries. It builds claudio-mesh (crates/claudio-mesh, the daemon of
+# docs/mesh-daemon.md) with the `dist` profile for each architecture a package or a user may need, and
+# keeps them as the run's artifacts. With a tag it also attaches them to that draft release, attested.
+#
+# Linux x64 goes into the .deb and the AppImage (desktop.yml downloads the artifact before it packs). The
+# image and the server bundle compile their own copy in the Dockerfile's `mesh` stage. Linux arm64 is
+# built on a native arm64 runner, with no cross toolchain to keep in step, so a break on arm64 fails the
+# release here, before `publish`; nothing packages it yet, which is why it is a release asset only.
+# macOS arm64 is not built: no workflow of this repository packages for macOS.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to build for and attach the binaries to (e.g. v0.22.0); empty builds the current commit only
+        required: false
+        default: ''
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build for and attach the binaries to (e.g. v0.22.0); empty builds the current commit only
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    # Cold: dependencies and the crate with fat LTO took 1.4 minutes on 4 cores at home; a runner is slower.
+    # About 5x that, rounded up. A warm one restores the binary from the cache in seconds
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+
+      - uses: ./.github/actions/mesh-binary
+
+      # The name carries the version and the architecture, like the packages': a release's files are
+      # told apart by name alone
+      - name: Name it for the release
+        run: |
+          version="${TAG#v}"
+          [ -n "$version" ] || version="$(git rev-parse --short HEAD)"
+          install -D -m 0755 mesh-out/claudio-mesh "out/claudio-mesh-${version}-linux-${{ matrix.arch }}"
+          (cd out && sha256sum "claudio-mesh-${version}-linux-${{ matrix.arch }}" > "claudio-mesh-${version}-linux-${{ matrix.arch }}.sha256")
+          ls -l out
+
+      # For people and auditors: nothing in the app reads them
+      - uses: actions/attest-build-provenance@v4
+        if: inputs.tag != ''
+        with:
+          subject-path: out/claudio-mesh-*-linux-${{ matrix.arch }}
+
+      # The binary the desktop job packs is this one, so it keeps its mode in a tarball: an artifact
+      # upload drops the execute bit
+      - run: tar -C mesh-out -czf mesh-linux-${{ matrix.arch }}.tar.gz claudio-mesh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: claudio-mesh-linux-${{ matrix.arch }}
+          path: mesh-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      # A published release is immutable and takes no files (the guard of desktop.yml); --clobber makes a
+      # second build of a draft replace the files instead of failing on the name
+      - name: Attach to the release
+        if: inputs.tag != ''
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft -q .isDraft)" != "true" ]; then
+            echo "::warning::$TAG is already published and immutable; the binary stays on this run as an artifact"
+            exit 0
+          fi
+          gh release upload "$TAG" out/claudio-mesh-* --clobber
