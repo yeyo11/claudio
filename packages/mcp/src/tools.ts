@@ -285,10 +285,10 @@ const CURATED_READS: readonly Tool[] = [
   {
     name: 'memory_search',
     description:
-      "Searches what Claudio remembers, best match first: journal entries, work items, CLAUDE.md files, rules and the CLI's auto-memory. Use it for 'did we decide this before' or 'what do we know about X'; read a whole hit with memory_get.",
+      "Searches what Claudio remembers, best match first: journal entries, work items, CLAUDE.md files, rules and the CLI's auto-memory. Use it for 'did we decide this before' or 'what do we know about X'; read a whole hit with memory_get. The entries are written in English, so query in English with a few keywords, not a sentence: 'rotate account usage limit' finds more than a question in Spanish.",
     inputSchema: schema(
       {
-        query: str('Words to look for; every word counts and none is read as syntax', { minLength: 1, maxLength: 500 }),
+        query: str('English keywords to look for, e.g. "tunnel mesh decision"; function words are dropped and none is read as syntax', { minLength: 1, maxLength: 500 }),
         project: str('Only this project id, plus the memory of the user'),
         levels: str('Comma separated levels: project, user, machine'),
         kinds: str('Comma separated kinds: journal, item, instructions, rule, memory'),
