@@ -794,11 +794,12 @@ copy says so (`.canary-row`, `.canary-state`, `.canary-result`, `.canary-detail`
 ### The same Claude account on two cards
 
 When two accounts are signed in as one Claude account (`Account.sameAs`, [accounts.md](accounts.md)),
-each card carries a warn `Tag` with the `Users` icon and the word "Same account", and under the head
+the added card carries a warn `Tag` with the `Users` icon and the word "Same account" (the CLI's own
+login, which already has the most tags, carries only the notice), and each card has under the head
 the notice `.account-notice.is-warn` (the expired-sign-in notice's shape, with a `--warn` rail on
 `--warn-soft`: nothing broke, the person tidies up) naming the twins and saying they share one limit.
 An added card, never the CLI's own login, offers "Remove duplicate" in its foot, the usual removal
-with its confirmation. A new sign-in that turns out to be an account already here ends in the
+with its confirmation; a twin offers no "Use this account", since preferring one of them changes nothing. A new sign-in that turns out to be an account already here ends in the
 sign-in panel's `.signin-result.warn`, with the `Users` icon and the account it is.
 
 ### An account's configuration, and a project's account rule

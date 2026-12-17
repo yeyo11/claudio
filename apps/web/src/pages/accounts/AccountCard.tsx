@@ -138,7 +138,8 @@ export function AccountCard({
           : []),
         { id: 'remove', label: t('card.remove'), icon: Trash2, destructive: true, disabled: busy, onSelect: onRemove },
       ];
-  const canPrefer = onPrefer !== undefined && !preferred && account.enabled && account.signedIn;
+  // Preferring one twin over the other changes nothing: they share one limit
+  const canPrefer = onPrefer !== undefined && !preferred && account.enabled && account.signedIn && !sameAs;
   const classes = ['card', 'account-card', current ? 'grad-border glow-top is-active' : '', exhausted || problem ? 'is-exhausted' : ''].filter(Boolean).join(' ');
 
   return (
@@ -164,7 +165,8 @@ export function AccountCard({
             )}
             {exhausted && <Tag tone="bad">{t('card.exhausted')}</Tag>}
             {paying && <Tag tone="warn">{t('card.onCredits')}</Tag>}
-            {sameAs && (
+            {/* On the added card only: the CLI's own login has its notice, and enough tags already */}
+            {sameAs && !isDefaultAccount(account) && (
               <Tag tone="warn" icon={Users}>
                 {t('card.duplicate')}
               </Tag>

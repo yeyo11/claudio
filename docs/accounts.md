@@ -403,9 +403,10 @@ Claude identity the CLI writes, never by the email:
   existing account (`POST /accounts/:id/login`) is never undone; if it now names another account's
   identity, the two are flagged as below.
 - **Existing duplicates** are served on `Account.sameAs`, the ids of the other accounts with the same
-  identity (absent when there is none). The card shows a warn "Same account" tag with its icon, a
-  warn notice naming the twins, and on an added account (never the CLI's own login) "Remove
-  duplicate", which is the usual removal with its confirmation (`DELETE /accounts/:id`).
+  identity (absent when there is none). Each card shows a warn notice naming the twins; an added
+  account (never the CLI's own login) also carries a warn "Same account" tag with its icon and
+  "Remove duplicate", which is the usual removal with its confirmation (`DELETE /accounts/:id`). A
+  twin offers no "Use this account": preferring one of them changes nothing.
 - **One limit.** Each twin carries the one reading of the limit they share (`sharedLimit`): the one
   that says it is out, with the latest return, else the newest reading, since each reading is a look
   at the same counter. The store applies it in `list()`, so the cards, the overview and every choice

@@ -69,8 +69,8 @@ test('a card that is the same Claude account as another says so in warn, with an
   assert.match(added, /aria-label="Remove duplicate: me@example\.com"/);
   // The CLI's own login is never the one offered for removal
   const own = card(account({ id: 'default', sameAs: ['acc-1'] }));
-  assert.match(own, /Same account/);
-  assert.doesNotMatch(own, /Remove duplicate/);
+  assert.match(own, /account-notice is-warn/);
+  assert.doesNotMatch(own, /Remove duplicate|badge-warn/);
   // An account with no twin says nothing of the kind
   assert.doesNotMatch(await render(account()), /Same account|Remove duplicate/);
 });
