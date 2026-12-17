@@ -20,3 +20,6 @@ __pycache__/
 
 # Playwright MCP session output (screenshots, console logs)
 .playwright-mcp/
+
+# Rust build output of the crates under crates/ (claudio-mesh)
+crates/**/target

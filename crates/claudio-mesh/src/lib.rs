@@ -1,0 +1,13 @@
+//! `claudio-mesh`: a person's devices, their enrolment and their presence, over iroh.
+//!
+//! The daemon is a child of Claudio's core and talks to it only through JSON-RPC 2.0 on a Unix
+//! socket ([`rpc`]). See `docs/mesh-daemon.md` for the protocol and the decisions.
+
+pub mod daemon;
+pub mod devlist;
+pub mod enrol;
+pub mod keys;
+pub mod recovery;
+pub mod rpc;
+pub mod state;
+pub mod wire;
