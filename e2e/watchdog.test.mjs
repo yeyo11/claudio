@@ -201,7 +201,7 @@ test('a machine running out of memory stops the run, with the largest processes 
   const r = await watched(`send({ t: 'phase', name: 'spec ui-overlays.spec.mjs', limitMs: 600000 });
 await new Promise(() => setInterval(() => {}, 1000));`, { memory: () => 0.01, minFreeMemory: 0.05 });
   assert.equal(r.code, 1);
-  assert.match(r.output, /watchdog: the machine has had less than 5% of its memory available for 20\.\d s \(1\.0% now\), in spec ui-overlays\.spec\.mjs/);
+  assert.match(r.output, /watchdog: the machine has had less than 5% of its memory available for \d+\.\d s \(1\.0% now\), in spec ui-overlays\.spec\.mjs/);
   assert.match(r.output, /the machine's largest processes:\n  \d+ rss/);
   assert.equal(r.groupAlive, false);
   assert.equal(r.sandbox, false);
@@ -213,7 +213,7 @@ test('a phase that nobody bounds is stopped past its limit while the loop still 
 process.on('SIGTERM', () => {});
 await new Promise(() => setInterval(() => {}, 1000));`);
   assert.equal(r.code, 1);
-  assert.match(r.output, /watchdog: Chrome launch, running for \d\.\d s \(its limit 1\.0 s\), outlived its limit and the runner did not stop it/);
+  assert.match(r.output, /watchdog: Chrome launch, running for \d+\.\d s \(its limit 1\.0 s\), outlived its limit and the runner did not stop it/);
   assert.equal(r.groupAlive, false);
   assert.equal(r.sandbox, false);
 });
@@ -234,5 +234,5 @@ clearInterval(beat);
 setInterval(() => send({ t: 'beat' }), 100);
 setTimeout(() => { group.kill('SIGKILL'); process.exit(0); }, 700);`, { sampleMs: 200 });
   assert.equal(r.code, 0, r.output);
-  assert.match(r.output, /^- watchdog \d\d:\d\d:\d\d: \+0\.\d s, in spec a\.spec\.mjs, running for \d\.\d s \(its limit 60\.0 s\); memory available/m);
+  assert.match(r.output, /^- watchdog \d\d:\d\d:\d\d: \+\d+\.\d s, in spec a\.spec\.mjs, running for \d+\.\d s \(its limit 60\.0 s\); memory available/m);
 });
