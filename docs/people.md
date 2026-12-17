@@ -1,0 +1,147 @@
+---
+created_at: 2026-12-17T22:00:00Z
+updated_at: 2026-12-17T22:00:00Z
+tags:
+    - mesh
+    - people
+    - devices
+    - api
+    - security
+    - feature
+---
+# People and devices
+
+Phase 1 of the [people, machines and shared projects plan](plans/people-projects-mesh.md) (§3,
+§3.2, §7.1): a **person** and their **devices**, served by Claudio's REST API over the
+[`claudio-mesh` daemon](mesh-daemon.md). There is no screen yet: the *Me* page waits for its design
+round. Everything here is reached through `/api/me`, `/api/devices` and `/api/presence`
+([REST API](rest-api.md#people)) and the `mesh.*` events of `/api/events`.
+
+## What a person is
+
+- **A person** is a long-lived Ed25519 key with a display name. It is created once, on the first
+  device (`POST /me`), and kept only by devices enrolled *with* it.
+- **A device** is one Claudio install, with its own key, which the person key signs: "this machine
+  is Jose's". The person's devices find and trust each other with nothing to paste.
+- **The device list** is signed by the person key: every enrolment, rename and revocation is an
+  entry of it, and every device holds a copy.
+- **The keys** live in Claudio's vault (`secrets.json`, entry `claudio-mesh`), sealed with the
+  vault's key. They are handed to the daemon at every start and never leave the server: no route
+  and no event carries one.
+
+## Running it
+
+`Core` builds a `MeshHost` (`packages/core/src/mesh-host.ts`), which runs the daemon through the
+`MeshService` of `packages/core/src/mesh/`. It starts with the core (subsystem `mesh`, off in the
+headless profile) and stops in `Core.shutdown`, which closes the daemon's stdin, sends SIGTERM and
+waits for it to exit.
+
+- **The binary** is `binPath` in `mesh.json` (data directory), else `CLAUDIO_MESH_BIN`. A `binPath`
+  that names nothing executable is not overruled by the environment.
+- **The settings** (`GET` and `PUT /me/settings`): `binPath`, `relay` (`n0` by default, `off`, or
+  relay URLs) and `bind` (`ip:port` addresses instead of every interface). A change is written to
+  `mesh.json` and the daemon is started again; its keys come back from the vault. A key of a
+  hand-edited file that a `PUT` would refuse falls back to its default.
+- **Unavailable.** Without a binary, or with a vault that writes plain values (no
+  `CLAUDIO_SECRET_KEY` and no key file), the mesh reads `unavailable` with its reason
+  (`no-binary`, `vault-unsealed`; also `kept-dying` and `unsafe-socket-dir`) and nothing else of
+  Claudio changes. `GET /me` says so; every other route answers `503 mesh-unavailable` without
+  asking the daemon. The same answer comes while the mesh is `starting` (a restart or a reconnection
+  under way).
+
+## Enrolment
+
+A new device joins by a six-digit code bound to both devices' ids (plan §7.6c):
+
+1. On an enrolled device that holds the person key, the person starts "add a device":
+   `POST /devices/enrol/open` opens a window of 5 minutes (10 at most). `GET /me` there carries
+   `identity.qr`, the payload the new device reads.
+2. On the new device, `POST /devices/enrol/start {qr, deviceName}` makes its key, dials the enrolled
+   device and answers the `code` to show.
+3. The enrolled device lists the request (`GET /devices/enrol/pending`, and `mesh.enrol` with
+   `kind: requested`). It never shows the code: the person **types** it from the new device's screen
+   into `POST /devices/enrol/approve {device, code}`. A wrong code answers `400 mesh-wrong-code`; the
+   third refuses the request. `POST /devices/enrol/deny` refuses one request, and
+   `POST /devices/enrol/close` closes the window and refuses those still waiting.
+4. The new device receives its certificate and the device list: `mesh.enrol` with `kind: completed`
+   on its stream, and `GET /me` reads `enrolled`.
+
+`withPersonKey: true` hands the new device the person key too, so it can approve others and sign
+recoveries; a headless box or a shared machine is enrolled without it.
+
+## Revocation and renaming
+
+- `DELETE /devices/:id?reason=` appends a signed revocation. It is final: every other device stops
+  answering the revoked one at once, and a machine enrolled again gets a new id.
+- `PATCH /devices/:id {name}` renames a device for every device.
+- Both need a device that holds the person key (`409 mesh-no-person-key` otherwise) and answer the
+  device list.
+
+## Recovery
+
+- **Another device that holds the person key** re-issues what is lost: approving a new device with
+  `withPersonKey` and `replaces: <lost device id>` enrols it and revokes the lost one in one step.
+- **The recovery file**, when no such device is left. `POST /me/recovery-file {passphrase}` answers
+  the person key sealed with the passphrase (Argon2id, at least 12 characters) as a JSON file to
+  download; nothing keeps a copy. On a device with no person, `POST /me/recover {file, passphrase,
+  deviceName}` brings the person key back and enrols that device under it.
+- Without either, the person starts again under a new key.
+
+## Presence
+
+`GET /presence` lists the person's other devices: `online`, since when, when last seen, the round
+trip and the addresses. A heartbeat every second; a device is offline 3 s after its last frame.
+`mesh.presence` says when one comes online or goes offline.
+
+## Access and secrets
+
+- **The person's only.** Every route here is class `person` in `apps/api/src/openapi/routes.ts`
+  ([route access classes](decisions/route-access-classes.md)): a chat's token answers
+  `403 chat-forbidden`, reads included.
+- **Events.** `mesh.status`, `mesh.devices`, `mesh.presence` and `mesh.enrol` reach only a stream
+  opened with an owner credential (or with authentication off). A device that is enrolling carries
+  its code in its status, and a chat has no business with the person's devices.
+- **Never logged.** Request bodies are not logged by the API, and the passphrase and the recovery
+  file go from the route to the daemon and nowhere else. The daemon's refusals keep their message,
+  which names what was wrong and never a secret; a fault of the daemon answers
+  `502 the mesh daemon failed`.
+
+## Errors
+
+Every refusal of the daemon's carries `code: mesh-<reason>`:
+
+| Status | Codes |
+| --- | --- |
+| 400 | `mesh-bad-request` (checked before the daemon), `mesh-bad-params`, `mesh-wrong-code`, `mesh-wrong-passphrase`, `mesh-bad-file` |
+| 404 | `mesh-no-such-device`, `mesh-no-such-request` |
+| 409 | `mesh-bad-state`, `mesh-locked`, `mesh-state-mismatch`, `mesh-not-enrolled`, `mesh-no-person-key`, `mesh-device-offline`, `mesh-enrol-failed` |
+| 502 | `mesh-enrol-unreachable`, and any reason this list does not name |
+| 503 | `mesh-unavailable` (not running, or the connection dropped), `mesh-bind-failed` |
+| 504 | `mesh-timeout` |
+
+## Tests
+
+- `packages/core/test/mesh-core.test.ts`: no binary and an unsealed vault read `unavailable` with
+  their reason and every call is refused; `mesh.json` read, written, validated and sanitised; the
+  binary from the setting before the environment; the daemon's events as `mesh.*` events; a core
+  that starts the mesh and stops it in its shutdown.
+- `apps/api/test/me.test.ts`: without the binary, `GET /me` reads `no-binary` and every other route
+  answers `503 mesh-unavailable`; a chat's token is refused on all of them; the `mesh.*` events
+  reach only the owner's stream; every route is documented as `person`.
+- `apps/api/test/me-mesh-daemon.test.ts`: three wrappers over the real daemon (built with `cargo
+  build`, or `CLAUDIO_MESH_BIN`; skipped without cargo and in CI): a person created on A and its
+  recovery file downloaded, B enrolled by the code typed on A (a wrong code first), renamed and
+  revoked, and C recovered from the file (a wrong passphrase first).
+
+## Known gaps
+
+- No screen: the *Me* page and the enrolment screens wait for their design round.
+- No Settings row for `binPath`, `relay` and `bind`, so no Reset in the settings registry; they are
+  set through `PUT /me/settings` until the *Me* page adds the row.
+- The daemon is not built or packaged by CI yet (plan §14, S3): without `CLAUDIO_MESH_BIN` or a
+  `binPath`, an install reads `unavailable: no-binary`.
+- The person's profile (plan §7.6) and forwarding between devices (phase 2) are not built.
+
+## Related
+
+[[mesh-daemon.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]

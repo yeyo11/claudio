@@ -1,0 +1,432 @@
+import { readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import {
+  errorMessage,
+  isRecord,
+  type ApproveEnrolRequest,
+  type CreatePersonRequest,
+  type MeshDeviceList,
+  type MeshEnrolChange,
+  type MeshEnrolRequest,
+  type MeshEnrolStarted,
+  type MeshEnrolWindow,
+  type MeshIdentity,
+  type MeshPresence,
+  type MeshSettings,
+  type MeshSettingsView,
+  type MeshStatus,
+} from '@claudio/shared';
+import { writeAtomic } from './config/files.ts';
+import type { ClaudioEventInput } from './events.ts';
+import { MESH_BIN_ENV, MeshError, MeshService, meshBinary, type MeshServiceEvent } from './mesh/index.ts';
+import type { SecretVault } from './secret-vault.ts';
+
+/*
+ * The core's side of the person and their devices (docs/people.md): it runs the mesh service with
+ * the settings of `mesh.json`, turns the daemon's events into the event stream's `mesh.*` events,
+ * checks what the routes hand it, and refuses every call while the mesh is not running. Passphrases
+ * and recovery files pass through here to the daemon and nowhere else: nothing below logs a
+ * request, and the service keeps the keys out of every answer.
+ */
+
+/** The settings document in the data directory: how the daemon is run, never a key */
+export const MESH_SETTINGS_FILE = 'mesh.json';
+/** The daemon's `--data-dir`, under Claudio's data directory */
+export const MESH_DATA_DIR = 'mesh';
+
+export const DEFAULT_MESH_SETTINGS: MeshSettings = { binPath: null, relay: null, bind: [] };
+
+const MAX_PATH = 4096;
+const MAX_NAME = 64;
+/** The daemon's own floor (`MIN_PASSPHRASE_CHARS`): the passphrase is the only lock on the recovery file */
+const MIN_PASSPHRASE = 12;
+const MAX_PASSPHRASE = 1024;
+/** The daemon's own requests are capped at 1 MiB; a recovery file is a few hundred bytes */
+const MAX_FILE = 64 * 1024;
+const MAX_QR = 4096;
+const MAX_BIND = 8;
+const MAX_RELAYS = 8;
+const DEVICE_ID = /^[0-9a-f]{64}$/;
+const CODE = /^\d{6}$/;
+const BIND = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}$/;
+/** The longest enrolment window the daemon takes, 10 minutes */
+const MAX_ENROL_TTL_MS = 10 * 60_000;
+const MIN_ENROL_TTL_MS = 10_000;
+
+/** A request the mesh refuses before the daemon sees it: the API answers 400 with its message */
+export class MeshRequestError extends Error {
+  readonly statusCode = 400;
+  readonly reason = 'mesh-bad-request';
+}
+
+function bad(message: string): never {
+  throw new MeshRequestError(message);
+}
+
+function body(raw: unknown): Record<string, unknown> {
+  return isRecord(raw) ? raw : bad('the body must be a JSON object');
+}
+
+function text(value: unknown, field: string, max: number): string {
+  if (typeof value !== 'string') bad(`${field} must be a string`);
+  if (value.length > max) bad(`${field} is longer than ${max} characters`);
+  return value;
+}
+
+/** A display name: trimmed, one line, not empty */
+function name(value: unknown, field: string): string {
+  const trimmed = text(value, field, MAX_NAME * 4).trim();
+  if (!trimmed) bad(`${field} cannot be empty`);
+  if ([...trimmed].length > MAX_NAME) bad(`${field} is longer than ${MAX_NAME} characters`);
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) bad(`${field} must be one line of text`);
+  return trimmed;
+}
+
+function passphrase(value: unknown): string {
+  const given = text(value, 'passphrase', MAX_PASSPHRASE);
+  if ([...given].length < MIN_PASSPHRASE) bad(`passphrase must have at least ${MIN_PASSPHRASE} characters`);
+  return given;
+}
+
+function deviceId(value: unknown, field = 'device'): string {
+  const id = text(value, field, 64).toLowerCase();
+  if (!DEVICE_ID.test(id)) bad(`${field} must be a device id: 64 hexadecimal characters`);
+  return id;
+}
+
+function parseRelay(value: unknown): string | null {
+  if (value === null) return null;
+  const relay = text(value, 'relay', 2048).trim();
+  if (relay === '') return null;
+  if (relay === 'n0' || relay === 'off') return relay;
+  const urls = relay.split(',').map((url) => url.trim());
+  if (urls.length > MAX_RELAYS) bad(`relay names more than ${MAX_RELAYS} relays`);
+  for (const url of urls) {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return bad(`relay: '${url}' is not a URL`);
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') bad(`relay: '${url}' is not an http or https URL`);
+  }
+  return urls.join(',');
+}
+
+function parseBind(value: unknown): string[] {
+  if (!Array.isArray(value)) bad('bind must be an array of ip:port addresses');
+  if (value.length > MAX_BIND) bad(`bind names more than ${MAX_BIND} addresses`);
+  return value.map((entry) => {
+    const address = text(entry, 'bind', 64).trim();
+    if (!BIND.test(address)) bad(`bind: '${address}' is not an ip:port address`);
+    return address;
+  });
+}
+
+function parseBinPath(value: unknown): string | null {
+  if (value === null) return null;
+  const path = text(value, 'binPath', MAX_PATH).trim();
+  if (path === '') return null;
+  if (!isAbsolute(path)) bad('binPath must be an absolute path');
+  return path;
+}
+
+/** What a stored document is worth: a key a `PUT` would refuse falls back to its default */
+function sanitize(raw: unknown): MeshSettings {
+  const settings = { ...DEFAULT_MESH_SETTINGS };
+  if (!isRecord(raw)) return settings;
+  const keep = <K extends keyof MeshSettings>(key: K, parse: (value: unknown) => MeshSettings[K]): void => {
+    if (raw[key] === undefined) return;
+    try {
+      settings[key] = parse(raw[key]);
+    } catch {
+      // Dropped: the default stands in for it
+    }
+  };
+  keep('binPath', parseBinPath);
+  keep('relay', parseRelay);
+  keep('bind', parseBind);
+  return settings;
+}
+
+/** The daemon's flags for these settings, on top of what the supervisor always passes */
+export function meshArgs(settings: MeshSettings): string[] {
+  return [...settings.bind.flatMap((address) => ['--bind', address]), ...(settings.relay ? ['--relay', settings.relay] : [])];
+}
+
+/** The ClaudioEvent a daemon event becomes, or null for one the stream does not carry */
+export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null {
+  const enrol = (change: MeshEnrolChange, title: string): ClaudioEventInput => ({ type: 'mesh.enrol', title, enrol: change });
+  switch (event.event) {
+    case 'status':
+      return { type: 'mesh.status', title: `Mesh ${event.params.availability}`, mesh: event.params };
+    case 'devices.changed':
+    case 'identity.revoked':
+    // Missed events: the lists are read again
+    case 'events.lagged':
+      return { type: 'mesh.devices', title: 'Devices changed' };
+    case 'presence.online':
+      return { type: 'mesh.presence', title: `${event.params.name} is online`, device: event.params.device, name: event.params.name, online: true, reason: null };
+    case 'presence.offline':
+      return { type: 'mesh.presence', title: `${event.params.name} is offline`, device: event.params.device, name: event.params.name, online: false, reason: event.params.reason };
+    case 'enrol.request':
+      return enrol({ kind: 'requested', ...event.params }, `${event.params.name} asks to join your devices`);
+    case 'enrol.resolved':
+      return enrol({ kind: 'resolved', ...event.params }, `${event.params.name}: ${event.params.outcome}`);
+    case 'enrol.completed':
+      return enrol({ kind: 'completed', ...event.params }, 'This device joined your devices');
+    case 'enrol.failed':
+      return enrol({ kind: 'failed', ...event.params }, 'Joining your devices failed');
+    // A device the daemon would not admit: the log's, not a person's
+    case 'presence.refused':
+      return null;
+  }
+}
+
+export interface MeshHostOptions {
+  /** Claudio's data directory: `mesh.json` and the daemon's `mesh/` live there */
+  dataDir: string;
+  vault: Pick<SecretVault, 'get' | 'set' | 'sealed'>;
+  emit(event: ClaudioEventInput): void;
+  /** Where `CLAUDIO_MESH_BIN` is read; the process's environment by default */
+  env?: NodeJS.ProcessEnv;
+  /** The name a device gives itself when the vault's keys rebuild a lost state; the host name by default */
+  deviceName?: string;
+  log?(message: string): void;
+}
+
+export class MeshHost {
+  private service: MeshService;
+  private off: () => void = () => undefined;
+  private current: MeshSettings;
+  private started = false;
+  private lastStatus = '';
+  /** Settings changes, one at a time: each stops the daemon the previous one started */
+  private changing: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly opts: MeshHostOptions) {
+    this.current = this.read();
+    this.service = this.build();
+  }
+
+  /** `GET /me` without asking the daemon: what the service last knew */
+  get status(): MeshStatus {
+    return this.service.status;
+  }
+
+  /** The service, for a test that waits on it */
+  get mesh(): MeshService {
+    return this.service;
+  }
+
+  /** `GET /me`: the status, with the identity read again while the daemon runs */
+  async me(): Promise<MeshStatus> {
+    if (this.service.status.availability === 'running') {
+      // A daemon gone meanwhile still leaves the status, which says so
+      await this.service.identity().catch(() => undefined);
+    }
+    return this.service.status;
+  }
+
+  start(): MeshStatus {
+    this.started = true;
+    try {
+      return this.service.start();
+    } catch (error) {
+      // A data directory that cannot be made: the mesh does not run, and nothing else notices
+      this.opts.log?.(`mesh: could not start: ${errorMessage(error)}`);
+      return this.service.status;
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.started = false;
+    await this.changing.catch(() => undefined);
+    await this.service.stop();
+  }
+
+  // ---------- Settings ----------
+
+  settingsView(): MeshSettingsView {
+    const env = this.opts.env ?? process.env;
+    const { binPath } = this.current;
+    let binary: MeshSettingsView['binary'] = null;
+    if (binPath) {
+      if (meshBinary(binPath, {})) binary = { path: binPath, source: 'setting' };
+    } else {
+      const fromEnv = meshBinary(null, env);
+      if (fromEnv) binary = { path: fromEnv, source: 'env' };
+    }
+    return { settings: { ...this.current, bind: [...this.current.bind] }, binary };
+  }
+
+  /** Changes what is sent, writes `mesh.json`, and runs the daemon again with it when it was started */
+  async updateSettings(raw: unknown): Promise<MeshSettingsView> {
+    const change = body(raw);
+    const next: MeshSettings = { ...this.current };
+    for (const key of Object.keys(change)) {
+      if (key === 'binPath') next.binPath = parseBinPath(change[key]);
+      else if (key === 'relay') next.relay = parseRelay(change[key]);
+      else if (key === 'bind') next.bind = parseBind(change[key]);
+      else bad(`unknown setting '${key}'`);
+    }
+    const run = this.changing.then(async () => {
+      await writeAtomic(join(this.opts.dataDir, MESH_SETTINGS_FILE), `${JSON.stringify(next, null, 2)}\n`);
+      this.current = next;
+      const wasStarted = this.started;
+      await this.service.stop();
+      this.off();
+      this.service = this.build();
+      if (wasStarted) this.start();
+      else this.publish(this.service.status);
+      return this.settingsView();
+    });
+    this.changing = run.catch(() => undefined);
+    return run;
+  }
+
+  // ---------- The person ----------
+
+  async createPerson(raw: unknown): Promise<MeshIdentity> {
+    const service = this.running();
+    const request = body(raw);
+    const person: CreatePersonRequest = { personName: name(request.personName, 'personName'), deviceName: name(request.deviceName, 'deviceName') };
+    return service.createPerson(person.personName, person.deviceName);
+  }
+
+  async exportRecoveryFile(raw: unknown): Promise<string> {
+    const service = this.running();
+    return service.exportRecoveryFile(passphrase(body(raw).passphrase));
+  }
+
+  async recover(raw: unknown): Promise<MeshIdentity> {
+    const service = this.running();
+    const request = body(raw);
+    const file = text(request.file, 'file', MAX_FILE);
+    if (!file.trim()) bad('file cannot be empty');
+    // Checked by the daemon against the file, so any length it was sealed with is taken here
+    const secret = text(request.passphrase, 'passphrase', MAX_PASSPHRASE);
+    if (!secret) bad('passphrase cannot be empty');
+    return service.recoverFromFile(file, secret, name(request.deviceName, 'deviceName'));
+  }
+
+  // ---------- Devices ----------
+
+  async devices(): Promise<MeshDeviceList> {
+    return this.running().devices();
+  }
+
+  async renameDevice(id: string, raw: unknown): Promise<MeshDeviceList> {
+    const service = this.running();
+    await service.rename(deviceId(id, 'id'), name(body(raw).name, 'name'));
+    return service.devices();
+  }
+
+  async revokeDevice(id: string, reason: unknown): Promise<MeshDeviceList> {
+    const service = this.running();
+    const why = reason === undefined ? undefined : name(reason, 'reason');
+    await service.revoke(deviceId(id, 'id'), why);
+    return service.devices();
+  }
+
+  async enrolOpen(raw: unknown): Promise<MeshEnrolWindow> {
+    const service = this.running();
+    const request = raw === undefined || raw === null ? {} : body(raw);
+    const ttl = request.ttlMs;
+    if (ttl === undefined) return service.enrolOpen();
+    if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < MIN_ENROL_TTL_MS || ttl > MAX_ENROL_TTL_MS) {
+      bad(`ttlMs must be a whole number of milliseconds from ${MIN_ENROL_TTL_MS} to ${MAX_ENROL_TTL_MS}`);
+    }
+    return service.enrolOpen(ttl);
+  }
+
+  async enrolClose(): Promise<void> {
+    return this.running().enrolClose();
+  }
+
+  async enrolPending(): Promise<MeshEnrolRequest[]> {
+    return this.running().enrolPending();
+  }
+
+  async enrolApprove(raw: unknown): Promise<{ device: string; name: string }> {
+    const service = this.running();
+    const request = body(raw);
+    const code = text(request.code, 'code', 16).replace(/[\s-]/g, '');
+    if (!CODE.test(code)) bad('code must be the six digits the new device shows');
+    const withPersonKey = request.withPersonKey;
+    if (withPersonKey !== undefined && typeof withPersonKey !== 'boolean') bad('withPersonKey must be true or false');
+    const options: Pick<ApproveEnrolRequest, 'withPersonKey' | 'replaces'> = {};
+    if (withPersonKey !== undefined) options.withPersonKey = withPersonKey;
+    if (request.replaces !== undefined) options.replaces = deviceId(request.replaces, 'replaces');
+    return service.enrolApprove(deviceId(request.device), code, options);
+  }
+
+  async enrolDeny(raw: unknown): Promise<void> {
+    const service = this.running();
+    return service.enrolDeny(deviceId(body(raw).device));
+  }
+
+  async enrolStart(raw: unknown): Promise<MeshEnrolStarted> {
+    const service = this.running();
+    const request = body(raw);
+    const qr = text(request.qr, 'qr', MAX_QR).trim();
+    if (!qr) bad('qr cannot be empty');
+    return service.enrolStart(qr, name(request.deviceName, 'deviceName'));
+  }
+
+  // ---------- Presence ----------
+
+  async presence(): Promise<MeshPresence[]> {
+    return this.running().presence();
+  }
+
+  // ---------- Inside ----------
+
+  /** The service, when its daemon runs and holds its keys; `unavailable` otherwise, and the daemon is not asked */
+  private running(): MeshService {
+    const status = this.service.status;
+    if (status.availability === 'running') return this.service;
+    throw new MeshError('unavailable', status.unavailable?.message ?? (status.availability === 'starting' ? 'the mesh is starting' : 'the mesh is not running'));
+  }
+
+  private read(): MeshSettings {
+    try {
+      return sanitize(JSON.parse(readFileSync(join(this.opts.dataDir, MESH_SETTINGS_FILE), 'utf8')));
+    } catch {
+      return { ...DEFAULT_MESH_SETTINGS };
+    }
+  }
+
+  private build(): MeshService {
+    const env = this.opts.env ?? process.env;
+    const service = new MeshService({
+      dataDir: join(this.opts.dataDir, MESH_DATA_DIR),
+      vault: this.opts.vault,
+      binPath: this.current.binPath,
+      // Only the variable the binary is looked up in: the supervisor gives the daemon PATH and HOME and drops this one
+      env: { [MESH_BIN_ENV]: env[MESH_BIN_ENV] },
+      args: meshArgs(this.current),
+      ...(this.opts.deviceName ? { deviceName: this.opts.deviceName } : {}),
+      ...(this.opts.log ? { log: this.opts.log } : {}),
+    });
+    this.off = service.on((event) => {
+      if (event.event === 'status') {
+        this.publish(event.params);
+        return;
+      }
+      const forwarded = meshEventFor(event);
+      if (forwarded) this.opts.emit(forwarded);
+      else if (event.event === 'presence.refused') this.opts.log?.(`mesh: refused ${event.params.device}: ${event.params.reason}`);
+    });
+    return service;
+  }
+
+  /** `mesh.status`, only when the status changed: re-reading the identity on every `GET /me` must not echo */
+  private publish(status: MeshStatus): void {
+    const key = JSON.stringify(status);
+    if (key === this.lastStatus) return;
+    this.lastStatus = key;
+    const event = meshEventFor({ event: 'status', params: status });
+    if (event) this.opts.emit(event);
+  }
+}
