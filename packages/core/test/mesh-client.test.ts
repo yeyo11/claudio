@@ -17,6 +17,11 @@ const scratch = mkdtempSync(join(tmpdir(), 'mesh-client-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let sockets = 0;
 
+/** A whole `identity.status` answer: the client checks the shape of what the daemon answers */
+function statusOf(state: string): Record<string, unknown> {
+  return { state, deviceId: null, deviceName: null, person: null, personName: null, holdsPersonKey: false, addrs: [], relay: null, qr: null, enrol: { state: 'idle' } };
+}
+
 interface Request {
   id?: number;
   method: string;
@@ -82,7 +87,7 @@ async function until(what: string, probe: () => boolean, ms = 5_000): Promise<vo
 
 test('a call gets its result, and an application error keeps its reason', async (t) => {
   const daemon = new FakeDaemon((req) => {
-    if (req.method === 'identity.status') return { jsonrpc: '2.0', id: req.id, result: { state: 'new', deviceId: null } };
+    if (req.method === 'identity.status') return { jsonrpc: '2.0', id: req.id, result: statusOf('new') };
     if (req.method === 'devices.revoke') return { jsonrpc: '2.0', id: req.id, error: { code: -32000, message: 'no person key here', data: { reason: 'no-person-key' } } };
     if (req.method === 'devices.rename') return { jsonrpc: '2.0', id: req.id, error: { code: -32602, message: 'name: empty' } };
     return { jsonrpc: '2.0', id: req.id, error: { code: -32601, message: 'unknown method' } };
@@ -169,7 +174,7 @@ test('a call without an answer times out; a call while disconnected fails at onc
 test('a dropped connection fails the calls in flight, is dialled again and subscribed again', async (t) => {
   let connects = 0;
   let disconnects = 0;
-  const daemon = new FakeDaemon((req) => (req.method === 'identity.status' ? { jsonrpc: '2.0', id: req.id, result: { state: 'enrolled' } } : undefined));
+  const daemon = new FakeDaemon((req) => (req.method === 'identity.status' ? { jsonrpc: '2.0', id: req.id, result: statusOf('enrolled') } : undefined));
   await daemon.listen();
   const client = new MeshRpcClient({
     socketPath: daemon.path,
@@ -208,6 +213,63 @@ test('a dropped connection fails the calls in flight, is dialled again and subsc
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(client.connected, false);
   assert.equal(daemon.requests.length, before);
+});
+
+test('an answer or an event whose shape is not the protocol\'s is refused, not passed on as typed', async (t) => {
+  const events: MeshEvent[] = [];
+  const daemon = new FakeDaemon((req) => {
+    if (req.method === 'identity.status') return { jsonrpc: '2.0', id: req.id, result: { state: 'enrolled' } };
+    if (req.method === 'presence.ping') return { jsonrpc: '2.0', id: req.id, result: { rttMs: 'fast' } };
+    if (req.method === 'presence.list') return { jsonrpc: '2.0', id: req.id, result: { devices: [{ device: 'b', name: 'B', online: 'yes' }] } };
+    return { jsonrpc: '2.0', id: req.id, result: {} };
+  });
+  await daemon.listen();
+  const client = new MeshRpcClient({ socketPath: daemon.path, onEvent: (e) => events.push(e) });
+  t.after(async () => {
+    client.stop();
+    await daemon.close();
+  });
+  client.start();
+  await client.waitConnected(5_000);
+  const badAnswer = (error: unknown): boolean => error instanceof MeshError && error.reason === 'bad-answer';
+  await assert.rejects(client.call('identity.status', {}), badAnswer);
+  await assert.rejects(client.call('presence.ping', { device: 'b' }), badAnswer);
+  await assert.rejects(client.call('presence.list', {}), badAnswer);
+  assert.deepEqual(await client.call('devices.rename', { device: 'b', name: 'B' }), {});
+
+  const [socket] = daemon.connections;
+  assert.ok(socket);
+  daemon.send(socket, { jsonrpc: '2.0', method: 'presence.online', params: { device: 'b' } });
+  daemon.send(socket, { jsonrpc: '2.0', method: 'enrol.request', params: { device: 'c', name: 7, address: null, expiresMs: 1 } });
+  daemon.send(socket, { jsonrpc: '2.0', method: 'identity.keys', params: { deviceKey: 5, personKey: null } });
+  daemon.send(socket, { jsonrpc: '2.0', method: 'devices.changed' });
+  daemon.send(socket, { jsonrpc: '2.0', method: 'enrol.request', params: { device: 'c', name: 'C', address: null, expiresMs: 1 } });
+  await until('the well-formed events', () => events.length >= 2);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(events, [
+    { event: 'devices.changed', params: {} },
+    { event: 'enrol.request', params: { device: 'c', name: 'C', address: null, expiresMs: 1 } },
+  ]);
+});
+
+test('a socket that another user owns is never written to: the keys would go to them', async (t) => {
+  const daemon = new FakeDaemon((req) => ({ jsonrpc: '2.0', id: req.id, result: statusOf('locked') }));
+  await daemon.listen();
+  const refusals: string[] = [];
+  const uid = process.getuid?.();
+  if (uid === undefined) return t.skip('no uids on this platform');
+  const client = new MeshRpcClient({ socketPath: daemon.path, expectedUid: uid + 1, reconnectDelayMs: () => 20, onRefusedSocket: (m) => refusals.push(m) });
+  t.after(async () => {
+    client.stop();
+    await daemon.close();
+  });
+  client.start();
+  await until('a refusal', () => refusals.length >= 2);
+  assert.match(refusals[0] ?? '', /owned by uid/);
+  assert.equal(client.connected, false);
+  assert.deepEqual(daemon.requests, [], 'not even the subscription was sent');
+  await assert.rejects(client.call('identity.load', { deviceKey: 'ab' }), (error: unknown) => error instanceof MeshError && error.reason === 'disconnected');
+  assert.deepEqual(daemon.requests, []);
 });
 
 test('waitConnected times out when nothing listens', async () => {

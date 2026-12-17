@@ -292,10 +292,13 @@ dependencies = [
  "getrandom 0.4.4",
  "hex",
  "iroh",
+ "libc",
  "postcard",
  "serde",
  "serde_json",
+ "subtle",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

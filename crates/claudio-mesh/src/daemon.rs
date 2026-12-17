@@ -3,7 +3,7 @@
 //!
 //! Locks are `std::sync::Mutex` and are never held across an `.await`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,14 +15,25 @@ use iroh::endpoint::{BindOpts, Connection, QuicTransportConfig, RecvStream, Send
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot};
 
 use crate::devlist::{Change, DeviceList, Entry};
-use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, enrol_code};
+use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, enrol_code};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
 use crate::recovery::{self, Kdf};
 use crate::state::{KnownAddrs, StateFile, Store};
-use crate::wire::{Ctl, DEVICE_ALPN, ENROL_ALPN, Enrol, Id, close, read_frame, write_frame};
+use crate::wire::{
+    Ctl, DEVICE_ALPN, ENROL_ALPN, Enrol, Id, MAX_UNADMITTED_FRAME, close, read_frame, read_frame_max,
+    write_frame,
+};
+
+/// Connections that have not proved anything yet (in the handshake, before their hello or their
+/// enrolment request): past this many, the next ones are refused before the handshake. They hold
+/// it for at most the handshake's and the first frame's timeouts.
+pub const MAX_UNADMITTED: usize = 32;
+/// Frames queued for one peer. A peer that does not read what it is sent fills it and is closed
+/// (code 7) rather than buffered for without end.
+const PEER_QUEUE: usize = 256;
 
 macro_rules! log {
     ($($t:tt)*) => { eprintln!("claudio-mesh: {}", format!($($t)*)) };
@@ -146,10 +157,19 @@ struct Peer {
     conn: Connection,
     dialler: String,
     since_ms: u64,
-    tx: mpsc::UnboundedSender<Out>,
+    tx: mpsc::Sender<Out>,
     /// Pings in flight: when sent, and who waits for the answer
     inflight: HashMap<u64, (Instant, Option<oneshot::Sender<f64>>)>,
     rtt_ms: Option<f64>,
+}
+
+impl Peer {
+    /// Queues a frame. A full queue means the peer does not read: it is closed, not waited for.
+    fn send(&self, out: Out) {
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(out) {
+            self.conn.close(close::OVERLOADED.into(), b"overloaded");
+        }
+    }
 }
 
 enum Out {
@@ -163,13 +183,30 @@ enum Decision {
     Deny,
 }
 
+/// A request waiting for the person, keyed by the new device's id. The code is never shown on this
+/// side: the person types the one the new device shows, and it is compared here.
 struct Pending {
-    device: String,
     name: String,
+    code: String,
+    wrong_codes: u32,
     addr: Option<SocketAddr>,
     at_ms: u64,
     expires_ms: u64,
     decide: Option<oneshot::Sender<Decision>>,
+}
+
+/// The approving side's enrolment: open while the person is adding a device, and its requests.
+/// One lock for both, so a request is never let in after the window closed and its requests ended.
+#[derive(Default)]
+struct Enrolments {
+    open_until: Option<(Instant, u64)>,
+    requests: BTreeMap<String, Pending>,
+}
+
+impl Enrolments {
+    fn open(&self) -> bool {
+        self.open_until.is_some_and(|(until, _)| Instant::now() < until)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -198,10 +235,12 @@ pub struct Daemon {
     endpoint: OnceLock<Endpoint>,
     starting: tokio::sync::Mutex<()>,
     events: broadcast::Sender<(String, Value)>,
+    /// Lock order: `peers` before `id`, never the other way round
     peers: Mutex<HashMap<String, Peer>>,
     dialing: Mutex<HashMap<String, Option<Backoff>>>,
-    pending: Mutex<BTreeMap<String, Pending>>,
+    enrolments: Mutex<Enrolments>,
     limiter: Mutex<RateLimiter>,
+    unadmitted: Arc<Semaphore>,
     enrolling: Mutex<Enrolling>,
     ping_n: AtomicU64,
     last_seen: Mutex<HashMap<String, u64>>,
@@ -234,8 +273,9 @@ impl Daemon {
             events,
             peers: Mutex::new(HashMap::new()),
             dialing: Mutex::new(HashMap::new()),
-            pending: Mutex::new(BTreeMap::new()),
+            enrolments: Mutex::new(Enrolments::default()),
             limiter: Mutex::new(RateLimiter::default()),
+            unadmitted: Arc::new(Semaphore::new(MAX_UNADMITTED)),
             enrolling: Mutex::new(Enrolling::Idle),
             ping_n: AtomicU64::new(0),
             last_seen: Mutex::new(HashMap::new()),
@@ -282,6 +322,8 @@ impl Daemon {
             "identity.exportRecoveryFile" => self.export_recovery_file(params(p)?).await,
             "devices.list" => Ok(self.devices_list()),
             "devices.enrolStart" => self.enrol_start(params(p)?).await,
+            "devices.enrolOpen" => self.enrol_open(params(p)?),
+            "devices.enrolClose" => Ok(self.enrol_close()),
             "devices.enrolPending" => Ok(self.enrol_pending()),
             "devices.enrolApprove" => self.enrol_approve(params(p)?).await,
             "devices.enrolDeny" => self.enrol_deny(params(p)?),
@@ -385,6 +427,16 @@ impl Daemon {
                 && pk_hex(&psk.public()) != list.person()
             {
                 return Err(RpcError::app("state-mismatch", "the person key is not this device's person"));
+            }
+            // A state file with a certificate but no list (lost, or edited by hand) still names the
+            // person: a person key is taken only if it signed this device's certificate
+            if let (Some(psk), Some(cert)) = (&person_sk, &id.cert)
+                && pk_hex(&psk.public()) != cert.person
+            {
+                return Err(RpcError::app(
+                    "state-mismatch",
+                    "the person key did not sign this device's certificate",
+                ));
             }
             if let Some(cert) = &id.cert
                 && cert.device != me
@@ -543,24 +595,26 @@ impl Daemon {
     // ---- devices --------------------------------------------------------------------------
 
     fn devices_list(&self) -> Value {
-        let id = self.id.lock().unwrap();
-        let me = id.me();
-        let Some(list) = &id.list else {
-            return json!({"person": null, "personName": null, "devices": []});
+        // Read apart from `peers`: the lock order is `peers` then `id`
+        let (me, person, view) = {
+            let id = self.id.lock().unwrap();
+            let Some(list) = &id.list else {
+                return json!({"person": null, "personName": null, "devices": []});
+            };
+            (id.me(), list.person().to_string(), list.view())
         };
-        let view = list.view();
-        let peers = self.peers.lock().unwrap();
+        let online: Vec<String> = self.peers.lock().unwrap().keys().cloned().collect();
         let devices: Vec<Value> = view
             .devices
             .values()
             .map(|d| {
                 let mut v = serde_json::to_value(d).unwrap_or_default();
                 v["self"] = json!(me.as_deref() == Some(d.device.as_str()));
-                v["online"] = json!(peers.contains_key(&d.device));
+                v["online"] = json!(online.contains(&d.device));
                 v
             })
             .collect();
-        json!({"person": list.person(), "personName": view.person_name, "devices": devices})
+        json!({"person": person, "personName": view.person_name, "devices": devices})
     }
 
     fn rename(self: &Arc<Self>, p: RenameParams) -> RpcResult {
@@ -629,7 +683,7 @@ impl Daemon {
             let peers = self.peers.lock().unwrap();
             for (dev, p) in peers.iter() {
                 if Some(dev.as_str()) != from {
-                    let _ = p.tx.send(Out::Frame(Ctl::Entries { entries: entries.clone() }));
+                    p.send(Out::Frame(Ctl::Entries { entries: entries.clone() }));
                 }
             }
         }
@@ -653,7 +707,10 @@ impl Daemon {
     fn drop_peer(&self, device: &str, code: u32, reason: &str) {
         let removed = self.peers.lock().unwrap().remove(device);
         if let Some(p) = removed {
-            let _ = p.tx.send(Out::Close(code, b"closed"));
+            // A full queue cannot take the close: close at once, without the flush
+            if p.tx.try_send(Out::Close(code, b"closed")).is_err() {
+                p.conn.close(code.into(), b"closed");
+            }
             self.went_offline(device, &p.name, reason);
         }
     }
@@ -671,28 +728,82 @@ impl Daemon {
     // ---- enrolment ------------------------------------------------------------------------
 
     fn enrol_pending(&self) -> Value {
-        let pending = self.pending.lock().unwrap();
-        let requests: Vec<Value> = pending
+        let e = self.enrolments.lock().unwrap();
+        let requests: Vec<Value> = e
+            .requests
             .iter()
-            .map(|(code, p)| {
-                json!({"code": code, "device": p.device, "name": p.name, "address": p.addr, "atMs": p.at_ms, "expiresMs": p.expires_ms})
+            .filter(|(_, p)| p.decide.is_some())
+            .map(|(device, p)| {
+                json!({"device": device, "name": p.name, "address": p.addr, "atMs": p.at_ms, "expiresMs": p.expires_ms})
             })
             .collect();
         json!({"requests": requests})
+    }
+
+    /// The person started "add a device": requests are taken until `expiresMs`, and only then.
+    fn enrol_open(&self, p: EnrolOpenParams) -> RpcResult {
+        let limits = &self.cfg.enrol;
+        let ttl = match p.ttl_ms {
+            Some(0) => return Err(RpcError::params("ttlMs: at least 1")),
+            Some(ms) => Duration::from_millis(ms).min(limits.max_window),
+            None => limits.window,
+        };
+        {
+            let id = self.id.lock().unwrap();
+            if id.person_sk.is_none() {
+                return Err(RpcError::app("no-person-key", "this device does not hold the person key"));
+            }
+            if id.cert.is_none() || id.revoked() {
+                return Err(RpcError::app("not-enrolled", "this device is not enrolled"));
+            }
+        }
+        let expires_ms = now_ms() + ttl.as_millis() as u64;
+        self.enrolments.lock().unwrap().open_until = Some((Instant::now() + ttl, expires_ms));
+        Ok(json!({"expiresMs": expires_ms}))
+    }
+
+    /// The person left "add a device": no more requests, and those waiting are refused.
+    fn enrol_close(&self) -> Value {
+        let decides: Vec<oneshot::Sender<Decision>> = {
+            let mut e = self.enrolments.lock().unwrap();
+            e.open_until = None;
+            e.requests.values_mut().filter_map(|p| p.decide.take()).collect()
+        };
+        for d in decides {
+            let _ = d.send(Decision::Deny);
+        }
+        json!({})
     }
 
     async fn enrol_approve(self: &Arc<Self>, p: ApproveParams) -> RpcResult {
         if self.id.lock().unwrap().person_sk.is_none() {
             return Err(RpcError::app("no-person-key", "this device does not hold the person key"));
         }
-        let code = p.code.trim().to_string();
         let decide = {
-            let mut pending = self.pending.lock().unwrap();
-            pending.get_mut(&code).and_then(|r| r.decide.take())
+            let mut e = self.enrolments.lock().unwrap();
+            let max_wrong = self.cfg.enrol.max_wrong_codes;
+            let r = e
+                .requests
+                .get_mut(&p.device)
+                .filter(|r| r.decide.is_some())
+                .ok_or_else(|| RpcError::app("no-such-request", "no request from this device waits"))?;
+            // The person typed the code the new device shows: no match, no certificate
+            if !code_matches(&p.code, &r.code) {
+                r.wrong_codes += 1;
+                if r.wrong_codes >= max_wrong
+                    && let Some(d) = r.decide.take()
+                {
+                    let _ = d.send(Decision::Deny);
+                    return Err(RpcError::app(
+                        "wrong-code",
+                        "not the code the new device shows; the request was refused",
+                    ));
+                }
+                return Err(RpcError::app("wrong-code", "not the code the new device shows"));
+            }
+            r.decide.take()
         };
-        // The person typed the code the new device shows: no match, no certificate
-        let decide =
-            decide.ok_or_else(|| RpcError::app("no-such-request", "no pending request shows this code"))?;
+        let decide = decide.ok_or_else(|| RpcError::app("no-such-request", "the request is gone"))?;
         let (reply, rx) = oneshot::channel();
         decide
             .send(Decision::Approve { with_person_key: p.with_person_key, replaces: p.replaces, reply })
@@ -701,15 +812,21 @@ impl Daemon {
     }
 
     fn enrol_deny(&self, p: DenyParams) -> RpcResult {
-        let decide = self.pending.lock().unwrap().get_mut(p.code.trim()).and_then(|r| r.decide.take());
         let decide =
-            decide.ok_or_else(|| RpcError::app("no-such-request", "no pending request shows this code"))?;
+            self.enrolments.lock().unwrap().requests.get_mut(&p.device).and_then(|r| r.decide.take());
+        let decide =
+            decide.ok_or_else(|| RpcError::app("no-such-request", "no request from this device waits"))?;
         let _ = decide.send(Decision::Deny);
         Ok(json!({}))
     }
 
     /// The approving side of the enrol ALPN.
-    async fn accept_enrol(self: Arc<Self>, conn: Connection, addr: Option<SocketAddr>) {
+    async fn accept_enrol(
+        self: Arc<Self>,
+        conn: Connection,
+        addr: Option<SocketAddr>,
+        permit: OwnedSemaphorePermit,
+    ) {
         let remote_pk = conn.remote_id();
         let remote = pk_hex(&remote_pk);
         let (me_pk, can) = {
@@ -717,21 +834,31 @@ impl Daemon {
             let me = id.device_sk.as_ref().map(|s| s.public());
             (me, id.person_sk.is_some() && id.cert.is_some() && !id.revoked())
         };
-        let Some(me_pk) = me_pk.filter(|_| can) else {
+        // Answered only while the person is adding a device here: at any other time nobody waits
+        // for a request, and its name never reaches a screen
+        let Some(me_pk) = me_pk.filter(|_| can && self.enrolments.lock().unwrap().open()) else {
             conn.close(close::REFUSED.into(), b"refused");
             return;
         };
-        let limited =
-            self.limiter.lock().unwrap().admit(&self.cfg.enrol, Instant::now(), addr.map(|a| a.ip()));
-        let full = self.pending.lock().unwrap().len() >= self.cfg.enrol.max_pending;
+        let from = Source { ip: addr.map(|a| a.ip()), id: *remote_pk.as_bytes() };
+        let limited = self.limiter.lock().unwrap().admit(&self.cfg.enrol, Instant::now(), from);
+        let full = {
+            let e = self.enrolments.lock().unwrap();
+            e.requests.len() >= self.cfg.enrol.max_pending || e.requests.contains_key(&remote)
+        };
         if let Err(why) = limited.and(if full { Err("too many pending requests") } else { Ok(()) }) {
             log!("enrolment request from {} refused: {why}", &remote[..8]);
             conn.close(close::RATE_LIMITED.into(), b"rate limited");
             return;
         }
         let r: Result<()> = async {
-            let (mut send, mut recv) = tokio::time::timeout(Duration::from_secs(10), conn.accept_bi()).await??;
-            let req: Enrol = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut recv)).await??;
+            let (mut send, mut recv) =
+                tokio::time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
+            let req: Enrol =
+                tokio::time::timeout(Duration::from_secs(5), read_frame_max(&mut recv, MAX_UNADMITTED_FRAME))
+                    .await??;
+            // From here the request is bounded by the pending cap, not by the unadmitted one
+            drop(permit);
             let Enrol::Request { device_name } = req else { bail!("expected a request") };
             let name = check_name(&device_name)?;
             if self.id.lock().unwrap().list.as_ref().is_some_and(|l| l.is_revoked(&remote)) {
@@ -743,21 +870,41 @@ impl Daemon {
             let at_ms = now_ms();
             let expires_ms = at_ms + self.cfg.enrol.ttl.as_millis() as u64;
             {
-                let mut pending = self.pending.lock().unwrap();
-                if pending.len() >= self.cfg.enrol.max_pending || pending.contains_key(&code) {
-                    drop(pending);
+                let mut e = self.enrolments.lock().unwrap();
+                // Two requests showing the same code could not be told apart by the code typed
+                let clash = e.requests.values().any(|p| p.code == code);
+                if !e.open()
+                    || e.requests.len() >= self.cfg.enrol.max_pending
+                    || e.requests.contains_key(&remote)
+                    || clash
+                {
+                    drop(e);
                     conn.close(close::RATE_LIMITED.into(), b"rate limited");
-                    bail!("too many pending requests");
+                    bail!("the window closed or too many pending requests");
                 }
-                pending.insert(code.clone(), Pending { device: remote.clone(), name: name.clone(), addr, at_ms, expires_ms, decide: Some(tx) });
+                e.requests.insert(
+                    remote.clone(),
+                    Pending {
+                        name: name.clone(),
+                        code,
+                        wrong_codes: 0,
+                        addr,
+                        at_ms,
+                        expires_ms,
+                        decide: Some(tx),
+                    },
+                );
             }
-            self.emit("enrol.request", json!({"code": code, "device": remote, "name": name, "address": addr, "expiresMs": expires_ms}));
+            self.emit(
+                "enrol.request",
+                json!({"device": remote, "name": name, "address": addr, "expiresMs": expires_ms}),
+            );
             let decision = tokio::select! {
                 d = rx => d.ok(),
                 _ = tokio::time::sleep(self.cfg.enrol.ttl) => None,
                 _ = conn.closed() => None,
             };
-            self.pending.lock().unwrap().remove(&code);
+            self.enrolments.lock().unwrap().requests.remove(&remote);
             let outcome = match decision {
                 Some(Decision::Approve { with_person_key, replaces, reply }) => {
                     match self.approve(&remote_pk, &name, addr, with_person_key, replaces.as_deref()) {
@@ -782,7 +929,8 @@ impl Daemon {
                             }
                         }
                         Err(e) => {
-                            let _ = write_frame(&mut send, &Enrol::Denied { reason: "not approved".into() }).await;
+                            let _ = write_frame(&mut send, &Enrol::Denied { reason: "not approved".into() })
+                                .await;
                             let _ = reply.send(Err(e));
                             "failed"
                         }
@@ -797,7 +945,7 @@ impl Daemon {
                 None if conn.close_reason().is_some() => "gone",
                 None => "expired",
             };
-            self.emit("enrol.resolved", json!({"code": code, "device": remote, "name": name, "outcome": outcome}));
+            self.emit("enrol.resolved", json!({"device": remote, "name": name, "outcome": outcome}));
             Ok(())
         }
         .await;
@@ -1018,19 +1166,21 @@ impl Daemon {
     // ---- presence -------------------------------------------------------------------------
 
     fn presence_list(&self) -> Value {
-        let id = self.id.lock().unwrap();
-        let me = id.me();
-        let Some(list) = &id.list else { return json!({"devices": []}) };
+        // Read apart from `peers`: the lock order is `peers` then `id`
+        let (me, view, known) = {
+            let id = self.id.lock().unwrap();
+            let Some(list) = &id.list else { return json!({"devices": []}) };
+            (id.me(), list.view(), id.known.clone())
+        };
         let peers = self.peers.lock().unwrap();
         let seen = self.last_seen.lock().unwrap();
-        let devices: Vec<Value> = list
-            .view()
+        let devices: Vec<Value> = view
             .devices
             .values()
             .filter(|d| d.revoked.is_none() && Some(&d.device) != me.as_ref())
             .map(|d| {
                 let p = peers.get(&d.device);
-                let k = id.known.get(&d.device);
+                let k = known.get(&d.device);
                 json!({
                     "device": d.device,
                     "name": d.name,
@@ -1055,7 +1205,7 @@ impl Daemon {
                 .get_mut(&p.device)
                 .ok_or_else(|| RpcError::app("device-offline", "the device is not connected"))?;
             peer.inflight.insert(n, (Instant::now(), Some(tx)));
-            let _ = peer.tx.send(Out::Frame(Ctl::Ping { n }));
+            peer.send(Out::Frame(Ctl::Ping { n }));
         }
         match tokio::time::timeout(self.cfg.offline_after, rx).await {
             Ok(Ok(rtt)) => Ok(json!({"rttMs": rtt})),
@@ -1136,19 +1286,25 @@ impl Daemon {
 
     async fn accept_loop(self: Arc<Self>, ep: Endpoint) {
         while let Some(incoming) = ep.accept().await {
+            // Every connection holds a slot until it is admitted (or its request read): past the
+            // cap the next ones are refused before the handshake costs anything
+            let Ok(permit) = self.unadmitted.clone().try_acquire_owned() else {
+                incoming.refuse();
+                continue;
+            };
             let d = self.clone();
             tokio::spawn(async move {
                 let addr = match incoming.remote_addr() {
                     iroh::endpoint::IncomingAddr::Ip(a) => Some(a),
                     _ => None,
                 };
-                let conn = match tokio::time::timeout(Duration::from_secs(10), incoming).await {
+                let conn = match tokio::time::timeout(Duration::from_secs(5), incoming).await {
                     Ok(Ok(c)) => c,
                     _ => return,
                 };
                 match conn.alpn() {
-                    a if a == DEVICE_ALPN => d.accept_device(conn).await,
-                    a if a == ENROL_ALPN => d.accept_enrol(conn, addr).await,
+                    a if a == DEVICE_ALPN => d.accept_device(conn, permit).await,
+                    a if a == ENROL_ALPN => d.accept_enrol(conn, addr, permit).await,
                     _ => conn.close(close::REFUSED.into(), b"refused"),
                 }
             });
@@ -1180,16 +1336,19 @@ impl Daemon {
         Ok(name)
     }
 
-    async fn accept_device(self: Arc<Self>, conn: Connection) {
+    async fn accept_device(self: Arc<Self>, conn: Connection, permit: OwnedSemaphorePermit) {
         let remote = pk_hex(&conn.remote_id());
         let r = async {
             let (send, mut recv) = tokio::time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
-            let hello: Ctl = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv)).await??;
+            let hello: Ctl =
+                tokio::time::timeout(Duration::from_secs(5), read_frame_max(&mut recv, MAX_UNADMITTED_FRAME))
+                    .await??;
             let Ctl::Hello { cert } = hello else { bail!("expected a hello") };
             let name = self.admit(&remote, &cert)?;
             Ok::<_, anyhow::Error>((send, recv, name))
         }
         .await;
+        drop(permit);
         let (mut send, recv, name) = match r {
             Ok(x) => x,
             Err(e) => {
@@ -1218,7 +1377,11 @@ impl Daemon {
                 .map_err(|_| anyhow!("connect timed out"))??;
         let (mut send, mut recv) = conn.open_bi().await?;
         write_frame(&mut send, &Ctl::Hello { cert: mine }).await?;
-        let reply = tokio::time::timeout(Duration::from_secs(5), read_frame::<Ctl>(&mut recv)).await;
+        let reply = tokio::time::timeout(
+            Duration::from_secs(5),
+            read_frame_max::<Ctl, _>(&mut recv, MAX_UNADMITTED_FRAME),
+        )
+        .await;
         let cert = match reply {
             Ok(Ok(Ctl::Hello { cert })) => cert,
             Ok(Ok(_)) => bail!("expected a hello"),
@@ -1312,9 +1475,22 @@ impl Daemon {
         name: &str,
         conn: &Connection,
         dialler: &str,
-        tx: mpsc::UnboundedSender<Out>,
+        tx: mpsc::Sender<Out>,
     ) -> bool {
         let mut peers = self.peers.lock().unwrap();
+        // Admission was checked before this connection's hello was answered; a revocation may have
+        // arrived since. Checked again under `peers`, which `after_new_entries` takes after appending
+        // the revocation, so a session is either refused here or closed there, never kept.
+        let revoked = {
+            let id = self.id.lock().unwrap();
+            id.revoked() || id.list.as_ref().is_some_and(|l| l.is_revoked(device))
+        };
+        if revoked {
+            drop(peers);
+            conn.close(close::REVOKED.into(), b"revoked");
+            log!("refused {}: revoked after its admission", &device[..8.min(device.len())]);
+            return false;
+        }
         let mut was_online = false;
         if let Some(old) = peers.get(device)
             && old.conn.close_reason().is_none()
@@ -1355,13 +1531,13 @@ impl Daemon {
         name: String,
         dialler: String,
     ) {
-        let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
+        let (tx, mut rx) = mpsc::channel::<Out>(PEER_QUEUE);
         if !self.register(&device, &name, &conn, &dialler, tx.clone()) {
             return;
         }
         let entries = self.id.lock().unwrap().list.as_ref().map(|l| l.entries()).unwrap_or_default();
-        let _ = tx.send(Out::Frame(Ctl::Entries { entries }));
-        let _ = tx.send(Out::Frame(self.addrs_frame()));
+        let _ = tx.try_send(Out::Frame(Ctl::Entries { entries }));
+        let _ = tx.try_send(Out::Frame(self.addrs_frame()));
         let wconn = conn.clone();
         let writer = tokio::spawn(async move {
             while let Some(out) = rx.recv().await {
@@ -1380,12 +1556,13 @@ impl Daemon {
                 }
             }
         });
-        let (ftx, mut frx) = mpsc::unbounded_channel::<Result<Ctl, String>>();
+        // Bounded too: a peer that sends faster than frames are handled waits on QUIC's flow control
+        let (ftx, mut frx) = mpsc::channel::<Result<Ctl, String>>(PEER_QUEUE);
         let reader = tokio::spawn(async move {
             loop {
-                let f = read_frame::<Ctl>(&mut recv).await.map_err(|e| format!("{e:#}"));
+                let f = read_frame::<Ctl, _>(&mut recv).await.map_err(|e| format!("{e:#}"));
                 let end = f.is_err();
-                if ftx.send(f).is_err() || end {
+                if ftx.send(f).await.is_err() || end {
                     break;
                 }
             }
@@ -1406,7 +1583,7 @@ impl Daemon {
                     };
                     p.inflight.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(10));
                     p.inflight.insert(n, (Instant::now(), None));
-                    let _ = p.tx.send(Out::Frame(Ctl::Ping { n }));
+                    p.send(Out::Frame(Ctl::Ping { n }));
                 }
                 f = frx.recv() => match f {
                     Some(Ok(f)) => {
@@ -1444,7 +1621,7 @@ impl Daemon {
         match f {
             Ctl::Ping { n } => {
                 if let Some(p) = self.peers.lock().unwrap().get(device) {
-                    let _ = p.tx.send(Out::Frame(Ctl::Pong { n }));
+                    p.send(Out::Frame(Ctl::Pong { n }));
                 }
             }
             Ctl::Pong { n } => {
@@ -1470,8 +1647,8 @@ impl Daemon {
                     let added: Vec<Entry> = if report.added.is_empty() {
                         Vec::new()
                     } else {
-                        let all = list.entries();
-                        all.into_iter().filter(|e| report.added.contains(&e.hash())).collect()
+                        let new: HashSet<&String> = report.added.iter().collect();
+                        list.entries().into_iter().filter(|e| new.contains(&e.hash())).collect()
                     };
                     if !added.is_empty() {
                         self.persist(&id);
@@ -1509,14 +1686,14 @@ impl Daemon {
         let frame_for = || self.addrs_frame();
         let peers = self.peers.lock().unwrap();
         for p in peers.values() {
-            let _ = p.tx.send(Out::Frame(frame_for()));
+            p.send(Out::Frame(frame_for()));
         }
     }
 
     /// A graceful stop: every peer sees the close at once instead of waiting for the heartbeat.
     pub async fn shutdown(&self) {
         let pending: Vec<oneshot::Sender<Decision>> =
-            self.pending.lock().unwrap().values_mut().filter_map(|p| p.decide.take()).collect();
+            self.enrolments.lock().unwrap().requests.values_mut().filter_map(|p| p.decide.take()).collect();
         drop(pending);
         if let Some(ep) = self.endpoint.get() {
             let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
@@ -1576,7 +1753,16 @@ struct EnrolStartParams {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EnrolOpenParams {
+    ttl_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ApproveParams {
+    /// The new device's id, from the request the person picked
+    device: String,
+    /// The code the person typed, read off the new device's screen
     code: String,
     #[serde(default)]
     with_person_key: bool,
@@ -1586,7 +1772,7 @@ struct ApproveParams {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DenyParams {
-    code: String,
+    device: String,
 }
 
 #[derive(Deserialize)]
@@ -1607,4 +1793,72 @@ struct RenameParams {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PingParams {
     device: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A connection between two loopback endpoints, as seen by the one that dialled.
+    async fn loopback(dialler: SecretKey, acceptor: SecretKey) -> (Connection, Endpoint, Endpoint) {
+        let bind = |sk: SecretKey, alpns: Vec<Vec<u8>>| {
+            Endpoint::builder(presets::Minimal)
+                .secret_key(sk)
+                .alpns(alpns)
+                .relay_mode(RelayMode::Disabled)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")
+                .unwrap()
+                .bind()
+        };
+        let server = bind(acceptor, vec![DEVICE_ALPN.to_vec()]).await.unwrap();
+        let client = bind(dialler, vec![]).await.unwrap();
+        let s = server.clone();
+        tokio::spawn(async move {
+            if let Some(incoming) = s.accept().await {
+                let _ = incoming.await;
+            }
+        });
+        let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+        let conn = client.connect(addr, DEVICE_ALPN).await.unwrap();
+        (conn, client, server)
+    }
+
+    /// Security review, finding 3: a device revoked between its admission and the registration of
+    /// its session is refused there, instead of keeping a live session.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn register_refuses_a_device_revoked_after_its_admission() {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-register-{}", std::process::id()));
+        let d = Daemon::new(Config::new(dir.clone())).unwrap();
+        let person = SecretKey::generate();
+        let me = SecretKey::generate();
+        let other = SecretKey::generate();
+        let other_cert = DeviceCert::issue(&person, &other.public(), "B");
+        {
+            let mut id = d.id.lock().unwrap();
+            let mine = DeviceCert::issue(&person, &me.public(), "A");
+            let mut list = DeviceList::genesis(&person, "Jose", mine.clone()).unwrap();
+            list.append(&person, Change::Enrol { cert: other_cert.clone(), holds_person_key: false })
+                .unwrap();
+            id.device_sk = Some(me.clone());
+            id.stored_device = Some(pk_hex(&me.public()));
+            id.person_sk = Some(person.clone());
+            id.cert = Some(mine);
+            id.list = Some(list);
+        }
+        let other_id = pk_hex(&other.public());
+        // Admitted while in good standing...
+        let name = d.admit(&other_id, &other_cert).unwrap();
+        // ...then revoked before its session registers
+        d.revoke(RevokeParams { device: other_id.clone(), reason: Some("lost".into()) }).unwrap();
+        let (conn, client, server) = loopback(other, me).await;
+        let (tx, _rx) = mpsc::channel(4);
+        assert!(!d.register(&other_id, &name, &conn, &other_id, tx));
+        assert!(d.peers.lock().unwrap().is_empty());
+        let closed = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await.unwrap();
+        assert!(matches!(closed, iroh::endpoint::ConnectionError::LocallyClosed), "{closed:?}");
+        client.close().await;
+        server.close().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

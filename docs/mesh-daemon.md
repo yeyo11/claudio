@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-17T18:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -25,7 +25,8 @@ freeze to lift (plan §14, spike S3).
 
 - Code: `crates/claudio-mesh/` (its own `Cargo.toml` and `Cargo.lock`, edition 2024, no workspace
   at the repository root). `iroh` 1.7 with only `tls-ring`, `tokio`, `postcard`, `serde_json`,
-  `blake3`, `argon2`, `chacha20poly1305`; 367 crates in the lock file.
+  `blake3`, `argon2`, `chacha20poly1305`, and `subtle`, `zeroize` and `libc`, which iroh and the
+  RustCrypto crates already pulled in; 367 crates in the lock file.
 - Checks: `cargo test` and `cargo clippy --all-targets -- -D warnings` in that directory.
 
 ## Running it
@@ -44,6 +45,8 @@ claudio-mesh --socket <path> --data-dir <dir>
   `--bind`, the endpoint binds `0.0.0.0` and `[::]` (IPv6 optional) on one port. The port is kept in
   the state file and bound again at the next start, so the addresses other devices hold stay good;
   if it is taken, any free port is used.
+- **The socket** must be in a directory of the daemon's user that no one else may write to; the
+  daemon refuses to start otherwise ([The JSON-RPC API](#the-json-rpc-api)).
 - **Relays.** `n0` (the default) uses n0's public relays for devices that are not on the same
   network; `off` disables them; a comma-separated list sets custom relays. Tests run with `off` on
   loopback.
@@ -99,27 +102,37 @@ test scans the data directory for them. The core's vault keeps the keys:
 ## Enrolment over iroh
 
 On its own ALPN, `claudio-mesh/enrol/1`, answered only by an enrolled device that holds the person
-key:
+key, and only while the person is adding a device on it:
 
-1. The enrolled device shows its **QR payload** (`identity.status.qr`):
+1. The person starts "add a device" on the enrolled device. The core calls `devices.enrolOpen
+   {ttlMs?}`, which opens the **enrolment window** for 5 minutes (at most 10) and answers its
+   `expiresMs`, and shows the device's **QR payload** (`identity.status.qr`):
    `claudio-mesh:v1:<device id hex>;a=<ip:port>;…;r=<relay url>`, a string the UI will render.
 2. The new device calls `devices.enrolStart {qr, deviceName}`. It makes its device key locally
    (returned in `keys`), dials the device the payload names and sends its name. Both sides compute
    the **six-digit code**: BLAKE3 of the two endpoint ids the handshake proved, in order, so a third
-   party in the middle cannot show the same code.
-3. The approving device lists the request (`enrol.request` event, `devices.enrolPending`).
-4. The person **types or confirms the code the new device shows** on the approving device:
-   `devices.enrolApprove {code}`. A code that matches no request is refused (`no-such-request`);
-   pressing a button is not enough. Only then is the certificate signed. `devices.enrolDeny` refuses
-   it.
+   party in the middle cannot show the same code. **Only the new device shows it.**
+3. The approving device lists the request (`enrol.request` event, `devices.enrolPending`): the new
+   device's id, name and address, and never the code.
+4. The person **types the code the new device shows** on the approving device:
+   `devices.enrolApprove {device, code}`. The daemon compares it in constant time with the code of
+   that request; a wrong one is refused (`wrong-code`), and the third wrong one refuses the request.
+   Only a match signs the certificate. `devices.enrolDeny {device}` refuses it. **The UI must ask
+   the person to type the code from the new device's screen**; it has no code to show, and pressing
+   a button is not enough.
 5. The approving device appends the `enrol` entry, records the address the request came from, and
    hands back the certificate, its own certificate, the whole device list and, if asked
    (`withPersonKey: true`), the person key. The new device checks all of it, stores it and dials at
    once; the list and the address reach the person's other devices over their sessions.
+6. When the person leaves "add a device", the core calls `devices.enrolClose`: the window closes
+   and the requests still waiting are refused.
 
-**Limits on the approving side**: 10 requests a minute overall, 3 a minute from one source address,
-at most 4 pending, each dropped after 10 minutes or when the new device leaves. A device without the
-person key closes every enrolment connection without a byte.
+**Limits on the approving side**: no request outside the window (the connection is closed with code
+1 and no byte, and the name never reaches a screen); 10 requests a minute overall, 3 a minute from
+one source address and 3 a minute from one endpoint id (over a relay there is no address, so the id
+is what is counted); one request per device and at most 4 pending, each dropped after 3 minutes or
+when the new device leaves; two pending requests never share a code. A device without the person
+key closes every enrolment connection without a byte.
 
 **Where the QR code points.** The new device reads the enrolled device's code and dials it, the
 direction spike S1b tested. Plan §7.6c says the code carries the *new* device's id and address; any
@@ -174,7 +187,12 @@ replacing A, and has C enrol D.
 ## Transport and presence
 
 - **ALPNs**: `claudio-mesh/device/1` between a person's devices and `claudio-mesh/enrol/1` for
-  enrolment. Frames are a 4-byte length and postcard, at most 4 MiB.
+  enrolment. Frames are a 4-byte length and postcard: at most 4 KiB from a peer that is not
+  admitted yet (a hello, an enrolment request), 4 MiB after. The buffer grows with the bytes that
+  arrive, never from the announced length alone.
+- **Connections that have proved nothing**: at most 32 at once, from the handshake until their
+  hello is admitted or their enrolment request read; past that, a new connection is refused before
+  its handshake. The handshake has 5 s and the first frame 5 s more.
 - **Admission before disclosure.** The dialler opens a control stream and shows its certificate
   first. The acceptor checks that it is for the key the handshake proved, that the person key signed
   it, that it is its own person's and that the device is not revoked; only then does it answer with
@@ -184,6 +202,11 @@ replacing A, and has C enrol D.
   address.
 - **The session** carries the device list (whole on admission, then each new entry), address hints
   (each device's own addresses and relay, and the book of the others'), and the heartbeat.
+- **Bounded queues**: 256 frames queued for each peer. A peer that does not read what it is sent
+  (a flood of pings whose pongs it never reads) fills its queue and is closed with code 7, instead of
+  growing it. Frames read from a peer wait in a queue of 256 too, behind QUIC's flow control.
+- **Device-list frames**: a merge looks at no more than 4,096 entries (what a list holds) and applies
+  them parents first in one pass, so a chain sent newest first costs the same as one in order.
 - **One connection per pair**: the connection dialled by the lower device id wins, and a newer one
   from the same dialler replaces the old (a restarted peer whose old connection is not dead yet).
 - **Heartbeat**: a ping every 1 s each way; no frame for 3 s closes the session (code 3) and marks
@@ -193,11 +216,14 @@ replacing A, and has C enrol D.
   immediately, never waits.
 
 Close codes: 0 shutdown, 1 refused, 2 duplicate, 3 heartbeat lost, 4 revoked, 5 rate limited,
-6 enrolled.
+6 enrolled, 7 overloaded.
 
 ## The JSON-RPC API
 
-One JSON object per line on the socket (mode 0600). Application errors use code `-32000` with a
+One JSON object per line on the socket. Only the daemon's user reaches it: the daemon binds it only
+in a directory of that user's that no one else may write to, sets it to mode 0600, and refuses every
+connection whose peer credentials (`SO_PEERCRED`) are another user's, which also covers a client
+that connected between the `bind` and the `chmod`. Application errors use code `-32000` with a
 stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 
 | Method | Params | Result |
@@ -209,9 +235,11 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `identity.exportRecoveryFile` | `passphrase` | `{file}` |
 | `devices.list` | — | `{person, personName, devices: [{device, name, enrolledMs, holdsPersonKey, revoked, self, online}]}` |
 | `devices.enrolStart` | `qr`, `deviceName` | `{code, deviceId, target, keys?}` |
-| `devices.enrolPending` | — | `{requests: [{code, device, name, address, atMs, expiresMs}]}` |
-| `devices.enrolApprove` | `code`, `withPersonKey?`, `replaces?` | `{device, name}` |
-| `devices.enrolDeny` | `code` | `{}` |
+| `devices.enrolOpen` | `ttlMs?` (5 min by default, 10 at most) | `{expiresMs}` |
+| `devices.enrolClose` | — | `{}` |
+| `devices.enrolPending` | — | `{requests: [{device, name, address, atMs, expiresMs}]}` |
+| `devices.enrolApprove` | `device`, `code` (typed by the person), `withPersonKey?`, `replaces?` | `{device, name}` |
+| `devices.enrolDeny` | `device` | `{}` |
 | `devices.revoke` | `device`, `reason?` | `{}` |
 | `devices.rename` | `device`, `name` | `{}` |
 | `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs}]}` |
@@ -219,20 +247,21 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `events.subscribe` | — | `{}`, then notifications on that connection |
 
 Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrolled`,
-`no-person-key`, `no-such-request`, `no-such-device`, `device-offline`, `wrong-passphrase`,
-`bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`.
+`no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
+`wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`.
 
 Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey}`,
-`identity.revoked`, `devices.changed`, `enrol.request {code, device, name, address, expiresMs}`,
-`enrol.resolved {code, device, name, outcome}`, `enrol.completed {person, personName, device,
+`identity.revoked`, `devices.changed`, `enrol.request {device, name, address, expiresMs}`,
+`enrol.resolved {device, name, outcome}`, `enrol.completed {person, personName, device,
 holdsPersonKey}`, `enrol.failed {reason}`, `presence.online {device, name}`,
 `presence.offline {device, name, reason}`, `presence.refused {device, reason}`, and
 `events.lagged {missed}` when a subscriber fell behind (re-read the lists).
 
 `identity.keys` carries secrets: only the core may hold the socket. `devices.enrolStart`,
-`devices.enrolPending`, `devices.enrolDeny`, `presence.ping` and the `replaces` option are this
-build's additions to the list the task named; the core needs them to show a request, refuse one,
-check a device now and replace a lost one.
+`devices.enrolOpen`, `devices.enrolClose`, `devices.enrolPending`, `devices.enrolDeny`,
+`presence.ping` and the `replaces` option are this build's additions to the list the task named;
+the core needs them to open and close "add a device", show a request, refuse one, check a device now
+and replace a lost one.
 
 ## The core side
 
@@ -258,7 +287,15 @@ into `Core` yet: the task that adds the routes builds a `MeshService`, starts it
   daemon is not there.
 - While started, a dropped connection is dialled again: 50 ms doubling to 2 s. A daemon restarted
   on the same socket is picked up the same way.
-- Events the protocol does not name are dropped; `notify` sends a request without an id.
+- **Shapes are checked.** Every answer is checked against its method's shape and every event
+  against its name's (`MESH_RESULT_GUARDS`, `parseMeshEvent` in `protocol.ts`) before it is handed
+  on as its type. An answer of another shape fails the call with `bad-answer`; an event of another
+  shape, or one the protocol does not name, is dropped. `notify` sends a request without an id.
+- **Nothing for a socket of someone else's.** On every connection, before the first byte, the
+  client checks that the socket file is a socket owned by this process's user (`lstat`); otherwise
+  it drops the connection unused (`onRefusedSocket`) and dials again later. Node has no API for the
+  peer's credentials; the directory the socket lives in (below) is what keeps another user from
+  replacing it.
 
 ### The supervisor
 
@@ -268,9 +305,13 @@ into `Core` yet: the task that adds the routes builds a `MeshService`, starts it
   found.
 - **It runs** `claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin [args]` with only
   `PATH` and `HOME` from the server's environment. stdin stays open and unread, so a core that dies
-  without a word takes the daemon with it. The socket is `<data dir>/mesh.sock`, or
-  `claudio-mesh-<hash>.sock` in the temp directory when that path is longer than 100 bytes (a Unix
-  socket path holds 104 to 108). The daemon's stderr goes to the log, line by line.
+  without a word takes the daemon with it. The daemon's stderr goes to the log, line by line.
+- **The socket** is `<data dir>/mesh.sock`. When that path is longer than 100 bytes (a Unix socket
+  path holds 104 to 108), it is `claudio-mesh-<hash>.sock` in `$XDG_RUNTIME_DIR` if that is a
+  private directory of this user's, else `mesh.sock` in a directory of its own in the temp directory,
+  under a random name, made 0700 at start and removed at stop. It is never a name in a shared
+  directory that another user could work out and bind first. A socket directory that exists but is
+  not this user's and private gives the mesh up as `unavailable: unsafe-socket-dir`.
 - **Ready** means the socket answered `events.subscribe`. A daemon that has not within 10 s is
   killed and counts as dead.
 - **Restarts**: a daemon that exits unasked is started again after 0.5 s, doubling to 30 s. Five
@@ -314,7 +355,8 @@ hex) and nowhere else:
 | `recoverFromFile(file, passphrase, deviceName)` | `identity.recoverFromFile` |
 | `devices()` | `devices.list` |
 | `enrolStart(qr, deviceName)` → `{code, deviceId, target}` | `devices.enrolStart` |
-| `enrolPending()`, `enrolApprove(code, {withPersonKey?, replaces?})`, `enrolDeny(code)` | `devices.enrol*` |
+| `enrolOpen(ttlMs?)` → `{expiresMs}`, `enrolClose()` | `devices.enrolOpen`, `devices.enrolClose` |
+| `enrolPending()`, `enrolApprove(device, code, {withPersonKey?, replaces?})`, `enrolDeny(device)` | `devices.enrol*` |
 | `revoke(device, reason?)`, `rename(device, name)` | `devices.revoke`, `devices.rename` |
 | `presence()`, `ping(device)` | `presence.list`, `presence.ping` |
 
@@ -325,27 +367,31 @@ every change of the status.
 ### Tests
 
 - `packages/core/test/mesh-client.test.ts`: the client against a fake socket server: results and
-  error reasons, notifications, events split across writes, answers out of order, timeouts, and a
-  connection dropped and a server gone and back.
+  error reasons, notifications, events split across writes, answers out of order, timeouts, a
+  connection dropped and a server gone and back, answers and events of the wrong shape, and a
+  socket of another user that is never written to.
 - `packages/core/test/mesh-service.test.ts`: the supervisor and the service over a fake daemon (a
   Node script written at run time): no binary, an unsealed vault, keys sealed on disk and absent
   from results and events, a `SIGKILL`ed daemon restarted and handed its keys, a stop that ends the
-  process and its socket, keys missing or refused, and a daemon given up as `kept-dying`.
+  process and its socket, keys missing or refused, a daemon given up as `kept-dying`, and the
+  socket of a data directory whose path is too long, in a private directory.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
   on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. Three services on loopback
-  with relays off: a person created on A and its recovery file exported, B enrolled by the code,
-  both online, B's core restarted and B back online from its vault, and C recovered from the file
+  with relays off: a person created on A and its recovery file exported, A's enrolment window
+  opened, B enrolled by the code typed on A (a wrong code refused first), both online, B's core
+  restarted and B back online from its vault, and C recovered from the file
   (after a wrong passphrase is refused). About 1.5 s with the daemon already built; a cold debug
   build took 3 min 42 s on PC-Yeyo.
 
 ## Tests and measurements
 
-20 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
-code, the QR payload, the limiter, the state file, frames) and 8 integration tests that start real
-daemons on loopback with relays off and drive them through the socket: enrolment of two devices,
-presence through stops, kills and restarts, revocation with three devices, admission against
-another person's device and a stolen certificate, recovery from the file, recovery by another
-device, the enrolment limits, and the default bind.
+26 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
+code, the QR payload, the limiter, the state file, frames, the socket's directory, a revocation
+racing a session) and 12 integration tests that start real daemons on loopback with relays off and
+drive them through the socket: enrolment of two devices, presence through stops, kills and
+restarts, revocation with three devices, admission against another person's device and a stolen
+certificate, recovery from the file, recovery by another device, the enrolment limits, the default
+bind, and the four tests of the security review below.
 
 Measured on 2026-12-17 on PC-Yeyo (debug build, loopback, `cargo test -- --test-threads=1`):
 
@@ -368,13 +414,37 @@ Measured on 2026-12-17 on PC-Yeyo (debug build, loopback, `cargo test -- --test-
 - **Build**: `cargo build --profile dist` from a warm registry took 2 min 25 s.
 - **Memory**: 20.4 MiB resident for a debug daemon with one session; the release figure is not
   measured yet.
-- **Test run**: the 8 integration tests take about 5.3 s in parallel and 15.5 s one at a time.
+- **Test run**: the 12 integration tests take about 5.5 s in parallel.
+
+## Security review
+
+An independent review of phase 1 found seven issues, fixed on 2026-12-17. Each has a test that
+fails without its fix (checked by reverting each fix and running its test).
+
+| # | Finding | Fix | Test |
+| --- | --- | --- | --- |
+| 1 | Medium. `read_frame` set aside up to 4 MiB from the 4-byte length before any body arrived, on the device ALPN before admission, with no cap on concurrent connections, on every interface: 1,000 connections sending 4 bytes each held about 4 GB for 10 s. | Frames from a peer not admitted yet are capped at 4 KiB (`MAX_UNADMITTED_FRAME`), 4 MiB after; the buffer grows with the bytes that arrive. At most 32 connections (`MAX_UNADMITTED`) from the handshake to admission or to the enrolment request; past that, refused before the handshake. Handshake timeout 10 s → 5 s. | `wire::tests::a_length_over_the_cap_is_refused_before_any_body_and_a_short_body_fails`; `an_unadmitted_peer_gets_a_small_frame_and_a_bounded_number_of_connections` (a hello announcing 1 MiB is refused in well under a second; 40 silent connections, at most 32 held, and a new one taken once they leave) |
+| 2 | Medium. A data directory over 100 characters put the socket at `/tmp/claudio-mesh-<sha256(dataDir)[:16]>.sock`, a predictable name in a shared directory: another user who bound it first stopped the daemon from starting, and the core's client still dialled it and sent `identity.load` with both keys. The socket's mode 0600 was set after `bind`. | The core puts the socket in `$XDG_RUNTIME_DIR` when private, else in a 0700 directory of its own with a random name, and gives up (`unsafe-socket-dir`) rather than use one that is not this user's. The client checks the socket file is this user's before writing a byte. The daemon refuses to bind in a directory others may write to, and refuses connections whose peer credentials are another user's, which closes the window between `bind` and `chmod`. | `rpc::tests::the_socket_is_made_only_in_a_private_directory`; mesh-client "a socket that another user owns is never written to"; mesh-service "a data directory too long for a socket path gets a private directory" |
+| 3 | Low. A device revoked between its admission and the registration of its session kept a live session. | `register` checks the revocation again under the `peers` lock, which `after_new_entries` takes after appending a revocation: the session is refused there or closed there. `devices.list` and `presence.list` no longer hold `id` while taking `peers`, so the lock order is `peers` then `id` everywhere. | `daemon::tests::register_refuses_a_device_revoked_after_its_admission` |
+| 4 | Low. Over a relay the address is unknown, so the per-address limit never applied; 10 requests a minute and 4 slots held 10 minutes let anyone who knew the device id keep the slots full, and requested names reached the UI at any time. | Requests are taken only inside the enrolment window the core opens (`devices.enrolOpen`, 5 minutes by default, 10 at most) and closes (`devices.enrolClose`, which also refuses the waiting ones); outside it the connection is closed without a byte and nothing reaches a screen. A slot lives 3 minutes, one per device, and requests are also limited to 3 a minute per endpoint id. | `enrol::tests::the_limiter_caps_each_endpoint_id_with_no_address`; `enrolment_needs_an_open_window_and_the_code_typed_from_the_new_device` |
+| 5 | Low, design. The six-digit code is a 20-bit short authentication string, and `enrol.request` and `devices.enrolPending` exposed it on the approving side, where the person could confirm it by eye. | The approving side never returns the code. `devices.enrolApprove {device, code}` takes the code the person typed from the new device's screen and compares it in constant time (`subtle`); the third wrong code refuses the request. Two pending requests never share a code. **The UI must ask the person to type the code**, not show one to confirm. | `enrol::tests::a_typed_code_matches_only_the_exact_six_digits`; `two_devices_enrol_by_code_and_see_each_other`; `enrolment_needs_an_open_window_and_the_code_typed_from_the_new_device` |
+| 6 | Low. The per-peer outgoing queue was unbounded (a peer that never reads grew it with pongs), and a device-list merge was O(n²) on a chain sent in reverse (about 30,000 entries fit a 4 MiB frame) under a std mutex. | 256 frames per peer; a full queue closes the peer with code 7. The reader's queue is bounded too. A merge looks at no more than 4,096 entries and applies them in one pass, parents first. | `a_peer_that_never_reads_is_closed_once_its_queue_is_full`; `devlist::tests::a_reversed_chain_merges_whole_and_an_oversized_frame_is_cut` |
+| 7 | Low. `identity.load` with a certificate but no device list in the state file took the person key without checking it against the certificate. | The person key must be the certificate's person (`state-mismatch` otherwise). | `identity_load_checks_the_person_key_against_the_stored_certificate` |
+
+Also from the review:
+
+- **Shapes on the core side.** The client no longer casts the daemon's answers and events to their
+  types: each is checked against its shape (`bad-answer` for an answer that does not match).
+- **Plaintext wiped.** The recovery file's derived key, its plaintext and the person key's hex are
+  held in `zeroize` buffers and wiped when dropped, on export and on recovery.
 
 ## Not done yet
 
 - Wiring `MeshService` into `Core` (the setting for the binary's path, the start, the stop in the
   shutdown) and its routes; the *Me* page and the enrolment screens (they wait for their design
-  round), and §7.6's profile questions at enrolment.
+  round: "add a device" opens and closes the window, lists requests by name and asks the person to
+  type the code from the new device's screen, [finding 5](#security-review)), and §7.6's profile
+  questions at enrolment.
 - CI and packaging (S3): cross-compiling and shipping the binary in the .deb, AppImage, Docker
   image and Electron.
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on

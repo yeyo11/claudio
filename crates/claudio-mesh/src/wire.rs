@@ -1,8 +1,9 @@
 //! What travels between daemons: length-prefixed postcard frames on QUIC streams.
 
 use anyhow::{Result, bail};
-use iroh::endpoint::{RecvStream, SendStream};
+use iroh::endpoint::SendStream;
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::devlist::Entry;
 use crate::keys::{DeviceCert, hexb};
@@ -22,9 +23,15 @@ pub mod close {
     pub const REVOKED: u32 = 4;
     pub const RATE_LIMITED: u32 = 5;
     pub const ENROLLED: u32 = 6;
+    /// The peer does not read what it is sent: its queue is full
+    pub const OVERLOADED: u32 = 7;
 }
 
-const MAX_FRAME: usize = 4 << 20;
+/// A device list of 4,096 entries fits; only an admitted peer may send this much.
+pub const MAX_FRAME: usize = 4 << 20;
+/// What a peer that is not admitted yet may send: a hello (one certificate) or an enrolment request
+/// (one name). Its 4-byte length must not make us set aside megabytes before it has proved anything.
+pub const MAX_UNADMITTED_FRAME: usize = 4 << 10;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub enum Ctl {
@@ -85,15 +92,28 @@ pub async fn write_frame<T: Serialize>(send: &mut SendStream, frame: &T) -> Resu
     Ok(())
 }
 
-pub async fn read_frame<T: for<'de> Deserialize<'de>>(recv: &mut RecvStream) -> Result<T> {
+/// A frame of at most [`MAX_FRAME`] bytes, from an admitted peer.
+pub async fn read_frame<T: for<'de> Deserialize<'de>, R: AsyncRead + Unpin>(recv: &mut R) -> Result<T> {
+    read_frame_max(recv, MAX_FRAME).await
+}
+
+/// A frame of at most `max` bytes. The buffer grows with the bytes that arrive, never from the
+/// announced length alone, so a length with no body behind it costs nothing.
+pub async fn read_frame_max<T: for<'de> Deserialize<'de>, R: AsyncRead + Unpin>(
+    recv: &mut R,
+    max: usize,
+) -> Result<T> {
     let mut len = [0u8; 4];
     recv.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len) as usize;
-    if len > MAX_FRAME {
-        bail!("frame of {len} bytes");
+    if len > max {
+        bail!("frame of {len} bytes, at most {max} here");
     }
-    let mut body = vec![0u8; len];
-    recv.read_exact(&mut body).await?;
+    let mut body = Vec::new();
+    (&mut *recv).take(len as u64).read_to_end(&mut body).await?;
+    if body.len() < len {
+        bail!("the stream ended inside a frame");
+    }
     Ok(postcard::from_bytes(&body)?)
 }
 
@@ -109,5 +129,28 @@ mod tests {
         let b = postcard::to_allocvec(&id).unwrap();
         assert_eq!(b.len(), 33);
         assert_eq!(postcard::from_bytes::<Id>(&b).unwrap(), id);
+    }
+
+    #[tokio::test]
+    async fn a_length_over_the_cap_is_refused_before_any_body_and_a_short_body_fails() {
+        use tokio::io::AsyncWriteExt;
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        // 4 MiB announced on a stream that may carry 4 KiB: refused at once, with no body sent
+        tx.write_all(&(MAX_FRAME as u32).to_be_bytes()).await.unwrap();
+        let e = read_frame_max::<Ctl, _>(&mut rx, MAX_UNADMITTED_FRAME).await.unwrap_err();
+        assert!(e.to_string().contains("at most 4096"), "{e}");
+
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        tx.write_all(&1000u32.to_be_bytes()).await.unwrap();
+        tx.write_all(&[1, 2, 3]).await.unwrap();
+        drop(tx);
+        let e = read_frame_max::<Ctl, _>(&mut rx, MAX_UNADMITTED_FRAME).await.unwrap_err();
+        assert!(e.to_string().contains("ended inside"), "{e}");
+
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        let body = postcard::to_allocvec(&Ctl::Pong { n: 9 }).unwrap();
+        tx.write_all(&(body.len() as u32).to_be_bytes()).await.unwrap();
+        tx.write_all(&body).await.unwrap();
+        assert!(matches!(read_frame_max::<Ctl, _>(&mut rx, 16).await.unwrap(), Ctl::Pong { n: 9 }));
     }
 }

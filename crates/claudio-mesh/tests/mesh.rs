@@ -8,8 +8,9 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use claudio_mesh::keys::{DeviceCert, pk_from_hex};
-use claudio_mesh::wire::{Ctl, DEVICE_ALPN, close, write_frame};
+use claudio_mesh::daemon::MAX_UNADMITTED;
+use claudio_mesh::keys::{DeviceCert, pk_from_hex, sk_from_hex};
+use claudio_mesh::wire::{Ctl, DEVICE_ALPN, close, read_frame, write_frame};
 use common::*;
 use iroh::endpoint::presets;
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
@@ -66,6 +67,7 @@ fn two_devices_enrol_by_code_and_see_each_other() {
     let a_id = a.id();
     let qr = a.qr();
     assert!(qr.starts_with(&format!("claudio-mesh:v1:{a_id};a=127.0.0.1:")), "{qr}");
+    a.call("devices.enrolOpen", json!({}));
 
     let mut b = Node::start(&s, "B");
     let t0 = Instant::now();
@@ -79,18 +81,20 @@ fn two_devices_enrol_by_code_and_see_each_other() {
     assert_eq!(st["enrol"]["code"], json!(code));
 
     let (req, _) = a.events.wait("enrol.request", 5 * SECOND, |p| p["device"] == json!(b_id));
-    assert_eq!(req["code"], json!(code));
     assert_eq!(req["name"], json!("B"));
+    // The approving side never shows the code: the person types the one the new device shows
+    assert!(req.get("code").is_none(), "{req}");
     let pending = a.call("devices.enrolPending", json!({}));
     assert_eq!(pending["requests"].as_array().unwrap().len(), 1);
-    // Pressing Approve is not enough: the person confirms the code both screens show
+    assert!(pending["requests"][0].get("code").is_none(), "{pending}");
+    // Pressing Approve is not enough: the code typed must be the one B shows
     let wrong = if code == "000000" { "000001" } else { "000000" };
-    let e = a.call_err("devices.enrolApprove", json!({"code": wrong}));
-    assert_eq!(reason(&e), "no-such-request");
+    let e = a.call_err("devices.enrolApprove", json!({"device": b_id, "code": wrong}));
+    assert_eq!(reason(&e), "wrong-code");
     // Before approval B is no device of Jose's
     assert!(!online(&mut a, &b_id));
 
-    let approved = a.call("devices.enrolApprove", json!({"code": code}));
+    let approved = a.call("devices.enrolApprove", json!({"device": b_id, "code": code}));
     assert_eq!(approved["name"], json!("B"));
     let (done, done_at) = b.events.wait("enrol.completed", 5 * SECOND, |_| true);
     assert_eq!(done["holdsPersonKey"], json!(false));
@@ -444,12 +448,15 @@ fn enrolment_is_rate_limited_and_only_signers_answer() {
     let mut a = Node::start(&s, "A");
     a.create_person("Jose");
     let qr = a.qr();
+    a.call("devices.enrolOpen", json!({}));
     let mut news: Vec<Node> = (1..=4).map(|i| Node::start(&s, &format!("N{i}"))).collect();
+    let mut ids = Vec::new();
     let mut codes = Vec::new();
     for n in news.iter_mut().take(3) {
         let r = n.call("devices.enrolStart", json!({"qr": qr, "deviceName": n.name.clone()}));
         codes.push(r["code"].as_str().unwrap().to_string());
         let id = r["deviceId"].clone();
+        ids.push(id.as_str().unwrap().to_string());
         a.events.wait("enrol.request", 5 * SECOND, |p| p["device"] == id);
     }
     // Every request here comes from 127.0.0.1: the fourth in a minute is refused
@@ -460,11 +467,11 @@ fn enrolment_is_rate_limited_and_only_signers_answer() {
     assert_eq!(a.call("devices.enrolPending", json!({}))["requests"].as_array().unwrap().len(), 3);
 
     // Denied on A, the new device hears it and stays unenrolled
-    a.call("devices.enrolDeny", json!({"code": codes[0]}));
+    a.call("devices.enrolDeny", json!({"device": ids[0]}));
     let (f, _) = news[0].events.wait("enrol.failed", 5 * SECOND, |_| true);
     assert!(f["reason"].as_str().unwrap().contains("denied"), "{f}");
     assert_eq!(news[0].call("identity.status", json!({}))["state"], json!("unenrolled"));
-    let e = a.call_err("devices.enrolApprove", json!({"code": codes[0]}));
+    let e = a.call_err("devices.enrolApprove", json!({"device": ids[0], "code": codes[0]}));
     assert_eq!(reason(&e), "no-such-request");
 
     // A device without the person key does not answer enrolment requests at all
@@ -497,4 +504,207 @@ fn binds_every_interface_on_a_port_kept_across_restarts() {
     assert_eq!(st["state"], json!("enrolled"));
     let same_port = |x: &Value| x.as_str().unwrap().ends_with(&format!(":{port}"));
     assert!(st["addrs"].as_array().unwrap().iter().all(same_port), "{st}");
+}
+
+/// Security review, findings 4 and 5: a request is taken only while the person is adding a device,
+/// and the approving side never shows the code: the person types the one the new device shows.
+#[test]
+fn enrolment_needs_an_open_window_and_the_code_typed_from_the_new_device() {
+    let s = Scratch::new("window");
+    let mut a = Node::start(&s, "A");
+    a.create_person("Jose");
+    let qr = a.qr();
+
+    // Nobody is adding a device on A: the request is refused and never reaches A's screen
+    let mut b = Node::start(&s, "B");
+    b.call("devices.enrolStart", json!({"qr": qr, "deviceName": "B"}));
+    let (f, _) = b.events.wait("enrol.failed", 5 * SECOND, |_| true);
+    assert!(f["reason"].as_str().unwrap().contains("refused"), "{f}");
+    assert!(a.events.drain(Duration::from_millis(300)).iter().all(|v| v["method"] != json!("enrol.request")));
+    assert_eq!(a.call("devices.enrolPending", json!({}))["requests"], json!([]));
+
+    // The window is short and bounded
+    let e = a.call_err("devices.enrolOpen", json!({"ttlMs": 0}));
+    assert_eq!(reason(&e), "bad-params");
+    let opened = a.call("devices.enrolOpen", json!({"ttlMs": 24 * 3600 * 1000}));
+    let expires = opened["expiresMs"].as_u64().unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    assert!(expires <= now + 10 * 60 * 1000 + 1000, "{opened}");
+
+    let mut c = Node::start(&s, "C");
+    let start = c.call("devices.enrolStart", json!({"qr": qr, "deviceName": "C"}));
+    let c_id = start["deviceId"].as_str().unwrap().to_string();
+    let code = start["code"].as_str().unwrap().to_string();
+    let (req, _) = a.events.wait("enrol.request", 5 * SECOND, |p| p["device"] == json!(c_id));
+    assert!(req.get("code").is_none(), "{req}");
+    let a_id = a.id();
+    let e = a.call_err("devices.enrolApprove", json!({"device": a_id, "code": code}));
+    assert_eq!(reason(&e), "no-such-request");
+    // Three wrong codes end the request: the person is looking at the wrong screen
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    for _ in 0..3 {
+        let e = a.call_err("devices.enrolApprove", json!({"device": c_id, "code": wrong}));
+        assert_eq!(reason(&e), "wrong-code");
+    }
+    let (f, _) = c.events.wait("enrol.failed", 5 * SECOND, |_| true);
+    assert!(f["reason"].as_str().unwrap().contains("denied"), "{f}");
+    let e = a.call_err("devices.enrolApprove", json!({"device": c_id, "code": code}));
+    assert_eq!(reason(&e), "no-such-request");
+
+    // Closing the window ends the requests that wait and refuses new ones
+    let mut d = Node::start(&s, "D");
+    let start = d.call("devices.enrolStart", json!({"qr": qr, "deviceName": "D"}));
+    let d_id = start["deviceId"].clone();
+    a.events.wait("enrol.request", 5 * SECOND, |p| p["device"] == d_id);
+    a.call("devices.enrolClose", json!({}));
+    let (f, _) = d.events.wait("enrol.failed", 5 * SECOND, |_| true);
+    assert!(f["reason"].as_str().unwrap().contains("denied"), "{f}");
+    let mut e2 = Node::start(&s, "E");
+    e2.call("devices.enrolStart", json!({"qr": qr, "deviceName": "E"}));
+    let (f, _) = e2.events.wait("enrol.failed", 5 * SECOND, |_| true);
+    assert!(f["reason"].as_str().unwrap().contains("refused"), "{f}");
+
+    // Open again (the helper does), the right code typed: enrolled
+    let mut g = Node::start(&s, "G");
+    let done = enrol(&mut a, &mut g, json!({}));
+    assert_eq!(done["holdsPersonKey"], json!(false));
+}
+
+/// Security review, finding 1: a peer that has proved nothing cannot make the daemon set memory
+/// aside for a frame it announces, nor hold more than a few connections open.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unadmitted_peer_gets_a_small_frame_and_a_bounded_number_of_connections() {
+    let s = Scratch::new("unadmitted");
+    let mut a = tokio::task::block_in_place(|| {
+        let mut a = Node::start(&s, "A");
+        a.create_person("Jose");
+        a
+    });
+    let st = tokio::task::block_in_place(|| a.call("identity.status", json!({})));
+    let a_pk = pk_from_hex(st["deviceId"].as_str().unwrap()).unwrap();
+    let a_addr: std::net::SocketAddr = st["addrs"][0].as_str().unwrap().parse().unwrap();
+    let ep = Endpoint::builder(presets::Minimal)
+        .relay_mode(RelayMode::Disabled)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let target = EndpointAddr::new(a_pk).with_ip_addr(a_addr);
+
+    // A hello that announces 1 MiB: refused at once rather than waited for
+    let conn = ep.connect(target.clone(), DEVICE_ALPN).await.unwrap();
+    let (mut send, mut recv) = conn.open_bi().await.unwrap();
+    let t = Instant::now();
+    send.write_all(&(1u32 << 20).to_be_bytes()).await.unwrap();
+    let mut buf = [0u8; 8];
+    let read = tokio::time::timeout(Duration::from_secs(8), recv.read(&mut buf)).await;
+    assert!(matches!(read, Ok(Err(_))), "read {read:?}");
+    assert!(t.elapsed() < SECOND, "refused after {:?}", t.elapsed());
+    match conn.close_reason() {
+        Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) => {
+            assert_eq!(c.error_code, close::REFUSED.into())
+        }
+        other => panic!("closed with {other:?}"),
+    }
+
+    // Connections that show nothing: past the cap, the next ones are turned away at once
+    let mut held = Vec::new();
+    let mut turned_away = 0;
+    for _ in 0..MAX_UNADMITTED + 8 {
+        match tokio::time::timeout(Duration::from_secs(3), ep.connect(target.clone(), DEVICE_ALPN)).await {
+            Ok(Ok(c)) => held.push(c),
+            _ => turned_away += 1,
+        }
+    }
+    assert!(held.len() <= MAX_UNADMITTED, "{} connections held", held.len());
+    assert!(turned_away >= 8, "{turned_away} turned away");
+    // Once they are gone, a connection is taken again
+    for c in held.drain(..) {
+        c.close(0u32.into(), b"bye");
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let again = tokio::time::timeout(Duration::from_secs(3), ep.connect(target.clone(), DEVICE_ALPN)).await;
+    assert!(matches!(again, Ok(Ok(_))), "{again:?}");
+    ep.close().await;
+    tokio::task::block_in_place(|| drop(a));
+}
+
+/// Security review, finding 6: an admitted peer that sends pings and never reads the pongs is
+/// closed once its queue is full, instead of growing it without end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_that_never_reads_is_closed_once_its_queue_is_full() {
+    let s = Scratch::new("flood");
+    let (mut a, person) = tokio::task::block_in_place(|| {
+        let mut a = Node::start(&s, "A");
+        a.create_person("Jose");
+        let person = sk_from_hex(a.person_key.as_deref().unwrap()).unwrap();
+        (a, person)
+    });
+    let st = tokio::task::block_in_place(|| a.call("identity.status", json!({})));
+    let a_pk = pk_from_hex(st["deviceId"].as_str().unwrap()).unwrap();
+    let a_addr: std::net::SocketAddr = st["addrs"][0].as_str().unwrap().parse().unwrap();
+    let dev = SecretKey::generate();
+    let cert = DeviceCert::issue(&person, &dev.public(), "Flood");
+    let ep = Endpoint::builder(presets::Minimal)
+        .secret_key(dev)
+        .relay_mode(RelayMode::Disabled)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let conn = ep.connect(EndpointAddr::new(a_pk).with_ip_addr(a_addr), DEVICE_ALPN).await.unwrap();
+    let (mut send, mut recv) = conn.open_bi().await.unwrap();
+    write_frame(&mut send, &Ctl::Hello { cert }).await.unwrap();
+    let hello: Ctl = read_frame(&mut recv).await.unwrap();
+    assert!(matches!(hello, Ctl::Hello { .. }));
+    // Pings in batches, and never a read
+    let mut batch = Vec::new();
+    for n in 0..10_000u64 {
+        let body = postcard::to_allocvec(&Ctl::Ping { n }).unwrap();
+        batch.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        batch.extend_from_slice(&body);
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while conn.close_reason().is_none() && Instant::now() < deadline {
+        let wrote = tokio::time::timeout(Duration::from_secs(1), send.write_all(&batch)).await;
+        if wrote.is_ok_and(|r| r.is_err()) {
+            break;
+        }
+    }
+    let closed = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
+    match closed {
+        Ok(iroh::endpoint::ConnectionError::ApplicationClosed(c)) => {
+            assert_eq!(c.error_code, close::OVERLOADED.into())
+        }
+        other => panic!("closed with {other:?}"),
+    }
+    ep.close().await;
+    tokio::task::block_in_place(|| drop(a));
+}
+
+/// Security review, finding 7: a state file with a certificate but no device list still ties the
+/// person key to the certificate's person.
+#[test]
+fn identity_load_checks_the_person_key_against_the_stored_certificate() {
+    let s = Scratch::new("loadcert");
+    let mut a = Node::start(&s, "A");
+    a.create_person("Jose");
+    a.stop();
+    let path = a.data.join("state.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    state["person"] = Value::Null;
+    state["entries"] = json!([]);
+    std::fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+    a.restart_without_load();
+    let device_key = a.device_key.clone().unwrap();
+    let e = a.call_err("identity.load", json!({"deviceKey": device_key, "personKey": hex_key()}));
+    assert_eq!(reason(&e), "state-mismatch");
+    assert_eq!(a.call("identity.status", json!({}))["holdsPersonKey"], json!(false));
+    let person_key = a.person_key.clone().unwrap();
+    let st = a.call("identity.load", json!({"deviceKey": device_key, "personKey": person_key}));
+    assert_eq!(st["holdsPersonKey"], json!(true));
 }

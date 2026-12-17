@@ -1,10 +1,12 @@
 //! JSON-RPC 2.0 on a Unix socket, one JSON object per line: the only way the core talks to the
-//! daemon. The socket is created mode 0600, so only the user that runs the core reaches it.
+//! daemon. Only the user that runs the daemon reaches it: the socket is made in a directory no one
+//! else may write to, set to mode 0600, and every connection's peer credentials are checked, which
+//! also covers a client that connected in the instant between `bind` and `chmod`.
 //!
 //! `events.subscribe` turns a connection into an event stream as well: the daemon then writes a
 //! notification (`{"jsonrpc":"2.0","method":"presence.online","params":{...}}`) for each event.
 
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,8 +20,27 @@ use crate::daemon::{Daemon, RpcError};
 
 const MAX_LINE: u64 = 1 << 20;
 
+fn my_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail
+    unsafe { libc::geteuid() }
+}
+
 /// Binds the socket, replacing a stale one left by a daemon that died.
+///
+/// The directory must be this user's and writable by no one else: in a shared one (`/tmp`) another
+/// user could bind the name first, or swap the socket for theirs, and be handed the keys.
 pub fn bind(path: &Path) -> Result<UnixListener> {
+    let dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let dir_meta = std::fs::metadata(dir).with_context(|| format!("reading {}", dir.display()))?;
+    if dir_meta.uid() != my_uid() || dir_meta.mode() & 0o022 != 0 {
+        bail!(
+            "the socket's directory {} must belong to this user and be writable by no one else",
+            dir.display()
+        );
+    }
     if let Ok(meta) = std::fs::symlink_metadata(path) {
         if !meta.file_type().is_socket() {
             bail!("{} exists and is not a socket", path.display());
@@ -35,11 +56,18 @@ pub fn bind(path: &Path) -> Result<UnixListener> {
 }
 
 pub async fn serve(d: Arc<Daemon>, listener: UnixListener) {
+    let me = my_uid();
     loop {
         match listener.accept().await {
-            Ok((stream, _)) => {
-                tokio::spawn(handle(d.clone(), stream));
-            }
+            Ok((stream, _)) => match stream.peer_cred() {
+                Ok(cred) if cred.uid() == me => {
+                    tokio::spawn(handle(d.clone(), stream));
+                }
+                other => {
+                    let who = other.map(|c| c.uid().to_string()).unwrap_or_else(|e| e.to_string());
+                    eprintln!("claudio-mesh: refused a socket connection from another user ({who})");
+                }
+            },
             Err(e) => {
                 eprintln!("claudio-mesh: socket accept failed: {e}");
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -151,5 +179,29 @@ async fn forward_events(mut rx: broadcast::Receiver<(String, Value)>, tx: mpsc::
         if tx.send(line).is_err() {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Security review, finding 2: a socket in a directory others may write to (a shared `/tmp`)
+    /// is refused; in a private one it is made mode 0600.
+    #[tokio::test]
+    async fn the_socket_is_made_only_in_a_private_directory() {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-rpc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let e = bind(&dir.join("s")).unwrap_err();
+        assert!(e.to_string().contains("writable by no one else"), "{e}");
+        assert!(!dir.join("s").exists());
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let listener = bind(&dir.join("s")).unwrap();
+        let mode = std::fs::metadata(dir.join("s")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        drop(listener);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

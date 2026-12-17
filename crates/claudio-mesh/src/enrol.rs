@@ -1,4 +1,4 @@
-//! Enrolment helpers: the code both screens show, the QR payload and the approving side's limits.
+//! Enrolment helpers: the code the new device shows, the QR payload and the approving side's limits.
 
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
@@ -9,8 +9,11 @@ use iroh::PublicKey;
 
 use crate::keys::{pk_from_hex, pk_hex};
 
-/// The six digits both screens show while a new device waits: BLAKE3 of the two endpoint ids the
-/// QUIC handshake proved, in order, so a third party in the middle cannot show the same code.
+/// The six digits a new device shows while it waits: BLAKE3 of the two endpoint ids the QUIC
+/// handshake proved, in order, so a third party in the middle cannot show the same code. Both sides
+/// compute it; only the new device shows it, and the person types it on the approving device, which
+/// compares it with its own. Six digits are a short authentication string, not a secret to guess at:
+/// the approving side never displays it, so an attacker's request cannot borrow it.
 pub fn enrol_code(acceptor: &PublicKey, dialler: &PublicKey) -> String {
     let mut h = blake3::Hasher::new();
     h.update(b"claudio-mesh/enrol-code\0");
@@ -76,35 +79,54 @@ impl QrPayload {
     }
 }
 
-/// The approving device's guard: requests per minute, overall and per source address. A request
-/// costs a QUIC handshake and a pending entry on a screen, and a person reads every one of them.
+/// The approving device's guard. Requests are taken only while the person is adding a device (the
+/// enrolment window the core opens), then counted per minute: overall, per source address and per
+/// endpoint id. Over a relay the address is unknown, so the endpoint id is what is left to count.
+/// A request costs a QUIC handshake and a pending entry on a screen, and a person reads every one.
 #[derive(Debug, Clone, Copy)]
 pub struct EnrolLimits {
     pub max_pending: usize,
     pub per_minute: usize,
     pub per_ip_per_minute: usize,
+    pub per_id_per_minute: usize,
     /// How long a request waits for the person before it is dropped
     pub ttl: Duration,
+    /// How long `devices.enrolOpen` keeps the window open when it names no time, and the most it may
+    pub window: Duration,
+    pub max_window: Duration,
+    /// Wrong codes typed for one request before it is refused
+    pub max_wrong_codes: u32,
 }
 
 impl Default for EnrolLimits {
     fn default() -> Self {
-        EnrolLimits { max_pending: 4, per_minute: 10, per_ip_per_minute: 3, ttl: Duration::from_secs(600) }
+        EnrolLimits {
+            max_pending: 4,
+            per_minute: 10,
+            per_ip_per_minute: 3,
+            per_id_per_minute: 3,
+            ttl: Duration::from_secs(180),
+            window: Duration::from_secs(300),
+            max_window: Duration::from_secs(600),
+            max_wrong_codes: 3,
+        }
     }
+}
+
+/// Where a request came from: its address when it came directly, and always its endpoint id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Source {
+    pub ip: Option<IpAddr>,
+    pub id: [u8; 32],
 }
 
 #[derive(Debug, Default)]
 pub struct RateLimiter {
-    recent: VecDeque<(Instant, Option<IpAddr>)>,
+    recent: VecDeque<(Instant, Source)>,
 }
 
 impl RateLimiter {
-    pub fn admit(
-        &mut self,
-        limits: &EnrolLimits,
-        now: Instant,
-        ip: Option<IpAddr>,
-    ) -> Result<(), &'static str> {
+    pub fn admit(&mut self, limits: &EnrolLimits, now: Instant, from: Source) -> Result<(), &'static str> {
         let window = Duration::from_secs(60);
         while self.recent.front().is_some_and(|(t, _)| now.duration_since(*t) >= window) {
             self.recent.pop_front();
@@ -112,12 +134,25 @@ impl RateLimiter {
         if self.recent.len() >= limits.per_minute {
             return Err("too many enrolment requests");
         }
-        if ip.is_some() && self.recent.iter().filter(|(_, i)| *i == ip).count() >= limits.per_ip_per_minute {
+        if from.ip.is_some()
+            && self.recent.iter().filter(|(_, s)| s.ip == from.ip).count() >= limits.per_ip_per_minute
+        {
             return Err("too many enrolment requests from this address");
         }
-        self.recent.push_back((now, ip));
+        if self.recent.iter().filter(|(_, s)| s.id == from.id).count() >= limits.per_id_per_minute {
+            return Err("too many enrolment requests from this device");
+        }
+        self.recent.push_back((now, from));
         Ok(())
     }
+}
+
+/// The code the person typed against the one the request has, in constant time.
+pub fn code_matches(typed: &str, expected: &str) -> bool {
+    use subtle::ConstantTimeEq;
+    let (typed, expected) = (typed.trim().as_bytes(), expected.as_bytes());
+    // The length is no secret: every code has six digits
+    typed.len() == expected.len() && bool::from(typed.ct_eq(expected))
 }
 
 #[cfg(test)]
@@ -155,20 +190,47 @@ mod tests {
         assert!(QrPayload::parse("https://example.com").is_err());
     }
 
+    fn from(ip: Option<&str>, id: u8) -> Source {
+        Source { ip: ip.map(|i| i.parse().unwrap()), id: [id; 32] }
+    }
+
     #[test]
     fn the_limiter_caps_overall_and_per_address() {
         let limits = EnrolLimits { per_minute: 4, per_ip_per_minute: 2, ..Default::default() };
         let mut l = RateLimiter::default();
         let t = Instant::now();
-        let ip1: Option<IpAddr> = Some("10.0.0.1".parse().unwrap());
-        let ip2: Option<IpAddr> = Some("10.0.0.2".parse().unwrap());
-        assert!(l.admit(&limits, t, ip1).is_ok());
-        assert!(l.admit(&limits, t, ip1).is_ok());
-        assert!(l.admit(&limits, t, ip1).unwrap_err().contains("this address"));
-        assert!(l.admit(&limits, t, ip2).is_ok());
-        assert!(l.admit(&limits, t, ip2).is_ok());
-        assert!(l.admit(&limits, t, Some("10.0.0.3".parse().unwrap())).unwrap_err().contains("too many"));
+        assert!(l.admit(&limits, t, from(Some("10.0.0.1"), 1)).is_ok());
+        assert!(l.admit(&limits, t, from(Some("10.0.0.1"), 2)).is_ok());
+        assert!(l.admit(&limits, t, from(Some("10.0.0.1"), 3)).unwrap_err().contains("this address"));
+        assert!(l.admit(&limits, t, from(Some("10.0.0.2"), 4)).is_ok());
+        assert!(l.admit(&limits, t, from(Some("10.0.0.2"), 5)).is_ok());
+        assert!(l.admit(&limits, t, from(Some("10.0.0.3"), 6)).unwrap_err().contains("too many"));
         // A minute later the window is empty again
-        assert!(l.admit(&limits, t + Duration::from_secs(61), ip1).is_ok());
+        assert!(l.admit(&limits, t + Duration::from_secs(61), from(Some("10.0.0.1"), 1)).is_ok());
+    }
+
+    /// Security review, finding 4: over a relay there is no address; the endpoint id still counts,
+    /// and a request waits less than it did (10 minutes).
+    #[test]
+    fn the_limiter_caps_each_endpoint_id_with_no_address() {
+        let limits = EnrolLimits { per_minute: 10, per_id_per_minute: 2, ..Default::default() };
+        let mut l = RateLimiter::default();
+        let t = Instant::now();
+        assert!(l.admit(&limits, t, from(None, 7)).is_ok());
+        assert!(l.admit(&limits, t, from(None, 7)).is_ok());
+        assert!(l.admit(&limits, t, from(None, 7)).unwrap_err().contains("this device"));
+        assert!(l.admit(&limits, t, from(None, 8)).is_ok());
+        assert!(EnrolLimits::default().ttl <= Duration::from_secs(180));
+    }
+
+    /// Security review, finding 5: the code is compared in constant time, whole.
+    #[test]
+    fn a_typed_code_matches_only_the_exact_six_digits() {
+        assert!(code_matches("123456", "123456"));
+        assert!(code_matches(" 123456 ", "123456"));
+        assert!(!code_matches("123457", "123456"));
+        assert!(!code_matches("12345", "123456"));
+        assert!(!code_matches("1234567", "123456"));
+        assert!(!code_matches("", "123456"));
     }
 }
