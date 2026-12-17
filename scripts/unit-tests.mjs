@@ -7,8 +7,10 @@
 //   node scripts/unit-tests.mjs core 1/2 [--timings <file>]   part 1 of the core's files, by recorded time
 //   node scripts/unit-tests.mjs api                           one package on its own
 //   node scripts/unit-tests.mjs rest                          every other package, then the root's tail
+//   node scripts/unit-tests.mjs docs                          only the test files that read docs/ (DOC_TESTS)
 //   node scripts/unit-tests.mjs --check                       the parts cover `pnpm test`, the table every file,
-//                                                             and the local gates every part
+//                                                             the local gates every part, and DOC_TESTS every
+//                                                             test file that reads docs
 //   node scripts/unit-tests.mjs --record core <file>...       rebuild the core's table from measured runs
 //
 // The local gates of .sluice.toml cut it finer than CI's jobs, by the same script: `accounts`, `mcp`,
@@ -20,12 +22,12 @@
 // in Sluice's budget is what it really uses; without it, node's default (one per core but one) applies.
 // `--timings` makes a split part also write each file's measured seconds (scripts/test-timings-reporter.mjs);
 // CI uploads them, and `--record` folds them back into scripts/unit-timings.json.
-import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseShard } from '../e2e/shards.mjs';
-import { compareTimings, expandGlobs, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles } from './unit-parts.mjs';
+import { compareDocReaders, compareTimings, expandGlobs, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles, readsDocs } from './unit-parts.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TABLE = join(ROOT, 'scripts/unit-timings.json');
@@ -36,6 +38,16 @@ const REPORTER = join(ROOT, 'scripts/test-timings-reporter.mjs');
 const PARTS = {
   core: { pkg: '@claudio/core', dir: 'packages/core', split: true },
   api: { pkg: '@claudio/api', dir: 'apps/api', split: false },
+};
+
+// The test files that read the repository's documentation, by package: all a pull request that
+// changes only docs/ or Markdown can break besides docs/status.md's counts, so CI's docs-only path
+// runs these and skips the other unit tests (docs/decisions/ci-docs-path-and-drafts.md). Listed by
+// hand rather than found at run time so the path stays a plain list; `--check` fails when a test
+// file reads docs and is not here, or an entry no longer does.
+const DOC_TESTS = {
+  'apps/api': ['test/rest-api-doc.test.ts'],
+  'apps/desktop': ['test/pages.test.ts', 'test/splash.test.ts'],
 };
 
 // Local only (CI runs these inside `rest`). `others` is what the root script tests besides PARTS and
@@ -99,6 +111,7 @@ function check() {
     }
     if (extra.length > 0) problems.push(`scripts/unit-timings.json lists ${name} test file(s) that no longer exist: ${extra.join(', ')}. Remove them.`);
   }
+  problems.push(...checkDocTests());
   try {
     localGroups(filters, Object.values(PARTS).map((p) => p.pkg), GROUPS);
     const config = parseSluiceConfig(readFileSync(join(ROOT, '.sluice.toml'), 'utf8'));
@@ -112,7 +125,34 @@ function check() {
     for (const p of problems) console.error(`✗ ${p}`);
     process.exit(1);
   }
-  console.log(`✓ the CI parts and the local gates cover pnpm test, the pre-push hook runs every pre-push gate, and scripts/unit-timings.json lists every file of ${Object.keys(PARTS).filter((n) => PARTS[n]?.split).join(', ')}`);
+  console.log(`✓ the CI parts and the local gates cover pnpm test, the pre-push hook runs every pre-push gate, scripts/unit-timings.json lists every file of ${Object.keys(PARTS).filter((n) => PARTS[n]?.split).join(', ')}, and DOC_TESTS every test that reads docs`);
+}
+
+function checkDocTests() {
+  const listed = Object.entries(DOC_TESTS).flatMap(([dir, files]) => files.map((f) => `${dir}/${f}`));
+  // Tracked test files of every kind, so a reader in a package added later is found too
+  const tests = execFileSync('git', ['ls-files', '--', '*.test.ts', '*.test.tsx', '*.test.mjs'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\n')
+    .filter(Boolean);
+  const readers = tests.filter((f) => existsSync(join(ROOT, f)) && readsDocs(readFileSync(join(ROOT, f), 'utf8')));
+  const { unlisted, gone, stale } = compareDocReaders(listed, readers, (f) => existsSync(join(ROOT, f)));
+  const problems = [];
+  if (unlisted.length > 0) {
+    problems.push(`test file(s) read docs/ but are not in DOC_TESTS of scripts/unit-tests.mjs, so a docs-only pull request would not run them: ${unlisted.join(', ')}. Add each under its package.`);
+  }
+  if (gone.length > 0) problems.push(`DOC_TESTS of scripts/unit-tests.mjs lists test file(s) that no longer exist: ${gone.join(', ')}. Remove them.`);
+  if (stale.length > 0) problems.push(`DOC_TESTS of scripts/unit-tests.mjs lists test file(s) that no longer read docs/: ${stale.join(', ')}. Remove them.`);
+  return problems;
+}
+
+function runDocs() {
+  for (const [dir, files] of Object.entries(DOC_TESTS)) {
+    const { command } = parsePackageTest(readJson(join(ROOT, dir, 'package.json')).scripts?.test);
+    const [cmd, ...args] = command;
+    const pkgDir = join(ROOT, dir);
+    const PATH = [join(pkgDir, 'node_modules/.bin'), join(ROOT, 'node_modules/.bin'), process.env.PATH].join(delimiter);
+    run(cmd, [...args, ...files], { cwd: pkgDir, env: { ...process.env, PATH } });
+  }
 }
 
 function record(name, paths) {
@@ -209,9 +249,10 @@ const [first, ...rest] = args;
 if (first === '--check') check();
 else if (first === '--record') record(rest[0], rest.slice(1));
 else if (first === 'rest') runRest();
+else if (first === 'docs') runDocs();
 else if (first && (first in GROUPS || first === 'others')) runGroup(first, concurrency);
 else if (first && PARTS[first]) {
   const part = PARTS[first];
   if (part.split) runSplit(first, part, rest[0], timingsOut, concurrency);
   else runPackage(part.pkg, concurrency);
-} else fail(`usage: node scripts/unit-tests.mjs <${[...Object.keys(PARTS), 'rest', ...Object.keys(GROUPS), 'others'].join('|')}> [k/N] [--concurrency <n>] [--timings <file>] | --check | --record <part> <file>...`);
+} else fail(`usage: node scripts/unit-tests.mjs <${[...Object.keys(PARTS), 'rest', 'docs', ...Object.keys(GROUPS), 'others'].join('|')}> [k/N] [--concurrency <n>] [--timings <file>] | --check | --record <part> <file>...`);
