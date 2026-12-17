@@ -34,8 +34,12 @@ export default async ({ page, api, check }) => {
   const { configDir } = (await api.get('/system')).body;
   seed(configDir);
   try {
-    const found = (await api.get(`/chats/${SESSION}/search?q=PLATYPUS`)).body;
-    check(found.total === ENTRIES && found.hits.map((h) => h.index).join() === '11,101,301,650', 'the API finds every hit, loaded or not');
+    const searched = await api.get(`/chats/${SESSION}/search?q=PLATYPUS`);
+    const found = searched.body;
+    check(
+      searched.status === 200 && found.total === ENTRIES && found.hits.map((h) => h.index).join() === '11,101,301,650',
+      `the API finds every hit, loaded or not (${searched.status}: ${found?.total} entries, hits at ${found?.hits?.map((h) => h.index).join() ?? JSON.stringify(found)})`,
+    );
 
     await page.goto(`/chats/${SESSION}`, 1500);
     await page.waitFor(`return !!document.querySelector('.transcript [data-index]')`, { label: 'the transcript' });
