@@ -1,0 +1,142 @@
+//! What the daemon keeps on disk: public data only.
+//!
+//! The device's certificate, the person's device list and an address book of hints. No secret key
+//! is ever written here: the core's vault keeps them and hands them over at start
+//! (`identity.load`).
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::net::SocketAddr;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::devlist::Entry;
+use crate::keys::DeviceCert;
+
+pub const STATE_FILE: &str = "state.json";
+
+/// Where a device was last reachable. Hints only: a wrong address just fails to dial, since the
+/// key the handshake proves is what identifies a device.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownAddrs {
+    #[serde(default)]
+    pub addrs: Vec<SocketAddr>,
+    #[serde(default)]
+    pub relay: Option<String>,
+    #[serde(default)]
+    pub last_seen_ms: Option<u64>,
+}
+
+impl KnownAddrs {
+    /// Takes newer hints from `other` and keeps a bounded list.
+    pub fn absorb(&mut self, other: &KnownAddrs) {
+        let mut addrs = other.addrs.clone();
+        for a in &self.addrs {
+            if !addrs.contains(a) {
+                addrs.push(*a);
+            }
+        }
+        addrs.truncate(8);
+        self.addrs = addrs;
+        if other.relay.is_some() {
+            self.relay = other.relay.clone();
+        }
+        self.last_seen_ms = self.last_seen_ms.max(other.last_seen_ms);
+    }
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StateFile {
+    pub v: u32,
+    /// The public id of the device key this state belongs to
+    pub device: Option<String>,
+    pub cert: Option<DeviceCert>,
+    pub person: Option<String>,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub known: BTreeMap<String, KnownAddrs>,
+    /// The UDP port bound last time, tried again so the addresses others hold stay good
+    pub port: Option<u16>,
+}
+
+pub struct Store {
+    dir: PathBuf,
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> Result<Self> {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .with_context(|| format!("creating {}", dir.display()))?;
+        Ok(Store { dir: dir.to_path_buf() })
+    }
+
+    pub fn load(&self) -> Result<StateFile> {
+        match std::fs::read(self.dir.join(STATE_FILE)) {
+            Ok(b) => serde_json::from_slice(&b).context("reading the state file"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Ok(StateFile { v: 1, ..Default::default() })
+            }
+            Err(e) => Err(e).context("reading the state file"),
+        }
+    }
+
+    /// Write then rename, so a crash leaves the old file or the new one, never half of one.
+    pub fn save(&self, state: &StateFile) -> Result<()> {
+        let tmp = self.dir.join(format!("{STATE_FILE}.tmp"));
+        let mut f =
+            std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.write_all(&serde_json::to_vec_pretty(state)?)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, self.dir.join(STATE_FILE))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absorbs_newer_hints_first_and_bounds_them() {
+        let mut k = KnownAddrs { addrs: vec!["10.0.0.1:1".parse().unwrap()], ..Default::default() };
+        k.absorb(&KnownAddrs {
+            addrs: vec!["10.0.0.2:2".parse().unwrap(), "10.0.0.1:1".parse().unwrap()],
+            relay: Some("https://relay.example".into()),
+            last_seen_ms: Some(5),
+        });
+        assert_eq!(k.addrs[0], "10.0.0.2:2".parse().unwrap());
+        assert_eq!(k.addrs.len(), 2);
+        assert_eq!(k.relay.as_deref(), Some("https://relay.example"));
+        for i in 0..20 {
+            k.absorb(&KnownAddrs {
+                addrs: vec![format!("10.0.1.{i}:1").parse().unwrap()],
+                ..Default::default()
+            });
+        }
+        assert_eq!(k.addrs.len(), 8);
+        assert_eq!(k.last_seen_ms, Some(5));
+    }
+
+    #[test]
+    fn saves_atomically_with_private_permissions() {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-state-{}", std::process::id()));
+        let store = Store::open(&dir).unwrap();
+        let s = store.load().unwrap();
+        assert!(s.device.is_none());
+        store.save(&StateFile { v: 1, port: Some(4), ..Default::default() }).unwrap();
+        assert_eq!(store.load().unwrap().port, Some(4));
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join(STATE_FILE)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
