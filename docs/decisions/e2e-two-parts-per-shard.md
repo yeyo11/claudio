@@ -109,7 +109,9 @@ The first run on #274 also failed `chats.spec` once. The spec wrote three transc
 `/chats` at once. The listing trusts the transcripts watcher (`packages/core/src/sessions.ts`), so
 a file written a moment ago is listed only once the watcher reports it, and on the loaded runner
 that came after the read. The spec now waits up to 10 s for the three to be listed, as the page
-would.
+would. A later run failed `reviews.spec` the same way: the block was read before the merge
+request's approval, a query of its own, had answered; the spec now waits for the approval's row.
+Both are waits a spec skipped, which the doubled load made visible; neither is a fault of the app.
 
 ## Related
 
