@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T22:00:00Z
+updated_at: 2026-12-17T23:30:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -9,7 +9,7 @@ tags:
     - security
     - feature
 ---
-# claudio-mesh, the mesh daemon (phase 1: a person and their devices)
+# claudio-mesh, the mesh daemon (phases 1 and 2: a person and their devices)
 
 `claudio-mesh` is the Rust daemon of the
 [people, machines and shared projects plan](plans/people-projects-mesh.md) (§7.1). Phase 1 gives it a
@@ -17,8 +17,11 @@ person's identity and devices: an Ed25519 person key, a key per device, device c
 signed device list (enrol, rename, revoke), enrolment of a new device by code over iroh, recovery of
 the person key, presence between the person's devices, and the person's profile (§7.6: the
 configuration of their Claude accounts, as signed and sealed operations between their devices,
-[mesh-profile.md](mesh-profile.md)). There are no shared projects yet: no project op log, git refs or
-age encryption (phase 3).
+[mesh-profile.md](mesh-profile.md)). Phase 2 adds forwarding between the person's devices: a
+request, an event stream or a WebSocket from one device's core to another's, and the capacity and
+API range each core reports, carried with the heartbeat ([Forwarding between my
+devices](#forwarding-between-my-devices)). There are no shared projects yet: no project op log, git
+refs or age encryption (phase 3).
 
 The core talks to it only through JSON-RPC 2.0 on a Unix socket, through its client and supervisor
 in `packages/core/src/mesh/` ([The core side](#the-core-side)). Nothing in `Core`, the routes, the
@@ -40,6 +43,7 @@ claudio-mesh --socket <path> --data-dir <dir>
   [--relay n0|off|<url,...>]  relays for devices on other networks (default: n0)
   [--heartbeat-ms <ms>]       default 1000
   [--offline-ms <ms>]         default 3000
+  [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
   [--exit-with-stdin]         stop when stdin closes (the parent is gone)
 ```
 
@@ -190,8 +194,9 @@ replacing A, and has C enrol D.
 
 ## Transport and presence
 
-- **ALPNs**: `claudio-mesh/device/1` between a person's devices and `claudio-mesh/enrol/1` for
-  enrolment. Frames are a 4-byte length and postcard: at most 4 KiB from a peer that is not
+- **ALPNs**: `claudio-mesh/device/1` between a person's devices, `claudio-mesh/enrol/1` for
+  enrolment and `claudio-mesh/forward/1` for forwarded requests
+  ([below](#forwarding-between-my-devices)). Frames are a 4-byte length and postcard: at most 4 KiB from a peer that is not
   admitted yet (a hello, an enrolment request), 4 MiB after. The buffer grows with the bytes that
   arrive, never from the announced length alone.
 - **Connections that have proved nothing**: at most 32 at once, from the handshake until their
@@ -205,7 +210,9 @@ replacing A, and has C enrol D.
   the handshake proves. As spike S1 found, a refused peer still learns that a known id answers at an
   address.
 - **The session** carries the device list (whole on admission, then each new entry), address hints
-  (each device's own addresses and relay, and the book of the others'), and the heartbeat.
+  (each device's own addresses and relay, and the book of the others'), the heartbeat, and each
+  device's status (`Status {api, capacity}`: at the session's start, then with the next heartbeat
+  after each change).
 - **Bounded queues**: 256 frames queued for each peer. A peer that does not read what it is sent
   (a flood of pings whose pongs it never reads) fills its queue and is closed with code 7, instead of
   growing it. Frames read from a peer wait in a queue of 256 too, behind QUIC's flow control.
@@ -221,6 +228,106 @@ replacing A, and has C enrol D.
 
 Close codes: 0 shutdown, 1 refused, 2 duplicate, 3 heartbeat lost, 4 revoked, 5 rate limited,
 6 enrolled, 7 overloaded.
+
+## Forwarding between my devices
+
+Plan §7.5: any of the person's devices that is on is an entry point to the others. The entry
+device's core sends a request to another device, that device's core serves it, and the answer
+streams back through the two daemons (`src/forward.rs`; the core's side is `forward.ts`,
+[below](#forwarding-the-cores-side)). Only the person's own enrolled devices take part; the daemon
+listens on no port of its own and no credential travels.
+
+```text
+entry core --socket--> entry daemon ==forward/1==> target daemon --socket--> target core
+           forward.open             one QUIC stream               forward.serve, forward.accept
+```
+
+- **Admission, as on the device ALPN.** The dialler opens a control stream and shows its
+  certificate first; the acceptor answers with its own only once the certificate is its own
+  person's, for the key the handshake proved, and the device is not revoked. Otherwise the
+  connection is closed with code 1 and no application byte, and a request slipped onto a second
+  stream gets nothing either. A revocation closes the revoked device's forwarding connections (code
+  4) on every device that learns it, the target checks the list again on every request, and a
+  revoked device's own daemon forwards nothing.
+- **One forwarding connection per device**, dialled on the first request and kept; a device that
+  goes offline has it dropped, and the next request dials again (once more when a kept connection
+  turns out dead).
+- **One QUIC stream per request**, carrying tunnel frames, `[kind: u8][length: u32 BE][payload]`.
+  The cores' sockets carry the same frames, so each daemon relays them as they are once it checked
+  them.
+
+  | Kind | Payload | Where |
+  | --- | --- | --- |
+  | 1 `REQ` | `{kind: http or ws, method, path, headers, apiVersion}` | entry to target, first on the stream |
+  | 2 `HEAD` | `{status, headers}` | the answer's head; `101` opens a WebSocket |
+  | 3 `DATA` | bytes, at most 1 MiB | a piece of a body, both ways |
+  | 4 `END` | — | the end of a body |
+  | 5 `ERROR` | `{reason, message}` | ends the answer, anywhere |
+  | 6 `WS_TEXT`, 7 `WS_BINARY` | one message, at most 1 MiB | both ways, after a `101` |
+  | 8 `WS_CLOSE` | `{code, reason}` | both ways; the tunnel ends once both sides closed (2 s of grace) |
+
+  A JSON frame holds at most 64 KiB, and a frame's buffer grows with the bytes that arrive, never from
+  its announced length.
+- **What is forwarded**, the gateway's rules from spike S1b. Methods `GET`, `HEAD`, `POST`, `PUT`,
+  `PATCH` and `DELETE` (a WebSocket opens with `GET`). Paths under `/api/` with no dot segment, empty
+  segment, backslash, control character, space, fragment, or encoded slash, backslash, dot or NUL.
+  **One hop only**: nothing under `/api/servers`, `/api/server-links` or `/api/forward`, where the
+  forwarding routes belong. The entry daemon refuses the rest with `bad-path`, and the target again.
+- **Headers pass an allowlist.** To the target's core: `accept`, `accept-language`,
+  `cache-control`, `content-type`, `if-match`, `if-modified-since`, `if-none-match`,
+  `last-event-id`, `range` and `sec-websocket-protocol`. Back to the entry core: `accept-ranges`,
+  `cache-control`, `content-disposition`, `content-language`, `content-range`, `content-type`, `etag`,
+  `last-modified`, `location`, `retry-after`, `sec-websocket-protocol`, `vary` and
+  `x-accel-buffering`. No `authorization`, cookie, `set-cookie`, origin, host or length travels, and a
+  value with a line break or NUL is dropped.
+- **Bodies.** A request body holds at most 64 MiB (`--forward-max-body`): over it, the entry daemon
+  answers `too-large` and resets the stream, and the target's daemon checks the same limit. Answers
+  have no limit, so an event stream runs as long as both sides want. Each side reads only as fast as
+  the other writes: 16 frames are queued, then QUIC's flow control holds.
+- **Leaving.** The entry core closing its socket before the answer's end (a browser that went away)
+  resets the stream, and the target's daemon closes its core's socket at once: an event stream does
+  not wait for its next write to find out. A device that goes away mid-answer ends it with
+  `forward-failed`, and a target core that leaves before its answer's end with `target-failed`.
+
+### Who asks: the claim
+
+A forwarded request reaches the target's core as **the person, through device D**, the actor
+`device:<id>` (plan §7.6c):
+
+- The target daemon puts the claim in its answer to `forward.accept`: `from: {person, device,
+  deviceName}`, the device the QUIC handshake proved and admission checked, with its name from the
+  device list.
+- **The core knows the claim comes from its own daemon** because it arrives on the daemon's Unix
+  socket. Only this user reaches that socket (the private directory, mode 0600 and `SO_PEERCRED`,
+  [The JSON-RPC API](#the-json-rpc-api)), and the core dialled it itself after checking the file is a
+  socket of this user's. The claim never arrives over HTTP, so nothing from the network can carry it.
+- **No header can pass for it.** The allowlist drops every other request header on the target
+  daemon, so an `x-claudio-device` or an `authorization` from the entry side never reaches the core.
+  The routes take the actor from the claim, never from a header.
+- The daemon holds no credential of the core's. The spike's daemon held the owner's token, which was
+  worth the whole account.
+
+### The version range
+
+The core announces the range it answers, `{current: API_VERSION, min: API_VERSION_MIN}`
+([servers.md](servers.md#the-version-range)), with `forward.serve`. The daemon sends it to the
+person's other devices with its status, and `presence.list` shows it as each device's `apiVersion`
+(null while its core does not serve). `forward.open` carries the `apiVersion` the entry's web speaks:
+
+- the entry daemon refuses it at once (`version-mismatch`, the message naming the side to update)
+  when the device's range, as last heard, does not hold it;
+- the target's daemon checks it again against its own core's range, which is the one that counts.
+
+A device out of range is reported (`apiFit` in the core reads `presence.list`), never half-used.
+
+### Capacity
+
+Plan §7.5, "Resources". The core sends `capacity.report {cpus, load1, memTotalBytes,
+memAvailableBytes, runSlots, runsActive}`, which the daemon checks (at least one CPU, a finite load,
+available memory at most the total), stamps with `atMs`, and sends with the next heartbeat.
+`presence.list` shows each online device's latest reading as `capacity`, with `runSlotsFree`. Only
+admitted device sessions carry it, so only the person's own devices see it. Nothing places runs by it
+yet.
 
 ## The profile
 
@@ -280,19 +387,27 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `devices.enrolDeny` | `device` | `{}` |
 | `devices.revoke` | `device`, `reason?` | `{}` |
 | `devices.rename` | `device`, `name` | `{}` |
-| `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs}]}` |
+| `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs, apiVersion, capacity}]}`; the last two are null while the device is off or its core has not said |
 | `presence.ping` | `device` | `{rttMs}` or `device-offline` |
 | `profile.read` | — | `{items: [{item, kind, on, value, source, shared, overrides, conflict}], switches}`: `value` is the effective one here (`source` `shared` or `override`, null when removed); `shared`, each of `overrides` (with `forDevice`) and `conflict` are `{op, device, atMs, origin, removed, value, base}` |
 | `profile.write` | `writes: [{item, value?, remove?, scope?: shared\|device, base?, origin?: claudio\|terminal\|applied}]` | `{written: [{item, op}], unchanged, refused: [{item, reason: switched-off\|too-large\|bad-item}]}`; a value equal to the current winner of its scope is `unchanged` |
 | `profile.switches` | — | `{plugins, mcpServers, userFiles, settings, claudioSettings, secrets: {item: bool}, confirmed: {item: op}}` |
 | `profile.setSwitches` | any of the five kinds, `secrets` (merged; secret items only) | the switches |
 | `profile.confirm` | `item`, `op` (null withdraws) | the switches |
+| `capacity.report` | `cpus`, `load1`, `memTotalBytes`, `memAvailableBytes`, `runSlots`, `runsActive` | `{}` |
+| `forward.serve` | `apiVersion: {current, min}` | `{}`, then a `forward.incoming {id}` notification on that connection for each forwarded request; the core serves until the connection closes, and a newer call replaces an older one |
+| `forward.accept` | `id` | the first request of a connection of its own: `{from: {person, device, deviceName}, kind, method, path, headers}`, then tunnel frames (the request's body or messages in, the answer out). A request not taken within 5 s is refused `not-serving` |
+| `forward.open` | `device`, `kind` (`http` or `ws`), `method`, `path`, `headers?`, `apiVersion?` | the first request of a connection of its own: `{device, name}`, then tunnel frames (the body or messages out, the answer in) |
 | `events.subscribe` | — | `{}`, then notifications on that connection |
 
 Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrolled`,
 `no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
 `wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`,
 `no-profile-key` (the profile's methods before another device handed the profile key over).
+Forwarding adds `device-revoked`, `bad-path` and `version-mismatch`, refused before any stream, and,
+as an `ERROR` frame inside the tunnel, `not-serving` (the device's core does not serve), `busy` (64
+requests already wait for it), `too-large`, `refused`, `bad-frame`, `forward-failed` and
+`target-failed`.
 
 Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey,
 profileKey}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
@@ -321,6 +436,9 @@ and replace a lost one.
 | `client.ts` | `MeshRpcClient`: one connection for calls and events, redialled with a backoff |
 | `supervisor.ts` | `MeshSupervisor`: finds the binary, runs it, restarts it, stops it |
 | `service.ts` | `MeshService`: the vault, the state the routes read, and the calls they make |
+| `forward-frames.ts` | The tunnel frames: kinds, encoding, `FrameDecoder` |
+| `forward.ts` | `ForwardClient` (the entry side), `ForwardServer` and `ForwardInboundHandler` (the target side), `deviceActor`, `apiFit` |
+| `capacity.ts` | `readCapacity` and `CapacityReporter`: this machine's reading for `capacity.report` |
 
 ### The client
 
@@ -405,13 +523,54 @@ The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey`, `
 | `enrolPending()`, `enrolApprove(device, code, {withPersonKey?, replaces?})`, `enrolDeny(device)` | `devices.enrol*` |
 | `revoke(device, reason?)`, `rename(device, name)` | `devices.revoke`, `devices.rename` |
 | `presence()`, `ping(device)` | `presence.list`, `presence.ping` |
+| `reportCapacity(reading)` | `capacity.report` |
+| `socketPath` | — (forwarding opens connections of its own on it) |
 
 A call while the mesh is `stopped` or `unavailable` fails with reason `unavailable`.
 `on(listener)` receives the daemon's events (all but `identity.keys`) and `{event: 'status'}` on
 every change of the status.
 
+### Forwarding, the core's side
+
+Nothing mounts it yet: the routes, `MeshHost` and `Core`'s wiring belong to another round.
+
+- **`ForwardClient({socketPath})`** is the entry side.
+  - `request(device, {method, path, headers, body, signal})` resolves with the answer's `{status,
+    headers, body}` once its head arrives. The body is a `Readable` that holds the tunnel back while
+    it is not read; destroying it, or aborting the signal, gives the request up on both devices.
+  - `socket(device, {path, headers})` resolves with a `ForwardSocket` (`send`, `close`,
+    `onMessage`, `onClose`) once the device's core answers `101`, and rejects with `not-upgraded`
+    otherwise.
+  - Every refusal is a `MeshError` with the daemon's reason. Each request opens a connection of its
+    own to the daemon's socket, after the same ownership check as the client's.
+- **`ForwardServer({socketPath, handler})`** is the target side. It calls `forward.serve` on every
+  connection, so a restarted daemon is served again, and takes each `forward.incoming` with
+  `forward.accept`. The handler gets a `ForwardInboundRequest` (`from`, `actor: device:<id>`, `kind`,
+  `method`, `path`, the allowlisted `headers`, and the body as a `Readable`) with:
+  - a `ForwardReply` (`head`, `write` resolving under backpressure, `end`, `fail`, `closed`,
+    `onClose`), or
+  - for a WebSocket, a `ForwardUpgrade` (`accept` returning a `ForwardSocket`, or `refuse(status)`).
+
+  A handler that throws before its head answers `target-failed`. Without a `socket` handler a
+  WebSocket is refused with 404.
+- **`apiFit(range, speaks = API_VERSION)`** is `ok`, `device-too-old`, `this-too-old` or `unknown`,
+  so the switcher can show a device out of range instead of opening it.
+- **`CapacityReporter({report, runs})`** reports `readCapacity` every 5 s, and on `reportNow()`.
+
 ### Tests
 
+- `packages/core/test/mesh-forward.test.ts`: the tunnel frames whole and split; the version range
+  and the actor; a capacity reading; and `ForwardClient` and `ForwardServer` against a fake daemon:
+  a refusal, an error frame, a body both ways and a streamed one, an answer broken off, an asker that
+  leaves and an aborted request, a WebSocket and one not upgraded, a served request with its claim,
+  and a WebSocket message that arrives before the accept.
+- `packages/core/test/mesh-forward-daemon.test.ts`: two real daemons through `MeshService`. The
+  binary comes from `CLAUDIO_MESH_TEST_BIN`, then `CLAUDIO_MESH_BIN`, else `cargo build`, else a local
+  build newer than the crate's sources; in CI only a given or fresh local binary runs it. It covers a
+  page, the claim and the headers that reach the target, a page measured against a direct local HTTP
+  request, 16 MiB both ways, an event stream, a WebSocket echo, the target's core restarted
+  (`device-offline` while it is off), and the target revoked (its stream ends and it is refused both
+  ways).
 - `packages/core/test/mesh-client.test.ts`: the client against a fake socket server: results and
   error reasons, notifications, events split across writes, answers out of order, timeouts, a
   connection dropped and a server gone and back, answers and events of the wrong shape, and a
@@ -433,6 +592,16 @@ every change of the status.
   build took 3 min 42 s on PC-Yeyo.
 
 ## Tests and measurements
+
+`tests/forward.rs` adds four integration tests for forwarding:
+
+- a page, the claim, a large body, an event stream and a WebSocket;
+- the version range and the capacity;
+- a revoked device refused, with a stream it had open ended and its key refused at admission;
+- a target killed and restarted.
+
+`forward.rs` and `capacity.rs` have unit tests of their own. The timings are in
+[reports/mesh-forwarding.md](reports/mesh-forwarding.md).
 
 35 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
 code, the QR payload, the limiter, the state file, frames, the socket's directory, a revocation
@@ -500,10 +669,16 @@ Also from the review:
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
   loopback; a device on another network is reached only through the relay URL it announced.
 - Cancelling a waiting `enrolStart` (it ends when the request expires or is denied).
+- For forwarding:
+  - the routes, the device switcher, and `MeshHost` and `Core`'s wiring (mounting `ForwardServer`'s
+    handler on the routes with the `device:<id>` actor, and `CapacityReporter`'s run slots);
+  - aggregated views, and placing runs by capacity;
+  - forwarding across networks through a relay, which is configured but measured only on loopback
+    ([reports/mesh-forwarding.md](reports/mesh-forwarding.md)).
 - The profile: its wiring into `Core`, the routes and screens, three-way merge of text files and
   rotating the profile key after a revocation ([mesh-profile.md](mesh-profile.md#not-done-yet)).
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] ·
+[[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] · [[reports/mesh-forwarding.md]] · [[servers.md]] ·
 [[security-model.md]] · [[collaborators.md]]
