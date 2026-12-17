@@ -11,6 +11,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 /** A call to the browser that gets no answer is a hung Chrome: fail it instead of waiting forever */
 const CDP_TIMEOUT_MS = 60_000;
+/** Chrome's own HTTP endpoints (/json, /json/new, /json/close) answer at once or not at all */
+const HTTP_TIMEOUT_MS = 10_000;
+const TARGET_WAIT_MS = 15_000;
 
 // axe-core is a dev dependency of the workspace root; its source is injected into the page
 let axeSource;
@@ -185,7 +188,7 @@ export function describePage({ state, errors, network }) {
  * the process started here (as the leader of its own group, so renderers and helpers go with it),
  * never by matching a name.
  */
-export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROME_START_LIMIT_MS }) {
+export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROME_START_LIMIT_MS, onSpawn = () => {} }) {
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   const profile = mkdtempSync(join(tmpdir(), 'claudio-e2e-chrome-'));
   const spawnedAt = Date.now();
@@ -209,6 +212,8 @@ export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROM
   chrome.stderr.unref?.();
   // A Chrome that cannot start emits 'error' (nothing to kill then); without a listener it would be an uncaught one
   chrome.on('error', () => {});
+  // The run's watchdog stops this group and removes the profile when the runner itself cannot
+  if (chrome.pid) onSpawn({ pid: chrome.pid, profile });
   let closed = false;
   /** Every tab's socket, the first one's included, closed with the browser */
   const sockets = new Set();
@@ -232,9 +237,11 @@ export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROM
   try {
     debuggingPort = port || (await waitForDebuggingPort(chrome, { profile, output, limitMs: startLimitMs }));
     let target;
-    for (let i = 0; i < 60 && !target; i++) {
+    // About 15 s of retries, as before, and no more however slowly each attempt fails
+    for (const end = Date.now() + TARGET_WAIT_MS; !target && Date.now() < end; ) {
       try {
-        target = (await (await fetch(`http://127.0.0.1:${debuggingPort}/json`)).json()).find((t) => t.type === 'page');
+        // Bounded: a Chrome that accepts the connection and never answers would hold the run forever
+        target = (await (await fetch(`http://127.0.0.1:${debuggingPort}/json`, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })).json()).find((t) => t.type === 'page');
       } catch {
         await sleep(250);
       }
@@ -253,13 +260,13 @@ export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROM
    */
   const openTab = async (tabBaseUrl = baseUrl) => {
     // PUT: Chrome refuses a GET on /json/new
-    const created = await fetch(`http://127.0.0.1:${debuggingPort}/json/new?about:blank`, { method: 'PUT' });
+    const created = await fetch(`http://127.0.0.1:${debuggingPort}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
     if (!created.ok) throw new Error(`Chrome did not open a tab (${created.status})`);
     const target = await created.json();
     const tab = await connectTab(target.webSocketDebuggerUrl, { baseUrl: tabBaseUrl, shotsDir, sockets });
     return Object.assign(tab, {
       async close() {
-        await fetch(`http://127.0.0.1:${debuggingPort}/json/close/${target.id}`).catch(() => {});
+        await fetch(`http://127.0.0.1:${debuggingPort}/json/close/${target.id}`, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) }).catch(() => {});
       },
     });
   };
@@ -269,9 +276,24 @@ export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROM
 /** The page API over one tab's DevTools socket */
 async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
   const ws = new WebSocket(wsUrl);
+  // Neither open nor error is promised: a handshake Chrome never answers would wait forever
   await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = () => reject(new Error('could not connect to Chrome over the DevTools socket'));
+    const timer = setTimeout(() => {
+      reject(new Error(`Chrome did not open the DevTools socket within ${CDP_TIMEOUT_MS / 1000}s`));
+      try {
+        ws.close();
+      } catch {
+        // never opened
+      }
+    }, CDP_TIMEOUT_MS);
+    ws.onopen = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    ws.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error('could not connect to Chrome over the DevTools socket'));
+    };
   });
   sockets.add(ws);
 

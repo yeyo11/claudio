@@ -6,6 +6,11 @@
 // A hung run cannot outlive its limits: E2E_SPEC_TIMEOUT (ms, per spec; a spec may export `timeout`)
 // and E2E_TIMEOUT (ms, whole run). The server and the browser are closed on every way out (end,
 // failure, timeout, SIGINT/SIGTERM/SIGHUP, uncaught error), by the PID of what this run started.
+// Those limits are timers of this process, so a parent watches it too (e2e/watchdog.mjs): every phase
+// (server start, Chrome launch, server restart, each spec, teardown) is a `- HH:MM:SS +Ns <phase>:
+// started` line in the log and an event to the parent, which stops and names a phase that outlives
+// its limit, an event loop that stops turning, a machine running out of memory, or a run past
+// E2E_TIMEOUT that did not stop itself.
 // E2E_CPU_THROTTLE=N slows every tab's CPU N times (Chrome's own throttling), to meet a wait that
 // fails only under load on a machine that is idle.
 // E2E_SPECS_DIR runs the specs of another directory (the harness's own test uses it); E2E_KEEP=1
@@ -56,6 +61,7 @@ import { runShards } from './parallel.mjs';
 import { freePort, killGroup } from './processes.mjs';
 import { defaultShardCount, groupSpecs, loadTimings, parseCount, parseShard, splitSpecs } from './shards.mjs';
 import { formatTable } from './timings.mjs';
+import { createReporter, MIN_FREE_MEMORY, STALL_MS, supervise } from './watchdog.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -141,6 +147,25 @@ const mine = shard ? new Set(splitSpecs(entries, timings, shard.count)[shard.ind
 const specs = mine ? allSpecs.filter((f) => mine.has(f)) : allSpecs;
 const loaded = mine ? allLoaded.filter((e) => mine.has(e.file)) : allLoaded;
 
+// The process that runs the specs is watched from a parent (e2e/watchdog.mjs): a hang that keeps this
+// process's own timers from firing, or that sits outside all of them, is stopped and named from there.
+// The parent runs this file again as its child, which knows itself by E2E_WATCHDOG_FD.
+// E2E_WATCHDOG=off runs unwatched; E2E_STALL_TIMEOUT (ms) is how long the event loop may stand still;
+// E2E_MIN_FREE_MEMORY (0 to 1, 0 turns it off) the share of memory below which, for 20 s, it stops the run.
+if (!process.env.E2E_WATCHDOG_FD && process.env.E2E_WATCHDOG !== 'off') {
+  const stallMs = envMs('E2E_STALL_TIMEOUT', STALL_MS);
+  const memoryText = process.env.E2E_MIN_FREE_MEMORY;
+  const minFreeMemory = memoryText ? Number(memoryText) : MIN_FREE_MEMORY;
+  if (!(minFreeMemory >= 0 && minFreeMemory < 1)) {
+    console.error(`E2E_MIN_FREE_MEMORY must be a share from 0 to below 1, got "${memoryText}"`);
+    process.exit(2);
+  }
+  process.exit(await supervise({ runner: fileURLToPath(import.meta.url), args: wanted, runLimitMs: RUN_LIMIT_MS, stallMs, minFreeMemory, keep: process.env.E2E_KEEP === '1' }));
+}
+/** Phases on the log and to the watchdog; the beat tells it the event loop still turns */
+const progress = createReporter();
+setInterval(progress.beat, 1000).unref();
+
 // Sluice may admit two e2e jobs at once (two worktrees, a budget with room): each takes a free port
 const PORT = Number(process.env.E2E_PORT || (process.env.SLUICE_JOB ? await freePort('tcp') : 8809));
 const baseUrl = `http://127.0.0.1:${PORT}`;
@@ -169,6 +194,7 @@ const releasesUrl = `http://127.0.0.1:${releaseFixture.address().port}/repos/yey
 const collabEnv = async () => ({ CLAUDIO_COLLAB_PRESET: 'minimal', CLAUDIO_COLLAB_BIND: `127.0.0.1:${await freePort('udp')}` });
 
 const sandbox = mkdtempSync(join(tmpdir(), 'claudio-e2e-'));
+progress.path(sandbox);
 // The guard program every guarded run is armed with, bundled the way apps/api/scripts/bundle.mjs ships
 // it and read-only, as the image and the packages install it. The server runs from source, where the
 // guard would be packages/core/src/guards/main.ts: under umask 002 a checkout leaves it group-writable,
@@ -310,12 +336,16 @@ function startServer(cli) {
     toSpecLog(chunk);
   });
   child.on('error', () => {});
+  progress.group(child.pid);
   server = child;
   serverCli = cli;
 }
 function stopServer() {
   // SIGTERM first: the API closes its database on it. Synchronous, so the port is free when it returns
-  if (server) killGroup(server.pid, { graceMs: 3000 });
+  if (server) {
+    killGroup(server.pid, { graceMs: 3000 });
+    progress.ungroup(server.pid);
+  }
   server = null;
 }
 // 'exit' is the one hook every way out passes through (the browser closes itself from its own
@@ -333,7 +363,7 @@ const stop = (code, message) => {
 for (const [signal, number] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) process.on(signal, () => stop(128 + number, `${signal}: stopping the e2e run`));
 process.on('uncaughtException', (error) => stop(1, `the e2e run crashed: ${error?.stack ?? error}`));
 process.on('unhandledRejection', (error) => stop(1, `the e2e run crashed on an unhandled rejection: ${error?.stack ?? error}`));
-setTimeout(() => stop(1, `the e2e run exceeded ${RUN_LIMIT_MS / 1000}s: stopping it (set E2E_TIMEOUT to allow longer)`), RUN_LIMIT_MS).unref();
+setTimeout(() => stop(1, `the e2e run exceeded ${RUN_LIMIT_MS / 1000}s in ${progress.where()}: stopping it (set E2E_TIMEOUT to allow longer)`), RUN_LIMIT_MS).unref();
 
 /** Rejects when `work` outlives `ms`; the caller must not go on driving the browser afterwards. */
 function within(work, ms, what) {
@@ -349,6 +379,17 @@ function within(work, ms, what) {
 const SERVER_START_LIMIT_MS = envMs('E2E_SERVER_START_TIMEOUT', 120_000);
 // The same margin for Chrome, for the same reason; a Chrome that exits is reported at once (e2e/driver.mjs)
 const CHROME_START_LIMIT_MS = envMs('E2E_CHROME_START_TIMEOUT', 120_000);
+// The watchdog's limit of each phase is the runner's own plus these, so the runner fails a phase
+// itself, with its own words, whenever its timers can: the watchdog acts only when they could not
+const PHASE_MARGIN_MS = 15_000;
+// After the port, each step bounded in e2e/driver.mjs: the first tab's target (15 s of retries of 10 s
+// each), its DevTools socket (60 s) and the first DevTools call to fail (60 s)
+const CHROME_CONNECT_MS = 150_000;
+// Stopping a server: SIGTERM, up to 3 s, then SIGKILL and up to 2 s for the kernel
+const SERVER_STOP_MS = 5_000;
+const SPEC_OVERHEAD_MS = 120_000;
+// Closing Chrome, writing the timings, stopping the servers and removing the sandbox
+const TEARDOWN_LIMIT_MS = 60_000;
 
 /**
  * Resolves once the API answers. `/api/health` is the probe because it is cheap and never measures
@@ -429,7 +470,11 @@ async function closePeerTabs() {
 }
 
 function stopPeers() {
-  for (const peer of peers.values()) if (peer.child) killGroup(peer.child.pid, { graceMs: 3000 });
+  for (const peer of peers.values()) {
+    if (!peer.child) continue;
+    killGroup(peer.child.pid, { graceMs: 3000 });
+    progress.ungroup(peer.child.pid);
+  }
   peers.clear();
 }
 
@@ -474,6 +519,7 @@ async function startPeer(name, page, browser, extraEnv = {}) {
       toSpecLog(chunk);
     });
     child.on('error', () => {});
+    progress.group(child.pid);
     entry.child = child;
     await waitForServer(child, url, () => stderr);
   };
@@ -534,7 +580,9 @@ function check(condition, message) {
 
 const ordered = [...loaded.filter((e) => !wantsFake(e)), ...loaded.filter(wantsFake)];
 const firstToRun = ordered.find((e) => !(e.spec?.live && !live));
-startServer(firstToRun && wantsFake(firstToRun) ? 'fake' : 'real');
+const firstCli = firstToRun && wantsFake(firstToRun) ? 'fake' : 'real';
+progress.phase(`server start (${firstCli} CLI)`, SERVER_START_LIMIT_MS + PHASE_MARGIN_MS);
+startServer(firstCli);
 
 let failed = 0;
 const failedFiles = [];
@@ -543,8 +591,19 @@ const measured = {};
 let browser;
 try {
   await waitForServer();
+  progress.phase('Chrome launch', CHROME_START_LIMIT_MS + CHROME_CONNECT_MS);
   // Chrome chooses its debugging port, so a second suite can run beside this one given its own E2E_PORT
-  browser = await launch({ baseUrl, port: Number(process.env.E2E_CDP_PORT ?? 0), shotsDir: process.env.E2E_SHOTS, startLimitMs: CHROME_START_LIMIT_MS });
+  browser = await launch({
+    baseUrl,
+    port: Number(process.env.E2E_CDP_PORT ?? 0),
+    shotsDir: process.env.E2E_SHOTS,
+    startLimitMs: CHROME_START_LIMIT_MS,
+    onSpawn: ({ pid, profile }) => {
+      progress.group(pid);
+      progress.path(profile);
+    },
+  });
+  progress.end();
   // On the record, so a start creeping toward its limit shows in CI logs before it fails one
   console.log(`- Chrome answered on its debugging port in ${(browser.startMs / 1000).toFixed(1)} s`);
   for (const { file, spec, error } of ordered) {
@@ -561,13 +620,18 @@ try {
     const cli = wantsFake({ spec }) ? 'fake' : 'real';
     if (cli !== serverCli) {
       console.log(`- restarting the server with the ${cli === 'fake' ? 'fake CLI (e2e/fake-cli)' : 'real CLI'}`);
+      progress.phase(`server restart (${cli} CLI)`, SERVER_STOP_MS + SERVER_START_LIMIT_MS + PHASE_MARGIN_MS);
       stopServer();
       startServer(cli);
       await waitForServer();
+      progress.end();
     }
     const started = Date.now();
     // A spec with a lot to scan says so with `export const timeout`
     const limit = spec.timeout ?? SPEC_LIMIT_MS;
+    // Its ✓ or ✗ line is the end of the phase. Besides the spec's own limit: the tab's reset before it,
+    // its peers' start, and a failure's screenshots and cleanup after it
+    progress.phase(`spec ${file}`, limit + SPEC_OVERHEAD_MS + (spec.peers !== undefined ? SERVER_START_LIMIT_MS : 0), { quiet: true });
     try {
       await browser.page.reset();
       browser.page.takeErrors();
@@ -610,6 +674,8 @@ try {
   failed++;
   console.error(error.message);
 } finally {
+  // Its end is the process's: the 'exit' handlers stop the servers and remove the sandbox
+  progress.phase('teardown', TEARDOWN_LIMIT_MS);
   // The 'exit' handlers would do it too; closing here keeps the browser from lingering while the summary prints
   browser?.close();
 }
