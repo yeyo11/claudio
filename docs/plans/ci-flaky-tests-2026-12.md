@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T08:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - plan
     - ci
@@ -175,6 +175,7 @@ shards at once through Sluice's `e2e` gate.
 | Claude CLI install, `curl` exit 35 | 49264457032 (shard 4/4), a branch without #223 | A TLS handshake cut short while downloading `install.sh`. That download had no retry. | Fixed by #223 (`--retry 5 --retry-all-errors`). The downloads inside the pinned `install.sh` still have no retry; see "Left open". |
 | `docker` job, `429 Too Many Requests` from `auth.docker.io` | 49905138566 and other runs of 2026-12-16 | Docker Hub's anonymous limit on the runners' shared IPs. | Fixed in #242: the base image comes from `public.ecr.aws/docker/library/node`, with the same digest. |
 | `e2e/specs/motion.spec.mjs`, "the terminal draws its cursor at off" | Not on CI: this round's own whole-suite run (Sluice job `1797458280506-1089444-327d6e`) | The spec found the cursor drawn and read it again in a second look. Right after the panel opens, xterm can leave the cursor out of the next render. | Fixed in #246: the cursor and its blink are read in the wait that finds it. Its terminal step alone, under a 6x throttle, failed 10 of 12 before and passed 10 of 10 after. |
+| `e2e/harness.test.mjs`, "a spec that hangs trips its limit…" ("Chrome did not expose a debugging port in 30 s") | 49932856183 (`static`, the runner's own tests) | The job's first Chrome start, cold after `docker build`, beside the smoke-test container: Chrome had a fixed 30 s where the API has 120 s while it lives. | Fixed in this change, below. |
 
 No e2e spec failed on CI after #223 landed (2026-12-14 15:38) except `search.spec`, by a scan of every
 failed or rerun CI run since then.
@@ -211,6 +212,38 @@ copies of the spec under a 6x throttle failed 6 of 6, and then 5 of 6, each with
 waiting for: click [role=listbox] [role=option]". With the waits, 10 copies passed 10 of 10, and 6
 more passed 6 of 6 earlier. The copies cleared the project's folder between runs, because a project
 name cannot be created twice in one sandbox.
+
+### The runner's first Chrome start, cold after the image build
+
+Run 49932856183, job `static`, step "The e2e runner's own tests": "a spec that hangs trips its limit
+and leaves no browser or server behind" failed with "the spec never started: … Chrome did not expose
+a debugging port in 30 s". Chrome printed only dbus noise, which every headless start on the runner
+prints. It was the job's first Chrome start, right after `docker build` and the image smoke test,
+with the smoke-test container still running. The API's boot before it took about 30 s, where it
+usually takes a few. Every later Chrome start of the same step was fast and the step's other 20
+tests passed.
+
+- **Cause.** The waits did not match. The runner gave the API 120 s to start while the process lived
+  ([e2e waits](e2e-harness-waits.md)), but gave Chrome a fixed 30 s, though a cold runner slows both
+  the same way. The harness test had its own fixed 120 s for the spec to start, shorter than the
+  runner's two limits together. Nothing recorded how long Chrome took, so a slow start went unseen
+  until it failed.
+- **Fix.**
+  - `e2e/driver.mjs`: `waitForDebuggingPort` gives Chrome the API's margin, 120 s
+    (`E2E_CHROME_START_TIMEOUT`), while Chrome lives. It fails at once, with Chrome's exit code and
+    output, when Chrome exits or cannot be spawned.
+  - `e2e/run.mjs` logs `- Chrome answered on its debugging port in N s` on every run, so a start
+    that creeps toward its limit shows in the CI logs before it fails one.
+  - `e2e/harness.test.mjs` waits for the spec to start until the runner exits (reported at once),
+    within 300 s, which outlasts both of the runner's own limits.
+  - `ci.yml`'s `static` job removes the smoke-test container (`docker rm -f`, `if: always()`)
+    before the runner tests, so they no longer share the runner with an idle Claudio.
+- **Proof.** Three new tests drive the wait with a stand-in Chrome. A slow one that keeps printing
+  dbus noise and exposes its port after 2 s, by the stderr line or by the file, is waited for. One
+  that exits is reported in about 0.4 s with its code and output, under a 120 s limit. A live,
+  silent one fails at its limit, naming the limit and the knob. The cold start itself was not
+  reproduced locally: it needs a cold page cache, which takes root to force. The new log line is
+  there to measure it on CI.
 
 ### Left open
 
