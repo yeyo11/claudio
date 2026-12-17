@@ -18,6 +18,8 @@
 //
 // The strip of what is running beside a chat (plans/tool-rows-and-live-branches.md §3.4): a chat whose
 // background command outlives its turn, and the strip's braille spinner, which holds its still glyph.
+//
+// The not-found page, whose illustration is the one thing on it that moves.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -73,6 +75,32 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
   await page.eval(`localStorage.setItem('claudio-motion', 'sparkly');`);
   await page.goto('/', 1200);
   check((await page.eval(`return document.documentElement.dataset.motion`)) === 'full', 'a stored level that is not one falls back to full');
+  // ---- a page with an illustration and nothing live: the not-found page ----
+  // An illustration is never live work, so it stands still at subtle and off, under the system's
+  // setting and in a hidden tab (design system §4)
+  const illustration = `main svg.il[data-illustration="not-found"]`;
+  const notFound = async () => {
+    await page.goto('/no-such-page', 1200);
+    await page.waitFor(`return !!document.querySelector(${JSON.stringify(illustration)})`, { label: 'the not-found illustration' });
+  };
+  await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+  await notFound();
+  check((await page.eval(loops(illustration))).length > 0, 'the not-found illustration moves at full');
+  await page.eval(`document.documentElement.dataset.hidden = 'true';`);
+  const unseen = await page.eval(loops());
+  check(unseen.length === 0, `the not-found page: a hidden tab runs no loop (${unseen.join(', ')})`);
+  for (const level of ['subtle', 'off']) {
+    await page.eval(`localStorage.setItem('claudio-motion', '${level}');`);
+    await notFound();
+    const still = await page.eval(loops());
+    check(still.length === 0, `the not-found page: nothing repeats at ${level} (${still.join(', ')})`);
+  }
+  await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+  await page.reduceMotion();
+  await notFound();
+  const reduced = await page.eval(loops());
+  check(reduced.length === 0, `the not-found page: nothing repeats under prefers-reduced-motion (${reduced.join(', ')})`);
+  await page.reduceMotion(false);
   await page.eval(`localStorage.removeItem('claudio-motion');`);
 
   // ---- the ecosystem's live surfaces: a card, a row and a work item whose chat is running ----
