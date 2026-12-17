@@ -223,6 +223,12 @@ jobs:
           docker exec claudio sh -c 'mkdir -p /data/cli/9.9.9/bin && printf "#!/bin/sh\necho overlay\n" > /data/cli/9.9.9/bin/claude && chmod +x /data/cli/9.9.9/bin/claude && ln -sfn 9.9.9 /data/cli/current'
           test "$(docker exec claudio bash -lc 'command -v claude')" = /data/cli/current/bin/claude
 
+      # The container has nothing left to prove, and the runner tests boot servers and Chromes on the
+      # same 4 vCPUs, the first of them cold after the build: they get the machine to themselves
+      - name: Stop the smoke-test container
+        if: always() && env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
+        run: docker rm -f claudio || true
+
       # The split without a browser, then the real runner over probe specs, which serves the
       # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
       # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards

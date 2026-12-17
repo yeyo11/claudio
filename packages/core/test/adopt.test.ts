@@ -195,6 +195,48 @@ test('a turn that ended while no server was there is read from the replay: the a
   }
 });
 
+test('a prompt written just before the server lets go, while the wrapper has not opened its end of the input yet, still reaches the CLI', async () => {
+  const config = parkedConfig();
+  const before = server(config);
+  // The wrapper runs under a shell that takes a second to start, as one did on a loaded machine
+  const slow = mkdtempSync(join(tmpdir(), 'claudio-adopt-slow-sh-'));
+  writeFileSync(join(slow, 'sh'), '#!/bin/sh\nsleep 1\nexec /bin/sh "$@"\n', { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${slow}:${path ?? ''}`;
+  const chat = (() => {
+    try {
+      return before.runs.start({ prompt: 'first', cwd: config.workspaceDir });
+    } finally {
+      process.env.PATH = path;
+    }
+  })();
+  const parked = before.runs.parked.held()[0] as ParkedProcess;
+  // Written to the FIFO already, before the wrapper opened it: the server's descriptor is the only one on it
+  assert.match(readFileSync(join(parked.dir, PARKED_FILES.input), 'utf8'), /"type":"user"/);
+  assert.equal(existsSync(join(parked.dir, PARKED_FILES.pid)), false, 'the wrapper has not started the CLI yet');
+  before.runs.detachParked();
+  before.db.connection.prepare('UPDATE cli_processes SET owner_pid = ?, owner_started = ?').run(DEAD.pid, DEAD.started);
+  await before.runs.stopAll(500);
+  before.db.close();
+  // Before the fix the server closed the last descriptor on the FIFO, the kernel dropped the prompt
+  // with it, and the CLI waited for input that never came (the adopt.test.ts flake of 2026-12)
+  const output = join(parked.dir, PARKED_FILES.output);
+  try {
+    await until(() => readFileSync(output, 'utf8'), (text) => text.includes('"type":"result"'), 'the CLI to answer the prompt');
+  } catch (err) {
+    // A CLI waiting for that prompt would wait for ever: its group goes, wrapper included
+    if (parked.pid !== undefined) process.kill(-parked.pid, 'SIGKILL');
+    throw err;
+  }
+  const after = server(config);
+  try {
+    await after.runs.restore(new SessionStore(config));
+    await until(() => after.runs.get(chat.id), (c) => c?.status === 'idle' && c.turns === 1, 'the adopter to read the answer');
+  } finally {
+    await endAll(after);
+  }
+});
+
 test('a result replayed after an adoption is never counted twice, even when the server before died between its spend row and its chat row', async () => {
   const config = parkedConfig();
   const before = server(config);
@@ -335,17 +377,33 @@ test('two servers starting at once never both adopt one process', async () => {
       const row = store.get(${JSON.stringify(parked.id)});
       const got = registry.adopt(row);
       console.log(typeof got === 'string' ? got : 'adopted');
-      sql.close();
-      process.exit(0);`;
+      process.stdin.resume();
+      process.stdin.on('end', () => {
+        sql.close();
+        process.exit(0);
+      });`;
+    // A server that answered stays up until the other has too: one that adopted and then exited is a
+    // dead owner, and taking a process over from a dead owner is right, not the double adoption this
+    // test is about. Exiting at once let a child read late on a loaded machine adopt after the other
+    // had gone (CI run 49971874584).
+    const exits: Array<Promise<unknown>> = [];
+    const stdins: Array<NodeJS.WritableStream> = [];
     const run = () =>
       new Promise<string>((resolve, reject) => {
-        const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+        const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { stdio: ['pipe', 'pipe', 'inherit'] });
+        stdins.push(child.stdin);
+        exits.push(once(child, 'exit'));
         let out = '';
-        child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+        child.stdout.on('data', (chunk: Buffer) => {
+          out += chunk.toString();
+          if (out.includes('\n')) resolve(out.trim());
+        });
         child.on('error', reject);
         child.on('exit', () => resolve(out.trim()));
       });
     const answers = await Promise.all([run(), run()]);
+    for (const stdin of stdins) stdin.end();
+    await Promise.all(exits);
     assert.equal(answers.filter((a) => a === 'adopted').length, 1, answers.join(', '));
     assert.ok(answers.every((a) => ['adopted', 'held', 'taken'].includes(a)), answers.join(', '));
   } finally {
