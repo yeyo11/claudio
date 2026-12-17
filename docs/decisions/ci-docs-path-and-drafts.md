@@ -125,7 +125,7 @@ Nothing in this change enables the queue or touches branch protection.
 
 ## Measured
 
-Filled in from the pull request's own runs.
+Filled in from the pull request's own runs (probe).
 
 ## Related
 
