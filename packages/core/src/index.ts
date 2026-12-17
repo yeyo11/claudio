@@ -31,7 +31,9 @@ import type {
   FlowRunQuery,
   ImportProjectRequest,
   MemoryFile,
+  MemoryEntry,
   MemoryProjectSummary,
+  MemorySearchResult,
   Overview,
   Account,
   AccountInUse,
@@ -181,6 +183,7 @@ import { UploadStore } from './uploads.ts';
 export { UPLOAD_LIMITS } from './uploads.ts';
 import { MemoryStore } from './memory.ts';
 import { JournalService } from './journal.ts';
+import { listParam, MemoryIndex, MemorySearchError, type MemorySearchQuery } from './memory-search/index.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
 import { PASTED_NOTE } from './prompt-rules.ts';
 import { LessonService } from './lessons/service.ts';
@@ -326,6 +329,7 @@ export { OrchestrationPullRequestError } from './orchestration-pull-requests.ts'
 export { projectExportFilename, projectToJson, projectToMarkdown } from './project-export.ts';
 export { Db, MAX_AUDIT_PATH } from './db.ts';
 export { WorkItemError, type WorkItemCommentContext } from './work-items.ts';
+export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
 export { AuthStore, DESKTOP_ACTOR, SERVER_ACTOR_PREFIX, isServerActor, serverActor, parseServerLinkHub, serverLinksNeedAuth, type ServerLinkHub, type ServerTokenInfo } from './security/auth.ts';
 export { SERVER_LINK_CODE_ALPHABET, SERVER_LINK_CODE_LENGTH, SERVER_LINK_CODE_MAX_WRONG, SERVER_LINK_CODE_TTL_MS, ServerLinkCodes, ServerLinkError, normaliseServerLinkCode } from './security/server-links.ts';
@@ -559,6 +563,8 @@ export class Core {
   readonly team: TeamService;
   /** Each project's journal: decisions, closed items and approved memory, handed to every flow run */
   readonly journal: JournalService;
+  /** The memory search index over the journal, the work items and the memory files of every level */
+  readonly memoryIndex: MemoryIndex;
   /** What the team proposes to remember, written to its target only once a person approves it */
   readonly memoryProposals: MemoryProposalService;
   readonly lessons: LessonService;
@@ -1250,6 +1256,8 @@ export class Core {
       item: itemRef,
       decisions: this.decisions,
       lessons: (projectId) => this.lessonSection(projectId, 'handoff'),
+      // Built just below: only a flow run's handoff calls it, never the constructor
+      search: (query) => this.memoryIndex.search(query),
       sources: (id) =>
         this.workItems
           .links(id)
@@ -1258,6 +1266,26 @@ export class Core {
     });
     // Every process hears its own moves only, so an item closed here is journalled here, once
     this.events.observe((event) => this.journal.observe(event));
+    this.memoryIndex = new MemoryIndex({
+      db: this.db.connection,
+      projects: () => this.projectStore.list().map((p) => ({ id: p.id, path: p.path })),
+      userDir: config.configDir,
+      // Every account's dir, as `AccountStore` places them; listed without `ref`, which prepares an account for a run
+      accountDirs: () => [config.configDir, ...this.accounts.list().filter((a) => a.id !== DEFAULT_ID).map((a) => join(config.dataDir, 'accounts', a.id))],
+      itemKey: (id) => this.workItems.find(id)?.key ?? null,
+      watch: true,
+    });
+    this.events.observe((event) => this.memoryIndex.observe(event));
+    // Off the constructor's path: a first build reads every journal entry, item and memory file, and a
+    // search that comes first builds it itself
+    setImmediate(() => {
+      if (this.closed) return;
+      try {
+        this.memoryIndex.start();
+      } catch (error) {
+        console.warn(`memory search: the index could not be built: ${errorMessage(error)}`);
+      }
+    }).unref();
     this.memoryProposals = new MemoryProposalService({
       db: this.db,
       journal: this.journal,
@@ -2219,6 +2247,31 @@ export class Core {
 
   removeMemory(projectId: string, name: string): Promise<void> {
     return this.memory.remove(this.memoryKey(projectId), name);
+  }
+
+  /**
+   * `GET /memory/search` and, with `projectId`, `GET /projects/:id/memory/search`: the memory of
+   * every level that answers `q`, best first. The query string's lists (`levels`, `kinds`) come as
+   * `a,b` or repeated.
+   */
+  searchMemory(query: { q?: unknown; levels?: unknown; kinds?: unknown; limit?: unknown; itemId?: unknown }, projectId?: string): MemorySearchResult {
+    if (projectId !== undefined) this.requireProject(projectId);
+    if (query.itemId !== undefined && typeof query.itemId !== 'string') throw new MemorySearchError('itemId must be the id of a work item');
+    return this.memoryIndex.search({
+      q: typeof query.q === 'string' ? query.q : '',
+      projectId: projectId ?? null,
+      levels: listParam(query.levels) as MemorySearchQuery['levels'],
+      kinds: listParam(query.kinds) as MemorySearchQuery['kinds'],
+      limit: query.limit === undefined || query.limit === '' ? undefined : Number(query.limit),
+      itemId: query.itemId || null,
+    });
+  }
+
+  /** `GET /memory/entries/:ref`: one whole entry of the memory index */
+  memoryEntry(ref: string): MemoryEntry {
+    const entry = this.memoryIndex.get(ref);
+    if (!entry) throw new NotFoundError('memory entry not found');
+    return entry;
   }
 
   async memoryOverview(): Promise<MemoryProjectSummary[]> {
@@ -4124,6 +4177,7 @@ export class Core {
 
   private async shutdownOnce(): Promise<void> {
     this.closed = true;
+    this.memoryIndex.close();
     // Before anything else ends: what is still in flight (a health check, a holders poll, a chat's
     // exit) must not start a CLI of its own on the way out
     this.chats.close();

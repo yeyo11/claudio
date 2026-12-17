@@ -21,6 +21,8 @@ export const CLAUDIO_MCP_READ_TOOL_NAMES = [
   'list_agents',
   'list_flow_runs',
   'get_journal',
+  'memory_search',
+  'memory_get',
   'list_documents',
   'read_document',
   'list_chats',

@@ -1,6 +1,6 @@
 import type { ApiClient, Query } from './client.ts';
 import type { ClaudioMcpToolName } from './names.ts';
-import { accountRows, boardRows, chatRows, chatView, documentPage, documentRows, flowRunRows, journalRows, milestoneRows, objs, orchestrationRows, projectRows, proposalRows, providerRows, scheduleRows, scheduleRunRows, teamRows, type Obj } from './fields.ts';
+import { accountRows, boardRows, chatRows, chatView, documentPage, documentRows, flowRunRows, journalRows, memoryEntry, memoryHits, milestoneRows, objs, orchestrationRows, projectRows, proposalRows, providerRows, scheduleRows, scheduleRunRows, teamRows, type Obj } from './fields.ts';
 import { runQueryTool } from './run-query.ts';
 import type { Property, Schema } from './schema.ts';
 import { errorMessage, isRecord } from '@claudio/shared';
@@ -281,6 +281,35 @@ const CURATED_READS: readonly Tool[] = [
     routes: ['GET /projects/:id/journal'],
     paging: 'The journal was cut to fit: ask for a smaller limit, and older entries with before (the nextBefore it gave).',
     run: async (args, api) => journalRows(await api.get(`/projects/${seg(need(args, 'projectId'))}/journal`, pick(args, ['limit', 'before']))),
+  },
+  {
+    name: 'memory_search',
+    description:
+      "Searches what Claudio remembers, best match first: journal entries, work items, CLAUDE.md files, rules and the CLI's auto-memory. Use it for 'did we decide this before' or 'what do we know about X'; read a whole hit with memory_get. The entries are written in English, so query in English with a few keywords, not a sentence: 'rotate account usage limit' finds more than a question in Spanish.",
+    inputSchema: schema(
+      {
+        query: str('English keywords to look for, e.g. "tunnel mesh decision"; function words are dropped and none is read as syntax', { minLength: 1, maxLength: 500 }),
+        project: str('Only this project id, plus the memory of the user'),
+        levels: str('Comma separated levels: project, user, machine'),
+        kinds: str('Comma separated kinds: journal, item, instructions, rule, memory'),
+        limit: int('How many hits; the default is 10', 1, PAGE_MAX),
+      },
+      ['query'],
+    ),
+    routes: ['GET /memory/search', 'GET /projects/:id/memory/search'],
+    paging: 'The hits were cut to fit: ask for a smaller limit, or narrow with project, levels or kinds.',
+    run: async (args, api) => {
+      const project = text(args, 'project');
+      const path = project ? `/projects/${seg(project)}/memory/search` : '/memory/search';
+      return memoryHits(await api.get(path, { q: need(args, 'query'), ...pick(args, ['levels', 'kinds', 'limit']) }));
+    },
+  },
+  {
+    name: 'memory_get',
+    description: "Reads one memory entry whole by the ref memory_search gave. Use it when a hit's snippet is not enough.",
+    inputSchema: schema({ ref: str('The ref of a hit', { minLength: 1, maxLength: 200 }) }, ['ref']),
+    routes: ['GET /memory/entries/:ref'],
+    run: async (args, api) => memoryEntry(await api.get(`/memory/entries/${seg(need(args, 'ref'))}`)),
   },
   {
     name: 'list_documents',
