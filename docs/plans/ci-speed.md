@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T18:30:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-17T17:30:00Z
 tags:
     - plan
     - ci
@@ -13,7 +13,7 @@ tags:
 
 Status: **built** (2026-12-17). Phases 1 to 7 and L1 to L6 are merged; phase 8 was dropped. The
 measured result against the budget, what each phase built and what stays open are in the
-[Outcome](#outcome). Was: **in progress** (2026-12-16).
+[Outcome](#outcome); a second round after v0.21.0 met the CI budget. Was: **in progress** (2026-12-16).
 Was: **proposed** (2026-12-16). Agents now open most pull requests, and
 every one of them waits on CI. The owner wants that wait short, and wants a red run to mean a real
 failure. This plan gives the diagnosis with our own numbers, what other teams did and what it cost
@@ -741,6 +741,69 @@ and another session's orchestration verifying at once:
   every gate that goes through pnpm, because pnpm starts the work in a new process group
   ([josegarridodigio/sluice#12](https://github.com/josegarridodigio/sluice/issues/12)).
 
+### Second round: closing the misses (2026-12-17, after v0.21.0)
+
+The owner did not accept the misses above, so three more changes went in:
+
+- **#274.** Each CI e2e job runs its shard as two parts side by side, with a server, a Chrome and a
+  watchdog each. The job count stays at 12. A hang is now bounded by recorded times: a spec gets
+  three times its recorded seconds (at least 60 s), a part gets 1.3 times its predicted seconds plus
+  60 s (at most 420 s), and the step and job limits fall to 9 and 11 minutes.
+- **#275.** Locally, `e2e-runner` spreads the harness tests over four processes, core and web run
+  more files at a time, and the gates' weights are their measured CPU.
+- **Sluice 0.13.0** fixed sluice#12, so the gates that go through pnpm are measured and weighed
+  correctly.
+
+The premise of "cut the ~70 s of shard setup" did not hold: measured over 48 shard jobs, the setup
+before the e2e step was about 29 s, and the e2e step itself 466 s. The lever was running each
+shard's specs two at a time.
+
+**CI, measured the same way as above.** Window: from #274's merge (2026-12-17 14:37 UTC), 10 runs of
+`ci.yml` started by hand on `main` one after another, plus the one pull-request run of that time.
+
+| Metric | First round | Second round | n | Target | |
+|---|---|---|---|---|---|
+| Time to green with e2e, p50 | 9.0 min | **7.5 min** | 11 | ≤ 8 | met |
+| Time to green with e2e, p95 | 9.4 min | **8.9 min** | 11 | ≤ 10 | met |
+| e2e step per shard job, p50 | 466 s | **256 s** | 60 jobs | | |
+| Last e2e shard's end from the first job's start, p50 | 8.90 min | **5.38 min** | 10 | | |
+| Job-minutes per clean run with e2e, p50 | 70.6 | **51.5** | 11 | ≤ 70 | met |
+| Red runs among those started by hand | 2 in 10 | **0 in 10** | 10 | | |
+| Time to first red, p95 | 25.1 min | **no red run to measure**; bound 8.0 min | 0 | ≤ 9 | met by bound |
+
+- **First red.** With no red run in the window, the figure is the bound #274 enforces, not a sample.
+  - A hung e2e part fails by name within about 8.0 minutes of the run's first job in the worst case
+    for the current timings table (7.7 at the median setup). A unit test in `e2e/shards.test.mjs`
+    fails if the worst part plus the watchdog's margin goes over 435 s.
+  - A failing unit test reports when its job ends, by about 5 minutes. A static check reports in
+    under 2.
+  - A job its own timeout kills is counted as red by `ci-stats` (#264), and a part the watchdog stops
+    exits 1, so it is red too.
+- **The critical path is now `static`**, ending at about 7.4 minutes: the image build (58 s), then
+  the e2e runner's own tests (273 s). The e2e shards end at about 5.4.
+
+**Local, a whole-tree `verify` of all eleven pre-push gates from cold.** Measured by #275 on one tree,
+three times each, with a different trivial change in `scripts/ci-checks.mjs` so that every gate
+reran:
+
+| | Before #275 | After #275 | n | Target | |
+|---|---|---|---|---|---|
+| Wall time, p50 | 437 s | **262 s** | 3 | ≤ 150 s | missed |
+| Wall time, highest of the three | 569 s | **275 s** | 3 | ≤ 300 s (p90) | met |
+| `e2e-runner` | 360–391 s | 90–185 s | 3 | | |
+| The core's parts | 134–262 s | 64–155 s | 3 | | |
+
+- **Why 150 s is out of reach in this scope.** A cold tree costs about 3,400 CPU-seconds, which is
+  at least 215 s on this machine's 16 threads even when it runs nothing else. Ordering the gates
+  differently cannot beat that.
+- **What a warm tree costs.** A merge from `main` that touched only release files verified in 30 s,
+  with every test gate a cache hit.
+- **Next step.** Cut CPU per test file, starting with the API, at about 10 CPU-seconds a file
+  (importing its app costs only 1.3). Measure where it goes (server start, git, the fake CLI), then
+  share one server per file and a git fixture, or run without isolation where no global state is
+  touched. Expected: 300 to 600 CPU-seconds less, 20 to 40 s of wall time, for a few days of work and
+  some flake risk.
+
 ### What stays open
 
 - **Re-measure at 30 or more pull-request runs** with `node scripts/ci-stats.mjs --since 2026-12-17T05:43:26Z`,
@@ -749,15 +812,22 @@ and another session's orchestration verifying at once:
 - **Seen once, not reproduced:** `collaborators.spec` (a join notice already resolved when the spec
   looked for it, in a local suite) and `parked.test.ts:367` (a CLI found in the job's cgroup, under
   heavy local load).
+- **`e2e` and `e2e-runner` share `apps/web/dist`.** Both build into it, so verifying them at once in
+  one worktree lets one rewrite the assets the other is serving. On 2026-12-17 that made
+  `a11y-team.spec` fail on a CSS chunk it could not preload. Verify them one after the other, or give
+  `e2e-runner` a scratch build directory as `ci-checks` already has.
 - **For the owner:** switching on the merge queue in `main`'s protection; write access for the
   regular contributor instead of fork pull requests; re-indexing the new and changed documents in
   pando; Sluice's process-group accounting (sluice#12).
-- **Targets missed:** the 8-minute median and the 9-minute first-red p95 in CI, phase 6's −20 % on
-  the unit jobs, and the whole-tree `verify` locally, each with its next step above.
+- **Targets still missed after the second round:** phase 6's −20 % on the unit jobs, and the
+  whole-tree `verify` median locally (262 s against 150 s), each with its next step above. The CI
+  budget is met: time to green 7.5 / 8.9 min, and first red bounded at 8.0 min.
+- **First red measured on real red runs.** The second round's window had none, so the bound stands
+  in for the sample until enough red runs exist.
 
 ## Related
 
-[[ci-stats.md]] · [[development.md]] · [[plans/ci-flaky-tests-2026-12.md]] · [[decisions/local-verify-gates.md]] · [[decisions/ci-docs-path-and-drafts.md]] · [[decisions/ci-split-checks.md]] · [[plans/ci-e2e-shards.md]] · [[plans/ci-flaky-tests-2026-11-09.md]] ·
+[[ci-stats.md]] · [[development.md]] · [[plans/ci-flaky-tests-2026-12.md]] · [[decisions/local-verify-gates.md]] · [[decisions/ci-docs-path-and-drafts.md]] · [[decisions/ci-split-checks.md]] · [[decisions/e2e-two-parts-per-shard.md]] · [[plans/ci-e2e-shards.md]] · [[plans/ci-flaky-tests-2026-11-09.md]] ·
 [[plans/e2e-flakes-under-load.md]] · [[plans/e2e-harness-waits.md]] ·
 [[plans/ci-and-regression-open.md]] · [[decisions/e2e-through-sluice.md]] ·
 [[decisions/e2e-on-github.md]]
