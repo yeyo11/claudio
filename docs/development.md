@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T10:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - development
     - e2e
@@ -26,6 +26,9 @@ sluice run e2e -v -- [specs]  # browser suite here, through Sluice's queue (see 
 pnpm build && E2E_ALLOW_LOCAL=1 pnpm e2e <spec>  # outside the queue, only for a person watching one spec
                          # E2E_SPEC_TIMEOUT (180000 ms) and E2E_TIMEOUT (1500000 ms) bound a spec and the run
                          # E2E_SERVER_START_TIMEOUT (120000 ms) bounds the wait for the API's /api/health
+                         # a watchdog process stops a phase past its limit, an event loop stalled for
+                         # E2E_STALL_TIMEOUT (120000 ms) or memory under E2E_MIN_FREE_MEMORY (0.05)
+                         # for 20 s, by name (e2e/watchdog.mjs); E2E_WATCHDOG=off runs unwatched
                          # E2E_SHARDS=N runs N isolated shards side by side (default: cores/2, at most 4);
                          # E2E_SHARD=k/N runs only shard k, as each CI job does (split: e2e/timings.json)
                          # E2E_TIMINGS=<file> writes each passed spec's seconds there (one file per shard)
