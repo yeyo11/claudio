@@ -22,8 +22,11 @@ if (a === 'auth' && b === 'status') {
   console.log('Opening browser to sign in…\nIf the browser did not open, visit: https://claude.example/authorize?state=x');
   process.stdin.setEncoding('utf8');
   process.stdin.once('data', (code) => {
-    if (code.trim() !== 'good-code') process.exit(1);
-    writeFileSync(marker, JSON.stringify({ email: `${dir.split('/').pop()}@example.com`, org: 'Org' }));
+    // `as:<accountUuid>` signs in as that Claude account, writing the ids a real sign-in writes
+    const as = code.trim().match(/^as:(.+)$/)?.[1];
+    if (code.trim() !== 'good-code' && !as) process.exit(1);
+    writeFileSync(marker, JSON.stringify({ email: as ? `${as}@example.com` : `${dir.split('/').pop()}@example.com`, org: 'Org' }));
+    if (as) writeFileSync(join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'at', refreshToken: 'rt', accountUuid: as, organizationUuid: 'org' } }));
     console.log('Login successful.');
     process.exit(0);
   });

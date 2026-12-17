@@ -1,11 +1,12 @@
-import type { AccountLoginSession } from '@claudio/shared';
-import { Clock, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-react';
+import type { Account, AccountLoginSession } from '@claudio/shared';
+import { Clock, ExternalLink, RefreshCw, TriangleAlert, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Spinner } from '@claudio/ui/components/Spinner';
 import { CopyButton, ErrorBox, Field } from '@claudio/ui/components/ui';
+import { accountName, isDefaultAccount } from '../../lib/accounts';
 import { timeLeft } from '../../lib/setup';
 
 /** How long the server keeps a sign-in open before it ends as `expired` (apps/api/src/account-logins.ts). */
@@ -64,6 +65,30 @@ export function SignInSession({
             <button type="button" className="btn" onClick={onRetry}>
               <RefreshCw {...ICON_SM} />
               {t(expired ? 'signIn.newLink' : 'signIn.tryAgain')}
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+  // Two cards can carry one email: the CLI's own login is named as such
+  const twinName = (account: Account): string => (isDefaultAccount(account) ? `${accountName(account)} (${t('card.default')})` : accountName(account));
+  // Signed in fine, but as a Claude account that is already here: not kept, and the card it is named
+  if (session.state === 'duplicate') {
+    return (
+      <>
+        <div className="signin-result warn" role="alert">
+          <Users {...ICON} className="ico" />
+          <div className="signin-result-text">
+            <span>{t('signIn.duplicate', { name: session.account ? twinName(session.account) : '' })}</span>
+            <span className="muted">{t('signIn.duplicateHint')}</span>
+          </div>
+        </div>
+        {onRetry && (
+          <div className="signin-actions">
+            <button type="button" className="btn" onClick={onRetry}>
+              <RefreshCw {...ICON_SM} />
+              {t('signIn.tryAgain')}
             </button>
           </div>
         )}

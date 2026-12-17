@@ -185,6 +185,9 @@ export function cliLogin(dir: string, home: string = homedir()): CliLogin | null
 export interface CliLogin {
   email: string;
   organization: string | null;
+  /** `oauthAccount.accountUuid` and `organizationUuid`: ids, never a credential; null when absent */
+  accountUuid: string | null;
+  organizationUuid: string | null;
 }
 
 /**
@@ -198,11 +201,11 @@ const loginCache = new Map<string, { stamp: string; login: CliLogin | null }>();
 
 function parseLogin(file: string): CliLogin | null {
   try {
-    const doc = JSON.parse(readFileSync(file, 'utf8')) as { oauthAccount?: { emailAddress?: unknown; organizationName?: unknown } };
+    const doc = JSON.parse(readFileSync(file, 'utf8')) as { oauthAccount?: { emailAddress?: unknown; organizationName?: unknown; accountUuid?: unknown; organizationUuid?: unknown } };
     const email = doc.oauthAccount?.emailAddress;
     if (typeof email !== 'string' || !email) return null;
-    const org = doc.oauthAccount?.organizationName;
-    return { email, organization: typeof org === 'string' && org ? org : null };
+    const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+    return { email, organization: text(doc.oauthAccount?.organizationName), accountUuid: text(doc.oauthAccount?.accountUuid), organizationUuid: text(doc.oauthAccount?.organizationUuid) };
   } catch {
     return null;
   }

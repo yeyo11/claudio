@@ -7055,8 +7055,17 @@ export interface Account {
   authFailedAt?: string;
   /** When the credential was last checked with `get_usage` (no turn) or a test message; null when never */
   checkedAt: string | null;
-  /** Null until something was read */
+  /**
+   * Null until something was read. For an account signed in as the same Claude account as others
+   * (`sameAs`) it is the one reading of the limit they share: the newest, or the one that says it is out
+   */
   limits: AccountLimit | null;
+  /**
+   * The other accounts signed in as the same Claude account (the same `accountUuid` and organisation
+   * in what the CLI wrote): one subscription with one usage limit, which rotation counts once. Absent
+   * when there is none, and always for `token` and `api-key` accounts, which carry no such identity.
+   */
+  sameAs?: string[];
   /**
    * Where the account's configuration comes from and how its dir stands against it, as
    * the `/accounts` routes serve it; other listings (the overview, the account
@@ -7551,8 +7560,12 @@ export interface UpdateAccountRequest {
   enabled?: boolean;
 }
 
-/** `expired`: the CLI waited for a code the person never pasted and the sign-in was stopped */
-export type AccountLoginState = 'starting' | 'waiting-for-person' | 'succeeded' | 'failed' | 'expired' | 'cancelled';
+/**
+ * `expired`: the CLI waited for a code the person never pasted and the sign-in was stopped.
+ * `duplicate`: a new account signed in as a Claude account that is already here; it was not kept
+ * (its dir and the credentials the sign-in wrote are removed), and `account` is the one already here.
+ */
+export type AccountLoginState = 'starting' | 'waiting-for-person' | 'succeeded' | 'failed' | 'expired' | 'cancelled' | 'duplicate';
 
 /**
  * The sign-in of a `login` account, as `POST /accounts` started it. Carries the URL the CLI printed
@@ -7567,7 +7580,7 @@ export interface AccountLoginSession {
   url: string | null;
   startedAt: string;
   endedAt: string | null;
-  /** The account once the sign-in succeeded */
+  /** The account once the sign-in succeeded; for a `duplicate`, the account already here it is the same as */
   account: Account | null;
 }
 
