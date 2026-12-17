@@ -698,6 +698,14 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   gates, docs-only short path); this branch merged main and pushes through the branch's own
   `.githooks` (`core.hooksPath` points at the main checkout, whose hooks predate #252). The CI-speed
   chat still has #245 open, so the §14 freeze on CI files stays.
+- **2026-12-17.** `feat/memory-search` passed every Sluice gate and the whole e2e suite on PC-Rati
+  (after regenerating the web module-graph fixture and `docs/status.md` counts in a rebase); PR #257
+  opened, waiting for the owner's merge. S5's follow-ups (a stop list in `memory-search/query.ts`,
+  "query in English" in the `memory_search` tool) go in a small PR after #257 merges. Launched here:
+  graph `claudio-mesh-spike-s4-local` (`2f811539`), the local part of S4 (wake policy, waking an idle
+  chat through the CLI's documented input, claim renewal and expiry). Owns
+  `docs/reports/mesh-s4-local.md` only, on `docs/mesh-s4`. CI-speed chat: #245, #250, #253 merged,
+  #255 open and an agent still working, so the freeze stays.
 
 ## Related
 
