@@ -15,8 +15,10 @@ tags:
 [people, machines and shared projects plan](plans/people-projects-mesh.md) (§7.1). Phase 1 gives it a
 person's identity and devices: an Ed25519 person key, a key per device, device certificates, a
 signed device list (enrol, rename, revoke), enrolment of a new device by code over iroh, recovery of
-the person key, and presence between the person's devices. There are no shared projects yet: no op
-log, git refs or age encryption (phase 3).
+the person key, presence between the person's devices, and the person's profile (§7.6: the
+configuration of their Claude accounts, as signed and sealed operations between their devices,
+[mesh-profile.md](mesh-profile.md)). There are no shared projects yet: no project op log, git refs or
+age encryption (phase 3).
 
 The core talks to it only through JSON-RPC 2.0 on a Unix socket, through its client and supervisor
 in `packages/core/src/mesh/` ([The core side](#the-core-side)). Nothing in `Core`, the routes, the
@@ -93,10 +95,12 @@ The daemon writes `state.json` in `--data-dir` (mode 0600 in a 0700 directory): 
 certificate, the device list, the address book and the port. **No secret key is ever written**; a
 test scans the data directory for them. The core's vault keeps the keys:
 
-- every call that creates key material answers with `keys: {deviceKey, personKey}` (hex), and the
-  daemon also emits an `identity.keys` event whenever they change (an enrolment that hands over the
-  person key, for example);
-- at each start the core calls `identity.load {deviceKey, personKey?}`. Until then the state is
+- every call that creates key material answers with `keys: {deviceKey, personKey, profileKey}`
+  (hex), and the daemon also emits an `identity.keys` event whenever they change (an enrolment that
+  hands over the person key, or another device handing over the profile key, for example);
+- at each start the core calls `identity.load {deviceKey, personKey?, profileKey?}`. A device
+  holding the person key derives the profile key itself (and emits `identity.keys` when the vault did
+  not hand it the same one). Until then the state is
   `locked` and `identity.status` names the device id, so the core knows which vault entry to read.
   A key that does not match the stored state is refused (`state-mismatch`).
 
@@ -219,6 +223,40 @@ replacing A, and has C enrol D.
 Close codes: 0 shutdown, 1 refused, 2 duplicate, 3 heartbeat lost, 4 revoked, 5 rate limited,
 6 enrolled, 7 overloaded.
 
+## The profile
+
+The person's profile (plan §7.6) is the desired configuration of their Claude accounts, kept by the
+daemon as operations in the person's own log and synced only between the person's devices.
+[mesh-profile.md](mesh-profile.md) says what travels, what never does, the switches, the canary and
+how the core collects and applies it; this is the daemon's part (`src/profile.rs`).
+
+- **An op** sets or removes one item (`<kind>:<name>`, kinds `plugin`, `marketplace`, `mcp`, `file`,
+  `settings`, `claudio`, `signin`, `secret`) in the shared scope or as an override for one device:
+  `{v, device, seq, atMs, c, item, scope, base, origin, body, sig}`. `device` wrote and signed it
+  (domain `claudio-mesh/profile-op`), `atMs` and `c` are a hybrid logical clock, `base` is the op of
+  the item the writer had seen and `origin` is `claudio`, `terminal` or `applied`. Its id is the
+  BLAKE3 hash of its encoding.
+- **Sealed.** The value is JSON sealed with XChaCha20-Poly1305 under the **profile key**, with the
+  author, item and scope as associated data. The key is `blake3::derive_key` of the person key; a
+  device enrolled without the person key receives it from another device over their session
+  (`ProfileKey` frame) and takes it only if it opens the ops it holds. It is never written: the
+  vault keeps it with the other keys. `profile.json` (0600) holds the sealed ops, the switches and
+  the clock.
+- **Last writer wins** per item and scope on `(atMs, c, device)`. An op of another device on the same
+  base as the winner, with another value, is the item's `conflict`. A device's effective value is its
+  override when it has one, else the shared value.
+- **Compaction.** Only the latest op per `(item, scope, author)` is kept (at most 16,384 ops, a value
+  at most 1 MiB): the rule depends only on the set of ops, so two devices holding the same ops hold
+  the same log. Ops of a revoked device are kept and left out of the projection.
+- **Sync** rides the admitted device session. At its start each side sends a `ProfileSummary` (per
+  author: the highest seq and a hash of its set of ops, and whether it holds the key); the other
+  answers with every op of each author they disagree on, in `ProfileOps` frames of about 2 MiB, and
+  with the key if the peer lacks it. New ops (written here or received) are forwarded at once to every
+  other connected device. An op is refused when its author is not a device of the person's list, its
+  signature fails, or its value does not open with the key.
+- **Switches** are this device's and never travel: one per kind that travels (on by default) and one
+  per secret item (off by default), plus the guard values the person confirmed here.
+
 ## The JSON-RPC API
 
 One JSON object per line on the socket. Only the daemon's user reaches it: the daemon binds it only
@@ -229,8 +267,8 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
-| `identity.load` | `deviceKey`, `personKey?`, `deviceName?` | status |
+| `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `holdsProfileKey`, `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
+| `identity.load` | `deviceKey`, `personKey?`, `profileKey?`, `deviceName?` | status |
 | `identity.createPerson` | `personName`, `deviceName` | status + `keys` |
 | `identity.recoverFromFile` | `file`, `passphrase`, `deviceName` | status + `keys` |
 | `identity.exportRecoveryFile` | `passphrase` | `{file}` |
@@ -245,13 +283,21 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `devices.rename` | `device`, `name` | `{}` |
 | `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs}]}` |
 | `presence.ping` | `device` | `{rttMs}` or `device-offline` |
+| `profile.read` | — | `{items: [{item, kind, on, value, source, shared, overrides, conflict}], switches}`: `value` is the effective one here (`source` `shared` or `override`, null when removed); `shared`, each of `overrides` (with `forDevice`) and `conflict` are `{op, device, atMs, origin, removed, value, base}` |
+| `profile.write` | `writes: [{item, value?, remove?, scope?: shared\|device, base?, origin?: claudio\|terminal\|applied}]` | `{written: [{item, op}], unchanged, refused: [{item, reason: switched-off\|too-large\|bad-item}]}`; a value equal to the current winner of its scope is `unchanged` |
+| `profile.switches` | — | `{plugins, mcpServers, userFiles, settings, claudioSettings, secrets: {item: bool}, confirmed: {item: op}}` |
+| `profile.setSwitches` | any of the five kinds, `secrets` (merged; secret items only) | the switches |
+| `profile.confirm` | `item`, `op` (null withdraws) | the switches |
 | `events.subscribe` | — | `{}`, then notifications on that connection |
 
 Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrolled`,
 `no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
-`wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`.
+`wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`,
+`no-profile-key` (the profile's methods before another device handed the profile key over).
 
-Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey}`,
+Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey,
+profileKey}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
+items here),
 `identity.revoked`, `devices.changed`, `enrol.request {device, name, address, expiresMs}`,
 `enrol.resolved {device, name, outcome}`, `enrol.completed {person, personName, device,
 holdsPersonKey}`, `enrol.failed {reason}`, `presence.online {device, name}`,
@@ -328,8 +374,8 @@ and replace a lost one.
 
 ### The service and the vault
 
-The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey` and `personKey`,
-hex) and nowhere else:
+The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey`, `personKey` and
+`profileKey`, hex) and nowhere else:
 
 - **Only a sealed vault.** When the vault writes plain values (an install without
   `CLAUDIO_SECRET_KEY` or a key file), `start` answers `unavailable: vault-unsealed` and starts
@@ -397,13 +443,14 @@ every change of the status.
 
 ## Tests and measurements
 
-26 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
+35 unit tests (certificates, the device list's convergence and refusals, the recovery file, the
 code, the QR payload, the limiter, the state file, frames, the socket's directory, a revocation
-racing a session) and 12 integration tests that start real daemons on loopback with relays off and
+racing a session, and nine of the profile's) and 12 integration tests that start real daemons on loopback with relays off and
 drive them through the socket: enrolment of two devices, presence through stops, kills and
 restarts, revocation with three devices, admission against another person's device and a stolen
 certificate, recovery from the file, recovery by another device, the enrolment limits, the default
-bind, and the four tests of the security review below.
+bind, and the four tests of the security review below. `tests/profile.rs` adds four more for the
+profile ([mesh-profile.md](mesh-profile.md#tests-and-measurements)).
 
 Measured on 2026-12-17 on PC-Yeyo (debug build, loopback, `cargo test -- --test-threads=1`):
 
@@ -508,8 +555,10 @@ bytes against 5,999,456): S1's identical build was between two machines with the
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
   loopback; a device on another network is reached only through the relay URL it announced.
 - Cancelling a waiting `enrolStart` (it ends when the request expires or is denied).
+- The profile: its wiring into `Core`, the routes and screens, three-way merge of text files and
+  rotating the profile key after a revocation ([mesh-profile.md](mesh-profile.md#not-done-yet)).
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] ·
+[[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] ·
 [[security-model.md]] · [[collaborators.md]]

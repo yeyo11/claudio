@@ -117,8 +117,8 @@ test('create a person, download and recover the file, enrol a second core by cod
   const aStatus = created.body as MeshStatus;
   assert.equal(aStatus.identity?.state, 'enrolled');
   assert.equal(aStatus.identity?.holdsPersonKey, true);
-  // holdsPersonKey is a flag; any other field named like a key would be key material
-  assert.deepEqual([...created.text.matchAll(/"(\w*Key)"\s*:/g)].map((m) => m[1]).filter((k) => k !== 'holdsPersonKey'), [], 'no key in the answer');
+  // holdsPersonKey and holdsProfileKey are flags; any other field named like a key would be key material
+  assert.deepEqual([...created.text.matchAll(/"(\w*Key)"\s*:/g)].map((m) => m[1]).filter((k) => !k?.startsWith('holds')), [], 'no key in the answer');
   assert.equal(code((await a.send('POST', '/api/me', { personName: 'Jose', deviceName: 'A' })).body), 'mesh-bad-state', 'one person per device');
   assert.equal((await a.send('POST', '/api/me/recovery-file', { passphrase: 'short' })).status, 400);
 

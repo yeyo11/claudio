@@ -169,6 +169,9 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
       return { type: 'mesh.presence', title: `${event.params.name} is online`, device: event.params.device, name: event.params.name, online: true, reason: null };
     case 'presence.offline':
       return { type: 'mesh.presence', title: `${event.params.name} is offline`, device: event.params.device, name: event.params.name, online: false, reason: event.params.reason };
+    // The profile's own application reads it again; the stream has no event for it yet
+    case 'profile.changed':
+      return null;
     case 'enrol.request':
       return enrol({ kind: 'requested', ...event.params }, `${event.params.name} asks to join your devices`);
     case 'enrol.resolved':

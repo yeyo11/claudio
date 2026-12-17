@@ -22,9 +22,9 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all ten `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 1,941 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,401 lines of `packages/shared/src/types.ts` |
+| Source | 1,950 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,403 lines of `packages/shared/src/types.ts` |
 | REST | 49 route files, documented as OpenAPI 3.1 and served at `/docs` |
-| Tests | 743 unit and integration test files, plus 109 browser specs under `e2e/specs/` |
+| Tests | 746 unit and integration test files, plus 109 browser specs under `e2e/specs/` |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,

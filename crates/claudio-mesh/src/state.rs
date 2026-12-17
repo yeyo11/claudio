@@ -91,12 +91,26 @@ impl Store {
 
     /// Write then rename, so a crash leaves the old file or the new one, never half of one.
     pub fn save(&self, state: &StateFile) -> Result<()> {
-        let tmp = self.dir.join(format!("{STATE_FILE}.tmp"));
+        self.save_json(STATE_FILE, state)
+    }
+
+    /// Another document of the data directory (the profile), or its default when there is none.
+    pub fn load_json<T: for<'de> Deserialize<'de> + Default>(&self, name: &str) -> Result<T> {
+        match std::fs::read(self.dir.join(name)) {
+            Ok(b) => serde_json::from_slice(&b).with_context(|| format!("reading {name}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+            Err(e) => Err(e).with_context(|| format!("reading {name}")),
+        }
+    }
+
+    /// Mode 0600, written then renamed, like the state file.
+    pub fn save_json<T: Serialize>(&self, name: &str, value: &T) -> Result<()> {
+        let tmp = self.dir.join(format!("{name}.tmp"));
         let mut f =
             std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(state)?)?;
+        f.write_all(&serde_json::to_vec_pretty(value)?)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, self.dir.join(STATE_FILE))?;
+        std::fs::rename(&tmp, self.dir.join(name))?;
         Ok(())
     }
 }
