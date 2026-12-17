@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-17T12:30:00Z
 tags:
     - development
     - e2e
@@ -160,15 +160,15 @@ hooks in `.githooks/` run the gates: commit light, push complete.
 | | `test-api`, `test-accounts`, `test-mcp` | one package each |
 | | `test-web` | web, ui, chat-ui and shared |
 | | `test-others` | every other package of `pnpm test` (the desktop today), then its tail: the fake CLI's tests and the root scripts' tests |
-| | `e2e-runner` | `pnpm build`, then the e2e runner's own tests (`ci-checks.mjs --only runner-tests`) |
+| | `e2e-runner` | `pnpm build`, then the e2e runner's own tests, the harness's split by name over four processes (`scripts/runner-tests.mjs --jobs 4`) |
 | | `ci-checks` | `scripts/ci-checks.mjs --only fast`: the OpenAPI drift, the `docs/status.md` counts, the unit split and its coverage of these gates, the e2e timings table, the build |
 | on demand | `e2e` | the browser suite ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)) |
 
 The `test-*` gates run `scripts/unit-tests.mjs`, the script CI's unit jobs call, with a fixed number of
-test files at once that matches each gate's weight. Each skips a tree whose change only touches files
+test files at once; each gate's weight is the CPU that many files were measured to use. Each skips a tree whose change only touches files
 its tests never read: documentation, `.github`, `.claude`, and the packages it neither imports nor
 reads. A docs-only commit is a cache hit for every test gate. `e2e-runner` runs only when `e2e/`,
-`scripts/ci-checks.mjs` or the root's manifests change. CI still runs everything on every pull request
+the scripts that run it or the root's manifests change. CI still runs everything on every pull request
 ([decisions/local-verify-gates.md](decisions/local-verify-gates.md)). `pnpm test` stays the whole
 suite in one command.
 
