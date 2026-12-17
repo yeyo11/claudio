@@ -162,6 +162,8 @@ pub struct Node {
     pub events: Events,
     pub device_key: Option<String>,
     pub person_key: Option<String>,
+    /// Kept like the other keys: a device without the person key gets it from another device
+    pub profile_key: Option<String>,
     /// Network flags; loopback only unless a test asks otherwise
     pub net_args: Vec<String>,
 }
@@ -184,6 +186,7 @@ impl Node {
             events: Events { rx: channel().1, backlog: Vec::new() },
             device_key: None,
             person_key: None,
+            profile_key: None,
             net_args: net_args.iter().map(|a| a.to_string()).collect(),
         };
         n.spawn();
@@ -235,6 +238,9 @@ impl Node {
         }
         if let Some(k) = keys["personKey"].as_str() {
             self.person_key = Some(k.into());
+        }
+        if let Some(k) = keys["profileKey"].as_str() {
+            self.profile_key = Some(k.into());
         }
     }
 
@@ -292,6 +298,9 @@ impl Node {
         let mut p = json!({"deviceKey": self.device_key.clone().expect("a device key")});
         if let Some(k) = &self.person_key {
             p["personKey"] = json!(k);
+        }
+        if let Some(k) = &self.profile_key {
+            p["profileKey"] = json!(k);
         }
         self.call("identity.load", p);
     }

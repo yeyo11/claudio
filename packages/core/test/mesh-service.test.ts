@@ -40,6 +40,7 @@ const status = () => ({
   deviceId: stored ? stored.device : null, deviceName: stored ? stored.deviceName : null,
   person: stored ? stored.person : null, personName: stored ? stored.personName : null,
   holdsPersonKey: !!(keys && keys.personKey), addrs: ['127.0.0.1:1'], relay: null, qr: null, enrol: { state: 'idle' },
+  profileKey: !!(keys && keys.profileKey),
 });
 const fail = (reason, message) => { const e = new Error(message); e.reason = reason; throw e; };
 const methods = {
@@ -47,11 +48,11 @@ const methods = {
   'identity.load': (p) => {
     log('identity.load ' + JSON.stringify(p));
     if (!stored || deviceOf(p.deviceKey) !== stored.device) fail('state-mismatch', 'not this device');
-    keys = { deviceKey: p.deviceKey, personKey: p.personKey || null };
+    keys = { deviceKey: p.deviceKey, personKey: p.personKey || null, profileKey: p.profileKey || null };
     return status();
   },
   'identity.createPerson': (p) => {
-    keys = { deviceKey: crypto.randomBytes(32).toString('hex'), personKey: crypto.randomBytes(32).toString('hex') };
+    keys = { deviceKey: crypto.randomBytes(32).toString('hex'), personKey: crypto.randomBytes(32).toString('hex'), profileKey: crypto.randomBytes(32).toString('hex') };
     stored = { device: deviceOf(keys.deviceKey), deviceName: p.deviceName, person: deviceOf(keys.personKey), personName: p.personName };
     fs.writeFileSync(stateFile, JSON.stringify(stored));
     emit('identity.keys', keys);
@@ -168,9 +169,11 @@ test('the keys go to the sealed vault, never to callers, and are handed back aft
   const kept = vault.get(MESH_VAULT_TOOL);
   assert.match(kept.deviceKey ?? '', /^[0-9a-f]{64}$/);
   assert.match(kept.personKey ?? '', /^[0-9a-f]{64}$/);
+  assert.match(kept.profileKey ?? '', /^[0-9a-f]{64}$/);
   const onDisk = readFileSync(join(dataDir, VAULT_FILE), 'utf8');
   assert.equal(onDisk.includes(kept.deviceKey ?? '-'), false, 'the device key is sealed on disk');
   assert.equal(onDisk.includes(kept.personKey ?? '-'), false, 'the person key is sealed on disk');
+  assert.equal(onDisk.includes(kept.profileKey ?? '-'), false, 'the profile key is sealed on disk');
   await until('devices.changed', () => events.some((e) => e.event === 'devices.changed'));
   assert.equal(
     events.some((e) => (e.event as string) === 'identity.keys'),
@@ -188,7 +191,7 @@ test('the keys go to the sealed vault, never to callers, and are handed back aft
   assert.equal(back.keysMissing, false);
   assert.ok(events.some((e) => e.event === 'status' && e.params.availability === 'starting'));
   const calls = readFileSync(join(meshDir, 'calls.log'), 'utf8');
-  assert.ok(calls.includes(`"deviceKey":"${kept.deviceKey}"`) && calls.includes(`"personKey":"${kept.personKey}"`), calls);
+  assert.ok(calls.includes(`"deviceKey":"${kept.deviceKey}"`) && calls.includes(`"personKey":"${kept.personKey}"`) && calls.includes(`"profileKey":"${kept.profileKey}"`), calls);
 
   // The core shuts down: the daemon goes with it
   const pid = service.pid;
