@@ -1,0 +1,6 @@
+Write the summary as a session note for whoever continues this work, in English, under exactly
+these Markdown headings and in this order: "## Goal", "## Done (with evidence)", "## Failed",
+"## Not tried yet", "## Files in flight", "## Next step". Under "Done", give the evidence for each
+item: a test that passed, a command and its result, a commit. Under "Files in flight", list every
+path changed and not committed yet. Keep every decision the person made and every constraint they
+stated. Never copy a secret, token, key or password.

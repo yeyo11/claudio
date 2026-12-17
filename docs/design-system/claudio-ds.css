@@ -3158,6 +3158,9 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 @media (max-width: 640px) { .canary-state .btn { min-height: 44px; } }
 /* ---------- end of The CLI canary line ---------- */
 
+/* Two cards that are one Claude account: the expired notice's shape in warn, since nothing broke */
+.account-notice.is-warn { border-left-color: var(--warn); background: var(--warn-soft); }
+
 /* ---------- An account's configuration on its card, the mode switch, and a project's account rule ---------- */
 .account-config { display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
 .account-config-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: var(--fs-small); }

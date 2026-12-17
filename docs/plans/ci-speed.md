@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T18:30:00Z
-updated_at: 2026-12-16T20:00:00Z
+updated_at: 2026-12-17T01:00:00Z
 tags:
     - plan
     - ci
@@ -11,8 +11,11 @@ tags:
 ---
 # Plan: a fast, trustworthy CI
 
-Status: **decided** (2026-12-16): the owner chose phases 1 to 7 and dropped phase 8, and set the
-stretch budget as the target (§6). Nothing is built yet; each phase lands in its own pull request.
+Status: **in progress** (2026-12-16). The owner chose phases 1 to 7, dropped phase 8 and set the
+stretch budget as the target (§6). Merged: phase 1 (#232), phase 2 (#231), phase 3 (#233), and
+part of phase 4 (#234, #235, #237, #238, #240, #242). The first run with phases 2 and 3 took 9.7
+minutes to green (17.0 before). On 2026-12-16 the owner widened the plan to the local flow, where
+several agents verify on one machine (§7), and chose phases L1 to L6.
 Was: **proposed** (2026-12-16). Agents now open most pull requests, and
 every one of them waits on CI. The owner wants that wait short, and wants a red run to mean a real
 failure. This plan gives the diagnosis with our own numbers, what other teams did and what it cost
@@ -136,6 +139,10 @@ A clean run costs about 59 job-minutes, and a merged PR 117 at the median, with 
   | `e2e/specs/merge.spec.mjs` | 1 | axe colour contrast on `.toast-title` |
   | Claude CLI install | 1 | `curl` exit 35 (TLS) |
 
+- **External services fail runs too.** On 2026-12-16 two PR runs failed at `docker build`: Docker
+  Hub answered `429 Too Many Requests` to the runner's IP when the image fetched its base. Base
+  images pulled from a registry without anonymous limits (a mirror, or `ghcr.io` copies) would
+  remove that cause. It belongs with phase 4.
 - **Fixed waits in `e2e/`.** There are 174 literal `sleep(<ms>)` calls in 61 spec files, 80.6 s in
   all if each runs once. The most common are `sleep(250)` ×49 and `sleep(300)` ×33. Not all are
   wrong (some pace a typing simulation), but each one is a candidate under the rule in
@@ -546,10 +553,104 @@ budget has to be met on the free standard runners.
    changes; nothing in the workflows changes for it.
 5. **Budget.** The stretch figures are the target: time to green p50 ≤ 8 min and p95 ≤ 10 min, time
    to first red p50 ≤ 4 min (§4).
+6. **The local flow** (2026-12-16) is part of this plan (§7). Phases L1 to L6 are chosen, and Sluice
+   finishes a gate whose last waiter left (`last_subscriber_gone = "finish"`, user config).
+
+## 7. The local flow: several agents verifying on one machine
+
+The owner's complaint is that development with several agents on one machine has its own
+bottleneck. Sluice already keeps the machine from collapsing, and the pain is the wait for
+`verify`.
+
+### 7.1 Diagnosis
+
+The data comes from Sluice's own records (`~/.local/state/sluice/sluice.db`, the daemon log and the
+job logs), read-only:
+
+- 2026-12-16, 18:58 to 22:01;
+- 88 jobs and 90 requests from 7 worktrees;
+- one afternoon, so the figures diagnose but are not a statistical baseline;
+- 16 threads and 22 GB on this machine.
+
+| Gate | n | Duration p50 / p90 | Queue wait p50 / p90 / max | Cache hits |
+|---|---|---|---|---|
+| lint | 16 | 11 / 15 s | 0 / 0 / 0 s | 1 |
+| typecheck | 13 | 29 / 33 s | 0 / 0 / 34 s | 1 |
+| **test** | 16 | **388 / 442 s** | 0 / 182 / 385 s | 0 |
+| ci-checks | 14 | 300 / 341 s | 0 / 0 / 6 s | 0 |
+| e2e (mostly with prefixes) | 29 | 96 / 219 s | 0 / 134 / 223 s | 0 |
+
+- **A `verify` without e2e took 374 s at p50, 620 s at p90 and 829 s at most** (n=17). `test` was
+  the gate it waited on in 14 of the 17.
+- **`test` runs the packages one after another.** `npm_config_workspace_concurrency=1` makes the
+  sum about 383 s:
+
+  | Package | Seconds |
+  |---|---|
+  | core | 128 |
+  | api | 82 |
+  | accounts | 61 |
+  | mcp | 41 |
+  | web | 36 |
+  | fake-CLI | 25 |
+  | the rest | under 10 |
+
+- **97 % of `ci-checks` is the e2e runner's own tests** (`harness.test.mjs`, `shards.test.mjs`, p50
+  293 s), whatever the change.
+- **The queue waits on memory, not CPU.** Waits split 63 % memory and 37 % CPU pressure, and never
+  on budget units. `test` asks for 6.7 GiB learned, so it waits whenever an e2e run and other gates
+  hold memory. In 25 minutes with jobs queued, the CPU sat idle for 10.5.
+- **The cache almost never hits:** 2 of 90 requests. Every `verify` brings a new tree, and every
+  key covers the whole tree.
+- **Waste:**
+
+  | What | Runs | Gate seconds |
+  |---|---|---|
+  | `test` on trees whose change touched no package (docs, scripts, `.github`, `e2e/`) | 5 | 2157, 40 % of `test` |
+  | The runner's tests when `e2e/` did not change | about 9 | about 2600 |
+  | `test` on intermediate commits that were never pushed | 4 | about 1420 |
+  | Gates cancelled when their last waiter left, asked for again 90 s later | 3 | 1917 |
+
+  There were 16 runs of `test` for 9 pushes: agents ran `test` and `ci-checks` on every commit
+  (14 of 17 `verify` calls), not once before the push.
+- **This clone had no git hooks.** `core.hooksPath` was not set, so 3 of the day's 9 pushes reached
+  CI with no Sluice pass at all, against the rule that nothing reaches CI untested. It is set now
+  (L1).
+- **Two findings for Sluice itself:**
+  - `cpu_ms` reads 0 for every job of daemon 0.12.2, so learned weights fall to their floor;
+  - an e2e run with prefixes is a new command each time, so it never inherits a learned weight.
+
+  Tuning weights in `.sluice.toml` would change nothing until both are fixed.
+
+### 7.2 Budget
+
+| Metric | 2026-12-16 | Target |
+|---|---|---|
+| `verify` without e2e, p50 / p90 | 374 / 620 s | **≤ 150 / ≤ 300 s** |
+| A commit's verify (lint, typecheck) | the full set | **≤ 60 s** |
+| Runs of `test` per pushed tree | 16 / 9 = 1.8 | **≤ 1.2** |
+| Cache hit rate of `test` gates | 0 % | **≥ 30 %** |
+| Pushes with no Sluice pass | 3 of 9 | **0** |
+
+### 7.3 Phases (all chosen, 2026-12-16)
+
+| # | Phase | Effort | Measured by |
+|---|---|---|---|
+| L1 | **Hooks on in every clone** (`git config core.hooksPath .githooks`, already in [development.md](../development.md)). Done on this machine 2026-12-16. Next: a start-up check, so a clone without them is told. | minutes | requests with `via='hook'` > 0; every pushed tree has a `test` and `ci-checks` pass |
+| L2 | **Commit light, push complete.** A commit verifies lint and typecheck; `test` and `ci-checks` run once, before the push, which the pre-push hook already enforces. CLAUDE.md, CONTRIBUTING and the `developer` and `qa` agents say so. | low | runs of `test` per pushed tree; `test` on trees never pushed → 0 |
+| L3 | **The runner's tests become a gate of their own** that runs only when `e2e/`, `scripts/ci-checks.mjs` or the lockfile changes, built on `ci-checks.mjs --only` (#231). `ci-checks` falls from about 300 s to about 15 s. The trade-off the owner accepted: a change to how api or core boot no longer reruns them locally. CI's `static` job and any e2e spec still do. | low | cache hits of the new gate; runner-test failures in CI after a local pass → 0 |
+| L4 | **`test` skips trees that change only documentation and tooling**, through `paths_ignore` (an exclusion list, so an unknown file still runs it). It ignores `.github`, `.claude`, `docs/` except what tests read (`docs/rest-api.md`, `docs/design-system/`), and the root's `*.md`. First, the test that reads a file under `docs/plans/` gets a fixture. | low | cache hits of `test`; unit failures in CI after a local hit → 0 |
+| L5 | **`test` split into gates per package or part**, reusing `scripts/unit-tests.mjs` (#231): core 1/2 and 2/2, api, accounts, mcp, web (with ui, chat-ui and shared), and the rest. Each gate's `paths` is its package plus what it depends on, with a fixed test concurrency, so its memory and weight are real. From about 400 s in series to about 130–170 s, and a change to one package no longer reruns the others. The pre-push hook lists them all. Risk: hidden coupling between test files, as in phase 2. | medium | `verify` p50 and p90; memory wait of the `test-*` gates; flake rate |
+| L6 | **Cache keys that cannot reuse a stale pass:** `key_files = ["node_modules/.modules.yaml"]` and `key_env = ["NODE_OPTIONS", "NODE_ENV"]` on every gate (`sluice doctor` warns about both). | minutes | `sluice doctor` clean |
+
+**Not proposed: `pnpm --filter "...[origin/main]"` locally.** The verdict would depend on a ref that
+is not in the cache key, so a pass could go stale. The graph also fans out: a change to accounts or
+core reaches about 320 of the 383 s. L4 and L5 give the same saving with correct keys, and CI keeps
+the full suite.
 
 ## Related
 
-[[plans/ci-e2e-shards.md]] · [[plans/ci-flaky-tests-2026-11-09.md]] ·
+[[ci-stats.md]] · [[development.md]] · [[plans/ci-e2e-shards.md]] · [[plans/ci-flaky-tests-2026-11-09.md]] ·
 [[plans/e2e-flakes-under-load.md]] · [[plans/e2e-harness-waits.md]] ·
 [[plans/ci-and-regression-open.md]] · [[decisions/e2e-through-sluice.md]] ·
 [[decisions/e2e-on-github.md]]

@@ -11,7 +11,7 @@ import { useToast } from '@claudio/ui/components/Toast';
 import { Card, Empty, ErrorBox, Skeleton, StatusBadge } from '@claudio/ui/components/ui';
 import { PageHeader } from '../components/PageHeader';
 import { formatDateTime, formatList, timeAgo, toMs } from '@claudio/ui/lib/format';
-import { accountName, accountUsable, reservesByAccount, sortAccounts, usageStale, useAccountView } from '../lib/accounts';
+import { accountName, accountUsable, isDefaultAccount, reservesByAccount, sortAccounts, usageStale, useAccountView } from '../lib/accounts';
 import { AccountCard } from './accounts/AccountCard';
 import { AccountConfigDialog } from './accounts/AccountConfigDialog';
 import { CliCanaryLine } from './accounts/CliCanaryLine';
@@ -249,6 +249,10 @@ export function Accounts() {
     });
   };
 
+  // The CLI's own login is named as such: its twin often carries the same email
+  const twinNames = (ids: readonly string[]): string =>
+    formatList(ids.map((id) => data.find((a) => a.id === id)).filter((a) => a !== undefined).map((a) => (isDefaultAccount(a) ? `${accountName(a)} (${t('card.default')})` : accountName(a))));
+
   const addButton = (primary: boolean) => (
     <button type="button" className={primary ? 'btn btn-primary' : 'btn'} onClick={() => setAdding(true)}>
       <Plus {...ICON_SM} /> {t('page.add')}
@@ -320,6 +324,7 @@ export function Accounts() {
                   }
                 : {})}
               {...(reserves.has(account.id) ? { reservedFor: reserves.get(account.id) } : {})}
+              {...(account.sameAs?.length ? { sameAs: twinNames(account.sameAs) } : {})}
             />
           ))}
         </ul>

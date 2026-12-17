@@ -178,7 +178,8 @@ describe('sign-in state', () => {
         assert.ok(!everything.includes(secret), 'no value in a reading, a list or accounts.json');
         assert.ok(!logged.join('\n').includes(secret), 'no value logged');
       }
-      assert.deepEqual(Object.keys(reading ?? {}).sort(), ['complete', 'mtimeMs']);
+      // Beside the presence check, only the account's ids, which are no credential
+      assert.deepEqual(Object.keys(reading ?? {}).sort(), ['accountUuid', 'complete', 'mtimeMs', 'organizationUuid']);
     } finally {
       for (const spy of spies) spy.mock.restore();
     }

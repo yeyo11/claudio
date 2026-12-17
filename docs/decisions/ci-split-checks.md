@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T22:00:00Z
-updated_at: 2026-12-17T00:30:00Z
+updated_at: 2026-12-17T10:00:00Z
 tags:
     - decision
     - ci
@@ -20,13 +20,13 @@ OpenAPI checks, so a deterministic mistake waited 17 minutes to be reported, and
 
 | Job | What | Why it is its own job |
 |---|---|---|
-| `changes` | decides whether the e2e shards run | as before |
+| `changes` | decides the mode (`full`, or `docs` for a documentation-only pull request) and whether the e2e shards run (not on drafts) | see [[decisions/ci-docs-path-and-drafts.md]] |
 | `static` | install, lint, typecheck, `ci-checks.mjs --only fast` (OpenAPI drift, `docs/status.md` counts, the unit-test split's table and its tests, the build), `pnpm audit`, the image build and smoke test (skipped on release-please pull requests), then `ci-checks.mjs --only runner-tests` (the e2e runner's own tests, over the build) | the fast deterministic failures report in about a minute; the audit, the image and the runner's tests come after, so they hide nothing |
 | `unit-core (1/2)`, `unit-core (2/2)` | the core's test files, cut in two by recorded seconds | the core was a 10-minute window alone |
 | `unit-api` | the API's tests | the second longest package |
 | `unit-rest` | every other package of `pnpm test` and the fake CLI's tests | about as long as one core part |
 | `e2e (k/6)` | the browser suite, from `e2e.yml` | six shards since the balance of #233 (four before) |
-| `test` | the aggregate gate, the only required check | needs every job above and fails if any did not pass |
+| `test` | the aggregate gate, the only required check | needs every job above and fails if any did not pass, or if a job was skipped that `changes` did not mean to skip |
 
 `docker` joined `static` and `e2e / plan` is gone: `e2e.yml` takes its shards as a JSON list
 (`'[1, 2, 3, 4]'`) and names each shard with `strategy.job-total`, so no job has to compute the
@@ -36,10 +36,12 @@ matrix. A full run starts 10 jobs plus `test`, against 8 plus `test` before; the
 ## One list, no copied commands
 
 - `scripts/ci-checks.mjs` stays the one list of checks. `--only <group|step>` runs a group (`fast`)
-  or one step by its id (`runner-tests`); without it, every step runs, which is what the pre-push
-  gate (`ci-checks` in `.sluice.toml`) still does.
+  or one step by its id (`runner-tests`); without it, every step runs. Since 2026-12-17 the local
+  pre-push gates call it the same way: `ci-checks` runs `--only fast` and `e2e-runner` runs
+  `--only runner-tests` ([local-verify-gates.md](local-verify-gates.md)).
 - `scripts/unit-tests.mjs` derives the unit-test parts from the root `test` script, which is
-  unchanged and still what Sluice's `test` gate runs: `core` and `api` are named, `rest` is every
+  unchanged and still the whole suite in one command (`pnpm test`); the local `test-*` gates run the
+  same script, cut finer (`accounts`, `mcp`, `web`, `others`). `core` and `api` are named, `rest` is every
   other package that script filters plus its tail (the fake CLI's tests). A package added to the root
   script is tested by CI with no change to the workflow.
 - A split part takes the runner command from the package's own `test` script and puts its file list
@@ -100,5 +102,5 @@ Two green runs of the split, against the old job's 17.6-minute median:
 
 ## Related
 
-[[decisions/e2e-through-sluice.md]] · [[decisions/e2e-on-github.md]] · [[plans/ci-e2e-shards.md]] ·
+[[decisions/ci-docs-path-and-drafts.md]] · [[decisions/e2e-through-sluice.md]] · [[decisions/e2e-on-github.md]] · [[plans/ci-e2e-shards.md]] ·
 [[development.md]]
