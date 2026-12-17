@@ -86,6 +86,19 @@ pull request (`.github/workflows/e2e.yml`, six shards). The `run-e2e` skill has 
 [docs/decisions/e2e-through-sluice.md](docs/decisions/e2e-through-sluice.md) the reasons.
 `E2E_ALLOW_LOCAL=1` runs it here outside the queue, for a person watching one spec; agents never set it.
 
+**Commit light, push complete.** The git hooks in `.githooks/` (`pnpm install` sets
+`core.hooksPath` to them in a clone that has none) check each commit and each push through Sluice:
+
+- a commit runs `lint` and `typecheck`, what `verify` runs with no gate list;
+- a push runs every pre-push gate side by side: the unit tests per package (`test-core-1`,
+  `test-core-2`, `test-api`, `test-accounts`, `test-mcp`, `test-web`, `test-others`), the e2e
+  runner's own tests (`e2e-runner`) and `ci-checks` (`scripts/ci-checks.mjs --only fast`).
+
+Verify the pre-push gates once, before you push, not on every commit. Each test gate covers only
+what its tests read, so a change to one package reruns its gates and a docs-only change reruns none
+([docs/decisions/local-verify-gates.md](docs/decisions/local-verify-gates.md)). `pnpm test` is
+still the whole suite in one command.
+
 CI runs the same checks, plus a Docker image build, as parallel jobs: `static` (lint, typecheck,
 the fast `ci-checks` steps, the audit, the image and the e2e runner's own tests), the unit tests in
 `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`, and the six `e2e (k/6)` shards of
