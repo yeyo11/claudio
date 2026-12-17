@@ -230,6 +230,30 @@ test('a sign-in that fails or is cancelled takes its empty account away again', 
   assert.ok(!(await accounts()).some((a) => a.id === cancelling.accountId));
 });
 
+test('a new sign-in as a Claude account that is already here is not kept, and names the account it is', async () => {
+  const signIn = async (code: string): Promise<AccountLoginSession> => {
+    const started = (await app.inject({ method: 'POST', url: '/api/accounts', ...json({}) })).json<AccountLoginSession>();
+    await untilUrl(started.id);
+    await app.inject({ method: 'POST', url: `/api/accounts/logins/${started.id}/code`, ...json({ code }) });
+    return untilEnded(started.id);
+  };
+  const first = await signIn('as:uuid-dup');
+  assert.equal(first.state, 'succeeded');
+
+  const again = await signIn('as:uuid-dup');
+  assert.equal(again.state, 'duplicate');
+  assert.equal(again.account?.id, first.accountId, 'the account already here is named');
+  const list = await accounts();
+  assert.ok(!list.some((a) => a.id === again.accountId), 'the duplicate is no second account');
+  assert.ok(!existsSync(join(root, 'data', 'accounts', again.accountId)), 'and what its sign-in wrote is gone');
+  assert.equal(list.find((a) => a.id === first.accountId)?.sameAs, undefined, 'the account that stays has no twin left');
+
+  // Another Claude account is added as always
+  const other = await signIn('as:uuid-other');
+  assert.equal(other.state, 'succeeded');
+  for (const id of [first.accountId, other.accountId]) assert.equal((await app.inject({ method: 'DELETE', url: `/api/accounts/${id}` })).statusCode, 200);
+});
+
 test('settings read as the defaults, merge on PUT and refuse what is out of range', async () => {
   const defaults = (await app.inject('/api/accounts/settings')).json<AccountsSettings>();
   assert.equal(defaults.rotateOnLimit, true);
