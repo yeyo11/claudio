@@ -458,6 +458,11 @@ cancellation, so neither ran. The steps after it show no start at all.
   query of its own (`apps/web/src/pages/tasks/item/Review.tsx`), and on the loaded runner it had not
   answered yet: the block had the threads and no "Your approval" row. The spec now waits for that
   row before it reads the block.
+- **`live-monitor.test.ts`, the refusal's doubling wait, in `unit-rest` (#274, run 50059536121).**
+  The first gap between two reads of the overview was 88 ms where the spell is 100 ms. The feed and
+  the overview start together and the first refusal of either opens the quiet spell, so the
+  overview's first read can reach the server after the feed's refusal began it. The app is right;
+  the test now counts the first spell from the first request of the two.
 - **`terminals-lifetime.test.ts`, reapStrays, locally (#274).** It recorded its rows under a fixed
   "dead" server pid, 4,000,000; on a busy host with `pid_max` 4,194,304 that pid was alive, owned the
   rows, and nothing was reaped. The test now takes the first pid from there that nothing holds.
