@@ -605,18 +605,25 @@ Answered on 2026-12-16 and moved into §2 and §6.0: key recovery (both ways), s
 encryption always on, the use of Servers phase 2 must keep, approval of project memory (any member by
 default, and the owner may restrict it to some members), and the three memory levels.
 
-1. **The daemon's network default.** iroh can listen on every interface or only where settings say.
-   Recommended: direct connections on the LAN and through n0's relays for devices elsewhere, the
-   daemon bound to all interfaces with admission before disclosure; the alternative is loopback plus
-   relays only (slower between two PCs at home).
-2. **The age recipient type.** Recommended: X25519 (what SOPS reads today, ~200 B per member per
-   batch), with a dated review of post-quantum recipients (`mlkem768x25519`, ~1.3 KiB per member per
-   batch) once SOPS supports them; switching later means re-keying a whole project.
+Answered on 2026-12-17 (owner):
+
+1. **The daemon's network default: LAN from the first start.** iroh binds to every interface, with
+   direct connections on the LAN and n0's relays for devices elsewhere. Admission comes before
+   disclosure: a peer that is not an enrolled device or a member learns nothing.
+2. **The age recipient type: X25519**, what SOPS reads today, about 200 B per member per batch.
+   Post-quantum recipients (`mlkem768x25519`, about 1.3 KiB per member per batch) get a dated review
+   once SOPS supports them. Switching later means re-keying a whole project.
+3. **Merging: the owner approves each pull request of this plan**, green CI or not.
+4. **Spikes across the two PCs: allowed on the LAN only** (S1, S1b and S1c, the last applying the
+   owner's Claude configuration to PC-Rati through the reconcilers, never copying logins). No
+   firewall or router change; an automatic shutdown is scheduled before each one starts.
+5. **S2 remote runs on both forges**: a private scratch repository on GitHub and one on GitLab.
 
 ## 13. Definition of done
 
-The plan is complete when every item below holds **on `main`**, each checked against the running app
-and not only the tests:
+The plan is complete when every item below holds **on `main`**, after the integration branch
+`alpha/people-mesh` has been merged into it, each checked against the running app and not only the
+tests:
 
 1. Phase 0: memory search (FTS5 `bm25()`, the three levels with their filter, `memory_search` /
    `memory_get`, handoff by relevance inside 16 KiB) merged; spike reports S1, S1b, S1c, S2, S3, S4
@@ -660,8 +667,14 @@ and not only the tests:
     recorded in this plan's Outcome; two orchestrations running at once never own the same path, and
     shared contracts (`packages/shared/src/types.ts`, OpenAPI schemas, i18n catalogs, `docs/status.md`)
     are owned by one task at a time or changed in a short serial step between waves.
-  - Every orchestration starts from current `main` on a branch of its own and is rebased onto `main`
-    before its pull request; pull requests merge one at a time, the next rebased on the result.
+  - **The integration branch is `alpha/people-mesh`** (owner, 2026-12-17: the work takes weeks and
+    must not break production). Every pull request of this plan targets it, never `main`.
+  - Every orchestration starts from current `alpha/people-mesh` on a branch of its own and is
+    rebased onto it before its pull request. Pull requests merge one at a time, the next rebased on
+    the result.
+  - `main` is merged into `alpha/people-mesh` regularly, through a pull request, so the drift stays
+    small and fixes on `main` reach the plan's work.
+  - At the end, one pull request merges `alpha/people-mesh` into `main`, with the owner's approval.
   - Work is placed by load: each machine's `sluice status` (budget, memory, running gates) and free
     disk decide where the next orchestration and its gates go; never two heavy builds on one machine
     while gates run there.
@@ -687,9 +700,9 @@ and not only the tests:
 - **Checks**: everything through Sluice's `verify`; before every push of a pull request, the whole
   e2e suite once (`gates: ["e2e"]`, no `extra_args`); CI watched with fail-fast and red checks fixed
   at their cause, never rerun until green.
-- **Merging**: a pull request is merged (squash) when its CI is green and the owner has approved it,
-  or when the owner has said that green CI is enough for that phase. Never a push to `main`, never a
-  merge-train approval.
+- **Merging**: a pull request into `alpha/people-mesh` is merged (squash) when its CI is green **and
+  the owner has approved that pull request** (owner, 2026-12-17: green CI alone is not enough). Never
+  a push to `main` or to `alpha/people-mesh`, and never a merge-train approval.
 - **The owner is asked** before anything that touches the network of their machines (PC-Yeyo,
   PC-Rati), before any decision this plan leaves to them, and whenever a spike's numbers contradict
   this plan.
@@ -758,6 +771,17 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   fixed with a tolerance and pushed, all e2e shards green. PC-Rati's phase 0 task worktrees removed
   (91 %, 34 GB free). Local S4 done (`2f811539`, 4.18 USD). Its report was merged here and its
   findings written into §5.6 and §10. The S4 worktrees were removed.
+- **2026-12-17.** S5 follow-ups built on PC-Rati (`161fe211`, 0.53 USD) on
+  `feat/memory-search-stoplist`: a stop list in `query.ts`, and the `memory_search` tool asking for
+  English keywords. The owner answered §12 and set the rules for merging and spikes:
+  - **No merge to `main` during the plan.** Every pull request now targets the integration branch
+    `alpha/people-mesh`, created from `main`; #248 and #257 were retargeted. CI runs on pull requests
+    to any base.
+  - **Each pull request needs the owner's approval.**
+  - **LAN spikes between the two PCs are allowed.**
+  - **S2 remote runs on GitHub and GitLab.**
+  - **Age recipients use X25519.**
+  - **The daemon binds the LAN from its first start.**
 
 ## Related
 
