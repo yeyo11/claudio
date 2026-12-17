@@ -32,10 +32,13 @@ job's 20-minute limit). This records what closes them.
   `timings-k-1.json` and `timings-k-2.json`, and the parent folds them into `timings-k.json` and
   removes them, so the artifact and `e2e/timings-update.mjs` (which reads `timings-<k>.json`) are
   unchanged, and so is the drift notice. Each part has its own watchdog (#263).
-- **The runner's room.** A GitHub runner has 4 vCPU and 16 GB. On the first run, memory available
-  stayed above 11 GB and the load near 4. Each part took 1.03 to 1.16 times its predicted seconds,
-  boots included.
-- **Setup.** setup-node's pnpm cache was kept: it restores in about 5 s and makes the install 3 s.
+- **The runner's room.** A GitHub runner has 4 vCPU and 16 GB. On the first runs, memory available
+  stayed above 11 GB and the load near 4. Each part took 0.84 to 1.22 times its predicted seconds,
+  boots included: the table was measured with one Chrome a job.
+- **Setup.** The only free trim measured was setup-node's pnpm cache. One run of #274 installed
+  without it: setup-node and `pnpm install` took a median 6.5 s a job, against 6 s with the cache in
+  the jobs beside them, so the cache stays. The rest of the 25 s (checkout, pnpm, build, the Claude
+  CLI the specs need) was left as it was: together it is less than one spec of the longest part.
 
 ## Hang limits from recorded times
 
@@ -50,12 +53,14 @@ job's 20-minute limit). This records what closes them.
 - **The run's limit.** With `E2E_TIMEOUT_FACTOR` set, a run's limit is that factor times the
   seconds its specs should take, plus `E2E_TIMEOUT_MARGIN` for the server's boot, Chrome's launch
   and the fakeCli restart. It never goes above `E2E_TIMEOUT`, which stays the cap. CI sets 1.3, 60 s
-  and 390 s: about 356 s for a part predicted at 227 s. Each part logs its limit and how it was
+  and 420 s: about 356 s for a part predicted at 227 s. The cap leaves room for a refresh of the table
+from the slower runs of two parts a job (about 15 % more, so about 400 s). Each part logs its limit and how it was
   reached (`- run limit 356 s (1.3 × 227 s predicted + 60 s …)`), and the message that stops it
   names the phase it was in. Off CI the factor is unset and the run keeps `E2E_TIMEOUT`.
-- **The nested limits.** The step's `timeout-minutes` went from 18 to 8 and the job's from 20 to 10.
-  Each part's watchdog acts `GRACE_MS` (30 s) after the run's limit. The parent's own limit comes 30 s
-  after that, for a part that could do neither.
+- **The nested limits.** Each part's watchdog acts `GRACE_MS` (30 s) after the run's limit. The
+  parent's own limit comes 30 s after that, for a part that could do neither. The step's
+  `timeout-minutes` went from 18 to 9 and the job's from 20 to 11, so each comes after the one before
+  it even at the cap.
 
 ## The worst case
 
@@ -73,9 +78,10 @@ start:
 | The drift notice and the two uploads | about 10 |
 | **A hang anywhere in the e2e step fails by name within** | **about 462 (7.7 min)** |
 
-A hang in a spec with a derived limit below the run's ends sooner. Only if the watchdog also failed
-would the step's own 8 minutes end it, at about 9 + 28 + 480 + 10 = 527 s, still under 9 min. A hang
-before the e2e step (an install that never returns) is ended by the job's 10 minutes.
+A hang in a spec with a derived limit below the run's ends sooner. If the table grows to the cap
+(420 s), the same sum is about 526 s (8.8 min); past it, the guard below fails first. Only if the
+runner and its watchdog both failed would the parent end it, 60 s later, and the step's 9 minutes
+after that. A hang before the e2e step (an install that never returns) is ended by the job's 11.
 
 - **The proof.** `e2e/harness.test.mjs` runs the real runner in CI's shape (`E2E_SHARD=1/1`,
   `E2E_SHARDS=2`) over two specs that hang. One has a recorded second and fails at its derived 3 s,
@@ -83,7 +89,7 @@ before the e2e step (an install that never returns) is ended by the job's 10 min
   stopped by its part's derived run limit (1 × 1 s + 30 s), by name, before any watchdog acts. No
   Chrome, server or sandbox is left, and the shard's one timings file is written.
   `e2e/shards.test.mjs` reads `e2e.yml` and the table, and fails when the worst part's limit plus
-  the watchdog's grace passes 420 s, or when the cap would cut a part before 1.3 times its
+  the watchdog's grace passes 450 s, or when the cap would cut a part before 1.3 times its
   predicted time. A suite that grows past that needs more shards or parts, not a larger limit.
 - **Counted as red.** A part that the runner or its watchdog stops exits 1, so the job is a
   `failure`, and `scripts/ci-stats.mjs` counts it as a first red. A job its own `timeout-minutes`

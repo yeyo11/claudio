@@ -453,6 +453,9 @@ cancellation, so neither ran. The steps after it show no start at all.
 - **`chats.spec`, under two parts a shard (#274).** It wrote three transcripts and read `/chats` at
   once, but the listing trusts the transcripts watcher, which on the loaded runner had not reported
   them yet. The spec now waits for them, up to 10 s.
+- **`terminals-lifetime.test.ts`, reapStrays, locally (#274).** It recorded its rows under a fixed
+  "dead" server pid, 4,000,000; on a busy host with `pid_max` 4,194,304 that pid was alive, owned the
+  rows, and nothing was reaped. The test now takes the first pid from there that nothing holds.
 
 - **The installer's own downloads.** `install.sh` (pinned by checksum) fetches the manifest and the
   binary with a bare `curl -fsSL`, with no retry. A TLS blip there would still fail a shard. It has not
