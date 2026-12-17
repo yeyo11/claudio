@@ -20,6 +20,12 @@ import { MeshError, type MeshCapacityReading } from '../src/mesh/protocol.ts';
 const scratch = mkdtempSync(join(tmpdir(), 'mfwd-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let n = 0;
+// A server's close() waits for its open connections (the accepted WebSocket stays up), so the
+// fakes drop theirs when the file ends, or the process never exits
+const open = new Set<Socket>();
+after(() => {
+  for (const socket of open) socket.destroy();
+});
 
 interface FakeConn {
   socket: Socket;
@@ -37,6 +43,7 @@ interface FakeConn {
 async function fakeDaemon(onConnection: (conn: FakeConn) => void): Promise<{ path: string; server: Server }> {
   const path = join(scratch, `s${n++}`);
   const server = createServer((socket) => {
+    open.add(socket);
     let buffered = Buffer.alloc(0);
     let conn: FakeConn | null = null;
     const decoder = new FrameDecoder();
@@ -340,6 +347,7 @@ test('serving: the core announces its range, takes each request with its claim a
 async function fakeServeDaemon(acceptPath: string, onServe: (params: Record<string, unknown>) => void): Promise<string> {
   const path = join(scratch, `serve${n++}`);
   const server = createServer((socket) => {
+    open.add(socket);
     let buffer = '';
     let piped = false;
     socket.on('error', () => undefined);
@@ -375,6 +383,7 @@ async function fakeServeDaemon(acceptPath: string, onServe: (params: Record<stri
 
 function createConnectionTo(path: string): Socket {
   const socket = connect(path);
+  open.add(socket);
   socket.on('error', () => undefined);
   return socket;
 }
