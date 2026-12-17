@@ -188,6 +188,48 @@ tasks over HTTP. Nothing in this plan needs it inside Claudio. It stays an optio
 person's agents to tools outside Claudio later; the message and task shapes of §7 are kept close to
 its `Task`/`Message` so that a bridge stays thin.
 
+### 5.6 What the local S4 spike settled
+
+[reports/mesh-s4-local.md](../reports/mesh-s4-local.md) (2026-12-17, one machine, CLI 2.1.334). It
+refines §5.2–§5.4 and §11 as follows; the parts over iroh stay open (§10).
+
+- **Claims are advisory and kept out of the op log.**
+  - `item` claims are exclusive per person, `branch` claims exclusive.
+  - Renewal every 60 s, TTL 180 s, grace 15 s: 60 renewals per claim and hour. Logging them would
+    cost about 3,000 messages a day per chat.
+  - Expiry is judged on the observer's monotonic clock from the receipt of the last renewal, never
+    from the holder's wall clock. Measured: a dead core's claim frees in TTL + grace − time since the
+    last renewal, and a release frees in 5–6 ms.
+  - The HLC orders competing claims (earlier `since` wins) and refuses clocks more than 60 s ahead.
+  - The only local enforcement: Claudio does not start a second chat of the same person on an item
+    that person's claim holds.
+- **`mesh_claim`'s refusal** is `{holder {person, device, chat}, since, expiresInMs}`.
+  - Claudio releases a claim when the chat's process exits.
+  - After a core restart it claims again; if someone else took the claim meanwhile, the chat gets a
+    notice.
+- **A woken turn takes the person's own path.** It goes through `ChatManager.sendMessage` with a new
+  `ChatMessageSource` for another agent: a stdin line on a live process (median 583 ms to replay,
+  2.1 s to turn end), or a `--resume` respawn (about 0.55 s more).
+  - **Framing.** The text is Claudio's fenced envelope (the `untrusted.ts` header plus JSON fence).
+    The model attributed it to another agent in 4 of 4 runs, and the sender cannot close it.
+  - **What not to use.** Never a `<system-reminder>`-like block: the sender can close it, and it
+    mimics the harness. Don't rely on the SDK's `origin: {kind:'peer'}` until the CLI honours it
+    (no effect on 2.1.334); feature-detect it.
+- **The wake policy is a pure function, evaluated before any CLI call.** Inputs: the recipient's
+  setting, sender membership, admission (no run slot → queue), the account the project's rotation
+  would use (the quota guard reads that account), and a daily cap per recipient person.
+  - A queued message stays in Claudio's inbox (rows, like `agent-messages.ts`) and is handed over
+    as its own turn once allowed.
+  - It is never written to a busy process, which would absorb it mid-turn.
+  - `shouldQuery: false` is not used: it merges the text into the person's next turn, and Claudio's
+    fold would read the `result` it emits as a turn.
+- **The card (§5.4) reads the sender from Claudio's record**, keyed by the message's uuid, never
+  from the text. `AgentEnd` gains a remote kind (person, device, agent, chat, project). The head
+  shows the sent time (HLC); the delivered time goes in the tooltip.
+- **Not yet shown: injection resistance.** One sample per framing, Haiku only, no tools. Before
+  phase 4 ships waking, a run with tools on (Sonnet or Opus, `acceptEdits`, several samples) is
+  part of S4's remaining work.
+
 ## 6. Memory: machine, user and project
 
 ### 6.0 Three levels (owner, 2026-12-16)
@@ -517,7 +559,13 @@ Each phase is an orchestration with its own design round for the screens
   from one core to the other over iroh, PC-Rati off then on again; measure the added latency against
   today's HTTPS gateway.
 - **S4, wake and claims.** A claim renewed by the core, a message that wakes a chat through the CLI's
-  documented input, with the policy refusing and allowing.
+  documented input, with the policy refusing and allowing. The local part is done (§5.6). Still
+  open:
+  - the same over iroh between the two machines: delivery latency, loss, and a holder cut off by a
+    partition;
+  - an injection run with tools on;
+  - writing to a busy CLI;
+  - how the `--resume` respawn interacts with run slots and account rotation.
 - **S5, memory search.** Index this repository's own `docs/` decisions and plans and the journal of
   the owner's projects in FTS5; write 30 real questions (half in Spanish) with the entry that should
   answer each; measure recall@5 with `unicode61` alone, with Porter, and with Tantivy's stemmers.
@@ -706,6 +754,10 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   chat through the CLI's documented input, claim renewal and expiry). Owns
   `docs/reports/mesh-s4-local.md` only, on `docs/mesh-s4`. CI-speed chat: #245, #250, #253 merged,
   #255 open and an agent still working, so the freeze stays.
+- **2026-12-17.** PR #257's CI failed once on an exact float comparison in a new test (`unit-core`);
+  fixed with a tolerance and pushed, all e2e shards green. PC-Rati's phase 0 task worktrees removed
+  (91 %, 34 GB free). Local S4 done (`2f811539`, 4.18 USD). Its report was merged here and its
+  findings written into §5.6 and §10. The S4 worktrees were removed.
 
 ## Related
 
