@@ -1,7 +1,9 @@
 //! The daemon: one iroh endpoint, the person's identity, sessions with their other devices,
-//! presence and enrolment. The RPC layer ([`crate::rpc`]) calls [`Daemon::call`].
+//! presence, enrolment and the person's profile. The RPC layer ([`crate::rpc`]) calls
+//! [`Daemon::call`].
 //!
-//! Locks are `std::sync::Mutex` and are never held across an `.await`.
+//! Locks are `std::sync::Mutex` and are never held across an `.await`. `profile` is a leaf: no other
+//! lock is taken while it is held.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -17,9 +19,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot};
 
-use crate::devlist::{Change, DeviceList, Entry};
+use crate::devlist::{Change, DeviceList, Entry, View};
 use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, enrol_code};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
+use crate::profile::{self, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item};
 use crate::recovery::{self, Kdf};
 use crate::state::{KnownAddrs, StateFile, Store};
 use crate::wire::{
@@ -118,6 +121,8 @@ fn params<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T, RpcError> {
 struct Identity {
     device_sk: Option<SecretKey>,
     person_sk: Option<SecretKey>,
+    /// Seals the profile's values; derived from the person key, or handed over by another device
+    profile_key: Option<ProfileKey>,
     cert: Option<DeviceCert>,
     list: Option<DeviceList>,
     known: BTreeMap<String, KnownAddrs>,
@@ -244,6 +249,7 @@ pub struct Daemon {
     enrolling: Mutex<Enrolling>,
     ping_n: AtomicU64,
     last_seen: Mutex<HashMap<String, u64>>,
+    profile: Mutex<Profile>,
 }
 
 impl Daemon {
@@ -254,10 +260,12 @@ impl Daemon {
             Some(p) => Some(DeviceList::from_entries(p, state.entries.clone())?),
             None => None,
         };
+        let profile = Profile::from_file(store.load_json::<ProfileFile>(PROFILE_FILE)?);
         let (events, _) = broadcast::channel(1024);
         let id = Identity {
             device_sk: None,
             person_sk: None,
+            profile_key: None,
             cert: state.cert.clone(),
             list,
             known: state.known.clone(),
@@ -279,6 +287,7 @@ impl Daemon {
             enrolling: Mutex::new(Enrolling::Idle),
             ping_n: AtomicU64::new(0),
             last_seen: Mutex::new(HashMap::new()),
+            profile: Mutex::new(profile),
         }))
     }
 
@@ -305,6 +314,7 @@ impl Daemon {
         json!({
             "deviceKey": id.device_sk.as_ref().map(sk_hex),
             "personKey": id.person_sk.as_ref().map(sk_hex),
+            "profileKey": id.profile_key.as_ref().map(profile::key_hex),
         })
     }
 
@@ -331,6 +341,11 @@ impl Daemon {
             "devices.rename" => self.rename(params(p)?),
             "presence.list" => Ok(self.presence_list()),
             "presence.ping" => self.ping(params(p)?).await,
+            "profile.read" => self.profile_read(),
+            "profile.write" => self.profile_write(params(p)?),
+            "profile.switches" => Ok(self.profile_switches()),
+            "profile.setSwitches" => self.profile_set_switches(params(p)?),
+            "profile.confirm" => self.profile_confirm(params(p)?),
             _ => Err(RpcError::not_found(method)),
         }
     }
@@ -389,6 +404,7 @@ impl Daemon {
             "person": id.list.as_ref().map(|l| l.person().to_string()),
             "personName": view.as_ref().and_then(|v| v.person_name.clone()),
             "holdsPersonKey": id.person_sk.is_some(),
+            "profileKey": id.profile_key.is_some(),
             "addrs": mine.addrs,
             "relay": mine.relay,
             "qr": qr,
@@ -407,7 +423,15 @@ impl Daemon {
             Some(k) => Some(sk_from_hex(k).map_err(|e| RpcError::params(format!("personKey: {e}")))?),
             None => None,
         };
+        let given_profile_key = match &p.profile_key {
+            Some(k) => {
+                Some(profile::key_from_hex(k).map_err(|e| RpcError::params(format!("profileKey: {e}")))?)
+            }
+            None => None,
+        };
         let me = pk_hex(&device_sk.public());
+        // The vault lacked the profile key this device derives: it is handed back to be kept
+        let mut derived_new = false;
         {
             let mut id = self.id.lock().unwrap();
             if let Some(cur) = id.me()
@@ -448,6 +472,15 @@ impl Daemon {
             if person_sk.is_some() {
                 id.person_sk = person_sk.clone();
             }
+            match (&id.person_sk, given_profile_key) {
+                (Some(psk), given) => {
+                    let k = profile::derive_key(psk);
+                    derived_new = given.as_ref().is_none_or(|g| **g != *k);
+                    id.profile_key = Some(k);
+                }
+                (None, Some(given)) => id.profile_key = Some(given),
+                (None, None) => {}
+            }
             // The state file was lost but the vault kept the person key: issue ourselves a new
             // certificate, as the first device did
             if let (None, Some(psk)) = (&id.cert, &person_sk) {
@@ -465,6 +498,9 @@ impl Daemon {
             self.persist(&id);
         }
         self.start_endpoint(device_sk).await?;
+        if derived_new {
+            self.emit_keys();
+        }
         Ok(self.status())
     }
 
@@ -483,6 +519,7 @@ impl Daemon {
                 .map_err(|e| RpcError::app("bad-state", e.to_string()))?;
             id.stored_device = Some(pk_hex(&device_sk.public()));
             id.device_sk = Some(device_sk.clone());
+            id.profile_key = Some(profile::derive_key(&person_sk));
             id.person_sk = Some(person_sk);
             id.cert = Some(cert);
             id.list = Some(list);
@@ -550,6 +587,7 @@ impl Daemon {
             }
             id.stored_device = Some(pk_hex(&device_sk.public()));
             id.device_sk = Some(device_sk.clone());
+            id.profile_key = Some(profile::derive_key(&rec.person_key));
             id.person_sk = Some(rec.person_key);
             id.cert = Some(cert);
             id.list = Some(list);
@@ -696,11 +734,18 @@ impl Daemon {
             }
             self.emit("identity.revoked", json!({}));
         } else {
-            for dev in revoked {
-                self.drop_peer(&dev, close::REVOKED, "revoked");
+            for dev in &revoked {
+                self.drop_peer(dev, close::REVOKED, "revoked");
             }
         }
         self.emit("devices.changed", json!({}));
+        // A revoked device's profile ops are left out from now on: the items it wrote may change
+        if !revoked.is_empty() {
+            let items = self.profile.lock().unwrap().items_by(&revoked);
+            if !items.is_empty() {
+                self.emit("profile.changed", json!({"items": items, "from": self.me()}));
+            }
+        }
     }
 
     /// Removes a peer at once (presence and admission stop now), then flushes and closes.
@@ -1137,7 +1182,8 @@ impl Daemon {
             }
             id.cert = Some(cert.clone());
             id.list = Some(list);
-            if person_sk.is_some() {
+            if let Some(psk) = &person_sk {
+                id.profile_key = Some(profile::derive_key(psk));
                 id.person_sk = person_sk.clone();
             }
             id.known.entry(target.id.clone()).or_default().absorb(&KnownAddrs {
@@ -1538,6 +1584,7 @@ impl Daemon {
         let entries = self.id.lock().unwrap().list.as_ref().map(|l| l.entries()).unwrap_or_default();
         let _ = tx.try_send(Out::Frame(Ctl::Entries { entries }));
         let _ = tx.try_send(Out::Frame(self.addrs_frame()));
+        let _ = tx.try_send(Out::Frame(self.profile_summary_frame()));
         let wconn = conn.clone();
         let writer = tokio::spawn(async move {
             while let Some(out) = rx.recv().await {
@@ -1672,6 +1719,9 @@ impl Daemon {
                 }
                 self.persist(&id);
             }
+            Ctl::ProfileSummary { authors, has_key } => self.on_profile_summary(device, authors, has_key),
+            Ctl::ProfileOps { ops } => self.on_profile_ops(device, ops),
+            Ctl::ProfileKey { key } => self.on_profile_key(device, key),
             Ctl::Hello { .. } => {}
         }
     }
@@ -1688,6 +1738,192 @@ impl Daemon {
         for p in peers.values() {
             p.send(Out::Frame(frame_for()));
         }
+    }
+
+    // ---- profile --------------------------------------------------------------------------
+
+    fn save_profile(&self, p: &Profile) {
+        if let Err(e) = self.store.save_json(PROFILE_FILE, &p.to_file()) {
+            log!("could not save the profile: {e:#}");
+        }
+    }
+
+    /// What the profile's reads and writes need of the identity, taken apart from the profile's lock.
+    fn profile_ctx(&self) -> Result<(ProfileKey, SecretKey, View, String), RpcError> {
+        let id = self.id.lock().unwrap();
+        let sk = id
+            .device_sk
+            .clone()
+            .ok_or_else(|| RpcError::app("locked", "load this device's key first (identity.load)"))?;
+        let list = match (&id.cert, &id.list) {
+            (Some(_), Some(list)) if !id.revoked() => list,
+            _ => return Err(RpcError::app("not-enrolled", "this device is not enrolled")),
+        };
+        let key = id.profile_key.clone().ok_or_else(|| {
+            RpcError::app("no-profile-key", "this device has not received the person's profile key yet")
+        })?;
+        let me = pk_hex(&sk.public());
+        Ok((key, sk, list.view(), me))
+    }
+
+    fn profile_read(&self) -> RpcResult {
+        let (key, _, view, me) = self.profile_ctx()?;
+        Ok(self.profile.lock().unwrap().read(&key, &view, &me))
+    }
+
+    fn profile_write(&self, p: ProfileWriteParams) -> RpcResult {
+        let (key, sk, view, _) = self.profile_ctx()?;
+        let (out, ops) = {
+            let mut prof = self.profile.lock().unwrap();
+            let r = prof.write(&key, &sk, &view, p.writes).map_err(|e| RpcError::params(format!("{e:#}")))?;
+            if !r.1.is_empty() {
+                self.save_profile(&prof);
+            }
+            r
+        };
+        self.send_profile_ops(ops, None);
+        Ok(out)
+    }
+
+    fn profile_switches(&self) -> Value {
+        json!(self.profile.lock().unwrap().switches)
+    }
+
+    fn profile_set_switches(&self, p: SetSwitchesParams) -> RpcResult {
+        for item in p.secrets.keys() {
+            match check_item(item) {
+                Ok(kind) if kind.is_secret() => {}
+                _ => return Err(RpcError::params(format!("secrets: {item} is not a secret item"))),
+            }
+        }
+        let mut prof = self.profile.lock().unwrap();
+        let s = &mut prof.switches;
+        for (field, value) in [
+            (&mut s.plugins, p.plugins),
+            (&mut s.mcp_servers, p.mcp_servers),
+            (&mut s.user_files, p.user_files),
+            (&mut s.settings, p.settings),
+            (&mut s.claudio_settings, p.claudio_settings),
+        ] {
+            if let Some(v) = value {
+                *field = v;
+            }
+        }
+        s.secrets.extend(p.secrets);
+        self.save_profile(&prof);
+        Ok(json!(prof.switches))
+    }
+
+    fn profile_confirm(&self, p: ConfirmParams) -> RpcResult {
+        check_item(&p.item).map_err(|e| RpcError::params(format!("item: {e}")))?;
+        if let Some(op) = &p.op
+            && (op.len() != 64 || hex::decode(op).is_err())
+        {
+            return Err(RpcError::params("op: an op hash"));
+        }
+        let mut prof = self.profile.lock().unwrap();
+        match p.op {
+            Some(op) => {
+                prof.switches.confirmed.insert(p.item, op.to_ascii_lowercase());
+            }
+            None => {
+                prof.switches.confirmed.remove(&p.item);
+            }
+        }
+        self.save_profile(&prof);
+        Ok(json!(prof.switches))
+    }
+
+    fn send_profile_ops(&self, ops: Vec<Op>, except: Option<&str>) {
+        if ops.is_empty() {
+            return;
+        }
+        let chunks = profile::chunks(ops);
+        let peers = self.peers.lock().unwrap();
+        for (dev, p) in peers.iter() {
+            if Some(dev.as_str()) == except {
+                continue;
+            }
+            for c in &chunks {
+                p.send(Out::Frame(Ctl::ProfileOps { ops: c.clone() }));
+            }
+        }
+    }
+
+    fn profile_summary_frame(&self) -> Ctl {
+        let has_key = self.id.lock().unwrap().profile_key.is_some();
+        let authors =
+            self.profile.lock().unwrap().summary().into_iter().map(|(d, m, h)| (Id(d), m, Id(h))).collect();
+        Ctl::ProfileSummary { authors, has_key }
+    }
+
+    /// A peer's summary: it gets the ops of every author we disagree on, and the key if it lacks it.
+    fn on_profile_summary(&self, device: &str, authors: Vec<(Id, u64, Id)>, has_key: bool) {
+        let theirs: Vec<(String, u64, String)> =
+            authors.into_iter().map(|(Id(d), m, Id(h))| (d, m, h)).collect();
+        let ops = self.profile.lock().unwrap().missing_for(&theirs);
+        let key = if has_key { None } else { self.id.lock().unwrap().profile_key.clone() };
+        let peers = self.peers.lock().unwrap();
+        let Some(p) = peers.get(device) else { return };
+        for c in profile::chunks(ops) {
+            p.send(Out::Frame(Ctl::ProfileOps { ops: c }));
+        }
+        if let Some(k) = key {
+            p.send(Out::Frame(Ctl::ProfileKey { key: Id(profile::key_hex(&k)) }));
+        }
+    }
+
+    fn on_profile_ops(&self, device: &str, ops: Vec<Op>) {
+        let (view, key) = {
+            let id = self.id.lock().unwrap();
+            (id.list.as_ref().map(|l| l.view()), id.profile_key.clone())
+        };
+        let Some(view) = view else { return };
+        let report = {
+            let mut prof = self.profile.lock().unwrap();
+            // A revoked device's ops are kept (and left out of the projection), as on every device
+            let r = prof.merge(ops, key.as_ref(), |d| view.devices.contains_key(d));
+            if !r.added.is_empty() {
+                self.save_profile(&prof);
+            }
+            r
+        };
+        for r in &report.refused {
+            log!("profile op from {} refused: {r}", &device[..8]);
+        }
+        if report.added.is_empty() {
+            return;
+        }
+        self.emit("profile.changed", json!({"items": report.items, "from": device}));
+        self.send_profile_ops(report.added, Some(device));
+    }
+
+    /// The profile key from another device of the person, taken only if it opens what is held.
+    fn on_profile_key(&self, device: &str, key: Id) {
+        if self.id.lock().unwrap().profile_key.is_some() {
+            return;
+        }
+        let Ok(key) = profile::key_from_hex(&key.0) else { return };
+        let items = {
+            let mut prof = self.profile.lock().unwrap();
+            if !prof.opens_with(&key) {
+                log!("the profile key from {} does not open the profile held: refused", &device[..8]);
+                return;
+            }
+            if prof.drop_unreadable(&key) > 0 {
+                self.save_profile(&prof);
+            }
+            prof.items()
+        };
+        {
+            let mut id = self.id.lock().unwrap();
+            if id.profile_key.is_some() {
+                return;
+            }
+            id.profile_key = Some(key);
+        }
+        self.emit_keys();
+        self.emit("profile.changed", json!({"items": items, "from": device}));
     }
 
     /// A graceful stop: every peer sees the close at once instead of waiting for the heartbeat.
@@ -1719,6 +1955,8 @@ fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr {
 struct LoadParams {
     device_key: String,
     person_key: Option<String>,
+    /// For a device without the person key: the profile key another device handed over
+    profile_key: Option<String>,
     /// Used only when the state file is gone and the device issues itself a new certificate
     device_name: Option<String>,
 }
@@ -1793,6 +2031,31 @@ struct RenameParams {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PingParams {
     device: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProfileWriteParams {
+    writes: Vec<WriteReq>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetSwitchesParams {
+    plugins: Option<bool>,
+    mcp_servers: Option<bool>,
+    user_files: Option<bool>,
+    settings: Option<bool>,
+    claudio_settings: Option<bool>,
+    #[serde(default)]
+    secrets: BTreeMap<String, bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConfirmParams {
+    item: String,
+    op: Option<String>,
 }
 
 #[cfg(test)]
