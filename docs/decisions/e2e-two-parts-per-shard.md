@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T12:30:00Z
-updated_at: 2026-12-17T12:30:00Z
+updated_at: 2026-12-17T14:30:00Z
 tags:
     - decision
     - ci
@@ -65,21 +65,22 @@ from the slower runs of two parts a job (about 15 % more, so about 400 s). Each 
 ## The worst case
 
 A run's clock starts with its first job (`scripts/ci-stats.mjs`). For the current table, from that
-start:
+start (setup and the `changes` job as measured on #274):
 
 | | Seconds |
 |---|---|
 | `changes`, until the e2e jobs start | about 10 |
-| Setup before the e2e step (the most seen) | 28 |
+| Setup before the e2e step (the most seen in 54 jobs; median 28) | 45 |
 | Pnpm and the runner's start, before the part's clock | about 3 |
 | The worst part's limit (1.3 × 227 + 60, rounded up) | 356 |
 | The watchdog, when the runner cannot stop itself | +30 |
 | Stopping: SIGTERM, 10 s, SIGKILL, every group | about 25 |
 | The drift notice and the two uploads | about 10 |
-| **A hang anywhere in the e2e step fails by name within** | **about 462 (7.7 min)** |
+| **A hang anywhere in the e2e step fails by name within** | **about 479 (8.0 min)** |
 
-A hang in a spec with a derived limit below the run's ends sooner. If the table grows to the cap
-(420 s), the same sum is about 526 s (8.8 min); past it, the guard below fails first. Only if the
+With the median setup it is about 462 s (7.7 min). A hang in a spec with a derived limit below the
+run's ends sooner. If the table grows until the worst part's limit is 405 s, the guard below's edge,
+the same sum is about 528 s (8.8 min); past it, the guard fails first. Only if the
 runner and its watchdog both failed would the parent end it, 60 s later, and the step's 9 minutes
 after that. A hang before the e2e step (an install that never returns) is ended by the job's 11.
 
@@ -89,7 +90,7 @@ after that. A hang before the e2e step (an install that never returns) is ended 
   stopped by its part's derived run limit (1 × 1 s + 30 s), by name, before any watchdog acts. No
   Chrome, server or sandbox is left, and the shard's one timings file is written.
   `e2e/shards.test.mjs` reads `e2e.yml` and the table, and fails when the worst part's limit plus
-  the watchdog's grace passes 450 s, or when the cap would cut a part before 1.3 times its
+  the watchdog's grace passes 435 s, or when the cap would cut a part before 1.3 times its
   predicted time. A suite that grows past that needs more shards or parts, not a larger limit.
 - **Counted as red.** A part that the runner or its watchdog stops exits 1, so the job is a
   `failure`, and `scripts/ci-stats.mjs` counts it as a first red. A job its own `timeout-minutes`
@@ -97,21 +98,37 @@ after that. A hang before the e2e step (an install that never returns) is ended 
 
 ## Measured
 
-Before: the 8 `main` runs above. After: this pull request's runs (#274).
+Before: the 8 green `workflow_dispatch` runs of `main` above (48 shard jobs). After: the 9 CI runs of
+#274 that ran every shard (54 shard jobs), 6 of them green, 3 on the final tree. Times are from the
+run's first job, as `scripts/ci-stats.mjs` counts them.
 
-| | Before | After |
-|---|---|---|
-| e2e step per shard, median | 465 s | 248 s (first run) |
-| Shard job, median | 502 s | 275 s (first run) |
-| Critical path to the last shard's end, median | 8.90 min | 5.08 min (first run) |
+| | Before | After | n after |
+|---|---|---|---|
+| e2e step per shard, median (max) | 465 s (492) | 253 s (289) | 54 jobs |
+| Shard job, median | 502 s | 293 s | 54 jobs |
+| Setup before the e2e step, median | 29 s | 28 s | 54 jobs |
+| Critical path to the last shard's end, median (max) | 8.90 min (9.05) | 5.38 min (5.97) | 9 runs |
+| Every job done (time to green, less the gate's seconds), median | 8.86 min | 6.78 min | 6 green runs |
 
-The first run on #274 also failed `chats.spec` once. The spec wrote three transcripts and read
+The e2e shards are no longer the long pole: `static` is, at 6 to 7.3 min (the image build and the
+e2e runner's own tests, about 5 min after it). Reaching about 6 min to green goes through that job.
+
+Three of the nine runs were red, each investigated rather than rerun, each fixed at its cause in
+#274.
+
+The first run failed `chats.spec`. The spec wrote three transcripts and read
 `/chats` at once. The listing trusts the transcripts watcher (`packages/core/src/sessions.ts`), so
 a file written a moment ago is listed only once the watcher reports it, and on the loaded runner
 that came after the read. The spec now waits up to 10 s for the three to be listed, as the page
-would. A later run failed `reviews.spec` the same way: the block was read before the merge
-request's approval, a query of its own, had answered; the spec now waits for the approval's row.
-Both are waits a spec skipped, which the doubled load made visible; neither is a fault of the app.
+would.
+
+A later run failed `reviews.spec` the same way. The block was read before the merge request's
+approval, a query of its own, had answered, and the spec now waits for the approval's row. Both are
+waits a spec skipped, which the doubled load made visible; neither is a fault of the app. The third
+red was a unit test, `apps/desktop/test/live-monitor.test.ts`, whose first gap between two reads
+measured 88 ms of a 100 ms quiet spell. The feed's refusal can open the spell before the overview's
+first read reaches the server; the test now counts from the first request of the two
+([the flake ledger](../plans/ci-flaky-tests-2026-12.md#left-open)).
 
 ## Related
 

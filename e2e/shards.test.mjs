@@ -197,11 +197,12 @@ test('the parts’ timings fold into the one file the shard uploads, and the par
   }
 });
 
-test('in CI, a hang in any part of any shard is stopped by name within 7.5 minutes of the e2e step’s start, and no part is cut before 1.3 times its predicted time', () => {
-  // The first red of a run may take 9 minutes (docs/plans/ci-speed.md); before the e2e step come about
-  // 10 s for the `changes` job and 30 s of setup, and after the stop about 25 s of killing what is
-  // left and the uploads. So the worst a part may take to be stopped, its own limit or its watchdog's
-  // GRACE_MS after it, has to stay within 450 s. A suite that grows past it needs more shards or parts
+test('in CI, a hang in any part of any shard is stopped by name within 435 s of its part’s start, and no part is cut before 1.3 times its predicted time', () => {
+  // The first red of a run may take 9 minutes (docs/plans/ci-speed.md); before the part's clock come
+  // about 10 s for the `changes` job, up to 45 s of setup and 3 s of start, and after the stop about
+  // 35 s of killing what is left and the uploads (docs/decisions/e2e-two-parts-per-shard.md). So the
+  // worst a part may take to be stopped, its own limit or its watchdog's GRACE_MS after it, has to
+  // stay within 435 s. A suite that grows past it needs more shards or parts, not a larger limit
   const here = dirname(fileURLToPath(import.meta.url));
   const workflow = readFileSync(join(here, '..', '.github', 'workflows', 'e2e.yml'), 'utf8');
   const env = (name) => Number(new RegExp(`^\\s+${name}: '([0-9.]+)'$`, 'm').exec(workflow)?.[1]);
@@ -219,5 +220,5 @@ test('in CI, a hang in any part of any shard is stopped by name within 7.5 minut
       worst = Math.max(worst, limit.ms);
     }
   }
-  assert.ok(worst + GRACE_MS <= 450_000, `the worst part is stopped ${(worst + GRACE_MS) / 1000} s after its start`);
+  assert.ok(worst + GRACE_MS <= 435_000, `the worst part is stopped ${(worst + GRACE_MS) / 1000} s after its start`);
 });
