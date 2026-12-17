@@ -131,6 +131,42 @@ jobs:
     permissions:
       contents: write
     steps:
+      # GitHub's "Contributors" section on a release lists only the accounts the notes @-mention, and
+      # release-please mentions nobody, so a contributor whose commits landed never showed up there.
+      # This names every human author of the commits since the previous release. It runs while the
+      # release is still a draft, and a release whose notes already have the section is left as it is,
+      # so republishing a tag by hand adds nothing twice. Credits never hold a release back: a failure
+      # here leaves the notes as release-please wrote them and the release still goes public.
+      - name: Name the contributors in the release notes
+        continue-on-error: true
+        run: |
+          notes=$(mktemp)
+          gh release view "$TAG" --json body -q .body > "$notes"
+          if grep -q '^### Contributors$' "$notes"; then
+            echo "$TAG already names its contributors"
+            exit 0
+          fi
+          previous=$( { gh release list --exclude-drafts --limit 100 --json tagName -q '.[].tagName'; echo "$TAG"; } \
+            | grep '^v[0-9]' | sort -uV | grep -B1 -x "$TAG" | grep -vx "$TAG" || true)
+          if [ -z "$previous" ]; then
+            echo "No earlier release to compare $TAG with"
+            exit 0
+          fi
+          logins=$(gh api "repos/$GH_REPO/compare/$previous...$TAG" --paginate \
+            --jq '.commits[] | select(.author != null and .author.type == "User") | .author.login' \
+            | sort -u | sed 's/^/@/' | paste -sd, - | sed 's/,/, /g')
+          if [ -z "$logins" ]; then
+            echo "No human author between $previous and $TAG"
+            exit 0
+          fi
+          printf '\n\n### Contributors\n\n%s\n' "$logins" >> "$notes"
+          gh release edit "$TAG" --notes-file "$notes"
+          echo "$TAG names $logins (since $previous)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || needs.please.outputs.tag }}
+
       - name: Publish the draft release
         run: |
           if [ "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "true" ]; then

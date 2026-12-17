@@ -282,7 +282,8 @@ from `packages/core/package.json`, so no source file carries it.
 
 Merging that pull request tags the commit and creates the GitHub release as a draft, builds the
 image as `X.Y.Z`, `X.Y`, `X` and `latest`, attaches the Linux AppImage and
-`.deb` to the draft, and only then publishes it. Releases are immutable once published, so nothing
+`.deb` to the draft, adds a Contributors section that @-mentions every human author of the commits since
+the previous release (GitHub credits only the accounts the notes mention), and only then publishes it. Releases are immutable once published, so nothing
 can be attached afterwards: if a step fails, the draft stays unpublished until it is fixed and the
 workflow is re-run for that tag. Between releases, every push to `main` publishes `edge`. Images
 are amd64 only.
