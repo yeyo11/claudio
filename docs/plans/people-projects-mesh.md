@@ -912,6 +912,25 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
       `docs/rest-api.md` and the web's navigation.
   - The *Me* page and the enrolment screens wait for their design round with the owner.
   - The CI-speed chat is still measuring runs (idle between them), so the freeze stays.
+- **2026-12-17.** Merged into `alpha/people-mesh` with the owner's approval: #248 (the plan), #257
+  (memory search) and #260 (the stop list); their worktrees and branches were removed.
+  - **Phase 1 daemon** (`ab61ca38`, 11.3 USD). An independent security review found no critical
+    issue, two medium (pre-admission frame reservation; a predictable socket path in `/tmp` that
+    could hand the keys to another local user) and five low ones. All are fixed with tests
+    (`3328c299`), and the review is recorded in `docs/mesh-daemon.md`. PR #271.
+  - **Collaborators removed** (`e0939b82`, 16.07 USD, about 23,600 lines). The motion check moved
+    to the not-found page, and the runner's peers tests now probe pages that remain. PR #265.
+    `e2e/run.mjs` still sets two unused `CLAUDIO_COLLAB_*` variables, to drop once the CI freeze
+    lifts.
+  - **Rubén (`rubenfgr`) joins** (owner, 2026-12-17). He has write access, and the coordinator's
+    review is enough to merge his pull requests. Coordination runs through GitHub: the `mesh`
+    label, a milestone per phase, issue #266 (how we work, pinned), #267 (his first package: the
+    core wiring and the `/me` and `/devices` routes, after #265 and #271), #268 (the design round
+    for the *Me* page) and #269 (the coordinator's phase 1 work). A ruleset now protects `main`
+    and `alpha/people-mesh`: pull request with one approval, the `test` check green, no
+    force-push or deletion, and admins can bypass.
+  - **The S2 scratch repositories still wait for the owner to create them**: the permission
+    prompt times out before the owner sees it.
 
 ## Related
 
