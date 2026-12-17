@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileSeconds } from './test-timings-reporter.mjs';
-import { compareDocReaders, compareTimings, expandGlobs, globToMatcher, mergeTimings, parsePackageTest, parseRootTest, partFiles, readsDocs } from './unit-parts.mjs';
+import { compareDocReaders, compareTimings, expandGlobs, globToMatcher, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles, readsDocs } from './unit-parts.mjs';
 
 test('the root test script yields its packages in order and the command after them', () => {
   const parsed = parseRootTest('pnpm --filter @claudio/shared --filter @claudio/core test && node --test e2e/fake-cli/claude.test.mjs');
@@ -117,4 +117,65 @@ test('a docs reader missing from the list, and a listed file gone or no longer r
     stale: ['b/test/was.test.ts'],
   });
   assert.deepEqual(compareDocReaders(['a/test/doc.test.ts'], ['a/test/doc.test.ts'], exists), { unlisted: [], gone: [], stale: [] });
+});
+
+test('the local groups take their packages, and others gets every package nobody named', () => {
+  const filters = ['s', 'a', 'c', 'api', 'm', 'w', 'u', 'd'];
+  assert.deepEqual(localGroups(filters, ['c', 'api'], { mcp: ['m'], web: ['w', 'u', 's'] }), { mcp: ['m'], web: ['w', 'u', 's'], others: ['a', 'd'] });
+  assert.throws(() => localGroups(filters, ['c'], { web: ['nope'] }), /does not test/);
+  assert.throws(() => localGroups(filters, ['c'], { one: ['c'] }), /two local parts/);
+});
+
+const CONFIG = `
+version = 1
+[gates.lint]
+cmd = "pnpm run lint"
+hooks = ["pre-commit"]
+
+[gates.test-core-1]
+cmd = "node scripts/unit-tests.mjs core 1/2 --concurrency 4"
+hooks = ["pre-push"]
+
+[gates.test-core-2]
+cmd = "node scripts/unit-tests.mjs core 2/2 --concurrency 4" # a comment
+hooks = ["pre-push"]
+
+[gates.test-api]
+cmd = "node scripts/unit-tests.mjs api"
+hooks = ["pre-push"]
+
+[queue]
+gates = ["lint", "test-core-1", "test-core-2", "test-api"]
+`;
+
+test('a sluice config yields its gates with their command and hooks, and the queue gates', () => {
+  const { gates, queueGates } = parseSluiceConfig(CONFIG);
+  assert.deepEqual(gates.map((g) => g.name), ['lint', 'test-core-1', 'test-core-2', 'test-api']);
+  assert.equal(gates[2]?.cmd, 'node scripts/unit-tests.mjs core 2/2 --concurrency 4');
+  assert.deepEqual(gates[0]?.hooks, ['pre-commit']);
+  assert.deepEqual(queueGates, ['lint', 'test-core-1', 'test-core-2', 'test-api']);
+  assert.deepEqual(hookGates('#!/bin/sh\ngates="a  b c"\n'), ['a', 'b', 'c']);
+  assert.equal(hookGates('#!/bin/sh\n'), null);
+});
+
+test('local gates that cover every part, in the hook and the queue, have no problems', () => {
+  const config = parseSluiceConfig(CONFIG);
+  assert.deepEqual(localGateProblems({ ...config, prePush: ['test-core-1', 'test-core-2', 'test-api'] }, { core: true, api: false }), []);
+});
+
+test('a part no gate runs, a split with a part missing, and a pre-push gate the hook or a train skips are all reported', () => {
+  const config = parseSluiceConfig(CONFIG.replace('core 2/2', 'core 1/2'));
+  const problems = localGateProblems({ ...config, queueGates: ['lint'], prePush: ['test-core-1', 'test-api', 'lint'] }, { core: true, api: false, mcp: false });
+  assert.ok(problems.some((p) => /"core" part must run each k\/N/.test(p)), 'a part of the core is run twice and the other never');
+  assert.ok(problems.some((p) => /runs the "mcp" part/.test(p)), 'no gate runs mcp');
+  assert.ok(problems.some((p) => /does not run the pre-push gate "test-core-2"/.test(p)), 'the hook leaves a gate out');
+  assert.ok(problems.some((p) => /runs "lint", which is not a pre-push gate/.test(p)), 'the hook runs a gate that is not pre-push');
+  assert.ok(problems.some((p) => /\[queue\] gates leaves out the pre-push gate "test-api"/.test(p)), 'a train would skip a gate');
+});
+
+test("the repository's own gates cover every part, and the pre-push hook and the queue run them all", () => {
+  const config = parseSluiceConfig(readFileSync(new URL('../.sluice.toml', import.meta.url), 'utf8'));
+  const prePush = hookGates(readFileSync(new URL('../.githooks/pre-push', import.meta.url), 'utf8'));
+  const parts = { core: true, api: false, accounts: false, mcp: false, web: false, others: false };
+  assert.deepEqual(localGateProblems({ ...config, prePush }, parts), []);
 });

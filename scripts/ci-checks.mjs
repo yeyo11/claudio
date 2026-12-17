@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// The checks CI runs besides lint, typecheck and the unit tests, in one place, so the pre-push gate
-// (`ci-checks` in .sluice.toml) and CI run the same list and cannot drift apart. Two pull requests
+// The checks CI runs besides lint, typecheck and the unit tests, in one place, so the pre-push gates
+// (`ci-checks` and `e2e-runner` in .sluice.toml) and CI run the same list and cannot drift apart. Two pull requests
 // reached CI with failures only CI ran (docs/status.md counts, then a build-time check), which is why
 // this exists. Nothing here writes to the tree: every step only checks.
 //
-//   node scripts/ci-checks.mjs                 every step (the pre-push gate)
-//   node scripts/ci-checks.mjs --only <name>   one group (`fast`, `docs`) or one step, by its id
+//   node scripts/ci-checks.mjs                 every step
+//   node scripts/ci-checks.mjs --only <name>   one group (`fast`, the local `ci-checks` gate; `docs`, CI's
+//                                              docs-only path) or one step, by its id (`runner-tests`,
+//                                              the local `e2e-runner` gate)
 //
 // CI's `static` job runs the `fast` group right after lint and typecheck: those steps are
 // deterministic and take seconds, so they report within about a minute. The runner's own tests take
@@ -19,7 +21,21 @@
 //
 // Left out on purpose: `pnpm audit` (it asks the registry, and a new advisory against a dependency
 // fails any branch, so it stays CI's) and the e2e suite (its own `e2e` gate).
+//
+// `--scratch-build` builds the web app into a directory of its own, removed afterwards, instead of
+// apps/web/dist. The local `ci-checks` gate passes it: it runs beside the `e2e-runner` gate, whose
+// runner serves apps/web/dist for minutes, and Vite empties its outDir before writing
+// (docs/decisions/local-verify-gates.md). CI does not: its runner tests serve the build made here.
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const scratch = process.argv.includes('--scratch-build') ? mkdtempSync(join(tmpdir(), 'claudio-ci-build-')) : null;
+process.on('exit', () => {
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+const buildArgs = scratch ? ['--filter', '@claudio/web', 'exec', 'vite', 'build', '--outDir', scratch, '--emptyOutDir'] : ['build'];
 
 const steps = [
   { id: 'openapi', groups: ['fast'], name: 'OpenAPI schemas are up to date with the shared types', cmd: 'pnpm', args: ['--filter', '@claudio/api', 'openapi:schemas', '--check'] },
@@ -28,7 +44,7 @@ const steps = [
   { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, scripts/unit-timings.json every split file, and the docs part every test that reads docs", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
   // The CI shards are split on this table; a spec missing from it used to weigh the median in silence
   { id: 'e2e-timings', groups: ['fast'], name: 'e2e/timings.json has a timing for every spec and none for a gone one', cmd: 'node', args: ['e2e/timings-update.mjs', '--check'] },
-  { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: ['build'] },
+  { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: buildArgs },
   { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/timings.test.mjs', 'e2e/harness.test.mjs'] },
 ];
 

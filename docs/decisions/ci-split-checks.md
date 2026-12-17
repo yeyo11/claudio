@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T22:00:00Z
-updated_at: 2026-12-17T02:00:00Z
+updated_at: 2026-12-17T10:00:00Z
 tags:
     - decision
     - ci
@@ -36,10 +36,12 @@ matrix. A full run starts 10 jobs plus `test`, against 8 plus `test` before; the
 ## One list, no copied commands
 
 - `scripts/ci-checks.mjs` stays the one list of checks. `--only <group|step>` runs a group (`fast`)
-  or one step by its id (`runner-tests`); without it, every step runs, which is what the pre-push
-  gate (`ci-checks` in `.sluice.toml`) still does.
+  or one step by its id (`runner-tests`); without it, every step runs. Since 2026-12-17 the local
+  pre-push gates call it the same way: `ci-checks` runs `--only fast` and `e2e-runner` runs
+  `--only runner-tests` ([local-verify-gates.md](local-verify-gates.md)).
 - `scripts/unit-tests.mjs` derives the unit-test parts from the root `test` script, which is
-  unchanged and still what Sluice's `test` gate runs: `core` and `api` are named, `rest` is every
+  unchanged and still the whole suite in one command (`pnpm test`); the local `test-*` gates run the
+  same script, cut finer (`accounts`, `mcp`, `web`, `others`). `core` and `api` are named, `rest` is every
   other package that script filters plus its tail (the fake CLI's tests). A package added to the root
   script is tested by CI with no change to the workflow.
 - A split part takes the runner command from the package's own `test` script and puts its file list
