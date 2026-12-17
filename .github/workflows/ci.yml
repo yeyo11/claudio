@@ -323,7 +323,7 @@ jobs:
   # table, so the split cannot drift into guessing. Each part writes what its files took, uploaded
   # so the table can be refreshed (`node scripts/unit-tests.mjs --record core <files>`).
   # The unit jobs wait on `changes` (about 10 s) only to skip on the docs path; the e2e shards, not
-  # they, set the time to green, so the wait costs nothing there. These two wait on `mesh-build` too,
+  # they, set the time to green, so the wait costs nothing there. These two and unit-api wait on `mesh-build` too,
   # for the daemon the real-daemon test runs (a restore of a cached binary when the crate did not change).
   unit-core:
     name: unit-core (${{ matrix.part }}/${{ strategy.job-total }})
@@ -374,7 +374,7 @@ jobs:
 
   # The API's tests, about 720 CPU-seconds.
   unit-api:
-    needs: changes
+    needs: [changes, mesh-build]
     if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-latest
     # 4 to 5.1 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
@@ -391,8 +391,18 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: claudio-mesh-linux-x64
+          path: mesh-bin
+
       - name: The API's tests
-        run: node scripts/unit-tests.mjs api
+        env:
+          # apps/api/test/me-mesh-daemon.test.ts skips in CI unless it is handed a binary
+          CLAUDIO_MESH_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
+        run: |
+          chmod +x "$CLAUDIO_MESH_BIN"
+          node scripts/unit-tests.mjs api
 
   # Every other package of `pnpm test` (the web, accounts, MCP, desktop, ui, chat-ui and shared) and
   # the fake CLI's tests. The packages come from the root `test` script, so one added there runs
