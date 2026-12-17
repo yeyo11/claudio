@@ -105,7 +105,17 @@ the fast `ci-checks` steps, the audit, the image and the e2e runner's own tests)
 `e2e.yml`, with a `test` job that passes when they all did
 ([docs/decisions/ci-split-checks.md](docs/decisions/ci-split-checks.md)). `pnpm audit` fails a pull
 request only when it changes a `package.json` or `pnpm-lock.yaml`; the daily run fails on any
-advisory. A pull request that changes only documentation (`docs/`, `*.md`) skips the e2e shards.
+advisory. What runs depends on the pull request
+([docs/decisions/ci-docs-path-and-drafts.md](docs/decisions/ci-docs-path-and-drafts.md)):
+
+- **Only documentation** (`docs/`, the top-level `*.md`, Markdown under `.github/` or `.claude/`, any
+  `README.md`): only the `docs/status.md` counts and the unit tests that read `docs/` run, in
+  `static`; everything else is skipped. A test that reads `docs/` must be listed in `DOC_TESTS` of
+  `scripts/unit-tests.mjs`, and the `ci-checks` gate fails until it is.
+- **A draft**: everything but the e2e shards. Marking it ready runs the full set. To run the e2e
+  shards on a draft before then, run CI on its branch: `gh workflow run ci.yml --ref <branch>`.
+- **Anything else**, the merge queue, the daily run and a manual run: everything.
+
 CI also regenerates the OpenAPI component schemas and fails if they differ from what you committed,
 so if you touched a shared type:
 

@@ -67,6 +67,9 @@ The `e2e` gate (`pnpm run e2e:gate`: `pnpm build`, then the runner on two shards
 screenshots in `e2e-shots/`) waits for the machine's budget like any other job, and a pass is cached
 per tree; spec prefixes go after `--` (`sluice run e2e -v -- config palette`) or in `verify`'s
 `extra_args`. It has no hook: run it when a change needs it. CI runs the whole suite on every pull request
+that is ready for review and changes more than documentation; a draft gets it when it is marked
+ready, or on demand with `gh workflow run ci.yml --ref <branch>`
+([decisions/ci-docs-path-and-drafts.md](decisions/ci-docs-path-and-drafts.md))
 (`.github/workflows/e2e.yml`, six shards, with each failed shard's `e2e.log` and screenshots as an
 artifact, and every shard's timings as another). How fast and how reliable CI is comes from `node scripts/ci-stats.mjs` and the weekly
 `CI figures` workflow ([ci-stats.md](ci-stats.md)). The live specs (`E2E_LIVE=1`) need a logged-in
@@ -173,7 +176,11 @@ before that. `node scripts/unit-tests.mjs --check` fails when a part of the suit
 `[queue] gates` leaves a gate out. `ci-checks` and CI's `static` job share one list of checks
 (`scripts/ci-checks.mjs`), because CI's old `checks` job came to fail on checks only it ran (PR #106).
 CI runs `pnpm test` in parts through the same script
-([decisions/ci-split-checks.md](decisions/ci-split-checks.md)).
+([decisions/ci-split-checks.md](decisions/ci-split-checks.md)). A pull request that changes only
+documentation runs just the `docs` group of `ci-checks.mjs` (the `docs/status.md` counts) and
+`node scripts/unit-tests.mjs docs`, the test files that read `docs/`, listed in its `DOC_TESTS`;
+`unit-tests.mjs --check` fails when a test reads `docs/` and is missing from that list
+([decisions/ci-docs-path-and-drafts.md](decisions/ci-docs-path-and-drafts.md)).
 
 `pnpm install` points a clone at the hooks (`core.hooksPath=.githooks`) when it has none.
 `scripts/git-hooks.mjs`, the root `prepare` script, does nothing in CI, outside a git checkout, or

@@ -5,14 +5,19 @@
 // this exists. Nothing here writes to the tree: every step only checks.
 //
 //   node scripts/ci-checks.mjs                 every step
-//   node scripts/ci-checks.mjs --only <name>   one group (`fast`, the local `ci-checks` gate) or one step,
-//                                              by its id (`runner-tests`, the local `e2e-runner` gate)
+//   node scripts/ci-checks.mjs --only <name>   one group (`fast`, the local `ci-checks` gate; `docs`, CI's
+//                                              docs-only path) or one step, by its id (`runner-tests`,
+//                                              the local `e2e-runner` gate)
 //
 // CI's `static` job runs the `fast` group right after lint and typecheck: those steps are
 // deterministic and take seconds, so they report within about a minute. The runner's own tests take
 // about four minutes and run last there, after the audit and the image (`--only runner-tests`; they
 // serve the apps/web/dist the build step made). They all used to run last in one serial job, so a
 // stale docs/status.md was reported after 17 minutes.
+//
+// A pull request that changes only documentation runs the `docs` group instead: the one step here
+// that reads docs/. The others read code, the shared types, e2e/ or the build, which such a change
+// cannot touch (docs/decisions/ci-docs-path-and-drafts.md).
 //
 // Left out on purpose: `pnpm audit` (it asks the registry, and a new advisory against a dependency
 // fails any branch, so it stays CI's) and the e2e suite (its own `e2e` gate).
@@ -34,9 +39,9 @@ const buildArgs = scratch ? ['--filter', '@claudio/web', 'exec', 'vite', 'build'
 
 const steps = [
   { id: 'openapi', groups: ['fast'], name: 'OpenAPI schemas are up to date with the shared types', cmd: 'pnpm', args: ['--filter', '@claudio/api', 'openapi:schemas', '--check'] },
-  { id: 'docs-status', groups: ['fast'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
+  { id: 'docs-status', groups: ['fast', 'docs'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
   { id: 'unit-parts', groups: ['fast'], name: "The unit-test split's own tests", cmd: 'node', args: ['--test', 'scripts/unit-parts.test.mjs'] },
-  { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, and scripts/unit-timings.json every split file", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
+  { id: 'unit-parts-check', groups: ['fast'], name: "CI's unit-test parts cover pnpm test, scripts/unit-timings.json every split file, and the docs part every test that reads docs", cmd: 'node', args: ['scripts/unit-tests.mjs', '--check'] },
   // The CI shards are split on this table; a spec missing from it used to weigh the median in silence
   { id: 'e2e-timings', groups: ['fast'], name: 'e2e/timings.json has a timing for every spec and none for a gone one', cmd: 'node', args: ['e2e/timings-update.mjs', '--check'] },
   { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: buildArgs },
