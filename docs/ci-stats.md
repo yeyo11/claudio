@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T21:00:00Z
-updated_at: 2026-12-16T21:00:00Z
+updated_at: 2026-12-17T11:00:00Z
 tags:
     - ci
     - performance
@@ -51,6 +51,10 @@ on. The daily run on `main` counts only in the flake and queue rows.
   start to the end of the first job that failed. *What failed first* names that job and its failed
   step, with shard numbers folded. The aggregate gate is left out, because it only fails after
   another job has.
+- **A job its own timeout killed** is red. GitHub reports it as `cancelled`, as it does a run that a
+  newer push superseded. The aggregate gate tells them apart: it runs on `!cancelled()` and fails
+  beside a killed job, and is cancelled itself when the whole run was. Before this rule, the e2e
+  shard that hung until its 20-minute limit in run 49989813113 counted as neither green nor red.
 - **Flake event.** An attempt with a failed job, followed in the same run by an attempt that
   succeeded. Reruns keep the commit, so this is a red that went green with no code change. A push
   that fixes the failure starts a new run and is not counted. All events count, including the

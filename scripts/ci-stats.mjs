@@ -61,12 +61,18 @@ export function summariseAttempt(jobs, gate) {
   if (started.length === 0) return null;
   const start = Math.min(...started);
   const end = Math.max(...jobs.map((j) => ms(j.completed_at ?? j.started_at ?? j.created_at)));
-  const failed = real.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out');
-  const cancelled = jobs.some((j) => j.conclusion === 'cancelled');
+  const gateJob = jobs.find((j) => j.name === gate);
+  // GitHub reports a job its own `timeout-minutes` killed as `cancelled`, the same word as a run a
+  // newer push superseded. They differ at the gate: it runs on `!cancelled()` and fails beside a
+  // killed job, and is itself cancelled or skipped when the whole run was. A cancelled job beside a
+  // failed gate is therefore a failure: the 20-minute e2e hang of run 49989813113 would otherwise
+  // count as neither green nor red
+  const timedOut = gateJob?.conclusion === 'failure';
+  const failed = real.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out' || (timedOut && j.conclusion === 'cancelled'));
+  const cancelled = !timedOut && jobs.some((j) => j.conclusion === 'cancelled');
   const firstFailed = failed.sort((a, b) => ms(a.completed_at) - ms(b.completed_at))[0];
   const failedStepName = firstFailed?.steps?.find((s) => s.conclusion === 'failure')?.name;
   const failedStep = failedStepName ? stepKind(failedStepName) : null;
-  const gateJob = jobs.find((j) => j.name === gate);
   const success = failed.length === 0 && !cancelled && (gateJob ? gateJob.conclusion === 'success' : true);
   return {
     start,
