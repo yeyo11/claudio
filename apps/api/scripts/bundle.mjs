@@ -10,7 +10,7 @@
 // tree or a transpiler beside it. The exception is the one native module Claudio ships, staged beside
 // the bundles below: node-pty, which only terminal-host.mjs loads.
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,3 +69,22 @@ rmSync(staged, { recursive: true, force: true });
 mkdirSync(join(staged, 'prebuilds'), { recursive: true });
 for (const entry of ['package.json', 'lib']) cpSync(realpathSync(join(ptyRoot, entry)), join(staged, entry), { recursive: true, dereference: true });
 cpSync(realpathSync(join(ptyRoot, 'prebuilds', 'linux-x64')), join(staged, 'prebuilds', 'linux-x64'), { recursive: true, dereference: true });
+
+// The mesh daemon (crates/claudio-mesh, docs/mesh-daemon.md), staged as dist/mesh/claudio-mesh when a build
+// of it exists, and shipped from there like node-pty: electron-builder copies the folder to <resources>/mesh,
+// the image's Dockerfile copies the binary its `mesh` stage compiled into it, and the server bundle (the whole
+// of dist) carries it, so an in-app update brings the daemon that matches its core. The core finds it beside
+// the bundle (packages/core/src/mesh/supervisor.ts, `packagedMeshBinaries`). Taken from CLAUDIO_MESH_BIN (the
+// release's artifact) or the crate's own `dist` build; with neither the folder stays absent and the desktop
+// package carries no mesh, which the release workflow refuses (desktop.yml).
+const meshBin = [process.env.CLAUDIO_MESH_BIN, join(root, '../../crates/claudio-mesh/target/dist/claudio-mesh')].find((path) => path && existsSync(path));
+const meshStaged = join(root, 'dist', 'mesh');
+rmSync(meshStaged, { recursive: true, force: true });
+if (meshBin) {
+  mkdirSync(meshStaged, { recursive: true });
+  copyFileSync(meshBin, join(meshStaged, 'claudio-mesh'));
+  chmodSync(join(meshStaged, 'claudio-mesh'), 0o755);
+  console.log(`staged the mesh daemon from ${meshBin}`);
+} else {
+  console.log('no mesh daemon to stage: set CLAUDIO_MESH_BIN, or `cargo build --profile dist` in crates/claudio-mesh');
+}
