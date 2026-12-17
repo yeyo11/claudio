@@ -3,6 +3,25 @@
 # weight: a number is a ceiling in budget units (roughly the CPU threads the
 # gate uses); "auto" starts at half the daemon budget and learns a lower
 # weight from measured runs (needs Sluice 0.4.0). An omitted weight means 1.
+#
+# The layout (docs/decisions/local-verify-gates.md):
+# - a commit verifies lint and typecheck (`pre-commit`, what `verify` runs with no gate list);
+# - a push verifies the unit tests, one gate per package or part (`test-*`), the e2e runner's own
+#   tests (`e2e-runner`) and the fast CI checks (`ci-checks`), all `pre-push`; .githooks/pre-push runs
+#   them side by side, and `node scripts/unit-tests.mjs --check` (in `ci-checks`) fails when a part,
+#   the hook or [queue] gates leaves one out;
+# - `e2e`, the browser suite, runs on demand only.
+#
+# Every gate keys on the installed dependencies (node_modules/.modules.yaml, which pnpm rewrites on
+# every install) and on NODE_OPTIONS and NODE_ENV, so a worktree whose install drifted, or a run with
+# other Node flags, never reuses another's pass.
+#
+# The test gates skip trees whose change is only documentation or tooling through `paths_ignore`, an
+# exclusion list: a file nobody thought of still reruns them. What they leave out is what no test
+# reads: .github, .claude, .githooks, the root's *.md, and docs/ except docs/rest-api.md (api) and
+# docs/design-system/ (desktop). Each also leaves out the packages its tests neither import nor read,
+# checked file by file on 2026-12-17; a test that starts reading one must take it out of the list.
+# `.sluice.toml` itself is always in every scope.
 version = 1
 
 [defaults]
@@ -10,55 +29,183 @@ agent_hook_policy = "fail-fast"   # fail-fast | wait | run-unqueued
 human_hook_policy = "wait"        # wait | run-unqueued
 tail_lines = 40
 
-# Detected at the root: node (pnpm).
-# Projects below the root are not configured; add their gates by hand:
-#   apps/api (package.json)
-#   apps/desktop (package.json)
-#   apps/web (package.json)
-#   packages/accounts (package.json)
-#   packages/chat-ui (package.json)
-#   packages/core (package.json)
-#   packages/mcp (package.json)
-#   packages/shared (package.json)
-#   packages/ui (package.json)
-
 [gates.lint]
-# Detected from package.json.
 cmd = "pnpm run lint"
 weight = 2
 timeout = "10m"
 hooks = ["pre-commit"]
 key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
 
 [gates.typecheck]
-# Detected from package.json.
 cmd = "pnpm run typecheck"
 weight = 2
 timeout = "10m"
 hooks = ["pre-commit"]
 key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
 
-[gates.test]
-# Detected from package.json. A merge train installs the dependencies once, before its gates
-# ([queue] prepare below), so the gate only tests
-cmd = "pnpm test"
-weight = "auto"
-timeout = "30m"
+# The unit tests, cut by scripts/unit-tests.mjs (the script CI's unit jobs run) into one gate per
+# package or part, so a change to one package reruns only the gates that test it, and the gates run
+# side by side instead of one package after another (`pnpm test` took about 390-450 s in series).
+# `--concurrency` fixes how many test files a gate runs at once, and its weight is that number, so
+# the budget holds what the gates really use: four packages at once, each running a file per core,
+# once pushed the load past 30 on 12 threads and failed timing tests that pass alone.
+# CI=1 keeps what the old `test` gate set: scripts/test-tmp.mjs fails a run that leaks a temp dir.
+
+# The core, split in two by recorded file time (scripts/unit-timings.json), as CI splits it.
+# Its tests read apps/web/public/sw.js and apps/web/src/i18n, and spawn e2e/fake-cli: those stay in.
+[gates.test-core-1]
+cmd = "node scripts/unit-tests.mjs core 1/2 --concurrency 4"
+weight = 4
+timeout = "15m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
-# One package at a time: four at once, each running its files in parallel, pushed the load past
-# 30 on 12 threads and failed timing tests (a boot trial, an invite's expiry) that pass alone
-env = { CI = "1", npm_config_workspace_concurrency = "1" }
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md", "docs",
+  "packages/ui", "packages/chat-ui", "apps/desktop",
+  "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
+  "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
+]
 
-[gates.ci-checks]
-# What CI's `checks` job runs besides lint, typecheck and the tests: the OpenAPI drift, the
-# docs/status.md counts, the build and the e2e runner's own tests (scripts/ci-checks.mjs, the same
-# script CI calls). Before each push, so a branch never reaches CI with a failure only CI would see.
-cmd = "pnpm run ci:checks"
+[gates.test-core-2]
+cmd = "node scripts/unit-tests.mjs core 2/2 --concurrency 4"
+weight = 4
+timeout = "15m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md", "docs",
+  "packages/ui", "packages/chat-ui", "apps/desktop",
+  "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
+  "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
+]
+
+# The API reads docs/rest-api.md (its routes' table) and docker/, deploy/ and the root's manifests
+# (packaging tests), so only the docs that no test reads are left out.
+[gates.test-api]
+cmd = "node scripts/unit-tests.mjs api --concurrency 6"
+weight = 6
+timeout = "15m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md",
+  "docs/plans", "docs/decisions", "docs/reports", "docs/qa", "docs/media", "docs/design-system",
+  "packages/ui", "packages/chat-ui", "apps/desktop",
+  "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
+  "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
+]
+
+# Accounts depends on shared only; its isolation test scans the test files of core and api, never
+# their sources.
+[gates.test-accounts]
+cmd = "node scripts/unit-tests.mjs accounts --concurrency 2"
 weight = 2
 timeout = "15m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md", "docs",
+  "packages/ui", "packages/chat-ui", "apps/desktop", "apps/web",
+  "packages/mcp", "packages/core/src", "apps/api/src", "apps/api/scripts",
+]
+
+[gates.test-mcp]
+cmd = "node scripts/unit-tests.mjs mcp --concurrency 2"
+weight = 2
+timeout = "15m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md", "docs",
+  "packages/ui", "packages/chat-ui", "apps/desktop",
+  "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
+  "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
+]
+
+# The web app with the packages only it uses (ui, chat-ui) and shared. Its tests read core's sources
+# and fixtures, so packages/core stays in.
+[gates.test-web]
+cmd = "node scripts/unit-tests.mjs web --concurrency 4"
+weight = 4
+timeout = "15m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md", "docs",
+  "apps/api", "packages/mcp", "packages/accounts", "apps/desktop",
+]
+
+# Whatever the root test script tests besides the parts above (the desktop shell today), then its
+# tail: the fake CLI's tests and scripts/ci-stats.test.mjs. The desktop reads docs/design-system/.
+[gates.test-others]
+cmd = "node scripts/unit-tests.mjs others --concurrency 2"
+weight = 2
+timeout = "15m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md",
+  "docs/*.md", "docs/plans", "docs/decisions", "docs/reports", "docs/qa", "docs/media",
+]
+
+# The e2e runner's own tests (shards, timings and the harness, which runs the real runner against
+# probe specs, about five minutes), after a build they serve. They run only when what they exercise
+# changes: the runner, the build-and-check script, the fake it wires in, and the root's manifests.
+# The trade-off the owner accepted (docs/plans/ci-speed.md, L3): the harness boots the real server
+# from apps/api and packages/core, and a change there no longer reruns it here. CI's `static` job
+# still does on every pull request, and so does any e2e spec.
+[gates.e2e-runner]
+cmd = "pnpm build && node scripts/ci-checks.mjs --only runner-tests"
+weight = 2
+timeout = "20m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+paths = [
+  "e2e", "scripts/ci-checks.mjs", "packages/core/test/fixtures/fake-tailscale.mjs",
+  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json",
+  "packages/core/package.json", "packages/core/tsconfig.json",
+]
+
+# What CI's `static` job checks besides lint and typecheck, in seconds: the OpenAPI drift, the
+# docs/status.md counts, the unit split and its coverage of these gates, the e2e timings table and
+# the build (scripts/ci-checks.mjs --only fast, the same script and group CI calls). Unscoped: the
+# counts read docs/. `--scratch-build` builds into a directory of its own, because the e2e-runner
+# gate, beside it in the same push, serves apps/web/dist and Vite empties its outDir first.
+[gates.ci-checks]
+cmd = "node scripts/ci-checks.mjs --only fast --scratch-build"
+weight = 2
+timeout = "10m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
 
 [gates.e2e]
 # The browser suite, on demand only (no hook): `verify` with gates = ["e2e"], and spec prefixes in
@@ -76,12 +223,17 @@ cmd = "exec env -u CLAUDIO_CHAT_ID -u CLAUDIO_AGENT_RUN -u CLAUDIO_API_URL -u CL
 weight = "auto"
 timeout = "45m"
 key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
 # Failure screenshots go to e2e-shots/ at the root (ignored by git), as on GitHub
 # E2E_TIMEOUT: the runner's own cap on the whole run (25 min by default) was what two shards took here
-# already (1,450-1,460 s in November 2026); 40 min stays inside the gate's 45. CI runs four shards
+# already (1,450-1,460 s in November 2026); 40 min stays inside the gate's 45. CI runs six shards
 env = { E2E_SHARDS = "2", E2E_SHOTS = "e2e-shots", E2E_TIMEOUT = "2400000", npm_config_workspace_concurrency = "1" }
 
 [queue]
+# A merge train runs lint and typecheck as well as the pre-push gates (Sluice adds those on its own;
+# they are listed so the train's set reads here in full). Not e2e: CI runs it on the pull request.
+gates = ["lint", "typecheck", "test-core-1", "test-core-2", "test-api", "test-accounts", "test-mcp", "test-web", "test-others", "e2e-runner", "ci-checks"]
 # A merge train verifies in a fresh worktree without node_modules: install once, before the gates
 # (Sluice 0.6.0; a failure is attributed by installing the target alone, josegarridodigio/sluice#3)
 prepare = "pnpm install --frozen-lockfile --prefer-offline"
