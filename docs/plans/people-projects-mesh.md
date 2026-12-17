@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-17T23:00:00Z
 tags:
     - plan
     - people
@@ -931,6 +931,25 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     force-push or deletion, and admins can bypass.
   - **The S2 scratch repositories still wait for the owner to create them**: the permission
     prompt times out before the owner sees it.
+- **2026-12-17, afternoon.** The owner lets the coordinator merge into `alpha/people-mesh` without
+  asking for each pull request (only alpha→main goes to the owner), and asks that no machine and
+  nobody stays idle: a package Rubén has not started is taken by whoever is free, and he gets
+  another.
+  - **Merged into alpha:** #265 (Collaborators removed), #271 (the daemon; its real-daemon test is
+    skipped in CI until S3 feeds it a binary), #272 (this Outcome), #276 (`main` merged in, with the
+    CI-speed work of 0.21.0, so the CI freeze is over) and #277 (the runner's own tests skip ports
+    another program holds). Worktrees and branches of each were removed on both machines.
+  - **#267 taken by the coordinator** (Rubén had not accepted the invitation yet) and built on
+    PC-Yeyo: PR #281, the core wiring and the person's routes. Rubén's first issue is #278 (the
+    runner's `CLAUDIO_COLLAB_*` leftovers); the *Me* page (#268) follows its design round.
+  - **Running on PC-Rati:** S3 packaging (orchestration `a483ee6a`, Sonnet) and the person's
+    profile of §7.6 (`c4cb0712`, Opus).
+  - **S4 over the LAN done** ([reports/mesh-s4-lan.md](../reports/mesh-s4-lan.md)): sub-millisecond
+    delivery, no loss once an outbox keeps messages until acked, claims freed at TTL + grace after a
+    cut. With Claudio's envelope, 14 of 14 injection samples with tools on did nothing. One finding
+    outside the mesh: the CLI expands `@path` in text written to a chat's stdin, envelope or not,
+    attaching files without a tool call; tracked as its own issue, since agent messages and other
+    third-party text reach chats today.
 
 ## Related
 
