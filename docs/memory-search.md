@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T03:00:00Z
-updated_at: 2026-12-17T03:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - memory
     - search
@@ -53,8 +53,10 @@ watches are rechecked on a search at most every minute. The index records its to
 ## Ranking
 
 1. **BM25** from FTS5's `bm25()` with the title worth twice the body (`MEMORY_COLUMN_WEIGHTS`). The
-   query is each word quoted and joined with `OR`, at most 64 distinct words and 4,000 characters, so
-   nothing a person types is read as FTS5 syntax and the entries with more of the rarer words win.
+   query drops English and Spanish function words (`QUERY_STOP_WORDS`; `no`, `not`, `can`, `will` and
+   `es` stay, they are content here; a query made only of function words keeps them), then each word is
+   quoted and joined with `OR`, at most 64 distinct words and 4,000 characters, so nothing a person
+   types is read as FTS5 syntax and the entries with more of the rarer words win.
 2. **A recency boost** of up to +25 % that halves every 30 days.
 3. **A link boost** of ×1.5 for entries tied to the work item the caller names (`itemId`).
 
@@ -125,10 +127,11 @@ without Porter and Tantivy 0.27 with English and Spanish stemmers. recall@5 out 
   entry-sized text it is within 2 or 3 questions of FTS5 once stop words are dropped. A second index
   and a daemon dependency are not worth that.
 - **The query is the lever.** Taking English and Spanish function words out of the question moved FTS5
-  by +5, +5 and +3 questions, with no index change. **This is not built yet**: `matchExpression` ORs
-  every word, so a wordy query is carried by the long entries that contain "the" most. A small stop list
-  in `query.ts` is the next change, and the handoff, whose query is a whole item, gains most from it.
-- **Ask in English.** Entries are English by the repository's rule; a Spanish question finds them only
+  by +5, +5 and +3 questions, with no index change. **It is built**: without it `matchExpression` ORed
+  every word, and a wordy query was carried by the long entries that contain "the" most. The stop list
+  is in `query.ts`; the handoff, whose query is a whole item, gains most from it. The index is
+  unchanged, so `MEMORY_INDEX_VERSION` stays.
+- **Ask in English.** The `memory_search` MCP tool says so in its description. Entries are English by the repository's rule; a Spanish question finds them only
   through loanwords (`scroll`, `VPS`, `run_query`): 1 of 15 raw, 4 to 8 of 15 with a stop list.
 - **Limits of the numbers**: the journal was empty on the machine, so a Spanish stemmer on Spanish notes
   is unmeasured; the questions were written by someone who had read the documents, so absolute figures

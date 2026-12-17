@@ -209,3 +209,62 @@ test('a search with no query, an unknown level or kind, or a bad limit is refuse
   refused(() => index.search({ q: 'x', limit: 0 }));
   refused(() => index.search({ q: 'x', limit: 1.5 }));
 });
+
+// A short entry that holds the one word that matters, against a long one that holds the function words
+// of the question many times and the word that matters once
+const FILLER_EN = 'Why did the team talk about how the work of the day went, and what the plan is for the next day? '.repeat(6);
+const FILLER_ES = 'Qué dijo el equipo de cómo va el trabajo de la semana y por qué el plan de los días es el que es. '.repeat(6);
+
+test('an English question is ranked by its content words, not by the entries that hold "the" most', () => {
+  const { journal, index } = setup();
+  index.start();
+  const author = { kind: 'person' as const, role: null };
+  const long = journal.add('pa', { kind: 'note', text: `${FILLER_EN}Somebody mentioned the tunnel once.`, author });
+  const short = journal.add('pa', { kind: 'decision', text: 'Tunnel: use the mesh', author });
+  for (const text of ['The weather is how it is', 'What the lunch was', 'Why we left', 'Where the keys are']) journal.add('pa', { kind: 'note', text, author });
+  const q = 'Why did the group decide how the tunnel is used, and what is it for?';
+  assert.equal(matchExpression(q), '"group" OR "decide" OR "tunnel" OR "used"');
+  const hits = index.search({ q }).hits;
+  assert.equal(hits[0]?.ref, `journal:${short.id}`);
+  assert.ok(refs(hits).includes(`journal:${long.id}`));
+});
+
+test('a Spanish question is ranked by its content words, not by the entries that hold "de" most', () => {
+  const { journal, index } = setup();
+  index.start();
+  const author = { kind: 'person' as const, role: null };
+  const long = journal.add('pa', { kind: 'note', text: `${FILLER_ES}Alguien habló del túnel una vez.`, author });
+  const short = journal.add('pa', { kind: 'decision', text: 'Túnel: usar la malla', author });
+  for (const text of ['El tiempo es el que es', 'Qué comimos hoy', 'Por qué nos fuimos', 'Donde están las llaves']) journal.add('pa', { kind: 'note', text, author });
+  const q = 'Por qué se decidió el túnel de la malla y cómo se hace?';
+  assert.equal(matchExpression(q), '"decidió" OR "túnel" OR "malla" OR "hace"');
+  const hits = index.search({ q }).hits;
+  assert.equal(hits[0]?.ref, `journal:${short.id}`);
+  assert.ok(refs(hits).includes(`journal:${long.id}`));
+});
+
+test('words that are content here stay in the query, and a query of function words only is kept whole', () => {
+  assert.equal(matchExpression('can we use es or no'), '"can" OR "use" OR "es" OR "no"');
+  assert.equal(matchExpression('the will of the'), '"will"');
+  assert.equal(matchExpression('Why the of'), '"why" OR "the" OR "of"');
+  assert.equal(matchExpression('¿Por qué?'), '"por" OR "qué"');
+  const wide = Array.from({ length: 100 }, (_, i) => `w${String(i)}`).join(' the ');
+  assert.equal(matchExpression(wide)?.split(' OR ').length, 64);
+  const { journal, index } = setup();
+  index.start();
+  const entry = journal.add('pa', { kind: 'note', text: 'Why the plan is what it is', author: { kind: 'person', role: null } });
+  assert.deepEqual(refs(index.search({ q: 'why the' }).hits), [`journal:${entry.id}`]);
+});
+
+test('the handoff query, a whole work item, still finds its journal entry through the stop list', () => {
+  const { journal, items, index } = setup();
+  index.start();
+  const author = { kind: 'person' as const, role: null };
+  const target = journal.add('pa', { kind: 'decision', text: 'Rotate accounts at the usage limit', author });
+  journal.add('pa', { kind: 'note', text: `${FILLER_EN}Nothing else.`, author });
+  journal.add('pa', { kind: 'note', text: 'Newest entry about something else', author });
+  const item = items.create('pa', { title: 'How should we rotate the accounts?', description: 'When the usage limit is near, the run should switch to the other account. Why does it not?', acceptanceCriteria: [{ text: 'The session is kept' }] });
+  const q = `${item.title}\n${item.description}\nThe session is kept`;
+  const hits = index.search({ q, projectId: 'pa', levels: ['project'], kinds: ['journal'], itemId: item.id }).hits;
+  assert.equal(hits[0]?.ref, `journal:${target.id}`);
+});
