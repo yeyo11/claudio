@@ -542,10 +542,6 @@
         "fired": "Loop wakeup fired",
         "dropped": "Loop wakeup dropped"
       }
-    },
-    "teammate": {
-      "list": "every teammate's shares",
-      "from": "from"
     }
   },
   "agent": {
@@ -845,9 +841,6 @@
       "wide-scope": "Wide scope"
     },
     "reason": "{{level}}: {{factors}}"
-  },
-  "readOnlyBar": {
-    "from": "Read only · from {{name}}"
   },
   "agentMessage": {
     "lead": "Lead",

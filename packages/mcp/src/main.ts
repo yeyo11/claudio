@@ -14,7 +14,7 @@ if (!baseUrl) {
 const server = createServer({
   api: createClient({ baseUrl, token: process.env.CLAUDIO_API_TOKEN, chatId: process.env.CLAUDIO_CHAT_ID }),
   version: process.env.CLAUDIO_VERSION || 'unknown',
-  // Claudio names the toolsets in the chat's config: a project chat gets the reads of its teammates' copies and nothing else
+  // Claudio names the toolsets in the chat's config when they are not the default
   tools: toolsFor(toolsetsFrom(process.env[CLAUDIO_MCP_TOOLSETS_ENV])),
 });
 

@@ -3,9 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES } from '../src/names.ts';
+import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
 import { createClient } from '../src/client.ts';
-import { createServer, internalError } from '../src/server.ts';
+import { createServer, internalError, toolsFor } from '../src/server.ts';
 import { TOOLS, seg } from '../src/tools.ts';
 import { WRITE_TOOLS } from '../src/write-tools.ts';
 import { injectFetch, seed, type SeenRequest, type Seeded } from './fixture.ts';
@@ -38,6 +38,15 @@ test('the catalogue is the list of names, and every tool has a description and a
   assert.equal((await rpc(server, 'initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, '2025-06-18');
   assert.equal((await rpc(server, 'nope')).error.code, -32601);
   assert.equal(JSON.parse((await server.handleLine('{not json')) ?? '').error.code, -32700);
+});
+
+test('the toolsets: `claudio` is every tool, the default when unset, and an unknown name offers nothing', () => {
+  assert.deepEqual(toolsFor(['claudio']).map((t) => t.name), [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES]);
+  assert.deepEqual(toolsetsFrom(undefined), ['claudio']);
+  assert.deepEqual(toolsetsFrom(''), ['claudio']);
+  assert.deepEqual(toolsetsFrom('claudio, claudio'), ['claudio']);
+  assert.deepEqual(toolsetsFrom('everything'), []);
+  assert.deepEqual(toolsFor([]), []);
 });
 
 test('every tool is called once and answers with the seeded data', async () => {

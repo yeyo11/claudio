@@ -120,8 +120,7 @@
       "conflict": "Conflictos de integración",
       "limit": "Límites de uso y rotaciones de cuenta",
       "activity": "Tareas en segundo plano, subagentes y workflows que terminan",
-      "health": "Una ejecución parece atascada o desviada",
-      "collaborators": "Alguien pide unirse a uno de mis grupos"
+      "health": "Una ejecución parece atascada o desviada"
     }
   },
   "environment": {
@@ -336,11 +335,6 @@
       "plan": "Su plan está agotado; el turno se paga con sus créditos.",
       "amount": "Su plan está agotado; el turno se paga con sus créditos. {{used}} de {{limit}} este mes.",
       "used": "Su plan está agotado; el turno se paga con sus créditos. {{used}} este mes."
-    },
-    "joinRequest": "{{name}} pide unirse a {{group}}",
-    "joinRequestBody": {
-      "relayed": "A través de {{name}}. Acéptala o recházala en la página Colaboradores.",
-      "direct": "Acéptala o recházala en la página Colaboradores."
     }
   },
   "projectExport": {

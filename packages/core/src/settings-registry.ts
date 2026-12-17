@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { DECISION_POINT_IDS, DEFAULT_GUARD_SETTINGS, guardRuleSettingId, isRecord, isServerSettingId, pointSettingId, SERVER_SETTING_IDS, type AccountsSettings, type AppSettingValues, type FixedServerSettingId, type GuardSwitchableRuleId, type ProjectSettings, type ServerSettingId, type SettingDefault, type SettingOverrides, type SettingSource, type SettingsState, type SettingState, type TerminalSettings, type TerminalStatus } from '@claudio/shared';
 import { DEFAULT_SETTINGS as DEFAULT_ACCOUNTS_SETTINGS, type AccountStore } from '@claudio/accounts';
 import type { AppSettingsStore } from './app-settings.ts';
-import type { CollaboratorsService } from './collab/service.ts';
 import { storedAt, valueAt, type SettingPath } from './config/setting-paths.ts';
 import { decisionPoint } from './decisions/points.ts';
 import { DEFAULT_DECISION_SETTINGS, DEFAULT_THRESHOLD, type DecisionSettingsStore } from './decisions/settings.ts';
@@ -10,7 +9,6 @@ import type { GuardSettingsStore } from './guards/settings.ts';
 import { DEFAULT_LESSON_SETTINGS, type LessonSettingsStore } from './lessons/settings.ts';
 import { DEFAULT_APP_SETTINGS } from './paths.ts';
 import { defaultRotationSettings, type ProvidersSettingsStore } from './providers/settings.ts';
-import { DEFAULT_COLLABORATORS_SETTINGS } from './collab/settings.ts';
 import { TunnelRefusedError, type TunnelManager } from './tunnel.ts';
 import type { LanListener } from './lan.ts';
 
@@ -75,7 +73,6 @@ export interface SettingsRegistryDeps {
   tunnel: Pick<TunnelManager, 'status' | 'startStored' | 'settingsView' | 'defaultSettings' | 'resetSettings'>;
   lan: Pick<LanListener, 'status' | 'sources' | 'defaultSettings' | 'resetSettings'>;
   accounts: Pick<AccountStore, 'settings' | 'storedSettingKeys' | 'resetSettings'>;
-  collaborators: Pick<CollaboratorsService, 'currentSettings' | 'storedSettings' | 'resetSettings'>;
   /** Every project with its settings document, for `overrides()` */
   projects(): Promise<ProjectSettingsOf[]>;
 }
@@ -169,11 +166,6 @@ const ACCOUNT_KEYS = {
   'accounts.strategy': 'strategy',
   'accounts.new-account-config': 'newAccountConfig',
 } as const satisfies Partial<Record<FixedServerSettingId, keyof AccountsSettings>>;
-
-const COLLABORATOR_KEYS = {
-  'collaborators.relay': 'relayUrl',
-  'collaborators.assistant-reads': 'assistantReads',
-} as const;
 
 const GUARD_RULE_IDS = Object.keys(DEFAULT_GUARD_SETTINGS.rules) as GuardSwitchableRuleId[];
 
@@ -297,15 +289,6 @@ export function createSettingsRegistry(deps: SettingsRegistryDeps): SettingsRegi
         await deps.accounts.resetSettings([[key]]);
       },
     };
-  }
-
-  for (const [id, key] of Object.entries(COLLABORATOR_KEYS) as Array<[keyof typeof COLLABORATOR_KEYS, 'relayUrl' | 'assistantReads']>) {
-    fixed[id] = documentEntry(
-      { get: () => deps.collaborators.currentSettings(), stored: () => deps.collaborators.storedSettings() },
-      [key],
-      DEFAULT_COLLABORATORS_SETTINGS,
-      (paths) => deps.collaborators.resetSettings(paths),
-    );
   }
 
   const entries = new Map<ServerSettingId, SettingEntry>(Object.entries(fixed) as Array<[FixedServerSettingId, SettingEntry]>);

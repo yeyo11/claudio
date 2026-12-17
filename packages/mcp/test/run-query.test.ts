@@ -78,7 +78,7 @@ test('a program that throws, does not parse or returns no JSON says so', async (
   assert.equal((await failure('return () => 1;')).kind, 'result');
 });
 
-test('the allow list is the GET routes of the curated reads: no write, no teammate read, no export', () => {
+test('the allow list is the GET routes of the curated reads: no write, no export', () => {
   const routes = allowedRoutes(TOOLS.filter((t) => t.name !== 'run_query'));
   const run = TOOLS.find((t) => t.name === 'run_query');
   assert.ok(run);
@@ -87,7 +87,6 @@ test('the allow list is the GET routes of the curated reads: no write, no teamma
   for (const path of ['/projects', '/orchestrations', '/orchestrations/abc-123', '/work-items/by-key/AGN-12', '/projects/p1/work-items/board', '/chats/c1']) assert.equal(pathProblem(path, routes), null, path);
   for (const path of [
     '/chats/c1/export',
-    '/collab/peers',
     '/settings',
     '/accounts/a1/token',
     '/projects/../settings',
@@ -125,7 +124,7 @@ const call = async (api: ApiClient, code: string, limits: SandboxLimits = RUN_QU
 
 test('a write route, or any route the reads do not use, is refused before a request is made', async () => {
   const api = recordingClient();
-  for (const path of ['/orchestrations/o1/stop', '/settings', '/chats/c1/export', '/collab/peers']) {
+  for (const path of ['/orchestrations/o1/stop', '/settings', '/chats/c1/export']) {
     const out = await call(api, `try { await api.get(${JSON.stringify(path)}); return "read"; } catch (e) { return String(e); }`);
     assert.equal(out.isError, false);
     assert.match(out.content[0]?.text ?? '', /not a route run_query may read/, path);

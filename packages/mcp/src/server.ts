@@ -1,10 +1,8 @@
 import { ApiError, type ApiClient } from './client.ts';
-import { COLLAB_TOOLS } from './collab-tools.ts';
 import type { ClaudioMcpToolset } from './names.ts';
 import { DEFAULT_HINT, render } from './render.ts';
 import { validate } from './schema.ts';
 import { TOOLS, type Tool } from './tools.ts';
-import { TextResult } from './untrusted.ts';
 import { OWNER_TOOLS, WRITE_TOOLS } from './write-tools.ts';
 import { errorMessage } from '@claudio/shared';
 
@@ -51,7 +49,7 @@ export function internalError(line: string): string | undefined {
  * switched it on for, and needs not, since the API decides at every call which chat may (D12).
  */
 export function toolsFor(toolsets: readonly ClaudioMcpToolset[]): Tool[] {
-  return [...(toolsets.includes('claudio') ? [...TOOLS, ...WRITE_TOOLS, ...OWNER_TOOLS] : []), ...(toolsets.includes('collab') ? COLLAB_TOOLS : [])];
+  return toolsets.includes('claudio') ? [...TOOLS, ...WRITE_TOOLS, ...OWNER_TOOLS] : [];
 }
 
 export function createServer(options: { api: ApiClient; version: string; tools?: readonly Tool[] }): Server {
@@ -67,8 +65,7 @@ export function createServer(options: { api: ApiClient; version: string; tools?:
     if (problem) return outcome(`invalid arguments for ${tool.name}: ${problem}`, true);
     try {
       const result = await tool.run((args ?? {}) as Record<string, unknown>, options.api);
-      // A teammate's content comes already fenced and cut to size: cutting it here could lose the closing fence
-      return outcome(result instanceof TextResult ? result.text : render(result, undefined, tool.paging ?? DEFAULT_HINT), false);
+      return outcome(render(result, undefined, tool.paging ?? DEFAULT_HINT), false);
     } catch (err) {
       if (err instanceof ApiError) return outcome(`${tool.name} failed: ${err.message}`, true);
       return outcome(`${tool.name} failed: ${errorMessage(err)}`, true);

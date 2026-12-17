@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - configuration
     - environment
@@ -126,7 +126,6 @@ Variables that belong to one feature, described where that feature is:
 | `CLAUDIO_EVALS_PHASE2` / `CLAUDIO_EVALS_DIR` | Instruction evals' phase 2, and where eval files are read | [evals.md](evals.md) |
 | `CLAUDIO_SHELL_PATH_PROBE` | Not for setting: the desktop app sets it to `1` on the login shell it asks for `PATH`, so an rc file can skip prompts and plugins | [desktop.md](desktop.md), [providers.md](providers.md) |
 | `CLAUDIO_DOMAIN` | The public name the `tls` compose profile's Caddy serves | [deploy.md](deploy.md#docker-compose) |
-| `CLAUDIO_COLLAB_PRESET` / `CLAUDIO_COLLAB_BIND` | Collaborators' iroh endpoint: `minimal` (no relay, no discovery, peers reached by loopback tickets) and the address it binds; for tests on one machine | [collaborators.md](collaborators.md) |
 
 ## Files Servers adds to the data directory
 

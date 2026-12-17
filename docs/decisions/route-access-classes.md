@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-30T12:00:00Z
-updated_at: 2026-10-30T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - decision
     - security
@@ -52,8 +52,9 @@ Two defects met in `apps/api/src/security.ts` (the audit's §8.1–8.6):
 - **A `work` write that can widen the chat lists the fields its token may send** (`workFields`). Any
   other field answers `403 chat-forbidden-field` naming it, so a field added to a body tomorrow is
   the person's until someone lists it.
-- The 19 `CHAT_FORBIDDEN*` sets are deleted. The review gate's, Collaborators' and the terminal's
-  checks stay, because they also apply under `mode: none`, where the class is not consulted.
+- The 19 `CHAT_FORBIDDEN*` sets are deleted. The review gate's and the terminal's checks stay,
+  because they also apply under `mode: none`, where the class is not consulted (so did Collaborators',
+  until the feature was removed on 2026-12-17).
 
 ## Why this and not another
 

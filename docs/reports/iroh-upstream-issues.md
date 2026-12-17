@@ -258,4 +258,4 @@ issue, unpin `@number0/iroh` in `packages/core/package.json`:
 
 ## Related
 
-[[plans/collaborators.md]] · [[collaborators.md]] · [[reports/collaborators-c0/README.md]] · [[requests.md]]
+[[plans/collaborators.md]] · [[reports/collaborators-c0/README.md]] · [[requests.md]]

@@ -114,12 +114,6 @@
     "portFromEnv": "The port is set by CLAUDIO_LAN_PORT where Claudio runs, so it cannot be changed here.",
     "bindFromEnv": "The interfaces are set by CLAUDIO_LAN_BIND where Claudio runs, so they cannot be changed here."
   },
-  "collaborators": {
-    "sync": {
-      "forbidden": "The owner no longer shares this project with this install: it stopped sharing it or removed this install from the group",
-      "failed": "The last pull failed"
-    }
-  },
   "decisions": {
     "demoted": {
       "title": "{{point}} went back to Shadow",

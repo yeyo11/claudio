@@ -37,9 +37,31 @@
   list-style: none;
 }
 
-/* ---------- A status word: the Collaborators page's `.collab-tone` (colour, icon and word) at the small size ---------- */
+/* ---------- A status word (laid out in shell.css): its tone beside the word and icon, so colour never says it alone ---------- */
 .server-status {
+  min-width: 0;
+  color: var(--fg-2);
   font-size: var(--fs-small);
+}
+
+.server-status > svg {
+  flex: none;
+}
+
+.server-status.tone-ok {
+  color: var(--ok);
+}
+
+.server-status.tone-warn {
+  color: var(--warn);
+}
+
+.server-status.tone-bad {
+  color: var(--bad);
+}
+
+.server-status.tone-idle {
+  color: var(--idle);
 }
 
 /* A name is a name, not a heading: the token weight, never the browser's bold */

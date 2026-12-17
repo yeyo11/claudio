@@ -100,8 +100,6 @@ export const FIXED_SERVER_SETTING_IDS = [
   'accounts.cooldown',
   'accounts.strategy',
   'accounts.new-account-config',
-  'collaborators.relay',
-  'collaborators.assistant-reads',
 ] as const;
 
 export type FixedServerSettingId = (typeof FIXED_SERVER_SETTING_IDS)[number];

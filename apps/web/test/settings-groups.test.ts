@@ -26,7 +26,7 @@ test('eight groups, in the order the owner decided', () => {
   assert.ok(isSettingsGroup('runs'));
   assert.ok(!isSettingsGroup('security'));
   assert.ok(!isSettingsGroup('constructor'), 'an inherited key is not a group');
-  assert.ok(isDetailOf('access', 'agent-reads'));
+  assert.ok(isDetailOf('access', 'audit'));
   assert.ok(!isDetailOf('general', 'files'));
 });
 
@@ -56,7 +56,7 @@ test('every old address of §4.3 lands where the plan says', () => {
     ['?tab=supervisor', '', '/settings/decisions#point-supervisor-intervene'],
     ['?tab=security', '', '/settings/access'],
     ['?tab=security', '#guards', '/settings/access#guards'],
-    ['?tab=security', '#agent-reads', '/settings/access/agent-reads'],
+    ['?tab=security', '#audit', '/settings/access/audit'],
     ['?tab=remote', '', '/settings/access#remote'],
   ];
   for (const [search, hash, expected] of cases) assert.equal(resolveSettingsAddress(search, hash), expected, `${search}${hash}`);

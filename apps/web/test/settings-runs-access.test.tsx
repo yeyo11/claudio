@@ -79,7 +79,7 @@ test('both screens draw their sections in the order of §3', () => {
 
 test('every row the search registry names is marked on its screen or its detail', () => {
   const screens = { runs: render(<Runs />, '/settings/runs'), access: render(<Access />) };
-  const details = { audit: render(<Access detail="audit" />, '/settings/access/audit'), 'agent-reads': render(<Access detail="agent-reads" />, '/settings/access/agent-reads') };
+  const details = { audit: render(<Access detail="audit" />, '/settings/access/audit') };
   for (const entry of SETTINGS_INDEX) {
     if (entry.group !== 'runs' && entry.group !== 'access') continue;
     // A section's own entry is its anchor; the shell scrolls to it
@@ -105,10 +105,9 @@ test('the sections carry no card title of their own: the section heading names e
   assert.ok(text(html).includes('Turn it on to show the panel without letting anyone change it.'));
 });
 
-test('the logs show their latest rows here and open their detail from one row', () => {
+test('the log shows its latest rows here and opens its detail from one row', () => {
   const html = render(<Access />);
   assert.match(html, /href="\/settings\/access\/audit"[^>]*>.*See the whole log/);
-  assert.match(html, /href="\/settings\/access\/agent-reads"[^>]*>.*See every read/);
   // The detail owns the filters; the group's screen has none
   assert.doesNotMatch(html, /aria-label="Filter by path"/);
   assert.match(render(<Access detail="audit" />, '/settings/access/audit'), /aria-label="Filter by path"/);

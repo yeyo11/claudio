@@ -4,8 +4,7 @@ import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useId
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { useChatUi, useOptionalChatUi } from '../lib/context';
-import { teammateRead, type TeammateRead } from '../lib/teammate-reads';
+import { useChatUi } from '../lib/context';
 import { upperFirst, useAgentName, useRiskContext } from '../lib/agent';
 import { lensOf, toolHint, type ToolHint } from '../lib/tool-lens';
 import { isLeadRelay, listedAgents, readAgentEntry, readHarnessNotes, sentMessageOf, systemFolds, systemLabelKey, systemWords, type AgentEntry } from '../lib/agent-messages';
@@ -497,7 +496,6 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
   const hintText = hint.items !== undefined ? t('transcript.call.items', { count: hint.items }) : hint.findings !== undefined ? t('transcript.call.findingsCount', { count: hint.findings }) : hint.text;
   // Scored from the input, so a call still waiting for its result already shows it
   const risk = useToolRisk(call.name, call.input);
-  const read = teammateRead(call.name, call.input);
   // A call the guard blocked is the guard's strip, not a failed call: the reason is the fold
   const blocked = call.result?.isError ? readGuardResult(call.result.content, hint.text) : null;
   if (blocked) return <NoticeRow notice={blocked} />;
@@ -514,7 +512,6 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
               {hintText}
               {hint.aside && <span className="tool-hint-aside"> {hint.aside}</span>}
             </span>
-            {read && <TeammateReadHint read={read} />}
             <RiskTag risk={risk} />
             {/* The rail's colour is not the only thing that says it failed */}
             {outcome === 'error' && <span className="call-outcome">{t('transcript.callFailed')}</span>}
@@ -537,22 +534,6 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
         </Tooltip>
       )}
     </div>
-  );
-}
-
-/**
- * Whose content a teammate-read call put into the chat (docs/plans/collaborators-agent-access.md):
- * the person and install the app knows by the id, or the id itself in mono when it knows none.
- */
-function TeammateReadHint({ read }: { read: TeammateRead }) {
-  const { t } = useTranslation('chat');
-  const Teammate = useOptionalChatUi()?.slots.Teammate;
-  if (read.kind === 'list') return <span className="teammate-read">{t('transcript.teammate.list')}</span>;
-  return (
-    <span className="teammate-read">
-      {t('transcript.teammate.from')}{' '}
-      {Teammate ? <Teammate owner={read.owner} shareId={read.shareId} /> : <span className="mono">{read.owner.slice(0, 10)}</span>}
-    </span>
   );
 }
 

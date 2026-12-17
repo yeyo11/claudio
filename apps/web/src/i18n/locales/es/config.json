@@ -658,7 +658,6 @@
       "guards": "Guardas",
       "terminal": "Terminal",
       "audit": "Registro de auditoría",
-      "agent-reads": "Lecturas de agentes",
       "machine": "Máquina"
     },
     "details": {
@@ -678,7 +677,6 @@
       "tool-presets": "Presets de herramientas",
       "history": "Todas las decisiones",
       "audit": "Registro de auditoría",
-      "agent-reads": "Lecturas de agentes",
       "machine": "Máquina"
     },
     "rows": {
@@ -833,9 +831,6 @@
       },
       "audit": {
         "log": "Registro de auditoría"
-      },
-      "agent-reads": {
-        "log": "Lo que han leído los agentes"
       },
       "machine": {
         "history": "Memoria, presión y chats a lo largo del tiempo"
@@ -1040,10 +1035,6 @@
       "audit": {
         "section": "escrituras peticiones historial",
         "log": "peticiones filtrar"
-      },
-      "agent-reads": {
-        "section": "colaboradores compartido",
-        "log": "colaboradores compartido"
       },
       "machine": {
         "section": "memoria presión carga cpu chats rss recursos servidor máquina",

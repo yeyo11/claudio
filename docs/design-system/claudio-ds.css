@@ -614,15 +614,6 @@ a.part-of { color: inherit; text-decoration: none; }
 .proj-tabs .tab .ico { color: var(--fg-3); }
 .proj-tabs .tab.on .ico { color: var(--fg); }
 .proj-tabs .tab .count { margin-left: 1px; }
-/* The Shared tab's sync icon: 14 px after the word, in its state's tone (ok synced, idle owner away, warn paused,
-   bad failed, neutral pending), still in every state, its words in the tooltip and the label. */
-.proj-tabs .tab .tab-sync { display: inline-flex; color: var(--fg-2); }
-.proj-tabs .tab .tab-sync > svg { color: inherit; }
-/* A shared copy's sync line: the tag keeps its width, "Paused" and "Turn Collaborators on" share one line. */
-.sync-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sync-line > :first-child { flex: 0 1 auto; }
-.sync-line .link-btn { display: inline-flex; align-items: center; min-height: 24px; }
-@media (pointer: coarse) { .sync-line .link-btn { min-height: 44px; } }
 
 /* Work item key (AGN-12), type icon and priority mark. */
 .wi-key { font-family: var(--mono); font-size: var(--fs-small); font-weight: var(--fw-regular); color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2833,7 +2824,6 @@ a.cont-from:hover { color: var(--fg); }
 .guard-rule-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .guard-rule-id { font-size: var(--fs-small); color: var(--fg-2); }
 .guard-tag { cursor: pointer; }
-.teammate-read { flex: none; white-space: nowrap; color: var(--fg-2); }
 .chip.guard { border-color: transparent; background: var(--warn-soft); color: var(--fg); font-variant-numeric: tabular-nums; text-decoration: none; }
 .chip.guard > svg { color: var(--warn); }
 .chip.guard:hover { border-color: var(--warn); }
@@ -2906,52 +2896,6 @@ a.cont-from:hover { color: var(--fg); }
   .lesson-edit input, .lesson-edit textarea, .instr-diff-section input { font-size: var(--fs-section); }
 }
 /* ---------- end of Lessons ---------- */
-
-/* ---------- Collaborators (plans/collaborators.md §5.1): the You card, the groups with their members and join requests, what is shared with this install, and the invite with its QR code. Nothing here is live: a peer online or a copy syncing is not an agent working, so no --live, no loop and no energy border. A status colour always sits beside its word and an icon; a relayed path is neutral ("Conectado por relay"), never warn. The page's one gradient is its primary action: "Activar" while off, "Invitar" while on. The empty state is `Empty` with the `collaborators` illustration (§14). ---------- */
-.collab-tone { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-2); }
-.collab-tone.tone-ok { color: var(--ok); }
-.collab-tone.tone-warn { color: var(--warn); }
-.collab-tone.tone-bad { color: var(--bad); }
-.collab-tone.tone-idle { color: var(--idle); }
-.collab-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-full); background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--fg-2); font-size: var(--fs-small); font-weight: var(--fw-strong); }
-.collab-you-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 16px 22px; }
-.collab-you-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.collab-you-who .collab-avatar { width: 40px; height: 40px; font-size: var(--fs-section); }
-.collab-endpoint-id { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
-.collab-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.collab-group-title { display: inline-flex; align-items: baseline; gap: 10px; min-width: 0; }
-.collab-count { flex: none; color: var(--fg-3); font-size: var(--fs-small); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
-.collab-member { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--line); }
-.collab-member:first-child { border-top: 0; }
-.collab-member-names { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
-.collab-member-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
-.collab-presence { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--fg-2); }
-.collab-requests { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.collab-request-actions { display: flex; gap: 8px; }
-.collab-pending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; }
-.collab-person-name { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--fs-section); font-weight: var(--fw-strong); }
-.collab-install { display: flex; flex-direction: column; gap: 4px; padding-left: 42px; }
-.collab-share { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
-.collab-share:first-child { border-top: 0; }
-.collab-share-main { display: flex; flex: 1 1 320px; flex-direction: column; gap: 3px; min-width: 0; }
-.collab-share-key { overflow-wrap: anywhere; }
-.collab-sync { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.collab-share-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
-/* The invite: the QR code (dark on light in both themes, .qr) beside its text, the standing warning under both */
-.collab-invite { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 16px 22px; }
-.collab-invite-code .qr { width: 248px; height: 248px; }
-.collab-invite-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.collab-invite-area { width: 100%; font-family: var(--mono); font-size: var(--fs-small); line-height: 1.5; overflow-wrap: anywhere; resize: vertical; }
-.collab-invite-warn { grid-column: 1 / -1; }
-@media (max-width: 900px) {
-  .collab-you-body, .collab-invite { grid-template-columns: minmax(0, 1fr); }
-  .collab-install { padding-left: 0; }
-  .collab-invite-code { justify-self: center; }
-  .collab-invite-code .qr { width: min(280px, 100%); height: auto; aspect-ratio: 1; }
-  .collab-invite-area { font-size: var(--fs-section); }
-  .collab-share-actions { justify-content: flex-start; }
-}
-/* ---------- end of Collaborators ---------- */
 
 /* ---------- Settings: eight groups, sections, details and search (plans/settings-ia.md) ----------
    The nav holds the search, then the eight groups as one tablist (.settings-nav-item, no group headings).
@@ -3085,8 +3029,12 @@ a.cont-from:hover { color: var(--fg); }
 .servers-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 /* ---------- end of Servers in the shell ---------- */
 
-/* ---------- Servers (plans/claudio-servers.md §12.1): the list, the dialogs that pair, edit and test, and the sections that let another Claudio connect. Nothing here is live but "Reconnecting" and "Testing" (braille spinner). A status word is `.collab-tone`. The page's one gradient is "Add a server". ---------- */
-.server-status { font-size: var(--fs-small); }
+/* ---------- Servers (plans/claudio-servers.md §12.1): the list, the dialogs that pair, edit and test, and the sections that let another Claudio connect. Nothing here is live but "Reconnecting" and "Testing" (braille spinner). A status word is `.server-status` with a `.tone-*` class (colour, icon and word). The page's one gradient is "Add a server". ---------- */
+.server-status { min-width: 0; color: var(--fg-2); font-size: var(--fs-small); }
+.server-status.tone-ok { color: var(--ok); }
+.server-status.tone-warn { color: var(--warn); }
+.server-status.tone-bad { color: var(--bad); }
+.server-status.tone-idle { color: var(--idle); }
 .server-row-name, .server-hub-name, .server-pair-name { font-weight: var(--fw-strong); }
 .server-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; min-width: 0; padding: 14px 0; border-top: 1px solid var(--border); }
 .server-row-main { display: flex; flex: 1 1 160px; flex-direction: column; gap: 4px; min-width: 0; }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { alignmentPositions, dataCodewords, encodeQr, formatBits, MAX_QR_VERSION, reedSolomon, versionBits } from '../src/lib/qr.ts';
 
-// The QR encoder of docs/plans/collaborators.md §8: byte mode, level M, versions 1 to 40. Every code
+// The QR encoder of lib/qr.ts: byte mode, level M, versions 1 to 40. Every code
 // is read back by a decoder written from the standard's tables, not from the encoder's layout code,
 // so a module drawn in the wrong place fails the Reed-Solomon check of its block.
 
@@ -153,8 +153,8 @@ test('codes of every size read back as their text', () => {
   const samples = [
     'claudio',
     'https://claudio-test.tail0000.ts.net:8443',
-    // An invite: a ticket, the group, the owner and a one-time secret, about what the API hands out
-    `claudio-invite:${'a1b2c3d4e5f6'.repeat(40)}`,
+    // A long token, past the version the app draws by default
+    `claudio-token:${'a1b2c3d4e5f6'.repeat(40)}`,
     'ñ · 漢字 · ✓ '.repeat(30),
     'z'.repeat(1200),
     'q'.repeat(2331),

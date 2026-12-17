@@ -114,12 +114,6 @@
     "portFromEnv": "El puerto lo fija CLAUDIO_LAN_PORT donde se ejecuta Claudio, así que no se puede cambiar aquí.",
     "bindFromEnv": "Las interfaces las fija CLAUDIO_LAN_BIND donde se ejecuta Claudio, así que no se pueden cambiar aquí."
   },
-  "collaborators": {
-    "sync": {
-      "forbidden": "El propietario ya no comparte este proyecto con esta instalación: se dejó de compartir o se quitó esta instalación del grupo",
-      "failed": "La última descarga ha fallado"
-    }
-  },
   "decisions": {
     "demoted": {
       "title": "{{point}} ha vuelto a Sombra",

@@ -7,7 +7,6 @@ import enAuditRoutes from './locales/en/auditRoutes.json';
 import enChanges from './locales/en/changes.json';
 import enChecks from './locales/en/checks.json';
 import enChats from './locales/en/chats.json';
-import enCollaborators from './locales/en/collaborators.json';
 import enComponents from './locales/en/components.json';
 import enConfig from './locales/en/config.json';
 import enConnectors from './locales/en/connectors.json';
@@ -44,7 +43,6 @@ import esAuditRoutes from './locales/es/auditRoutes.json';
 import esChanges from './locales/es/changes.json';
 import esChecks from './locales/es/checks.json';
 import esChats from './locales/es/chats.json';
-import esCollaborators from './locales/es/collaborators.json';
 import esComponents from './locales/es/components.json';
 import esConfig from './locales/es/config.json';
 import esConnectors from './locales/es/connectors.json';
@@ -117,7 +115,6 @@ export const en = {
   documents: enDocuments,
   suggestion: enSuggestion,
   webhooks: enWebhooks,
-  collaborators: enCollaborators,
   // Keyed by route (`POST /chats/:id/stop`), flat: read with keySeparator and nsSeparator off
   auditRoutes: enAuditRoutes,
 };
@@ -165,7 +162,6 @@ export const es = {
   documents: esDocuments,
   suggestion: esSuggestion,
   webhooks: esWebhooks,
-  collaborators: esCollaborators,
   auditRoutes: esAuditRoutes,
 } satisfies Shape<typeof en>;
 
