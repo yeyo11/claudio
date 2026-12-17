@@ -5,7 +5,9 @@ use iroh::endpoint::SendStream;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use crate::capacity::Capacity;
 use crate::devlist::Entry;
+use crate::forward::ApiRange;
 use crate::keys::{DeviceCert, hexb};
 use crate::profile::Op;
 use crate::state::KnownAddrs;
@@ -69,6 +71,13 @@ pub enum Ctl {
     /// The person's profile key, for a device enrolled without the person key.
     ProfileKey {
         key: Id,
+    },
+    /// What the sender's core reported: the API range it answers forwarded requests with (none
+    /// while it does not serve them) and its capacity. Sent at the start of a session and with the
+    /// heartbeat after each change; only the person's own devices receive it.
+    Status {
+        api: Option<ApiRange>,
+        capacity: Option<Capacity>,
     },
 }
 
