@@ -18,12 +18,16 @@ function main() {
   if (git('rev-parse', '--is-inside-work-tree').stdout?.trim() !== 'true') return;
   const current = git('config', '--get', 'core.hooksPath');
   const value = current.status === 0 ? current.stdout.trim() : '';
-  // The same hooks by an absolute path: this checkout's, or the main checkout's seen from a worktree
+  if (value === WANTED) return;
+  // Our hooks by an absolute path work in one checkout and go wrong in the others: every worktree then
+  // runs the hooks the main checkout has checked out, which can ask for gates its own .sluice.toml
+  // does not have (a push was refused that way on 2026-12-17). Relative, git resolves them per worktree.
   const top = git('rev-parse', '--show-toplevel').stdout?.trim() ?? '';
   const common = git('rev-parse', '--path-format=absolute', '--git-common-dir').stdout?.trim() ?? '';
-  const ours = new Set([WANTED, join(top, WANTED), join(dirname(common), WANTED)]);
-  if (value && ours.has(resolve(top, value))) return;
-  if (ours.has(value)) return;
+  if (value && [join(top, WANTED), join(dirname(common), WANTED)].includes(resolve(top, value))) {
+    console.log(`git-hooks: core.hooksPath is ${value}, an absolute path, so every worktree runs that checkout's hooks instead of its own. Run: git config core.hooksPath ${WANTED}`);
+    return;
+  }
   if (value) {
     console.log(`git-hooks: core.hooksPath is ${value}, not ${WANTED}; left as it is. The pre-commit and pre-push checks run only if those hooks call Sluice (docs/development.md).`);
     return;

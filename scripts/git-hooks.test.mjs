@@ -38,8 +38,18 @@ test('hooks a clone already chose are left alone, and only reported when they ar
   assert.equal(c.hooksPath(), '/somewhere/else');
   assert.match(run.stdout, /left as it is/);
 
+  assert.equal(c.git('config', 'core.hooksPath', '.githooks').status, 0);
+  assert.equal(c.prepare().stdout, '', 'the relative path is what it wants, and says nothing');
+});
+
+test('our hooks by an absolute path are kept, with the relative command that lets each worktree run its own', (t) => {
+  const c = clone(t);
   c.git('config', 'core.hooksPath', join(c.dir, '.githooks'));
-  assert.equal(c.prepare().stdout, '', 'the same hooks by an absolute path say nothing');
+  const run = c.prepare();
+  assert.equal(run.status, 0);
+  assert.equal(c.hooksPath(), join(c.dir, '.githooks'), 'a value the clone chose is not rewritten');
+  assert.match(run.stdout, /every worktree runs that checkout's hooks/);
+  assert.match(run.stdout, /git config core\.hooksPath \.githooks/);
 });
 
 test('in CI the install leaves git alone', (t) => {

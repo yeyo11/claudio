@@ -177,7 +177,11 @@ CI runs `pnpm test` in parts through the same script
 
 `pnpm install` points a clone at the hooks (`core.hooksPath=.githooks`) when it has none.
 `scripts/git-hooks.mjs`, the root `prepare` script, does nothing in CI, outside a git checkout, or
-when the clone already chose its hooks, and only reports a `core.hooksPath` set to something else. A
+when the clone already chose its hooks, and only reports a `core.hooksPath` set to something else.
+Keep the path relative. Git resolves a relative `.githooks` in each worktree, so a worktree runs the
+hooks that match its own `.sluice.toml`. An absolute path makes every worktree run the main
+checkout's hooks, which can ask for gates a branch doesn't have; the script says so and prints the
+command. A
 clone with no hooks pushed three of its nine pushes on 2026-12-16 with no Sluice pass at all. A
 tree that already passed is answered from the cache, so several agents verifying the same commit
 run it once. Without `sluice` on the `PATH` the hooks do nothing. An agent verifies with Sluice's

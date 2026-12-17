@@ -24,6 +24,13 @@ the wait for `verify` was the bottleneck. A `verify` without e2e took 374 s at p
   its copied manifests. A `core.hooksPath` set to anything else (`sluice hooks on`, a hook manager)
   is left alone and only reported. On 2026-12-16, 3 of one clone's 9 pushes reached CI with no
   Sluice pass, because the clone had no hooks.
+
+  The path must stay relative. On 2026-12-17 this branch's own push was refused, because the clone
+  had `core.hooksPath` as an absolute path to the main checkout's `.githooks`. Every worktree then
+  ran the main checkout's pre-push hook, which still asked for the old `test` gate. A relative
+  `.githooks` is resolved in each worktree, so each one runs the hooks that match its own
+  `.sluice.toml`, before and after a change to the gates. The script reports an absolute path to our
+  hooks with the command that fixes it, and doesn't rewrite a value the clone chose.
 - **Commit light, push complete (L2).** A commit verifies `lint` and `typecheck`, what `verify`
   runs with no gate list. The pre-push gates run once, on the tree that is pushed: the pre-push hook
   runs them side by side and refuses a push whose tree has no pass. CLAUDE.md, CONTRIBUTING.md and
