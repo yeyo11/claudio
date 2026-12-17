@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T20:00:00Z
+updated_at: 2026-12-17T20:30:00Z
 tags:
     - plan
     - ci
@@ -446,8 +446,13 @@ cancellation, so neither ran. The steps after it show no start at all.
 ### Left open
 
 - **The cause of the shard that hung (49989813113).** Not reproduced and not found. The next one
-  stops at 16 min with its phase named, the processes of the run listed and `e2e.log` uploaded:
-  read that first (`gh run download <id> -n e2e-screenshots-<k>`).
+  stops with its phase named, the processes of the run listed and `e2e.log` uploaded: read that
+  first (`gh run download <id> -n e2e-screenshots-<k>`). Since #274 it stops within about 7.7 min of
+  the run's start rather than 16, because a run's limit follows its predicted seconds and a spec's
+  its recorded time ([decisions/e2e-two-parts-per-shard.md](../decisions/e2e-two-parts-per-shard.md)).
+- **`chats.spec`, under two parts a shard (#274).** It wrote three transcripts and read `/chats` at
+  once, but the listing trusts the transcripts watcher, which on the loaded runner had not reported
+  them yet. The spec now waits for them, up to 10 s.
 
 - **The installer's own downloads.** `install.sh` (pinned by checksum) fetches the manifest and the
   binary with a bare `curl -fsSL`, with no retry. A TLS blip there would still fail a shard. It has not
@@ -456,4 +461,4 @@ cancellation, so neither ran. The steps after it show no start at all.
 
 ## Related
 
-[[plans/ci-flaky-tests-2026-11-09.md]] · [[collaborators.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]
+[[plans/ci-flaky-tests-2026-11-09.md]] · [[decisions/e2e-two-parts-per-shard.md]] · [[collaborators.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]

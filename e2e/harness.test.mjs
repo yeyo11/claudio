@@ -560,16 +560,6 @@ test('SIGTERM to a sharded run closes every shard’s browser and server', { ski
   assert.deepEqual(r.sandboxLeft, []);
 });
 
-test('the run limit of a sharded run closes every shard’s browser and server', { skip }, async () => {
-  // A spec that hangs in each shard, both within their own limit: only E2E_TIMEOUT in the parent ends them
-  const r = await run({ specs: { 'hang-a.spec.mjs': hang, 'hang-b.spec.mjs': hang }, env: { E2E_SHARDS: '2', E2E_SPEC_TIMEOUT: '600000', E2E_TIMEOUT: '30000' }, beforeEnd: () => {} });
-  assert.equal(r.code, 1, r.output);
-  assert.match(r.output, /the e2e run exceeded 30s/);
-  assert.ok(r.during.length > 0);
-  assert.deepEqual(r.survivors, { chrome: [], server: false });
-  assert.deepEqual(r.sandboxLeft, []);
-});
-
 test('outside CI the runner refuses to start unless inside a Sluice job or with E2E_ALLOW_LOCAL=1, and starts nothing', { skip }, async () => {
   const spec = probes['a.spec.mjs'];
   // This test itself runs inside Sluice's `test` gate, whose SLUICE_JOB the refused runs must not see
@@ -591,18 +581,18 @@ test('outside CI the runner refuses to start unless inside a Sluice job or with 
   assert.equal(queued.code, 0, queued.output);
 });
 
-test('a CI shard split in two parts: a hang fails by name at its recorded time’s limit, one that keeps its own at the run’s derived limit', { skip }, async () => {
+test('a CI shard split in two parts: a hang fails by name at its recorded time’s limit, one that keeps its own at the run’s derived limit, and every part’s browser and server close', { skip }, async () => {
   // CI's shape: E2E_SHARD=k/N with E2E_SHARDS=2. Each part gets one spec. a-hang has a recorded second,
   // so it is held to the floor (3 s here) whatever it declares; b-hang keeps its declared 600 s, so only
-  // the part's run limit, 1 × its 1 s predicted + 45 s, can end it. The margin leaves the API and
-  // Chrome room to boot on a loaded machine, as in the run-limit test above
+  // the part's run limit, 1 × its 1 s predicted + 30 s, can end it. The margin leaves the API and
+  // Chrome room to boot on a loaded machine
   const fixed = `export const fixedTimeout = true;\n${hang}`;
   let merged = null;
   let parts = [];
   const r = await run({
     specs: { 'a-hang.spec.mjs': hang, 'b-hang.spec.mjs': fixed },
     timings: { 'a-hang.spec.mjs': 1, 'b-hang.spec.mjs': 1 },
-    env: { E2E_SHARD: '1/1', E2E_SHARDS: '2', E2E_SPEC_TIMEOUT: '600000', E2E_SPEC_TIMEOUT_MIN: '3000', E2E_TIMEOUT_FACTOR: '1', E2E_TIMEOUT_MARGIN: '45000', E2E_TIMINGS: 'DIR/out/timings-1.json' },
+    env: { E2E_SHARD: '1/1', E2E_SHARDS: '2', E2E_SPEC_TIMEOUT: '600000', E2E_SPEC_TIMEOUT_MIN: '3000', E2E_TIMEOUT_FACTOR: '1', E2E_TIMEOUT_MARGIN: '30000', E2E_TIMINGS: 'DIR/out/timings-1.json' },
     beforeEnd: () => {},
     after: (dir) => {
       const out = join(dir, 'out');
@@ -612,11 +602,12 @@ test('a CI shard split in two parts: a hang fails by name at its recorded time�
   });
   assert.equal(r.code, 1, r.output);
   assert.match(r.output, /- 2 parts in parallel/);
+  assert.ok(r.during.length > 0, 'a Chrome was running while the specs hung');
   assert.match(r.output, /✗ a-hang\.spec\.mjs\n  a-hang\.spec\.mjs took longer than 3s\n  its limit: 3 × its 1 s in e2e\/timings\.json/);
-  assert.match(r.output, /\[part \d\] the e2e run exceeded 46s \(1 × 1 s predicted \+ 45 s \(E2E_TIMEOUT_FACTOR, E2E_TIMEOUT_MARGIN\)\) in spec b-hang\.spec\.mjs/);
+  assert.match(r.output, /\[part \d\] the e2e run exceeded 31s \(1 × 1 s predicted \+ 30 s \(E2E_TIMEOUT_FACTOR, E2E_TIMEOUT_MARGIN\)\) in spec b-hang\.spec\.mjs/);
   // The runner's own limit ended it, not the watchdog's 30 s later nor the parent's after that
   assert.doesNotMatch(r.output, /watchdog: /);
-  assert.ok(r.seconds < 46 + 25, `the run ended ${r.seconds.toFixed(1)} s after it started`);
+  assert.ok(r.seconds < 31 + 25, `the run ended ${r.seconds.toFixed(1)} s after it started`);
   assert.deepEqual(parts, ['timings-1.json'], 'one timings file for the shard, its parts folded in');
   assert.deepEqual(merged, {}, 'neither spec passed, so neither has a time');
   assert.deepEqual(r.survivors, { chrome: [], server: false });
