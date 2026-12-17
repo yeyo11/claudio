@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -47,6 +48,25 @@ const PORTS_PER_RUN = 4;
 // E2E_HARNESS_PORT pins the first one, for a machine where only some ports are free to take
 let nextPort = Number(process.env.E2E_HARNESS_PORT) || 8900 + (process.pid % 25) * PORTS_PER_RUN * 2;
 
+function portFree(port) {
+  return new Promise((done) => {
+    const server = createServer();
+    server.once('error', () => done(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => done(true)));
+  });
+}
+
+/** The next PORTS_PER_RUN consecutive ports nothing on the machine holds: the range above can reach one another program serves on (a local S3 on 9000). */
+async function takePorts() {
+  for (;;) {
+    const first = nextPort;
+    nextPort += PORTS_PER_RUN;
+    let free = true;
+    for (let p = first; p < first + PORTS_PER_RUN && free; p++) free = await portFree(p);
+    if (free) return first;
+  }
+}
+
 /**
  * Runs the real runner over one spec, or over `specs` (file name → source). `beforeEnd(ctx)` is
  * called once the spec says it started (a file it writes), while the browser is up.
@@ -59,8 +79,7 @@ async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}
   mkdirSync(specs);
   const ready = join(dir, 'ready');
   for (const [name, source] of Object.entries(sources)) writeFileSync(join(specs, name), source.replaceAll('READY', JSON.stringify(ready)));
-  const port = nextPort;
-  nextPort += PORTS_PER_RUN;
+  const port = await takePorts();
   const child = spawn(process.execPath, [runner], {
     // A shard set for the job that runs this test (CI's matrix) is not the test's to inherit
     env: { ...process.env, E2E_ALLOW_LOCAL: '1', E2E_SHARD: '', E2E_SHARDS: '', TMPDIR: tmp, E2E_SPECS_DIR: specs, E2E_PORT: String(port), ...env },
