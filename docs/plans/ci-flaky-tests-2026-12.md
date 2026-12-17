@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T15:00:00Z
+updated_at: 2026-12-17T18:00:00Z
 tags:
     - plan
     - ci
@@ -40,6 +40,7 @@ harsher share of CPU than CI's 4-vCPU runner with four packages testing at once.
 | `apps/api/test/accounts.test.ts`, "refreshing reads the CLI itself…" (ENOENT on an account's `secret`) | 43761065257 | The same race: a removal whose `rm` failed had already deleted the secret and kept the record, a ghost the next refresh read. | Fixed with the one above, in #234. |
 | `packages/core/test/chat-delivery.test.ts`, S-10 (ENOTEMPTY removing the data dir) | 49862023737 | Product: `Core.shutdown()` resolved with a save of `accounts.json` still under way. | Fixed in #235. |
 | `packages/core/test/live-chat-guards.test.ts`, "holds the first message until the guard has armed" | 49834109805 | Test: it polled for a state that lives only while the process does. | Fixed in #237. |
+| `packages/core/test/parked-holds.test.ts`, "an adopted chat's CLI keeps calling the API with its old token…" | 49978602172, 49971874584, 49862023737 | Test: it read the CLI's `/proc/<pid>/environ` while the CLI was still in its `execve`, when the file reads empty. | Fixed here, see below. |
 | `packages/core/test/limit-holds.test.ts`, "a wait for a reset days away sleeps…" | 43694514861 | The test compared the next look with now instead of with the last look. | Fixed by #144 (2026-11-15), the day of the run, which did not have it yet. |
 
 ### Accounts: the removal raced every listing
@@ -189,6 +190,41 @@ restart, which is the ground of the watchdog race #223 fixed. It is taken below.
 - **Proved.** With the forced delay kept, the test passed 3 of 3 alone and 20 of 20 under load. In
   every run one child answered `adopted` and the late one `held`. With the delay taken out, the whole
   file passed 20 of 20 under load (all 15 tests each time).
+
+### Parked holds: the CLI's environment read in the middle of its exec
+
+- **Seen.** "an adopted chat's CLI keeps calling the API with its old token…"
+  (`packages/core/test/parked-holds.test.ts`) failed at its first assertion,
+  `token.startsWith(CHAT_TOKEN_PREFIX)`, in `unit-core (1/2)` of runs 49978602172, 49971874584 and
+  49862023737, and passed on other runs of the same trees. The test reads the token the way the CLI
+  holds it, from `/proc/<cli pid>/environ`. The read did not throw, so the file was there and its
+  content had no `CLAUDIO_API_TOKEN=agc_…` in it.
+- **Not a neighbour.** Each test file runs in its own process. The test has its own `tempConfig()`
+  data dir, and the CLI's environment is built in `ChatManager` from the server's, with any inherited
+  `CLAUDIO_API_TOKEN` deleted and a freshly minted one set. Nothing another test does reaches it.
+- **Cause.** The test's. The wrapper writes the CLI's `pid` file right after its fork, before the
+  CLI's program runs, and `parked.cli()` accepts that pid as soon as its parent is the wrapper. The
+  fixture CLI starts through `#!/usr/bin/env node`, so the pid goes through two `execve`s. While the
+  kernel replaces a process's image, `/proc/<pid>/environ` reads **empty**: the new memory map is in
+  place before its environment bounds are set. A probe (a background job started by `sh` and read in
+  a loop from the moment its pid is written) saw this in every run: about 1 ms after the fork, after
+  reads that held the token, with `/proc/<pid>/exe` already `node`. That window lasts microseconds
+  when the CPU is free. On a loaded runner the exec can be preempted inside it, and the test's single
+  read landed there.
+- **The product is right.** It never reads the token back from the process. A token is checked
+  against the hash in the process's row, bound to the pid and the start time. Neither changes across
+  an exec. `claudioChildren()` (`processes.ts`) also reads `environ`, as a snapshot. A process caught
+  mid-exec is left out of that one listing, which errs on the safe side.
+- **Reproduced.** Unforced, the test passed 10 of 10 on one CPU with four busy loops. By the time
+  `start()` returns, the exec is usually over. Forced: the CLI was started through a shim that sleeps
+  100 ms and then `exec`s the fixture, the CLI's pid was taken the moment it was forked, and the
+  test's read was repeated for 400 ms with the same assertion on each read. The test failed 5 of 5,
+  each time on a read with no token.
+- **Fix.** Before it reads the environment, the test waits until the CLI has written to its output.
+  A line there means the process runs its own program, past every exec. The assertion is unchanged.
+- **Proved.** The same forced reproduction, with the wait added, passed 25 of 25 on one CPU with four
+  busy loops. The whole file passed 20 of 20 on two CPUs with four busy loops (all 11 tests each
+  time).
 
 ## The browser half
 

@@ -254,6 +254,9 @@ test('an adopted chat\'s CLI keeps calling the API with its old token: refused b
   const chat = before.start({ prompt: 'SLEEP 3', cwd: config.workspaceDir });
   const parked = (await until(() => before.parked.held()[0], (p) => p !== undefined, 'the parked process')) as ParkedProcess;
   const cli = await until(() => parked.cli(), (c) => c !== null, 'the CLI pid');
+  // The wrapper writes the pid right after its fork, before the exec: while the kernel replaces the
+  // image, /proc/<pid>/environ reads empty. A line on its output means the CLI runs its own program
+  await until(() => readFileSync(join(parked.dir, PARKED_FILES.output), 'utf8'), (out) => out.length > 0, 'the CLI to have written');
   // The token as the CLI holds it, from its own environment: the only place it ever is
   const token = /CLAUDIO_API_TOKEN=(agc_[^\0]+)/.exec(readFileSync(`/proc/${String(cli?.pid)}/environ`, 'utf8'))?.[1] ?? '';
   assert.ok(token.startsWith(CHAT_TOKEN_PREFIX));
