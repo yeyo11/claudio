@@ -166,7 +166,6 @@ function serverEnv() {
     CLAUDIO_AUTH_MODE: 'none',
     CLAUDIO_UPDATE_CHECK: 'off',
     CLAUDIO_TUNNEL: 'off',
-    CLAUDIO_COLLAB_PRESET: 'minimal',
     CLAUDIO_FAKE_CLI_LOG: join(sandbox, 'fake-cli.jsonl'),
     FAKE_STATE_DIR: dirs.data,
   };

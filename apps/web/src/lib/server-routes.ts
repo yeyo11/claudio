@@ -27,7 +27,6 @@ const SHARED_PAGES: ReadonlySet<string> = new Set([
   '/schedules/new',
   '/terminals',
   '/usage',
-  '/collaborators',
 ]);
 
 /** Settings sections that describe the hub's own reachability and sign-in, not the selected server's */
@@ -44,17 +43,15 @@ const HUB_ONLY_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
  * Pages that name a record, each with the list it belongs to and the API read that says whether a
  * server has it. The read is the lightest one the record has (no read writes, none starts a
  * session); a project page reads the project's docs registry, the cheapest route that answers 404
- * for a project that is not there. Shared projects of a collaborator belong to the person's own
- * peers, not to a server, so they have no read and go to their list.
+ * for a project that is not there.
  */
-const RECORD_PAGES: ReadonlyArray<{ page: RegExp; list: string; read: ((id: string) => string) | null }> = [
+const RECORD_PAGES: ReadonlyArray<{ page: RegExp; list: string; read: (id: string) => string }> = [
   { page: /^\/chats\/([^/]+)(?:\/changes)?$/, list: '/chats', read: (id) => `/chats/${id}?limit=1` },
   { page: /^\/tasks\/([^/]+)(?:\/changes)?$/, list: '/tasks', read: (key) => `/work-items/by-key/${key}` },
   { page: /^\/orchestration\/([^/]+)(?:\/changes|\/tasks\/[^/]+\/changes)?$/, list: '/orchestration', read: (id) => `/orchestrations/${id}` },
   { page: /^\/projects\/([^/]+)\/assistant$/, list: '/projects', read: (id) => `/projects/${id}/docs` },
   { page: /^\/schedules\/([^/]+)\/edit$/, list: '/schedules', read: (id) => `/schedules/${id}` },
   { page: /^\/terminals\/([^/]+)$/, list: '/terminals', read: (id) => `/terminals/${id}` },
-  { page: /^\/collaborators\/shared\/[^/]+\/[^/]+$/, list: '/collaborators', read: null },
 ];
 
 /** The record a page names: the page, its list, and the read of it (an API path), null when it has none */
@@ -83,7 +80,7 @@ export function recordOf(path: string): RecordRoute | null {
     const match = page.exec(pathname);
     if (!match) continue;
     const id = match[1] === undefined ? null : segment(match[1]);
-    return { page: pathname, list, read: read && id ? read(id) : null };
+    return { page: pathname, list, read: id ? read(id) : null };
   }
   return null;
 }

@@ -39,7 +39,6 @@ test('without asking the other server, a page that names a record goes to its li
     ['/projects/p1/assistant', '/projects'],
     ['/schedules/s1/edit', '/schedules'],
     ['/terminals/7', '/terminals'],
-    ['/collaborators/shared/peer/share', '/collaborators'],
   ];
   for (const [path, list] of lists) assert.equal(mapRoute(path, 'srv_1'), list, path);
   for (const path of ['/nowhere', '/chats/c1/elsewhere', '/projects/p1']) assert.equal(mapRoute(path, 'srv_1'), '/', path);
@@ -52,7 +51,6 @@ test('each record page names the read that says whether a server has it', () => 
   assert.equal(recordOf('/projects/p1/assistant')?.read, '/projects/p1/docs');
   assert.equal(recordOf('/schedules/s1/edit')?.read, '/schedules/s1');
   assert.equal(recordOf('/terminals/7')?.read, '/terminals/7');
-  assert.equal(recordOf('/collaborators/shared/peer/share')?.read, null);
   // An id goes back as one encoded segment, never as a way out of the record's route
   assert.equal(recordOf('/chats/a%20b')?.read, '/chats/a%20b?limit=1');
   assert.equal(recordOf('/chats/%2E%2E')?.read, null);
@@ -84,7 +82,6 @@ test('a record page stays on the other server when that server has the record, r
 test('a record the other server lacks sends the switch to its list; a page with no record is not read at all', async () => {
   const remote = serverWith([]);
   assert.equal(await routeOnServer('/tasks/AGN-1', 'srv_1', remote.exists), '/tasks');
-  assert.equal(await routeOnServer('/collaborators/shared/peer/share', 'srv_1', remote.exists), '/collaborators');
   assert.equal(await routeOnServer('/chats', 'srv_1', remote.exists), '/chats');
   assert.equal(await routeOnServer('/servers', 'srv_1', remote.exists), '/');
   assert.equal(await routeOnServer('/nowhere', 'srv_1', remote.exists), '/');

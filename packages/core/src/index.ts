@@ -147,10 +147,7 @@ import { childEnv, useVaultForChildren } from './child-env.ts';
 import { SecretVault } from './secret-vault.ts';
 import { LoginService } from './setup/logins.ts';
 import { setupMethods } from './setup/methods.ts';
-import { CollabStore, Db } from './db.ts';
-import { CollaboratorsService, collabHostSettings } from './collab/index.ts';
-import type { AgentReadChat, AgentReadDecision } from './collab/agent-access.ts';
-import { liveChatsOf } from './collab/readers.ts';
+import { Db } from './db.ts';
 import { ChatUploads } from './chat-uploads.ts';
 import { HealthMonitor, HealthService } from './health-service.ts';
 import { permissionEvents, runRef, runRefOr, SessionsWatcher } from './event-sources.ts';
@@ -175,7 +172,7 @@ import { TranscriptFolds } from './transcript-folds.ts';
 import { lanesRoot } from './evals/lanes.ts';
 import { PermissionBroker } from './permissions.ts';
 import { PushService, riskLine } from './push.ts';
-import { claudioMcp, claudioMcpSync, collabMcpSync, dynamicClaudioServer, assistantChatOptions, type ClaudioMcpIdentity, type ClaudioMcpLaunch, type AssistantChatOptions, type CollabMcpLaunch } from './claudio-mcp.ts';
+import { claudioMcp, claudioMcpSync, chatMcpSync, dynamicClaudioServer, assistantChatOptions, type ClaudioMcpIdentity, type ClaudioMcpLaunch, type AssistantChatOptions, type ChatMcpLaunch } from './claudio-mcp.ts';
 import { claudioAssistantPrompt } from './claudio-assistant-prompt.ts';
 import { ChatTools, ToolPresetStore, writeMcpConfigSync } from './chat-tools.ts';
 import { McpConfig } from './config/mcp.ts';
@@ -282,8 +279,6 @@ export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } f
 export { runsIn, SUBSYSTEMS, type Subsystem } from './subsystems.ts';
 export { installProcessGuards } from './launcher/process-guards.ts';
 export { ChatRetention, type RetainedChat } from './chat-retention.ts';
-export { CollaboratorsError } from './collab/index.ts';
-export { agentReadScope, type AgentReadRefusal } from './collab/agent-access.ts';
 export { WorkspaceRefusal } from './workspaces/index.ts';
 export * from './openai/index.ts';
 export { parseGuardOverride } from './guards/settings.ts';
@@ -486,8 +481,6 @@ export class Core {
   readonly security: AuthStore;
   /** The person's own shells: opened by them, never driven by an agent. See docs/plans/terminal.md */
   readonly terminals: TerminalService;
-  /** Teammates' Claudios sharing projects read only, peer to peer (docs/plans/collaborators.md) */
-  readonly collaborators: CollaboratorsService;
   /**
    * The settings that change at runtime (`app-settings.json` under the environment), and the exact
    * hosts answered beside the allowlist. What applies now is read here, never from `config`
@@ -906,7 +899,7 @@ export class Core {
     this.runtime.defaults = this.appSettings;
     this.runtime.permissions = this.permissions;
     this.runtime.assistantLaunch = (marker) => this.assistantChatLaunch(marker);
-    this.runtime.agentReadsLaunch = (chat) => this.agentReadsLaunch(chat);
+    this.runtime.chatMcpLaunch = (chat) => this.chatMcpLaunch(chat);
     this.runtime.claudioServer = (chat) => this.claudioServer(chat);
     this.workspaces = new Workspaces({
       sql: this.db.connection,
@@ -1170,10 +1163,6 @@ export class Core {
       memberChat: (chatId) => this.memberChat(chatId),
       guardsForChat: (cwd, opts) => this.guardsForChat(cwd, opts),
       compact: (chat) => this.context.availability(chat),
-      teammateReads: (chatId) => {
-        const decision = this.agentReadScope(chatId);
-        return 'scope' in decision ? decision.scope : null;
-      },
       typedCompact: (id, request) => this.context.sendTyped(id, request),
       transcriptRead: (id, entries) => this.context.sawEntries(id, entries),
       rewound: (chat, resumeSessionAt) => void this.lessonSignals.rewound({ chatId: chat.id, projectId: chat.project?.id ?? null }, resumeSessionAt),
@@ -1863,48 +1852,11 @@ export class Core {
     });
     // Shells a previous server left running (it was killed hard) end before any new one opens
     this.startSubsystem('terminalStrays', () => this.terminals.reapStrays());
-    // The serving side is handed reads only: nothing below can start a chat, a run or a flow
-    const projectOfDir = (dir: string): string | null => this.projectOf(resolve(dir)).project?.id ?? null;
     const transcriptFile = async (sessionId: string): Promise<string | null> => {
       const summary = await this.sessions.summary(sessionId);
       return summary ? join(config.projectsDir, summary.projectId, `${summary.id}.jsonl`) : null;
     };
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
-    this.collaborators = new CollaboratorsService({
-      config,
-      store: new CollabStore(this.db.connection),
-      vault: this.vault,
-      emit: (event) => this.events.emit(event),
-      projects: () => this.projectStore.list(),
-      projectSettings: this.projectSettingsStore,
-      ...collabHostSettings(),
-      log: (message) => console.warn(message),
-      sources: {
-        projects: () => this.projectStore.list(),
-        place: (dir) => this.repos.place(dir),
-        chats: () => this.db.loadChats().map((stored) => stored.record),
-        liveChats: () => liveChatsOf(this.runtime.list()),
-        transcriptFile,
-        memory: { list: (projectId) => this.memoryFiles(projectId) },
-        journal: this.journal,
-        documents: this.documents,
-        workItems: this.workItems,
-        uploadsOfChat: (chatId) => this.chatUploads.of(chatId),
-        uploads: this.uploads,
-        orchestrations: (projectId) =>
-          this.orchestrator
-            .list()
-            .filter((o) => !!o.finalResult && projectOfDir(o.cwd) === projectId)
-            .map((o) => ({ id: o.id, name: o.name, finalResult: o.finalResult ?? '', updatedAt: o.endedAt ?? o.createdAt })),
-        planDrafts: (projectId) =>
-          this.db.planDrafts(100).filter((draft) => {
-            const cwd = this.db.planDraft(draft.runId)?.cwd;
-            return !!cwd && projectOfDir(cwd) === projectId;
-          }),
-        events: { subscribe: (listener) => this.events.observe(listener) },
-      },
-    });
-    this.startSubsystem('collaborators', () => void this.collaborators.start().catch((error: unknown) => console.warn(`collab: ${errorMessage(error)}`)));
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,
@@ -1917,7 +1869,6 @@ export class Core {
       tunnel: this.tunnel,
       lan: this.lan,
       accounts: this.accounts,
-      collaborators: this.collaborators,
       projects: async () => {
         const records = this.projectStore.list();
         const settings = await this.projectSettingsStore.readAll(records);
@@ -2170,23 +2121,6 @@ export class Core {
       // Heard from the chat's stream: a closed database (shutting down) must not become the chat's error
       console.warn(`guard: the verdict on ${chatId} was not recorded: ${errorMessage(err)}`);
     }
-  }
-
-  /**
-   * Which teammates' copies a chat may read through its own token, or why none
-   * (docs/plans/collaborators-agent-access.md). Decided on the live process Claudio has for the chat:
-   * its marker, its permission mode now and the project it works in.
-   */
-  agentReadScope(chatId: string): AgentReadDecision {
-    const runtime = this.runtime.get(chatId);
-    const chat: AgentReadChat | null = runtime
-      ? {
-          assistant: !!runtime.claudioAssistant,
-          projectId: this.projectOf(resolve(runtime.workingDir || runtime.cwd)).project?.id ?? null,
-          permissionMode: runtime.permissionMode,
-        }
-      : null;
-    return this.collaborators.agentReadScope(chat);
   }
 
   projectOf(dir: string): { project: ChatProject | null; worktree: ChatWorktree | null } {
@@ -2469,38 +2403,23 @@ export class Core {
   private assistantChatLaunch(marker: ClaudioAssistantMarker): AssistantChatOptions {
     const project = marker.projectId ? this.projectStore.get(marker.projectId) : null;
     const scope = project ? { id: project.id, name: project.name, key: this.projectSettingsStore.stored(project.id, project.name)?.keyPrefix ?? '', path: project.path } : null;
-    // The assistant always asks before it runs anything (`assistantChatOptions`): its reads of teammates' copies hang on the switches alone
-    const decision = this.collaborators.agentReadScope({ assistant: true, projectId: null, permissionMode: 'manual' });
-    const reads = 'scope' in decision;
-    const launch = claudioMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets: reads ? ['claudio', 'collab'] : ['claudio'] });
-    const teammates = reads ? 'reads' : decision.refusal === 'assistant-off' ? 'off' : null;
-    return assistantChatOptions(launch, claudioAssistantPrompt(scope, marker.language, teammates));
+    const launch = claudioMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION });
+    return assistantChatOptions(launch, claudioAssistantPrompt(scope, marker.language));
   }
 
   /**
-   * Claudio's own server for a process of a chat that is not the assistant. The reads of teammates'
-   * copies are offered when its project opted in and its mode asks before running commands, decided
-   * again at every process and checked again by the API at every call
-   * (docs/plans/collaborators-agent-access.md); all of Claudio's tools when the person switched them
-   * on for the chat, which then obey the chat's permission mode.
+   * Claudio's own server for a process of a chat that is not the assistant: all of Claudio's tools
+   * when the person switched them on for the chat, which then obey the chat's permission mode.
    */
-  private agentReadsLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }): CollabMcpLaunch | null {
-    const toolsets = this.chatToolsets(chat.dir, chat.permissionMode, chat.claudioMcp);
-    if (!toolsets.length) return null;
-    return collabMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, chat.mcpConfig);
+  private chatMcpLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }): ChatMcpLaunch | null {
+    if (!chat.claudioMcp) return null;
+    return chatMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION }, chat.mcpConfig);
   }
 
   /** The same server for a live process, handed over with `mcp_set_servers`; null when it gets none. */
   private claudioServer(chat: { dir: string; permissionMode: PermissionMode; claudio: boolean } & ClaudioMcpIdentity): Record<string, unknown> | null {
-    const toolsets = this.chatToolsets(chat.dir, chat.permissionMode, chat.claudio);
-    if (!toolsets.length) return null;
-    return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, { chatId: chat.chatId, token: chat.token });
-  }
-
-  private chatToolsets(dir: string, permissionMode: PermissionMode, claudio: boolean): Array<'claudio' | 'collab'> {
-    const projectId = this.projectOf(resolve(dir)).project?.id ?? null;
-    const reads = 'scope' in this.collaborators.agentReadScope({ assistant: false, projectId, permissionMode });
-    return [...(claudio ? (['claudio'] as const) : []), ...(reads ? (['collab'] as const) : [])];
+    if (!chat.claudio) return null;
+    return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION }, { chatId: chat.chatId, token: chat.token });
   }
 
   async setCredentials(credentials: StoredCredentials): Promise<SystemInfo> {
@@ -4244,7 +4163,7 @@ export class Core {
    * Stops everything this core runs. What has to happen at once (every timer, every chat told to
    * stop) happens before it returns; the promise resolves once what was asked to end has ended and
    * the database is closed, which is what a process about to exit waits for. The evals, the
-   * terminals, the collaborators and the chats' processes each write rows on their way out, so the
+   * terminals and the chats' processes each write rows on their way out, so the
    * database closes after them, bounded by `SHUTDOWN_GRACE_MS`; a probe or host call left running
    * writes its config home after the server is gone (see `ChildProcesses`). A second call (a signal
    * during an in-app restart, a test that restarts a core) gets the first one's promise.
@@ -4306,14 +4225,13 @@ export class Core {
     const rotation = this.rotation.close();
     this.retention?.stop();
     const terminals = this.terminals.shutdown();
-    const collaborators = this.collaborators.dispose();
     this.workspaces.close();
     const chats = this.runtime.stopAll();
     // Each writes its last rows on its way out (the shells that ended, the evals cut short, a chat's
     // final execution), so the database waits for them; one that hangs does not hold the exit for ever
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      Promise.allSettled([evals, rotation, terminals, collaborators, chats, tunnel, lan, servers, decisionReviews]),
+      Promise.allSettled([evals, rotation, terminals, chats, tunnel, lan, servers, decisionReviews]),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
         timer.unref();

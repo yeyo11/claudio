@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CLAUDIO_MCP_COLLAB_TOOL_NAMES, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES } from '@claudio/mcp';
+import { CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES } from '@claudio/mcp';
 import { CAPABILITIES } from '@claudio/mcp/catalogue';
 import { claudioAssistantPrompt } from '../src/claudio-assistant-prompt.ts';
 
@@ -19,9 +19,9 @@ const section = (prompt: string): string[] => {
 };
 
 test('every capability line of the guide names a tool of the catalogue, and every tool has its line', () => {
-  const prompt = claudioAssistantPrompt(null, 'en', 'reads');
+  const prompt = claudioAssistantPrompt(null, 'en');
   const claims = section(prompt).filter((line) => line.startsWith('- '));
-  const known = new Set<string>([...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_COLLAB_TOOL_NAMES]);
+  const known = new Set<string>([...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES]);
   const named = claims.map((line) => /^- ([a-z_]+): \S/.exec(line)?.[1]);
   for (const [i, tool] of named.entries()) assert.ok(tool && known.has(tool), `the line "${claims[i]}" names no tool`);
   assert.deepEqual([...named].sort(), [...known].sort(), 'one line per tool, none missing');
@@ -29,16 +29,8 @@ test('every capability line of the guide names a tool of the catalogue, and ever
   for (const capability of CAPABILITIES) assert.ok(prompt.includes(`- ${capability.tool}: ${capability.says}`), capability.tool);
 });
 
-test("the teammates' reads are promised only while the assistant may make them", () => {
-  for (const teammates of ['off', null] as const) {
-    const lines = section(claudioAssistantPrompt(null, 'en', teammates));
-    assert.equal(lines.some((line) => line.startsWith('- collab_')), false, String(teammates));
-    assert.ok(lines.some((line) => line.startsWith('- launch_orchestration: ')), String(teammates));
-  }
-});
-
 test('the writes are listed apart from the reads, under the sentence that says the person allows each', () => {
-  const lines = section(claudioAssistantPrompt(null, 'es', null));
+  const lines = section(claudioAssistantPrompt(null, 'es'));
   const changing = lines.findIndex((line) => line.startsWith('Changing'));
   assert.ok(changing > 0);
   for (const tool of CLAUDIO_MCP_WRITE_TOOL_NAMES) assert.ok(lines.findIndex((line) => line.startsWith(`- ${tool}: `)) > changing, tool);

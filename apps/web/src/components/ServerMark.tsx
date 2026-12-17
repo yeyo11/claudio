@@ -26,8 +26,8 @@ const ICONS: Record<ServerStatus, LucideIcon> = {
 };
 
 /**
- * A status in its word, its tone and an icon, so colour never says it alone (the Collaborators
- * page's `.collab-tone`). Reconnecting is the one that moves: the braille spinner beside the verb.
+ * A status in its word, its tone and an icon, so colour never says it alone (`.server-status`).
+ * Reconnecting is the one that moves: the braille spinner beside the verb.
  * A server nobody has read yet (the hub keeps health in memory only) says nothing in the shell, and
  * "Not checked", neutral, where the page lists it (`unchecked`).
  */
@@ -36,7 +36,7 @@ export function ServerStatusWord({ status, unchecked = false }: { status: Server
   if (status === null) {
     if (!unchecked) return null;
     return (
-      <span className="collab-tone server-status" data-status="unchecked">
+      <span className="server-status" data-status="unchecked">
         <CircleDashed {...ICON_SM} />
         <span>{t('servers.status.unchecked')}</span>
       </span>
@@ -44,7 +44,7 @@ export function ServerStatusWord({ status, unchecked = false }: { status: Server
   }
   const Icon = ICONS[status];
   return (
-    <span className={`collab-tone server-status tone-${SERVER_TONE[status]}`} data-status={status}>
+    <span className={`server-status tone-${SERVER_TONE[status]}`} data-status={status}>
       {status === 'reconnecting' ? <Spinner /> : <Icon {...ICON_SM} />}
       <span>{t(`servers.status.${status}`)}</span>
     </span>

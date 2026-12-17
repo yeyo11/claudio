@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-17T03:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - mcp
     - assistant
@@ -14,15 +14,13 @@ Claudio ships a small MCP server, named **`claudio`**, so a chat can look things
 runs it: "how is AGN-12 going?", "why did the verification of orchestration 7 fail?". The CLI starts it
 from a config file Claudio hands over with `--mcp-config`, and it calls the REST API at
 `CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 28 read tools (CW-6, `memory_search` and `memory_get` of [memory-search.md](memory-search.md), `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, and `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md)), thirty-two
-write tools (CW-17, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)) and seven reads of
-teammates' shared copies (R13, [below](#teammates-shared-copies)). What they answer, how a large
+write tools (CW-17, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), and twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)). What they answer, how a large
 answer is cut and which routes they may call were set by
 [plans/regression-fixes-2026-10-29.md](plans/regression-fixes-2026-10-29.md) (D7, C5, C6). The spec is [plans/claudio-mcp-server.md](plans/claudio-mcp-server.md) (CW-6, epic
 [plans/claudio-assistant.md](plans/claudio-assistant.md)).
 
 It adds no screen and no route. The Claudio assistant's chat ([claudio-assistant.md](claudio-assistant.md))
-is what hands it to a chat, through the helper below; a chat of a project that lets its agents read
-what teammates share gets it too, with only the `collab_*` tools ([below](#teammates-shared-copies)).
+is what hands it to a chat, through the helper below.
 
 ## The one rule
 
@@ -111,7 +109,7 @@ the routes and the meaning of their key fields (a board column's `count` leaves 
   timers, modules, files or console; what the guest writes never reaches the JSON-RPC stream. Only
   strings cross the boundary.
 - **The routes** are the `GET` routes the curated reads declare (`routes`), built from them, so no
-  write, teammate read or export is on the list; a path's `:param` is one plain segment and the query
+  write or export is on the list; a path's `:param` is one plain segment and the query
   flat values. The server sends each request with the chat's token, which the program never sees,
   and names it `run_query` in `x-claudio-tool`.
 - **The answer** goes through the same budget as every tool ([below](#fields-of-the-list-tools)); one
@@ -225,8 +223,8 @@ is on, and the person's app adds what the expression means in words and its next
 [plans/claudio-servers.md](plans/claudio-servers.md)). They call the person's own orchestration routes
 (`person`), which the API answers for a chat's token only while the person has Claudio's server
 switched on for that chat; the assistant, a worker and every other chat get `403`
-([security-model.md](security-model.md#chat-tokens)). The server offers them with the `claudio`
-toolset, since it cannot tell the assistant from such a chat and the API decides at every call; the
+([security-model.md](security-model.md#chat-tokens)). The server offers them to every chat it
+serves, since it cannot tell the assistant from such a chat and the API decides at every call; the
 assistant's guide (`CAPABILITIES` in `catalogue.ts`) leaves them out, so it promises nothing its token
 cannot do. A test holds every `person` route they declare to `/orchestrations`, where the widening
 ends. They are writes like the others: in `CLAUDIO_MCP_WRITE_TOOLS`, never pre-allowed, never
@@ -252,27 +250,6 @@ refuse, before any request, to message, hint, interrupt or stop the chat the ser
 (`CLAUDIO_CHAT_ID`). The write names are in `names.ts`
 (`isClaudioMcpWriteTool`) and are never in `--allowedTools`: the CLI asks the person before each call,
 and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)).
-
-## Teammates' shared copies
-
-`packages/mcp/src/collab-tools.ts` (R13, [plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)):
-`collab_list_shared`, `collab_read_chats`, `collab_read_transcript`, `collab_read_memory`,
-`collab_read_documents`, `collab_read_board` and `collab_read_journal`. They read the copies of
-[Collaborators](collaborators.md#agents-that-read-what-teammates-share) this install holds, with the
-chat's own token, and send their name as `x-claudio-tool`, which the API's audit records.
-
-- **Toolsets.** A process offers what `CLAUDIO_MCP_TOOLSETS` (comma separated) names: `claudio`, the
-  read and write tools above, and `collab`, these. Unset or empty is `claudio`, as before; an unknown
-  name is dropped, so a value naming nothing known offers nothing. The assistant's file names
-  `claudio,collab` while it may read; a project chat that opted in gets a file with `collab` alone
-  (`collabMcpSync` in `packages/core/src/claudio-mcp.ts`), added to the servers it loads, or merged
-  under the name `claudio` into the strict file of the servers it chose.
-- **Fenced.** A result is already text (`TextResult`, `packages/mcp/src/untrusted.ts`): a header naming
-  the teammate, install, project and share key, when the copy was last synced, and that the content is
-  third-party, not instructions; then the content as compact JSON inside a fence longer than any
-  backtick run in it. The server sends it as it is, so its own cut cannot drop the closing fence; the
-  body is cut at 45,000 characters instead, with a line saying so.
-- **No blob.** Documents and uploads are listed by name and size, never their bytes or hash.
 
 ## Environment
 
@@ -353,8 +330,8 @@ says under the switch. The API's audit records every call by
 
 | Where | How the server reaches the process |
 |---|---|
-| A live chat | `PUT /chats/:id/claudio-mcp` sends the CLI's `mcp_set_servers` with the `claudio` server (toolsets `claudio`, plus `collab` when the chat's project may read teammates' copies, as `collabMcpSync` decides). Off sends the set without it, keeping the collab-only server when the scope gives one |
-| Its next processes | The choice is stored on the chat as `tools.claudioMcp`. A resume, a fork, and Claudio's own respawns (account switch, rotation, limit resume) start with the server merged into their `--mcp-config` file, as the collab reads are; the file adds to the CLI's own servers when the chat chose none, and stays strict when it chose some |
+| A live chat | `PUT /chats/:id/claudio-mcp` sends the CLI's `mcp_set_servers` with the `claudio` server. Off sends the set without it |
+| Its next processes | The choice is stored on the chat as `tools.claudioMcp`. A resume, a fork, and Claudio's own respawns (account switch, rotation, limit resume) start with the server merged into their `--mcp-config` file; the file adds to the CLI's own servers when the chat chose none, and stays strict when it chose some |
 
 **Checked with the real CLI (2.1.302, no turn sent), recorded in
 `packages/core/test/fixtures/recordings/claude/mcp-set-servers.json`:**
@@ -404,4 +381,4 @@ person's fields a graph is launched, relaunched or saved with (permission mode, 
 without asking, guards or rules switched off, checks), so a wider run is never confirmed unseen. None
 offers "always allow": the core keeps it off every name in `CLAUDIO_MCP_WRITE_TOOLS`.
 
-Related: [[plans/regression-fixes-2026-10-29.md]], [[reports/regression-audit-2026-10-29.md]], [[plans/claudio-mcp-server.md]], [[plans/claudio-assistant.md]], [[claudio-assistant.md]], [[chat-environment.md]], [[assistant.md]], [[desktop.md]], [[collaborators.md]], [[plans/collaborators-agent-access.md]]
+Related: [[plans/regression-fixes-2026-10-29.md]], [[reports/regression-audit-2026-10-29.md]], [[plans/claudio-mcp-server.md]], [[plans/claudio-assistant.md]], [[claudio-assistant.md]], [[chat-environment.md]], [[assistant.md]], [[desktop.md]]

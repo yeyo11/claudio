@@ -449,8 +449,8 @@ test('a server name is a span in the token weight, and every row action names it
   assert.doesNotMatch(html, /<strong[^>]*server-row-name/);
   assert.match(html, /aria-label="Open Studio"/);
   assert.match(html, /aria-label="Test connection Studio"/);
-  // The status word is the Collaborators page's tone, not a second component
-  assert.match(html, /class="collab-tone server-status tone-ok"/);
+  // The status word carries its tone as a class beside the word and icon
+  assert.match(html, /class="server-status tone-ok"/);
   // The same size for the buttons side by side
   assert.doesNotMatch(html, /btn-small[^>]*data-testid="server-test-open"/);
 });
@@ -597,7 +597,7 @@ test('a status reads the same on the page and in the shell: one component, a wor
   const page = wrap(<ServerStatusWord status="offline" unchecked />);
   const shell = wrap(<ServerStatusWord status="offline" />);
   assert.equal(page, shell);
-  assert.match(page, /class="collab-tone server-status tone-bad" data-status="offline"><svg/);
+  assert.match(page, /class="server-status tone-bad" data-status="offline"><svg/);
   assert.ok(text(wrap(<ServerStatusWord status={null} unchecked />)).includes('Not checked'));
   assert.equal(wrap(<ServerStatusWord status={null} />).replace(/<div class="toasts"[^>]*><\/div>/, ''), '');
 });

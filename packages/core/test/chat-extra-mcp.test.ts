@@ -146,9 +146,9 @@ test("a config that cannot be read is told apart from one that is not JSON, and 
 test("Claudio's own config that cannot be read is named as Claudio's, without asking the person to pick servers they never picked", async () => {
   const { config, core, spawns, mcpConfigOf } = setup();
   try {
-    const broken = join(config.dataDir, 'claudio-reads.json');
+    const broken = join(config.dataDir, 'claudio-mcp.json');
     writeFileSync(broken, '{ not json');
-    core.runtime.agentReadsLaunch = () => ({ mcpConfig: broken, adds: true, allowedTools: [] });
+    core.runtime.chatMcpLaunch = () => ({ mcpConfig: broken, adds: true, allowedTools: [] });
     const chat = await core.chats.create({ prompt: 'x' }, undefined, undefined, undefined, undefined, EXTRA);
     await until(() => spawns().length === 1, 'the first process');
     assert.deepEqual(Object.keys((JSON.parse(readFileSync(mcpConfigOf(spawns()[0]), 'utf8')) as { mcpServers: object }).mcpServers), ['client']);

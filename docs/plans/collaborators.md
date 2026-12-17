@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T12:00:00Z
-updated_at: 2026-10-18T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - plan
     - collaborators
@@ -8,9 +8,14 @@ tags:
     - iroh
     - sharing
     - security
-    - built
+    - superseded
 ---
 # Plan: Collaborators — teammates' Claudios share their projects, peer to peer
+
+> **Superseded** by [people-projects-mesh.md](people-projects-mesh.md) (2026-12-17). The feature was
+> built (#7) and then removed completely, with no migration: the code, the routes, the page, the
+> Shared tab and the `collab_*` MCP tools are gone. This plan stays as history; its share-key rules
+> and the single-signer roster review (§3.3, §10) are what the new plan reuses.
 
 Several people on a team each run their own Claudio, each with their own clone of the same repository.
 Today none of them can see what the others' agents learnt, decided or wrote. This plan lets a
@@ -832,7 +837,7 @@ The first draft was reviewed adversarially the same day. What changed, so the re
 ## Outcome
 
 Merged into `main` in #7 on 2026-10-17. Built on `feat/collaborators` by the `claudio-collaborators`
-orchestration (2026-10-16), stages C1 to C5 as §7.1 defines them. The feature is described in [collaborators.md](../collaborators.md); the
+orchestration (2026-10-16), stages C1 to C5 as §7.1 defines them. The feature was described in `docs/collaborators.md`, removed with it; the
 security additions are in [security-model.md](../security-model.md#collaborators) and the screens'
 notes in the design system's [Landed](../design-system.md#collaborators-as-built) section.
 
@@ -932,4 +937,4 @@ An invite that expired left the join pending for ever too. Fixed on `feat/collab
 
 ## Related
 
-[[collaborators.md]] · [[reports/iroh-upstream-issues.md]] · [[notifications.md]] · [[team-and-flow.md]] · [[tunnel.md]] · [[security-model.md]] · [[projects.md]] · [[layered-settings.md]] · [[design-system.md]] · [[accounts.md]]
+[[plans/people-projects-mesh.md]] · [[reports/iroh-upstream-issues.md]] · [[notifications.md]] · [[team-and-flow.md]] · [[tunnel.md]] · [[security-model.md]] · [[projects.md]] · [[layered-settings.md]] · [[design-system.md]] · [[accounts.md]]

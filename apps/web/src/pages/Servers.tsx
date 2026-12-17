@@ -27,7 +27,7 @@ type Open = { kind: 'add' } | { kind: 'edit'; server: ClaudioServer } | { kind: 
 /**
  * Servers (docs/plans/claudio-servers.md §12.1): the other Claudios this one drives, and the way to
  * let another one drive this. Hub-only: inside a remote scope the page is not drawn (one hop, D7).
- * Off until the person turns it on, like Collaborators; the page's one gradient is Add a server
+ * Off until the person turns it on; the page's one gradient is Add a server
  * (Turn on Servers while it is off, which `Empty` draws as the state's own action).
  */
 export function Servers() {
@@ -107,7 +107,7 @@ export function ServersView({
       <div className="stack servers-page">
         <PageHeader title={t('page.title')} />
         <Empty
-          illustration="collaborators"
+          illustration="machines"
           size="lg"
           title={t('off.title')}
           action={

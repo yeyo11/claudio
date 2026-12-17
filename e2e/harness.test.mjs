@@ -184,19 +184,18 @@ test('a failing spec still ends the run cleanly', { skip }, async () => {
   assert.deepEqual(r.survivors, { chrome: [], server: false });
 });
 
-// ---------- peers: the other wrappers of a Collaborators spec ----------
+// ---------- peers: the other wrappers a spec asks for (several devices or people) ----------
 
-/** A spec with two peers that says where they are, and whether each is a wrapper of its own on loopback-only Collaborators */
+/** A spec with two peers that says where they are, and whether each is a wrapper of its own */
 const peerProbe = (body = '') =>
   `export const peers = ['ben', 'cleo'];\n` +
   `export default async ({ api, peers, page }) => {` +
   ` const seen = {};` +
   ` for (const [name, peer] of Object.entries(peers)) {` +
   `   const health = await peer.api.get('/health');` +
-  `   const collab = await peer.api.get('/collaborators');` +
-  `   seen[name] = { port: peer.port, health: health.status, collab: collab.body?.connection, data: peer.dirs.dataDir, own: peer.baseUrl !== api.baseUrl };` +
+  `   seen[name] = { port: peer.port, health: health.status, data: peer.dirs.dataDir, own: peer.baseUrl !== api.baseUrl };` +
   ` }` +
-  ` await peers.ben.page.goto('/collaborators', 300);` +
+  ` await peers.ben.page.goto('/', 300);` +
   ` seen.at = await page.eval('return location.port');` +
   ` console.log('PEERS ' + JSON.stringify(seen)); ${body} };`;
 const peerPorts = (output) => {
@@ -213,8 +212,6 @@ test('a spec that asks for peers gets a wrapper of its own per name, and none ou
   for (const name of ['ben', 'cleo']) {
     assert.equal(seen[name].health, 200);
     assert.equal(seen[name].own, true);
-    // Off until a spec turns it on; the environment only says how it binds
-    assert.equal(seen[name].collab, 'off');
   }
   assert.notEqual(seen.ben.data, seen.cleo.data);
   assert.notEqual(seen.ben.port, seen.cleo.port);
@@ -248,7 +245,7 @@ test("a peer's own tab stays on the peer's origin while the main tab moves, and 
     `export const peers = ['ben'];\n` +
     `export default async ({ page, peers: { ben } }) => {` +
     ` const tab = await ben.openTab();` +
-    ` await tab.goto('/collaborators', 300);` +
+    ` await tab.goto('/settings', 300);` +
     ` await tab.eval('window.__kept = true; return true');` +
     ` await page.goto('/', 300);` +
     ` const seen = { tab: await tab.eval('return location.port'), kept: await tab.eval('return window.__kept === true'), main: await page.eval('return location.port') };` +

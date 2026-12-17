@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-25T16:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - api
     - openai
@@ -365,7 +365,8 @@ an address in its back-off waits (`429`), a wrong credential counts toward the b
 one clears it. With no token
 set, the 401 says how to set one (Settings → Access & safety, or `POST /api/security/token`). Not
 built: the plan's rule that a collaborator's token calls these routes only with what its share
-grants; collaborators reach Claudio over iroh, not with API tokens, so there is no such token today.
+grants; there is no such token (Collaborators, which reached Claudio over iroh rather than with API
+tokens, was removed).
 
 **What a chat's token may ask for.** An agent uses these routes like any client, but it narrows the
 chat it starts and never widens it past what `POST /chats` would give it: the app's default tool
