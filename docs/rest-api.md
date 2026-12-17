@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-17T22:00:00Z
 tags:
     - rest-api
     - api
@@ -131,6 +131,32 @@ next start, audited with actor `env` (see [Securing it](securing.md)).
 | PUT | `/lan/settings` | `{ enabled?, port?, bind? }`: `enabled` (`null` for the launcher's default: on for the desktop app, off elsewhere) opens or closes it now; `port` 1024–65535 (8791 by default); `bind` `all` or a list of IPv4 addresses. A new port or interfaces move an open listener. `409 lan.enabledFromEnv`, `lan.portFromEnv`, `lan.bindFromEnv` for what `CLAUDIO_LAN*` fixes. Emits `lan.changed` |
 | POST | `/lan/start` | Listens now; `409 lan.authRequired` under auth mode `none`, `409 lan.disabled` with `CLAUDIO_LAN=off`, `port-in-use` or `failed` as states. Its addresses join the allowlist while it listens, and each device waits out its own wrong tokens |
 | POST | `/lan/stop` | Takes its addresses off the allowlist and ends every connection on it, terminal sockets included; turning the auth mode to `none` does it first |
+
+## People
+
+The person and their devices over the `claudio-mesh` daemon ([people.md](people.md)). Every route
+is the person's: a chat's token gets `403 chat-forbidden`, reads included. While the mesh is not
+running, every route but `GET /me` and `/me/settings` answers `503 mesh-unavailable`; a refusal of
+the daemon's carries `code: mesh-<reason>`. Passphrases and recovery files are never logged.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/me` | `{ availability, unavailable, identity, keysMissing, loadError }`: whether the mesh runs (`unavailable.reason` `no-binary`, `vault-unsealed`, `kept-dying` or `unsafe-socket-dir`) and who this device is, with `identity.qr`, the payload a new device reads. Never `503` |
+| POST | `/me` | `{ personName, deviceName }`: creates the person on this first device, keys into the vault; `201` with the status. `409 mesh-bad-state` when there already is one |
+| POST | `/me/recovery-file` | `{ passphrase }` (12 characters at least): the recovery file to download, the person key sealed with it. `409 mesh-no-person-key` on a device without it |
+| POST | `/me/recover` | `{ file, passphrase, deviceName }`: the person back from the file on a device with none; `400 mesh-wrong-passphrase` or `mesh-bad-file` |
+| GET | `/me/settings` | `{ settings: { binPath, relay, bind }, binary }` from `mesh.json`; `binary` is the executable the next start runs (`setting` or `CLAUDIO_MESH_BIN`), null when there is none |
+| PUT | `/me/settings` | Any of `{ binPath, relay, bind }`; writes `mesh.json` and starts the daemon again |
+| GET | `/devices` | `{ person, personName, devices }`: the signed device list, each with `revoked`, `self` and `online` |
+| PATCH | `/devices/:id` | `{ name }`: renames a device for every device; answers the list |
+| DELETE | `/devices/:id?reason=` | Revokes a device, for good; answers the list. `404 mesh-no-such-device` |
+| POST | `/devices/enrol/open` | `{ ttlMs? }`: opens the enrolment window (5 minutes by default, 10 at most); `{ expiresMs }` |
+| POST | `/devices/enrol/close` | Closes the window and refuses the waiting requests |
+| GET | `/devices/enrol/pending` | The new devices waiting: id, name, address, expiry. No code: the person types it |
+| POST | `/devices/enrol/approve` | `{ device, code, withPersonKey?, replaces? }`: the code typed from the new device's screen; `400 mesh-wrong-code`, the third refuses the request |
+| POST | `/devices/enrol/deny` | `{ device }`: refuses one waiting request |
+| POST | `/devices/enrol/start` | On the new device, `{ qr, deviceName }`: dials the enrolled device and answers `{ code, deviceId, target }`, the code to show; the outcome arrives as `mesh.enrol` |
+| GET | `/presence` | The person's other devices: `online`, since when, last seen, round trip and addresses |
 
 ## Servers
 
@@ -313,7 +339,7 @@ One Server-Sent Events stream for the whole app, so a client never has to poll.
 
 | Method | Route | Description |
 | --- | --- | --- |
-| GET | `/events?since=ID` | Every change as an `ClaudioEvent` (`id:`, `event: <type>`, `data: <json>`): runs created, updated, ended and removed; prompts waiting for a person (`run.waiting`, `permission.requested`/`resolved`); rate limits and account rotation; background tasks, subagents and workflows starting and ending; orchestration, task and merge-conflict changes (`orchestration.updated` also carries `verificationStatus` while the checks run); `changes.updated` when a running task's or the integration branch's commits or uncommitted files move; `chat.activity` when what a chat's live execution is doing changes (a tool call, a block being written or thought, a prompt blocking it), at most once per chat per second; `subagent.activity` when what a running subagent is doing changes (its open tool call, or `null` once it has none), at most once per subagent per second; `health.changed` when a chat's health changes; `supervisor.proposed` when the supervisor answers one with a hint; `decision.demoted` when the decision engine moves an active point back to shadow (the point, why, and the figures it was judged on); `schedule.changed` (created, updated, enabled, disabled, deleted, rescheduled) and `schedule.fired` (every run row written or moved); `workitem.created`, `workitem.updated` (naming the fields that changed), `workitem.moved` (with the previous column and whether the new one is over its limit) and `workitem.removed`; `milestone.changed` (created, updated, closed, reopened, deleted); `team.changed` (created, updated, removed, template); `flow.run` (queued, started, ended, with its outcome); `journal.changed` (added, removed); `memory.proposal` (created, approved, rejected); `document.changed` (written, removed, tied, untied); `assistant.run` (started, read, ended, failed) and `assistant.proposal` (accepted, discarded, restored); `project.created` and `project.removed` (a project imported, created or removed); `project.updated` (name, key, modules or settings); `sessions.changed`; `login.updated` when a sign-in of the setup starts, shows its device code or ends (the URL and the code only, never the key or the CLI's output); `system.release` once per newer Claudio release a check finds (not a notification). Opens with `stream.hello`, which carries the server's `version`; honours `Last-Event-ID` against a bounded in-memory buffer and sends `stream.resync` when that id is gone (refetch everything). A `: ping` comment every 15 s. `login.updated` carries a sign-in's `url` and `code` only on a stream opened with an owner credential (or with authentication off); any other gets them `null` |
+| GET | `/events?since=ID` | Every change as an `ClaudioEvent` (`id:`, `event: <type>`, `data: <json>`): runs created, updated, ended and removed; prompts waiting for a person (`run.waiting`, `permission.requested`/`resolved`); rate limits and account rotation; background tasks, subagents and workflows starting and ending; orchestration, task and merge-conflict changes (`orchestration.updated` also carries `verificationStatus` while the checks run); `changes.updated` when a running task's or the integration branch's commits or uncommitted files move; `chat.activity` when what a chat's live execution is doing changes (a tool call, a block being written or thought, a prompt blocking it), at most once per chat per second; `subagent.activity` when what a running subagent is doing changes (its open tool call, or `null` once it has none), at most once per subagent per second; `health.changed` when a chat's health changes; `supervisor.proposed` when the supervisor answers one with a hint; `decision.demoted` when the decision engine moves an active point back to shadow (the point, why, and the figures it was judged on); `schedule.changed` (created, updated, enabled, disabled, deleted, rescheduled) and `schedule.fired` (every run row written or moved); `workitem.created`, `workitem.updated` (naming the fields that changed), `workitem.moved` (with the previous column and whether the new one is over its limit) and `workitem.removed`; `milestone.changed` (created, updated, closed, reopened, deleted); `team.changed` (created, updated, removed, template); `flow.run` (queued, started, ended, with its outcome); `journal.changed` (added, removed); `memory.proposal` (created, approved, rejected); `document.changed` (written, removed, tied, untied); `assistant.run` (started, read, ended, failed) and `assistant.proposal` (accepted, discarded, restored); `project.created` and `project.removed` (a project imported, created or removed); `project.updated` (name, key, modules or settings); `sessions.changed`; `login.updated` when a sign-in of the setup starts, shows its device code or ends (the URL and the code only, never the key or the CLI's output); `system.release` once per newer Claudio release a check finds (not a notification). The person's devices: `mesh.status` (the whole `GET /me` status, when it changes), `mesh.devices` (the device list changed: read it again), `mesh.presence` (a device came online or went offline) and `mesh.enrol` (`requested`, `resolved`, `completed`, `failed`); only a stream opened with an owner credential (or with authentication off) gets them. Opens with `stream.hello`, which carries the server's `version`; honours `Last-Event-ID` against a bounded in-memory buffer and sends `stream.resync` when that id is gone (refetch everything). A `: ping` comment every 15 s. `login.updated` carries a sign-in's `url` and `code` only on a stream opened with an owner credential (or with authentication off); any other gets them `null` |
 
 ```bash
 curl -N localhost:8797/api/events

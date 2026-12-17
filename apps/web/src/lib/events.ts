@@ -157,6 +157,10 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'settings.changed': true,
   'tunnel.changed': true,
   'lan.changed': true,
+  'mesh.status': true,
+  'mesh.devices': true,
+  'mesh.presence': true,
+  'mesh.enrol': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -523,6 +527,12 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       return [];
     case 'lan.changed':
       // The event carries the whole status, which `patchSettings` writes
+      return [];
+    case 'mesh.status':
+    case 'mesh.devices':
+    case 'mesh.presence':
+    case 'mesh.enrol':
+      // No page reads the mesh yet: the Me page (#268) adds what each one refreshes
       return [];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet

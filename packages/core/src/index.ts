@@ -120,6 +120,7 @@ import { documentsLine, ItemDocumentsError, syncItemDocuments, withDocumentsLine
 import { canBranch, existingItemWorktree, itemWorktree, orchestrationDraft, startOptions, titleFromMessage, WORK_CAUSE, WorkItemAutomation, workItemPrompt } from './work-links.ts';
 import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
+import { MeshHost } from './mesh-host.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
@@ -276,6 +277,8 @@ export { acquireDataDirLock, DataDirLockedError, DATA_DIR_LOCK_FILE } from './da
 export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type CoreConfig, type HeadlessStart, type LanSwitch } from './paths.ts';
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
+export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, type MeshHostOptions } from './mesh-host.ts';
+export { MESH_BIN_ENV, MeshError, type MeshErrorReason } from './mesh/index.ts';
 export { runsIn, SUBSYSTEMS, type Subsystem } from './subsystems.ts';
 export { installProcessGuards } from './launcher/process-guards.ts';
 export { ChatRetention, type RetainedChat } from './chat-retention.ts';
@@ -500,6 +503,8 @@ export class Core {
   readonly tunnel: TunnelManager;
   /** The second listener, on the local network: lends its addresses to `appSettings.runtimeHosts` while it listens */
   readonly lan: LanListener;
+  /** The person and their devices, over the `claudio-mesh` daemon it runs (docs/people.md) */
+  readonly mesh: MeshHost;
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
   readonly identity: ServerIdentity;
   /** The servers this Claudio drives as a hub: `servers.json`, their tokens in the vault, the gateway's targets (docs/plans/claudio-servers.md, §4.2) */
@@ -1857,6 +1862,9 @@ export class Core {
       return summary ? join(config.projectsDir, summary.projectId, `${summary.id}.jsonl`) : null;
     };
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
+    // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), log: (message) => console.warn(message) });
+    this.startSubsystem('mesh', () => this.mesh.start());
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,
@@ -4225,13 +4233,15 @@ export class Core {
     const rotation = this.rotation.close();
     this.retention?.stop();
     const terminals = this.terminals.shutdown();
+    // Closes the daemon's stdin and waits for it to exit; it removes its own socket
+    const mesh = this.mesh.stop();
     this.workspaces.close();
     const chats = this.runtime.stopAll();
     // Each writes its last rows on its way out (the shells that ended, the evals cut short, a chat's
     // final execution), so the database waits for them; one that hangs does not hold the exit for ever
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      Promise.allSettled([evals, rotation, terminals, chats, tunnel, lan, servers, decisionReviews]),
+      Promise.allSettled([evals, rotation, terminals, chats, tunnel, lan, servers, decisionReviews, mesh]),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
         timer.unref();

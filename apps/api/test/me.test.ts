@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { Core, loadConfig, MESH_SETTINGS_FILE } from '@claudio/core';
+import type { ClaudioEvent, MeshSettingsView, MeshStatus } from '@claudio/shared';
+import { buildApp } from '../src/app.ts';
+import { ROUTE_DOCS } from '../src/openapi/routes.ts';
+import { forStream } from '../src/routes/events.ts';
+
+// The person's routes with no daemon binary (docs/people.md): `GET /me` says why, every other
+// route answers 503 without a daemon, and a chat's token is refused on all of them. The real daemon
+// behind them is me-mesh-daemon.test.ts.
+
+const json = (body: unknown) => ({ payload: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+const DEVICE = 'b'.repeat(64);
+
+let app: FastifyInstance;
+let core: Core;
+let root: string;
+
+before(async () => {
+  root = mkdtempSync(join(tmpdir(), 'claudio-api-me-'));
+  const dataDir = join(root, 'data');
+  mkdirSync(dataDir, { recursive: true });
+  // A binary named that is not there: the environment's CLAUDIO_MESH_BIN, if any, is not looked at
+  writeFileSync(join(dataDir, MESH_SETTINGS_FILE), JSON.stringify({ binPath: join(root, 'no-such-claudio-mesh') }));
+  core = new Core(
+    loadConfig({
+      CLAUDE_BIN: '/nonexistent/claude',
+      CLAUDE_CONFIG_DIR: join(root, 'claude'),
+      CLAUDIO_WORKSPACE_DIR: join(root, 'workspace'),
+      CLAUDIO_DATA_DIR: dataDir,
+      CLAUDIO_SECRET_KEY: randomBytes(32).toString('hex'),
+    }),
+  );
+  app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
+});
+
+after(async () => {
+  await app.close();
+  await core.shutdown();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Every person route but `GET /me` and the settings, with a body each would take */
+const MESH_CALLS: Array<[string, string, unknown]> = [
+  ['POST', '/api/me', { personName: 'Jose', deviceName: 'Desk' }],
+  ['POST', '/api/me/recovery-file', { passphrase: 'correct horse battery staple' }],
+  ['POST', '/api/me/recover', { file: '{}', passphrase: 'correct horse battery staple', deviceName: 'Desk' }],
+  ['GET', '/api/devices', undefined],
+  ['PATCH', `/api/devices/${DEVICE}`, { name: 'Laptop' }],
+  ['DELETE', `/api/devices/${DEVICE}`, undefined],
+  ['POST', '/api/devices/enrol/open', {}],
+  ['POST', '/api/devices/enrol/close', undefined],
+  ['GET', '/api/devices/enrol/pending', undefined],
+  ['POST', '/api/devices/enrol/approve', { device: DEVICE, code: '123456' }],
+  ['POST', '/api/devices/enrol/deny', { device: DEVICE }],
+  ['POST', '/api/devices/enrol/start', { qr: 'claudio-mesh:v1:x', deviceName: 'Laptop' }],
+  ['GET', '/api/presence', undefined],
+];
+
+const inject = (method: string, url: string, body: unknown, headers: Record<string, string> = {}) =>
+  app.inject({ method: method as 'GET', url, ...(body === undefined ? { headers } : { payload: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } }) });
+
+test('without the binary GET /me reads unavailable: no-binary, and never 503', async () => {
+  const res = await app.inject('/api/me');
+  assert.equal(res.statusCode, 200);
+  const status = res.json<MeshStatus>();
+  assert.equal(status.availability, 'unavailable');
+  assert.equal(status.unavailable?.reason, 'no-binary');
+  assert.equal(status.identity, null);
+});
+
+test('without the binary every other mesh route answers 503 mesh-unavailable', async () => {
+  for (const [method, url, body] of MESH_CALLS) {
+    const res = await inject(method, url, body);
+    assert.equal(res.statusCode, 503, `${method} ${url}`);
+    assert.equal(res.json<{ code: string }>().code, 'mesh-unavailable', `${method} ${url}`);
+  }
+});
+
+test('the settings say which binary the next start runs, and a bad one is refused with 400', async () => {
+  const view = (await app.inject('/api/me/settings')).json<MeshSettingsView>();
+  assert.equal(view.binary, null);
+  assert.equal(view.settings.binPath, join(root, 'no-such-claudio-mesh'));
+  const refused = await app.inject({ method: 'PUT', url: '/api/me/settings', ...json({ binPath: 'claudio-mesh' }) });
+  assert.equal(refused.statusCode, 400);
+  assert.equal(refused.json<{ code: string }>().code, 'mesh-bad-request');
+  const saved = await app.inject({ method: 'PUT', url: '/api/me/settings', ...json({ relay: 'off' }) });
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.json<MeshSettingsView>().settings.relay, 'off');
+  assert.equal((await app.inject('/api/me')).json<MeshStatus>().unavailable?.reason, 'no-binary', 'started again, still without a binary');
+});
+
+test("a chat's token is refused on every person route, reads included", async () => {
+  const created = await app.inject({ method: 'POST', url: '/api/security/token', ...json({}) });
+  const { token } = created.json<{ token: string }>();
+  assert.equal((await app.inject({ method: 'PUT', url: '/api/security/auth', ...json({ mode: 'token' }) })).statusCode, 200);
+  try {
+    const chat = core.security.chatTokens.mint('chat-7');
+    const fromChat = { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` };
+    const routes: Array<[string, string, unknown]> = [['GET', '/api/me', undefined], ['GET', '/api/me/settings', undefined], ['PUT', '/api/me/settings', { relay: 'n0' }], ...MESH_CALLS];
+    for (const [method, url, body] of routes) {
+      const res = await inject(method, url, body, fromChat);
+      assert.equal(res.statusCode, 403, `${method} ${url}`);
+      assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', `${method} ${url}`);
+    }
+    const person = await inject('GET', '/api/me', undefined, { authorization: `Bearer ${token}` });
+    assert.equal(person.statusCode, 200);
+  } finally {
+    await app.inject({ method: 'PUT', url: '/api/security/auth', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, payload: JSON.stringify({ mode: 'none' }) });
+  }
+});
+
+test("the mesh events reach the owner's stream and no other", () => {
+  const status = core.mesh.status;
+  const events: ClaudioEvent[] = [
+    { id: 1, at: '', title: 'Mesh unavailable', type: 'mesh.status', mesh: status },
+    { id: 2, at: '', title: 'Devices changed', type: 'mesh.devices' },
+    { id: 3, at: '', title: 'B is online', type: 'mesh.presence', device: DEVICE, name: 'B', online: true, reason: null },
+    { id: 4, at: '', title: 'B asks', type: 'mesh.enrol', enrol: { kind: 'requested', device: DEVICE, name: 'B', address: null, expiresMs: 1 } },
+  ];
+  for (const event of events) {
+    assert.equal(forStream(event, true), event);
+    assert.equal(forStream(event, false), null, event.type);
+  }
+});
+
+test('every person route is documented with the People tag and the person access class', () => {
+  const people = Object.entries(ROUTE_DOCS).filter(([, doc]) => doc.tags[0] === 'People');
+  assert.equal(people.length, 16);
+  for (const [route, doc] of people) assert.equal(doc.access, 'person', route);
+});
