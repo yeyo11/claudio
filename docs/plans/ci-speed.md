@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T18:30:00Z
-updated_at: 2026-12-17T11:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - plan
     - ci
@@ -697,6 +697,28 @@ by hand runs everything, as a code pull request does. Before: §1.3 (2026-11-11 
   6 minutes. Reaching 8 needs either a seventh shard (13 jobs, above the 12-job ceiling of §3) or
   about a minute less of per-shard setup (one build handed to the shards, a lighter install).
 
+### Phase 6's target: the unit jobs
+
+Phase 6 was to take 20 % off the p50 of `unit-core` and `unit-api`. It did not. Job wall time on CI,
+successful runs, before #245 (2026-12-16 22:33 to 12-17 02:10 UTC) and after it (12-17 03:00 to
+10:30 UTC):
+
+| Job | Before | After | n | Change |
+|---|---|---|---|---|
+| `unit-core`, each part, p50 | 3.87 min | 3.63 min | 38 / 52 | −6 % |
+| `unit-api`, p50 | 4.05 min | 4.83 min | 19 / 26 | +19 % |
+
+- **Why.** The tests #245 cut were the slowest single tests, about 35 file-seconds of the core's
+  roughly 1,120, and one long pole of the API. The rest of the time is spread over 318 core files and
+  91 API files, each paying about 0.6 s of setup outside its tests, and the core's remaining slow
+  tests wait on real resets of several seconds. The same day added tests to both packages (#256,
+  #259, #261, #262), and a 4-vCPU runner varies a lot between runs (the API job ran 190 to 300 s on
+  one tree). So the cuts are real per test (the CLI canary 58→19 s, an mcp test 30→1.5 s, a
+  connector test 21→1 s) but do not move the jobs' median.
+- **Next step.** Inject a clock into the account rotation, so the core's rotation and orchestrator
+  tests stop waiting on real resets; then profile the API's slowest files the same way. Measure with
+  the same two windows.
+
 ### The local flow (§7.2)
 
 From Sluice's records on this machine (2026-12-16 18:58 to 2026-12-17 08:30), with several agents
@@ -730,8 +752,8 @@ and another session's orchestration verifying at once:
 - **For the owner:** switching on the merge queue in `main`'s protection; write access for the
   regular contributor instead of fork pull requests; re-indexing the new and changed documents in
   pando; Sluice's process-group accounting (sluice#12).
-- **Targets missed:** the 8-minute median and the 9-minute first-red p95 in CI, and the whole-tree
-  `verify` locally, with the next steps above.
+- **Targets missed:** the 8-minute median and the 9-minute first-red p95 in CI, phase 6's −20 % on
+  the unit jobs, and the whole-tree `verify` locally, each with its next step above.
 
 ## Related
 
