@@ -103,3 +103,114 @@ export function mergeTimings(files, measured) {
   if (missing.length > 0) throw new Error(`no measurement for ${missing.length} test file(s): ${missing.slice(0, 10).join(', ')}`);
   return Object.fromEntries(files.map((f) => [f, merged[f]]));
 }
+
+// How a test opens a file of the repository's documentation: a URL climbing from the test to `docs/`
+// or to a top-level Markdown file (`new URL('../../../docs/rest-api.md', import.meta.url)`), or a path
+// joined to the repository root's constant (`join(REPO, 'docs/...')`). Paths a test builds in a temp
+// directory (`join(dir, 'docs', ...)`) and strings it only passes around are not reads, and match
+// neither.
+const DOC_READS = [/new URL\(\s*['"`](?:\.\.\/)+(?:docs\/|[A-Z][A-Z_]*\.md['"`])/, /\b(?:ROOT|REPO)\s*,\s*['"`](?:docs[/'"`]|[A-Z][A-Z_]*\.md['"`])/];
+
+/** Whether a test file's source reads the repository's documentation, so a docs-only change can break it. */
+export function readsDocs(source) {
+  return DOC_READS.some((re) => re.test(source));
+}
+
+/**
+ * The docs part's listed files against the test files that read documentation: a reader the list
+ * lacks would let a docs-only pull request break it unseen, and a listed file that is gone or no
+ * longer reads docs is a stale entry.
+ */
+export function compareDocReaders(listed, readers, exists) {
+  const known = new Set(listed);
+  const reading = new Set(readers);
+  return {
+    unlisted: readers.filter((f) => !known.has(f)).sort(),
+    gone: listed.filter((f) => !exists(f)).sort(),
+    stale: listed.filter((f) => exists(f) && !reading.has(f)).sort(),
+  };
+}
+
+/**
+ * The local groups of the root script's packages: `groups` as given, after the packages that run as
+ * parts of their own (`own`), and `others` with whatever is left. `others` is derived, never listed,
+ * so a package added to the root script is tested by a local gate without touching this split.
+ */
+export function localGroups(filters, own, groups) {
+  const taken = new Set(own);
+  for (const [name, pkgs] of Object.entries(groups)) {
+    for (const pkg of pkgs) {
+      if (!filters.includes(pkg)) throw new Error(`the local group "${name}" names ${pkg}, which the root test script does not test`);
+      if (taken.has(pkg)) throw new Error(`${pkg} is in two local parts`);
+      taken.add(pkg);
+    }
+  }
+  return { ...groups, others: filters.filter((f) => !taken.has(f)) };
+}
+
+const tomlList = (text) => [...String(text ?? '').matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+
+/**
+ * The gates of a `.sluice.toml` as `{ name, cmd, hooks }`, and its `[queue] gates`. Only what the
+ * coverage check needs, from single-line keys: anything richer belongs to Sluice's own parser.
+ */
+export function parseSluiceConfig(text) {
+  const gates = [];
+  let queueGates = null;
+  for (const section of String(text).split(/^(?=\[[^\]]+\]\s*$)/m)) {
+    const header = /^\[([^\]]+)\]/.exec(section)?.[1];
+    if (!header) continue;
+    const key = (name) => new RegExp(`^${name}\\s*=\\s*(.*)$`, 'm').exec(section)?.[1];
+    if (header.startsWith('gates.')) {
+      const cmd = /^"(.*)"\s*(#.*)?$/.exec(key('cmd') ?? '')?.[1] ?? '';
+      gates.push({ name: header.slice('gates.'.length), cmd, hooks: tomlList(key('hooks')) });
+    } else if (header === 'queue' && key('gates') !== undefined) {
+      queueGates = tomlList(key('gates'));
+    }
+  }
+  return { gates, queueGates };
+}
+
+/** The gates a hook runs: the words of its `gates="..."` line, or null when it has none. */
+export function hookGates(text) {
+  const line = /^gates="([^"]*)"/m.exec(String(text))?.[1];
+  return line === undefined ? null : line.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * What keeps the local gates from covering the suite before a push: a part no gate runs, a split
+ * with a part missing, a pre-push gate the hook leaves out (or a hook gate that is not one), and a
+ * pre-push gate a merge train would skip. `parts` maps each name `scripts/unit-tests.mjs` takes to
+ * whether it is split.
+ */
+export function localGateProblems({ gates, queueGates, prePush }, parts) {
+  const problems = [];
+  const runs = gates.map((g) => ({ ...g, part: /scripts\/unit-tests\.mjs\s+([a-z-]+)(?:\s+(\d+)\/(\d+))?/.exec(g.cmd) }));
+  for (const [name, split] of Object.entries(parts)) {
+    const mine = runs.filter((g) => g.part?.[1] === name);
+    if (mine.length === 0) {
+      problems.push(`no gate of .sluice.toml runs the "${name}" part (node scripts/unit-tests.mjs ${name}${split ? ' k/N' : ''})`);
+      continue;
+    }
+    if (!split) continue;
+    const counts = new Set(mine.map((g) => g.part?.[3]));
+    const count = Number([...counts][0]);
+    const seen = new Set(mine.map((g) => Number(g.part?.[2])));
+    if (counts.size !== 1 || !(count > 0) || seen.size !== count || mine.length !== count || ![...seen].every((k) => k >= 1 && k <= count)) {
+      problems.push(`the gates of the "${name}" part must run each k/N of one N exactly once, got: ${mine.map((g) => `${g.name} (${g.part?.[2]}/${g.part?.[3]})`).join(', ')}`);
+    }
+  }
+  for (const g of runs) {
+    if (g.part && !g.hooks.includes('pre-push')) problems.push(`the gate "${g.name}" runs unit tests but is not a pre-push gate`);
+  }
+  const prePushGates = gates.filter((g) => g.hooks.includes('pre-push')).map((g) => g.name);
+  if (prePush === null) problems.push('.githooks/pre-push has no gates="..." line');
+  else {
+    for (const name of prePushGates) if (!prePush.includes(name)) problems.push(`.githooks/pre-push does not run the pre-push gate "${name}"`);
+    for (const name of prePush) if (!prePushGates.includes(name)) problems.push(`.githooks/pre-push runs "${name}", which is not a pre-push gate of .sluice.toml`);
+  }
+  if (queueGates !== null) {
+    for (const name of prePushGates) if (!queueGates.includes(name)) problems.push(`[queue] gates leaves out the pre-push gate "${name}"`);
+  }
+  return problems;
+}

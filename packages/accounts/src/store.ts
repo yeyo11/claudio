@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Account, AccountConfig, AccountConfigMode, AccountConfigPlan, AccountConfigStart, AccountConfigStep, AccountCreditsSetting, AccountKind, AccountPlugins, AccountSignIns, AccountSignInState, AccountsSettings, ModelOption, RotationPolicy, RotationPolicyRequest } from '@claudio/shared';
-import { choose, reserveAccountOf, RESERVE_CAP, SHARED_CONFIG_GROUP, type Choice, type ChooseOptions } from './choose.ts';
+import { choose, limitGroupOf, reserveAccountOf, RESERVE_CAP, SHARED_CONFIG_GROUP, sharedLimit, type Choice, type ChooseOptions } from './choose.ts';
 import { ASIDE_DIR, asideStamp, orphanDirs, reconcileAccountDir, removeLinks, type ReconcileReport } from './dirs.ts';
 import { applySteps, describeConfig, itemClass, planSwitch, planUseShared } from './config-mode.ts';
 import { DEFAULT_ID, SECRET_FILE, type AccountRef } from './env.ts';
@@ -14,6 +14,7 @@ import { CREDENTIALS_FILE, identify, readCredentials, type Identity } from './id
 import { apiKeyOf, checkCredential, usageOf, type CredentialCheck } from './cli-usage.ts';
 import { ModelCache, offers, type ModelsOptions } from './models.ts';
 import { cliLogin, readCache, Readings, type Reading } from './usage.ts';
+import { claudeIdentityOf, twinsOf } from './twins.ts';
 import { isRecord, NotFoundError } from '@claudio/shared';
 
 /** The CLI's own config dir: the account a fresh install already has, with nothing to set up. */
@@ -527,10 +528,40 @@ export class AccountStore {
         limits,
       };
     };
-    return [
+    const all = [
       view(DEFAULT_ID, 'login', d.alias, d.enabled, d.identity, d.authFailedAt, d.checkedAt, d.checkedFingerprint),
       ...this.stored.accounts.map((a) => view(a.id, a.kind, a.alias, a.enabled, a.identity, a.authFailedAt, a.checkedAt, a.checkedFingerprint)),
     ];
+    return this.withTwins(all, now);
+  }
+
+  /**
+   * Accounts signed in as one Claude account are one subscription with one usage limit: each says
+   * which others it is the same as (`sameAs`), and each carries the one reading of that limit
+   * (`sharedLimit`), so the cards, the overview and every choice read the twins as spent together.
+   */
+  private withTwins(accounts: Account[], now: number): Account[] {
+    const twins = twinsOf(accounts.map((a) => [a.id, a.kind === 'login' ? this.claudeIdentity(a.id) : null] as const));
+    if (twins.size === 0) return accounts;
+    return accounts.map((a) => {
+      const others = twins.get(a.id);
+      if (!others) return a;
+      const limits = sharedLimit([a, ...accounts.filter((x) => others.includes(x.id))].map((x) => x.limits), now);
+      return { ...a, sameAs: others, limits };
+    });
+  }
+
+  /**
+   * The Claude account a login dir is signed in as (`claudeIdentityOf`), or null. Not for the CLI's
+   * own login while its runs get a token or key from the environment: those beat the dir's sign-in,
+   * which then says nothing about whose limit they spend.
+   */
+  private claudeIdentity(id: string): string | null {
+    if (id === DEFAULT_ID) {
+      const env = this.envOf(DEFAULT_ID);
+      if (this.opts.defaultEnvCredential?.() ?? Boolean(env.CLAUDE_CODE_OAUTH_TOKEN || env.ANTHROPIC_API_KEY)) return null;
+    }
+    return claudeIdentityOf(this.dirOf(id));
   }
 
   /**
@@ -1179,7 +1210,7 @@ export class AccountStore {
     const now = rest.now ?? Date.now();
     const accounts = given ?? this.list(now);
     const limits = Object.fromEntries(accounts.map((a) => [a.id, a.limits]));
-    const candidates = accounts.map((a) => ({ ...a, configGroup: this.configGroupOf(a.id) }));
+    const candidates = accounts.map((a) => ({ ...a, configGroup: this.configGroupOf(a.id), ...(a.sameAs ? { limitGroup: limitGroupOf(a.id, a.sameAs) } : {}) }));
     return choose(candidates, limits, this.stored.settings, { canRun: (id, model) => this.canRunAmong(id, model, accounts), ...rest, now });
   }
 

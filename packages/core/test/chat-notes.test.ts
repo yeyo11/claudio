@@ -63,13 +63,13 @@ const compaction = (db: Db, chatId: string, structuredNote = true): ChatCompacti
 
 // ---------- the texts ----------
 
-test('the texts that ask for a note are the plan\'s, word for word', () => {
-  const plan = readFileSync(fileURLToPath(new URL('../../../docs/plans/context-control.md', import.meta.url)), 'utf8');
-  const fenced = /\n    ```text\n((?:    .*\n)+?)    ```/.exec(plan)?.[1];
-  assert.ok(fenced, 'the plan has its fixed text');
-  const text = fenced
+// The fixed text of docs/plans/context-control.md, copied into a fixture: reading the plan itself made
+// every plan edit rerun the core's tests, and the local test gates skip trees that only touch docs/
+// (docs/decisions/local-verify-gates.md). The wording is load-bearing, so it is pinned here instead.
+test('the texts that ask for a note are the fixed text, word for word', () => {
+  const fixed = readFileSync(fileURLToPath(new URL('./fixtures/session-note-instructions.txt', import.meta.url)), 'utf8');
+  const text = fixed
     .split('\n')
-    .map((l) => l.replace(/^ {4}/, ''))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();

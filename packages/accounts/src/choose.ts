@@ -24,6 +24,11 @@ export interface Candidate {
    * caller that knows nothing of modes changes nothing.
    */
   configGroup?: string;
+  /**
+   * The account's limit group: accounts signed in as one Claude account share one usage limit, and
+   * carry one key (`limitGroupOf`). Absent is a group of its own.
+   */
+  limitGroup?: string;
 }
 
 /** The group of every account that shares the default account's configuration. */
@@ -116,6 +121,58 @@ export interface Choice {
   why: AccountChoiceWhy;
 }
 
+/**
+ * The one reading of a usage limit several accounts share: whichever says it is out, with the latest
+ * return among those, else the newest reading. Each twin's own reading is a look at the same counter
+ * at another time, so the newest one is the truth, except that a rejection is: a turn that died at
+ * the limit on one twin is the limit of both until it resets, whatever an older look at the other said.
+ */
+export function sharedLimit(limits: ReadonlyArray<AccountLimit | null | undefined>, now: number): AccountLimit | null {
+  const known = limits.filter((l): l is AccountLimit => !!l);
+  const out = known.filter((l) => isOut(l, now));
+  const pool = out.length ? out : known;
+  let best: AccountLimit | null = null;
+  for (const l of pool) {
+    if (!best) {
+      best = l;
+      continue;
+    }
+    if (out.length) {
+      // An unknown reset (null) is the longest wait: it lasts until a reading says otherwise
+      const a = outUntil(l, now) ?? Infinity;
+      const b = outUntil(best, now) ?? Infinity;
+      if (a > b || (a === b && Date.parse(l.observedAt) > Date.parse(best.observedAt))) best = l;
+    } else if (Date.parse(l.observedAt) > Date.parse(best.observedAt)) best = l;
+  }
+  return best;
+}
+
+/**
+ * The limit group of each account: the first id among it and its twins, so that twins share one key.
+ * Only a key; it says nothing about the account.
+ */
+export const limitGroupOf = (id: string, twins: readonly string[] | undefined): string => [id, ...(twins ?? [])].sort()[0] ?? id;
+
+/**
+ * The readings `choose` goes by: each account of a limit group gets the group's one reading
+ * ({@link sharedLimit}), every other account its own.
+ */
+export function shareLimits(
+  accounts: readonly Pick<Candidate, 'id' | 'limitGroup'>[],
+  limits: Readonly<Record<string, AccountLimit | null | undefined>>,
+  now: number,
+): Record<string, AccountLimit | null | undefined> {
+  const groups = new Map<string, string[]>();
+  for (const a of accounts) if (a.limitGroup !== undefined) groups.set(a.limitGroup, [...(groups.get(a.limitGroup) ?? []), a.id]);
+  const shared: Record<string, AccountLimit | null | undefined> = { ...limits };
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    const one = sharedLimit(ids.map((id) => limits[id]), now);
+    for (const id of ids) shared[id] = one;
+  }
+  return shared;
+}
+
 /** An unknown reading is allowed, but ranks behind any account known to have room. */
 const UNKNOWN_RANK = 0.5;
 
@@ -182,11 +239,13 @@ export function globalOrder(listed: readonly string[], order: readonly string[])
  */
 export function choose(
   accounts: readonly Candidate[],
-  limits: Readonly<Record<string, AccountLimit | null | undefined>>,
+  ownLimits: Readonly<Record<string, AccountLimit | null | undefined>>,
   settings: AccountsSettings,
   opts: ChooseOptions,
 ): Choice {
   const { now, current } = opts;
+  const groupKey = (id: string): string => accounts.find((a) => a.id === id)?.limitGroup ?? id;
+  const limits = shareLimits(accounts, ownLimits, now);
   const threshold = (opts.policy?.threshold ?? settings.threshold) / 100;
   const hysteresis = settings.hysteresis / 100;
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -199,7 +258,8 @@ export function choose(
     const l = limits[id];
     return l && l.state !== 'unknown' ? l.utilization : null;
   };
-  const failed = (id: string): boolean => !!opts.failedOn?.includes(id);
+  // A turn that died at the limit on one account died on the limit its twins share too
+  const failed = (id: string): boolean => !!opts.failedOn?.some((f) => f === id || groupKey(f) === groupKey(id));
 
   // Other projects' reserves: the largest on each account, within the cap. The work's own project
   // reserves headroom for itself, so its own reserves never hold it back

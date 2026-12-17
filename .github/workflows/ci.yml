@@ -1,19 +1,30 @@
 name: CI
 
-# Pull requests only, plus a daily run on main. GitHub tests a pull request as it would land (the
-# merge of the branch into main), and main is protected on `test`, so re-running the same tree after
-# the squash-merge told us nothing: over the last 120 runs it burned 84 minutes and 23 of those 56
-# main runs were cancelled mid-flight by the next merge anyway. It never gated anything either — the
-# release workflow's `edge` image build starts on the same push, in parallel, not behind CI.
-# The daily run is the safety net a post-merge run used to pretend to be: main can be merged into
+# Pull requests and the merge queue, plus a daily run on main. GitHub tests a pull request as it
+# would land (the merge of the branch into main), and main is protected on `test`, so re-running the
+# same tree after the squash-merge told us nothing: over the last 120 runs it burned 84 minutes and 23
+# of those 56 main runs were cancelled mid-flight by the next merge anyway. It never gated anything
+# either — the release workflow's `edge` image build starts on the same push, in parallel, not behind
+# CI. The daily run is the safety net a post-merge run used to pretend to be: main can be merged into
 # while stale (protection is not `strict`), so a semantic conflict between two pull requests is
 # caught within a day, and the README badge keeps reporting the default branch.
 on:
   pull_request:
+    # The default three, plus `ready_for_review`: a draft runs without the e2e shards, and marking it
+    # ready is what runs them (docs/decisions/ci-docs-path-and-drafts.md)
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Ready for a GitHub merge queue, which would run the full set on each queued merge. The queue is
+  # switched on in main's branch protection, by the owner; until then this trigger never fires
+  merge_group:
   schedule:
     - cron: '0 5 * * *'
+  # Everything, on the branch picked: also how a draft gets its e2e shards on demand
+  # (`gh workflow run ci.yml --ref <branch>`)
   workflow_dispatch:
 
+# One run per ref: a new push to a pull request, or marking a draft ready, cancels the run on the same
+# `refs/pull/<n>/merge`. A merge-queue entry has a ref of its own (`gh-readonly-queue/main/pr-<n>-<sha>`),
+# so queued entries cancel neither one another nor the pull request's own run
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -30,17 +41,22 @@ env:
 # side: `static` (seconds-long checks, then the audit, the image and the e2e runner's own tests),
 # the core's tests in two parts, the API's, and the other packages'. Tiny steps stay batched in
 # `static`, since each job pays about half a minute of checkout and install. A full run starts 10
-# jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap.
+# jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap. A
+# documentation-only pull request starts 2 plus the gate (docs/decisions/ci-docs-path-and-drafts.md).
 jobs:
-  # Which jobs a change needs. A pull request that touches only documentation (docs/, or Markdown
-  # anywhere) cannot change what the browser sees, so it skips the e2e shards and still gets its
-  # `test` check; the other jobs run anyway, since tests read the README and the docs. Anything
-  # that is not a pull request (the daily run, a manual one) runs everything, and release-please
-  # pull requests skip the e2e shards as they always have.
+  # What a change needs, as two outputs the other jobs skip on:
+  # - `mode`: `full`, or `docs` for a pull request whose every file is known documentation. That path
+  #   runs, in `static`, only what such a change can break: docs/status.md's counts and the unit
+  #   tests that read docs/ (DOC_TESTS of scripts/unit-tests.mjs, which its `--check` keeps complete).
+  #   It is a skip rule: a file outside the list below, or no list at all, runs everything.
+  # - `e2e`: whether the e2e shards run. Not on the docs path, not on a release-please pull request
+  #   (as before), and not on a draft: marking it ready runs them.
+  # Anything that is not a pull request (the merge queue, the daily run, a manual one) runs everything.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      mode: ${{ steps.decide.outputs.mode }}
       e2e: ${{ steps.decide.outputs.e2e }}
     steps:
       # A pull request is checked out as its merge into main: the first parent is main, so the diff
@@ -52,37 +68,71 @@ jobs:
       - id: decide
         env:
           EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
+          mode=full
+          e2e=true
+          why="$EVENT: everything runs"
           if [ "$GENERATED_RELEASE_PR" = true ]; then
-            echo "release-please pull request: no e2e"
-            echo "e2e=false" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" != pull_request ]; then
-            echo "$EVENT: everything runs"
-            echo "e2e=true" >> "$GITHUB_OUTPUT"
-          else
+            e2e=false
+            why="a release-please pull request (versions and the changelog): no e2e shards and no image"
+          elif [ "$EVENT" = pull_request ]; then
             # No history to compare with (it should not happen) runs everything rather than nothing
             files=$(git diff --name-only HEAD^1 HEAD || true)
             printf 'changed:\n%s\n' "$files"
-            code=$(printf '%s\n' "$files" | grep -vE '^docs/|\.md$' | grep -v '^$' || true)
-            if [ -n "$files" ] && [ -z "$code" ]; then
-              echo "documentation only: no e2e"
-              echo "e2e=false" >> "$GITHUB_OUTPUT"
+            # Known documentation: anything under docs/, the top-level Markdown files, Markdown under
+            # .github/ and .claude/, and any README.md. Other Markdown (a test fixture's notes, the
+            # i18n glossary) may be read by code, so it is not on the list and runs everything
+            other=$(printf '%s\n' "$files" | grep -vE '^docs/|^[^/]+\.md$|^\.github/[^/]+\.md$|^\.claude/.+\.md$|(^|/)README\.md$' | grep -v '^$' || true)
+            if [ -n "$files" ] && [ -z "$other" ]; then
+              mode=docs
+              e2e=false
+              why="documentation only: docs/status.md's counts and the unit tests that read docs/ run, everything else is skipped"
+            elif [ "$DRAFT" = true ]; then
+              e2e=false
+              why="a draft: everything but the e2e shards. Marking it ready runs the full set, and that run's test check is the one that counts"
             else
-              echo "e2e=true" >> "$GITHUB_OUTPUT"
+              why="a pull request that changes code: everything runs"
             fi
           fi
+          echo "mode=$mode, e2e=$e2e: $why"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+          {
+            echo "### What this run checks"
+            echo
+            echo "$why."
+            echo
+            echo "| Job | Runs |"
+            echo "|---|---|"
+            if [ "$mode" = docs ]; then
+              echo "| \`static\` | only docs/status.md's counts and the unit tests that read docs/ (no lint, typecheck, audit, image or runner tests: nothing they read changed) |"
+            else
+              echo "| \`static\` | lint, typecheck, the fast checks, the audit, the image, the e2e runner's tests |"
+            fi
+            for job in 'unit-core (1/2), (2/2)' unit-api unit-rest; do
+              if [ "$mode" = full ]; then echo "| \`$job\` | yes |"; else echo "| \`$job\` | skipped: no code changed |"; fi
+            done
+            if [ "$e2e" = true ]; then echo "| \`e2e\` (6 shards) | yes |"; else echo "| \`e2e\` (6 shards) | skipped |"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # What fails deterministically and fast, first: lint, typecheck, then the `fast` group of
   # scripts/ci-checks.mjs (OpenAPI drift, docs/status.md counts, the unit-test split's table, the
   # build), so such a mistake reports in about a minute instead of 17. The audit, the image and the
   # e2e runner's own tests come after them, so none can hide them again: a failing audit, first in
   # the old job, hid lint, typecheck and the tests in 15 of its 22 failures (2026-11-11 to 12-16).
+  # On the docs path it runs the two docs steps instead, and nothing else: ESLint ignores docs/ and
+  # lints no Markdown, typecheck, OpenAPI drift and the build read none, and the audit, the image and
+  # the runner's tests read only what a docs-only change cannot touch.
   static:
+    needs: changes
     runs-on: ubuntu-latest
     # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run, the image 1 minute and
     # the runner's tests 3.7: 5.9 minutes. About 2.5x that, rounded up to 5 minutes, so a slow
     # runner does not fail a run that was going to pass
     timeout-minutes: 15
+    env:
+      MODE: ${{ needs.changes.outputs.mode }}
     steps:
       # Two commits, so the audit can tell whether the pull request changes dependencies
       - uses: actions/checkout@v7
@@ -97,12 +147,25 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
+
+      # The docs path. The same group and part names the full path covers, so the two cannot list
+      # different docs checks
+      - name: docs/status.md counts
+        if: env.MODE == 'docs'
+        run: node scripts/ci-checks.mjs --only docs
+      - name: The unit tests that read docs/
+        if: env.MODE == 'docs'
+        run: node scripts/unit-tests.mjs docs
+
+      - if: env.MODE == 'full'
+        run: pnpm lint
+      - if: env.MODE == 'full'
+        run: pnpm typecheck
 
       # One script, the same the pre-push gate `ci-checks` runs, so a check CI adds here is one the
       # push runs too
       - name: OpenAPI drift, docs/status.md counts, the unit-test split's table and the build
+        if: env.MODE == 'full'
         run: node scripts/ci-checks.mjs --only fast
 
       # A new high-severity advisory against a dependency used to fail every open pull request,
@@ -110,14 +173,16 @@ jobs:
       # bumped the dependency (15 of the old job's 22 failures). The owner's rule (2026-12-16): a
       # pull request that changes a package.json or the lockfile, and so can bring an advisory in,
       # is blocked by one; any other pull request gets a warning and the job summary, and stays
-      # green. The daily run and a manual one block, which keeps a day as the ceiling on how long
-      # main can carry an advisory.
+      # green. A merge-queue entry is that pull request landing, judged the same way: its commit's
+      # first parent is the queue's base, so the diff is the pull request's. The daily run and a
+      # manual one block, which keeps a day as the ceiling on how long main can carry an advisory.
       - name: No high-severity advisories in the dependency tree
+        if: env.MODE == 'full'
         env:
           EVENT: ${{ github.event_name }}
         run: |
           blocking=true
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
             # No history to compare with (it should not happen) blocks rather than lets through
             if ! files=$(git diff --name-only HEAD^1 HEAD); then
               echo "no history to compare with: an advisory blocks"
@@ -138,11 +203,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build the image
-        if: env.GENERATED_RELEASE_PR != 'true'
+        if: env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
         run: docker build -f docker/Dockerfile -t claudio:ci .
 
       - name: Container makes a first-run token and reports a detected CLI
-        if: env.GENERATED_RELEASE_PR != 'true'
+        if: env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
         run: |
           docker run -d --name claudio --init -p 8797:8797 claudio:ci
           for i in $(seq 1 30); do curl -fsS localhost:8797/api/health >/dev/null && break; sleep 1; done
@@ -162,6 +227,7 @@ jobs:
       # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
       # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
       - name: The e2e runner's own tests
+        if: env.MODE == 'full'
         run: node scripts/ci-checks.mjs --only runner-tests
 
   # The core's tests are the long pole: 318 files and about 1,300 CPU-seconds, a 10-minute window on
@@ -169,8 +235,12 @@ jobs:
   # first, as the e2e shards are cut; the `fast` checks fail when a test file is missing from that
   # table, so the split cannot drift into guessing. Each part writes what its files took, uploaded
   # so the table can be refreshed (`node scripts/unit-tests.mjs --record core <files>`).
+  # The unit jobs wait on `changes` (about 10 s) only to skip on the docs path; the e2e shards, not
+  # they, set the time to green, so the wait costs nothing there.
   unit-core:
     name: unit-core (${{ matrix.part }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-latest
     # A part took 3.3 to 4.2 minutes with setup on PR #231's runs. About 2.5x the slowest, rounded up
     # to 5 minutes. A hung test fails on its own first: the runner's per-test timeout is 4 minutes
@@ -207,6 +277,8 @@ jobs:
 
   # The API's tests, about 720 CPU-seconds.
   unit-api:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-latest
     # 4 to 5.1 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
     timeout-minutes: 15
@@ -229,6 +301,8 @@ jobs:
   # the fake CLI's tests. The packages come from the root `test` script, so one added there runs
   # here without a change to this file.
   unit-rest:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-latest
     # 3.4 to 4.4 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
     timeout-minutes: 15
@@ -255,18 +329,24 @@ jobs:
     with:
       shards: '[1, 2, 3, 4, 5, 6]'
 
-  # The one check main is protected on. It stands for the jobs above: every job passed, and the e2e
-  # shards passed, or were skipped because the change did not need them. Named `test` so branch
-  # protection needs no change; it runs even when a job it needs failed, so it reports the failure
-  # instead of being skipped (a skipped required check would let a pull request merge). A job added
-  # above joins `needs` and the list below, or the gate stops standing for it.
+  # The one check main is protected on. It stands for the jobs above: every job passed, and each job
+  # `changes` meant to skip was skipped, no more. A unit job skipped on the full path, or an e2e
+  # shard skipped when wanted, fails it; so does a job that ran when it was meant to skip, since that
+  # means the decision and the jobs disagree. Named `test` so branch protection needs no change; it
+  # runs even when a job it needs failed, so it reports the failure instead of being skipped (a
+  # skipped required check would let a pull request merge). A job added above joins `needs` and the
+  # checks below, or the gate stops standing for it.
+  #
+  # On a draft it passes without the e2e shards and says so in the summary. A draft cannot be merged,
+  # and marking it ready starts a full run on the same commit that cancels any draft run still going;
+  # the required `test` the merge button then reads is that run's.
   test:
     needs: [changes, static, unit-core, unit-api, unit-rest, e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed, and the e2e shards passed or were not needed
+      - name: Every job passed, and every skipped job was meant to be
         env:
           CHANGES: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
@@ -274,12 +354,31 @@ jobs:
           UNIT_API: ${{ needs.unit-api.result }}
           UNIT_REST: ${{ needs.unit-rest.result }}
           E2E: ${{ needs.e2e.result }}
+          MODE: ${{ needs.changes.outputs.mode }}
           WANTED: ${{ needs.changes.outputs.e2e }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
-          echo "changes: $CHANGES, static: $STATIC, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, e2e: $E2E (needed: $WANTED)"
+          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, e2e: $E2E"
           test "$CHANGES" = success
           test "$STATIC" = success
-          test "$UNIT_CORE" = success
-          test "$UNIT_API" = success
-          test "$UNIT_REST" = success
-          if [ "$WANTED" = true ]; then test "$E2E" = success; else test "$E2E" = skipped; fi
+          case "$MODE" in
+            full) units=success ;;
+            docs) units=skipped ;;
+            *) echo "::error::changes decided no known mode: '$MODE'"; exit 1 ;;
+          esac
+          test "$UNIT_CORE" = "$units"
+          test "$UNIT_API" = "$units"
+          test "$UNIT_REST" = "$units"
+          case "$WANTED" in
+            true) test "$E2E" = success ;;
+            false) test "$E2E" = skipped ;;
+            *) echo "::error::changes decided no e2e answer: '$WANTED'"; exit 1 ;;
+          esac
+          if [ "$MODE" = docs ]; then
+            echo "### test: the documentation-only path passed" >> "$GITHUB_STEP_SUMMARY"
+            echo "Only docs/status.md's counts and the unit tests that read docs/ ran; see the changes job's summary." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DRAFT" = true ] && [ "$WANTED" = false ]; then
+            echo "::notice title=Draft::The e2e shards did not run on this draft. Marking it ready runs them, and that run's test check is the one that counts."
+            echo "### test: a draft, without the e2e shards" >> "$GITHUB_STEP_SUMMARY"
+            echo "This green test covers the static and unit jobs only. Marking the pull request ready runs the full set; to run the e2e shards on the draft now: \`gh workflow run ci.yml --ref <branch>\`." >> "$GITHUB_STEP_SUMMARY"
+          fi

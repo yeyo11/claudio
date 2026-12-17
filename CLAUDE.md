@@ -46,10 +46,17 @@ host ([docs/decisions/e2e-through-sluice.md](docs/decisions/e2e-through-sluice.m
 whole suite on every pull request. `E2E_ALLOW_LOCAL=1` is the owner's, to watch one spec in a browser; an agent
 never sets it, nor `SLUICE_JOB`.
 
-**Nothing reaches CI untested.** The pre-push hook runs `test` and `ci-checks` (`scripts/ci-checks.mjs`,
-the same script CI's `static` job runs). Before opening a pull request or pushing to one, also run the
-whole e2e suite once: `verify` with `gates: ["e2e"]` and no `extra_args`. Spec prefixes are for
-iterating; they miss what a change breaks elsewhere (PR #106).
+**Nothing reaches CI untested: commit light, push complete.** Before a commit, `verify` with no gate
+list runs `lint` and `typecheck`, what the pre-commit hook checks. Before a push, verify the pre-push
+gates once, on the tree you push: the unit tests per package (`test-core-1`, `test-core-2`,
+`test-api`, `test-accounts`, `test-mcp`, `test-web`, `test-others`), the e2e runner's own tests
+(`e2e-runner`) and `ci-checks` (`scripts/ci-checks.mjs --only fast`, what CI's `static` job runs).
+The pre-push hook runs the same list and refuses a push whose tree has no pass. Don't run them on every
+commit: a commit nobody pushes doesn't need them, and a docs-only change is a cache hit for every test
+gate ([docs/decisions/local-verify-gates.md](docs/decisions/local-verify-gates.md)). The hooks are
+`.githooks/`; `pnpm install` points a clone at them. Before opening a pull request or pushing to one,
+also run the whole e2e suite once: `verify` with `gates: ["e2e"]` and no `extra_args`. Spec prefixes
+are for iterating; they miss what a change breaks elsewhere (PR #106).
 
 After changing `packages/shared/src/types.ts`, regenerate the OpenAPI schemas (CI fails if they
 drift): `pnpm --filter @claudio/api openapi:schemas`. Every new route needs a summary and a tag in

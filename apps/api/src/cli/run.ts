@@ -260,6 +260,11 @@ function ended(session: AccountLoginSession, io: CliIo): ExitCode {
     case 'cancelled':
       io.err('The sign-in was cancelled.\n');
       return EXIT.failed;
+    case 'duplicate': {
+      const twin = session.account ? (session.account.alias ?? session.account.email ?? session.account.id) : null;
+      io.err(`That Claude account is already here${twin ? ` as ${twin}` : ''}; nothing was added.\n`);
+      return EXIT.failed;
+    }
     default:
       io.err('The sign-in failed: Claude Code did not accept it. Run `claudio login` again for a new code.\n');
       return EXIT.failed;

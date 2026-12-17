@@ -27,14 +27,22 @@ export interface CredentialsReading {
   mtimeMs: number;
   /** False only when the file holds an OAuth block with no non-empty `refreshToken` */
   complete: boolean;
+  /**
+   * The Claude account the sign-in is for (`claudeAiOauth.accountUuid`) and its organisation
+   * (`organizationUuid`): ids, not secrets, which tell two config dirs signed in as one account
+   * apart from two accounts. Null when the CLI did not write them.
+   */
+  accountUuid: string | null;
+  organizationUuid: string | null;
 }
 
 const readings = new Map<string, CredentialsReading>();
 
 /**
  * What the credentials file of a `login` account says about its sign-in, with nothing else kept: the
- * file is parsed only to learn whether `claudeAiOauth.refreshToken` is a non-empty string, and no
- * value of it leaves this function (it is neither returned, nor stored, nor in an error message).
+ * file is parsed to learn whether `claudeAiOauth.refreshToken` is a non-empty string, and no value of
+ * it leaves this function (it is neither returned, nor stored, nor in an error message). Of the rest
+ * only the account and organisation ids are kept, which are no credential.
  * Null when there is no file to judge by (a keychain, a signed-out dir) or it is not an OAuth one.
  * The answer is kept per file time, so the file is read again only after it changed.
  */
@@ -47,7 +55,12 @@ export function readCredentials(dir: string): CredentialsReading | null {
     const doc: unknown = JSON.parse(readFileSync(file, 'utf8'));
     const oauth = isRecord(doc) ? doc.claudeAiOauth : undefined;
     if (!isRecord(oauth)) return null;
-    const reading = { mtimeMs, complete: typeof oauth.refreshToken === 'string' && oauth.refreshToken !== '' };
+    const reading = {
+      mtimeMs,
+      complete: typeof oauth.refreshToken === 'string' && oauth.refreshToken !== '',
+      accountUuid: str(oauth.accountUuid),
+      organizationUuid: str(oauth.organizationUuid),
+    };
     readings.set(file, reading);
     return reading;
   } catch {
