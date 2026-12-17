@@ -2245,14 +2245,21 @@ export class ChatManager extends EventEmitter {
     clearTimeout(timer);
     // Only what is still the same process (pid and start time): a pid reused since is somebody else's
     const now = processTable();
+    let killed = false;
     for (const victim of trees) {
       if (!now.some((p) => p.pid === victim.pid && p.started === victim.started)) continue;
       try {
         process.kill(victim.pid, 'SIGKILL');
+        killed = true;
       } catch {
         // gone in between
       }
     }
+    if (!killed) return;
+    // A chat writes how it ended when its process closes. Resolving before a killed one closed let
+    // that write land after the caller had closed the database, and the chat's end was lost
+    await Promise.race([Promise.all(closing), new Promise<void>((resolve) => (timer = setTimeout(resolve, graceMs)))]);
+    clearTimeout(timer);
   }
 
   /** The parked processes let go whose input this server still holds open for their wrapper (`ParkedProcess.released`) */

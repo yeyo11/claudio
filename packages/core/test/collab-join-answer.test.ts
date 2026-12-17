@@ -59,6 +59,23 @@ class Net {
       open();
     };
   }
+  /** Pairs of installs whose frames to each other fail, as `from>to` both ways */
+  private readonly cuts = new Set<string>();
+
+  /** The way between two installs goes: each is told the other dropped, and every frame between them fails */
+  cut(a: string, b: string): void {
+    this.cuts.add(`${a}>${b}`);
+    this.cuts.add(`${b}>${a}`);
+    this.bound.get(a)?.options.listener?.peer?.({ type: 'peer', endpointId: b, connected: false, path: null, rttMs: null });
+    this.bound.get(b)?.options.listener?.peer?.({ type: 'peer', endpointId: a, connected: false, path: null, rttMs: null });
+  }
+
+  /** The way is back, and nothing says so: only a dial finds it */
+  heal(a: string, b: string): void {
+    this.cuts.delete(`${a}>${b}`);
+    this.cuts.delete(`${b}>${a}`);
+  }
+
   /** Tells an install's service that its endpoint's connection changed, as the host's poll does */
   readonly connections = new Map<string, (connection: 'online' | 'no-relay') => void>();
 
@@ -110,7 +127,7 @@ class Net {
     const gate = this.gates.get(to);
     if (gate) await gate;
     const target = this.bound.get(to);
-    if (!from || !this.bound.has(from) || !target) throw new Error('no route to the peer');
+    if (!from || !this.bound.has(from) || !target || this.cuts.has(`${from}>${to}`)) throw new Error('no route to the peer');
     let sent = JSON.parse(JSON.stringify(frame)) as Record<string, unknown>;
     this.sent.push(`${from}>${to}:${String(sent.type)}`);
     for (const [a, b] of [[from, to], [to, from]] as const) {
@@ -186,7 +203,7 @@ after(async () => {
 
 const sources = { events: { subscribe: () => () => undefined } } as unknown as ReaderSources;
 
-type Timing = Pick<CollaboratorsDeps, 'joinWaitMs' | 'reconcileMs' | 'pendingMs'>;
+type Timing = Pick<CollaboratorsDeps, 'joinWaitMs' | 'reconcileMs' | 'pendingMs' | 'preset'>;
 
 /** Longer than any test: a timer set to it never fires, so what happens is what the test caused */
 const HOUR = 3_600_000;
@@ -568,4 +585,25 @@ test('a pass over the waiting joins runs one at a time, however long the owner t
   // Overlapping passes would have asked her eleven times
   assert.equal(asks() - before, 2, 'the held pass, then the one more the others asked for');
   assert.equal(pendingOf(cleo, groupId)?.state, 'waiting');
+});
+
+test('a member signed in through a relay while her way to the owner was down reaches the owner by the invite, without discovery', async () => {
+  const net = new Net();
+  // The minimal preset finds a peer only by a ticket it was told or a connection that is open
+  const minimal: Timing = { preset: 'minimal' };
+  const ana = await install(net, 'Ana', minimal);
+  const ben = await install(net, 'Ben', minimal);
+  const group = await ana.service.createGroup('UDD');
+  assert.equal((await ben.service.join(ana.service.createInvite(group.id).text)).state, 'joined');
+  await until('Ana sees Ben online', () => ana.service.getGroup(group.id).members.find((m) => m.endpointId === ben.id)?.presence?.online);
+  const cleo = await install(net, 'Cleo', minimal);
+  await relayedRequest(ana, ben, cleo, group.id);
+  // Cleo's way to Ana drops before either said hello: the chain that signs her in comes from Ben
+  net.cut(cleo.id, ana.id);
+  await ana.service.acceptJoin(group.id, cleo.id);
+  await until('Cleo is in', () => cleo.service.groupList().groups.some((g) => g.id === group.id && g.members.some((m) => m.endpointId === cleo.id)));
+  assert.ok(!net.sent.includes(`${cleo.id}>${ana.id}:hello`), 'Cleo had not said hello to Ana');
+  net.heal(cleo.id, ana.id);
+  await until('Cleo says hello to Ana', () => net.sent.includes(`${cleo.id}>${ana.id}:hello`));
+  await until('Ana sees Cleo online', () => ana.service.getGroup(group.id).members.find((m) => m.endpointId === cleo.id)?.presence?.online);
 });
