@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T18:00:00Z
+updated_at: 2026-12-17T20:00:00Z
 tags:
     - plan
     - ci
@@ -41,6 +41,8 @@ harsher share of CPU than CI's 4-vCPU runner with four packages testing at once.
 | `packages/core/test/chat-delivery.test.ts`, S-10 (ENOTEMPTY removing the data dir) | 49862023737 | Product: `Core.shutdown()` resolved with a save of `accounts.json` still under way. | Fixed in #235. |
 | `packages/core/test/live-chat-guards.test.ts`, "holds the first message until the guard has armed" | 49834109805 | Test: it polled for a state that lives only while the process does. | Fixed in #237. |
 | `packages/core/test/parked-holds.test.ts`, "an adopted chat's CLI keeps calling the API with its old token…" | 49978602172, 49971874584, 49862023737 | Test: it read the CLI's `/proc/<pid>/environ` while the CLI was still in its `execve`, when the file reads empty. | Fixed here, see below. |
+| `packages/core/test/collab-sync.test.ts`, "three installs: sync of every kind…" (`timed out waiting for Cleo syncs Ana too`) | 49997361103 | Product, on the minimal preset: a joiner signed in by a relaying member kept no address for the owner, and the owner had none for it. | Fixed here, see below. |
+| `chats: saving the chats failed: statement has been finalized` (logged, not a failure) | 49997361103 and others | Mostly tests closing the database before their chats' processes close. Once the product's: `stopAll()` resolved before the CLI it killed had closed. | `stopAll()` fixed here; the test noise left. |
 | `packages/core/test/limit-holds.test.ts`, "a wait for a reset days away sleeps…" | 43694514861 | The test compared the next look with now instead of with the last look. | Fixed by #144 (2026-11-15), the day of the run, which did not have it yet. |
 
 ### Accounts: the removal raced every listing
@@ -226,6 +228,63 @@ restart, which is the ground of the watchdog race #223 fixed. It is taken below.
   busy loops. The whole file passed 20 of 20 on two CPUs with four busy loops (all 11 tests each
   time).
 
+### Collaborators: a joiner signed in through a relay could not find the owner again
+
+- **Seen.** "three installs: sync of every kind, live, a relayed join…"
+  (`packages/core/test/collab-sync.test.ts`) failed in `unit-core (2/2)` of run 49997361103 with
+  `timed out waiting for Cleo syncs Ana too`, after 37.5 s. The rest of the test takes about 8 s, so
+  the runner was not slow: one wait never ended.
+- **Cause.** The product's, on the minimal preset (no relay, no discovery), which the tests and the
+  e2e harness use. There an install dials a peer only by a ticket it was told (a `hello` carries one)
+  or over a connection already open (`reachable` in `service.ts`). Cleo joins while Ana, the owner,
+  is offline. Ben holds her request, Ana comes back and accepts it. Cleo's pass over her waiting
+  joins asks Ana (by the invite's ticket) and Ben for the chain. When the chain that signs her in
+  came from Ben while no connection to Ana was open, Cleo held no address for Ana: her runs failed
+  with `no address is known for the peer`, retried with backoff, for ever. Ana could not dial Cleo
+  either, as she had never heard from her. The invite in Cleo's hands carried Ana's ticket all along,
+  and it was dropped with the pending join.
+- **What closed the connection.** A trace of the failing run showed it: Cleo's first dial to Ana,
+  made while Ana was offline, completed when Ana came back on the same port. In the same
+  millisecond, a request that had waited on that dial for longer than the test's `idleMs` (3 s)
+  gave up and called `stalled`, which closes every connection to the peer, the new one included. In
+  production `idleMs` (30 s) is longer than the dial's own timeout (20 s), so this window is the
+  test's, but any dropped connection at that moment leaves the same dead end.
+- **Reproduced.** Unforced, on all 16 CPUs, 4 copies at a time: 1 failure in 16 runs, with the CI's
+  exact message, and in 6 of the 16 Cleo logged `no address` for Ana at least once (she recovered
+  only because a connection happened to be open). Pinning to 1 or 2 CPUs did not reproduce it: the
+  timing needs a fast machine, as on CI. Forced (a temporary line that closed Cleo's connection to Ana
+  when a relayed join completed): 3 of 4 runs failed with the same message.
+- **Fix.** `packages/core/src/collab/service.ts`: when a join completes, the joiner keeps the tickets
+  its invite carries (the owner's, and those of the members it names) as where to dial them, unless a
+  `hello` already told it one. Cleo then dials Ana herself, and her `hello` gives Ana her ticket.
+- **Proof.** A new test with an in-process network, "a member signed in through a relay while her way
+  to the owner was down reaches the owner by the invite, without discovery"
+  (`collab-join-answer.test.ts`), cuts the way between Cleo and Ana before Ana accepts. It failed 2 of
+  2 before the fix and passes after. The forced reproduction passed 12 of 12 with the fix.
+  `collab-sync.test.ts` passed 36 of 36 after it (24 on all CPUs, 4 at a time, and 12 pinned to 2
+  CPUs, 4 at a time), and no run logged `no address` for Ana.
+
+### Chats: "statement has been finalized" in the unit logs
+
+- **Seen.** The same shard logged `chats: saving the chats failed: statement has been finalized` 39
+  times, after tests of many files. It is `ChatManager.persist` writing a chat after the database it
+  writes to was closed.
+- **Mostly the tests'.** Most tests end with `runs.stopAll()` without awaiting it, then `db.close()`.
+  A chat writes how it ended when its process closes, which happens after that. The write fails,
+  `persist` keeps the chat dirty and logs it, and nothing else is affected. In production
+  `Core.shutdown()` awaits `stopAll()` before it closes the database.
+- **And once the product's.** "stopping every chat waits for their processes…"
+  (`chat-retire.test.ts`) awaits `stopAll()` and still logged it. `stopAll()` sends SIGKILL to a CLI
+  that ignored SIGTERM for the whole grace period, then resolved without waiting for it to close. So
+  in `Core.shutdown()` the chat's last write came after `db.close()`, and was lost.
+- **Fix.** `stopAll()` now waits for the processes it killed to close, bounded by the same grace
+  period. The test checks that the killed process has closed (its `process-closed` event, which
+  comes right before the write) when `stopAll()` resolves. It failed 3 of 3 before and passed 3 of 3
+  after, and the message is gone from its run.
+- **Left as it is.** Making every test await `stopAll()` was tried: it touched about 45 files and
+  still left 21 of the messages in core, from tests that close the store under other services. They
+  are noise, not failures. The tests were not changed.
+
 ## The browser half
 
 The e2e specs and CI steps that failed on CI and passed on a rerun of the same commit, read the same
@@ -320,4 +379,4 @@ tests passed.
 
 ## Related
 
-[[plans/ci-flaky-tests-2026-11-09.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]
+[[plans/ci-flaky-tests-2026-11-09.md]] · [[collaborators.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]

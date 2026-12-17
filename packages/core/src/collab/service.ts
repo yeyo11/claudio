@@ -10,7 +10,7 @@ import { git } from '../git.ts';
 import type { CoreConfig } from '../paths.ts';
 import type { ProjectSettingsStore } from '../project-settings.ts';
 import type { ProjectRecord } from '../projects.ts';
-import { agentFile, agentKey, PeerError, relayEntry, SyncClient, type KnownShare } from './client.ts';
+import { agentFile, agentKey, PeerError, relayEntry, relayTarget, SyncClient, type KnownShare } from './client.ts';
 import { GroupsStore } from './groups-store.ts';
 import { CollabHost, type CollabHostOptions, type HostPeer, type HostStatus, type HostUnavailable } from './host-client.ts';
 import type { HostPreset } from './host/protocol.ts';
@@ -36,7 +36,7 @@ import { describeMember, nameOf, rosterChangeTitle } from './names.ts';
 import { CollabServer, type HeldGroup, type JoinPort, type ReplySink } from './serve.ts';
 import { CollaboratorsSettingsStore, parseCollaboratorsUpdate } from './settings.ts';
 import { isValidShareKey, listRemotes, preferredRemote, shareIdOf, shareKeyFor } from './share-key.ts';
-import { isAgentFile, parseRequest, type WireReply, type WireRequest } from './wire.ts';
+import { isAgentFile, isTicket, parseRequest, type WireReply, type WireRequest } from './wire.ts';
 
 /*
  * Collaborators on this install (docs/plans/collaborators.md): the switch, the identity, the groups
@@ -866,7 +866,7 @@ export class CollaboratorsService {
     try {
       const outcome = await this.client.sendJoin(invite, sealed, me);
       if (outcome.state === 'joined') {
-        await this.joined(groupId, outcome.chain);
+        await this.joined(invite, outcome.chain);
         return { state: 'joined', group: this.getGroup(groupId) };
       }
       if (outcome.state === 'denied') {
@@ -898,7 +898,9 @@ export class CollaboratorsService {
     this.changed('roster', groupId);
   }
 
-  private async joined(groupId: string, chain: RosterVersion[]): Promise<void> {
+  private async joined(invite: Invite, chain: RosterVersion[]): Promise<void> {
+    const groupId = invite.groupId;
+    this.learnTickets(invite);
     await this.serialized(async () => {
       const held = this.chains.get(groupId);
       // A chain held already (a member who rejoins) is extended rather than replaced
@@ -906,6 +908,20 @@ export class CollaboratorsService {
       await this.commit(groupId, next);
     });
     if (this.readPending().some((p) => p.invite.groupId === groupId)) await this.updatePending((all) => all.filter((p) => p.invite.groupId !== groupId));
+  }
+
+  /**
+   * The addresses an invite carries, the owner's and those of the members it names, kept as where to
+   * dial them until a `hello` tells a newer one. Without discovery (the minimal preset) they were the
+   * only way to find the owner: a joiner signed in through a relaying member, whose connection to the
+   * owner had dropped meanwhile, never synced with the owner again, and the owner, which never heard
+   * from it, could not dial it either.
+   */
+  private learnTickets(invite: Invite): void {
+    const known = [{ endpointId: invite.owner, ticket: isTicket(invite.ticket) ? invite.ticket : null }, ...invite.relays.map(relayTarget)];
+    for (const target of known) {
+      if (target?.ticket && !this.tickets.has(target.endpointId)) this.tickets.set(target.endpointId, target.ticket);
+    }
   }
 
   private readPending(): OwnPendingJoin[] {
@@ -1018,7 +1034,7 @@ export class CollaboratorsService {
       try {
         const answer = await this.client.fetchJoinAnswer(p.invite, me);
         if (answer?.state === 'joined') {
-          await this.joined(p.invite.groupId, answer.chain);
+          await this.joined(p.invite, answer.chain);
           continue;
         }
         if (answer?.state === 'denied') {
@@ -1033,7 +1049,7 @@ export class CollaboratorsService {
         if (p.relayedBy === null) {
           const sealed = sealJoin(p.invite.owner, joinPayloadFor(p.invite, { endpointId: me, ...this.me() }));
           const outcome = await this.client.sendJoin(p.invite, sealed, me);
-          if (outcome.state === 'joined') await this.joined(p.invite.groupId, outcome.chain);
+          if (outcome.state === 'joined') await this.joined(p.invite, outcome.chain);
           else if (outcome.state === 'denied') await this.endJoin(p.invite.groupId, 'denied');
           else {
             await this.updatePending((all) => all.map((q) => (q.invite.groupId === p.invite.groupId && (q.state ?? 'waiting') === 'waiting' ? { ...q, relayedBy: outcome.relayedBy } : q)));
