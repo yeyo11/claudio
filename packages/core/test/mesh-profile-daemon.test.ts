@@ -25,7 +25,8 @@ const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', impo
 const BUILD_TIMEOUT_MS = 12 * 60_000;
 
 function daemonBinary(): { bin: string } | { skip: string } {
-  const given = process.env[MESH_BIN_ENV];
+  // CI hands the binary to these tests alone: CLAUDIO_MESH_BIN would reach every other Core too
+  const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
   if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
@@ -83,7 +84,7 @@ const changed = (events: MeshServiceEvent[], item: string): boolean => events.so
 
 test('a terminal change on one device reaches the other through the daemons, is applied there, and never comes back', { timeout: BUILD_TIMEOUT_MS + 120_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
   if (!('bin' in found)) return;
-  if (!process.env[MESH_BIN_ENV]) {
+  if (!process.env.CLAUDIO_MESH_TEST_BIN && !process.env[MESH_BIN_ENV]) {
     const built = spawnSync('cargo', ['build', '--quiet', '--manifest-path', join(CRATE, 'Cargo.toml')], { encoding: 'utf8', timeout: BUILD_TIMEOUT_MS });
     assert.equal(built.status, 0, `cargo build failed: ${built.error?.message ?? ''}\n${built.stderr}`);
   }

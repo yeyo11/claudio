@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T22:00:00Z
+updated_at: 2026-12-17T22:30:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -22,14 +22,15 @@ age encryption (phase 3).
 
 The core talks to it only through JSON-RPC 2.0 on a Unix socket, through its client and supervisor
 in `packages/core/src/mesh/` ([The core side](#the-core-side)). Nothing in `Core`, the routes, the
-shared types or the web uses them yet. It is not built by CI or packaged yet: that waits for the CI
-freeze to lift (plan §14, spike S3).
+shared types or the web uses them yet. CI builds and checks it, and the .deb, the AppImage, the
+image and the server bundle carry it ([Packaging and CI](#packaging-and-ci), spike S3).
 
 - Code: `crates/claudio-mesh/` (its own `Cargo.toml` and `Cargo.lock`, edition 2024, no workspace
   at the repository root). `iroh` 1.7 with only `tls-ring`, `tokio`, `postcard`, `serde_json`,
   `blake3`, `argon2`, `chacha20poly1305`, and `subtle`, `zeroize` and `libc`, which iroh and the
   RustCrypto crates already pulled in; 367 crates in the lock file.
-- Checks: `cargo test` and `cargo clippy --all-targets -- -D warnings` in that directory.
+- Checks: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test
+  --locked` in that directory, which is what CI's `mesh` job runs.
 
 ## Running it
 
@@ -345,10 +346,15 @@ and replace a lost one.
 
 ### The supervisor
 
-- **The binary** is the path a setting names (`binPath`, for the routes' task to wire) or
-  `CLAUDIO_MESH_BIN`. When neither names an executable file, `start` answers `unavailable:
-  no-binary` and nothing is spawned; the next `start` looks again, so a binary installed later is
-  found.
+- **The binary** is, in this order, the path a setting names (`binPath`, for the routes' task to
+  wire), the one packaged with Claudio (`<bundle folder>/mesh/claudio-mesh`, then
+  `<bundle folder>/../mesh/claudio-mesh`, then `<process.resourcesPath>/mesh/claudio-mesh`; see
+  [Packaging and CI](#packaging-and-ci)), `CLAUDIO_MESH_BIN`, and `claudio-mesh` on the `PATH`. Each
+  counts only when it is an executable file, so a stale setting falls through to the next. When none
+  is, `start` answers `unavailable: no-binary` and nothing is spawned; the next `start` looks again,
+  so a binary installed later is found. The packaged binary comes before the variable so that the
+  daemon shipped with a core is the one that runs with it (`meshBinary`, `packagedMeshBinaries`;
+  `packages/core/test/mesh-binary.test.ts`).
 - **It runs** `claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin [args]` with only
   `PATH` and `HOME` from the server's environment. stdin stays open and unread, so a core that dies
   without a word takes the daemon with it. The daemon's stderr goes to the log, line by line.
@@ -421,11 +427,14 @@ every change of the status.
   from results and events, a `SIGKILL`ed daemon restarted and handed its keys, a stop that ends the
   process and its socket, keys missing or refused, a daemon given up as `kept-dying`, and the
   socket of a data directory whose path is too long, in a private directory.
+- `packages/core/test/mesh-binary.test.ts`: where the supervisor looks for the binary: the order of
+  the setting, the packaged paths (the desktop's and the image's layouts), the variable and the
+  `PATH`, and that a file that is not executable, or a directory, is none.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
-  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. With `CI` set (CI, and
-  Sluice's gates) it runs only when `CLAUDIO_MESH_BIN` is set or a local build left a binary,
-  because a cold build outlasts the runner's per-file timeout; S3 adds
-  the Rust job that builds the binary and runs it there. Three services on loopback
+  on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. CI runs it: its `mesh-build`
+  job builds the `dist` binary and the `unit-core` and `unit-api` jobs hand it over in `CLAUDIO_MESH_TEST_BIN`, which only the real-daemon tests read (`CLAUDIO_MESH_BIN` would reach every `Core` a test builds). With `CI`
+  set (CI, and Sluice's gates) and no such variable it runs only when a local build left a binary,
+  because a cold build outlasts the runner's per-file timeout. Three services on loopback
   with relays off: a person created on A and its recovery file exported, A's enrolment window
   opened, B enrolled by the code typed on A (a wrong code refused first), both online, B's core
   restarted and B back online from its vault, and C recovered from the file
@@ -488,6 +497,49 @@ Also from the review:
 - **Plaintext wiped.** The recovery file's derived key, its plaintext and the person key's hex are
   held in `zeroize` buffers and wiped when dropped, on export and on recovery.
 
+## Packaging and CI
+
+Spike S3 of the plan ([reports/mesh-s3.md](reports/mesh-s3.md) has the measurements). The daemon is
+built with the `dist` profile (fat LTO, one codegen unit, `panic = "abort"`, `opt-level = "s"`,
+stripped): 5.7 MiB, 2.7 MiB gzipped, dynamically linked against glibc 2.34 at most (Debian 12 and
+Ubuntu 22.04 run it) and nothing else of the system's. Rust is pinned in one place,
+`.github/actions/mesh-rust/action.yml`, so CI, the release, the desktop build and the image's
+Dockerfile compile with the same compiler.
+
+**Where it ends up**
+
+| Package | Where | Built by |
+| --- | --- | --- |
+| .deb and AppImage (linux x64) | `<resources>/mesh/claudio-mesh` (`/opt/Claudio/resources/mesh/` in the .deb) | `desktop.yml`: the `mesh` job (`mesh.yml`) builds it, `linux` downloads it and `pnpm desktop:dist` stages it (`CLAUDIO_MESH_BIN`) |
+| Docker image | `/app/mesh/claudio-mesh`, root-owned and read-only; not in the headless image (a project's backend has no devices) | the Dockerfile's `mesh` stage (`rust:<pin>-bookworm`, `cargo build --profile dist`), beside the Node build |
+| Server bundle (in-app update) | `mesh/claudio-mesh` in the tarball, so `<data dir>/app/<version>/mesh/` once unpacked, and in the manifest's `files` | the same `mesh` stage: the build stage copies the binary into `apps/api/dist/mesh` before the bundle is cut |
+| Release assets | `claudio-mesh-<version>-linux-x64` and `-arm64` with a `.sha256`, attested | `mesh.yml`, on native runners for each architecture |
+
+`apps/api/scripts/bundle.mjs` stages `apps/api/dist/mesh/claudio-mesh` from `CLAUDIO_MESH_BIN` or
+the crate's own `target/dist/claudio-mesh`; from there electron-builder (`extraResources`), the
+image and the server bundle copy it. A local build without a binary has no mesh, and the supervisor
+says `no-binary`; `desktop.yml` refuses a package that has none. The core finds the binary beside
+its own bundle, so an in-app update's daemon is the one that matches its core (the overlay's
+`mesh/` comes first).
+
+**CI** (`.github/workflows/ci.yml`)
+
+- `mesh`: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test
+  --locked`, with the dependencies cached (`Swatinem/rust-cache`). A pass is also cached under a hash
+  of the crate's files and the toolchain pin, so the same files are never checked twice.
+- `mesh-build`: the `dist` binary, cached under the same kind of hash, uploaded as an artifact.
+  The `unit-core` parts download it and run with `CLAUDIO_MESH_BIN` set, which runs
+  `packages/core/test/mesh-daemon.test.ts` against the binary that ships.
+- A pull request that does not touch `crates/claudio-mesh` (or the toolchain pin) restores both from
+  the cache and compiles nothing. Caches are written by runs on the default branch only (the daily
+  run, the release), which pull requests read.
+- Both skip on the docs-only path, and the `test` gate requires them like the unit jobs.
+
+**Cross-compiling**: linux arm64 is built on GitHub's native arm64 runner (`ubuntu-24.04-arm`), not
+cross-compiled, so there is no cross toolchain to keep. The first CI run proves it; this machine has no arm64 linker, so the arm64
+build is untested here. The binary built in the image is not byte-identical to the host's (5,996,664
+bytes against 5,999,456): S1's identical build was between two machines with the same environment.
+
 ## Not done yet
 
 - Wiring `MeshService` into `Core` (the setting for the binary's path, the start, the stop in the
@@ -495,8 +547,11 @@ Also from the review:
   round: "add a device" opens and closes the window, lists requests by name and asks the person to
   type the code from the new device's screen, [finding 5](#security-review)), and §7.6's profile
   questions at enrolment.
-- CI and packaging (S3): cross-compiling and shipping the binary in the .deb, AppImage, Docker
-  image and Electron.
+- macOS arm64: no workflow of this repository builds or packages for macOS, so the daemon is not
+  built for it either (untried: nothing here has a macOS machine).
+- A package for Linux arm64: the daemon is built for it on every release and attached to the
+  release, but the app, the image and the server bundle are x64 only.
+- The first CI run's numbers ([reports/mesh-s3.md](reports/mesh-s3.md#still-to-measure-on-the-first-ci-run)).
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
   loopback; a device on another network is reached only through the relay URL it announced.
 - Cancelling a waiting `enrolStart` (it ends when the request expires or is denied).

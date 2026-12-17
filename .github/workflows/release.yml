@@ -89,7 +89,8 @@ jobs:
   # The Linux desktop app rides the same trigger as the image: AppImage and .deb are attached to the draft
   # release that was just created, with the signed desktop manifest. It also builds the signed apt
   # repository (apt-repo.yml, called from desktop.yml once the .deb exists), so `publish` waiting on this
-  # job waits on the repository too. Its two jobs in the `release` environment, the manifest's signature
+  # job waits on the repository too. It also builds the mesh daemon for linux x64 and arm64 (mesh.yml): the
+  # x64 binary goes into both packages, and both are attached to the release. Its two jobs in the `release` environment, the manifest's signature
   # and the repository's, start together and take one approval.
   desktop:
     needs: please
