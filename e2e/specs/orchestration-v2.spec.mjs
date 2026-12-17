@@ -11,6 +11,7 @@
 // checks on a real integration branch, which needs a repository and a logged-in CLI.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { eventually } from './eventually.mjs';
 
 const FINISHED = new Set(['completed', 'failed', 'stopped']);
 
@@ -271,8 +272,8 @@ export default async ({ page, api, check, dirs }) => {
     await page.click('button[aria-label^="Delete template"]', undefined, 600);
     await dialogButton('Delete');
     await page.waitFor(`return !document.querySelector('[role=dialog]')`, { label: 'the delete dialog closed' });
-    await page.sleep(500);
-    check(!(await api.get('/orchestrations/templates')).body.some((t) => t.id === template.id), 'the template was deleted');
+    const deleted = await eventually(async () => !(await api.get('/orchestrations/templates')).body.some((t) => t.id === template.id));
+    check(deleted, 'the template was deleted');
   } finally {
     for (const id of made) {
       await api.post(`/orchestrations/${id}/stop`).catch(() => {});

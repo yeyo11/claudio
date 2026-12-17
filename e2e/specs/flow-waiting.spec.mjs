@@ -69,12 +69,14 @@ export default async ({ page, api, check, dirs }) => {
     await axeOn('dark');
     await page.key('Escape');
     await page.waitFor(`return !document.querySelector(${JSON.stringify(dialog)})`, { label: 'Escape closes the prompt' });
+    // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
     await sleep(600);
     check((await runs()).total === 0, 'Escape starts nothing, as "Only new ones" does');
 
     // A save that leaves the flow on asks nothing
     await page.fill('.flow-limits input[aria-label="Runs at once"]', '2');
     await page.click('.team-toolbar .btn-primary', undefined, 300);
+    // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
     await sleep(800);
     check(!(await page.eval(`return !!document.querySelector(${JSON.stringify(dialog)})`)), 'a save of a flow already on asks nothing');
     await page.fill('.flow-limits input[aria-label="Runs at once"]', '1');
@@ -109,6 +111,7 @@ export default async ({ page, api, check, dirs }) => {
     const before = (await runs()).total;
     await page.click('.flow-waiting-sheet .sheet-actions .btn', 'Only new ones', 600);
     await page.waitFor(`return !document.querySelector('.flow-waiting-sheet')`, { label: '"Only new ones" closes the sheet' });
+    // A wait for something not to happen: no condition can end it early, so it gives the thing the time it would take
     await sleep(600);
     check((await runs()).total === before, '"Only new ones" starts nothing');
   } finally {

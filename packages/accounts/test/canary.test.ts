@@ -13,17 +13,21 @@ import { mcpOAuthKey } from '../src/mcp-oauth-key.ts';
 const FAKE = fileURLToPath(new URL('./fake-canary-claude.mjs', import.meta.url));
 
 let work: string;
-let SEEN: string;
 before(() => {
   work = mkdtempSync(join(tmpdir(), 'canary-test-'));
-  SEEN = join(work, 'seen.log');
 });
 after(() => rmSync(work, { recursive: true, force: true }));
 
-/** A `claude` that is the fake in one mode; the canary gives it no environment but a PATH, so the mode rides in the script */
-function claude(mode: string): string {
-  const path = join(work, `claude-${mode}`);
-  writeFileSync(path, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)} ${mode} ${JSON.stringify(SEEN)} "$@"\n`);
+let made = 0;
+
+/**
+ * A `claude` that is the fake in one mode; the canary gives it no environment but a PATH, so the mode
+ * rides in the script. Each has its own script and log of what it saw (`seen`), so the cases can run
+ * side by side.
+ */
+function claude(mode: string, seen = join(work, `seen-${String(made)}.log`)): string {
+  const path = join(work, `claude-${mode}-${String(made++)}`);
+  writeFileSync(path, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)} ${mode} ${JSON.stringify(seen)} "$@"\n`);
   chmodSync(path, 0o755);
   return path;
 }
@@ -35,7 +39,9 @@ const check = (result: CliCanary, id: CliCanaryCheckId) => {
   return found;
 };
 
-describe('the CLI canary', () => {
+// Every case runs the canary, a few CLI processes for a few seconds; each has its own fake, log and
+// sandbox, so a few run at a time
+describe('the CLI canary', { concurrency: 4 }, () => {
   it('passes every check against a CLI that behaves as 2.1.322 does', async () => {
     const result = await run('ok');
     assert.deepEqual(result.checks.map((c) => `${c.id}:${c.state}`), ['s1:pass', 's2:pass', 's3c:pass', 's6:pass']);
@@ -133,16 +139,17 @@ describe('the CLI canary', () => {
   });
 
   it('gives the CLI no credential and no real HOME, and leaves nothing of its own behind', async () => {
-    const before = readdirSync(work).filter((n) => n.startsWith('claudio-canary-'));
-    rmSync(SEEN, { force: true });
-    await runCanary({ claude: claude('ok'), version: 'x', tmp: work, timeoutMs: 15_000, env: { PATH: process.env.PATH, HOME: '/home/someone', ANTHROPIC_API_KEY: 'sk-secret', CLAUDE_CONFIG_DIR: '/home/someone/.claude' } });
-    const calls = readFileSync(SEEN, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { key: string | null; home: string; dir: string });
+    // A temp dir of its own: the other cases' sandboxes come and go in `work` meanwhile
+    const tmp = mkdtempSync(join(work, 'env-'));
+    const seen = join(work, 'seen-env.log');
+    await runCanary({ claude: claude('ok', seen), version: 'x', tmp, timeoutMs: 15_000, env: { PATH: process.env.PATH, HOME: '/home/someone', ANTHROPIC_API_KEY: 'sk-secret', CLAUDE_CONFIG_DIR: '/home/someone/.claude' } });
+    const calls = readFileSync(seen, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { key: string | null; home: string; dir: string });
     assert.ok(calls.length > 5);
     for (const c of calls) {
       assert.equal(c.key, null);
-      assert.ok(c.home.startsWith(work) && c.dir.startsWith(work), `${c.home} / ${c.dir} escaped the temp dir`);
+      assert.ok(c.home.startsWith(tmp) && c.dir.startsWith(tmp), `${c.home} / ${c.dir} escaped the temp dir`);
     }
-    assert.deepEqual(readdirSync(work).filter((n) => n.startsWith('claudio-canary-')), before);
+    assert.deepEqual(readdirSync(tmp), []);
   });
 
   for (const [mode, behaviour] of [
