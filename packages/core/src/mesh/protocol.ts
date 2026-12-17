@@ -25,12 +25,16 @@ export interface MeshIdentityStatus {
   /** The payload the UI renders as a QR code for a new device to read; null before the endpoint binds */
   qr: string | null;
   enrol: MeshEnrolProgress;
+  /** Whether the daemon holds the profile key: without it the person's profile can be neither read nor written here */
+  profileKey: boolean;
 }
 
 /** The secrets a call that creates key material answers with; only the vault keeps them */
 export interface MeshKeys {
   deviceKey: string | null;
   personKey: string | null;
+  /** The symmetric key the person's profile values are sealed with, at rest and on the wire */
+  profileKey: string | null;
 }
 
 export interface MeshDevice {
@@ -69,10 +73,82 @@ export interface MeshPresence {
   addrs: string[];
 }
 
+// ---------- The person's profile (plan §7.6) ----------
+
+/** Who wrote a version: through Claudio, a terminal `claude` the watcher saw, or the CLI's own rewrite of something applied */
+export type MeshProfileOrigin = 'claudio' | 'terminal' | 'applied';
+
+/** One signed operation of the profile, as the projection reads it */
+export interface MeshProfileVersion {
+  /** The operation's hash */
+  op: string;
+  /** The device that wrote it */
+  device: string;
+  atMs: number;
+  origin: MeshProfileOrigin;
+  removed: boolean;
+  value: unknown;
+  /** The operation the writer saw for the item when it wrote this one */
+  base: string | null;
+}
+
+export interface MeshProfileItem {
+  /** `<kind>:<name>` */
+  item: string;
+  kind: string;
+  /** This device's switch for the item */
+  on: boolean;
+  /** What applies here: this device's override if any, else the shared value; null when removed */
+  value: unknown;
+  source: 'shared' | 'override' | null;
+  shared: MeshProfileVersion | null;
+  overrides: (MeshProfileVersion & { forDevice: string })[];
+  /** A concurrent shared write of another device that lost: shown to the person, never applied */
+  conflict: MeshProfileVersion | null;
+}
+
+/** This device's switches: one per kind that travels, and each secret on its own (absent is off) */
+export interface MeshProfileSwitches {
+  plugins: boolean;
+  mcpServers: boolean;
+  userFiles: boolean;
+  settings: boolean;
+  claudioSettings: boolean;
+  secrets: Record<string, boolean>;
+  /** Guard item to the operation the person confirmed on this device */
+  confirmed: Record<string, string>;
+}
+
+export interface MeshProfile {
+  items: MeshProfileItem[];
+  switches: MeshProfileSwitches;
+}
+
+export interface MeshProfileWrite {
+  item: string;
+  value?: unknown;
+  remove?: boolean;
+  /** `device`: an override for this device only; a removal there clears the override */
+  scope?: 'shared' | 'device';
+  base?: string | null;
+  origin?: MeshProfileOrigin;
+}
+
+export type MeshProfileRefusal = 'switched-off' | 'too-large' | 'bad-item';
+
+export interface MeshProfileWriteResult {
+  written: { item: string; op: string }[];
+  /** Equal to the current winner of their scope: nothing was written */
+  unchanged: string[];
+  refused: { item: string; reason: MeshProfileRefusal | (string & {}) }[];
+}
+
+export type MeshProfileSwitchesPatch = Partial<Omit<MeshProfileSwitches, 'confirmed'>>;
+
 /** Every method: its params and its result, as the daemon takes and answers them */
 export interface MeshMethods {
   'identity.status': { params: Record<string, never>; result: MeshIdentityStatus };
-  'identity.load': { params: { deviceKey: string; personKey?: string; deviceName?: string }; result: MeshIdentityStatus };
+  'identity.load': { params: { deviceKey: string; personKey?: string; profileKey?: string; deviceName?: string }; result: MeshIdentityStatus };
   'identity.createPerson': { params: { personName: string; deviceName: string }; result: MeshIdentityStatus & { keys: MeshKeys } };
   'identity.recoverFromFile': { params: { file: string; passphrase: string; deviceName: string }; result: MeshIdentityStatus & { keys: MeshKeys } };
   'identity.exportRecoveryFile': { params: { passphrase: string }; result: { file: string } };
@@ -91,6 +167,12 @@ export interface MeshMethods {
   'presence.list': { params: Record<string, never>; result: { devices: MeshPresence[] } };
   'presence.ping': { params: { device: string }; result: { rttMs: number } };
   'events.subscribe': { params: Record<string, never>; result: Record<string, never> };
+  'profile.read': { params: Record<string, never>; result: MeshProfile };
+  'profile.write': { params: { writes: MeshProfileWrite[] }; result: MeshProfileWriteResult };
+  'profile.switches': { params: Record<string, never>; result: MeshProfileSwitches };
+  'profile.setSwitches': { params: MeshProfileSwitchesPatch; result: MeshProfileSwitches };
+  /** The person confirmed a guard's value (`op`) on this device; null withdraws it */
+  'profile.confirm': { params: { item: string; op: string | null }; result: MeshProfileSwitches };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -110,6 +192,8 @@ export interface MeshEvents {
   'presence.refused': { device: string; reason: string };
   /** The subscriber fell behind and missed some: re-read the lists */
   'events.lagged': { missed: number };
+  /** Operations from another device changed these items here */
+  'profile.changed': { items: string[]; from: string };
 }
 
 export type MeshEventName = keyof MeshEvents;
@@ -133,6 +217,7 @@ export type MeshErrorReason =
   | 'enrol-unreachable'
   | 'enrol-failed'
   | 'bind-failed'
+  | 'no-profile-key'
   // The client's: the connection dropped or never came up, the answer took too long, or its shape
   // is not the protocol's
   | 'disconnected'
@@ -198,7 +283,7 @@ function shape<T>(fields: { [K in keyof T]-?: MeshGuard<T[K]> }): MeshGuard<T> {
   };
 }
 
-const isKeys = shape<MeshKeys>({ deviceKey: nullable(isString), personKey: nullable(isString) });
+const isKeys = shape<MeshKeys>({ deviceKey: nullable(isString), personKey: nullable(isString), profileKey: nullable(isString) });
 
 const isEnrolProgress: MeshGuard<MeshEnrolProgress> = either(
   shape<{ state: 'idle' }>({ state: oneOf('idle') }),
@@ -216,6 +301,7 @@ const isIdentityStatus = shape<MeshIdentityStatus>({
   relay: nullable(isString),
   qr: nullable(isString),
   enrol: isEnrolProgress,
+  profileKey: isBoolean,
 });
 
 const isStatusWithKeys: MeshGuard<MeshIdentityStatus & { keys: MeshKeys }> = (value): value is MeshIdentityStatus & { keys: MeshKeys } =>
@@ -243,6 +329,50 @@ const isPresence = shape<MeshPresence>({
   addrs: arrayOf(isString),
 });
 
+const isUnknown: MeshGuard<unknown> = (_value): _value is unknown => true;
+const isBooleanMap: MeshGuard<Record<string, boolean>> = (value): value is Record<string, boolean> => isRecord(value) && Object.values(value).every(isBoolean);
+const isStringMap: MeshGuard<Record<string, string>> = (value): value is Record<string, string> => isRecord(value) && Object.values(value).every(isString);
+
+const versionFields = {
+  op: isString,
+  device: isString,
+  atMs: isNumber,
+  origin: oneOf('claudio', 'terminal', 'applied'),
+  removed: isBoolean,
+  value: isUnknown,
+  base: nullable(isString),
+};
+
+const isProfileVersion = shape<MeshProfileVersion>(versionFields);
+const isProfileOverride = shape<MeshProfileVersion & { forDevice: string }>({ ...versionFields, forDevice: isString });
+
+const isProfileItem = shape<MeshProfileItem>({
+  item: isString,
+  kind: isString,
+  on: isBoolean,
+  value: isUnknown,
+  source: nullable(oneOf('shared', 'override')),
+  shared: nullable(isProfileVersion),
+  overrides: arrayOf(isProfileOverride),
+  conflict: nullable(isProfileVersion),
+});
+
+const isProfileSwitches = shape<MeshProfileSwitches>({
+  plugins: isBoolean,
+  mcpServers: isBoolean,
+  userFiles: isBoolean,
+  settings: isBoolean,
+  claudioSettings: isBoolean,
+  secrets: isBooleanMap,
+  confirmed: isStringMap,
+});
+
+const isProfileWriteResult = shape<MeshProfileWriteResult>({
+  written: arrayOf(shape<{ item: string; op: string }>({ item: isString, op: isString })),
+  unchanged: arrayOf(isString),
+  refused: arrayOf(shape<{ item: string; reason: string }>({ item: isString, reason: isString })),
+});
+
 /** What each method's answer must look like */
 export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['result']> } = {
   'identity.status': isIdentityStatus,
@@ -262,6 +392,11 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'presence.list': shape<{ devices: MeshPresence[] }>({ devices: arrayOf(isPresence) }),
   'presence.ping': shape<{ rttMs: number }>({ rttMs: isNumber }),
   'events.subscribe': isObject,
+  'profile.read': shape<MeshProfile>({ items: arrayOf(isProfileItem), switches: isProfileSwitches }),
+  'profile.write': isProfileWriteResult,
+  'profile.switches': isProfileSwitches,
+  'profile.setSwitches': isProfileSwitches,
+  'profile.confirm': isProfileSwitches,
 };
 
 /**
@@ -290,6 +425,8 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
       return shape<MeshEvents['presence.offline']>({ device: isString, name: isString, reason: isString })(params) ? { event: name, params } : null;
     case 'presence.refused':
       return shape<MeshEvents['presence.refused']>({ device: isString, reason: isString })(params) ? { event: name, params } : null;
+    case 'profile.changed':
+      return shape<MeshEvents['profile.changed']>({ items: arrayOf(isString), from: isString })(params) ? { event: name, params } : null;
     case 'events.lagged':
       return shape<MeshEvents['events.lagged']>({ missed: isNumber })(params) ? { event: name, params } : null;
     default:

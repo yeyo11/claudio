@@ -2,7 +2,22 @@ import { hostname } from 'node:os';
 import { errorMessage } from '@claudio/shared';
 import type { SecretVault } from '../secret-vault.ts';
 import type { MeshRpcClient } from './client.ts';
-import { MeshError, type MeshDeviceList, type MeshEnrolRequest, type MeshEvent, type MeshIdentityStatus, type MeshKeys, type MeshMethod, type MeshMethods, type MeshPresence } from './protocol.ts';
+import {
+  MeshError,
+  type MeshDeviceList,
+  type MeshEnrolRequest,
+  type MeshEvent,
+  type MeshIdentityStatus,
+  type MeshKeys,
+  type MeshMethod,
+  type MeshMethods,
+  type MeshPresence,
+  type MeshProfile,
+  type MeshProfileSwitches,
+  type MeshProfileSwitchesPatch,
+  type MeshProfileWrite,
+  type MeshProfileWriteResult,
+} from './protocol.ts';
 import { MeshSupervisor, type MeshSupervisorOptions, type MeshUnavailable, type MeshUnavailableReason } from './supervisor.ts';
 
 /*
@@ -215,6 +230,31 @@ export class MeshService {
     return (await this.call('presence.ping', { device })).rttMs;
   }
 
+  // ---------- The person's profile (plan §7.6, docs/mesh-profile.md) ----------
+
+  /** The profile as it applies on this device, with this device's switches */
+  profile(): Promise<MeshProfile> {
+    return this.call('profile.read', {});
+  }
+
+  /** Signed operations in the person's own log; a write equal to its scope's winner is answered `unchanged` */
+  writeProfile(writes: MeshProfileWrite[]): Promise<MeshProfileWriteResult> {
+    return this.call('profile.write', { writes });
+  }
+
+  profileSwitches(): Promise<MeshProfileSwitches> {
+    return this.call('profile.switches', {});
+  }
+
+  setProfileSwitches(patch: MeshProfileSwitchesPatch): Promise<MeshProfileSwitches> {
+    return this.call('profile.setSwitches', patch);
+  }
+
+  /** The person confirmed a guard's value on this device (`op`); null withdraws the confirmation */
+  confirmProfile(item: string, op: string | null): Promise<MeshProfileSwitches> {
+    return this.call('profile.confirm', { item, op });
+  }
+
   // ---------- Inside ----------
 
   private call<M extends MeshMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
@@ -245,6 +285,7 @@ export class MeshService {
             identity = await client.call('identity.load', {
               deviceKey,
               ...(kept.personKey ? { personKey: kept.personKey } : {}),
+              ...(kept.profileKey ? { profileKey: kept.profileKey } : {}),
               deviceName: this.opts.deviceName ?? hostname(),
             });
           } catch (error) {
@@ -276,10 +317,11 @@ export class MeshService {
     if (!keys.deviceKey) return this.savingKeys;
     const values: Record<string, string> = { deviceKey: keys.deviceKey };
     if (keys.personKey) values.personKey = keys.personKey;
+    if (keys.profileKey) values.profileKey = keys.profileKey;
     // Compared inside the chain: the result and the `identity.keys` event of one call both land here
     const write = this.savingKeys.then(async () => {
       const kept = this.opts.vault.get(MESH_VAULT_TOOL);
-      if (kept.deviceKey === values.deviceKey && kept.personKey === values.personKey) return;
+      if (kept.deviceKey === values.deviceKey && kept.personKey === values.personKey && kept.profileKey === values.profileKey) return;
       await this.opts.vault.set(MESH_VAULT_TOOL, values, { replace: true });
     });
     this.savingKeys = write.catch(() => undefined);
