@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-17T15:00:00Z
 tags:
     - plan
     - ci
@@ -159,6 +159,36 @@ restart, which is the ground of the watchdog race #223 fixed. It is taken below.
   is no pid file yet, and lets go. Without the fix it timed out in 2 runs of 2 (the CLI never answers).
   With it, it passes. Under the load that reproduced the flake, the whole file then passed 24 of 24
   (all 15 tests each time), where 8 of the 18 runs of the first two batches had failed without it.
+
+### Adopt: the second server read the row after the first had exited
+
+- **Seen.** "two servers starting at once never both adopt one process" failed once on CI with
+  `adopted, adopted` (run 49971874584, `unit-core (1/2)`, PR #258, which changes only
+  `e2e/timings.json`). It was the first CI run after #256. It failed in no other of the last 60 CI
+  runs. The `ERR_IPC_CHANNEL_CLOSED` in the same log comes from the terminal host of a
+  `terminals-lifetime` test, whose test passed. It is not part of this failure.
+- **A regression from #256?** No. #256 changed only what happens when a server lets go of its
+  processes. In this test the parent lets go after `parked.cli()` has read the `pid` file, so `mute`
+  finds the wrapper holding the FIFO and closes at once, as before. The two children only adopt. The
+  race has been in the test since it was written in #157.
+- **Cause.** The test's, not the product's. Each child is a server that busy-waits to a common
+  instant, reads the row, calls `adopt` and exits at once. A child scheduled late, past the moment the
+  other had adopted *and exited*, read a row whose owner was a dead process. Taking a process over
+  from a dead owner is what adoption is for, so it adopted too. That is two adoptions one after the
+  other, not two at once. The guarded `take` was never crossed: when both children read the row
+  together, one answers `taken` or `held`.
+- **Reproduced.** A delay of 300 ms forced in the second child, between the common instant and its
+  read, failed the test 2 of 2 with the CI's own `adopted, adopted`. A diagnostic line showed the late
+  child reading `owner` = the first child's pid, about 300 ms after that child had exited. Unforced,
+  24 runs of the test under load (4 copies pinned to two CPUs, two busy loops) passed. The children
+  reached the read up to 17 ms late, and a child took about 10 ms from its answer to its exit. CI's
+  window was the same, only wider.
+- **Fix.** Each child answers and then stays up until the parent closes its stdin. The parent does
+  that once both have answered, so a late reader always finds a live owner. The product is
+  unchanged, since the property this test guards held all along.
+- **Proved.** With the forced delay kept, the test passed 3 of 3 alone and 20 of 20 under load. In
+  every run one child answered `adopted` and the late one `held`. With the delay taken out, the whole
+  file passed 20 of 20 under load (all 15 tests each time).
 
 ## The browser half
 
