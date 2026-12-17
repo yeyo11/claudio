@@ -427,6 +427,44 @@ shared machine can take the plugins and settings without any secret.
 - **What the vendor does not allow is not synced**: anything the CLI keeps in an undocumented place
   stays out unless a canary guards its format, as `mcpOAuth` is guarded today.
 
+### 7.6b What the local spikes changed (2026-12-17)
+
+Spikes S1 and S2 ran on one machine over loopback ([mesh-s1-local.md](../reports/mesh-s1-local.md),
+[mesh-s2-local.md](../reports/mesh-s2-local.md)). Two device daemons edited one card apart and
+converged to the same projection hash 2.6 ms after reconnecting; every invalid operation was refused;
+three devices wrote 10,000 operations through per-device refs, converged, and a plain clone saw none
+of the refs. Taken into the design, by the orchestrator, from their recommendations:
+
+- **Encoding and verification (§7.2).** Operations are signed over a canonical binary encoding with a
+  version byte (postcard); JSON only for the RPC and display. Catch-up verifies the hash chain of a
+  batch and the signature at its head (ed25519 batch verification); live operations keep one each.
+- **Claims and presence are not log operations (§7.2, §7.3).** They are signed ephemeral messages over
+  iroh; only `item.set assignees` is durable. Renewals every few minutes would otherwise grow the log
+  and the refs for ever.
+- **Removal decides "after" by heads.** The owner's removal entry records the heads of the removed
+  person's devices it had seen; a later operation of theirs is accepted only with a clock before the
+  removal, and this last window trusts the member's clock (said, not hidden). A late removal rebuilds
+  the projection. Each writer fetches the owner's ref before sealing a batch (a ~9 ms no-op fetch), so
+  no batch is sealed to a removed member after the removal is public.
+- **Membership is written from one device at a time**, the one holding the person key that is online;
+  if two forks still happen, the lower entry hash wins and the loser's dependents are re-validated.
+- **Done by a person** covers every operation that can write a status (`item.set status`, `item.move`,
+  `item.create`); an agent cannot write membership. Rank ties break by item id.
+- **The daemon** keeps the log on disk with an index (its own SQLite file) and loads only the
+  projection; binds the addresses settings give it (iroh binds every interface otherwise); admits
+  before disclosing (the dialler shows its certificate first). Device certificates and revocations
+  are replicated project state and travel in the refs too.
+- **Git refs (§7.3).** Pushes are batched and debounced per project (live sync is iroh's job: per-op
+  pushes cost 154 s for 10,000 operations against 8.7 s in batches of 100); reads go through a git
+  library (gitoxide) or one long-lived `git cat-file --batch`, not a process per batch; compaction
+  writes a per-device root of the operations that can still win, keeps their signatures, replaces the
+  device's own ref, and runs after every member removal; ref paths use opaque ids and sequence ranges
+  live inside the ciphertext; fetches use an explicit URL and refspec with `--no-write-fetch-head`,
+  never a `remote.*.fetch` entry in the person's clone. A `git clone --mirror` or a backup does copy
+  the refs: their content stays opaque.
+
+Left to the owner: §12, questions 1 and 2.
+
 ## 8. Language
 
 | Option | For | Against |
@@ -519,7 +557,13 @@ Answered on 2026-12-16 and moved into §2 and §6.0: key recovery (both ways), s
 encryption always on, the use of Servers phase 2 must keep, approval of project memory (any member by
 default, and the owner may restrict it to some members), and the three memory levels.
 
-None for now; the spikes will raise their own.
+1. **The daemon's network default.** iroh can listen on every interface or only where settings say.
+   Recommended: direct connections on the LAN and through n0's relays for devices elsewhere, the
+   daemon bound to all interfaces with admission before disclosure; the alternative is loopback plus
+   relays only (slower between two PCs at home).
+2. **The age recipient type.** Recommended: X25519 (what SOPS reads today, ~200 B per member per
+   batch), with a dated review of post-quantum recipients (`mlkem768x25519`, ~1.3 KiB per member per
+   batch) once SOPS supports them; switching later means re-keying a whole project.
 
 ## 13. Definition of done
 
@@ -646,6 +690,8 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     prototypes under `~/spikes/`, reports on `docs/mesh-spikes`. Owns `docs/reports/mesh-s1-local.md`
     and `docs/reports/mesh-s2-local.md` only.
   - Waiting on the owner: S1/S1b across the two PCs (network), S2 against GitHub/GitLab, merge rights.
+- **2026-12-17.** Local S1 and S2 completed (`894ce4e4`, 6.88 USD): reports merged into this branch,
+  their recommendations taken into §7.6b, two questions added to §12. Spike worktrees removed.
 
 ## Related
 
