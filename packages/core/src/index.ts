@@ -1267,6 +1267,8 @@ export class Core {
       item: itemRef,
       decisions: this.decisions,
       lessons: (projectId) => this.lessonSection(projectId, 'handoff'),
+      // Built just below: only a flow run's handoff calls it, never the constructor
+      search: (query) => this.memoryIndex.search(query),
       sources: (id) =>
         this.workItems
           .links(id)
