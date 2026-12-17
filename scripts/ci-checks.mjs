@@ -45,7 +45,8 @@ const steps = [
   // The CI shards are split on this table; a spec missing from it used to weigh the median in silence
   { id: 'e2e-timings', groups: ['fast'], name: 'e2e/timings.json has a timing for every spec and none for a gone one', cmd: 'node', args: ['e2e/timings-update.mjs', '--check'] },
   { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: buildArgs },
-  { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['--test', 'e2e/shards.test.mjs', 'e2e/timings.test.mjs', 'e2e/watchdog.test.mjs', 'e2e/harness.test.mjs'] },
+  // Every file in one process here; the local `e2e-runner` gate runs the same script with `--jobs`
+  { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['scripts/runner-tests.mjs'] },
 ];
 
 const at = process.argv.indexOf('--only');
