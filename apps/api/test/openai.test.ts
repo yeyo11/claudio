@@ -454,12 +454,10 @@ test('a client that disconnects interrupts its chat', async () => {
       `${base}/api/v1/chat/completions`,
       { method: 'POST', headers: { 'content-type': 'application/json', ...auth() } },
       (res) => {
-        const id = res.headers['x-claudio-chat-id'];
-        // The stream is open and the turn hangs: walk away
-        res.once('data', () => {
-          req.destroy();
-          resolve(String(id));
-        });
+        // The stream is open (its headers are flushed as it opens) and the turn hangs: walk away. Not on
+        // the first chunk: a turn that says nothing writes none before the heartbeat, 15 s later
+        req.destroy();
+        resolve(String(res.headers['x-claudio-chat-id']));
       },
     );
     req.on('error', (err) => {

@@ -3,11 +3,20 @@
 // process that made it exits, so a suite's dirs do not pile up while it runs the next file.
 // What it cannot remove (a process killed outright) is left for the wrapper's guard to report.
 import fs, { rmSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import nodeModule, { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 const root = resolve(tmpdir()) + sep;
+
+// V8's code cache for what this process loads, kept beside tsx's transform cache (the wrapper links both
+// into the run's tmp, so they outlive it). Every test file is a process that compiles the same source
+// graph again: importing the core took 0.25 to 0.3 s less CPU a file with it (2.4 to 2.2 s on Node 22,
+// 1.75 to 1.5 s on Node 26), in the test runner and in every Node process a test starts. Turned on
+// from here rather than with NODE_COMPILE_CACHE, which would reach the environment of the CLIs a test
+// spawns, which the child-environment tests forbid; the processes a test starts get it through
+// NODE_OPTIONS all the same. A Node before 22.8 has no such call, and only compiles again.
+nodeModule.enableCompileCache?.(join(tmpdir(), 'node-compile-cache'));
 
 // A test run from a chat Claudio started inherits that chat's account: CLAUDE_CONFIG_DIR is the
 // account's real dir, CLAUDIO_DATA_DIR and CLAUDIO_WORKSPACE_DIR are the server's. A test that

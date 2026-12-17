@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { ChatManager, type NewChat } from '../src/chats.ts';
 import { Db } from '../src/db.ts';
@@ -71,27 +71,60 @@ const CASES: Case[] = [
   },
 ];
 
+/** Resolves once `file` holds `count` lines: the stand-in writes its line as it starts */
+async function spawned(file: string, count: number): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0;
+    if (lines >= count) return;
+    if (Date.now() > deadline) throw new Error(`${file} has ${String(lines)} of the ${String(count)} starts it waits for`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/**
+ * The stand-in, run with the case's own spawns file. The variable is set in a launcher rather than in
+ * this process's environment, which every case shares, so the cases can run side by side.
+ */
+function launcher(dir: string, slug: string, spawns: string): string {
+  const bin = join(dir, `${slug}.mjs`);
+  const source = [
+    '#!/usr/bin/env node',
+    `process.env.FAKE_CLAUDE_SPAWNS = ${JSON.stringify(spawns)};`,
+    `await import(${JSON.stringify(pathToFileURL(FAKE_CLAUDE).href)});`,
+  ];
+  writeFileSync(bin, `${source.join('\n')}\n`, { mode: 0o755 });
+  return bin;
+}
+
 async function argvOf(c: Case, dir: string): Promise<string[][]> {
-  const spawns = join(dir, `${c.name.replace(/\W+/g, '-')}.spawns`);
-  process.env.FAKE_CLAUDE_SPAWNS = spawns;
-  // A guarded process of the stand-in never arms: the run fails after this long, which is all the argv needs
-  process.env.CLAUDIO_GUARD_ARM_MS = '2000';
-  const config = { ...tempConfig(), claudeBin: FAKE_CLAUDE };
+  const slug = c.name.replace(/\W+/g, '-');
+  const spawns = join(dir, `${slug}.spawns`);
+  const config = { ...tempConfig(), claudeBin: launcher(dir, slug, spawns) };
   const db = new Db(config);
   const chats = new ChatManager(config, db);
   chats.uploads = { dir: '/uploads' } as unknown as UploadStore;
   if (c.host) chats.permissions = { denyAllFor: () => undefined } as unknown as PermissionBroker;
+  // A guarded process of the stand-in never arms, so it would sit until the arming deadline. Its argv,
+  // written as it starts, is all the case needs: then it is stopped
+  const ended = async (id: string, starts: number): Promise<void> => {
+    if (c.chat?.guards) {
+      await spawned(spawns, starts);
+      chats.stop(id);
+    }
+    await chats.exited(id);
+  };
   try {
     const first = chats.start({ prompt: 'hello', name: 'golden', keepAlive: false, ...c.chat });
-    await chats.exited(first.id);
+    await ended(first.id, 1);
     if (c.then === 'resume') {
       chats.resume(first.id, { prompt: 'again', keepAlive: false, ...(c.chat?.model ? { model: c.chat.model } : {}), ...(c.resumeAt ? { resumeSessionAt: c.resumeAt } : {}) });
-      await chats.exited(first.id);
+      await ended(first.id, 2);
     } else if (c.then === 'fork') {
       // keepAlive is not a fork option in the types, and the manager honours it all the same
       const request = { prompt: 'again', keepAlive: false };
       const copy = chats.fork(first.id, request, { cwd: first.cwd, name: 'golden', model: null });
-      await chats.exited(copy.id);
+      await ended(copy.id, 2);
     }
   } finally {
     chats.stopAll();
@@ -116,7 +149,19 @@ test('the argv and command of a chat are what they were before chats.ts was spli
   const dir = join(tempConfig().dataDir, 'args');
   mkdirSync(dir, { recursive: true });
   const actual: Record<string, string[][]> = {};
-  for (const c of CASES) actual[c.name] = await argvOf(c, dir);
+  // A case is a process start or two, about a quarter of a second each: a few run at a time
+  const results: string[][][] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let at = next++; at < CASES.length; at = next++) {
+      const c = CASES[at];
+      if (c) results[at] = await argvOf(c, dir);
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  CASES.forEach((c, at) => {
+    actual[c.name] = results[at] ?? [];
+  });
   for (const [name, argvs] of Object.entries(actual)) {
     assert.ok(argvs.every((argv) => !argv.includes('--bare') && !argv.includes('--safe-mode')), `${name} has no --bare or --safe-mode`);
   }
