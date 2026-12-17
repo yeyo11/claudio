@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.21.0](https://github.com/yeyo11/claudio/compare/v0.20.0...v0.21.0) (2026-12-17)
+
+
+### Features
+
+* keep, show and cancel the turns a chat's agent scheduled ([#227](https://github.com/yeyo11/claudio/issues/227)) ([e43b3b8](https://github.com/yeyo11/claudio/commit/e43b3b8bee89b09bd524743b23cdbb023ac2bb64))
+* **mcp:** run_query, a read-only script tool in a QuickJS WebAssembly sandbox ([#229](https://github.com/yeyo11/claudio/issues/229)) ([e573245](https://github.com/yeyo11/claudio/commit/e573245261e37a4ef7507d345eb739c21f1be315))
+* read the CLI's ToolSearch, ReportFindings, PushNotification and worktree tools, and skip a question ([#228](https://github.com/yeyo11/claudio/issues/228)) ([4f2d8b0](https://github.com/yeyo11/claudio/commit/4f2d8b0dd934ee7e8361fb62e5bd07e71d383951))
+
+
+### Bug fixes
+
+* **accounts:** delete the rule an account was the last of, instead of refusing its removal (finishes [#214](https://github.com/yeyo11/claudio/issues/214)) ([55ba225](https://github.com/yeyo11/claudio/commit/55ba225e76dfb4e6542df7d6bf1c576047f34f16))
+* **accounts:** drop an account's record before its directory ([#234](https://github.com/yeyo11/claudio/issues/234)) ([f9a9f26](https://github.com/yeyo11/claudio/commit/f9a9f26ffa0d9c19ce3772f0714a255374c75d3d))
+* **accounts:** refuse to remove the only account a rotation rule allows ([4ec220b](https://github.com/yeyo11/claudio/commit/4ec220b2311da2cc85a5afd585a258e9eec39895))
+* **accounts:** stop flagging shared accounts ahead of the default and install plugins of the CLI's directory ([#241](https://github.com/yeyo11/claudio/issues/241)) ([9f5dc5e](https://github.com/yeyo11/claudio/commit/9f5dc5ec0408951696c07d91c7e297f71a584575))
+* **accounts:** treat accounts signed in as one Claude account as one ([#254](https://github.com/yeyo11/claudio/issues/254)) ([7f03860](https://github.com/yeyo11/claudio/commit/7f03860050e3ddd37e18d92c0b167b5537062b59))
+* **accounts:** wait on the write queue in settled() ([#238](https://github.com/yeyo11/claudio/issues/238)) ([445378a](https://github.com/yeyo11/claudio/commit/445378a53f08536df5fff57859fef0fe1bfb4b1f))
+* **accounts:** write accounts.json and limits.json one at a time ([8e0fe43](https://github.com/yeyo11/claudio/commit/8e0fe433485224cd8fbc4a7c257fbf2e98b8e3ed))
+* **accounts:** write limits.json through the same write queue as accounts.json (finishes [#204](https://github.com/yeyo11/claudio/issues/204)) ([783cd44](https://github.com/yeyo11/claudio/commit/783cd441834f1f063a362f9930c989ed329d07a3))
+* **api:** a chat's token never widens the /v1 chat it starts ([#181](https://github.com/yeyo11/claudio/issues/181)) ([a873ee2](https://github.com/yeyo11/claudio/commit/a873ee22c0a8be2e61d97891d516202f52791311))
+* **api:** close the remote socket when the browser resets during a relayed upgrade ([#206](https://github.com/yeyo11/claudio/issues/206)) ([2fcb55a](https://github.com/yeyo11/claudio/commit/2fcb55a2e58b8872ee71efbf21d876d5117a8c82))
+* **api:** ignore a CORS wildcard while authentication is off, and say so ([#182](https://github.com/yeyo11/claudio/issues/182)) ([c35d9d1](https://github.com/yeyo11/claudio/commit/c35d9d1acf99daf59575d940a7f526914e2bf459))
+* **api:** the lessons export link carries its token where a token is required ([#185](https://github.com/yeyo11/claudio/issues/185)) ([c1626ea](https://github.com/yeyo11/claudio/commit/c1626ea4a0098d124745ddd2fcbd8d44647b21e0))
+* bound server.log and keep the token out of its error lines ([#187](https://github.com/yeyo11/claudio/issues/187)) ([9ee1f14](https://github.com/yeyo11/claudio/commit/9ee1f148f53f2e6c2dda480752a3f006b783ca16))
+* **chat-ui:** hold the streaming thinking label still when motion is reduced ([#197](https://github.com/yeyo11/claudio/issues/197)) ([472ed42](https://github.com/yeyo11/claudio/commit/472ed426ac6f0bf5d799c18b128a870752977675))
+* **core:** a chat waiting for a place no longer holds the scheduler's tick ([#184](https://github.com/yeyo11/claudio/issues/184)) ([23769e1](https://github.com/yeyo11/claudio/commit/23769e104efb9f2e2db7c9d4b495811a9c2535a3))
+* **core:** close the data directory and the database to other users ([#195](https://github.com/yeyo11/claudio/issues/195)) ([ecd39ad](https://github.com/yeyo11/claudio/commit/ecd39adf997d6b66d9edc54d03cbc0d59d98ba41))
+* **core:** concurrent saves of one file each land whole ([#183](https://github.com/yeyo11/claudio/issues/183)) ([af00e50](https://github.com/yeyo11/claudio/commit/af00e50b332c2d89077a74cced344d94909b3fd9))
+* **core:** disarm every timer of a parked chat that is let go at shutdown ([#199](https://github.com/yeyo11/claudio/issues/199)) ([d68d160](https://github.com/yeyo11/claudio/commit/d68d16080347a1222d426c1a9ec012062d1dda43))
+* **core:** end a parked CLI whose row cannot be written ([#200](https://github.com/yeyo11/claudio/issues/200)) ([979d04b](https://github.com/yeyo11/claudio/commit/979d04b9d0f72c935ee05f4459f224a6d5375965))
+* **core:** end the CLI probes still running when the core shuts down ([#203](https://github.com/yeyo11/claudio/issues/203)) ([1be51b7](https://github.com/yeyo11/claudio/commit/1be51b77e18b9c69d408e9d69c99dc9daf2ee55a))
+* **core:** find a transcript the watcher just reported while a listing reads it ([#249](https://github.com/yeyo11/claudio/issues/249)) ([1e2bb5a](https://github.com/yeyo11/claudio/commit/1e2bb5ac37083abb6cc91967936c392fdf3707f8))
+* **core:** forget the announced snapshot of a chat the table trims ([#202](https://github.com/yeyo11/claudio/issues/202)) ([46b17db](https://github.com/yeyo11/claudio/commit/46b17db267dcf82366d77ea82ab1641d51e42f56))
+* **core:** keep a parked CLI's input open at shutdown until its wrapper holds it ([#256](https://github.com/yeyo11/claudio/issues/256)) ([952129f](https://github.com/yeyo11/claudio/commit/952129f725d4e9413d0d415db88cb9e9cffd1b85))
+* **core:** keep the invite's tickets on join, and wait for killed chats at stopAll ([#262](https://github.com/yeyo11/claudio/issues/262)) ([f7cf92b](https://github.com/yeyo11/claudio/commit/f7cf92b12ebffc6c654a9f06fb4a0f0885b83166))
+* **core:** refuse a run limit or permission mode in the environment that names nothing ([#191](https://github.com/yeyo11/claudio/issues/191)) ([2ca9d4a](https://github.com/yeyo11/claudio/commit/2ca9d4a27ba2f6d032bdff5fa8b4af3a84d6a592))
+* **core:** remove a one-shot chat whose CLI had to be killed ([#201](https://github.com/yeyo11/claudio/issues/201)) ([036a7f1](https://github.com/yeyo11/claudio/commit/036a7f16a0853dfbefe26b016b84d030156de944))
+* **core:** report why a write failed when SQLite ended the transaction itself ([6aa33f5](https://github.com/yeyo11/claudio/commit/6aa33f53446132f910cc56949b12d7b52ef7e4cd))
+* **core:** retry a refused eval sample on its timer, not in a loop ([#240](https://github.com/yeyo11/claudio/issues/240)) ([48cf011](https://github.com/yeyo11/claudio/commit/48cf011b64a29b2729ba3e24894f77b4a5355853))
+* **core:** trim the account history tables again ([#193](https://github.com/yeyo11/claudio/issues/193)) ([04919c0](https://github.com/yeyo11/claudio/commit/04919c0bb9a13a041254d19cf2d508c8c6e7938a))
+* **core:** wait for the accounts file writes before shutdown resolves ([#235](https://github.com/yeyo11/claudio/issues/235)) ([f11fce4](https://github.com/yeyo11/claudio/commit/f11fce40c37a97e70265dbff2abab48d3068c132))
+* **deps:** move electron-builder's tar to tar 8 and clear the high advisories ([#221](https://github.com/yeyo11/claudio/issues/221)) ([d2209bd](https://github.com/yeyo11/claudio/commit/d2209bdb29f3c323b1103d6ff7f47bfe9ef57306))
+* **desktop:** drop a terminal window's listener on the main window when it closes ([#207](https://github.com/yeyo11/claudio/issues/207)) ([eadf21d](https://github.com/yeyo11/claudio/commit/eadf21dd325548cba54ff98da7837abc2a403fc1))
+* **dev:** lint runs on Node 26 ([#189](https://github.com/yeyo11/claudio/issues/189)) ([45debf9](https://github.com/yeyo11/claudio/commit/45debf9d4011160be713274961df501fc3af0d23))
+* **e2e:** give a cold Chrome start the server's margin, and stop the smoke-test container ([#255](https://github.com/yeyo11/claudio/issues/255)) ([6069030](https://github.com/yeyo11/claudio/commit/6069030c6567e6f4cd91798f51c554d74358751f))
+* **e2e:** watch each shard from a parent process, so a hang fails by name ([#263](https://github.com/yeyo11/claudio/issues/263)) ([1bb40bd](https://github.com/yeyo11/claudio/commit/1bb40bdb2715c5b59f2433cbf40be35d3ff5792b))
+* land rubenfgr's remaining fixes ([#204](https://github.com/yeyo11/claudio/issues/204), [#205](https://github.com/yeyo11/claudio/issues/205), [#214](https://github.com/yeyo11/claudio/issues/214)–[#218](https://github.com/yeyo11/claudio/issues/218)) ([4a6f7f3](https://github.com/yeyo11/claudio/commit/4a6f7f3a0b0f3f690e90cc53491e563838222bad))
+* **mcp:** refuse an id that is a dot segment ([#194](https://github.com/yeyo11/claudio/issues/194)) ([0051fda](https://github.com/yeyo11/claudio/commit/0051fdaefa9079fc96740f9a12bb3eb6c3b992fb))
+* stabilise the tests that intermittently failed CI ([#223](https://github.com/yeyo11/claudio/issues/223)) ([c32f9e0](https://github.com/yeyo11/claudio/commit/c32f9e06198ec3b5aad88db2b19289a7acddc622))
+* **test:** stop what two test files leave running and drop --test-force-exit ([74fbf4e](https://github.com/yeyo11/claudio/commit/74fbf4e76c08eeace839565ff34c66cc84c8f8bc))
+* **ui:** do not glide when motion is off ([#196](https://github.com/yeyo11/claudio/issues/196)) ([8ae072d](https://github.com/yeyo11/claudio/commit/8ae072d252d5c6a836d3ddc47e85057a97693a01))
+* **ui:** stop the motion library's animations at motion level off ([#192](https://github.com/yeyo11/claudio/issues/192)) ([fa34e86](https://github.com/yeyo11/claudio/commit/fa34e865f6936fe7ce30eeb6365fea893d4665bd))
+* wait for the canary's CLI sessions to exit before removing its temp dir ([#190](https://github.com/yeyo11/claudio/issues/190)) ([af8ea87](https://github.com/yeyo11/claudio/commit/af8ea87065fa295375596623d835a8ae87a5ada0))
+* **web:** count only the policies the removal sentence names (finishes [#214](https://github.com/yeyo11/claudio/issues/214)) ([3413ec3](https://github.com/yeyo11/claudio/commit/3413ec3eb7b68c3c6edbc89c35b705344476bf94))
+* **web:** name permission modes in the person's words in every picker ([#198](https://github.com/yeyo11/claudio/issues/198)) ([dee062d](https://github.com/yeyo11/claudio/commit/dee062d26c68ee58c9f6ac397b0a97fb1a176438))
+* **web:** name the Default permission mode setting in the settings.json hint ([17c703a](https://github.com/yeyo11/claudio/commit/17c703ad9d9d5f7be1e91630884356b9b1abfabd))
+* **web:** say the settings.json default mode is not what Claudio's chats use ([221fbe0](https://github.com/yeyo11/claudio/commit/221fbe0e6a40006aac99418a27219e313fb7a30d))
+* **web:** say what a deleted policy governed follows, not "those projects" (finishes [#214](https://github.com/yeyo11/claudio/issues/214)) ([f707892](https://github.com/yeyo11/claudio/commit/f707892bb28972a7e7e70eade5fb49b7d61c61a9))
+* **web:** the Providers tab no longer crashes when the first limit reading arrives ([#186](https://github.com/yeyo11/claudio/issues/186)) ([e74f39a](https://github.com/yeyo11/claudio/commit/e74f39ad5b41701aef0c1724d1111187e868fc87))
+
+
+### Documentation
+
+* **assistant:** measure deferring the assistant's MCP tools behind ToolSearch, and keep them loaded ([#226](https://github.com/yeyo11/claudio/issues/226)) ([75fc305](https://github.com/yeyo11/claudio/commit/75fc305110d8584ebcc847e3f762566bb3723c84))
+* audit the CLI tools and capabilities chats get, and measure a run_query read tool ([#224](https://github.com/yeyo11/claudio/issues/224)) ([a456bc3](https://github.com/yeyo11/claudio/commit/a456bc3bd50a76a40f9415ad57e0c7e4a7a1dca6))
+* **deploy:** keep the uploads note to what is true, for every install (finishes [#215](https://github.com/yeyo11/claudio/issues/215)) ([a00bf7a](https://github.com/yeyo11/claudio/commit/a00bf7afed672498fcb1b27f7215ae2e81542ae6))
+* **deploy:** say that uploads are never deleted and how to clear them ([7304928](https://github.com/yeyo11/claudio/commit/730492893e00984e347a66a2366dd4d1a8143f48))
+* **deploy:** stop saying the image carries other agents' CLIs ([#208](https://github.com/yeyo11/claudio/issues/208)) ([3946732](https://github.com/yeyo11/claudio/commit/3946732a12acdb896427ccaee49403ae0ac0cb12))
+* fix the broken relative links to a plan and a decision ([#209](https://github.com/yeyo11/claudio/issues/209)) ([bd0c712](https://github.com/yeyo11/claudio/commit/bd0c712f48c555c7b77a6049a1d7689e983c8861))
+* **plans:** add the local flow to the CI-speed plan ([#239](https://github.com/yeyo11/claudio/issues/239)) ([081f8c0](https://github.com/yeyo11/claudio/commit/081f8c04fa49c67b23313c9e4b6db540233e7ef9))
+* **plans:** close the CI-speed plan with its Outcome ([#264](https://github.com/yeyo11/claudio/issues/264)) ([66c15b1](https://github.com/yeyo11/claudio/commit/66c15b1c7f37f01659c02f31ba60913d7fd76287))
+* **plans:** plan a fast, trustworthy CI ([#230](https://github.com/yeyo11/claudio/issues/230)) ([d0b1c91](https://github.com/yeyo11/claudio/commit/d0b1c91a2ee899d0904d0d5cc2057dd63d9f7505))
+* **plans:** record that phase 6 missed its target on the unit jobs, and why ([#270](https://github.com/yeyo11/claudio/issues/270)) ([dc29a78](https://github.com/yeyo11/claudio/commit/dc29a78c3a700bc4990238fb713dd52918def617))
+* regenerate docs/status.md (finishes [#205](https://github.com/yeyo11/claudio/issues/205)) ([dda9058](https://github.com/yeyo11/claudio/commit/dda9058be37309f810c473f2334f2e2bc7845b15))
+* spike an interactive-session chat mode driven by hooks and a paste ([#225](https://github.com/yeyo11/claudio/issues/225)) ([79e0837](https://github.com/yeyo11/claudio/commit/79e08372d3d06dc3cb9c8578219b94f17a7b01d2))
+
 ## [0.20.0](https://github.com/yeyo11/claudio/compare/v0.19.1...v0.20.0) (2026-11-21)
 
 
