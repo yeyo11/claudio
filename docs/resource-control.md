@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T12:00:00Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - chats
     - orchestration
@@ -70,7 +70,7 @@ stopped but left cut, as a crash leaves it, so the next start continues it, unle
 **Stop all work** (`stopWorkAtShutdown`). `stopAll()` returns a promise that settles when the processes
 are gone and kills with SIGKILL what ignored SIGTERM after the grace. `Core.shutdown()` is idempotent
 and returns a promise too: it closes the database only after the evals, the terminals, the
-collaborators, the tunnel and the chats have written their last rows (bounded at 8 s, so a hang does
+tunnel and the chats have written their last rows (bounded at 8 s, so a hang does
 not hold the exit), and what reacts to a chat's end (flow, the assistant, work links, lessons) stands
 down once the core is closing, because a chat that shutdown stopped is not work that ended.
 

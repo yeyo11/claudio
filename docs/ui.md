@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-11-11T00:30:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - ui
     - web
@@ -32,7 +32,6 @@ Shift design system ([design-system.md](design-system.md)); this page says what 
 | Machine | `/settings/runs/machine`, a detail of Settings → Runs & spend reached from its Machine row: the reading now (memory, pressure, admission, chats), memory in use, the three pressures with the admission limit and the load against the core count over 1 hour, 6 hours, 24 hours or 7 days, and the live chats by resident memory and CPU time. See [resource-control.md](resource-control.md) |
 | Claudio assistant | `/assistant`: a global chat that knows Claudio, reads it through its own MCP server and changes something only when the person allows each change. See [claudio-assistant.md](claudio-assistant.md) |
 | Accounts | `/accounts`: the Claude accounts of this machine, each signed in once, with their usage, the rotation settings and per-project policies. See [accounts.md](accounts.md) |
-| Collaborators | `/collaborators`: turning sharing on, groups, invites and members, and the read-only copies of what teammates share. See [collaborators.md](collaborators.md) |
 | Servers | `/servers`, off until Settings → Access & safety → Servers turns it on, hub-only (inside another server's pages it goes Home). The other Claudios this one drives, one row each: monogram in its colour, name, a status word (Connected, Reconnecting, Offline, Needs an update, Pair again, Identity changed, or Not checked), version, latency, the address in use, last use and, when it is not connected, why. Per row **Open** (**Pair again** when the identity changed or the token was revoked), **Test connection** (four checks with a word and a latency each), **Update** (only when the server says a newer release is out) and a ⋯ menu with **Edit** (name, colour, initials, addresses with their order and kind) and **Remove** (revokes the token there; if that fails a second question offers **Remove anyway**). **Add a server** (the page's one gradient) pairs with a code or with an owner token, and for a token shows the other Claudio's certificate fingerprint to compare before the token leaves. Two cards close the page: **Let another Claudio connect to this one** (a pairing code with a countdown, and this Claudio's certificate fingerprint) and **Connected hubs** (who may drive this Claudio, with **Revoke**). The switch off shows an `Empty` with **Turn on Servers**; no server yet shows one with **Add a server**. On a phone every row action is in the ⋯ sheet. See [servers.md](servers.md#the-ui) |
 | Terminals | `/terminals`: the person's own shells per project, per chat and in the workspace, off until Settings → Access & safety turns them on. See [terminal.md](terminal.md) |
 

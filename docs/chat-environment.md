@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T12:00:00Z
-updated_at: 2026-11-16T18:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - chats
     - api
@@ -54,7 +54,7 @@ app the person was looking at. Nothing told the agent where its own wrapper was.
     `POST /api/tunnel/start` and `PUT /api/tunnel/settings` answer `403`, and so do the tool guards'
     `PUT /api/settings/guards` and `POST /api/guards/check`. About twenty other groups of routes
     are refused to it the same way (accounts, sign-ins, rotation, memory, lessons, evals, merges,
-    reviews, the terminal, collaborators and more): the reasons are in
+    reviews, the terminal and more): the reasons are in
     [security-model.md](security-model.md), the full list in the `CHAT_FORBIDDEN*` sets of
     `apps/api/src/security.ts`. Read-only and the host allowlist apply as to the owner.
   - Writes are audited as `chat:<chatId>`, also under `mode: none`: there the token grants nothing

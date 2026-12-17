@@ -1,19 +1,23 @@
 ---
 created_at: 2026-10-17T00:40:00Z
-updated_at: 2026-10-18T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - plan
     - collaborators
     - assistant
     - mcp
     - security
-    - built
+    - superseded
 ---
 # Plan: agents read what teammates share
 
+> **Superseded** by [people-projects-mesh.md](people-projects-mesh.md) (2026-12-17). Collaborators,
+> and with it everything this plan built (the assistant's reads, the `collab_*` MCP tools), was
+> removed completely. This plan stays as history.
+
 Status: **built**, merged into `main` in #13 on 2026-10-17 (owner's choice
 on 2026-10-17: a hybrid of an assistant that reads the shared copies and read-only MCP tools a project
-opts into). See [Outcome](#outcome). Builds on [collaborators.md](../collaborators.md)
+opts into). See [Outcome](#outcome). Builds on [plans/collaborators.md](collaborators.md)
 and changes one of its security decisions.
 
 ## What the owner asked for
@@ -22,7 +26,7 @@ Claudio A and Claudio B collaborate. From A, the person wants to ask an agent ab
 ("what is B working on?", "what did B's chat decide about the API?") instead of only reading the
 Shared tab. Today that is impossible on purpose: the collaborators routes are closed to a chat's
 token, reads included, "so a teammate's transcript never enters an agent's context"
-([collaborators.md](../collaborators.md#what-is-cooperative)). A teammate's text is input the person does not
+(the feature's page, `docs/collaborators.md`, since removed). A teammate's text is input the person does not
 control, and an agent that reads it can be steered by it (prompt injection) while it can run
 commands on this machine.
 
@@ -71,8 +75,8 @@ API), the MCP tools, the two switches (web), the audit, tests, docs.
 
 ## Outcome
 
-Built on 2026-10-17 by one graph of five tasks, as decided above, the owner's section included. What
-it is now is in [collaborators.md](../collaborators.md#agents-that-read-what-teammates-share).
+Built on 2026-10-17 by one graph of five tasks, as decided above, the owner's section included. The
+feature's page, `docs/collaborators.md`, was removed with the feature.
 
 - **Settings, the flag, the token scope and the audit** (`59a2e2847`). `CollaboratorsSettings.assistantReads`
   (on by default); `ProjectSharingSettings.agentsMayRead` (the sharer's, on by default, carried in the
@@ -111,4 +115,4 @@ it.
 
 ## Related
 
-[[collaborators.md]] · [[plans/collaborators.md]] · [[security-model.md]] · [[claudio-assistant.md]] · [[claudio-mcp-server.md]] · [[requests.md]]
+[[plans/collaborators.md]] · [[plans/people-projects-mesh.md]] · [[security-model.md]] · [[claudio-assistant.md]] · [[claudio-mcp-server.md]] · [[requests.md]]

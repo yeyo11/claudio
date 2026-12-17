@@ -525,14 +525,14 @@ suite and `/ui-review` run once, on the merged branch.
   choice kept in `ChatToolConfig.claudioMcp` across resumes and respawns, the Claudio row first in
   the Servers panel and a switch in the start options. The fake CLI learned `mcp_set_servers`.
 - **`docs`.** [cli-surfaces.md](../cli-surfaces.md), [accounts.md](../accounts.md#models), a dated
-  note in [models-per-account.md](models-per-account.md), [collaborators.md](../collaborators.md)
+  note in [models-per-account.md](models-per-account.md), [plans/collaborators.md](collaborators.md)
   and [status.md](../status.md).
 
 ## Related
 
 - [models-per-account.md](models-per-account.md)
 - [container-polish.md](container-polish.md) (where D3's single fallback came from)
-- [collaborators.md](collaborators.md)
+- [plans/collaborators.md](collaborators.md)
 - [docs/claudio-mcp-server.md](../claudio-mcp-server.md)
 - `projects-as-repositories.md` and `assistant-mascot.md`, the other two plans from the same report (their own branches)
 - [docs/chat-composer.md](../chat-composer.md)

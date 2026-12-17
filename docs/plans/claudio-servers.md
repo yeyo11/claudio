@@ -717,5 +717,5 @@ is pushed; the branches merge into one. The UI as built is [servers.md](../serve
 ## Related
 
 [[lan-access.md]] · [[plans/lan-access.md]] · [[security-model.md]] · [[securing.md]] ·
-[[api-wire.md]] · [[collaborators.md]] · [[tunnel.md]] · [[accounts.md]] · [[desktop.md]] ·
+[[api-wire.md]] · [[plans/collaborators.md]] · [[tunnel.md]] · [[accounts.md]] · [[desktop.md]] ·
 [[pwa.md]]

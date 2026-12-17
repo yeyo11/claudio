@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-17T00:30:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - status
     - project-state
@@ -22,9 +22,9 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all ten `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 1,978 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,697 lines of `packages/shared/src/types.ts` |
-| REST | 48 route files, documented as OpenAPI 3.1 and served at `/docs` |
-| Tests | 754 unit and integration test files, plus 112 browser specs under `e2e/specs/` |
+| Source | 1,919 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,123 lines of `packages/shared/src/types.ts` |
+| REST | 47 route files, documented as OpenAPI 3.1 and served at `/docs` |
+| Tests | 733 unit and integration test files, plus 109 browser specs under `e2e/specs/` |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
@@ -90,11 +90,10 @@ its effect recorded and its rules in code; the Supervisor decides first whether 
 the cost of a resumed session is billed by what its own turns cost; and the docs say what each point
 sends, field by field. The browser specs for it have not run.
 
-**Collaborators** were merged into `main` in #7 on 2026-10-17: teammates' Claudios share projects
-read only, peer to peer over iroh, with the follow-ups of R12 and the denied-join fix of R14
-([collaborators.md](collaborators.md)). Agents can read what teammates share since #13: the global
-assistant always, a project's chats when the project opts in, never in `bypassPermissions`, within
-the sharer's flag and with an audit ([plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)).
+**Collaborators**, merged in #7 on 2026-10-17 (teammates' Claudios sharing projects read only, peer
+to peer over iroh) and extended in #13 (agents reading what teammates share), was removed on
+2026-12-17 with no migration of what it held, as the first step of the people, machines and shared
+projects plan ([decisions/remove-collaborators.md](decisions/remove-collaborators.md)).
 The workflow orchestration engine follows its journal live and waits or rotates at a usage limit
 since #10 ([plans/workflow-engine-limits.md](plans/workflow-engine-limits.md)); a page whose service
 worker is stopped mid-boot reloads once instead of staying blank since #12
@@ -134,8 +133,7 @@ On 2026-10-19 the owner's report was answered by six independent changes, each i
 request ([plans/owner-report-fixes.md](plans/owner-report-fixes.md)): the shell's cwd notice is a note
 and red means a failed call; the CLI's `initialize` list is the only model list
 ([accounts.md](accounts.md#models)); the status bar tells signed out, the limit and could-not-check
-apart; a chat's options show the live MCP state; the Shared tab stays while there is shared data
-([collaborators.md](collaborators.md)); and Claudio's MCP server is a switch in the "+" of any live
+apart; a chat's options show the live MCP state; and Claudio's MCP server is a switch in the "+" of any live
 chat ([claudio-mcp-server.md](claudio-mcp-server.md#on-demand-in-any-chat)).
 
 From 2026-11-07 to 2026-11-11:
@@ -166,10 +164,6 @@ From 2026-11-07 to 2026-11-11:
 
 ## What is open
 
-- **Collaborators, waiting on iroh.** The owner ran it between real machines on 2026-10-17 (three
-  installs, and two machines on different networks) and it works. Both binding defects were already
-  reported upstream (#276, open; #277, fixed but not released); `@number0/iroh` stays pinned at 1.1.0
-  until a release answers them ([reports/iroh-upstream-issues.md](reports/iroh-upstream-issues.md)).
 - **`main`'s CI and the regression's open checklist.** Merged in #88 on 2026-11-07
   ([plans/ci-and-regression-open.md](plans/ci-and-regression-open.md#outcome)): the checklist of the
   [2026-10-29 regression](plans/regression-fixes-2026-10-29.md#open) is ticked item by item, and the
@@ -245,7 +239,7 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/roadmap-completion.md`](plans/roadmap-completion.md) | Verified — see [Verification](plans/roadmap-completion.md#verification-2026-10-07) (2026-10-07, 0.33.1, with the full `pnpm e2e` run; `paging.spec.mjs` open as CW-32) |
 | [`plans/post-roadmap.md`](plans/post-roadmap.md) | Verified — see [Verification](plans/post-roadmap.md#verification-2026-10-07) (2026-10-07, 0.33.1, with the full `pnpm e2e` run; `paging.spec.mjs` open as CW-32) |
 | [`plans/terminal.md`](plans/terminal.md) | Built and verified (2026-10-16): core, API, web, packaging, the t8 security audit (T8-1 accepted by the owner with a warning in Settings, T8-2 and T8-3 fixed), `docker build`, `pnpm desktop:dist` and the full `pnpm e2e` run. The terminal lives in the status bar only (owner, 2026-10-15), detaches into its own window and goes full screen. Feature: [terminal.md](terminal.md) |
-| [`plans/collaborators.md`](plans/collaborators.md) | Merged in #7 (stages C1 to C5) and #13 (agents read what teammates share), 2026-10-17; run by the owner between real machines the same day. The iroh binding defects are upstream (#276, #277). See [Outcome](plans/collaborators.md#outcome). Feature: [collaborators.md](collaborators.md) |
+| [`plans/collaborators.md`](plans/collaborators.md) | Merged in #7 (stages C1 to C5) and #13 (agents read what teammates share), 2026-10-17; run by the owner between real machines the same day. The iroh binding defects are upstream (#276, #277). See [Outcome](plans/collaborators.md#outcome). Removed on 2026-12-17: [decisions/remove-collaborators.md](decisions/remove-collaborators.md) |
 | [`plans/resource-control.md`](plans/resource-control.md) | Merged in #38 (2026-10-18): the Machine widget on the overview and its page, less `/proc` per request, async `git` on request paths, figures history, and the fair queue; see its [Outcome](plans/resource-control.md#outcome). Feature: [resource-control.md](resource-control.md) |
 | [`plans/spanish-copy.md`](plans/spanish-copy.md) | Landed (#94) — see [Outcome](plans/spanish-copy.md#outcome) |
 | [`plans/app-updates.md`](plans/app-updates.md) | Landed (#95) — see [Outcome](plans/app-updates.md#outcome) |
@@ -398,4 +392,4 @@ possible to keep honest.
 [[plans/tunnel.md]] · [[design-system.md]] · [[plans/project-ecosystem.md]] ·
 [[plans/project-ecosystem-audit.md]] · [[projects.md]] · [[work-items.md]] · [[team-and-flow.md]] · [[assistant.md]] ·
 [[decision-engine.md]] · [[plans/decision-engine.md]] · [[plans/decision-engine-v2.md]] · [[decisions/decision-engine.md]] · [[plans/orchestration-speed.md]] · [[plans/claudio-assistant.md]] · [[claudio-assistant.md]] ·
-[[decisions/english-technical-language.md]] · [[plans/flow-start-and-chat-token.md]] · [[plans/web-packages.md]] · [[api-wire.md]] · [[plans/agent-wire-format.md]] · [[plans/multi-provider.md]] · [[providers.md]] · [[plans/in-app-setup.md]] · [[setup.md]] · [[security-model.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[terminal.md]] · [[collaborators.md]] · [[plans/assistant-everything.md]]
+[[decisions/english-technical-language.md]] · [[plans/flow-start-and-chat-token.md]] · [[plans/web-packages.md]] · [[api-wire.md]] · [[plans/agent-wire-format.md]] · [[plans/multi-provider.md]] · [[providers.md]] · [[plans/in-app-setup.md]] · [[setup.md]] · [[security-model.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[terminal.md]] · [[decisions/remove-collaborators.md]] · [[plans/assistant-everything.md]]
