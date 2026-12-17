@@ -234,3 +234,38 @@ test("the watcher names the transcript that changed, and the listing reads only 
     watcher.close();
   }
 });
+
+test('a transcript the watcher just reported is found while a listing that took the report is still reading it', async () => {
+  const config = tempConfig();
+  transcript(config, '-work-a', 'aaaa-1111', 1);
+  const store = new SessionStore(config);
+  store.noteWatching(true);
+  await store.listSessions();
+
+  // A new project directory and its first transcript, reported as the watcher reports them
+  transcript(config, '-work-new', 'nnnn-7777', 3);
+  store.noteChanged('-work-new');
+  store.noteChanged('-work-new/nnnn-7777.jsonl');
+  // A listing takes the report at once and reads the directory and the file after: a read of the
+  // chat in that window must not answer that the chat has no transcript
+  const listing = store.listSessions();
+  const [found, summary, page] = await Promise.all([store.searchSession('nnnn-7777', 'message'), store.summary('nnnn-7777'), store.getSession('nnnn-7777')]);
+  await listing;
+  assert.equal(found?.total, 3);
+  assert.equal(summary?.messageCount, 3);
+  assert.equal(page?.total, 3);
+});
+
+test('a transcript in a project directory the watcher named before naming the file is found', async () => {
+  const config = tempConfig();
+  transcript(config, '-work-a', 'aaaa-1111', 1);
+  const store = new SessionStore(config);
+  store.noteWatching(true);
+  await store.listSessions();
+
+  // Node's recursive watch names a new directory first and the files already in it after a walk
+  transcript(config, '-work-new', 'nnnn-8888', 2);
+  store.noteChanged('-work-new');
+  assert.equal((await store.searchSession('nnnn-8888', 'message'))?.total, 2);
+  assert.equal(await store.searchSession('nnnn-9999', 'message'), null, 'a session nobody wrote is still not found');
+});

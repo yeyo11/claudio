@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createClient, type ApiClient, type Query } from '../src/client.ts';
 import { RESULT_BUDGET_CHARS } from '../src/render.ts';
-import { allowedRoutes, pathProblem, queryOf, runQueryTool } from '../src/run-query.ts';
+import { allowedRoutes, pathProblem, queryOf, RUN_QUERY_LIMITS, runQueryTool } from '../src/run-query.ts';
 import { runSandboxed, SandboxError, type SandboxLimits } from '../src/sandbox.ts';
 import { createServer } from '../src/server.ts';
 import { TOOLS } from '../src/tools.ts';
@@ -117,8 +117,8 @@ function recordingClient(answer: (path: string, query: Query) => unknown = () =>
   };
 }
 
-const call = async (api: ApiClient, code: string) => {
-  const server = createServer({ api, version: 't', tools: [runQueryTool(TOOLS.filter((t) => t.name !== 'run_query'))] });
+const call = async (api: ApiClient, code: string, limits: SandboxLimits = RUN_QUERY_LIMITS) => {
+  const server = createServer({ api, version: 't', tools: [runQueryTool(TOOLS.filter((t) => t.name !== 'run_query'), limits)] });
   const line = await server.handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_query', arguments: { code } } }));
   return (JSON.parse(line ?? 'null') as { result: { isError: boolean; content: Array<{ text: string }> } }).result;
 };
@@ -173,7 +173,9 @@ test('a large result is cut by its structure like every tool, and still parses',
 });
 
 test('a failed program is an error result naming why', async () => {
-  const out = await call(recordingClient(), 'while (true) {}');
+  // The tool's own limits but a short deadline: what is checked is how a failure is reported, and the
+  // deadline itself is the sandbox's test above. The tool's 30 s made this the package's slowest test
+  const out = await call(recordingClient(), 'while (true) {}', { ...RUN_QUERY_LIMITS, timeoutMs: TIGHT.timeoutMs });
   assert.equal(out.isError, true);
   assert.match(out.content[0]?.text ?? '', /^run_query failed: the program failed: the program ran out of time/);
 });
