@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-19T07:37:05Z
-updated_at: 2026-12-05T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - desktop
     - electron
@@ -295,7 +295,7 @@ An update has two parts, and most releases change only the first
 ([decisions/shell-payload-updates.md](decisions/shell-payload-updates.md),
 [plans/unified-updates.md](plans/unified-updates.md)):
 
-- **Claudio, the payload.** The server, the API, the web and the terminal and Collaborators hosts: a
+- **Claudio, the payload.** The server, the API, the web and the terminal host: a
   signed bundle, the same one the Docker image installs ([updates.md](updates.md)). It installs
   **without a password and without replacing the app**: only the server restarts, and the window
   reloads on its own.

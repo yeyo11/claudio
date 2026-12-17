@@ -7,7 +7,6 @@ import { HostsSettings } from '../AppSettingsCards';
 import { GuardsCard } from '../GuardsCard';
 import { RemoteAccessTab } from '../RemoteAccessTab';
 import { AccessCard, ReadOnlyCard, TokenCard } from '../security/AccessCards';
-import { AgentReadsCard, AgentReadsLatest } from '../security/AgentReadsCard';
 import { AuditCard, AuditLatest } from '../security/AuditCard';
 import { ServersCard } from '../security/ServersCard';
 import { TerminalCard } from '../security/TerminalCard';
@@ -17,9 +16,9 @@ import { SettingsSection, type GroupScreenProps } from './Section';
 
 /**
  * Settings → Access & safety (docs/plans/settings-ia.md §6.8): who may use this wrapper and what
- * they may do, and the logs of what was done. Everything here administers the guard itself, so a
- * mistake locks the person out of their own wrapper: the pieces that can do that ask first. The two
- * logs show their latest rows here; each detail owns its filters.
+ * they may do, and the log of what was done. Everything here administers the guard itself, so a
+ * mistake locks the person out of their own wrapper: the pieces that can do that ask first. The
+ * log shows its latest rows here; its detail owns its filters.
  */
 export function Access({ detail }: GroupScreenProps<'access'>) {
   const { t } = useTranslation(['config']);
@@ -33,13 +32,6 @@ export function Access({ detail }: GroupScreenProps<'access'>) {
     return (
       <div className="settings-group settings-cards" data-setting="audit.log">
         <AuditCard />
-      </div>
-    );
-  }
-  if (detail === 'agent-reads') {
-    return (
-      <div className="settings-group settings-cards" data-setting="agent-reads.log">
-        <AgentReadsCard />
       </div>
     );
   }
@@ -92,9 +84,6 @@ export function Access({ detail }: GroupScreenProps<'access'>) {
       </SettingsSection>
       <SettingsSection id="audit" title={t(sectionLabel('audit'))}>
         <AuditLatest />
-      </SettingsSection>
-      <SettingsSection id="agent-reads" title={t(sectionLabel('agent-reads'))}>
-        <AgentReadsLatest />
       </SettingsSection>
     </div>
   );

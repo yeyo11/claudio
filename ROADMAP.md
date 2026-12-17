@@ -248,9 +248,6 @@
 - **The terminal and remote access** — the person's own shell per project and per chat, off by
   default, and Claudio served on the person's Tailscale tailnet through `tailscale serve`. See
   [docs/terminal.md](docs/terminal.md) and [docs/tunnel.md](docs/tunnel.md).
-- **Collaborators** — a project shared read only with a group of teammates' Claudios, peer to peer
-  over iroh with no server of ours, and readable by agents when the project opts in. See
-  [docs/collaborators.md](docs/collaborators.md).
 - **The OpenAI-compatible API** — `/v1` serves chat completions, responses and models over Claudio's
   chats, with the client's own tools, spend headers and typed errors. See
   [docs/openai-compatible-api.md](docs/openai-compatible-api.md).

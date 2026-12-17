@@ -1,4 +1,3 @@
-import { COLLAB_TOOLS } from './collab-tools.ts';
 import type { ClaudioMcpToolName } from './names.ts';
 import { TOOLS, type Tool } from './tools.ts';
 import { WRITE_TOOLS } from './write-tools.ts';
@@ -10,8 +9,8 @@ import { WRITE_TOOLS } from './write-tools.ts';
  */
 export interface Capability {
   tool: ClaudioMcpToolName;
-  /** `read` runs without asking; `write` asks the person each time; `collab` reads a teammate's copy */
-  kind: 'read' | 'write' | 'collab';
+  /** `read` runs without asking; `write` asks the person each time */
+  kind: 'read' | 'write';
   says: string;
 }
 
@@ -28,4 +27,4 @@ const of = (tools: readonly Tool[], kind: Capability['kind']): Capability[] => t
  * server on for (D12 of docs/plans/claudio-servers.md), never for the assistant, so its guide does not
  * promise them. Such a chat reads them from the server's own list, descriptions included.
  */
-export const CAPABILITIES: readonly Capability[] = [...of(TOOLS, 'read'), ...of(WRITE_TOOLS, 'write'), ...of(COLLAB_TOOLS, 'collab')];
+export const CAPABILITIES: readonly Capability[] = [...of(TOOLS, 'read'), ...of(WRITE_TOOLS, 'write')];

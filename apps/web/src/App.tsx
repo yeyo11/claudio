@@ -6,7 +6,6 @@ import {
   FolderGit2,
   House,
   MessagesSquare,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
@@ -83,9 +82,7 @@ const TerminalDock = lazyPage(() => import('./components/terminal/TerminalDock')
 const TerminalWindow = lazyPage(() => import('./pages/TerminalWindow').then((m) => m.TerminalWindow));
 const TerminalScreen = lazyPage(() => import('./pages/Terminals').then((m) => m.TerminalScreen));
 const Projects = lazyPage(() => import('./pages/Projects').then((m) => m.Projects));
-const Collaborators = lazyPage(() => import('./pages/Collaborators').then((m) => m.Collaborators));
 const Servers = lazyPage(() => import('./pages/Servers').then((m) => m.Servers));
-const SharedProjectPage = lazyPage(() => import('./pages/collaborators/SharedProjectPage').then((m) => m.SharedProjectPage));
 const NewProject = lazyPage(() => import('./pages/projects/NewProject').then((m) => m.NewProject));
 const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry').then((m) => m.ClaudioAssistant));
 const AssistantPage = lazyPage(() => import('./pages/assistant/Assistant').then((m) => m.AssistantPage));
@@ -214,7 +211,7 @@ function Shell() {
   // the shell hiding its top bar and a page drawing its own cannot drift apart.
   const phoneHeader = usePhoneHeaderMark();
   const bare = useOwnPhoneHeader();
-  const { t } = useTranslation(['components', 'connectors', 'shell', 'home', 'terminal', 'collaborators']);
+  const { t } = useTranslation(['components', 'connectors', 'shell', 'home', 'terminal']);
   // The same queries the Home usage widgets read, so the status bar never fetches its own
   const now = useUsageNow();
   const overview = now.overview;
@@ -312,8 +309,6 @@ function Shell() {
   const serversOn = useServersOn();
   const servers: NavItem = { to: '/servers', label: t('shell:nav.servers'), icon: Server };
   const serverEntry = serversOn ? [servers] : [];
-  // Network, not UsersRound: that one is Accounts
-  const collaborators: NavItem = { to: '/collaborators', label: t('collaborators:nav'), icon: Network };
   const accounts: NavItem = { to: '/accounts', label: t('nav.accounts'), icon: UsersRound };
   const usage: NavItem = { to: '/usage', label: t('nav.usage'), icon: ChartColumn };
   const settings: NavItem = {
@@ -326,7 +321,7 @@ function Shell() {
   // What a person does, then where it happens: the sidebar's two groups
   const groups = [
     { id: 'work', label: t('shell:nav.work'), items: [home, assistant, chats, tasks, orchestrations, schedules] },
-    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, collaborators, accounts, usage, settings] },
+    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, accounts, usage, settings] },
   ];
   const items = groups.flatMap((group) => group.items);
 
@@ -470,8 +465,6 @@ function Shell() {
               <Route path="/chats/:id/changes" element={<ChatChangesReview />} />
               <Route path="/projects" element={<Projects />} />
               <Route path="/servers" element={<Servers />} />
-              <Route path="/collaborators" element={<Collaborators />} />
-              <Route path="/collaborators/shared/:owner/:shareId" element={<SharedProjectPage />} />
               <Route path="/terminals" element={<Terminals />} />
               <Route path="/terminals/:id" element={<TerminalScreen />} />
               <Route path="/projects/new" element={<NewProject />} />
@@ -526,7 +519,7 @@ function Shell() {
             pathname={pathname}
             projectPage={projectPage}
             tabs={[home, chats, orchestrations]}
-            more={[assistant, tasks, ...serverEntry, projects, collaborators, accounts, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
+            more={[assistant, tasks, ...serverEntry, projects, accounts, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
             start={startEntries}
             account={<AccountCard now={now} connection={connection} />}
             connection={

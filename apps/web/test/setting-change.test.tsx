@@ -152,8 +152,8 @@ const NO_ROW = new Set(['terminal.replay', 'terminal.login-shell']);
 test('every server setting that has a row in Settings is one search finds', () => {
   const ids = new Set(SETTINGS_INDEX.map((entry) => entry.id));
   for (const id of SERVER_SETTING_IDS) {
-    // The accounts and collaborators rows live on their own pages
-    if (id.startsWith('accounts.') || id.startsWith('collaborators.') || NO_ROW.has(id)) continue;
+    // The accounts rows live on their own page
+    if (id.startsWith('accounts.') || NO_ROW.has(id)) continue;
     assert.ok(ids.has(id), `${id} is in settingsIndex`);
   }
 });

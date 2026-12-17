@@ -3,8 +3,7 @@
 // It boots an ISOLATED wrapper the way e2e/run.mjs does (temporary config, workspace and data
 // directories; the built UI), with the fake `claude` of e2e/fake-cli first on PATH and a stub
 // three accounts (the CLI's own and two token accounts, with usage the recorder writes where the CLI
-// would cache it), two teammates (more wrappers of this checkout on loopback, joined to a group), and
-// invented projects, chats, a graph and schedules. One headless Chrome is driven through
+// would cache it), and invented projects, chats, a graph and schedules. One headless Chrome is driven through
 // e2e/driver.mjs at 1280×800 (390×844 for the phone still). Nothing of the real ~/.claude, no login
 // and no model: every name, prompt and figure in frame is made up here.
 //
@@ -14,7 +13,7 @@
 //   MEDIA_OUT=/tmp/m pnpm media somewhere else than docs/media
 //   MEDIA_KEEP=1                keeps the sandbox for inspection
 //
-// The wrappers and Chrome are killed by the PID this script started (each as the leader of its own
+// The wrapper and Chrome are killed by the PID this script started (each as the leader of its own
 // process group) on every way out: the end, a failure, MEDIA_TIMEOUT (ms), a signal, an uncaught error.
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import gifenc from 'gifenc';
 import { launch } from '../e2e/driver.mjs';
-import { freePort, killGroup } from '../e2e/processes.mjs';
+import { killGroup } from '../e2e/processes.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 // gifenc ships CommonJS: its functions come off the default export
@@ -100,9 +99,6 @@ const env = {
   CLAUDIO_FAKE_CLI_TURN_COST_USD: '0.18',
   CLAUDIO_FAKE_CLI_VERSION: '2.1.0',
   CLAUDIO_FAKE_CLI_AUTH: JSON.stringify({ authMethod: 'claude.ai', email: 'maya@northwind.dev', orgName: 'Northwind Labs', subscriptionType: 'team' }),
-  // Collaborators on loopback only: no relay, no discovery, no network (as e2e/run.mjs)
-  CLAUDIO_COLLAB_PRESET: 'minimal',
-  CLAUDIO_COLLAB_BIND: `127.0.0.1:${await freePort('udp')}`,
   GIT_CONFIG_GLOBAL: gitConfig,
   GIT_CONFIG_NOSYSTEM: '1',
   TZ: 'UTC',
@@ -134,11 +130,8 @@ process.env.TZ = 'UTC';
 
 let server = null;
 let browser = null;
-/** The teammates' wrappers, started for the Collaborators scenes */
-const peerProcesses = [];
 process.on('exit', () => {
-  // The browser closes itself from its own 'exit' handler; the wrappers go by the PIDs started here
-  for (const child of peerProcesses.splice(0)) killGroup(child.pid, { graceMs: 3000 });
+  // The browser closes itself from its own 'exit' handler; the wrapper goes by the PID started here
   if (server) killGroup(server.pid, { graceMs: 3000 });
   server = null;
   if (process.env.MEDIA_KEEP !== '1') rmSync(sandbox, { recursive: true, force: true, maxRetries: 3 });
@@ -155,7 +148,7 @@ setTimeout(() => stop(1, `the recorder took longer than ${RUN_LIMIT_MS / 1000}s:
 
 // ---------- the API ----------
 
-/** The REST client of one wrapper: the main one, or a teammate's */
+/** The REST client of the wrapper */
 function apiAt(url) {
   const request = async (method, path, body) => {
     const res = await fetch(`${url}/api${path}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -222,8 +215,8 @@ function git(cwd, ...args) {
 }
 
 /** A small repository with a history, so a worktree has something to branch from and a diff has a base. */
-function repository(name, files, { base = dirs.workspace } = {}) {
-  const dir = join(base, name);
+function repository(name, files) {
+  const dir = join(dirs.workspace, name);
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
@@ -730,21 +723,6 @@ async function schedulesScene({ stillName }) {
   if (stillName) await still(stillName);
 }
 
-async function collaboratorsScene({ record, stillName }) {
-  await page.goto('/collaborators', 1500);
-  await page.waitFor(`return document.querySelectorAll('.collab-group [data-testid=collab-member]').length >= 3 && document.querySelectorAll('[data-testid=collab-shared-project]').length >= 2`, {
-    label: 'the group with its three members and what teammates share',
-    timeout: 60_000,
-  });
-  await settle();
-  // The group and what is shared with Maya, under the cards about her own install
-  await glide('.collab-group', false, { text: 'Harbor team', offset: 70 });
-  await sleep(400);
-  if (stillName) await still(stillName);
-  if (!record) return;
-  await hold(2800);
-}
-
 /** The orchestration page of a graph already run: the stepper at its end, then the checks' step. */
 async function graphTourScene(graphId) {
   await page.goto(`/orchestration/${graphId}`, 1500);
@@ -782,84 +760,6 @@ async function graphClip(harbor) {
   // The rest of it, merged and checked, is not worth recording as it happens
   await until(async () => (await api.get(`/orchestrations/${graphId}`)).verification?.status === 'passed', 'the checks on the merged branch to pass', 120_000);
   return { graphId, clip };
-}
-
-// ---------- the invented teammates ----------
-
-/** Another wrapper of this checkout on loopback, on its own data: a teammate's machine. */
-async function startPeer(name, port) {
-  const home = join(sandbox, 'peers', name);
-  const peerDirs = { config: join(home, 'claude'), workspace: join(home, 'work'), data: join(home, 'data') };
-  for (const dir of Object.values(peerDirs)) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(peerDirs.data, 'app-settings.json'), `${JSON.stringify({ setupSeen: true }, null, 2)}\n`);
-  const scripts = join(home, 'fake-cli-scripts.json');
-  const peerEnv = {
-    ...env,
-    PORT: String(port),
-    CLAUDIO_WORKSPACE_DIR: peerDirs.workspace,
-    CLAUDIO_DATA_DIR: peerDirs.data,
-    CLAUDE_CONFIG_DIR: peerDirs.config,
-    CLAUDIO_FAKE_CLI_SCRIPTS: scripts,
-    CLAUDIO_FAKE_CLI_LOG: join(home, 'fake-cli.jsonl'),
-    CLAUDIO_COLLAB_BIND: `127.0.0.1:${await freePort('udp')}`,
-  };
-  const child = spawn('pnpm', ['--filter', '@claudio/api', 'start'], { cwd: root, env: peerEnv, stdio: ['ignore', 'ignore', 'inherit'], detached: true });
-  child.on('error', () => {});
-  peerProcesses.push(child);
-  const peerApi = apiAt(`http://127.0.0.1:${port}`);
-  await until(async () => (await fetch(`http://127.0.0.1:${port}/api/system`)).ok, `${name}'s wrapper to start`, 30_000);
-  return { name, api: peerApi, dirs: peerDirs, scripts };
-}
-
-const bound = async (client) => (await client.get('/collaborators')).connection;
-const ready = (client, who) => until(async () => !['off', 'starting'].includes(await bound(client)), `${who}'s endpoint to bind`, 30_000);
-
-/**
- * Maya (the main wrapper) owns the group "Harbor team"; Priya and Tomas join it. Maya shares
- * harbor-api, Priya shares lumen-web with a chat still working, Tomas shares a notes project that
- * has no remote, which Maya reads without cloning it.
- */
-async function seedCollaborators(maya, projects) {
-  const PEERS = [
-    { name: 'Priya', index: 1 },
-    { name: 'Tomas', index: 2 },
-  ];
-  const started = [];
-  for (const { name, index } of PEERS) started.push({ ...(await startPeer(name.toLowerCase(), PORT + index)), displayName: name });
-  const [priya, tomas] = started;
-
-  await api.put('/collaborators', { enabled: true, displayName: 'Maya' });
-  await ready(api, 'Maya');
-  const group = await api.post('/collaborators/groups', { name: 'Harbor team' });
-  for (const peer of started) {
-    await peer.api.put('/collaborators', { enabled: true, displayName: peer.displayName });
-    await ready(peer.api, peer.displayName);
-    const invite = await api.post(`/collaborators/groups/${group.id}/invites`);
-    await peer.api.post('/collaborators/join', { invite: invite.text });
-  }
-  await until(async () => ((await api.get('/collaborators/groups')).groups.find((g) => g.id === group.id)?.members ?? []).length === 3, 'Priya and Tomas to join the group', 60_000);
-
-  // Maya's harbor-api, and what each teammate has of the same repository
-  // No git remote in frame (a remote makes the graph's page offer a pull request step): the share
-  // key is set by hand, the same on every machine that has a clone
-  const KEY = 'northwind';
-  await api.put(`/projects/${projects['harbor-api']}/sharing`, { groups: [group.id], shareKey: `${KEY}/harbor-api` });
-  await api.put(`/projects/${projects['lumen-web']}/sharing`, { shareKey: `${KEY}/lumen-web` });
-  const priyaLumen = repository('lumen-web', LUMEN, { base: priya.dirs.workspace });
-  const priyaProject = await priya.api.post('/projects/import', { path: priyaLumen, name: 'lumen-web' });
-  await priya.api.put(`/projects/${priyaProject.id}/sharing`, { groups: [group.id], shareKey: `${KEY}/lumen-web` });
-  const tomasHarbor = repository('harbor-api', HARBOR, { base: tomas.dirs.workspace });
-  const tomasProject = await tomas.api.post('/projects/import', { path: tomasHarbor, name: 'harbor-api' });
-  await tomas.api.put(`/projects/${tomasProject.id}/sharing`, { shareKey: `${KEY}/harbor-api` });
-  const notes = await tomas.api.post('/projects', { name: 'runbook-notes' });
-  await tomas.api.put(`/projects/${notes.id}/sharing`, { groups: [group.id] });
-
-  // Priya's chat is at work: a hold on a file nobody creates keeps it live while the scenes run
-  const priyaPrompt = 'Move the storefront router to v7 and fix the loader types';
-  writeFileSync(priya.scripts, JSON.stringify({ [priyaPrompt]: 'say: Reading how the loaders take their params.\nrun: sleep 1\nhold: .never\nsay: Done.' }));
-  await priya.api.post('/chats', { prompt: priyaPrompt, cwd: priyaLumen });
-  // The shared copies reach Maya's side
-  await until(async () => (await api.get('/collaborators/shared')).length >= 2, 'what the teammates share to reach Maya', 60_000);
 }
 
 // ---------- the social preview ----------
@@ -948,7 +848,6 @@ async function main() {
     projects[name] = (await api.post('/projects/import', { path, name })).id;
   }
   await seedSchedules(harbor);
-  await seedCollaborators(api, projects);
 
   // The live chat: a worktree of its own, files written and committed for real, a watcher still running
   const chat = await api.post('/chats', { prompt: CHAT_PROMPT, cwd: harbor, worktree: 'rate-limit', model: 'sonnet', permissionMode: 'acceptEdits' });
@@ -981,7 +880,6 @@ async function main() {
     await chatScene(chat.id, { record: true, navigate: false });
     await graphTourScene(graphId);
     await accountsScene({ record: true });
-    await collaboratorsScene({ record: true });
     writeGif('tour.gif', tour, { maxBytes: TOUR_MAX_BYTES });
   }
 
@@ -995,7 +893,6 @@ async function main() {
     await graphScene(graphId, { stillName: 'orchestration.png' });
     await accountsScene({ stillName: 'accounts.png' });
     await schedulesScene({ stillName: 'schedules.png' });
-    await collaboratorsScene({ stillName: 'collaborators.png' });
     // One light still: the same dashboard in the other theme
     await page.eval(`localStorage.setItem('claudio-theme', 'light'); return true;`);
     await homeScene(projects['harbor-api'], { stillName: 'home-light.png' });

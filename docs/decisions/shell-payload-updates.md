@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-19T09:00:00Z
-updated_at: 2026-10-19T09:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - decision
     - desktop
@@ -35,7 +35,7 @@ mechanisms with different trust models, one asking for root, was the wrong end s
   modules' versions. It is the trust anchor and it is read-only: the AppImage's mount, root-owned
   `/opt/Claudio`, or the image's `/app`.
 - **The payload** is the signed server bundle of the container: `server.mjs`, `api.mjs`, `mcp.mjs`,
-  the terminal and Collaborators hosts, `web/`, and the two N-API modules. **One tarball serves both
+  the terminal host, `web/`, and the N-API module (`node-pty`). **One tarball serves both
   hosts.** On the desktop it installs to `~/.config/Claudio/data/app/<version>/`.
 - **One state machine, two drivers.** The launcher's logic moves into a pure module,
   `packages/core/src/launcher/machine.ts`; the container's `launcher.mjs` and the desktop's

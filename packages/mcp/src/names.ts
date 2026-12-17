@@ -112,32 +112,14 @@ export const CLAUDIO_MCP_OWNER_TOOL_NAMES = [
 
 export type ClaudioMcpOwnerToolName = (typeof CLAUDIO_MCP_OWNER_TOOL_NAMES)[number];
 
-/**
- * The reads of what teammates share (docs/plans/collaborators-agent-access.md). Offered only to a
- * chat whose scope allows it: the assistant while its switch is on, a chat of a project that opted
- * in. Each reads this install's copy, and the API checks the chat's scope again at every call.
- */
-export const CLAUDIO_MCP_COLLAB_TOOL_NAMES = [
-  'collab_list_shared',
-  'collab_read_chats',
-  'collab_read_transcript',
-  'collab_read_memory',
-  'collab_read_documents',
-  'collab_read_board',
-  'collab_read_journal',
-] as const;
-
-export type ClaudioMcpCollabToolName = (typeof CLAUDIO_MCP_COLLAB_TOOL_NAMES)[number];
-export type ClaudioMcpToolName = ClaudioMcpReadToolName | ClaudioMcpWriteToolName | ClaudioMcpOwnerToolName | ClaudioMcpCollabToolName;
-
-export const CLAUDIO_MCP_COLLAB_TOOLS: readonly string[] = CLAUDIO_MCP_COLLAB_TOOL_NAMES.map((name) => `mcp__${CLAUDIO_MCP_SERVER}__${name}`);
+export type ClaudioMcpToolName = ClaudioMcpReadToolName | ClaudioMcpWriteToolName | ClaudioMcpOwnerToolName;
 
 /**
  * Which tools a server process offers, from `CLAUDIO_MCP_TOOLSETS` (comma separated): `claudio` is the
- * assistant's reads and writes, `collab` the reads of teammates' copies. Unset, it is `claudio`.
+ * assistant's reads and writes, and the only toolset today. Unset, it is `claudio`.
  */
 export const CLAUDIO_MCP_TOOLSETS_ENV = 'CLAUDIO_MCP_TOOLSETS';
-export const CLAUDIO_MCP_TOOLSET_NAMES = ['claudio', 'collab'] as const;
+export const CLAUDIO_MCP_TOOLSET_NAMES = ['claudio'] as const;
 export type ClaudioMcpToolset = (typeof CLAUDIO_MCP_TOOLSET_NAMES)[number];
 
 /**

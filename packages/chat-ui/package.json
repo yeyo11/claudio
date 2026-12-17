@@ -12,7 +12,6 @@
     "./components/ContextRing": "./src/components/ContextRing.tsx",
     "./components/LiveBranches": "./src/components/LiveBranches.tsx",
     "./components/PermissionPrompts": "./src/components/PermissionPrompts.tsx",
-    "./components/ReadOnlyBar": "./src/components/ReadOnlyBar.tsx",
     "./components/ToolBody": "./src/components/ToolBody.tsx",
     "./components/Transcript": "./src/components/Transcript.tsx",
     "./components/TranscriptSearch": "./src/components/TranscriptSearch.tsx",

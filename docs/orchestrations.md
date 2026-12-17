@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-11-17T09:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - orchestration
     - planner
@@ -376,7 +376,7 @@ What the orchestrator does when something it asked for is refused or interrupted
   what they could not do. A flow run whose start throws between the claim and its chat no longer
   keeps a slot, and a scheduled chat with no free place waits for one as an orchestration target's
   tasks do.
-- **Shutdown** waits for the chats, evals, terminals, collaborators and tunnel before the database
+- **Shutdown** waits for the chats, evals, terminals and tunnel before the database
   closes ([resource-control.md](resource-control.md)).
 
 ## Related

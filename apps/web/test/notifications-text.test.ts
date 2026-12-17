@@ -60,13 +60,6 @@ const spendAlert = (level: 'warn' | 'exhausted', spentUsd: number): ClaudioEvent
   },
 });
 
-const joinRequest = (relayedBy: { endpointId: string; name: string } | null): ClaudioEvent => ({
-  type: 'collaborators.join-request',
-  ...base('Cleo asks to join Platform'),
-  groupName: 'Platform',
-  request: { groupId: 'a'.repeat(64), from: 'c'.repeat(64), name: 'Cleo', relayedBy, receivedAt: AT, expiresAt: '2026-01-08T12:00:00Z' },
-});
-
 // One event per sentence, including both halves of every plural and the fallbacks for an account
 // or an error Claudio cannot name.
 const EVENTS: ClaudioEvent[] = [
@@ -91,8 +84,6 @@ const EVENTS: ClaudioEvent[] = [
   { type: 'health.changed', ...base('stuck'), ...run, taskId: null, taskName: null, level: 'warn', previousLevel: 'ok', reason: 'It has been quiet for 5 min.', signals: ['hung-command'] },
   spendAlert('warn', 15),
   spendAlert('exhausted', 20),
-  joinRequest(null),
-  joinRequest({ endpointId: 'b'.repeat(64), name: 'Ben' }),
   // An account on its credits: with the month's amounts, with no cap, and before `get_usage` said any
   { type: 'account.credits', ...base('credits'), account: 'acc-1', label: 'work', day: '2026-01-01', usedMinor: 320, limitMinor: 4000, currency: 'USD', exponent: 2 },
   { type: 'account.credits', ...base('credits'), account: 'acc-1', label: 'work', day: '2026-01-01', usedMinor: 320, limitMinor: null, currency: 'EUR', exponent: 2 },

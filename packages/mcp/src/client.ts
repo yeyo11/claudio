@@ -28,7 +28,7 @@ export class ApiError extends Error {
 
 export type Query = Record<string, string | number | boolean | undefined>;
 
-/** What a read says about itself: `tool` is sent as `x-claudio-tool`, which the API's audit of a teammate's copy records */
+/** What a read says about itself: `tool` is sent as `x-claudio-tool`, naming the tool the read came from */
 export interface ReadOptions {
   tool?: string;
 }

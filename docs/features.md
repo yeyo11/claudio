@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-10-18T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - features
     - overview
@@ -161,11 +161,6 @@ Claudio drives it through the CLI and nothing else.
   a stable HTTPS address with a QR code for the phone: no domain, no proxy, nothing on the public
   internet. It only opens while authentication is on, only the node's exact name is let in, and only
   the one Serve rule Claudio added is ever removed. See [docs/tunnel.md](tunnel.md).
-- **Share a project with your team, read only** — the Collaborators page connects your Claudio to your
-  teammates' directly, peer to peer over [iroh](https://iroh.computer), with no server of ours. A
-  project shared with a group shows up in each member's Claudio as a live, read-only copy of its
-  chats, memory, documents and board, and nobody's quota is spent. Off until you turn it on. See
-  [docs/collaborators.md](collaborators.md).
 - **One container, one volume** — non-root, the CLI baked in and pinned with an update check,
   everything else on a data volume. Compose profiles, a TLS proxy and a Helm chart are in
   [docs/deploy.md](deploy.md).
@@ -202,4 +197,4 @@ Claudio drives it through the CLI and nothing else.
 
 ## Related
 
-[[ui.md]] · [[cli-surfaces.md]] · [[orchestrations.md]] · [[accounts.md]] · [[team-and-flow.md]] · [[work-items.md]] · [[collaborators.md]] · [[guards.md]] · [[assistant.md]] · [[claudio-assistant.md]] · [[desktop.md]] · [[pwa.md]] · [[deploy.md]]
+[[ui.md]] · [[cli-surfaces.md]] · [[orchestrations.md]] · [[accounts.md]] · [[team-and-flow.md]] · [[work-items.md]] · [[guards.md]] · [[assistant.md]] · [[claudio-assistant.md]] · [[desktop.md]] · [[pwa.md]] · [[deploy.md]]

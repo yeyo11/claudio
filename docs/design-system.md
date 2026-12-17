@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - design-system
     - web
@@ -270,7 +270,7 @@ status bar (30 px).
   - Brand, then the command palette trigger ("Buscar o ejecutar… ⌘K").
   - Two labelled nav groups:
     - Work: Home, Chats, Orchestrations, Schedules.
-    - Space: Projects, Collaborators, Accounts, Connectors, Usage, Settings.
+    - Space: Projects, Accounts, Connectors, Usage, Settings.
   - "Live": the running and waiting chats and orchestrations, with braille spinners and segmented
     progress.
   - The API reference link.
@@ -831,7 +831,7 @@ The owner's T9 decisions of [plans/account-configuration-and-project-rules.md](p
   with the consequence under it.
 - **A reserved account** says so under its meters (`.account-reserve`): "Keeps headroom for
   claudio while it has work".
-- **A project's rule** is a `Card` titled "Accounts" in the project's settings, after Sharing, shown
+- **A project's rule** is a `Card` titled "Accounts" in the project's settings, after Lessons, shown
   only with two accounts or more. With no rule: one sentence and **Add a rule**. With one, `PrefRow`s
   saved at each change: **Accounts allowed** (a `Switch` per account; the last one cannot be turned
   off), **Preferred account** (`Select`, "None: your preferred account" first), **Reserve** (a
@@ -2296,10 +2296,6 @@ bad always sit beside a word and the shield icon.
   [the regression fixes](plans/regression-fixes-2026-10-29.md)).
 - **`.guard-tag`** is the chat header's `.badge`, a button: neutral "Guards" when armed, warn
   "Observe", bad "Guards not running". A press opens a `Sheet` with **`.guard-rules-list`**.
-- **`.teammate-reads-tag`** is the chat header's neutral `.badge` beside the guard's, in the same
-  mono: "Reads teammates' shares" on a chat whose agent may read what teammates share
-  (docs/plans/collaborators-agent-access.md). A fact, not a status: no colour, no motion, what it
-  reads in its tooltip.
 - **`.chip.guard`** is the warn chip of a task or a flow run, "N blocked" in tabular figures, a link
   to the chat at its first guard notice. It shows only when the count is above 0. Warn fill
   (`--warn-soft`), text in `--fg`, the shield in `--warn`.
@@ -2403,7 +2399,7 @@ reference's `DSIlustraciones`, and the pattern in use is on `DSEstados`.
 | `schedules` | no schedules, a schedule that never fired | accent |
 | `projects` | no projects, a project without worktrees | accent |
 | `board` | a project's board without work items, the task list without items. The five fixed columns and the first card floating into Por hacer with the project's key | accent |
-| `collaborators` | the Collaborators page while it is off (and, in the `warn` tone, when the native module cannot load). Two machines joined by a line with an eye on it; the link flows, and the gradient is on one element | accent |
+| `machines` | the Servers page while it is off. Two machines joined by a line with an eye on it; the link flows, and the gradient is on one element | accent |
 | `team` | a project whose Team module is on but has no members yet. The flow's three roles in order, the first arriving | accent |
 | `evals` | a project's Team → Evals list without evals. A prompt card (the one gradient element, floating) over three tool-call rows: two ticks and one failed | accent |
 | `no-results` | search or filters without matches, an empty usage range | accent |
@@ -3076,8 +3072,6 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 - `.tool-hint-aside`: the muted mono path after a Grep pattern in the folded hint.
 - `.tool-hint.is-label`: a hint made of words, not a literal (`SendMessage`'s `→ receiver · summary`,
   `ListAgents`' count), drawn in the UI font.
-- `.teammate-read`: after a teammate-read tool's hint, "from Ana · laptop · api", whose share went into
-  the chat; never cut when the hint before it is.
 - `.call-diff.is-all`: the diff once "Show all" lifted its 360 px cap.
 - `.call-checklist .word`: the status word beside a checklist item's icon, so a status is never colour
   alone.
@@ -3103,11 +3097,11 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 
 > **Landed** in the `claudio-servers-complete` orchestration (2026-11-09), task `ui-servers-page`.
 > The design is [plans/claudio-servers.md](plans/claudio-servers.md) §12.1; the engine is
-> [servers.md](servers.md). There is no reference screen of its own: the page follows Collaborators'
-> structure (an opt-in page with its switch, cards and an empty state).
+> [servers.md](servers.md). There is no reference screen of its own: an opt-in page with its switch,
+> cards and an empty state.
 
-- **No new component where one existed.** A status word is `.collab-tone` (colour, icon and word) with
-  `.server-status` only setting the small size; the tile of a server is `.monogram` fed an hue, never
+- **No new component where one existed.** A status word is `.server-status` with a `.tone-*` class
+  (colour, icon and word) at the small size; the tile of a server is `.monogram` fed an hue, never
   a hex (`.server-mark`), and the colour picker's tiles are the same `.monogram` with a check on the
   chosen one. Buttons, `Tabs`, `Select`, `Sheet`, `MoreActions` and `Dialog` are the shared ones.
 - `claudio-ds.css` gained the `.server-*` variants of the page: `.server-rows` and `.server-row*` (a
@@ -3120,7 +3114,7 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 - The page has one gradient action, **Add a server** (**Turn on Servers** while it is off, drawn by
   its `Empty`). The dialogs' main button is a default primary of the dialog's own layer. The no-server
   state is the compact `Empty` with an icon, since it sits beside the Connect and Hubs cards; only the
-  off state, alone on the page, takes an illustration (`collaborators`).
+  off state, alone on the page, takes an illustration (`machines`).
 - Only **Reconnecting** and **Testing** move: the braille spinner beside the verb. A server with no
   reading yet is neutral, "Not checked".
 - A remote that is offline is `Unreachable` in its in-page form (`remote` prop): the server's name and
@@ -3155,84 +3149,6 @@ Variants the app drew where the reference had no class, mirrored in §19 of
   sentence with **Go to Access** (`.server-open-access`) and Connected hubs is not drawn; no hub yet
   is one quiet line (`.server-hubs-card`), not a second empty state. A refusal Servers knows
   (`servers.*`, a remote's `server-links.*`) is said in the page's language.
-
-### Collaborators, as built
-
-> **Landed** in the `claudio-collaborators` orchestration (2026-10-16). The feature is described in
-> [collaborators.md](collaborators.md), the plan is [plans/collaborators.md](plans/collaborators.md).
-> Where the app differs from the plan's §5:
-
-- The `collaborators` illustration is the 17th of §4; its reference is
-  `design-system/illustrations/collaborators.svg`.
-- `claudio-ds.css` gained the `.collab-*` variants of the Collaborators page: `.collab-you-*` (the
-  You card), `.collab-member*` and `.collab-presence` (a member row and its presence), `.collab-share*`
-  and `.collab-sync` (what is shared with you and its sync words), `.collab-invite*` (the invite
-  dialog and its QR code) and `.collab-tone` (status colour paired with a word). Syncing is never
-  `--live`.
-- The page has one gradient action: **Turn on** while Collaborators is off, **Invite** while it is
-  on. Buttons inside the dialogs are default ones.
-- The Sharing section, the Shared tab and the read-only view of a project not cloned here add no CSS
-  of their own. The marker classes (`read-only-bar`, `shared-view`, `shared-head`, `shared-chats`,
-  `shared-chat`, `shared-board`, `shared-journal`, `shared-artifacts`, `shared-project`,
-  `project-sharing`) have no styles; they reuse the chat list, transcript, journal, master-detail,
-  documents and board styles.
-- The **Shared** tab sits after Memory in `PROJECT_VIEWS` and stays while the install holds a
-  teammate's copy matching the project, Collaborators on or off. After its word it carries a 14 px
-  sync icon (`.tab-sync`, a `.collab-tone`) for the worst state of its copies: `CircleCheck` ok,
-  `RefreshCw` neutral while a pull is pending, `Moon` idle while the owner is away, `Pause` warn while
-  Collaborators is off, `TriangleAlert` bad when the last sync failed. The icon keeps its tone over
-  the tab's grey, never spins (a sync is not an agent working), and says its state in a `Tooltip` and
-  its label. The copy's sync line (`.sync-line`) shows, while paused, a warn "En pausa" tag and the
-  link "Activar Colaboradores" on one line (24 px tall; 44 px on a coarse pointer).
-- A running chat there has the live rail and braille spinner, never
-  the energy border. The transcript is `Transcript` with `readOnly`, which drops the message menu,
-  edit chips, subagent and branch links, and the composer's place takes `ReadOnlyBar`.
-- A shared project that is not cloned here shows "Not cloned here", **Link to a local project** and
-  **Open**, which leads to its read-only view at `/collaborators/shared/:owner/:shareId`: the page
-  header with the project's name and "Shared by … · read only", the share key and sync words, and the
-  same sub-tabs as the Shared tab. Its one action is **Link to a local project**, a default button
-  (the page has no gradient surface); once linked it becomes **Open in …**.
-- The sub-tabs are the kinds the copy carries: Chats, Memory, Journal, Documents, Artifacts, Board.
-  The journal is the person's own journal list without delete or task links, written by the teammate
-  (never "you"); artifacts are a master-detail list whose attachment is downloaded, never launched.
-- The invite's QR code comes from the encoder in `packages/ui` (versions 1 to 40, level M).
-- A member, a join request and a waiting join are named by the person's name; the label and the
-  short endpoint id follow in Geist Mono as muted detail, with the full id as the title.
-- A frozen group (only ever on the install that owned it) shows an `alert-warn` line with its icon,
-  "The owner's install is gone: the group can no longer change.", and **Create a new group** as a
-  link button; the owner-only menu entries are gone.
-- A join request waiting for the owner is a notification of the `collaborators` kind, in the `warn`
-  tone, linking to the Collaborators page; once answered the bell shows it as settled.
-- A join of the person's own that ended without joining keeps its row in the pending card, with the
-  group's name, then a `.collab-tone` word and icon: **Denied** in `bad` with the circled cross, when
-  the owner said no, or **Expired** in `warn` with the clock, when the invite ran out first (the
-  request stopped unanswered). The sentence under it names the owner, and **Dismiss** is a link
-  button. No CSS of its own: it is `.collab-pending` and `.collab-tone`.
-- A shared chat's subagent opens from its delegation in the same side panel as a local chat's,
-  read only.
-- The nav item sits where the plan's §5.1 puts it: the Space group reads Projects, Collaborators,
-  Accounts, Connectors, Usage, Settings, with the `Network` icon. On a phone it is in **More**,
-  after Projects. `shell.spec.mjs` asserts the desktop order and `a11y-shell.spec.mjs` the More
-  entry.
-- **Agents reading what teammates share** (R13, [plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)).
-  No gradient, no motion and no illustration: these are settings and facts, not live work.
-  - The Collaborators page has an **Agents** card (`.collab-agents`, a `Card` with no CSS of its own):
-    the `Switch` "The assistant reads what is shared with you", a muted hint, and "See what agents
-    read" as a link button to Settings → Access & safety.
-  - A project's Sharing section gains the sharer's `Switch` "Teammates' agents may read this" with a
-    `.field-hint`, inside the share key's card, and a `.settings-cells` card of its own, after it, for
-    the reader's "Agents in this project can read what teammates share here".
-  - A shared copy's header line (the Shared tab and the read-only view) adds, after the sync words, a
-    muted `.collab-share-where` line with a Lucide icon: "Read by N chats today" (`Bot`), a link to
-    Settings → Access & safety, shown only when the count is above 0; or "The sharer does not let agents read
-    this" (`BotOff`). Neutral: neither is a status.
-  - Settings → Access & safety has a **Read by agents** card: a `.table` of when, chat (its id in mono, a
-    link), tool (mono), shared project (the teammate's name, then the share key in muted mono), and
-    what (the kind and "N records" in mono), with a refresh icon button; with no row it is the compact
-    `Empty`, no illustration.
-  - The chat header's `.teammate-reads-tag` and the tool row's `.teammate-read` are described above
-    (in "Guards: the row, the rules sheet, the header tag…" and "Tool rows and live branches, as
-    built").
 
 ### The machine: the Home widget and the Machine page, as built
 
@@ -3286,4 +3202,4 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 
 ## Related
 
-[[plans/redesign-night-shift.md]] · [[plans/changes-review.md]] · [[plans/ui-redesign.md]] · [[plans/mobile.md]] · [[plans/terminal.md]] · [[plans/claudio-designer]] · [[plans/settings-ia.md]] · [[settings.md]] · [[desktop.md]] · [[collaborators.md]] · [[resource-control.md]]
+[[plans/redesign-night-shift.md]] · [[plans/changes-review.md]] · [[plans/ui-redesign.md]] · [[plans/mobile.md]] · [[plans/terminal.md]] · [[plans/claudio-designer]] · [[plans/settings-ia.md]] · [[settings.md]] · [[desktop.md]] · [[resource-control.md]]

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-21T07:35:14Z
-updated_at: 2026-12-16T00:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - deploy
     - docker
@@ -97,9 +97,9 @@ prefixes them with the project name (`claudio_wrapper-data`…), which is the fo
 Files attached to messages live under `uploads/` in the data directory (`/data/uploads/` in the
 image), one folder per upload with the file and its `meta.json`. Nothing deletes them: not when their
 chat is deleted, retired or aged out by retention, so the folder only grows. Deleting an upload breaks
-whatever still refers to it: a chat that read it, a stored `/v1` response (its `input_items` silently
-lose the image) and a collaborator's share. Clearing the whole folder is only safe together with the
-data it belongs to: the chats, responses and shares that refer to it.
+whatever still refers to it: a chat that read it, and a stored `/v1` response (its `input_items` silently
+lose the image). Clearing the whole folder is only safe together with the
+data it belongs to: the chats and responses that refer to it.
 
 ### In short
 
@@ -351,7 +351,7 @@ beside the full one, tagged `<version>-headless` and `headless` (where the full 
 `ripgrep`, `procps`, `curl` (for the healthcheck), and `/app/api.mjs`, `mcp.mjs` (the `/v1`
 client-tool stub), `guard.mjs`, `launcher.mjs` and `cli.mjs` (linked as `/usr/local/bin/claudio`).
 It leaves out the web build, gh, glab, Tailscale, `youtrack-app`, pnpm, python3, node-pty and the
-terminal host, iroh and the collaborators host, and `docker/keys`. It measured 648 MB on
+terminal host, and `docker/keys`. It measured 648 MB on
 2026-10-29, against 1.43 GB for the full 0.10.0 image: Claude Code's binary alone is 273 MB and the Node base
 about 245 MB.
 
