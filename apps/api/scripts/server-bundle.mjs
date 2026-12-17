@@ -1,7 +1,8 @@
 // Builds the server bundle an in-app update downloads (docs/plans/container-polish.md, D4, "Release
 // assets"; docs/plans/unified-updates.md, D1, D2, D7), from apps/api/dist and apps/web/dist after
 // `pnpm build`:
-//   claudio-server-<v>-linux-x64.tar.gz   dist without guard.mjs and launcher.mjs (the base's own), plus web/
+//   claudio-server-<v>-linux-x64.tar.gz   dist without guard.mjs and launcher.mjs (the base's own), plus web/;
+//                                         dist/mesh/claudio-mesh (the mesh daemon) rides in it when it was staged
 //   claudio-server-<v>-linux-x64.json     the manifest, every file with its sha256
 //   claudio-server-<v>-linux-x64.json.sig the Ed25519 signature over the manifest's exact bytes (--sign-with)
 //
@@ -264,6 +265,9 @@ try {
     if (!IMAGE_ONLY.has(entry)) cpSync(join(apiDist, entry), join(stage, entry), { recursive: true, dereference: true });
   }
   if (!existsSync(join(webDist, 'index.html'))) throw new Error('apps/web/dist has no build; run pnpm build first');
+  // The daemon is staged by bundle.mjs (the image's build stage copies its compiled one in); a bundle built
+  // without it is a bundle whose core runs with the base's daemon, or none
+  if (!existsSync(join(apiDist, 'mesh', 'claudio-mesh'))) console.log('note: apps/api/dist/mesh/claudio-mesh is absent, so this bundle carries no mesh daemon');
   cpSync(webDist, join(stage, 'web'), { recursive: true, dereference: true });
   const files = Object.fromEntries(walk(stage).map((path) => [path, sha256(readFileSync(join(stage, path)))]));
 

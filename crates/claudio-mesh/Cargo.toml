@@ -40,6 +40,11 @@ codegen-units = 1
 panic = "abort"
 opt-level = "s"
 
+# Line tables are enough for a backtrace; full debuginfo made a debug build's target folder 3.2 GB
+# (a CI cache, a developer's disk) for nothing the tests read
+[profile.dev]
+debug = "line-tables-only"
+
 # Dependencies optimised in debug builds too: Argon2id at 64 MiB takes seconds unoptimised, and the
 # tests export and open real recovery files
 [profile.dev.package."*"]
