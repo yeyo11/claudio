@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { describePage, networkRecorder } from './driver.mjs';
+import { CHROME_START_LIMIT_MS, describePage, networkRecorder, waitForDebuggingPort } from './driver.mjs';
 import { groupAlive, killGroup } from './processes.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -75,9 +75,14 @@ async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}
   if (beforeEnd) {
     // Booting a whole wrapper and a browser takes well over 30 s when CI runs the other suites beside
     // it; what this test is about is what happens after the spec starts, so it waits for that, not
-    // for a fast machine
-    for (let i = 0; i < 1200 && !existsSync(ready); i++) await sleep(100);
-    assert.ok(existsSync(ready), `the spec never started:\n${output}`);
+    // for a fast machine. The runner bounds each start itself (the API's and Chrome's), so this wait
+    // outlasts both, and a runner that exits before its spec started is reported at once
+    let gone = false;
+    exited.then(() => (gone = true));
+    const waitingSince = Date.now();
+    while (!existsSync(ready) && !gone && Date.now() - waitingSince < START_WAIT_MS) await sleep(100);
+    if (!existsSync(ready) && !gone) child.kill('SIGTERM');
+    assert.ok(existsSync(ready), `the spec never started${gone ? ' (the runner exited)' : ''}:\n${output}`);
     during = alive(profiles());
     await beforeEnd({ child, output: () => output });
   }
@@ -95,6 +100,9 @@ async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}
   rmSync(dir, { recursive: true, force: true });
   return { ...result, output, during, survivors, sandboxLeft };
 }
+
+/** Longer than the runner's own limits on the API's start and on Chrome's, 120 s each, together */
+const START_WAIT_MS = 300_000;
 
 const hang = `export default async () => { (await import('node:fs')).writeFileSync(READY, ''); await new Promise(() => {}); };`;
 
@@ -334,6 +342,76 @@ test('a page that does not answer is reported as such, with what the network sai
   const report = describePage({ state: null, errors: [], network: recorder.snapshot(Date.now()) });
   assert.match(report, /^page: did not answer within 5 s/);
   assert.match(report, /still open:\n {2}GET http:\/\/h\/api\/x \(Fetch, not sent, /);
+});
+
+/**
+ * A stand-in for Chrome's start: a Node process that prints `script`'s lines on stderr, read the way
+ * `launch` reads Chrome's. Its own group, so the test ends it whatever it did.
+ */
+function fakeChrome(script) {
+  const profile = mkdtempSync(join(resolve(tmpdir()), 'claudio-fake-chrome-'));
+  const chrome = spawn(process.execPath, ['-e', script, profile], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const output = { text: '' };
+  chrome.stderr.setEncoding('utf8');
+  chrome.stderr.on('data', (chunk) => (output.text += chunk));
+  const end = () => {
+    killGroup(chrome.pid);
+    rmSync(profile, { recursive: true, force: true });
+  };
+  return { chrome, profile, output, end };
+}
+const dbusNoise = `process.stderr.write('ERROR:dbus/bus.cc:405] Failed to connect to the bus\\n');`;
+
+test("Chrome's start has the API's margin: 120 s while it lives", () => {
+  assert.equal(CHROME_START_LIMIT_MS, 120_000);
+});
+
+test('a Chrome slow to expose its port is waited for while it lives, by its announcement or by its file', async () => {
+  const announcing = fakeChrome(`${dbusNoise} setTimeout(() => { process.stderr.write('DevTools listening on ws://127.0.0.1:45678/devtools/browser/x\\n'); setInterval(() => {}, 1000); }, 2000);`);
+  const filing = fakeChrome(
+    `${dbusNoise} setTimeout(() => { require('node:fs').writeFileSync(require('node:path').join(process.argv[1], 'DevToolsActivePort'), '45679\\n/devtools/browser/y'); setInterval(() => {}, 1000); }, 2000);`,
+  );
+  try {
+    // A limit well past the delay, as the real one is well past a cold start: what is proved is that
+    // a silent, living Chrome is not given up on
+    const [first, second] = await Promise.all([
+      waitForDebuggingPort(announcing.chrome, { profile: announcing.profile, output: announcing.output, limitMs: 30_000 }),
+      waitForDebuggingPort(filing.chrome, { profile: filing.profile, output: filing.output, limitMs: 30_000 }),
+    ]);
+    assert.equal(first, 45678);
+    assert.equal(second, 45679);
+  } finally {
+    announcing.end();
+    filing.end();
+  }
+});
+
+test('a Chrome that exits before exposing its port is reported at once, with its code and what it printed', async () => {
+  const dying = fakeChrome(`${dbusNoise} setTimeout(() => { process.stderr.write('Missing X server or $DISPLAY\\n'); process.exit(3); }, 300);`);
+  const started = Date.now();
+  try {
+    await assert.rejects(waitForDebuggingPort(dying.chrome, { profile: dying.profile, output: dying.output, limitMs: 120_000 }), (error) => {
+      assert.match(error.message, /^Chrome exited \(3\) before it exposed a debugging port\. Chrome printed:\n/);
+      assert.match(error.message, /Failed to connect to the bus\nMissing X server or \$DISPLAY$/);
+      return true;
+    });
+    // Long enough for a loaded machine, and nowhere near the limit
+    assert.ok(Date.now() - started < 20_000, `reported after ${Date.now() - started} ms`);
+  } finally {
+    dying.end();
+  }
+});
+
+test('a Chrome alive but silent past its limit fails naming the limit, the knob and what it printed', async () => {
+  const silent = fakeChrome(`${dbusNoise} setInterval(() => {}, 1000);`);
+  try {
+    await assert.rejects(
+      waitForDebuggingPort(silent.chrome, { profile: silent.profile, output: silent.output, limitMs: 1500 }),
+      /^Error: Chrome did not expose a debugging port in 1\.5 s \(set E2E_CHROME_START_TIMEOUT to allow longer\)\. Chrome printed:\nERROR:dbus\/bus\.cc:405\] Failed to connect to the bus$/,
+    );
+  } finally {
+    silent.end();
+  }
 });
 
 test('a wait that times out reports the page, and a failed assertion the console errors it would have failed on', { skip }, async () => {

@@ -1,11 +1,12 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-16T20:45:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - plan
     - ci
     - tests
     - flaky
+    - e2e
 ---
 # The CI's flaky unit tests (2026-12)
 
@@ -105,6 +106,40 @@ not slow: a late timer was enough.
   "database is locked" at `BEGIN IMMEDIATE` in 2 of 2 runs, as on CI. With it, 20 of 20 passed under
   load. The 60 s bound is the upgrade's own wait, sized for a chain of migrations rather than for one
   write. It is not a test's timeout made longer.
+
+## The browser half
+
+### The runner's first Chrome start, cold after the image build
+
+Run 49932856183, job `static`, step "The e2e runner's own tests": "a spec that hangs trips its limit
+and leaves no browser or server behind" failed with "the spec never started: … Chrome did not expose
+a debugging port in 30 s". Chrome printed only dbus noise, which every headless start on the runner
+prints. It was the job's first Chrome start, right after `docker build` and the image smoke test,
+with the smoke-test container still running. The API's boot before it took about 30 s, where it
+usually takes a few. Every later Chrome start of the same step was fast and the step's other 20
+tests passed.
+
+- **Cause.** The waits did not match. The runner gave the API 120 s to start while the process lived
+  ([e2e waits](e2e-harness-waits.md)), but gave Chrome a fixed 30 s, though a cold runner slows both
+  the same way. The harness test had its own fixed 120 s for the spec to start, shorter than the
+  runner's two limits together. Nothing recorded how long Chrome took, so a slow start went unseen
+  until it failed.
+- **Fix.**
+  - `e2e/driver.mjs`: `waitForDebuggingPort` gives Chrome the API's margin, 120 s
+    (`E2E_CHROME_START_TIMEOUT`), while Chrome lives. It fails at once, with Chrome's exit code and
+    output, when Chrome exits or cannot be spawned.
+  - `e2e/run.mjs` logs `- Chrome answered on its debugging port in N s` on every run, so a start
+    that creeps toward its limit shows in the CI logs before it fails one.
+  - `e2e/harness.test.mjs` waits for the spec to start until the runner exits (reported at once),
+    within 300 s, which outlasts both of the runner's own limits.
+  - `ci.yml`'s `static` job removes the smoke-test container (`docker rm -f`, `if: always()`)
+    before the runner tests, so they no longer share the runner with an idle Claudio.
+- **Proof.** Three new tests drive the wait with a stand-in Chrome. A slow one that keeps printing
+  dbus noise and exposes its port after 2 s, by the stderr line or by the file, is waited for. One
+  that exits is reported in about 0.4 s with its code and output, under a 120 s limit. A live,
+  silent one fails at its limit, naming the limit and the knob. The cold start itself was not
+  reproduced locally: it needs a cold page cache, which takes root to force. The new log line is
+  there to measure it on CI.
 
 ## Seen once and not taken here
 

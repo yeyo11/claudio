@@ -1,5 +1,6 @@
 // Dependency-free browser driver over the Chrome DevTools Protocol (Node 22+: global fetch/WebSocket).
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -22,28 +23,54 @@ function findChrome() {
 }
 
 /**
+ * How long Chrome gets to expose its debugging port while it is alive. Generous on purpose, like the
+ * API's start (`E2E_SERVER_START_TIMEOUT`): the first Chrome of a cold CI runner, right after
+ * `docker build`, once printed only dbus noise for 30 s and then started fine on the next try. A
+ * Chrome that exits is reported at once, so the margin costs nothing when it cannot start.
+ */
+export const CHROME_START_LIMIT_MS = 120_000;
+
+/**
  * Chrome picks its own debugging port (`--remote-debugging-port=0`), so a browser left over from an
  * earlier run, or a second suite beside this one, can never be mistaken for ours by a fixed port.
  * It says which port in two places: a `DevTools listening on ws://…` line on stderr, and the
  * `DevToolsActivePort` file in the profile. Either will do, and whichever comes first is taken: on
- * the CI runner the file once did not appear within the wait at all. When neither comes,
- * the error carries the end of what Chrome printed, since that is where it says why.
+ * the CI runner the file once did not appear within the wait at all. When neither comes, or Chrome
+ * exits first, the error carries the end of what Chrome printed, since that is where it says why.
+ * `output.text` is what Chrome printed on stderr so far; the caller keeps reading it.
  */
-async function devtoolsEndpoint(profile, chrome, output, wait = 30_000) {
+export async function waitForDebuggingPort(chrome, { profile, output, limitMs = CHROME_START_LIMIT_MS }) {
   const file = join(profile, 'DevToolsActivePort');
-  for (let waited = 0; waited < wait; waited += 100) {
-    const announced = /DevTools listening on ws:\/\/[^:\s]+:(\d+)\//.exec(output.text);
-    if (announced) return Number(announced[1]);
-    if (existsSync(file)) {
-      const [port] = readFileSync(file, 'utf8').split('\n');
-      if (Number(port) > 0) return Number(port);
+  // Listened for rather than read from `exitCode`: a Chrome that could not be spawned never gets one
+  let gone = chrome.exitCode !== null || chrome.signalCode !== null ? (chrome.exitCode ?? chrome.signalCode) : null;
+  const onExit = (code, signal) => (gone ??= code ?? signal);
+  const onError = (error) => (gone ??= error.message);
+  chrome.once('exit', onExit);
+  chrome.once('error', onError);
+  const started = Date.now();
+  try {
+    for (;;) {
+      const announced = /DevTools listening on ws:\/\/[^:\s]+:(\d+)\//.exec(output.text);
+      if (announced) return Number(announced[1]);
+      if (existsSync(file)) {
+        const [port] = readFileSync(file, 'utf8').split('\n');
+        if (Number(port) > 0) return Number(port);
+      }
+      if (gone !== null) {
+        // What it printed last, on its way out, is the reason: let the pipe drain before reporting
+        // it, but not past a helper that inherited the pipe and lives on
+        if (!chrome.stderr.closed) await Promise.race([once(chrome.stderr, 'close').catch(() => {}), sleep(1000)]);
+        throw new Error(`Chrome exited (${gone}) before it exposed a debugging port${tail(output.text)}`);
+      }
+      if (Date.now() - started >= limitMs) {
+        throw new Error(`Chrome did not expose a debugging port in ${limitMs / 1000} s (set E2E_CHROME_START_TIMEOUT to allow longer)${tail(output.text)}`);
+      }
+      await sleep(100);
     }
-    if (chrome.exitCode !== null || chrome.signalCode !== null) {
-      throw new Error(`Chrome exited (${chrome.exitCode ?? chrome.signalCode}) before it exposed a debugging port${tail(output.text)}`);
-    }
-    await sleep(100);
+  } finally {
+    chrome.off('exit', onExit);
+    chrome.off('error', onError);
   }
-  throw new Error(`Chrome did not expose a debugging port in ${wait / 1000} s${tail(output.text)}`);
 }
 
 const tail = (text) => (text.trim() ? `. Chrome printed:\n${text.trim().split('\n').slice(-15).join('\n')}` : '');
@@ -151,15 +178,17 @@ export function describePage({ state, errors, network }) {
 }
 
 /**
- * Starts headless Chrome and returns `{ page, close, pid }`. `close()` is idempotent and also runs
+ * Starts headless Chrome and returns `{ page, close, pid, openTab, startMs }`, `startMs` being how long
+ * it took from the spawn to a page answering on its debugging port. `close()` is idempotent and also runs
  * from the process's 'exit', so the browser goes down on every way out: the end of the run, a
  * failure, a timeout, a signal turned into an exit, an uncaught error. It is killed by the PID of
  * the process started here (as the leader of its own group, so renderers and helpers go with it),
  * never by matching a name.
  */
-export async function launch({ baseUrl, port = 0, shotsDir }) {
+export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROME_START_LIMIT_MS }) {
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   const profile = mkdtempSync(join(tmpdir(), 'claudio-e2e-chrome-'));
+  const spawnedAt = Date.now();
   // Its own process group, so the renderers and helpers go down with it and none outlives the run
   const chrome = spawn(
     findChrome(),
@@ -199,8 +228,9 @@ export async function launch({ baseUrl, port = 0, shotsDir }) {
   process.once('exit', close);
   let debuggingPort;
   let page;
+  let startMs;
   try {
-    debuggingPort = port || (await devtoolsEndpoint(profile, chrome, output));
+    debuggingPort = port || (await waitForDebuggingPort(chrome, { profile, output, limitMs: startLimitMs }));
     let target;
     for (let i = 0; i < 60 && !target; i++) {
       try {
@@ -210,6 +240,7 @@ export async function launch({ baseUrl, port = 0, shotsDir }) {
       }
     }
     if (!target) throw new Error('Chrome did not expose a debugging target');
+    startMs = Date.now() - spawnedAt;
     page = await connectTab(target.webSocketDebuggerUrl, { baseUrl, shotsDir, sockets });
   } catch (error) {
     close();
@@ -232,7 +263,7 @@ export async function launch({ baseUrl, port = 0, shotsDir }) {
       },
     });
   };
-  return { page, close, pid: chrome.pid, openTab };
+  return { page, close, pid: chrome.pid, openTab, startMs };
 }
 
 /** The page API over one tab's DevTools socket */
