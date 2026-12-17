@@ -127,8 +127,7 @@ export default async ({ page, api, check, dirs }) => {
     await page.key('k', 2);
     await page.waitFor(`return !!document.querySelector('[role=dialog][aria-label="Command palette"]')`, { label: 'palette open' });
     await page.type('new task');
-    await page.sleep(300);
-    check((await page.text('.palette-list [role=option][aria-selected=true]')).includes('New task'), 'the palette offers New task');
+    await page.waitFor(`return document.querySelector('.palette-list [role=option][aria-selected=true]')?.innerText.includes('New task')`, { label: 'the palette offers New task' });
     await page.key('Enter');
     await page.waitFor(`return location.pathname + location.search === '/tasks?new=1'`, { label: 'New task opens Tasks with its form' });
 
@@ -185,7 +184,8 @@ export default async ({ page, api, check, dirs }) => {
     await page.key('k', 2);
     await page.waitFor(`return !!document.querySelector('[role=dialog][aria-label="Command palette"]')`, { label: 'palette open' });
     await page.type('motion full');
-    await page.sleep(300);
+    // Enter runs the option selected when it lands: wait for the list to follow what was typed
+    await page.waitFor(`return /motion/i.test(document.querySelector('.palette-list [role=option][aria-selected=true]')?.innerText ?? '')`, { label: 'the motion command selected' });
     await page.key('Enter');
     await page.waitFor(`return document.documentElement.dataset.motion === 'full'`, { label: 'the palette sets the motion level' });
     await page.waitFor(`return !document.querySelector('.palette')`, { label: 'palette closed' });

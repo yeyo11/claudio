@@ -2217,6 +2217,8 @@ export class ChatManager extends EventEmitter {
     this.shuttingDown = true;
     // A parked process outlives the server: it is let go, not stopped, for the next one to adopt
     this.detachParked();
+    // Its input stays open until its wrapper holds the FIFO too, or what was just written to it is lost
+    const released = Promise.all(this.parkedReleases.splice(0));
     // Read before the stops, while each tree still hangs from its CLI: a child whose parent has
     // exited is adopted by init and could no longer be told from a stranger's
     const table = processTable();
@@ -2236,6 +2238,7 @@ export class ChatManager extends EventEmitter {
     // The processes take a moment to exit; their credentials go now, with the wrapper
     this.chatTokens.revokeAll();
     this.agentMessages.dispose();
+    await released;
     if (trees.length === 0 && closing.length === 0) return;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.all(closing), new Promise<void>((resolve) => (timer = setTimeout(resolve, graceMs)))]);
@@ -2252,6 +2255,9 @@ export class ChatManager extends EventEmitter {
     }
   }
 
+  /** The parked processes let go whose input this server still holds open for their wrapper (`ParkedProcess.released`) */
+  private readonly parkedReleases: Array<Promise<void>> = [];
+
   /**
    * A shutdown with parking on (layer 2): every parked process is let go and keeps running, its row
    * released for the next server to adopt, and its chat written as it stands, the execution open. From
@@ -2262,6 +2268,7 @@ export class ChatManager extends EventEmitter {
   detachParked(): string[] {
     if (!this.config.parked || this.stopParkedAtShutdown) return [];
     const left = new Set(this.parked.detach());
+    for (const parked of left) this.parkedReleases.push(parked.released);
     const chats = [...this.chats.values()].filter((chat) => chat.proc instanceof ParkedProcess && left.has(chat.proc));
     // Its timers would end its input, stop it or fail it, and write that down: the chat is the next server's now
     for (const chat of chats) this.clearProcessTimers(chat);

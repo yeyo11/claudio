@@ -269,8 +269,9 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
       // Nothing is chosen until the person chooses (or `review.triage` marks), as the validated prototype has it
       check(/0 of 1 chosen/.test(address) && /Address 0 comments/.test(address), `[${theme}] nothing is chosen beforehand (${address.replace(/\s+/g, ' ').slice(-120)})`);
       await page.eval(`document.querySelectorAll('[role=dialog] .addr-thread')[0].click(); return true`);
-      await page.sleep(250);
-      const chosen = await page.text('[role=dialog]');
+      const chosen = await page
+        .waitFor(`const t = document.querySelector('[role=dialog]')?.innerText ?? ''; return /Address 1 comment/.test(t) ? t : null`, { label: `[${theme}] the count in the action once chosen` })
+        .catch(() => page.text('[role=dialog]'));
       check(/Address 1 comment/.test(chosen), `[${theme}] with the count in its action once they are chosen (${chosen.replace(/\s+/g, ' ').slice(-120)})`);
       check(await page.eval(`return !document.querySelector('[role=dialog] img') && window.__pwned !== 1`), `[${theme}] a host's HTML is text: no element came of it`);
       check(!/Resolved|README/.test(address), `[${theme}] the resolved thread is not offered`);
