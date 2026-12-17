@@ -38,7 +38,7 @@ test('the headless stage carries the server, the stub, the guard, the launcher a
   assert.match(headless, /sha256sum -c - \\\n && bash \/tmp\/claude-install\.sh \$\{CLAUDE_CODE_VERSION\}/);
   assert.match(headless, /apt-get install -y --no-install-recommends ca-certificates curl git procps ripgrep \\$/m);
 
-  for (const absent of [/web\/dist|\/app\/web|CLAUDIO_WEB_DIST/, /\bgh\b|glab/i, /tailscale/i, /youtrack/i, /pnpm/, /python3/, /node-pty|terminal-host/, /@number0|collab-host|iroh/, /docker\/keys/, /\/data\/cli/]) {
+  for (const absent of [/web\/dist|\/app\/web|CLAUDIO_WEB_DIST/, /\bgh\b|glab/i, /tailscale/i, /youtrack/i, /pnpm/, /python3/, /node-pty|terminal-host/, /docker\/keys/, /\/data\/cli/]) {
     assert.doesNotMatch(headless.replace(/^#.*$/gm, ''), absent, `the headless stage carries no ${absent.source}`);
   }
 });

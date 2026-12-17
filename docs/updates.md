@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-18T20:00:00Z
-updated_at: 2026-11-16T23:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - updates
     - docker
@@ -36,8 +36,8 @@ the plans are [plans/container-polish.md](plans/container-polish.md) and
 | Who may ask | an owner token or OIDC actor | the same, and the shell's per-launch desktop credential, for the four update writes only |
 | The shell's own update | new image: host commands | AppImage swap, or the `.deb` through [the update unit](#the-desktop-app-package-the-update-unit-and-restart) |
 
-**The same tarball serves both.** The container runs `api.mjs`; the desktop runs `server.mjs`. Both
-native modules (`node-pty`, `@number0/iroh`) are N-API prebuilds, so a bundle built in the image's
+**The same tarball serves both.** The container runs `api.mjs`; the desktop runs `server.mjs`. Its
+native module, `node-pty`, is an N-API prebuild, so a bundle built in the image's
 build stage loads on Electron's Node. That is why the desktop checks `minShell`, not `nodeAbi`.
 
 The state machine is one pure module, `packages/core/src/launcher/machine.ts`, with spawning, health
@@ -290,8 +290,8 @@ A server that cannot be reached at all is a different case, with its own screen:
   as `node`.
 - **`minImage`.** Each bundle declares the oldest image it runs on. CI computes `imageInputs`, a sha256
   over what only a new image can change (the runtime stage of the Dockerfile, the entrypoint and
-  healthcheck, the launcher and guard, the keys, the Node ABI, and the `node-pty` and `@number0/iroh`
-  versions); if it equals the previous release's, `minImage` is inherited. When the newest release
+  healthcheck, the launcher and guard, the keys, the Node ABI, and the `node-pty`
+  version); if it equals the previous release's, `minImage` is inherited. When the newest release
   needs a newer image the card says so and shows the host commands.
 - **The image still wins.** A `docker pull` or `helm upgrade` to a newer image beats an older overlay
   by the version rule: only bundles newer than the image and the running version are booted.

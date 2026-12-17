@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-08T18:00:00Z
-updated_at: 2026-11-10T23:45:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - servers
     - remote-access
@@ -261,8 +261,7 @@ and when it fits it shows what the hub's newer UI asks for. The comparison is `i
     (`RECORD_READ_MS`), asks. When it has not, or does not answer in time, the switch lands on the
     list the record belongs to (`/chats`, `/tasks`, `/orchestration`…). The read is the lightest the
     record has, one that writes nothing and starts no session (a project page reads its docs
-    registry, since there is no `GET /projects/:id`). A shared project of a collaborator has no read
-    and goes to its list;
+    registry, since there is no `GET /projects/:id`);
   - the query and the hash do not travel: they hold ids too (the top bar's project, a chat filter).
 
   A switch never fails to land somewhere.

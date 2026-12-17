@@ -225,16 +225,6 @@ test('an accounts reset removes its key from the file and keeps the other settin
   assert.equal(core.accounts.settings().cooldownSeconds, 60);
 });
 
-test('a collaborators reset removes its key and keeps the name teammates see', async (t) => {
-  const core = wrapper(t);
-  await core.collaborators.update({ displayName: 'Ana', assistantReads: false });
-  await core.settings.reset('collaborators.assistant-reads');
-  const doc = JSON.parse(readFileSync(join(core.config.dataDir, 'collaborators', 'settings.json'), 'utf8')) as Record<string, unknown>;
-  assert.equal(doc.assistantReads, undefined);
-  assert.equal(doc.displayName, 'Ana');
-  assert.equal(core.collaborators.currentSettings().assistantReads, true);
-});
-
 test('a reset the store would refuse is refused with its words, and changes nothing', async (t) => {
   const core = wrapper(t);
   await core.terminals.updateSettings({ scrollbackLines: 8000, replayLines: 5000 });

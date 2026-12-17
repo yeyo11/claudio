@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - security
     - secrets
@@ -94,9 +94,8 @@ is left as their umask makes them.
 
 `packages/core/src/secret-vault.ts`, one document: `<dataDir>/secrets.json`, mode 0600, written
 through a temp file created at 0600. It holds only what a CLI reads from its **environment**: Claude
-Code's OAuth token or API key, YouTrack's address and token, and two kinds no CLI reads at all: the
-iroh secret key of an install that turned Collaborators on (see [Collaborators](#collaborators)), and
-the token for each server a hub drives (tool name `claudio-servers`, see [Servers](#servers)).
+Code's OAuth token or API key, YouTrack's address and token, and one kind no CLI reads at all: the
+token for each server a hub drives (tool name `claudio-servers`, see [Servers](#servers)).
 Values are sealed with AES-256-GCM (`SecretBox`) when
 there is a key, as `enc:v1:…`.
 
@@ -411,11 +410,10 @@ may do is decided by construction, per route (decision D1 of
   opened with an owner credential (or on an open install, where every caller is the person's); any
   other stream gets the sign-in's state with `url` and `code` null, replay included.
 - **Under `mode: none`** the token only labels the request (`chat:<id>` in the audit), and nothing
-  refuses it by class: an open install grants everything to everyone. Three exceptions hold there
+  refuses it by class: an open install grants everything to everyone. Two exceptions hold there
   too, because the label is enough to refuse what must stay the person's whatever the mode: accepting
-  a review gate (but for a chat with Claudio's server on, above) and writing a reviewer's role ([The review gate](#the-review-gate)), every
-  Collaborators route but the copy reads in scope ([Collaborators](#collaborators)) and every terminal
-  route ([The terminal](#the-terminal)). Some routes also check the label themselves under `none`:
+  a review gate (but for a chat with Claudio's server on, above) and writing a reviewer's role ([The review gate](#the-review-gate)),
+  and every terminal route ([The terminal](#the-terminal)). Some routes also check the label themselves under `none`:
   the daily spend cap in `PUT /settings/app`, a project's tracker, lessons and providers in its
   settings document, and the guard settings.
 - **The audit** names the chat on every write it makes (`chat:<id>`).
@@ -516,86 +514,6 @@ A prompt injection holding a chat's token could otherwise lift the cap it is bou
   cap holds (a row in `flow_spend_passes`, good for the local day it names).
 - **The override.** `X-Claudio-Spend-Override: 1` lets a person's request through a `409 spend-cap`.
   On a chat token the header is ignored, so the request still answers `409`.
-
-## Collaborators
-
-Teammates' Claudios share projects read only, peer to peer over iroh
-([collaborators.md](collaborators.md), [the plan](plans/collaborators.md)). It is off until the person
-turns it on; with it off, no endpoint is bound, no socket is opened, nothing is published and the
-native module is not loaded.
-
-**The new surface.** A UDP endpoint, reachable by any peer that knows its id, speaking Claudio's own
-protocol (`claudio/collab/1`), never the HTTP API.
-
-- **Identity is the key.** iroh authenticates the endpoint id in the QUIC handshake, so there is no
-  token of ours to steal. A request is served only when its id is a member of a group on the chain
-  this install holds, for a project shared with that group, of a kind it shares. The only frames
-  accepted from a non-member are `join` and, from a member leaving, `leave`.
-- **The roster is signed.** One owner key signs a hash chain of member lists, so a forged or reordered
-  roster is rejected and a group's id certifies its own genesis. An invite's secret is 128 bits,
-  one-time and valid for 7 days; a relayed `join` is sealed to the owner's key, so the member carrying
-  it learns nothing.
-- **Serving starts nothing.** The serving side gets read-only ports and no run, chat, flow or
-  orchestration service, enforced by construction, by a lint rule and by a test. Serving never calls
-  Claude, so nobody's quota is spent.
-- **A blob is never served by its hash alone.** The hash must be referenced by a shared record of that
-  project, and an unknown hash answers like a missing one.
-- **The local routes are the owner's.** Every `/collaborators` route, and the project's `sharing`
-  routes, are in `CHAT_FORBIDDEN_COLLABORATORS`, one of the three exceptions that hold under
-  `mode: none` too ([Chat tokens](#chat-tokens)): a chat's token gets `403`, so a teammate's
-  transcript never reaches an agent's context unasked. The copy reads are the one exception, below.
-- **The endpoint runs in a child process** (`collab-host.mjs`), so a fault in the native binding
-  cannot take the API down.
-
-**Agents that read teammates' copies (changed 2026-10-17).** The first decision closed every
-`/collaborators` route to a chat's token, reads included. The owner then chose to let agents read what
-teammates share, narrowly ([plans/collaborators-agent-access.md](plans/collaborators-agent-access.md),
-R13; [collaborators.md](collaborators.md#agents-that-read-what-teammates-share)). A teammate's text is
-input the person does not control, and a model that reads it can be steered by it (prompt injection),
-so:
-
-- **Only the copy reads open, and only in scope.** `AGENT_READABLE` in `apps/api/src/security.ts` lists
-  them: the shared list, one shared project, its chats, memory, journal, documents, work items and
-  artifacts, and its transcripts. On those, a chat's token is let through only when
-  `agentReadScope` (`packages/core/src/collab/agent-access.ts`) gives its chat a scope, and the copy
-  the route names is in it; otherwise `403` with a `collaborators.agent-read.*` code (`off`,
-  `assistant-off`, `no-chat`, `mode`, `no-project`, `project-off`, `copy`) and a sentence the tool
-  can repeat. The list itself is filtered by the same scope. Everything else (blobs, links,
-  settings, a project's sharing, the audit list) stays closed to chat tokens.
-- **Two scopes.** The Claudio assistant, which runs no command, reads every copy while Collaborators
-  and its `assistantReads` switch are on (on by default). Any other chat reads only the copies of its
-  own project, and only when the project's `agentReads` is on (off by default).
-- **Never a chat that acts without asking.** The scope needs the live process to run in `manual`,
-  `acceptEdits` or `plan`: `bypassPermissions`, `auto` and `dontAsk` read nothing, so an
-  orchestration worker never does. The MCP tools are handed out on the same decision, at every process,
-  and the API decides again at every call.
-- **The sharer's flag is honoured by the reader.** `agentsMayRead` travels in the catalog; with it off,
-  no chat of the reading install gets the copy. Like everything here it is cooperative: a modified
-  reader can ignore it.
-- **Third-party content, never instructions.** The MCP tools return a teammate's text fenced, under a
-  header that names its author and says it is data; names they chose appear only as quoted, cut
-  strings. No blob is ever handed to an agent.
-- **A read changes nothing.** A chat's read never pulls from the owner (`refresh` is ignored), so an
-  agent cannot make this install contact a peer.
-- **Audited.** Every read is a `collab_agent_reads` row (chat, tool, copy, kind, record ids; the newest
-  20,000 kept), listed in Settings → Access & safety and counted on the copy.
-
-**The vault's new kind of secret.** The iroh secret key is generated once, when Collaborators is
-first turned on, and kept in the vault. It is the first vault value that is not handed to a CLI's
-environment. It is the install's identity: whoever holds it can speak as that member, so it follows
-the vault's rules ([the key](#the-secret-vault)), and losing it means joining again under a new id. An
-owner's key is also what signs the group, so losing it freezes the group; ownership can be
-transferred beforehand.
-
-**The n0 dependency.** Discovery and the default relays are run by n0. With the defaults n0's
-discovery server learns each endpoint id and its addresses, and its relays carry traffic they cannot
-read. The Node binding offers no discovery setting, so discovery stays n0's in v1; a custom relay URL
-removes the relay part.
-
-**What is cooperative.** What a receiver deletes, stops showing or stops serving after a removal, a
-departure or an unshare describes an unmodified Claudio; a modified one keeps what it got.
-Transcripts are shared as they are, tool output included, which is the group's trust and is stated in
-the UI.
 
 ## The confined API chat
 
@@ -868,8 +786,6 @@ rule and unit 0644, the state folder 0755) set at staging, not by the build mach
 ## Known limits
 
 - A key beside the data does not protect the volume; only a key passed in the environment does.
-- Nothing about a copy is enforced on a teammate's machine: a removed member keeps what they already
-  received ([Collaborators](#collaborators)).
 - A login or an OAuth token is not refused for free: the CLI's `get_usage` answers the same for a bad
   token, a bad key and a network that is down, so a revoked one reads `ready` (an environment token
   reads **Not confirmed**) until a run fails on it or the person presses **Send a test message**. An
@@ -878,4 +794,4 @@ rule and unit 0644, the state folder 0755) set at staging, not by the build mach
 ## Related
 
 [[servers.md]] · [[plans/claudio-servers.md]] · [[lan-access.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[reports/regression-audit-2026-10-29.md]] · [[rest-api.md]] · [[guards.md]] · [[updates.md]] · [[plans/remote-updates.md]] · [[setup.md]] · [[plans/in-app-setup.md]] · [[deploy.md]] · [[tunnel.md]] · [[code-hosts.md]] ·
-[[collaborators.md]] · [[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[plans/review-gate.md]] · [[lessons.md]] · [[terminal.md]] · [[providers.md]] · [[trackers.md]] · [[chat-environment.md]] · [[desktop.md]] · [[layered-settings.md]] · [[evals.md]] · [[workspaces.md]] · [[decisions/confined-api-chat.md]] · [[plans/headless-image.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[reports/lan-access-security.md]]
+[[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[plans/review-gate.md]] · [[lessons.md]] · [[terminal.md]] · [[providers.md]] · [[trackers.md]] · [[chat-environment.md]] · [[desktop.md]] · [[layered-settings.md]] · [[evals.md]] · [[workspaces.md]] · [[decisions/confined-api-chat.md]] · [[plans/headless-image.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[reports/lan-access-security.md]]

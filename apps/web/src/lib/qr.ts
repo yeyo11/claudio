@@ -1,7 +1,7 @@
 /*
  * The QR encoder lives in @claudio/ui (lib/qr.ts). The app's default caps the version at 10, which
  * holds 213 bytes: a tunnel's address is about 30, and a code that small still scans off a phone's
- * screen at the size Settings draws it. A longer text (a Collaborators invite) asks for more.
+ * screen at the size Settings draws it. A longer text asks for more.
  */
 import { encodeQr as encode, type QrMatrix } from '@claudio/ui/lib/qr';
 

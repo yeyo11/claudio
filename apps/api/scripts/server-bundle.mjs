@@ -99,7 +99,6 @@ function imageInputs() {
   for (const file of existsSync(keys) ? walk(keys) : []) add(`docker/keys/${file}`, readFileSync(join(keys, file)));
   add('node', Buffer.from(`${process.versions.node.split('.')[0]} ${process.versions.modules}`));
   add('node-pty', Buffer.from(packageVersion('node-pty')));
-  add('@number0/iroh', Buffer.from(packageVersion('@number0/iroh')));
   return digest();
 }
 
@@ -138,7 +137,6 @@ function shellInputs() {
   const { add, digest } = hasher();
   add('electron', Buffer.from(electronVersion()));
   add('node-pty', Buffer.from(pinnedVersion('node-pty')));
-  add('@number0/iroh', Buffer.from(pinnedVersion('@number0/iroh')));
   for (const dir of ['packages/core/src/launcher', 'packages/core/src/guards']) {
     for (const file of walk(join(root, dir))) add(`${dir}/${file}`, readFileSync(join(root, dir, file)));
   }

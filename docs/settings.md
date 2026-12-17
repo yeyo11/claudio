@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T20:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - settings
     - information-architecture
@@ -26,7 +26,7 @@ long list) opens as a detail screen with a back link. The decision behind this l
 | **Extensions** | Plugins, Skills, Agents, Commands, Workflows, Tool presets, each a row with its count and where they come from |
 | **Decisions** | Who answers, the cap per decision, the decision points (the Supervisor among them) and a link to every decision |
 | **Runs & spend** | Default permission mode, concurrent runs, the daily spend cap, Evals, Machine (a detail: the machine's readings now, a week of their history and each chat's share; see [resource-control.md](resource-control.md)) |
-| **Access & safety** | Access (mode, with a warn line under its selector, icon and words, while `CLAUDIO_CORS_ORIGIN='*'` is ignored because the mode is `none`; token; read-only), Allowed hosts, Remote access, Secrets, Guards, Terminal, the Audit log, Agent reads |
+| **Access & safety** | Access (mode, with a warn line under its selector, icon and words, while `CLAUDIO_CORS_ORIGIN='*'` is ignored because the mode is `none`; token; read-only), Allowed hosts, Remote access, Secrets, Guards, Terminal, the Audit log |
 
 The sidebar has 11 entries: Connectors is no longer one, it is a section of Connections. The
 sidebar and the settings nav are the only two levels of navigation; there are no chips or sub-tabs
@@ -149,8 +149,8 @@ The slot keeps its room while nothing is changed, so a row never shifts when it 
 
 - **Where it is.** Appearance, Notifications (the kinds), Provider (binary, limits), Lessons, the
   Decisions engine and each point, Runs & spend (permission mode, concurrent runs, daily spend cap,
-  Evals), Remote access, Guards (mode, automated, each rule), the Terminal's limits, the account
-  rotation on Accounts, and the relay and agent reads on Collaborators.
+  Evals), Remote access, Guards (mode, automated, each rule), the Terminal's limits, and the account
+  rotation on Accounts.
 - **Where it is not.** A value the environment sets (it keeps "set by the environment"), identity,
   credentials, lists, who can reach the server or a shell, actions, status and logs.
 - **A form that saves as a whole** (Decisions, the rotation form) takes the default into that field

@@ -542,10 +542,6 @@
         "fired": "Reactivación del bucle ejecutada",
         "dropped": "Reactivación del bucle perdida"
       }
-    },
-    "teammate": {
-      "list": "lo que comparten todos tus compañeros",
-      "from": "de"
     }
   },
   "agent": {
@@ -845,9 +841,6 @@
       "wide-scope": "Alcance amplio"
     },
     "reason": "{{level}}: {{factors}}"
-  },
-  "readOnlyBar": {
-    "from": "Solo lectura · de {{name}}"
   },
   "agentMessage": {
     "lead": "Principal",

@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { git, isGitRepo } from '../git.ts';
-import { parseRemote, resolveSshHost, type SshExec } from '../hosts/remote.ts';
+import { git, isGitRepo } from './git.ts';
+import { parseRemote, resolveSshHost, type SshExec } from './hosts/remote.ts';
 
 /**
  * Hosts whose repository paths are case-insensitive, so `Acme/API` and `acme/api` are one

@@ -501,7 +501,7 @@ here.
 | `mcp` (D7, C5, C6) | [claudio-mcp-server.md](../claudio-mcp-server.md), [claudio-assistant.md](../claudio-assistant.md), [slash-commands.md](../slash-commands.md) |
 | `perf-listing` (D8, C7) | [transcript-listing.md](../transcript-listing.md), [api-wire.md](../api-wire.md) |
 | `orchestrator-core` | [orchestrations.md](../orchestrations.md#recovery-and-shutdown), [resource-control.md](../resource-control.md) |
-| `collab-tunnel` (C8) | [collaborators.md](../collaborators.md), [tunnel.md](../tunnel.md) |
+| `collab-tunnel` (C8) | [plans/collaborators.md](collaborators.md), [tunnel.md](../tunnel.md) |
 | `board` (C9) | [work-items.md](../work-items.md) |
 | `web-wiring` | [api-wire.md](../api-wire.md#how-the-cache-follows-the-feed), [design-system.md](../design-system.md) |
 
@@ -715,7 +715,7 @@ is on `main`; each item names where it lives.
 
 [[reports/regression-audit-2026-10-29.md]] · [[plans/assistant-everything.md]] · [[accounts.md]] ·
 [[chat-delivery.md]] · [[guards.md]] · [[decision-engine.md]] · [[claudio-mcp-server.md]] ·
-[[collaborators.md]] · [[tunnel.md]] · [[work-items.md]] · [[security-model.md]] ·
+[[plans/collaborators.md]] · [[tunnel.md]] · [[work-items.md]] · [[security-model.md]] ·
 [[orchestrations.md]] · [[status.md]] · [[plans/ci-and-regression-open.md]] · [[decisions/still-queued.md]] ·
 [[decisions/chat-token-compact.md]] · [[decisions/mcp-writes-under-bypass.md]] · [[decisions/route-access-classes.md]] · [[transcript-listing.md]] ·
 [[api-wire.md]] · [[resource-control.md]] · [[slash-commands.md]]

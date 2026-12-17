@@ -1,11 +1,11 @@
-// Ported from docs/design-system/illustrations/collaborators.svg: the drawing only. The frame, the defs
+// Ported from docs/design-system/illustrations/machines.svg: the drawing only. The frame, the defs
 // and the dotted backdrop are Illustration's, and every colour comes from illustrations.css.
 
 /**
- * Two machines joined by a line, with an eye on it: two teammates' Claudios connected directly, one
- * reading what the other shares. The node on the link is the one element in the brand gradient.
+ * Two machines joined by a line, with an eye on it: two Claudios connected directly, one seeing the
+ * other. The node on the link is the one element in the brand gradient.
  */
-export function Collaborators() {
+export function Machines() {
   return (
     <>
       <rect x="20" y="48" width="72" height="48" rx="7" className="c1" />

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T12:30:00Z
-updated_at: 2026-10-17T15:30:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - status
     - requests
@@ -36,10 +36,10 @@ Nothing is open on 2026-10-17: every request is built and merged, or dropped by 
 | R5: a limit hit on a retry marked the task failed instead of rotating | Confirmed with the fake CLI and fixed in `c493a8be9`, with `orchestration-retry-account.test.ts` |
 | R12: the collaborators follow-ups (frozen groups, names, quiet refusals, subagent transcripts, uploads per chat, the join-request notification, the read-only view of an uncloned project, iroh issue drafts) | Workflow `f33d7d0b`, merged in #7 on 2026-10-17 ([plans/collaborators.md](plans/collaborators.md#follow-ups-r12-2026-10-17)); the iroh issues wait in [reports/iroh-upstream-issues.md](reports/iroh-upstream-issues.md) for the owner to file |
 | R13: agents read what teammates share (the assistant always, a project's chats when it opts in, never in `bypassPermissions`, the sharer's flag, an audit) | Orchestration `4bbd0902`, merged in #13 on 2026-10-17 ([plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)) |
-| R14: a denied join never reached the joiner; an expired invite stayed pending | Fixed in #7 on 2026-10-17 (`collab_join_denials`, a `denied` wire answer; [collaborators.md](collaborators.md)) |
+| R14: a denied join never reached the joiner; an expired invite stayed pending | Fixed in #7 on 2026-10-17 (`collab_join_denials`, a `denied` wire answer; [plans/collaborators.md](plans/collaborators.md)) |
 | R15: the workflow engine neither saw nor rotated a usage limit | Orchestration `b679d27e`, merged in #10 on 2026-10-17 ([plans/workflow-engine-limits.md](plans/workflow-engine-limits.md)) |
 | R16: dimmed streaming text, a gap above the composer, the assistant's own composer | Orchestration `c4d3807c`, merged in #9 on 2026-10-17 |
-| R7: collaborators, a project shared between teammates' Claudio over iroh, P2P | Built by orchestration `623d02f4` from [plans/collaborators.md](plans/collaborators.md) and merged into `main` on 2026-10-16 ([collaborators.md](collaborators.md)); the owner ran it between real machines on 2026-10-17 (three installs, and two machines on different networks) and it works |
+| R7: collaborators, a project shared between teammates' Claudio over iroh, P2P | Built by orchestration `623d02f4` from [plans/collaborators.md](plans/collaborators.md) and merged into `main` on 2026-10-16; the owner ran it between real machines on 2026-10-17 (three installs, and two machines on different networks) and it works. Removed completely on 2026-12-17 ([decisions/remove-collaborators.md](decisions/remove-collaborators.md)) |
 | Terminal only in the status bar, opening in the selected project's workspace, detachable and full screen | Merged into `main` on 2026-10-15/16 ([terminal.md](terminal.md)) |
 | Readable tool rows; background tasks and subagents visible in the chat | `claudio-live-branches`, merged as `c607354f4` ([chat-tool-rows-and-branches.md](chat-tool-rows-and-branches.md)) |
 | CHAT-19 reading typography | Dropped by the owner on 2026-10-16: kept at 14px / 1.65 |
