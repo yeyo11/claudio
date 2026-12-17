@@ -1,11 +1,11 @@
 // The split and the merged report, without a browser: `node --test e2e/shards.test.mjs`.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createBlockReader, createMerger } from './parallel.mjs';
-import { defaultShardCount, groupSpecs, loadTimings, median, parseCount, parseShard, splitSpecs } from './shards.mjs';
+import { childTimingsPath, createBlockReader, createMerger, mergeTimings } from './parallel.mjs';
+import { defaultShardCount, groupSpecs, loadTimings, median, parseCount, parseShard, predictSeconds, runLimit, specLimit, splitSpecs } from './shards.mjs';
 
 const spec = (file, fake = false) => ({ file, fake });
 
@@ -143,4 +143,54 @@ test('blocks are printed in the global order, each as soon as the ones before it
   merger.add('a', 'again');
   merger.add('d', 'D');
   assert.deepEqual(printed, ['A', 'B', 'C', 'D']);
+});
+
+test('a split shard’s parts cover its specs once each and balance by the table', () => {
+  const timings = { a: 100, b: 90, c: 50, d: 40, e: 10, f: 5 };
+  const all = Object.keys(timings).map((f) => spec(f, f === 'e'));
+  const [shard] = splitSpecs(all, timings, 1);
+  const parts = splitSpecs(all.filter((e) => shard.files.includes(e.file)), timings, 2);
+  assert.deepEqual(parts.flatMap((p) => p.files).sort(), shard.files);
+  assert.deepEqual(parts.map((p) => p.seconds), [150, 145]);
+});
+
+test('the predicted seconds of some specs sum the table, a missing one at the median', () => {
+  assert.equal(predictSeconds(['a', 'b'], { a: 10, b: 20, c: 60 }), 30);
+  assert.equal(predictSeconds(['a', 'x'], { a: 10, b: 20, c: 60 }), 30);
+  assert.equal(predictSeconds([], { a: 10 }), 0);
+});
+
+test('a spec with a recorded time is held to a multiple of it, at least the floor and never above what it declares', () => {
+  const at = (recordedSeconds, declaredMs = 600_000) => specLimit({ declaredMs, recordedSeconds, factor: 3, minMs: 60_000 });
+  assert.deepEqual(at(165.5), { ms: 497_000, derived: true }, 'merge: 3 × 165.5 s, up to the second, instead of 600 s');
+  assert.deepEqual(at(5), { ms: 60_000, derived: true }, 'a short spec gets the floor');
+  assert.deepEqual(at(100, 180_000), { ms: 180_000, derived: false }, 'never above the declared limit');
+  assert.deepEqual(at(undefined), { ms: 600_000, derived: false }, 'no recorded time: the declared limit');
+  assert.deepEqual(specLimit({ declaredMs: 600_000, recordedSeconds: 10, factor: 0, minMs: 60_000 }), { ms: 600_000, derived: false }, 'factor 0 turns it off');
+});
+
+test('the run limit follows the predicted seconds when a factor is set, and never passes the cap', () => {
+  assert.deepEqual(runLimit({ capMs: 960_000, predictedSeconds: 200, factor: 1.4, marginMs: 75_000 }), { ms: 355_000, derived: true });
+  assert.deepEqual(runLimit({ capMs: 300_000, predictedSeconds: 200, factor: 1.4, marginMs: 75_000 }), { ms: 300_000, derived: false });
+  assert.deepEqual(runLimit({ capMs: 960_000, predictedSeconds: 200, factor: 0, marginMs: 75_000 }), { ms: 960_000, derived: false });
+});
+
+test('the parts’ timings fold into the one file the shard uploads, and the parts are removed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'claudio-shards-test-'));
+  try {
+    const target = join(dir, 'e2e-timings', 'timings-3.json');
+    assert.equal(childTimingsPath(target, 2), join(dir, 'e2e-timings', 'timings-3-2.json'));
+    const parts = [childTimingsPath(target, 1), childTimingsPath(target, 2), childTimingsPath(target, 3)];
+    mkdirSync(join(dir, 'e2e-timings'));
+    writeFileSync(parts[0], JSON.stringify({ 'b.spec.mjs': 2 }));
+    writeFileSync(parts[1], JSON.stringify({ 'a.spec.mjs': 1 }));
+    // the third part's child died before it wrote anything
+    assert.equal(mergeTimings(target, parts), 2);
+    assert.equal(readFileSync(target, 'utf8'), '{\n  "a.spec.mjs": 1,\n  "b.spec.mjs": 2\n}\n');
+    assert.ok(parts.every((p) => !existsSync(p)));
+    // e2e/timings-update.mjs takes timings-<k>.json and nothing else from an artifact
+    assert.match(target, /timings-\d+\.json$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

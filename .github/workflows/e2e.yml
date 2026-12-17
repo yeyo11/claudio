@@ -20,17 +20,20 @@ on:
 
 jobs:
   # e2e/shards.mjs balances the shards over e2e/timings.json, refreshed from these shards' own
-  # timing artifacts (e2e/timings-update.mjs). The suite is about 2,660 spec-seconds (2026-12-16), so
-  # 6 shards predict about 445 s each; the longest spec (merge, about 165 s) is far below that, so
+  # timing artifacts (e2e/timings-update.mjs). The suite is about 2,700 spec-seconds (2026-12-17), so
+  # 6 shards predict about 450 s each; the longest spec (merge, about 165 s) is far below that, so
   # they balance without splitting specs. Setup before the specs (checkout, install, build, CLI) is
-  # about 25 s a shard. 6 is the most a full run can start beside the other jobs (12 at most, so a
-  # few runs side by side stay under GitHub's limit of concurrent jobs).
+  # about 30 s a shard. 6 is the most a full run can start beside the other jobs (12 at most, so a
+  # few runs side by side stay under GitHub's limit of concurrent jobs), so each job splits its shard
+  # again into 2 parts that run side by side, each with its own sandbox, server and Chrome (E2E_SHARDS
+  # beside E2E_SHARD): about 225 s each on a runner's 4 vCPU and 16 GB, rather than 450 one after the
+  # other (docs/decisions/e2e-two-parts-per-shard.md).
   shard:
     name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # About 8 minutes a shard on 2026-12-16's measures. Kept at 20, about 2.5x, so a slow runner
-    # does not fail a run that was going to pass
-    timeout-minutes: 20
+    # The last of the nested limits below, for a hang outside the e2e step (an install that never
+    # returns); it leaves the uploads their time after the step's own
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -67,14 +70,20 @@ jobs:
       # environment, never through the script text, and only spec-name characters pass; the runner
       # checks the shard itself (E2E_SHARD must be k/N).
       # The limits nest, so a hang always ends with a name and an artifact rather than GitHub's kill
-      # of the job, which leaves neither (2026-12-17, docs/plans/ci-flaky-tests-2026-12.md): the run's
-      # own limit (E2E_TIMEOUT, 16 min, about twice a shard) ends it with the phase it was in; its
-      # watchdog (e2e/watchdog.mjs) 30 s later if the run could not; this step's limit at 18 min if
-      # even that failed; and the job's at 20, which leaves the uploads below their two minutes.
+      # of the job, which leaves neither (2026-12-17, docs/plans/ci-flaky-tests-2026-12.md), and well
+      # inside the 9 minutes a first red may take (docs/decisions/e2e-two-parts-per-shard.md): a spec
+      # is held to 3 times its time in e2e/timings.json (at least 60 s); each part's run to
+      # E2E_TIMEOUT_FACTOR times the seconds its specs should take plus E2E_TIMEOUT_MARGIN for the
+      # boots, never more than E2E_TIMEOUT, and ends with the phase it was in; its watchdog
+      # (e2e/watchdog.mjs) 30 s later if the run could not; this step's limit if even that failed;
+      # and the job's, which leaves the uploads their time.
       - name: End-to-end (headless Chrome), shard ${{ matrix.shard }} of ${{ strategy.job-total }}
-        timeout-minutes: 18
+        timeout-minutes: 9
         env:
-          E2E_TIMEOUT: '960000'
+          E2E_TIMEOUT: '480000'
+          E2E_TIMEOUT_FACTOR: '1.5'
+          E2E_TIMEOUT_MARGIN: '90000'
+          E2E_SHARDS: '2'
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           E2E_SHOTS: e2e-shots
           E2E_TIMINGS: e2e-timings/timings-${{ matrix.shard }}.json

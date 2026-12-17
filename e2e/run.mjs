@@ -4,7 +4,11 @@
 //   pnpm e2e config palette             only some
 //   E2E_LIVE=1 pnpm e2e chat            specs that talk to Claude (needs a logged-in CLI; costs tokens)
 // A hung run cannot outlive its limits: E2E_SPEC_TIMEOUT (ms, per spec; a spec may export `timeout`)
-// and E2E_TIMEOUT (ms, whole run). The server and the browser are closed on every way out (end,
+// and E2E_TIMEOUT (ms, whole run). A spec with a time in e2e/timings.json gets E2E_SPEC_TIMEOUT_FACTOR
+// (3) times it instead, at least E2E_SPEC_TIMEOUT_MIN (60 s) and never more than it declared; 0 turns
+// that off, and a spec that exports `fixedTimeout = true` (saying why) keeps its own. With
+// E2E_TIMEOUT_FACTOR set (CI), the run's limit is that factor times the seconds its specs should take
+// plus E2E_TIMEOUT_MARGIN (90 s), when lower than E2E_TIMEOUT. The server and the browser are closed on every way out (end,
 // failure, timeout, SIGINT/SIGTERM/SIGHUP, uncaught error), by the PID of what this run started.
 // Those limits are timers of this process, so a parent watches it too (e2e/watchdog.mjs): every phase
 // (server start, Chrome launch, server restart, each spec, teardown) is a `- HH:MM:SS +Ns <phase>:
@@ -22,7 +26,9 @@
 // here, whose tag a spec sets through `releases.set(tag)`. The daily check is off, so only a spec
 // that presses Check for updates (or posts /system/release/check) learns of a release.
 // Shards: E2E_SHARD=k/N runs only shard k of N (1-based) in this process, which is what each CI
-// matrix job does. E2E_SHARDS=N runs all N at once as children, each with its own sandbox, port and
+// matrix job does; with E2E_SHARDS=M beside it, the job splits its shard again into M parts run side
+// by side (E2E_SUBSHARD=j/M, set by the parent, tells a part which), as CI does with 2.
+// E2E_SHARDS=N alone runs all N at once as children, each with its own sandbox, port and
 // Chrome, and prints one report in the order a single run would (default: one shard per two cores,
 // at most 4, never more than there are groups; E2E_PORT, when set, is the first of N ports). The
 // split is greedy longest-first over e2e/timings.json (seconds per spec, checked in so every CI job
@@ -59,9 +65,9 @@ import { fileURLToPath } from 'node:url';
 import { launch } from './driver.mjs';
 import { runShards } from './parallel.mjs';
 import { freePort, killGroup } from './processes.mjs';
-import { defaultShardCount, groupSpecs, loadTimings, parseCount, parseShard, splitSpecs } from './shards.mjs';
+import { defaultShardCount, loadTimings, parseCount, parseShard, predictSeconds, runLimit, specLimit, splitSpecs } from './shards.mjs';
 import { formatTable } from './timings.mjs';
-import { createReporter, MIN_FREE_MEMORY, STALL_MS, supervise } from './watchdog.mjs';
+import { createReporter, GRACE_MS, MIN_FREE_MEMORY, STALL_MS, supervise } from './watchdog.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -76,8 +82,22 @@ function envMs(name, fallback) {
   }
   return Number(raw);
 }
+/** A number ≥ 0 from the environment; 0 or unset turns off what it scales */
+function envFactor(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  if (!(Number(raw) >= 0)) {
+    console.error(`${name} must be a number of 0 or more, got "${raw}"`);
+    process.exit(2);
+  }
+  return Number(raw);
+}
 const SPEC_LIMIT_MS = envMs('E2E_SPEC_TIMEOUT', 180_000);
-const RUN_LIMIT_MS = envMs('E2E_TIMEOUT', 1_500_000);
+const SPEC_FACTOR = envFactor('E2E_SPEC_TIMEOUT_FACTOR', 3);
+const SPEC_MIN_MS = envMs('E2E_SPEC_TIMEOUT_MIN', 60_000);
+const RUN_CAP_MS = envMs('E2E_TIMEOUT', 1_500_000);
+const RUN_FACTOR = envFactor('E2E_TIMEOUT_FACTOR', 0);
+const RUN_MARGIN_MS = envMs('E2E_TIMEOUT_MARGIN', 90_000);
 const specsDir = process.env.E2E_SPECS_DIR ? resolve(process.env.E2E_SPECS_DIR) : join(here, 'specs');
 
 // On a developer's machine the suite runs only as a Sluice job (docs/decisions/e2e-through-sluice.md):
@@ -130,22 +150,58 @@ if (shardText && !shard) {
   process.exit(2);
 }
 const countText = process.env.E2E_SHARDS;
-if (!shard && countText && !parseCount(countText)) {
+if (countText && !parseCount(countText)) {
   console.error(`E2E_SHARDS must be a whole number of 1 or more, got "${countText}"`);
   process.exit(2);
 }
-if (!shard) {
-  const groups = groupSpecs(entries, timings).length;
-  const count = Math.max(1, Math.min(countText ? Number(countText) : defaultShardCount(availableParallelism(), groups), groups));
+// Set only by a parent that split its CI shard into parts (below), never by a person
+const subText = process.env.E2E_SUBSHARD;
+const sub = subText ? parseShard(subText) : null;
+if (subText && (!sub || !shard)) {
+  console.error(`E2E_SUBSHARD must be j/M beside an E2E_SHARD, got "${subText}"`);
+  process.exit(2);
+}
+/** The entries of the files of `split`'s part `index` (1-based) */
+const pick = (pool, split, index) => {
+  const files = new Set(split[index - 1]?.files);
+  return pool.filter((e) => files.has(e.file));
+};
+// This process's specs: the CI job's shard of the suite, then its part of that shard. Both splits
+// depend only on the files and the table, so every process computes the same ones
+let pool = entries;
+if (shard) pool = pick(pool, splitSpecs(pool, timings, shard.count), shard.index);
+if (sub) pool = pick(pool, splitSpecs(pool, timings, sub.count), sub.index);
+
+/** The run's limit for these files, and how it was reached, for the log and the message that stops it */
+function limitFor(files) {
+  const predicted = predictSeconds(files, timings);
+  const limit = runLimit({ capMs: RUN_CAP_MS, predictedSeconds: predicted, factor: RUN_FACTOR, marginMs: RUN_MARGIN_MS });
+  const how = limit.derived
+    ? `${RUN_FACTOR} × ${Math.round(predicted)} s predicted + ${RUN_MARGIN_MS / 1000} s (E2E_TIMEOUT_FACTOR, E2E_TIMEOUT_MARGIN)`
+    : 'E2E_TIMEOUT';
+  return { ...limit, how };
+}
+
+if (!sub) {
+  // Without a shard the whole suite splits by the machine's cores; a CI shard splits only when asked
+  const fallback = shard ? 1 : defaultShardCount(availableParallelism(), pool.length);
+  const count = Math.max(1, Math.min(countText ? Number(countText) : fallback, pool.length));
   if (count > 1) {
-    const order = [...entries.filter((e) => !e.fake), ...entries.filter((e) => e.fake)].map((e) => e.file);
+    const order = [...pool.filter((e) => !e.fake), ...pool.filter((e) => e.fake)].map((e) => e.file);
     const basePort = process.env.E2E_PORT ? Number(process.env.E2E_PORT) : undefined;
-    process.exit(await runShards({ runner: fileURLToPath(import.meta.url), args: wanted, shards: splitSpecs(entries, timings, count), order, basePort, runLimitMs: RUN_LIMIT_MS }));
+    const shards = splitSpecs(pool, timings, count);
+    // Each child stops itself at its own limit, and its watchdog GRACE_MS later; this one is for a
+    // child that could do neither, so it comes after both
+    const runLimitMs = Math.max(...shards.map((s) => limitFor(s.files).ms)) + GRACE_MS + 30_000;
+    const childEnv = shard ? (k, n) => ({ E2E_SUBSHARD: `${k}/${n}` }) : (k, n) => ({ E2E_SHARD: `${k}/${n}` });
+    process.exit(await runShards({ runner: fileURLToPath(import.meta.url), args: wanted, shards, order, basePort, runLimitMs, childEnv, label: shard ? 'part' : 'shard' }));
   }
 }
-const mine = shard ? new Set(splitSpecs(entries, timings, shard.count)[shard.index - 1]?.files) : null;
-const specs = mine ? allSpecs.filter((f) => mine.has(f)) : allSpecs;
-const loaded = mine ? allLoaded.filter((e) => mine.has(e.file)) : allLoaded;
+const mine = new Set(pool.map((e) => e.file));
+const specs = allSpecs.filter((f) => mine.has(f));
+const loaded = allLoaded.filter((e) => mine.has(e.file));
+const RUN = limitFor(specs);
+const RUN_LIMIT_MS = RUN.ms;
 
 // The process that runs the specs is watched from a parent (e2e/watchdog.mjs): a hang that keeps this
 // process's own timers from firing, or that sits outside all of them, is stopped and named from there.
@@ -363,7 +419,9 @@ const stop = (code, message) => {
 for (const [signal, number] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) process.on(signal, () => stop(128 + number, `${signal}: stopping the e2e run`));
 process.on('uncaughtException', (error) => stop(1, `the e2e run crashed: ${error?.stack ?? error}`));
 process.on('unhandledRejection', (error) => stop(1, `the e2e run crashed on an unhandled rejection: ${error?.stack ?? error}`));
-setTimeout(() => stop(1, `the e2e run exceeded ${RUN_LIMIT_MS / 1000}s in ${progress.where()}: stopping it (set E2E_TIMEOUT to allow longer)`), RUN_LIMIT_MS).unref();
+setTimeout(() => stop(1, `the e2e run exceeded ${RUN_LIMIT_MS / 1000}s (${RUN.how}) in ${progress.where()}: stopping it (set E2E_TIMEOUT to allow longer)`), RUN_LIMIT_MS).unref();
+// On the record, so a run creeping toward its limit shows in CI logs before it fails one
+console.log(`- run limit ${RUN_LIMIT_MS / 1000} s (${RUN.how})`);
 
 /** Rejects when `work` outlives `ms`; the caller must not go on driving the browser afterwards. */
 function within(work, ms, what) {
@@ -627,8 +685,11 @@ try {
       progress.end();
     }
     const started = Date.now();
-    // A spec with a lot to scan says so with `export const timeout`
-    const limit = spec.timeout ?? SPEC_LIMIT_MS;
+    // A spec with a lot to scan says so with `export const timeout`; one with a recorded time is held
+    // to a multiple of it, so a hang fails in minutes rather than at a ceiling no run comes near.
+    // A live spec's time in the table is its skip, so it keeps what it declared
+    const declared = spec.timeout ?? SPEC_LIMIT_MS;
+    const { ms: limit, derived } = specLimit({ declaredMs: declared, recordedSeconds: timings[file], factor: spec.live || spec.fixedTimeout === true ? 0 : SPEC_FACTOR, minMs: SPEC_MIN_MS });
     // Its ✓ or ✗ line is the end of the phase. Besides the spec's own limit: the tab's reset before it,
     // its peers' start, and a failure's screenshots and cleanup after it
     progress.phase(`spec ${file}`, limit + SPEC_OVERHEAD_MS + (spec.peers !== undefined ? SERVER_START_LIMIT_MS : 0), { quiet: true });
@@ -652,6 +713,8 @@ try {
       failed++;
       failedFiles.push(file);
       console.log(`✗ ${file}\n  ${error.message.replaceAll('\n', '\n  ')}`);
+      const timedOut = error.message.endsWith(`took longer than ${limit / 1000}s`);
+      if (timedOut && derived) console.log(`  its limit: ${SPEC_FACTOR} × its ${timings[file]} s in e2e/timings.json, at least ${SPEC_MIN_MS / 1000} s (E2E_SPEC_TIMEOUT_FACTOR, E2E_SPEC_TIMEOUT_MIN); it declares ${declared / 1000} s`);
       // A spec that failed on an assertion never reached the console check: what the page logged may be why
       const logged = [...browser.page.takeErrors(), ...takePeerTabErrors()];
       if (logged.length && !error.diagnosed) console.log(`  console errors:\n    ${[...new Set(logged)].join('\n    ').replaceAll('\n', '\n    ')}`);
@@ -659,7 +722,7 @@ try {
       if (error.diagnosed) console.log(`  server: ${await serverAnswers()}`);
       await captureFailure(`FAILED-${file}`, browser.page);
       // A spec that timed out is still running in the background: the browser is not safe to reuse
-      if (error.message.endsWith(`took longer than ${limit / 1000}s`)) {
+      if (timedOut) {
         console.log('- stopping: the timed-out spec may still be driving the browser');
         break;
       }
