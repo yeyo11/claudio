@@ -377,17 +377,33 @@ test('two servers starting at once never both adopt one process', async () => {
       const row = store.get(${JSON.stringify(parked.id)});
       const got = registry.adopt(row);
       console.log(typeof got === 'string' ? got : 'adopted');
-      sql.close();
-      process.exit(0);`;
+      process.stdin.resume();
+      process.stdin.on('end', () => {
+        sql.close();
+        process.exit(0);
+      });`;
+    // A server that answered stays up until the other has too: one that adopted and then exited is a
+    // dead owner, and taking a process over from a dead owner is right, not the double adoption this
+    // test is about. Exiting at once let a child read late on a loaded machine adopt after the other
+    // had gone (CI run 49971874584).
+    const exits: Array<Promise<unknown>> = [];
+    const stdins: Array<NodeJS.WritableStream> = [];
     const run = () =>
       new Promise<string>((resolve, reject) => {
-        const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+        const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { stdio: ['pipe', 'pipe', 'inherit'] });
+        stdins.push(child.stdin);
+        exits.push(once(child, 'exit'));
         let out = '';
-        child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+        child.stdout.on('data', (chunk: Buffer) => {
+          out += chunk.toString();
+          if (out.includes('\n')) resolve(out.trim());
+        });
         child.on('error', reject);
         child.on('exit', () => resolve(out.trim()));
       });
     const answers = await Promise.all([run(), run()]);
+    for (const stdin of stdins) stdin.end();
+    await Promise.all(exits);
     assert.equal(answers.filter((a) => a === 'adopted').length, 1, answers.join(', '));
     assert.ok(answers.every((a) => ['adopted', 'held', 'taken'].includes(a)), answers.join(', '));
   } finally {
