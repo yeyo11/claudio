@@ -1,6 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { MeshError, type Core } from '@claudio/core';
-import type { ApiError, MeshSettingsView, MeshStatus } from '@claudio/shared';
+import type { ApiError, MeshProfileView, MeshSettingsView, MeshStatus } from '@claudio/shared';
 
 /**
  * The status and code each of the daemon's refusals answers with (docs/people.md, "Errors"). Every
@@ -23,6 +23,7 @@ const MESH_STATUS: Record<string, number> = {
   'state-mismatch': 409,
   'not-enrolled': 409,
   'no-person-key': 409,
+  'no-profile-key': 409,
   'device-offline': 409,
   'enrol-failed': 409,
   'enrol-unreachable': 502,
@@ -83,4 +84,9 @@ export const meRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core }
 
   app.get('/me/settings', (): MeshSettingsView => mesh.settingsView());
   app.put<{ Body: unknown }>('/me/settings', (req): Promise<MeshSettingsView> => mesh.updateSettings(req.body));
+
+  // The person's profile (docs/mesh-profile.md): items, where they came from and what happened here, never a value
+  app.get('/me/profile', (): Promise<MeshProfileView> => mesh.profileView());
+  app.put<{ Body: unknown }>('/me/profile/switches', (req): Promise<MeshProfileView> => mesh.updateProfileSwitches(req.body));
+  app.post('/me/profile/apply', (): Promise<MeshProfileView> => mesh.applyProfile());
 };

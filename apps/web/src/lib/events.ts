@@ -161,6 +161,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.devices': true,
   'mesh.presence': true,
   'mesh.enrol': true,
+  'mesh.profile': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -532,6 +533,7 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'mesh.devices':
     case 'mesh.presence':
     case 'mesh.enrol':
+    case 'mesh.profile':
       // No page reads the mesh yet: the Me page (#268) adds what each one refreshes
       return [];
     case 'terminal.changed':
