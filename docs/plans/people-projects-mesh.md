@@ -692,6 +692,12 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - Waiting on the owner: S1/S1b across the two PCs (network), S2 against GitHub/GitLab, merge rights.
 - **2026-12-17.** Local S1 and S2 completed (`894ce4e4`, 6.88 USD): reports merged into this branch,
   their recommendations taken into §7.6b, two questions added to §12. Spike worktrees removed.
+- **2026-12-17.** Phase 0 graph `1de8962a` on PC-Rati completed (m1–m5). Its integration became
+  `feat/memory-search`, rebased onto main without conflicts; `scripts/unit-timings.json` gained the
+  two new core test files. Main now carries the CI-speed flow (#246, #250, #252, split `test-*`
+  gates, docs-only short path); this branch merged main and pushes through the branch's own
+  `.githooks` (`core.hooksPath` points at the main checkout, whose hooks predate #252). The CI-speed
+  chat still has #245 open, so the §14 freeze on CI files stays.
 
 ## Related
 
