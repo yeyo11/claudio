@@ -13,6 +13,15 @@ name: Mesh daemon
 # a break there fails the release before `publish`. It is not signed or notarised, and no workflow of this
 # repository packages for macOS.
 on:
+  # A pull request that changes the daemon, this workflow or its actions builds every architecture too, so
+  # a break on arm64 or macOS shows on that pull request rather than at the next release. Nothing is
+  # attached: the tag input is empty there.
+  pull_request:
+    paths:
+      - crates/claudio-mesh/**
+      - .github/workflows/mesh.yml
+      - .github/actions/mesh-binary/**
+      - .github/actions/mesh-rust/**
   workflow_call:
     inputs:
       tag:
