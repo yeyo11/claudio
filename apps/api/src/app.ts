@@ -41,7 +41,10 @@ import { pluginRoutes } from './routes/plugins.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { pushRoutes } from './routes/push.ts';
 import { securityRoutes } from './routes/security.ts';
+import { forwardRoutes } from './routes/forward.ts';
+import { InProcessClaimStore, serveForwardedRequests } from './routes/forwarded.ts';
 import { guardRoutes } from './routes/guards.ts';
+import { myDeviceRoutes } from './routes/my-devices.ts';
 import { scheduleRoutes } from './routes/schedules.ts';
 import { supervisorRoutes } from './routes/supervisor.ts';
 import { decisionRoutes } from './routes/decisions.ts';
@@ -200,7 +203,9 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
   });
 
   // Before every route: the guard must also cover /docs and the OpenAPI document
-  const guard = registerSecurity(app, core);
+  // Requests mounted in-process (another device's, and an aggregated view's own part) carry their actor in a one-use claim
+  const inProcess = new InProcessClaimStore();
+  const guard = registerSecurity(app, core, inProcess);
   warnWildcardIgnored(app.log, core.security.mode);
 
   // The terminal's byte stream. Registered before the routes so each socket route is seen as one;
@@ -264,6 +269,11 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       // The person and their devices, over the mesh daemon (docs/people.md)
       await api.register(meRoutes, { core });
       await api.register(deviceRoutes, { core });
+      // My devices together, and the gateway to them over the mesh (docs/mesh-devices.md); headless runs no mesh routes
+      if (!headless) {
+        await api.register(myDeviceRoutes, { core });
+        await api.register(forwardRoutes, { core, guard });
+      }
       await api.register(serverLinkRoutes, { core, guard });
       // The hub: the servers it drives and the gateway to them, before the UI's fallback takes what no route did
       await api.register(serverRoutes, { core, guard });
@@ -294,6 +304,9 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
     },
     { prefix: '/api' },
   );
+
+  // The person's other devices reach this one's routes as `device:<id>`
+  if (!headless) serveForwardedRequests(app, core, inProcess);
 
   // In production the API also serves the built UI (single container, single port).
   // Headless has no web UI, whatever folder the environment names

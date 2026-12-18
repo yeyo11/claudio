@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T22:00:00Z
+updated_at: 2026-12-18T12:00:00Z
 tags:
     - rest-api
     - api
@@ -160,6 +160,8 @@ the daemon's carries `code: mesh-<reason>`. Passphrases and recovery files are n
 | POST | `/devices/enrol/deny` | `{ device }`: refuses one waiting request |
 | POST | `/devices/enrol/start` | On the new device, `{ qr, deviceName }`: dials the enrolled device and answers `{ code, deviceId, target }`, the code to show; the outcome arrives as `mesh.enrol` |
 | GET | `/presence` | The person's other devices: `online`, since when, last seen, round trip and addresses |
+| GET | `/me/devices` | This device first, then the person's others: presence, `apiVersion`, `serves` and `fit` (`ok`, `device-too-old`, `this-too-old`, `unknown`) ([mesh-devices.md](mesh-devices.md)) |
+| GET / POST / PUT / PATCH / DELETE | `/forward/:device/*` | The device gateway: another of my devices' `/api/*` over the mesh, acting there as `device:<id>`. Paths stay under `/api/` once decoded (`400 forward.path-refused`), never `/forward`, `/servers` or `/server-links` (`403 forward.one-hop`); this device's `Authorization`, `?token=`, cookies, `Origin` and `X-Forwarded-*` stay here; no `Set-Cookie`, `Location` or CORS back, HTML or SVG as a download; a device `401` is `502 forward.target-refused`, a redirect `502 forward.redirect-refused`. The daemons' refusals: `409 forward.device-offline`, `forward.device-revoked`, `forward.not-serving`, `forward.version-mismatch` (with `update`), `404 forward.no-such-device`, `413 forward.body-too-large`, `503 forward.busy`, `504 forward.timeout`, `502 forward.target-failed`. On the device, the person's identity, devices and keys are refused (`403 forward.device-forbidden`). A WebSocket only to `/api/terminals/:id/socket`, with a ticket minted through the gateway |
 
 ## Servers
 

@@ -281,7 +281,35 @@ export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
 export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
-export { MESH_BIN_ENV, MeshError, type MeshErrorReason } from './mesh/index.ts';
+export {
+  FORWARD_MAX_BODY,
+  FORWARD_METHODS,
+  LOCAL_API_RANGE,
+  MESH_BIN_ENV,
+  MeshError,
+  apiFit,
+  checkForwardPath,
+  deviceActor,
+  deviceForbidden,
+  forwardFailure,
+  forwardRequestHeaders,
+  forwardResponseHeaders,
+  forwardTarget,
+  isDeviceActor,
+  isForwardRefusal,
+  queryWithoutToken,
+  type ForwardClient,
+  type ForwardFailure,
+  type ForwardInboundHandler,
+  type ForwardInboundRequest,
+  type ForwardMethod,
+  type ForwardRefusal,
+  type ForwardReply,
+  type ForwardResponse,
+  type ForwardSocket,
+  type ForwardUpgrade,
+  type MeshErrorReason,
+} from './mesh/index.ts';
 export { runsIn, SUBSYSTEMS, type Subsystem } from './subsystems.ts';
 export { installProcessGuards } from './launcher/process-guards.ts';
 export { ChatRetention, type RetainedChat } from './chat-retention.ts';

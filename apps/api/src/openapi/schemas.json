@@ -22883,6 +22883,96 @@
     },
     "description": "`PUT /me/profile/switches`: only what is sent changes. `secrets` switches sign-ins and vault secrets one by one (`signin:<key>`, `secret:<name>`); `confirmed` confirms a guard setting's version on this device (its `from.op`), or withdraws the confirmation with null."
   },
+  "MyDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean",
+        "description": "This device: it is always on, and its lists are read here without forwarding"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "sinceMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Since when it is online, and when it was last heard, epoch ms; null when never"
+      },
+      "lastSeenMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rttMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "apiVersion": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "current",
+              "min"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The API range its core serves forwarded requests with; null while it does not"
+      },
+      "serves": {
+        "type": "boolean",
+        "description": "Its core serves forwarded requests: the gateway can reach it"
+      },
+      "fit": {
+        "$ref": "#/components/schemas/MyDeviceFit"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "online",
+      "sinceMs",
+      "lastSeenMs",
+      "rttMs",
+      "apiVersion",
+      "serves",
+      "fit"
+    ],
+    "description": "`GET /me/devices`: one of the person's devices, this one included, as presence knows it"
+  },
+  "MyDeviceFit": {
+    "type": "string",
+    "enum": [
+      "ok",
+      "device-too-old",
+      "this-too-old",
+      "unknown"
+    ],
+    "description": "Whether this device's web can drive a device whose core answers `apiVersion`: `ok`, `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the device's core does not serve forwarded requests (it is off, or its core has not said)."
+  },
   "GuardSettingsView": {
     "type": "object",
     "properties": {

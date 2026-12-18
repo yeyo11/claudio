@@ -9319,6 +9319,33 @@ export interface MeshEnrolEvent extends ClaudioEventBase {
   enrol: MeshEnrolChange;
 }
 
+// ---------- My devices and the gateway to them (docs/mesh-devices.md) ----------
+
+/**
+ * Whether this device's web can drive a device whose core answers `apiVersion`: `ok`,
+ * `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the
+ * device's core does not serve forwarded requests (it is off, or its core has not said).
+ */
+export type MyDeviceFit = 'ok' | 'device-too-old' | 'this-too-old' | 'unknown';
+
+/** `GET /me/devices`: one of the person's devices, this one included, as presence knows it */
+export interface MyDevice {
+  device: string;
+  name: string;
+  /** This device: it is always on, and its lists are read here without forwarding */
+  self: boolean;
+  online: boolean;
+  /** Since when it is online, and when it was last heard, epoch ms; null when never */
+  sinceMs: number | null;
+  lastSeenMs: number | null;
+  rttMs: number | null;
+  /** The API range its core serves forwarded requests with; null while it does not */
+  apiVersion: { current: number; min: number } | null;
+  /** Its core serves forwarded requests: the gateway can reach it */
+  serves: boolean;
+  fit: MyDeviceFit;
+}
+
 // ---------- The person's profile: my configuration follows me (docs/mesh-profile.md) ----------
 //
 // What travels between the person's devices, as this device sees it. No value is ever served: an
