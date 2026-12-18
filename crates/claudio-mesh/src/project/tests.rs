@@ -584,6 +584,13 @@ fn ops_of_a_stranger_or_a_forged_certificate_never_enter_the_log() {
     );
     let r = p.ingest(vec![op]);
     assert_eq!(r.refused.len(), 1, "{:?}", r.refused);
+    // The check it cost is the sender's strike (`fallback`), as is a forged membership entry's
+    assert!(r.fallback);
+    let mut entry = add(&stranger, p.chain().head(), &stranger, "Eve", Role::Member, 9);
+    entry.owner = H::new(p.chain().owner().to_string());
+    let r = p.merge_entries(vec![entry]);
+    assert_eq!(r.refused.len(), 1, "{:?}", r.refused);
+    assert!(r.fallback);
     // Another project's op
     let mut other = w.replicas[OWNER_A].clone();
     other.id = "cd".repeat(32);
