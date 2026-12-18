@@ -173,7 +173,10 @@ invariants the authority keeps for every path, each guarded by a test.
 | G4 | `rotateOnLimit` off leaves a person's chat with its banner, also after a restart | `accounts-rotation.test.ts`, `rotation-person-wait.test.ts` (existing); M3 opens no wait when the setting is off (`announce=false` returns before the notice) | Passes |
 | G5 | A chat at its limit survives a restart and Wait resumes it | `limit-restart.test.ts` (existing, unchanged) | Passes |
 
-No existing test changed.
+No existing test changed. The "before" column was checked, not inferred: with the new tests run
+against `origin/main`'s source, M1, M1b, M2 and M3 fail. M2 fails with the owner's reason word for
+word: the wait ends `failed`, "its turn could not be resumed: session … is still running in process
+…, which this chat does not track".
 
 ## 5. What this change builds
 
