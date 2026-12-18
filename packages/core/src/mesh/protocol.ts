@@ -501,6 +501,12 @@ export interface MeshMethods {
   /** One round of the project's git refs now: fetch, read, then push this device's new batch */
   'project.sync': { params: { project: string }; result: MeshProjectSyncReport };
   'project.syncStatus': { params: { project: string }; result: MeshProjectSyncStatus };
+  /**
+   * An ephemeral message of the core's (a claim, its renewal or release, a refusal) to the live
+   * sessions of the project's current members, or of one person's devices: never logged, never
+   * relayed. Answers the devices it was queued to; a member who writes only (`forbidden` for a viewer)
+   */
+  'project.signal': { params: { project: string; payload: string; to?: string }; result: { devices: string[] } };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -524,6 +530,10 @@ export interface MeshEvents {
   'profile.changed': { items: string[]; from: string };
   /** A project's projection or membership changed here; `rebuilt` when a membership change re-read every op */
   'project.changed': { project: string; hash: string; items: string[]; rebuilt: boolean };
+  /** A member's device sent a `project.signal`; who sent it is the session's, as its handshake and certificate proved */
+  'project.signal': { project: string; person: string; personName: string; device: string; deviceName: string; payload: string };
+  /** A live session with a member's device opened (`up`) or closed */
+  'project.peer': { device: string; person: string; name: string; up: boolean };
 }
 
 export type MeshEventName = keyof MeshEvents;
@@ -927,6 +937,7 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'project.log': isProjectLog,
   'project.sync': isProjectSyncReport,
   'project.syncStatus': isProjectSyncStatus,
+  'project.signal': shape<{ devices: string[] }>({ devices: arrayOf(isString) }),
 };
 
 /**
@@ -959,6 +970,12 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
       return shape<MeshEvents['profile.changed']>({ items: arrayOf(isString), from: isString })(params) ? { event: name, params } : null;
     case 'project.changed':
       return shape<MeshEvents['project.changed']>({ project: isString, hash: isString, items: arrayOf(isString), rebuilt: isBoolean })(params) ? { event: name, params } : null;
+    case 'project.signal':
+      return shape<MeshEvents['project.signal']>({ project: isString, person: isString, personName: isString, device: isString, deviceName: isString, payload: isString })(params)
+        ? { event: name, params }
+        : null;
+    case 'project.peer':
+      return shape<MeshEvents['project.peer']>({ device: isString, person: isString, name: isString, up: isBoolean })(params) ? { event: name, params } : null;
     case 'events.lagged':
       return shape<MeshEvents['events.lagged']>({ missed: isNumber })(params) ? { event: name, params } : null;
     default:

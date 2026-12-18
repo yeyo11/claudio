@@ -37,9 +37,9 @@ function stub(routes: Record<string, { status?: number; body: unknown }>, chatId
 const item = { id: 'item_one', key: 'AGN-7', title: 'Cart', status: 'todo', description: 'long text that is not echoed', history: [1, 2, 3] };
 
 test('the write tools are named and never pre-allowed', () => {
-  assert.equal(CLAUDIO_MCP_WRITE_TOOL_NAMES.length, 33);
+  assert.equal(CLAUDIO_MCP_WRITE_TOOL_NAMES.length, 37);
   assert.equal(CLAUDIO_MCP_OWNER_TOOL_NAMES.length, 12);
-  assert.equal(CLAUDIO_MCP_WRITE_TOOLS.length, 45);
+  assert.equal(CLAUDIO_MCP_WRITE_TOOLS.length, 49);
   for (const tool of CLAUDIO_MCP_WRITE_TOOLS) {
     assert.ok(isClaudioMcpWriteTool(tool));
     assert.ok(!CLAUDIO_MCP_READ_TOOLS.includes(tool));
@@ -103,6 +103,10 @@ test('each tool sends its routes, its body and the token, and nothing that widen
     'PATCH /schedules/sch-1': { body: { id: 'sch-1', name: 'nightly', cron: '0 4 * * *', enabled: false, nextRunAt: null } },
     'DELETE /schedules/sch-1': { body: { ok: true } },
     'POST /schedules/sch-1/run': { status: 201, body: { id: 'run-7', scheduleId: 'sch-1', at: 'a', status: 'started', chatId: 'chat-3' } },
+    'POST /chats/c1/mesh/claims': { body: { taken: [{ kind: 'branch', name: 'task/AGN-7' }], refused: [] } },
+    'POST /chats/c1/mesh/claims/release': { body: { released: [] } },
+    'POST /chats/c1/mesh/messages': { status: 201, body: { id: 'm-1', acked: true } },
+    'POST /chats/c1/mesh/posts': { status: 201, body: { op: 'op-1' } },
   });
   const criteria = [{ id: 'cr-1', text: 'still holds' }, { text: 'new one' }];
   const calls: Array<[string, Record<string, unknown>, string, string, unknown]> = [
@@ -151,6 +155,11 @@ test('each tool sends its routes, its body and the token, and nothing that widen
     ['update_schedule', { scheduleId: 'sch-1', cron: '0 4 * * *', enabled: false }, 'PATCH', '/schedules/sch-1', { cron: '0 4 * * *', enabled: false }],
     ['run_schedule', { scheduleId: 'sch-1' }, 'POST', '/schedules/sch-1/run', {}],
     ['delete_schedule', { scheduleId: 'sch-1' }, 'DELETE', '/schedules/sch-1', undefined],
+    // The coordination tools act for the chat the server runs in (c1), never one named in the arguments
+    ['mesh_claim', { item: 'AGN-7', branch: 'task/AGN-7' }, 'POST', '/chats/c1/mesh/claims', { item: 'AGN-7', branch: 'task/AGN-7' }],
+    ['mesh_release', {}, 'POST', '/chats/c1/mesh/claims/release', {}],
+    ['mesh_send', { to: 'a'.repeat(64), toChat: 'chat-ana', text: 'I take the API half' }, 'POST', '/chats/c1/mesh/messages', { to: 'a'.repeat(64), toChat: 'chat-ana', text: 'I take the API half' }],
+    ['mesh_post', { text: 'kick-off at 10' }, 'POST', '/chats/c1/mesh/posts', { text: 'kick-off at 10' }],
   ];
   const covered: string[] = [];
   for (const [name, args, method, path, body] of calls) {
@@ -318,6 +327,21 @@ test("each owner's write sends its route and its body, and answers what identifi
   assert.match((await s.call('create_orchestration_template', { name: 'x', fromOrchestration: 'o1', tasks: [{ id: 'a', name: 'a', prompt: 'p' }] })).text, /not both/);
   s.seen.length = 0;
   assert.match((await s.call('update_orchestration_template', { templateId: 'tp1' })).text, /nothing to change/);
+  assert.equal(s.seen.length, 0);
+});
+
+test('the coordination tools need the chat the server runs in, and make no request without one', async () => {
+  const s = stub({}, '');
+  for (const [name, args] of [
+    ['mesh_claim', { branch: 'main' }],
+    ['mesh_send', { to: 'a'.repeat(64), text: 'hi' }],
+    ['mesh_claims', {}],
+    ['mesh_inbox', {}],
+  ] as const) {
+    const out = await s.call(name, args);
+    assert.equal(out.isError, true, name);
+    assert.match(out.text, /CLAUDIO_CHAT_ID/, name);
+  }
   assert.equal(s.seen.length, 0);
 });
 

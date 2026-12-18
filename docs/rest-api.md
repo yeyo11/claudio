@@ -181,6 +181,27 @@ core's own a plain `code`.
 | PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |
 | DELETE | `/projects/:id/sharing/members/:person` | The owner removes a member; their later operations no longer count |
 
+## Mesh coordination
+
+Agents of different people and devices in one shared project
+([mesh-coordination.md](mesh-coordination.md)): what Claudio's MCP tools `mesh_claim`,
+`mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post` and `mesh_presence` call.
+The `/chats/:id/mesh/*` routes act for that chat: a chat's token for its own only (`403
+chat-forbidden`), the person for any of theirs. `409 not-shared` when the chat's project is not
+shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/chats/:id/mesh/claims` | The live claims of the chat's shared project: target, holder, `since`, `expiresInMs`, `mine` |
+| POST | `/chats/:id/mesh/claims` | `{ item?, branch? }`: claims them for the chat, renewed while its process lives; what someone else holds comes back in `refused`, advisory |
+| POST | `/chats/:id/mesh/claims/release` | `{ item?, branch? }`, or `{}` for all: releases the chat's claims at once |
+| GET | `/chats/:id/mesh/presence` | The members, their roles and devices, each `online` when a live session with it is open |
+| GET | `/chats/:id/mesh/inbox` | `?limit=`: the messages other agents sent the chat, with their state and why they wait |
+| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn |
+| POST | `/chats/:id/mesh/posts` | `{ text }`: a post to the channel; `201` with `{ op }` |
+| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
+| PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
+
 ## Servers
 
 Every Claudio can be driven by another one, its hub ([plans/claudio-servers.md](plans/claudio-servers.md)).

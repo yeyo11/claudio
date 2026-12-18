@@ -11780,6 +11780,99 @@ export interface MeshInboxMessage {
   woke: boolean;
 }
 
+/** A claim's target as a chat of this device names it: the shared item with its local row, or a branch */
+export type MeshClaimTargetView = { kind: 'item'; sharedId: string; itemId: string | null; key: string | null } | { kind: 'branch'; name: string };
+
+/** Who holds a claim, with the person's name as the membership chain gives it */
+export interface MeshClaimHolderView extends MeshClaimHolder {
+  personName: string | null;
+}
+
+/**
+ * A live claim of a shared project, as this device sees it now (docs/mesh-coordination.md):
+ * advisory, renewed by the holder's Claudio every minute, and lapsed when it stops. `since` is when
+ * it was first taken (ISO, the holder's hybrid logical clock); `expiresInMs` is judged on this
+ * device's own clock; `mine` when the chat that asked holds it.
+ */
+export interface MeshClaimView {
+  target: MeshClaimTargetView;
+  holder: MeshClaimHolderView;
+  since: string;
+  expiresInMs: number;
+  mine: boolean;
+}
+
+/** `GET /chats/:id/mesh/claims`: the claims of the chat's shared project */
+export interface MeshClaimsView {
+  projectId: string;
+  meshProject: string;
+  claims: MeshClaimView[];
+}
+
+/** `mesh_claim` and `mesh_release`: an item (its key or id) of the chat's project, a branch, or both */
+export interface MeshClaimRequest {
+  item?: string;
+  branch?: string;
+}
+
+/** What a claim took, and what someone else holds, who keeps it: claims are advisory */
+export interface MeshClaimResult {
+  taken: MeshClaimTargetView[];
+  refused: Array<{ target: MeshClaimTargetView; holder: MeshClaimHolderView; since: string; expiresInMs: number }>;
+}
+
+export interface MeshReleaseResult {
+  released: MeshClaimTargetView[];
+}
+
+/** `mesh_send`: to a member (their person id), or to one of their chats */
+export interface MeshSendRequest {
+  to: string;
+  toChat?: string;
+  text: string;
+}
+
+/** `id` is the message's id end to end; `acked` once the shared log holds it, which carries it to them */
+export interface MeshSendResult {
+  id: string;
+  acked: boolean;
+}
+
+/** `mesh_post`: a post to the shared project's channel */
+export interface MeshPostRequest {
+  text: string;
+}
+
+export interface MeshPostResult {
+  op: string;
+}
+
+/** One device of a member, and whether a live session with it is open now (this device: always) */
+export interface MeshPresenceDevice {
+  device: string;
+  name: string;
+  online: boolean;
+  self: boolean;
+}
+
+export interface MeshPresenceMember {
+  person: string;
+  name: string;
+  role: 'owner' | 'member' | 'viewer';
+  self: boolean;
+  devices: MeshPresenceDevice[];
+}
+
+/** `mesh_presence`: the members of the chat's shared project, and which of their devices are reachable now */
+export interface MeshPresenceView {
+  projectId: string;
+  meshProject: string;
+  members: MeshPresenceMember[];
+}
+
+/** `PUT /projects/:id/sharing/wake`: the fields that change; the rest stay */
+export type UpdateMeshWakePolicyRequest = Partial<MeshWakePolicy>;
+
 /**
  * The CLI retried a refused response on another model (its `model_refusal_fallback` system line):
  * the API's safeguards stopped the chat's model, and `scope` says for how long the fallback holds.

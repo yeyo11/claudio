@@ -80,7 +80,17 @@ pub enum Frame {
         project: H,
         devices: Vec<RosterEntry>,
     },
+    /// An ephemeral message of the core's (a claim's renewal, a refusal: phase 4's coordination),
+    /// never logged. Its sender is the session's device, which the handshake proved; it goes to the
+    /// sessions it was addressed to and is never relayed.
+    Signal {
+        project: H,
+        payload: String,
+    },
 }
+
+/// The largest signal payload: a claim message is a few hundred bytes
+pub const MAX_SIGNAL: usize = 16 * 1024;
 
 enum Out {
     Frame(Frame),
@@ -225,6 +235,36 @@ impl Live {
             }
             self.send_to(&dev, frames);
         }
+    }
+
+    /// An ephemeral message of the core's to the sessions of the project's current members (only
+    /// `to`'s devices when given). Fire and forget: answers the devices it was queued to.
+    pub fn signal(&self, d: &Daemon, project: &str, payload: &str, to: Option<&str>) -> Vec<String> {
+        let targets: Vec<(String, String)> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, s)| to.is_none_or(|p| s.person == p))
+            .map(|(dev, s)| (dev.clone(), s.person.clone()))
+            .collect();
+        let members: Vec<String> = d.with_projects(|ps| {
+            let Some(p) = ps.get(project) else { return Vec::new() };
+            targets
+                .into_iter()
+                .filter(|(_, person)| p.chain().role_now(person).is_some())
+                .map(|(dev, _)| dev)
+                .collect()
+        });
+        for dev in &members {
+            self.send_to(dev, vec![Frame::Signal { project: H::new(project), payload: payload.to_string() }]);
+        }
+        members
+    }
+
+    /// The name a live peer's certificate gives its device.
+    fn name_of(&self, device: &str) -> Option<String> {
+        self.sessions.lock().unwrap().get(device).map(|s| s.name.clone())
     }
 
     /// Admission again, after a membership change or a revocation: whoever shares no project with
@@ -512,6 +552,7 @@ async fn session(
         return;
     }
     eprintln!("claudio-mesh: project peer {} ({name}) connected", &device[..8]);
+    d.project_peer(&device, &person, &name, true);
     for project in shared(&d, &device, &person) {
         for f in opening(&d, &project) {
             let _ = tx.try_send(Out::Frame(f));
@@ -546,11 +587,18 @@ async fn session(
             }
         }
     };
-    {
+    let gone = {
         let mut sessions = d.sync.live.sessions.lock().unwrap();
-        if sessions.get(&device).is_some_and(|s| s.conn.stable_id() == conn.stable_id()) {
+        let ours = sessions.get(&device).is_some_and(|s| s.conn.stable_id() == conn.stable_id());
+        if ours {
             sessions.remove(&device);
         }
+        // A session closed by `close` (a removal, a ban) left the map already: it is gone too,
+        // unless a newer session of the same device took its place
+        ours || !sessions.contains_key(&device)
+    };
+    if gone {
+        d.project_peer(&device, &person, &name, false);
     }
     eprintln!("claudio-mesh: project peer {} gone: {reason}", &device[..8]);
     drop(tx);
@@ -563,7 +611,8 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
         Frame::Summary { project, .. }
         | Frame::Entries { project, .. }
         | Frame::Ops { project, .. }
-        | Frame::Roster { project, .. } => project.0.clone(),
+        | Frame::Roster { project, .. }
+        | Frame::Signal { project, .. } => project.0.clone(),
     };
     // Only a current member's frames, and only for a project held here
     if !is_member(d, &project, person) {
@@ -597,6 +646,13 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
         Frame::Entries { entries, .. } => ingest(d, device, &project, entries, Vec::new()),
         Frame::Ops { ops, .. } => ingest(d, device, &project, Vec::new(), ops),
         Frame::Roster { devices, .. } => d.sync.absorb_roster(d, &project, devices),
+        Frame::Signal { payload, .. } => {
+            if payload.len() > MAX_SIGNAL {
+                return;
+            }
+            let Some(name) = d.sync.live.name_of(device) else { return };
+            d.project_signal_in(&project, person, device, &name, payload);
+        }
     }
 }
 

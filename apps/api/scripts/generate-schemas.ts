@@ -53,6 +53,9 @@ const ROOT_TYPES = [
   // Shared projects (docs/mesh-shared-projects.md)
   'SharedProject', 'SharedProjectView', 'ShareProjectRequest', 'InviteToSharedProjectRequest', 'SharedProjectInvite', 'UpdateSharedProjectMemberRequest',
   'SharedProjectTicketRequest', 'JoinSharedProjectRequest', 'SharedProjectTicket', 'JoinSharedProjectResult',
+  // Mesh coordination (docs/mesh-coordination.md)
+  'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
+  'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets

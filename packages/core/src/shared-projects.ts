@@ -131,6 +131,14 @@ export interface SharedProjectsOptions {
   log?(message: string): void;
 }
 
+/** One read of a shared project's projection and members */
+export interface SharedProjectRead {
+  projectId: string;
+  meshProject: string;
+  state: MeshProjectState;
+  members: MeshProjectMembers;
+}
+
 /** The values of an item an op carries, by the op's field names */
 type Fields = Record<string, unknown>;
 
@@ -144,6 +152,8 @@ export class SharedProjects {
   /** While the queue writes the projection into the rows: the events that causes are not sent back */
   private applying = 0;
   private offs: Array<() => void> = [];
+  /** Who hears every read of a projection: the coordination, for the messages and the members */
+  private readonly readers = new Set<(read: SharedProjectRead) => void>();
 
   constructor(private readonly opts: SharedProjectsOptions) {
     this.links = this.read();
@@ -205,6 +215,42 @@ export class SharedProjects {
   /** The shared project a local project is, if any */
   meshProjectOf(projectId: string): string | null {
     return this.links[projectId]?.meshProject ?? null;
+  }
+
+  /** The local project a shared project is mapped onto here, if any */
+  localProjectOf(meshProject: string): string | null {
+    return this.projectOf(meshProject);
+  }
+
+  /** A local item's shared item, when its project is shared and the log knows it */
+  sharedItemOf(itemId: string): { projectId: string; meshProject: string; meshItem: string } | null {
+    const item = this.opts.items.find(itemId);
+    const link = item ? this.links[item.projectId] : undefined;
+    if (!item || !link) return null;
+    const meshItem = this.meshItemOf(link.meshProject, itemId);
+    return meshItem ? { projectId: item.projectId, meshProject: link.meshProject, meshItem } : null;
+  }
+
+  /** The local row of a shared item, if it is here */
+  localItemOfShared(meshProject: string, meshItem: string): string | null {
+    return this.localItemOf(meshProject, meshItem);
+  }
+
+  /** What the last read of a shared project said: its projection and its members; null before the first */
+  lastRead(meshProject: string): { state: MeshProjectState; members: MeshProjectMembers } | null {
+    const projectId = this.projectOf(meshProject);
+    return projectId ? (this.known.get(projectId) ?? null) : null;
+  }
+
+  /** Whether `person` is a current member of the shared project, by its last read membership chain */
+  isMember(meshProject: string, person: string): boolean {
+    return this.lastRead(meshProject)?.members.members.some((m) => m.person === person && m.role !== null) ?? false;
+  }
+
+  /** Hears every read of a projection, once its rows follow it; the returned function stops it */
+  onRead(listener: (read: SharedProjectRead) => void): () => void {
+    this.readers.add(listener);
+    return () => void this.readers.delete(listener);
   }
 
   // ---------- Routes ----------
@@ -540,6 +586,13 @@ export class SharedProjects {
     if (this.links[projectId] !== link) return;
     const before = this.known.get(projectId);
     this.known.set(projectId, { state, members });
+    for (const reader of this.readers) {
+      try {
+        reader({ projectId, meshProject: link.meshProject, state, members });
+      } catch (error) {
+        this.opts.log?.(`shared projects: a reader of ${projectId} failed: ${errorMessage(error)}`);
+      }
+    }
     const me = this.me();
     const byMesh = new Map(
       (this.sql.prepare('SELECT mesh_item, item_id FROM shared_items WHERE mesh_project = ?').all(link.meshProject) as Array<{ mesh_item: string; item_id: string }>).map((r) => [

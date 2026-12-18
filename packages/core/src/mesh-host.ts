@@ -220,6 +220,10 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
     // The shared projects say it as `mesh.project`, once the rows follow the projection
     case 'project.changed':
       return null;
+    // The coordination's own (claims' renewals, sessions with members' devices): nothing a screen shows as such
+    case 'project.signal':
+    case 'project.peer':
+      return null;
     case 'enrol.request':
       return enrol({ kind: 'requested', ...event.params }, `${event.params.name} asks to join your devices`);
     case 'enrol.resolved':
