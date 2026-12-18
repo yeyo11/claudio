@@ -12,6 +12,7 @@ import {
   type MeshProjectAppend,
   type MeshProjectApproval,
   type MeshProjectAuthor,
+  type MeshProjectHistoryEntry,
   type MeshProjectIntake,
   type MeshProjectItem,
   type MeshProjectMember,
@@ -55,6 +56,8 @@ interface FakeProject {
   policy?: MeshProjectPolicy;
   memory?: MeshProjectMemoryEntry[];
   approval?: MeshProjectApproval;
+  /** Each item's writes after its create, as `project.log` answers them for one item */
+  history?: Record<string, MeshProjectHistoryEntry[]>;
   seq: number;
 }
 
@@ -209,6 +212,7 @@ class FakeDaemon {
         return { op: id };
       case 'item.set':
         item(op.item).fields[op.field] = op.value;
+        ((p.history ??= {})[op.item] ??= []).push({ op: id, field: op.field, value: op.value, by, atMs: p.seq });
         return { op: id, item: op.item };
       case 'item.move': {
         const moved = item(op.item);
@@ -283,8 +287,11 @@ class FakeDaemon {
         const p = this.must(String(params.project));
         return answer({ project: p.id, owner: p.owner, head: p.head, members: structuredClone(p.members), entries: [], offChain: 0 });
       }
-      case 'project.log':
-        return answer({ project: String(params.project), ops: [], more: false, heads: {}, history: [] });
+      case 'project.log': {
+        const p = this.projects.get(String(params.project));
+        const history = typeof params.item === 'string' ? structuredClone(p?.history?.[params.item] ?? []) : [];
+        return answer({ project: String(params.project), ops: [], more: false, heads: {}, history });
+      }
       case 'project.append': {
         const p = this.must(String(params.project));
         const ops = params.ops as MeshProjectAppend[];
@@ -868,6 +875,79 @@ test('an item assigned to the person arrives once, and their intake hands it to 
   assert.ok(broken);
   assert.equal(intake.arrival(broken.id)?.outcome, 'failed');
   assert.match(intake.arrival(broken.id)?.detail ?? '', /agent-unknown/);
+  await intake.stop();
+});
+
+// Security review of phase 3, finding 2: an agent's item assigned to its own person started the next
+// agent under an `agent` intake, and that one's follow-up item the one after it, without end
+test('an item an agent assigned waits for the person whatever their intake, so no agent starts another', async () => {
+  const { db, items, shared, daemon, place, settle, observe } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  const started: string[] = [];
+  const flowed: string[] = [];
+  const intake = new IntakeService({
+    db,
+    shared,
+    items,
+    observe,
+    person: () => ME,
+    admitToFlow: (itemId) => {
+      flowed.push(itemId);
+      return true;
+    },
+    startAgent: async (itemId) => void started.push(itemId),
+  });
+  intake.start();
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setRole(meshProject, ANA, 'member');
+  await settle();
+  const tick = async (): Promise<void> => {
+    await settle();
+    await new Promise((r) => setImmediate(r));
+    await intake.settled();
+  };
+  const rowOf = (title: string) => items.list({ projectId: 'p1' }).find((i) => i.title === title);
+  await shared.setMyIntake('p1', { mode: 'agent', agent: 'backend' });
+
+  // This person's own agent files a follow-up assigned to them
+  const own = items.create('p1', { title: 'Follow-up', status: 'todo', assignees: [{ kind: 'person' }] }, { actor: { kind: 'agent', role: 'developer' } });
+  await tick();
+  assert.equal(intake.arrival(own.id)?.outcome, 'waiting');
+  assert.match(intake.arrival(own.id)?.detail ?? '', /an agent assigned it/);
+  // Ana's agent creates one assigned to this person, and assigns another
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: "Her agent's", status: 'todo', assignees: [ME] } }, { person: ANA, device: ANA_DEVICE, chat: 'her-chat' });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Hers', status: 'todo' } });
+  await tick();
+  const herAgents = rowOf("Her agent's");
+  assert.ok(herAgents);
+  assert.equal(intake.arrival(herAgents.id)?.outcome, 'waiting');
+  const hers = rowOf('Hers');
+  assert.ok(hers?.sharedId);
+  daemon.remote(meshProject, { type: 'item.set', item: hers.sharedId, field: 'assignees', value: [ME] }, { person: ANA, device: ANA_DEVICE, chat: 'her-chat' });
+  await tick();
+  assert.equal(intake.arrival(hers.id)?.outcome, 'waiting');
+  // Under a flow intake too
+  await shared.setMyIntake('p1', { mode: 'flow' });
+  const flowOwn = items.create('p1', { title: 'Flow follow-up', status: 'todo', assignees: [{ kind: 'person' }] }, { actor: { kind: 'agent', role: 'developer' } });
+  await tick();
+  assert.equal(intake.arrival(flowOwn.id)?.outcome, 'waiting');
+  assert.deepEqual(started, []);
+  assert.deepEqual(flowed, []);
+
+  // A person's assignment still starts it: Ana herself, then this person by hand
+  await shared.setMyIntake('p1', { mode: 'agent', agent: 'backend' });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'From Ana herself', status: 'todo', assignees: [ME] } });
+  await tick();
+  const fromAna = rowOf('From Ana herself');
+  assert.ok(fromAna);
+  assert.equal(intake.arrival(fromAna.id)?.outcome, 'agent');
+  const byHand = items.create('p1', { title: 'By hand', status: 'todo' });
+  items.update(byHand.id, { assignees: [{ kind: 'person' }] });
+  await tick();
+  assert.equal(intake.arrival(byHand.id)?.outcome, 'agent');
+  assert.deepEqual(started, [fromAna.id, byHand.id]);
   await intake.stop();
 });
 

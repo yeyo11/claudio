@@ -1114,7 +1114,11 @@ fn the_owners_policy_excludes_item_creates_on_every_replica() {
     let mut rng = Rng(25);
     let mut w = world(&mut rng);
     let (owner, ana) = (&w.devices[OWNER_A], &w.devices[2]);
-    // Ana creates on a replica that has not heard of the policy: judged at the entry it names
+    // Ana writes and the owner sees it; then she creates on a replica that has not heard of the
+    // policy: written before it, so judged at the entry it names
+    raw(&mut w.replicas[2], ana, None, Body::Post { text: "hello".into() }, 8_000);
+    let from = w.replicas[2].clone();
+    sync(&from, &mut w.replicas[OWNER_A]);
     let before = raw(&mut w.replicas[2], ana, None, new_item("before the policy", &[]), 9_000);
     let (out, _) = w.replicas[OWNER_A]
         .append_local(owner, vec![policy_req("owner", &[], true, "nobody", &[])], None, 10_000)
@@ -1218,7 +1222,10 @@ fn arrival_assigns_new_items_alike_on_every_replica() {
     let named =
         raw(&mut w.replicas[2], ana, None, new_item("named", &[("assignees", json!([bea_p]))]), 11_002);
 
-    // Then to Carl, Ana and Bea (a viewer is a member too); Carl is removed after it
+    // Then to Carl, Ana and Bea (a viewer is a member too), once the owner has seen Ana's creates;
+    // Carl is removed after it
+    let from = w.replicas[2].clone();
+    sync(&from, &mut w.replicas[OWNER_A]);
     w.replicas[OWNER_A]
         .append_local(
             owner,
@@ -1440,7 +1447,9 @@ fn decisions_are_approved_and_superseded_alike_on_every_replica() {
         },
         10_001,
     );
-    // The owner restricts approval to Ana and himself, two approvals needed
+    // The owner sees it, then restricts approval to Ana and himself, two approvals needed
+    let from = w.replicas[2].clone();
+    sync(&from, &mut w.replicas[OWNER_A]);
     w.replicas[OWNER_A]
         .append_local(owner, vec![approval_req("people", &[&ana.person], Some(2))], None, 11_000)
         .unwrap();
@@ -1628,4 +1637,96 @@ fn memory_writes_are_checked_before_anything_is_signed() {
     assert_eq!(last["type"], json!("project.approval"));
     assert_eq!(last["approvers"], json!("owner"));
     assert_eq!(members["members"].as_array().unwrap().len(), 4);
+}
+
+/// Security review of phase 3, finding 1: an op is judged by the rules at the membership entry it
+/// names, and its writer chooses that entry. A rule records the heads the owner had seen, so naming
+/// an entry from before it brings the older rule back only for what was written before it.
+#[test]
+fn naming_an_entry_before_the_owners_rules_does_not_bring_the_old_rules_back() {
+    let mut rng = Rng(41);
+    let mut w = world(&mut rng);
+    let (owner, ana, carl) = (&w.devices[OWNER_A], &w.devices[2], &w.devices[CARL]);
+    // Carl writes, and the owner sees it; then one more create the owner has not seen yet
+    let seen = raw(&mut w.replicas[CARL], carl, None, Body::Post { text: "seen".into() }, 5_000);
+    let from = w.replicas[CARL].clone();
+    sync(&from, &mut w.replicas[OWNER_A]);
+    let in_flight = raw(&mut w.replicas[CARL], carl, None, new_item("in flight", &[]), 9_500);
+    // The owner: only the owner creates items, and only the owner approves the project's memory
+    w.replicas[OWNER_A]
+        .append_local(
+            owner,
+            vec![policy_req("owner", &[], true, "nobody", &[]), approval_req("owner", &[], Some(1))],
+            None,
+            10_000,
+        )
+        .unwrap();
+    // Ana hears it and writes a decision, which waits for the owner
+    let from = w.replicas[OWNER_A].clone();
+    sync(&from, &mut w.replicas[2]);
+    let (out, _) = w.replicas[2]
+        .append_local(ana, vec![entry_req(json!({"kind": "decision", "title": "Ana's"}))], None, 20_000)
+        .unwrap();
+    let ana_decision = out[0]["entry"].as_str().unwrap().to_string();
+    let ana_ops: Vec<Op> = w.replicas[2].missing_for(&BTreeMap::new());
+    assert!(w.replicas[CARL].ingest(ana_ops).refused.is_empty());
+    // Carl's daemon never takes the owner's new entries, so his ops keep naming the entry before the
+    // rules, and he signs what the rules refuse him
+    assert_ne!(w.replicas[CARL].chain.head(), w.replicas[OWNER_A].chain.head());
+    let late = raw(&mut w.replicas[CARL], carl, None, new_item("late", &[]), 20_001);
+    let approve = raw(
+        &mut w.replicas[CARL],
+        carl,
+        None,
+        Body::EntryApprove { entry: H::new(ana_decision.clone()) },
+        20_002,
+    );
+    let carls = raw(
+        &mut w.replicas[CARL],
+        carl,
+        None,
+        Body::EntryCreate {
+            fields: vec![("kind".into(), "\"decision\"".into()), ("title".into(), "\"Carl's\"".into())],
+        },
+        20_003,
+    );
+    // And from a device the owner never saw, its clock set back before the rules
+    let phone = me(&w.carl, "Carl's phone", false);
+    w.replicas[CARL].meta.clock = Hlc::new(9_000, 0);
+    let from_phone = raw(&mut w.replicas[CARL], &phone, None, new_item("from the phone", &[]), 9_000);
+    assert!(from_phone.at < Hlc::new(10_000, 0));
+
+    for p in [delivered_twice(&w, &mut rng), delivered_twice(&w, &mut rng)] {
+        assert_eq!(p.verdict_of(&seen), Verdict::Effective);
+        assert_eq!(p.verdict_of(&in_flight), Verdict::Effective, "written before the rules");
+        assert_eq!(p.verdict_of(&late), Verdict::Excluded("intake-closed"));
+        assert_eq!(p.verdict_of(&from_phone), Verdict::Excluded("intake-closed"));
+        assert_eq!(p.verdict_of(&approve), Verdict::Excluded("not-an-approver"));
+        let state = p.state_json(None);
+        let theirs = memory(&state, &ana_decision);
+        assert_eq!(theirs["status"], json!("proposed"));
+        assert_eq!(theirs["approvals"], json!([]));
+        let his = memory(&state, &carls.id());
+        assert_eq!(his["status"], json!("proposed"), "his own decision does not approve itself");
+        assert_eq!(his["required"], json!(1));
+        assert_eq!(his["approvals"], json!([]));
+        let titles: BTreeSet<&str> = state["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["fields"]["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(titles, BTreeSet::from(["in flight"]));
+    }
+    // The rules carry the heads they are judged by
+    let members = w.replicas[OWNER_A].members_json();
+    let policy = members["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["type"] == json!("project.policy"))
+        .unwrap()
+        .clone();
+    let heads = policy["heads"].as_array().unwrap();
+    assert!(heads.iter().any(|h| h["device"] == json!(carl.device) && h["seq"] == json!(2)), "{heads:?}");
 }

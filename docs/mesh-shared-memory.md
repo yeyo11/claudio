@@ -83,11 +83,16 @@ rule a member's own decision binds when they write it, as the local journal alwa
 The daemon works the status out in its projection, from the set of ops it holds, so every replica agrees
 whatever order the ops came in:
 
-- The author's own approval counts when they are an approver at the chain entry their op names.
-- Each `entry.approve` op counts once per person. It is effective only from an approver at the entry
-  it names (`not-an-approver` otherwise) and never from a chat (`approval-by-a-chat`).
-- An entry is `approved` once the approvals reach the `required` of the rule in force where the entry
-  was written. A later rule does not change what an older entry needs.
+- **The rule in force for an op** is the rule at the chain entry it names, unless a later rule
+  already held when it was written: a rule records the heads the owner held, as a removal does
+  ([mesh-projects.md](mesh-projects.md#the-intake-policy)). Naming an old entry does not bring an old
+  rule back ([security review](mesh-shared-projects.md#security-review-the-rest-of-phase-3), finding 1).
+- The author's own approval counts when they are an approver under the rule in force for their
+  `entry.create`.
+- Each `entry.approve` op counts once per person. It is effective only from an approver under the
+  rule in force for it (`not-an-approver` otherwise) and never from a chat (`approval-by-a-chat`).
+- An entry is `approved` once the approvals reach the `required` of the rule in force for its
+  `entry.create`. A later rule does not change what an older entry needs.
 - An approved decision whose `supersedes` names another decision marks that one `superseded`.
 
 **Agents.** Nothing an agent proposes enters shared memory until a person approves it (plan §6.2). An
@@ -202,6 +207,9 @@ their ids.
   - `decisions_are_approved_and_superseded_alike_on_every_replica`: any delivery order gives one
     status, the same approvals and the same supersession; the excluded agent and non-approver ops;
   - `memory_writes_are_checked_before_anything_is_signed`;
+  - `naming_an_entry_before_the_owners_rules_does_not_bring_the_old_rules_back`: an approval and a
+    self-approving decision from a daemon that names the entry before the owner's rule are judged by
+    the rule ([security review](mesh-shared-projects.md#security-review-the-rest-of-phase-3));
   - memory ops in the random convergence test.
 - `op.rs`: `memory_entries_and_approvals_are_checked_by_their_shape`.
 - `packages/core/test/shared-projects.test.ts` (fake daemon):
