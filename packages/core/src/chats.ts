@@ -3,7 +3,7 @@ import type { ChatProcess } from './chat-process.ts';
 import { ParkedProcess } from './parked/process.ts';
 import { ParkedProcesses } from './parked/registry.ts';
 import { CliProcessStore } from './parked/store.ts';
-import { ChatNotFoundError, ChatRefusal, DeliveryRefusal, isTransientRefusal, MemoryRefusal, QueueYieldRefusal, RunSlotRefusal } from './chat-errors.ts';
+import { ChatNotFoundError, ChatRefusal, DeliveryRefusal, isTransientRefusal, MemoryRefusal, QueueYieldRefusal, RunSlotRefusal, SessionHeldRefusal } from './chat-errors.ts';
 import { allowsAccount, creditsCapReached, creditsMayPay, creditsSettingOf, DEFAULT_ID, isOut, outUntil, overageHint, planSpent, readingFromEvent, type AccountRef, type AccountStore, type Choice, type ChooseOptions, type Reading } from '@claudio/accounts';
 import { NO_PROJECT, noRoomWords, ProjectActivity } from './project-activity.ts';
 import { ChatTokenStore } from './security/chat-tokens.ts';
@@ -167,7 +167,7 @@ export class AccountSwitchRefusal extends Error {
   }
 }
 
-export { ChatNotFoundError, ChatRefusal, DeliveryRefusal, isTransientRefusal, MemoryRefusal, QueueYieldRefusal, RunSlotRefusal } from './chat-errors.ts';
+export { ChatNotFoundError, ChatRefusal, DeliveryRefusal, isTransientRefusal, MemoryRefusal, QueueYieldRefusal, RunSlotRefusal, SessionHeldRefusal } from './chat-errors.ts';
 
 /**
  * Replays of a turn lost to a limit on no new account, between two turns that went through: a second
@@ -2924,10 +2924,7 @@ export class ChatManager extends EventEmitter {
     if (chat.alive) throw new ChatRefusal('the chat already has a live process');
     const holders = this.sessionHolders(chat);
     if (holders.length) {
-      throw new ChatRefusal(
-        `session ${chat.id} is still running in process ${holders.join(', ')}, which this chat does not track; ` +
-          'a second process would carry on the same conversation beside it. Wait for it to finish, or stop it first.',
-      );
+      throw new SessionHeldRefusal(chat.id, holders);
     }
     // D9: a start, a resume or a respawn whose folder is gone is refused; nothing creates it again
     if (!existsSync(chat.cwd)) throw cwdMissing(chat.cwd, chat.opts.apiPolicy?.workspaceId ?? null);

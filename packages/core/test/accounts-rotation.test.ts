@@ -12,6 +12,7 @@ import { EventBus, type ClaudioEventInput } from '../src/events.ts';
 import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
 import { defaultProvidersSettings, defaultRotationSettings } from '../src/providers/settings.ts';
 import { ProviderRotation, RunNowRefusal } from '../src/rotation.ts';
+import { SessionHeldRefusal } from '../src/chat-errors.ts';
 import { tempConfig } from './helpers.ts';
 
 // Several accounts over the fake Claude: the account a process runs on, the limit path (move to
@@ -28,7 +29,7 @@ interface Spawn {
   authToken: string | null;
 }
 
-async function rig(opts: { work?: ChatWork | null; limited?: (ids: Record<string, string>) => string[]; expired?: (ids: Record<string, string>) => string[]; lite?: (ids: Record<string, string>) => string[]; resetsIn?: number; pollMs?: number; resolvedModel?: string } = {}) {
+async function rig(opts: { work?: ChatWork | null; limited?: (ids: Record<string, string>) => string[]; expired?: (ids: Record<string, string>) => string[]; lite?: (ids: Record<string, string>) => string[]; resetsIn?: number; pollMs?: number; claimMs?: number; resolvedModel?: string } = {}) {
   const config = { ...tempConfig(), claudeBin: FAKE_CLAUDE };
   const db = new Db(config);
   let live: ChatManager | null = null;
@@ -74,6 +75,7 @@ async function rig(opts: { work?: ChatWork | null; limited?: (ids: Record<string
     ...(opts.work ? { work: () => opts.work ?? null } : {}),
     accountsChanged: (listener) => store.onChange(listener),
     pollMs: opts.pollMs ?? 20,
+    ...(opts.claimMs ? { claimMs: opts.claimMs } : {}),
     slackMs: 0,
     // Read at each call, as the chats and the accounts read it: left out, the rotation keeps the real
     // `Date.now` it was built with, and a test that freezes `Date` froze only the readings, so a slow
@@ -748,6 +750,37 @@ test('new work starts on the preferred account, a pin still wins, and settings.o
     const ordered = r.chats.start({ prompt: 'three', name: 'ordered', keepAlive: false });
     await r.chats.exited(ordered.id);
     assert.equal(r.chats.accountOf(ordered.id), r.ids.b);
+  } finally {
+    r.close();
+  }
+});
+
+// ---------- the incident of 2026-12-17 (docs/reports/limit-no-rotation-2026-12-17.md) ----------
+
+test("a person's chat whose move is refused while its last process still holds the session waits, says why, and goes on with the account that has room", async () => {
+  const r = await rig({ limited: (d) => [d[DEFAULT_ID] ?? ''], claimMs: 150 });
+  try {
+    // The CLI of the process the limit stopped is still winding down for the first two tries
+    const replay = r.chats.replayLastTurn.bind(r.chats);
+    let refusals = 0;
+    r.chats.replayLastTurn = (chatId: string, account?: string, stored?: Parameters<typeof replay>[2]) => {
+      if (refusals < 2) {
+        refusals++;
+        throw new SessionHeldRefusal(chatId, [424242]);
+      }
+      return replay(chatId, account, stored);
+    };
+    const chat = r.chats.start({ prompt: 'hello', name: 'held', keepAlive: false });
+    await waitFor(() => r.chats.accountOf(chat.id) === r.ids.a && r.spawns().length === 2, 30_000, () => r.db.providerMoves({ chatId: chat.id }).map((m) => [m.state, m.reason]));
+    const moves = r.db.providerMoves({ chatId: chat.id });
+    assert.equal(moves.length, 1, 'one wait held the chat while the session was let go');
+    assert.equal(moves[0]?.state, 'resumed', 'never ended failed: the refusal passes by itself');
+    assert.match(moves[0]?.reason ?? '', /cannot start yet/);
+    assert.ok(refusals >= 2, 'it tried again after the refusal');
+    assert.deepEqual(r.db.rotationEvents().map((e) => [e.event, e.from, e.to]), [['switch', DEFAULT_ID, r.ids.a]]);
+    const notices = r.chats.events(chat.id).flatMap((e) => (e.kind === 'notice' && e.text ? [e.text] : []));
+    assert.ok(notices.some((t) => /Another account has room, but the turn cannot start yet/.test(t)), `the chat says why it waits: ${JSON.stringify(notices)}`);
+    assert.ok(!notices.some((t) => /send it again|Handling the usage limit failed/.test(t)), 'and never asks the person to send it again');
   } finally {
     r.close();
   }

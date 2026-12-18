@@ -156,6 +156,8 @@ export class ParkedProcess extends EventEmitter implements ChatProcess {
   private delivered: number;
   private punched: number;
   private cliKnown: ProcessIdentity | null = null;
+  /** When the wrapper started (clock ticks after boot): a CLI the wrapper named is no older than it */
+  private readonly wrapperStarted: number | null;
   private turnOpen: boolean;
   private closing = false;
   private closed = false;
@@ -175,6 +177,7 @@ export class ParkedProcess extends EventEmitter implements ChatProcess {
     this.cliGoneMs = init.cliGoneMs ?? 30_000;
     this.turnOpen = init.turnOpen ?? false;
     this.cliKnown = init.cli ?? null;
+    this.wrapperStarted = init.wrapper?.started ?? (this.pid !== undefined ? (processEntry(this.pid)?.started ?? null) : null);
     this.stdin = new ParkedInput(
       init.fifo,
       (seq, line) => {
@@ -236,8 +239,14 @@ export class ParkedProcess extends EventEmitter implements ChatProcess {
       return null;
     }
     const entry = Number.isInteger(pid) && pid > 0 ? processEntry(pid) : null;
-    // Its parent is the wrapper: a pid read late enough to have been reused is somebody else's
-    if (!entry || entry.ppid !== this.pid) return null;
+    if (!entry) return null;
+    // Its parent is the wrapper: a pid read late enough to have been reused is somebody else's. Once
+    // the wrapper is gone the CLI has a new parent, and only its start tells it from a stranger: a pid
+    // reused by a process that started after the wrapper is the one case left, and it cannot happen
+    // while the CLI the file names is still running, which is the only case that matters here
+    const child = entry.ppid === this.pid;
+    const orphan = !child && this.wrapperStarted !== null && entry.started >= this.wrapperStarted && (this.pid === undefined || processEntry(this.pid) === null);
+    if (!child && !orphan) return null;
     this.cliKnown = { pid, started: entry.started };
     this.ledger.cli(this.id, this.cliKnown);
     return this.cliKnown;
@@ -307,6 +316,10 @@ export class ParkedProcess extends EventEmitter implements ChatProcess {
   listen(onOut: (line: string) => void, onErr: (line: string) => void): void {
     this.out = new FileTail(this.file('output'), this.delivered, (line, end) => {
       this.delivered = end;
+      // The wrapper names the CLI just after starting it, so the look at the start below is often
+      // too early; a line from the CLI means the name is written. Known, the CLI is what its end
+      // waits for: unknown, the end was taken from the wrapper's alone, while the CLI still ran
+      if (!this.cliKnown) this.cli();
       onOut(line);
     });
     this.err = new FileTail(this.file('errors'), 0, (line) => onErr(line));
