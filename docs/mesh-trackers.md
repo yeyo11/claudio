@@ -242,7 +242,10 @@ it changed:
 ## Security review
 
 An independent review of this phase found one high, five medium and six low issues, fixed on
-2026-12-19. Each fix has a test, named below.
+2026-12-19. Each fix has a test, named below. They were checked by reverting every fix at once
+(keeping the new names) and running the core's tests: each finding's tests failed, except two that
+test additions the revert left in place (the scope grammar, and an unresponsive owner going stale),
+which the finding's other test covers.
 
 | # | Finding | Fix | Test |
 | --- | --- | --- | --- |
