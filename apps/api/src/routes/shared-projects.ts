@@ -1,0 +1,48 @@
+import type { FastifyPluginAsync } from 'fastify';
+import type { Core } from '@claudio/core';
+import type { JoinSharedProjectResult, SharedProject, SharedProjectInvite, SharedProjectTicket, SharedProjectView } from '@claudio/shared';
+import { meshErrors } from './me.ts';
+
+/*
+ * Shared projects (docs/mesh-shared-projects.md): sharing a project through the mesh, invites,
+ * joining from a ticket, members and their roles, and leaving. The person's only: every route is
+ * `person`, so a chat's token is refused, reads included. A shared project's items are edited through
+ * the work item routes as any other project's.
+ */
+export const sharedProjectRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core }) => {
+  meshErrors(app);
+  const shared = core.sharedProjects;
+
+  app.get('/shared-projects', (): Promise<SharedProject[]> => shared.list());
+
+  app.post<{ Body: unknown }>('/shared-projects/inspect', (req): Promise<SharedProjectTicket> => shared.inspect(req.body));
+
+  app.post<{ Body: unknown }>('/shared-projects/join', async (req, reply) => {
+    const joined: JoinSharedProjectResult = await shared.join(req.body);
+    return reply.status(201).send(joined);
+  });
+
+  app.get<{ Params: { id: string } }>('/projects/:id/sharing', (req): Promise<SharedProjectView> => shared.sharing(req.params.id));
+
+  app.post<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing', async (req, reply) => {
+    const project: SharedProject = await shared.share(req.params.id, req.body);
+    return reply.status(201).send(project);
+  });
+
+  app.delete<{ Params: { id: string } }>('/projects/:id/sharing', (req): Promise<SharedProjectView> => shared.leave(req.params.id));
+
+  app.post<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/invites', async (req, reply) => {
+    const invite: SharedProjectInvite = await shared.invite(req.params.id, req.body);
+    return reply.status(201).send(invite);
+  });
+
+  app.patch<{ Params: { id: string; person: string }; Body: unknown }>(
+    '/projects/:id/sharing/members/:person',
+    (req): Promise<SharedProject> => shared.setRole(req.params.id, req.params.person, req.body),
+  );
+
+  app.delete<{ Params: { id: string; person: string } }>(
+    '/projects/:id/sharing/members/:person',
+    (req): Promise<SharedProject> => shared.removeMember(req.params.id, req.params.person),
+  );
+};

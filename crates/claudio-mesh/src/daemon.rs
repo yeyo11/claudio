@@ -376,6 +376,7 @@ impl Daemon {
                 project::refs::round(self, &p.project).await
             }
             "project.syncStatus" => self.project_sync_status(params(p)?),
+            "project.leave" => self.project_leave(params(p)?).await,
             m if m.starts_with("project.") => self.project_call(m, p),
             "forward.open" | "forward.accept" => Err(RpcError::app(
                 "bad-params",
@@ -1946,6 +1947,20 @@ impl Daemon {
             .with_projects(|ps| ps.get(&id).map(|p| p.meta.remote.clone()))
             .ok_or_else(|| RpcError::app("no-such-project", "no such project"))?;
         Ok(self.sync.status_json(self, &id, remote))
+    }
+
+    /// `project.leave`: after any refs round of the project, so none writes into what is removed;
+    /// then the sync layer forgets it and every live session is checked again, so a peer this
+    /// device shared nothing else with is closed.
+    async fn project_leave(&self, p: project::ProjectParams) -> RpcResult {
+        let me = self.project_me()?;
+        let id = p.project.trim().to_ascii_lowercase();
+        let lock = self.sync.round_lock(&id);
+        let _round = lock.lock().await;
+        let answer = self.projects.lock().unwrap().leave(&me, &id)?;
+        self.sync.forget(&id);
+        self.sync.live.recheck(self);
+        Ok(answer)
     }
 
     /// The shared projects, under their lock (a leaf: take no other lock inside).

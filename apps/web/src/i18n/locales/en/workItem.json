@@ -117,6 +117,8 @@
     "unassigned": "Assignee removed",
     "assignedRole": "Assigned to",
     "assignedPerson": "Assigned to",
+    "assignees": "Assignees changed",
+    "assigneesCleared": "Assignees removed",
     "epic": "Added to the epic",
     "epicRemoved": "Taken out of the epic",
     "milestone": "Added to the milestone",

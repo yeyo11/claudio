@@ -415,6 +415,26 @@ export type MeshProjectAppend =
   | { type: 'member.remove'; person: string }
   | { type: 'member.role'; person: string; role: MeshProjectGivenRole };
 
+/** `project.ticket`: what an invite holds, checked as `project.join` checks it, without joining */
+export interface MeshProjectTicket {
+  project: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  invitee: string;
+  inviteeName: string;
+  role: MeshProjectGivenRole;
+  /** The owner's remote, without the user info of a URL */
+  remote: string | null;
+  issuedMs: number;
+  expiresMs: number;
+  expired: boolean;
+  /** Whether this device's person is the invitee; null before this device is enrolled */
+  forMe: boolean | null;
+  /** This device holds the project already */
+  joined: boolean;
+}
+
 /** What one request became: an op (and the item it is about) or a membership entry */
 export interface MeshProjectAppended {
   type: MeshProjectAppend['type'];
@@ -469,6 +489,10 @@ export interface MeshMethods {
   };
   /** Any device of the invited person; `remote` when its clone reaches the git remote by another URL */
   'project.join': { params: { ticket: string; remote?: string }; result: MeshProjectSummary };
+  /** Reads an invite without joining: the core finds the local checkout of its repository first */
+  'project.ticket': { params: { ticket: string }; result: MeshProjectTicket };
+  /** This device forgets a project it is a member of (never the owner's): its replica and its refs' repository */
+  'project.leave': { params: { project: string }; result: { project: string } };
   /** `chat` tags every op as an agent's: it never sets Done or writes membership */
   'project.append': { params: { project: string; ops: MeshProjectAppend[]; chat?: string }; result: { ops: MeshProjectAppended[]; hash: string } };
   'project.state': { params: { project: string }; result: MeshProjectState };
@@ -881,6 +905,22 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'project.create': isProjectSummary,
   'project.invite': shape<MeshMethods['project.invite']['result']>({ ticket: isString, expiresMs: isNumber, entry: nullable(isString) }),
   'project.join': isProjectSummary,
+  'project.ticket': shape<MeshProjectTicket>({
+    project: isString,
+    name: isString,
+    owner: isString,
+    ownerName: isString,
+    invitee: isString,
+    inviteeName: isString,
+    role: oneOf<MeshProjectGivenRole>('member', 'viewer'),
+    remote: nullable(isString),
+    issuedMs: isNumber,
+    expiresMs: isNumber,
+    expired: isBoolean,
+    forMe: nullable(isBoolean),
+    joined: isBoolean,
+  }),
+  'project.leave': shape<{ project: string }>({ project: isString }),
   'project.append': shape<MeshMethods['project.append']['result']>({ ops: arrayOf(isProjectAppended), hash: isString }),
   'project.state': isProjectState,
   'project.members': isProjectMembers,

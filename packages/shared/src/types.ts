@@ -2492,6 +2492,11 @@ export interface WorkItemActor {
   kind: WorkItemActorKind;
   /** The team role an agent acted as, once the Team module exists */
   role?: string | null;
+  /**
+   * In a shared project, the member who did it (or whose agent did) when it is not this device's
+   * person: their person id. Absent for this device's person.
+   */
+  person?: string;
 }
 
 /**
@@ -2577,6 +2582,7 @@ export type WorkItemChange =
   | 'priority'
   | 'labels'
   | 'assignee'
+  | 'assignees'
   | 'epic'
   | 'milestone'
   | 'criterion'
@@ -2857,6 +2863,11 @@ export interface WorkItem {
   /** Free text, in the order they were given */
   labels: string[];
   assignee: WorkItemAssignee | null;
+  /**
+   * The people it is assigned to, in a shared project: members, as person ids. Absent reads as none,
+   * and an item of a project that is not shared has none.
+   */
+  assignees?: string[];
   /** Always null for an epic: there is one level of hierarchy */
   epicId: string | null;
   /** The epic, filled in when read, so a card can show its label */
@@ -2942,6 +2953,8 @@ export interface CreateWorkItemRequest {
   priority?: WorkItemPriority;
   labels?: string[];
   assignee?: WorkItemAssignee | null;
+  /** Members of a shared project (person ids); refused on a project that is not shared */
+  assignees?: string[];
   /** Must name an epic of the same project; not allowed on an epic */
   epicId?: string | null;
   milestoneId?: string | null;
@@ -2966,6 +2979,8 @@ export interface UpdateWorkItemRequest {
   priority?: WorkItemPriority;
   labels?: string[];
   assignee?: WorkItemAssignee | null;
+  /** Members of a shared project (person ids), replacing the list; refused on a project that is not shared */
+  assignees?: string[];
   epicId?: string | null;
   milestoneId?: string | null;
   /** Replaces the whole checklist, in this order */
@@ -9454,6 +9469,146 @@ export interface MeshProfileEvent extends ClaudioEventBase {
   notApplied: number;
 }
 
+// ---------- Shared projects (docs/mesh-shared-projects.md) ----------
+
+/** A person's place in a shared project: one owner, members who write, viewers who read */
+export type SharedProjectRole = 'owner' | 'member' | 'viewer';
+
+/** The roles an invite or a change of role gives: there is one owner */
+export type SharedProjectGivenRole = Exclude<SharedProjectRole, 'owner'>;
+
+/** Someone who is or was a member, along the owner's signed membership chain */
+export interface SharedProjectMember {
+  /** Their person id: 64 hexadecimal characters */
+  person: string;
+  name: string;
+  /** Null once removed */
+  role: SharedProjectRole | null;
+  addedAt: string;
+  removedAt: string | null;
+  /** The devices of theirs whose operations this device holds */
+  devices: Array<{ device: string; name: string }>;
+  /** This device's person */
+  me: boolean;
+}
+
+/** A Claudio project shared with other people: its board is the projection of the shared operation log */
+export interface SharedProject {
+  projectId: string;
+  /** The shared project's id in the mesh: the same on every member's device */
+  meshProject: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  /** This person's role now; null once the owner removed them */
+  role: SharedProjectRole | null;
+  /** The git remote whose refs carry the log; null when it is shared live only */
+  remote: string | null;
+  /** Equal on two devices exactly when they show the same board */
+  hash: string;
+  /** Items of the shared board */
+  items: number;
+  members: SharedProjectMember[];
+  /** When this device shared or joined it */
+  since: string;
+}
+
+/** `GET /projects/:id/sharing`: whether the project is shared, and with whom */
+export interface SharedProjectView {
+  projectId: string;
+  shared: SharedProject | null;
+}
+
+/** `POST /projects/:id/sharing`: share a project through one of its repository's remotes */
+export interface ShareProjectRequest {
+  /** The remote's name; `upstream`, then `origin`, then the only one by default */
+  remote?: string;
+}
+
+/** `POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them */
+export interface InviteToSharedProjectRequest {
+  /** Their person id, as their own Claudio shows it (`GET /me`) */
+  person: string;
+  /** How they are shown to the members */
+  name: string;
+  /** `member` by default */
+  role?: SharedProjectGivenRole;
+  /** How long the ticket can be redeemed: 7 days by default, 30 at most */
+  ttlMs?: number;
+}
+
+/** A ticket for one person only: it admits no one else, so a leaked one lets no one in */
+export interface SharedProjectInvite {
+  ticket: string;
+  person: string;
+  name: string;
+  role: SharedProjectGivenRole;
+  expiresAt: string;
+}
+
+/** `PATCH /projects/:id/sharing/members/:person`: the owner changes someone's role */
+export interface UpdateSharedProjectMemberRequest {
+  role: SharedProjectGivenRole;
+}
+
+/** `POST /shared-projects/inspect` and `/join`: a ticket someone handed over */
+export interface SharedProjectTicketRequest {
+  ticket: string;
+}
+
+/** `POST /shared-projects/join`: `projectId` picks the checkout when several projects are one */
+export interface JoinSharedProjectRequest extends SharedProjectTicketRequest {
+  projectId?: string;
+}
+
+/** A local project that is a checkout of a ticket's repository */
+export interface SharedProjectCheckout {
+  projectId: string;
+  name: string;
+  path: string;
+  /** Already shared, with this or another shared project */
+  shared: boolean;
+}
+
+/** `POST /shared-projects/inspect`: what a ticket holds, checked as joining checks it, without joining */
+export interface SharedProjectTicket {
+  meshProject: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  invitee: string;
+  inviteeName: string;
+  role: SharedProjectGivenRole;
+  remote: string | null;
+  expiresAt: string;
+  expired: boolean;
+  /** Whether this device's person is the invitee; null before this device is enrolled */
+  forMe: boolean | null;
+  /** The local project it is joined to already, if any */
+  joinedAs: string | null;
+  /** The local projects that are checkouts of its repository: joining maps the shared project onto one */
+  checkouts: SharedProjectCheckout[];
+}
+
+/** `POST /shared-projects/join`: the shared project, mapped onto its local checkout */
+export interface JoinSharedProjectResult {
+  shared: SharedProject;
+  /** Items the local project had, now shared on the board as well */
+  itemsShared: number;
+}
+
+/**
+ * A shared project changed here: shared, joined or left on this device, its members or roles, or its
+ * board from other members' operations (`board`, after the local rows were updated and their
+ * `workitem.*` events emitted). Read `GET /projects/:id/sharing` again.
+ */
+export interface MeshProjectEvent extends ClaudioEventBase {
+  type: 'mesh.project';
+  projectId: string;
+  meshProject: string;
+  change: 'shared' | 'joined' | 'left' | 'members' | 'board';
+}
+
 // ---------- Terminal: the person's own shell ----------
 
 /** What a terminal is opened in: a project's directory or worktree, a chat's working directory, or the workspace where chats outside any project run. */
@@ -10474,6 +10629,7 @@ export type ClaudioEvent =
   | MeshPresenceEvent
   | MeshEnrolEvent
   | MeshProfileEvent
+  | MeshProjectEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent

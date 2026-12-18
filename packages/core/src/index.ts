@@ -121,6 +121,7 @@ import { canBranch, existingItemWorktree, itemWorktree, orchestrationDraft, star
 import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
 import { MeshHost } from './mesh-host.ts';
+import { SharedProjects } from './shared-projects.ts';
 import { claudioDocuments, cliExec, profileSecrets, type ProfileWiring } from './mesh/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
@@ -335,7 +336,8 @@ export { MergeError } from './hosts/merge-service.ts';
 export { OrchestrationPullRequestError } from './orchestration-pull-requests.ts';
 export { projectExportFilename, projectToJson, projectToMarkdown } from './project-export.ts';
 export { Db, MAX_AUDIT_PATH } from './db.ts';
-export { WorkItemError, type WorkItemCommentContext } from './work-items.ts';
+export { WorkItemError, type SharedItemSnapshot, type SharedItemsPolicy, type WorkItemCommentContext } from './work-items.ts';
+export { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectsOptions } from './shared-projects.ts';
 export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
 export { AuthStore, DESKTOP_ACTOR, SERVER_ACTOR_PREFIX, isServerActor, serverActor, parseServerLinkHub, serverLinksNeedAuth, type ServerLinkHub, type ServerTokenInfo } from './security/auth.ts';
@@ -509,6 +511,8 @@ export class Core {
   readonly lan: LanListener;
   /** The person and their devices, over the `claudio-mesh` daemon it runs (docs/people.md) */
   readonly mesh: MeshHost;
+  /** Projects shared with other people through the mesh, their boards kept equal to the shared log (docs/mesh-shared-projects.md) */
+  readonly sharedProjects: SharedProjects;
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
   readonly identity: ServerIdentity;
   /** The servers this Claudio drives as a hub: `servers.json`, their tokens in the vault, the gateway's targets (docs/plans/claudio-servers.md, §4.2) */
@@ -1235,6 +1239,8 @@ export class Core {
       emit: (event) => this.events.emit(event),
       linkState: (link) => this.workItemLinkState(link),
       decisions: this.decisions,
+      // Built with the mesh, below: nothing writes an item before the constructor ends
+      shared: (projectId) => this.sharedProjects.policy(projectId),
     });
     this.documents = new DocumentService({
       items: this.workItems,
@@ -1869,6 +1875,21 @@ export class Core {
     // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
     this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
+    this.sharedProjects = new SharedProjects({
+      dataDir: config.dataDir,
+      db: this.db,
+      mesh: this.mesh,
+      items: this.workItems,
+      project: (id) => {
+        const record = this.projectStore.get(id);
+        return record ? { id: record.id, name: record.name, path: record.path } : null;
+      },
+      projects: () => this.projectStore.list().map((record) => ({ id: record.id, name: record.name, path: record.path })),
+      observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+    });
+    this.sharedProjects.start();
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,
@@ -4277,7 +4298,8 @@ export class Core {
     this.retention?.stop();
     const terminals = this.terminals.shutdown();
     // Closes the daemon's stdin and waits for it to exit; it removes its own socket
-    const mesh = this.mesh.stop();
+    // What the shared projects were sending reaches the daemon before it stops
+    const mesh = this.sharedProjects.stop().then(() => this.mesh.stop());
     this.workspaces.close();
     const chats = this.runtime.stopAll();
     // Each writes its last rows on its way out (the shells that ended, the evals cut short, a chat's

@@ -175,6 +175,12 @@ impl Sync {
         self.rounds.lock().unwrap().entry(project.to_string()).or_default().clone()
     }
 
+    /// A project this device left: its state goes, so no background round runs for it.
+    pub fn forget(&self, project: &str) {
+        self.states.lock().unwrap().remove(project);
+        self.rounds.lock().unwrap().remove(project);
+    }
+
     pub fn mark_dirty(&self, project: &str) {
         self.with_state(project, |s| {
             s.dirty_since.get_or_insert_with(Instant::now);

@@ -271,6 +271,8 @@
     "test/settings-registry.test.ts": 6.6,
     "test/setup-logins.test.ts": 1.9,
     "test/share-key.test.ts": 0.6,
+    "test/shared-projects-daemon.test.ts": 15.0,
+    "test/shared-projects.test.ts": 2.0,
     "test/spend.test.ts": 5.2,
     "test/storage.test.ts": 0.2,
     "test/stream-golden.test.ts": 2.8,

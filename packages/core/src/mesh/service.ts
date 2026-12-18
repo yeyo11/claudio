@@ -50,6 +50,9 @@ export interface MeshServiceStatus {
 }
 
 /** An event for the routes: the daemon's (never `identity.keys`), and the service's own status */
+/** The daemon's methods of shared projects */
+export type MeshProjectMethod = Extract<MeshMethod, `project.${string}`>;
+
 export type MeshServiceEvent = Exclude<MeshEvent, { event: 'identity.keys' }> | { event: 'status'; params: MeshServiceStatus };
 
 type MeshVault = Pick<SecretVault, 'get' | 'set' | 'sealed'>;
@@ -264,6 +267,13 @@ export class MeshService {
   /** The person confirmed a guard's value on this device (`op`); null withdraws the confirmation */
   confirmProfile(item: string, op: string | null): Promise<MeshProfileSwitches> {
     return this.call('profile.confirm', { item, op });
+  }
+
+  // ---------- Shared projects (docs/mesh-projects.md, docs/mesh-shared-projects.md) ----------
+
+  /** One of the daemon's `project.*` methods, for the core's shared projects */
+  project<M extends MeshProjectMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
+    return this.call(method, params);
   }
 
   // ---------- Inside ----------

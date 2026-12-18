@@ -162,6 +162,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.presence': true,
   'mesh.enrol': true,
   'mesh.profile': true,
+  'mesh.project': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -534,7 +535,8 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'mesh.presence':
     case 'mesh.enrol':
     case 'mesh.profile':
-      // No page reads the mesh yet: the Me page (#268) adds what each one refreshes
+    case 'mesh.project':
+      // No page reads the mesh yet: the Me page (#268) and the shared board's screens add what each one refreshes
       return [];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet

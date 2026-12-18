@@ -117,6 +117,8 @@
     "unassigned": "Responsable quitado",
     "assignedRole": "Asignada a",
     "assignedPerson": "Asignada a",
+    "assignees": "Personas asignadas cambiadas",
+    "assigneesCleared": "Personas asignadas quitadas",
     "epic": "Añadida a la épica",
     "epicRemoved": "Sacada de la épica",
     "milestone": "Añadida al hito",

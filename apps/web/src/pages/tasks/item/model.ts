@@ -115,6 +115,9 @@ export function historyLine(entry: Pick<WorkItemHistoryEntry, 'change' | 'from' 
       return to.kind === 'role'
         ? { key: 'history.assignedRole', values: { role: to.role }, strong: 'role', icon: 'edit' }
         : { key: 'history.assignedPerson', values: {}, strong: 'person', icon: 'edit' };
+    case 'assignees':
+      // Members of a shared project, by person id: the shared board's screens will name them
+      return Array.isArray(to) && to.length ? { key: 'history.assignees', values: {}, icon: 'edit' } : { key: 'history.assigneesCleared', values: {}, icon: 'edit' };
     case 'epic':
       if (isRef(to)) return { key: 'history.epic', values: { to: to.label }, strong: 'to', icon: 'edit' };
       return { key: 'history.epicRemoved', values: { from: isRef(from) ? from.label : '' }, strong: 'from', icon: 'edit' };
