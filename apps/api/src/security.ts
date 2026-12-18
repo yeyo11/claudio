@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, isServerActor, type Core, type RuntimeHosts } from '@claudio/core';
+import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, isServerActor, sensitiveRead, type Core, type RuntimeHosts } from '@claudio/core';
 import type { AuthMode, ChatOrigin, HostRefusal } from '@claudio/shared';
 import { allowedOrigin } from './origins.ts';
 import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
@@ -84,9 +84,31 @@ const GATEWAY_QUERY_TOKEN = [...QUERY_TOKEN].map((route) => new RegExp(`^/api/se
  */
 const GATEWAY_SOCKET = /^\/api\/servers\/[^/]+\/api\/terminals\/[^/]+\/socket$/;
 
+/**
+ * The device gateway (`routes/forward.ts`) relays another device's `QUERY_TOKEN` routes the same way,
+ * and its terminal socket by a ticket it checks itself (docs/mesh-devices.md)
+ */
+const FORWARD_GET = 'GET /forward/:device/*';
+const FORWARD_QUERY_TOKEN = [...QUERY_TOKEN].map((route) => new RegExp(`^/api/forward/[0-9a-fA-F]{64}/api${(route.split(' ')[1] ?? '').replace(/:[A-Za-z]+/g, '[^/]+')}$`));
+const FORWARD_SOCKET = /^\/api\/forward\/[0-9a-fA-F]{64}\/api\/terminals\/[^/]+\/socket$/;
+
 function acceptsQueryToken(route: string | null, path: string): boolean {
   if (route === null) return false;
-  return QUERY_TOKEN.has(route) || (route === GATEWAY_GET && GATEWAY_QUERY_TOKEN.some((pattern) => pattern.test(path)));
+  return (
+    QUERY_TOKEN.has(route) ||
+    (route === GATEWAY_GET && GATEWAY_QUERY_TOKEN.some((pattern) => pattern.test(path))) ||
+    (route === FORWARD_GET && FORWARD_QUERY_TOKEN.some((pattern) => pattern.test(path)))
+  );
+}
+
+/**
+ * Who a request mounted in-process acts as: one another of the person's devices forwarded
+ * (`device:<id>`, the daemon's claim) or one an aggregated view asked this device as the person who
+ * called it. Only the process's own `inject` can carry it (`routes/forwarded.ts`); null for anything
+ * else, a request from the network that names it included.
+ */
+export interface InProcessClaims {
+  take(req: FastifyRequest): string | null;
 }
 
 /**
@@ -648,7 +670,7 @@ export interface Guard {
   backoffKey(req: FastifyRequest): string;
 }
 
-export function registerSecurity(app: FastifyInstance, core: Core): Guard {
+export function registerSecurity(app: FastifyInstance, core: Core, claims?: InProcessClaims): Guard {
   // `null` and not a string: Fastify v5 refuses a shared reference, and the value is per request
   app.decorateRequest('actor', null);
   // The mode as it is when asked, for what has no `core` at hand (a hijacked stream); a getter, so
@@ -724,6 +746,27 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
     }
     // A CORS preflight carries no credential by definition, and answering it reveals nothing
     if (req.method === 'OPTIONS') return;
+    // Mounted in-process: who asks was proved before it got here (the daemon's claim for another
+    // device, the caller's own credential for an aggregated view), and no host, credential or
+    // origin of the network is in it. What a device may never do, and read-only, still hold
+    const claimed = claims?.take(req) ?? null;
+    if (claimed !== null) {
+      req.actor = claimed;
+      const forbidden = isDeviceActor(claimed) ? deviceForbidden(req.method, path) : null;
+      if (forbidden) {
+        void reply.status(forbidden.status).send({ error: forbidden.error, code: forbidden.code });
+        return reply;
+      }
+      if (core.security.readOnly && MUTATING.has(req.method)) {
+        const claimedRoute = apiRoute(req);
+        // Read-only binds another device whole: none of its exceptions (turning it off among them) is theirs
+        if (isDeviceActor(claimed) || claimedRoute === null || !READ_ONLY_ALLOWED.has(claimedRoute)) {
+          void reply.status(405).send({ error: 'read-only mode is on: this wrapper accepts no changes.' });
+          return reply;
+        }
+      }
+      return;
+    }
     const route = apiRoute(req);
     const guarded = isGuarded(req.routeOptions.url, path);
     // A request no route took needs a credential, and there is nothing behind it to refuse a chat
@@ -774,7 +817,11 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
       return reply;
     }
     // A socket's ticket is its credential; the route checks it once the gate has had its say
-    const ticketed = route === TERMINAL_SOCKET || (route === GATEWAY_GET && req.headers.upgrade !== undefined && GATEWAY_SOCKET.test(path));
+    const ticketed =
+      route === TERMINAL_SOCKET ||
+      (route === GATEWAY_GET && req.headers.upgrade !== undefined && GATEWAY_SOCKET.test(path)) ||
+      // Only a real upgrade is ticketed: a plain GET that merely names one is authenticated as any GET
+      (route === FORWARD_GET && req.headers.upgrade !== undefined && /\bupgrade\b/i.test(String(req.headers.connection ?? '')) && FORWARD_SOCKET.test(path));
     if (ticketed && mode !== 'none') req.actor = 'anonymous';
     if (guarded && mode !== 'none' && !ticketed) {
       // Still audited when it is a write, and as what it was: nobody we could name
@@ -947,7 +994,9 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
   });
 
   app.addHook('onResponse', async (req, reply) => {
-    if (!MUTATING.has(req.method) || req.actor === 'webhook') return;
+    // Another device's reads of what holds the person's work or credentials whole are recorded as writes are
+    const deviceRead = isDeviceActor(req.actor) && sensitiveRead(req.method, pathOf(req.url));
+    if ((!MUTATING.has(req.method) && !deviceRead) || req.actor === 'webhook') return;
     const path = pathOf(req.url);
     const anonymous = req.actor === 'anonymous';
     // A refused spelling of a path is a refusal like the others, whatever it looked like

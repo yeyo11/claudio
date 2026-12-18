@@ -56,6 +56,8 @@ const ROOT_TYPES = [
   // Mesh coordination (docs/mesh-coordination.md)
   'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
   'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
+  'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
+  'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets

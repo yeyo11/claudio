@@ -4753,6 +4753,21 @@
           "null"
         ],
         "description": "The local day (`YYYY-MM-DD`) a person let this graph run past the daily spend cap; its tasks start until the day ends. Person only: a chat's token cannot grant it."
+      },
+      "placedFrom": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationPlacedFrom"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Set when another of the person's devices placed this graph's one task here"
+      },
+      "noPlacement": {
+        "type": "boolean",
+        "description": "Launched by a chat's token or by another device through the gateway: none of its tasks is ever placed on another device, and it may pin none (docs/mesh-placement.md)"
       }
     },
     "required": [
@@ -4856,6 +4871,10 @@
       "workItemId": {
         "type": "string",
         "description": "The work item this node works on, as a draft built from a selection names it. Launching links the node to the item, which then follows the node's status. Must be a work item of a project whose Board module is on, and at most one node per item."
+      },
+      "device": {
+        "type": "string",
+        "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
       },
       "status": {
         "$ref": "#/components/schemas/OrchestrationTaskStatus"
@@ -5005,6 +5024,24 @@
       "guardBlocks": {
         "type": "number",
         "description": "Tool calls the guard blocked in this task's runs; filled on read from `guard_events`"
+      },
+      "placement": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskPlacement"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back"
+      },
+      "previousPlacements": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OrchestrationTaskPlacement"
+        },
+        "description": "Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal"
       }
     },
     "required": [
@@ -5396,6 +5433,112 @@
       "person"
     ],
     "description": "Who sent a hint: a person from the health panel, or the Supervisor on its own under Active"
+  },
+  "OrchestrationTaskPlacement": {
+    "type": "object",
+    "properties": {
+      "placementId": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "pinned": {
+        "type": "boolean",
+        "description": "The task named the device (`device` in the graph spec)"
+      },
+      "reason": {
+        "type": "string",
+        "description": "Why this device, in a line"
+      },
+      "state": {
+        "$ref": "#/components/schemas/OrchestrationTaskPlacementState"
+      },
+      "baseCommit": {
+        "type": "string"
+      },
+      "remoteOrchestrationId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The orchestration and chat it runs as there: open them through the gateway, `/api/forward/<device>/api/…`"
+      },
+      "remoteChatId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "remoteStatus": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskStatus"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The task's status there, as last read"
+      },
+      "resultCommit": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "lastSeenAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When the device last answered for it"
+      },
+      "failures": {
+        "type": "number",
+        "description": "Reads in a row that failed; a device that stays silent is given up as `lost`"
+      },
+      "stopOwed": {
+        "type": "boolean",
+        "description": "The device has yet to acknowledge a stop: it is asked again until it does, or no longer knows the task"
+      },
+      "refsCleared": {
+        "type": "boolean",
+        "description": "Its refs were deleted from the remote; until then each end of the task tries again"
+      }
+    },
+    "required": [
+      "placementId",
+      "device",
+      "deviceName",
+      "pinned",
+      "reason",
+      "state",
+      "baseCommit",
+      "remoteOrchestrationId",
+      "remoteChatId",
+      "remoteStatus",
+      "resultCommit",
+      "lastSeenAt",
+      "failures"
+    ]
+  },
+  "OrchestrationTaskPlacementState": {
+    "type": "string",
+    "enum": [
+      "starting",
+      "running",
+      "delivering",
+      "delivered",
+      "failed",
+      "stopped",
+      "lost",
+      "returned"
+    ],
+    "description": "Where a task of a graph runs when placement sent it to another of the person's devices:\n- `starting`: the base is being pushed and the device asked to take it;\n- `running`: the device runs it, and this one follows it;\n- `delivering`: it finished there, and its result is being brought back;\n- `delivered`: its result is on the task's branch here;\n- `failed`, `stopped`: it ended there that way;\n- `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a   retry runs it here;\n- `returned`: it runs on this device after all: a retry after `lost`, or a device that could not take it."
   },
   "OrchestrationIntegration": {
     "type": "object",
@@ -6447,6 +6590,34 @@
     ],
     "description": "One commit, as `git log` reports it."
   },
+  "OrchestrationPlacedFrom": {
+    "type": "object",
+    "properties": {
+      "placementId": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "orchestrationId": {
+        "type": "string"
+      },
+      "taskId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "placementId",
+      "device",
+      "deviceName",
+      "orchestrationId",
+      "taskId"
+    ],
+    "description": "An orchestration that another of the person's devices placed here: one task, run for that device"
+  },
   "OrchestrationSummary": {
     "type": "object",
     "properties": {
@@ -6666,6 +6837,21 @@
         ],
         "description": "The local day (`YYYY-MM-DD`) a person let this graph run past the daily spend cap; its tasks start until the day ends. Person only: a chat's token cannot grant it."
       },
+      "placedFrom": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationPlacedFrom"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Set when another of the person's devices placed this graph's one task here"
+      },
+      "noPlacement": {
+        "type": "boolean",
+        "description": "Launched by a chat's token or by another device through the gateway: none of its tasks is ever placed on another device, and it may pin none (docs/mesh-placement.md)"
+      },
       "tasks": {
         "type": "array",
         "items": {
@@ -6855,6 +7041,24 @@
         "type": "number",
         "description": "Tool calls the guard blocked in this task's runs; filled on read from `guard_events`"
       },
+      "placement": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskPlacement"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back"
+      },
+      "previousPlacements": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OrchestrationTaskPlacement"
+        },
+        "description": "Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal"
+      },
       "id": {},
       "name": {},
       "dependsOn": {},
@@ -6862,7 +7066,8 @@
       "model": {},
       "effort": {},
       "limits": {},
-      "workItemId": {}
+      "workItemId": {},
+      "device": {}
     },
     "required": [
       "status",
@@ -6880,7 +7085,8 @@
       "model",
       "effort",
       "limits",
-      "workItemId"
+      "workItemId",
+      "device"
     ],
     "description": "A task as a list shows it: its prompt and its result are left out, and the graph's own page has them."
   },
@@ -7127,6 +7333,10 @@
       "workItemId": {
         "type": "string",
         "description": "The work item this node works on, as a draft built from a selection names it. Launching links the node to the item, which then follows the node's status. Must be a work item of a project whose Board module is on, and at most one node per item."
+      },
+      "device": {
+        "type": "string",
+        "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
       }
     },
     "required": [
@@ -23875,6 +24085,721 @@
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
+  },
+  "MyDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean",
+        "description": "This device: it is always on, and its lists are read here without forwarding"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "sinceMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Since when it is online, and when it was last heard, epoch ms; null when never"
+      },
+      "lastSeenMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rttMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "apiVersion": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "current",
+              "min"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The API range its core serves forwarded requests with; null while it does not"
+      },
+      "serves": {
+        "type": "boolean",
+        "description": "Its core serves forwarded requests: the gateway can reach it"
+      },
+      "fit": {
+        "$ref": "#/components/schemas/MyDeviceFit"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "online",
+      "sinceMs",
+      "lastSeenMs",
+      "rttMs",
+      "apiVersion",
+      "serves",
+      "fit"
+    ],
+    "description": "`GET /me/devices`: one of the person's devices, this one included, as presence knows it"
+  },
+  "MyDeviceFit": {
+    "type": "string",
+    "enum": [
+      "ok",
+      "device-too-old",
+      "this-too-old",
+      "unknown"
+    ],
+    "description": "Whether this device's web can drive a device whose core answers `apiVersion`: `ok`, `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the device's core does not serve forwarded requests (it is off, or its core has not said)."
+  },
+  "MyDevicesChats": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceListStatus"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceChat"
+        },
+        "description": "Newest activity first, across devices"
+      }
+    },
+    "required": [
+      "devices",
+      "items"
+    ],
+    "description": "`GET /me/devices/chats`"
+  },
+  "MyDeviceListStatus": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean"
+      },
+      "status": {
+        "$ref": "#/components/schemas/MyDeviceReach"
+      },
+      "update": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "device",
+          "this",
+          null
+        ],
+        "description": "On `version-mismatch`: which side to update, when known"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "On `error` and `version-mismatch`: the gateway's code (`forward.timeout`, `forward.not-serving`…) and its message"
+      },
+      "tookMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How long the device took to answer; null when it was not asked"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "status",
+      "update",
+      "error",
+      "tookMs"
+    ],
+    "description": "One device's part of an aggregated view"
+  },
+  "MyDeviceReach": {
+    "type": "string",
+    "enum": [
+      "ok",
+      "off",
+      "version-mismatch",
+      "error"
+    ],
+    "description": "How one device answered an aggregated view: `off` is never waited on"
+  },
+  "MyDeviceChat": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "chat": {
+        "$ref": "#/components/schemas/ChatSummary"
+      }
+    },
+    "required": [
+      "device",
+      "chat"
+    ],
+    "description": "A chat of one of my devices"
+  },
+  "MyDevicesOrchestrations": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceListStatus"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceOrchestration"
+        },
+        "description": "Newest first, across devices"
+      }
+    },
+    "required": [
+      "devices",
+      "items"
+    ],
+    "description": "`GET /me/devices/orchestrations`"
+  },
+  "MyDeviceOrchestration": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "orchestration": {
+        "$ref": "#/components/schemas/OrchestrationSummary"
+      }
+    },
+    "required": [
+      "device",
+      "orchestration"
+    ],
+    "description": "An orchestration of one of my devices"
+  },
+  "MyDevicesNotifications": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceListStatus"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceWaiting"
+        },
+        "description": "Oldest request first, across devices"
+      }
+    },
+    "required": [
+      "devices",
+      "items"
+    ],
+    "description": "`GET /me/devices/notifications`"
+  },
+  "MyDeviceWaiting": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "chat": {
+        "$ref": "#/components/schemas/ChatSummary"
+      },
+      "requests": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PermissionRequest"
+        }
+      }
+    },
+    "required": [
+      "device",
+      "chat",
+      "requests"
+    ],
+    "description": "What waits for the person on one of my devices: a chat waiting on them and its pending requests. These are the notifications a server holds; the others are made by each browser from its own event stream, so they cannot be gathered."
+  },
+  "MyDevicesUpdate": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "description": "The version this device runs, against which `newer` is judged"
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceUpdate"
+        }
+      }
+    },
+    "required": [
+      "version",
+      "devices"
+    ],
+    "description": "`POST /me/devices/update`"
+  },
+  "MyDeviceUpdate": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean"
+      },
+      "outcome": {
+        "$ref": "#/components/schemas/MyDeviceUpdateOutcome"
+      },
+      "via": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "desktop-package",
+          "server-bundle",
+          null
+        ],
+        "description": "The update route used: the desktop app's package (`/system/desktop-update`) or the server bundle (`/system/server-update`)"
+      },
+      "version": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The version it runs, when it said"
+      },
+      "target": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The version it goes to, when known"
+      },
+      "update": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "device",
+          "this",
+          null
+        ],
+        "description": "On `version-mismatch`: which side to update, when known"
+      },
+      "code": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "message": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "outcome",
+      "via",
+      "version",
+      "target",
+      "update",
+      "code",
+      "message"
+    ],
+    "description": "One device's answer to `POST /me/devices/update`"
+  },
+  "MyDeviceUpdateOutcome": {
+    "type": "string",
+    "enum": [
+      "started",
+      "applying",
+      "in-progress",
+      "up-to-date",
+      "newer",
+      "restart-needed",
+      "off",
+      "version-mismatch",
+      "unsupported",
+      "refused",
+      "error"
+    ],
+    "description": "What asking one device to update did:\n- `started`: its desktop package update or its download began;\n- `applying`: a downloaded update restarts it once nothing is running;\n- `in-progress`: an update was already under way there;\n- `up-to-date`: it runs the newest release it knows;\n- `newer`: it runs a newer Claudio than this device, and is left alone;\n- `restart-needed`: its package is installed and waits for the app's restart, which is the person's;\n- `off`, `version-mismatch`: not asked;\n- `unsupported`: it cannot update itself (`code` says why);\n- `refused`: it refused (`code` is its own, `update.needs-auth`…);\n- `error`: it could not be asked."
+  },
+  "PlacementSettings": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "description": "This device places tasks on the person's other devices, and takes the tasks they place on it"
+      }
+    },
+    "required": [
+      "enabled"
+    ],
+    "description": "`GET /me/placement` and `PUT /me/placement`, kept in `placement.json`: off by default"
+  },
+  "UpdatePlacementSettingsRequest": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "description": "This device places tasks on the person's other devices, and takes the tasks they place on it"
+      }
+    },
+    "additionalProperties": false,
+    "description": "`PUT /me/placement`: what is sent is changed"
+  },
+  "PlacementProbe": {
+    "type": "object",
+    "properties": {
+      "accepts": {
+        "type": "boolean",
+        "description": "Its placement setting is on: it takes tasks"
+      },
+      "clone": {
+        "type": "boolean",
+        "description": "It holds a clone of the repository whose remote was named"
+      },
+      "capacity": {
+        "$ref": "#/components/schemas/PlacementCapacity"
+      }
+    },
+    "required": [
+      "accepts",
+      "clone",
+      "capacity"
+    ],
+    "description": "`GET /placement/probe`: what a device answers when another of the person's devices considers it for a task"
+  },
+  "PlacementCapacity": {
+    "type": "object",
+    "properties": {
+      "cpus": {
+        "type": "number"
+      },
+      "load1": {
+        "type": "number"
+      },
+      "memTotalBytes": {
+        "type": "number"
+      },
+      "memAvailableBytes": {
+        "type": "number"
+      },
+      "runSlots": {
+        "type": "number",
+        "description": "How many runs its core lets run at once, and how many run now"
+      },
+      "runsActive": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "cpus",
+      "load1",
+      "memTotalBytes",
+      "memAvailableBytes",
+      "runSlots",
+      "runsActive"
+    ],
+    "description": "A device's capacity as placement reads it: CPUs, the one-minute load, memory and its run slots"
+  },
+  "PlaceTaskRequest": {
+    "type": "object",
+    "properties": {
+      "placementId": {
+        "type": "string",
+        "description": "Chosen by the entry device; names the refs the branch travels through"
+      },
+      "remote": {
+        "type": "string",
+        "description": "The project's remote, as the entry device's clone names it; the target looks for its own clone of it"
+      },
+      "baseCommit": {
+        "type": "string",
+        "description": "The commit pushed to `refs/claudio/placement/<placementId>/base`, the task's worktree starts from it"
+      },
+      "fromName": {
+        "type": "string",
+        "description": "The entry device's name, shown on the target"
+      },
+      "orchestration": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "objective": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permissionMode": {
+            "$ref": "#/components/schemas/PermissionMode"
+          },
+          "allowedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permissionPrompts": {
+            "type": "string",
+            "enum": [
+              "host",
+              "none"
+            ]
+          },
+          "maxAttempts": {
+            "type": "number"
+          },
+          "guards": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuardOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The graph's guard override; the target keeps only what tightens its own settings"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "objective",
+          "model",
+          "effort",
+          "permissionMode",
+          "allowedTools",
+          "permissionPrompts",
+          "maxAttempts"
+        ]
+      },
+      "task": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The task's prompt, with its dependencies' results before it"
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/Effort"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TaskLimits"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prompt"
+        ]
+      }
+    },
+    "required": [
+      "placementId",
+      "remote",
+      "baseCommit",
+      "fromName",
+      "orchestration",
+      "task"
+    ],
+    "description": "`POST /placement/tasks`: a task another of the person's devices hands to this one"
+  },
+  "PlacedTaskStatus": {
+    "type": "object",
+    "properties": {
+      "placementId": {
+        "type": "string"
+      },
+      "orchestrationId": {
+        "type": "string",
+        "description": "The orchestration it runs as on this device, and its chat there"
+      },
+      "taskId": {
+        "type": "string"
+      },
+      "chatId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "status": {
+        "$ref": "#/components/schemas/OrchestrationTaskStatus"
+      },
+      "graphStatus": {
+        "$ref": "#/components/schemas/OrchestrationStatus"
+      },
+      "result": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "costUsd": {
+        "type": "number"
+      },
+      "attempts": {
+        "type": "number"
+      },
+      "startedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "endedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "placementId",
+      "orchestrationId",
+      "taskId",
+      "chatId",
+      "status",
+      "graphStatus",
+      "result",
+      "error",
+      "costUsd",
+      "attempts",
+      "startedAt",
+      "endedAt"
+    ],
+    "description": "`GET /placement/tasks/:id`: a placed task as the device that runs it sees it"
+  },
+  "PlacedTaskDelivery": {
+    "type": "object",
+    "properties": {
+      "placementId": {
+        "type": "string"
+      },
+      "ref": {
+        "type": "string",
+        "description": "`refs/claudio/placement/<placementId>/result`"
+      },
+      "commit": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "placementId",
+      "ref",
+      "commit"
+    ],
+    "description": "`POST /placement/tasks/:id/deliver`: the result pushed to the project's remote"
   },
   "GuardSettingsView": {
     "type": "object",

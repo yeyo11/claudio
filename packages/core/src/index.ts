@@ -124,7 +124,8 @@ import { MeshHost } from './mesh-host.ts';
 import { SharedProjects } from './shared-projects.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
-import { claudioDocuments, cliExec, profileSecrets, type ProfileWiring } from './mesh/index.ts';
+import { claudioDocuments, cliExec, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
@@ -198,7 +199,7 @@ import { LessonStore } from './lessons/store.ts';
 import { MemoryProposalService } from './memory-proposals.ts';
 import { ReviewStore } from './review-store.ts';
 import { DEFAULT_ROLE_BODIES, readRole, REVIEW_ROLES, roleFileName, type ReviewRole } from './review-roles.ts';
-import { Orchestrator, PUSH_DENIED, validateEffort } from './orchestrator.ts';
+import { Orchestrator, PUSH_DENIED, validateEffort, type LaunchOrigin } from './orchestrator.ts';
 import { orchestrationTimings } from './orchestration-timings.ts';
 import { loadConfig, type CoreConfig } from './paths.ts';
 import { admissionLimitsFrom, chatProcessUsage, readSystemLoad } from './system-load.ts';
@@ -283,8 +284,51 @@ export { acquireDataDirLock, DataDirLockedError, DATA_DIR_LOCK_FILE } from './da
 export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type CoreConfig, type HeadlessStart, type LanSwitch } from './paths.ts';
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
+export * from './placement/index.ts';
 export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
-export { MESH_BIN_ENV, MeshError, type MeshErrorReason } from './mesh/index.ts';
+export {
+  DeviceRefused,
+  PER_DEVICE_CONCURRENCY,
+  VIEW_BUDGET_BYTES,
+  readJsonAnswer,
+  FORWARD_MAX_BODY,
+  FORWARD_METHODS,
+  LOCAL_API_RANGE,
+  MESH_BIN_ENV,
+  MeshError,
+  UPDATE_TIMEOUT_MS,
+  VIEW_TIMEOUT_MS,
+  apiFit,
+  checkForwardPath,
+  deviceActor,
+  deviceForbidden,
+  devicesChats,
+  devicesNotifications,
+  devicesOrchestrations,
+  forwardFailure,
+  forwardRequestHeaders,
+  forwardResponseHeaders,
+  forwardTarget,
+  isDeviceActor,
+  isForwardRefusal,
+  queryWithoutToken,
+  sensitiveRead,
+  updateDevices,
+  type DeviceAnswer,
+  type DeviceCall,
+  type DeviceCaller,
+  type ForwardClient,
+  type ForwardFailure,
+  type ForwardInboundHandler,
+  type ForwardInboundRequest,
+  type ForwardMethod,
+  type ForwardRefusal,
+  type ForwardReply,
+  type ForwardResponse,
+  type ForwardSocket,
+  type ForwardUpgrade,
+  type MeshErrorReason,
+} from './mesh/index.ts';
 export { runsIn, SUBSYSTEMS, type Subsystem } from './subsystems.ts';
 export { installProcessGuards } from './launcher/process-guards.ts';
 export { ChatRetention, type RetainedChat } from './chat-retention.ts';
@@ -306,7 +350,7 @@ export { ChatConflictError, DEFAULT_ORIGINS } from './chat-service.ts';
 export { AgentMessageRefusal, AgentMessages, BRIDGE_UNAVAILABLE_MS, BRIDGE_WAIT_MAX_S, type AgentMessage } from './agent-messages.ts';
 export * from './coordination/index.ts';
 export { BRIDGE_MOD_FILES, BRIDGE_MOD_NAME, BRIDGE_MOD_VERSION, bridgeModDir, writeBridgeMod } from './bridge-mod.ts';
-export { summarizeOrchestration } from './orchestrator.ts';
+export { summarizeOrchestration, type LaunchOrigin } from './orchestrator.ts';
 export { ServerUpdateRefusal } from './updates/server-update.ts';
 export { DesktopUpdateRefusal, DesktopUpdates, type SystemctlRunner } from './updates/desktop-update.ts';
 export { resolveClaudeBin, type ClaudeBinOptions } from './claude-bin.ts';
@@ -518,6 +562,8 @@ export class Core {
   readonly sharedProjects: SharedProjects;
   /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
   readonly meshCoordination: MeshCoordination;
+  /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
+  readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
   readonly identity: ServerIdentity;
   /** The servers this Claudio drives as a hub: `servers.json`, their tokens in the vault, the gateway's targets (docs/plans/claudio-servers.md, §4.2) */
@@ -1878,7 +1924,8 @@ export class Core {
     };
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
     // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), log: (message) => console.warn(message) });
+    const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
     this.sharedProjects = new SharedProjects({
       dataDir: config.dataDir,
@@ -1922,6 +1969,31 @@ export class Core {
       if (!this.closed) this.meshCoordination.chatIdle(chatId);
     });
     this.meshCoordination.start();
+    const placementSettings = new PlacementSettingsStore(config.dataDir);
+    this.placement = {
+      settings: placementSettings,
+      entry: new PlacementEntry({
+        settings: placementSettings,
+        devices: async () => {
+          const devices = await this.mesh.myDevices();
+          return { devices, presence: await this.mesh.mesh.presence() };
+        },
+        transport: gatewayTransport(() => this.mesh.forwardClient()),
+        selfCapacity: () => readCapacity(runSlots()),
+        // What placement chooses, pushes and deletes on the remote is Claudio's own doing: audited as such
+        audit: (row) => this.db.appendAudit({ at: new Date().toISOString(), actor: 'claudio', status: 200, ...row }),
+        log: (message) => console.warn(message),
+      }),
+      target: new PlacementTarget({
+        settings: placementSettings,
+        orchestrations: this.orchestrator,
+        clones: () => this.projectStore.list().map((p) => ({ path: p.path, remote: p.repo?.remote ?? null })),
+        capacity: () => readCapacity(runSlots()),
+        deviceName: async (device) => (await this.mesh.devices()).devices.find((d) => d.device === device)?.name ?? null,
+        log: (message) => console.warn(message),
+      }),
+    };
+    this.orchestrator.placer = this.placement.entry;
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,
@@ -3767,16 +3839,16 @@ export class Core {
    * Launches a graph. A node that names a work item must name one that may be changed, and only one
    * node per item: the item follows its node, and two nodes would pull it two ways.
    */
-  async launchOrchestration(spec: OrchestrationSpec): Promise<Orchestration> {
+  async launchOrchestration(spec: OrchestrationSpec, origin: LaunchOrigin = {}): Promise<Orchestration> {
     await this.checkWorkItemNodes(spec?.tasks, spec?.cwd);
-    return this.orchestrator.create(spec);
+    return this.orchestrator.create(spec, origin);
   }
 
   /** A relaunch names its items as the first launch did, and is held to the same checks. */
-  async relaunchOrchestration(id: string, changes: RelaunchOrchestrationRequest = {}): Promise<Orchestration> {
+  async relaunchOrchestration(id: string, changes: RelaunchOrchestrationRequest = {}, origin: LaunchOrigin = {}): Promise<Orchestration> {
     const spec = this.orchestrator.relaunchSpec(id, changes);
     await this.checkWorkItemNodes(spec.tasks, spec.cwd);
-    return this.orchestrator.create(spec, { relaunchedFrom: id });
+    return this.orchestrator.create(spec, { ...origin, relaunchedFrom: id });
   }
 
   private async checkWorkItemNodes(tasks: unknown, cwd: unknown): Promise<void> {

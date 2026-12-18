@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { Core } from '@claudio/core';
+import { isDeviceActor, type Core } from '@claudio/core';
 import type { ClaudioEvent, StreamHelloEvent, StreamResyncEvent } from '@claudio/shared';
 import { isOwnerActor } from '../security.ts';
 import { openStream } from '../sse.ts';
@@ -9,8 +9,9 @@ import { openStream } from '../sse.ts';
  * sign-in for whoever enters it first, and Tailscale's URL is the sign-in itself, so they reach the
  * owner's credential (or an open install, where every caller is the person's) and nobody else: a
  * chat's token, the desktop app's tray, anything the guard did not name the owner (report §8.4).
+ * Not another of the person's devices either: a sign-in is approved on the device it is for.
  */
-const seesSignIns = (actor: string | null): boolean => actor === 'local' || isOwnerActor(actor);
+export const seesSignIns = (actor: string | null): boolean => actor === 'local' || (isOwnerActor(actor) && !isDeviceActor(actor));
 
 /**
  * The event as a stream that is not the owner's gets it: the sign-in's state without its secrets,

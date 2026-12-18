@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-17T23:30:00Z
+updated_at: 2026-12-18T20:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -326,8 +326,9 @@ Plan §7.5, "Resources". The core sends `capacity.report {cpus, load1, memTotalB
 memAvailableBytes, runSlots, runsActive}`, which the daemon checks (at least one CPU, a finite load,
 available memory at most the total), stamps with `atMs`, and sends with the next heartbeat.
 `presence.list` shows each online device's latest reading as `capacity`, with `runSlotsFree`. Only
-admitted device sessions carry it, so only the person's own devices see it. Nothing places runs by it
-yet.
+admitted device sessions carry it, so only the person's own devices see it. `MeshHost` reports it
+while the daemon runs enrolled, and placement reads it ([mesh-placement.md](mesh-placement.md)); the
+reading carries no project list, so placement asks for that through the gateway.
 
 ## The profile
 

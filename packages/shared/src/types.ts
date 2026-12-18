@@ -4523,6 +4523,12 @@ export interface OrchestrationTaskSpec {
    * whose Board module is on, and at most one node per item.
    */
   workItemId?: string;
+  /**
+   * Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md).
+   * Needs the graph engine with a worktree per task; a device that cannot take it fails the task
+   * with the reason. Absent, placement chooses when it is on, and the task runs here when it is off.
+   */
+  device?: string;
 }
 
 /**
@@ -4665,6 +4671,10 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   lastErrorSignature?: string | null;
   /** Tool calls the guard blocked in this task's runs; filled on read from `guard_events` */
   guardBlocks?: number;
+  /** Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back */
+  placement?: OrchestrationTaskPlacement | null;
+  /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
+  previousPlacements?: OrchestrationTaskPlacement[];
 }
 
 export interface Orchestration {
@@ -4736,6 +4746,13 @@ export interface Orchestration {
    * start until the day ends. Person only: a chat's token cannot grant it.
    */
   spendPass?: string | null;
+  /** Set when another of the person's devices placed this graph's one task here */
+  placedFrom?: OrchestrationPlacedFrom | null;
+  /**
+   * Launched by a chat's token or by another device through the gateway: none of its tasks is ever
+   * placed on another device, and it may pin none (docs/mesh-placement.md)
+   */
+  noPlacement?: boolean;
 }
 
 /** A task as a list shows it: its prompt and its result are left out, and the graph's own page has them. */
@@ -9332,6 +9349,272 @@ export type MeshEnrolChange =
 export interface MeshEnrolEvent extends ClaudioEventBase {
   type: 'mesh.enrol';
   enrol: MeshEnrolChange;
+}
+
+// ---------- My devices: the gateway, aggregated views and updates (docs/mesh-devices.md) ----------
+
+/**
+ * Whether this device's web can drive a device whose core answers `apiVersion`: `ok`,
+ * `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the
+ * device's core does not serve forwarded requests (it is off, or its core has not said).
+ */
+export type MyDeviceFit = 'ok' | 'device-too-old' | 'this-too-old' | 'unknown';
+
+/** `GET /me/devices`: one of the person's devices, this one included, as presence knows it */
+export interface MyDevice {
+  device: string;
+  name: string;
+  /** This device: it is always on, and its lists are read here without forwarding */
+  self: boolean;
+  online: boolean;
+  /** Since when it is online, and when it was last heard, epoch ms; null when never */
+  sinceMs: number | null;
+  lastSeenMs: number | null;
+  rttMs: number | null;
+  /** The API range its core serves forwarded requests with; null while it does not */
+  apiVersion: { current: number; min: number } | null;
+  /** Its core serves forwarded requests: the gateway can reach it */
+  serves: boolean;
+  fit: MyDeviceFit;
+}
+
+/** How one device answered an aggregated view: `off` is never waited on */
+export type MyDeviceReach = 'ok' | 'off' | 'version-mismatch' | 'error';
+
+/** One device's part of an aggregated view */
+export interface MyDeviceListStatus {
+  device: string;
+  name: string;
+  self: boolean;
+  status: MyDeviceReach;
+  /** On `version-mismatch`: which side to update, when known */
+  update: 'device' | 'this' | null;
+  /** On `error` and `version-mismatch`: the gateway's code (`forward.timeout`, `forward.not-serving`…) and its message */
+  error: { code: string; message: string } | null;
+  /** How long the device took to answer; null when it was not asked */
+  tookMs: number | null;
+}
+
+/** A chat of one of my devices */
+export interface MyDeviceChat {
+  device: string;
+  chat: ChatSummary;
+}
+
+/** `GET /me/devices/chats` */
+export interface MyDevicesChats {
+  devices: MyDeviceListStatus[];
+  /** Newest activity first, across devices */
+  items: MyDeviceChat[];
+}
+
+/** An orchestration of one of my devices */
+export interface MyDeviceOrchestration {
+  device: string;
+  orchestration: OrchestrationSummary;
+}
+
+/** `GET /me/devices/orchestrations` */
+export interface MyDevicesOrchestrations {
+  devices: MyDeviceListStatus[];
+  /** Newest first, across devices */
+  items: MyDeviceOrchestration[];
+}
+
+/**
+ * What waits for the person on one of my devices: a chat waiting on them and its pending
+ * requests. These are the notifications a server holds; the others are made by each browser from
+ * its own event stream, so they cannot be gathered.
+ */
+export interface MyDeviceWaiting {
+  device: string;
+  chat: ChatSummary;
+  requests: PermissionRequest[];
+}
+
+/** `GET /me/devices/notifications` */
+export interface MyDevicesNotifications {
+  devices: MyDeviceListStatus[];
+  /** Oldest request first, across devices */
+  items: MyDeviceWaiting[];
+}
+
+/**
+ * What asking one device to update did:
+ * - `started`: its desktop package update or its download began;
+ * - `applying`: a downloaded update restarts it once nothing is running;
+ * - `in-progress`: an update was already under way there;
+ * - `up-to-date`: it runs the newest release it knows;
+ * - `newer`: it runs a newer Claudio than this device, and is left alone;
+ * - `restart-needed`: its package is installed and waits for the app's restart, which is the person's;
+ * - `off`, `version-mismatch`: not asked;
+ * - `unsupported`: it cannot update itself (`code` says why);
+ * - `refused`: it refused (`code` is its own, `update.needs-auth`…);
+ * - `error`: it could not be asked.
+ */
+export type MyDeviceUpdateOutcome = 'started' | 'applying' | 'in-progress' | 'up-to-date' | 'newer' | 'restart-needed' | 'off' | 'version-mismatch' | 'unsupported' | 'refused' | 'error';
+
+/** One device's answer to `POST /me/devices/update` */
+export interface MyDeviceUpdate {
+  device: string;
+  name: string;
+  self: boolean;
+  outcome: MyDeviceUpdateOutcome;
+  /** The update route used: the desktop app's package (`/system/desktop-update`) or the server bundle (`/system/server-update`) */
+  via: 'desktop-package' | 'server-bundle' | null;
+  /** The version it runs, when it said */
+  version: string | null;
+  /** The version it goes to, when known */
+  target: string | null;
+  /** On `version-mismatch`: which side to update, when known */
+  update: 'device' | 'this' | null;
+  code: string | null;
+  message: string | null;
+}
+
+/** `POST /me/devices/update` */
+export interface MyDevicesUpdate {
+  /** The version this device runs, against which `newer` is judged */
+  version: string;
+  devices: MyDeviceUpdate[];
+}
+
+// ---------- Placing orchestration tasks on my devices (docs/mesh-placement.md) ----------
+
+/** `GET /me/placement` and `PUT /me/placement`, kept in `placement.json`: off by default */
+export interface PlacementSettings {
+  /** This device places tasks on the person's other devices, and takes the tasks they place on it */
+  enabled: boolean;
+}
+
+/** `PUT /me/placement`: what is sent is changed */
+export type UpdatePlacementSettingsRequest = Partial<PlacementSettings>;
+
+/** A device's capacity as placement reads it: CPUs, the one-minute load, memory and its run slots */
+export interface PlacementCapacity {
+  cpus: number;
+  load1: number;
+  memTotalBytes: number;
+  memAvailableBytes: number;
+  /** How many runs its core lets run at once, and how many run now */
+  runSlots: number;
+  runsActive: number;
+}
+
+/** `GET /placement/probe`: what a device answers when another of the person's devices considers it for a task */
+export interface PlacementProbe {
+  /** Its placement setting is on: it takes tasks */
+  accepts: boolean;
+  /** It holds a clone of the repository whose remote was named */
+  clone: boolean;
+  capacity: PlacementCapacity;
+}
+
+/** `POST /placement/tasks`: a task another of the person's devices hands to this one */
+export interface PlaceTaskRequest {
+  /** Chosen by the entry device; names the refs the branch travels through */
+  placementId: string;
+  /** The project's remote, as the entry device's clone names it; the target looks for its own clone of it */
+  remote: string;
+  /** The commit pushed to `refs/claudio/placement/<placementId>/base`, the task's worktree starts from it */
+  baseCommit: string;
+  /** The entry device's name, shown on the target */
+  fromName: string;
+  orchestration: {
+    id: string;
+    name: string;
+    objective: string | null;
+    model: string | null;
+    effort: Effort | null;
+    permissionMode: PermissionMode;
+    allowedTools: string[];
+    permissionPrompts: 'host' | 'none';
+    maxAttempts: number;
+    /** The graph's guard override; the target keeps only what tightens its own settings */
+    guards?: GuardOverride | null;
+  };
+  task: {
+    id: string;
+    name: string;
+    /** The task's prompt, with its dependencies' results before it */
+    prompt: string;
+    model?: string;
+    effort?: Effort;
+    limits?: TaskLimits;
+  };
+}
+
+/** `GET /placement/tasks/:id`: a placed task as the device that runs it sees it */
+export interface PlacedTaskStatus {
+  placementId: string;
+  /** The orchestration it runs as on this device, and its chat there */
+  orchestrationId: string;
+  taskId: string;
+  chatId: string | null;
+  status: OrchestrationTaskStatus;
+  graphStatus: OrchestrationStatus;
+  result: string | null;
+  error: string | null;
+  costUsd: number;
+  attempts: number;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** `POST /placement/tasks/:id/deliver`: the result pushed to the project's remote */
+export interface PlacedTaskDelivery {
+  placementId: string;
+  /** `refs/claudio/placement/<placementId>/result` */
+  ref: string;
+  commit: string;
+}
+
+/**
+ * Where a task of a graph runs when placement sent it to another of the person's devices:
+ * - `starting`: the base is being pushed and the device asked to take it;
+ * - `running`: the device runs it, and this one follows it;
+ * - `delivering`: it finished there, and its result is being brought back;
+ * - `delivered`: its result is on the task's branch here;
+ * - `failed`, `stopped`: it ended there that way;
+ * - `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a
+ *   retry runs it here;
+ * - `returned`: it runs on this device after all: a retry after `lost`, or a device that could not take it.
+ */
+export type OrchestrationTaskPlacementState = 'starting' | 'running' | 'delivering' | 'delivered' | 'failed' | 'stopped' | 'lost' | 'returned';
+
+export interface OrchestrationTaskPlacement {
+  placementId: string;
+  device: string;
+  deviceName: string;
+  /** The task named the device (`device` in the graph spec) */
+  pinned: boolean;
+  /** Why this device, in a line */
+  reason: string;
+  state: OrchestrationTaskPlacementState;
+  baseCommit: string;
+  /** The orchestration and chat it runs as there: open them through the gateway, `/api/forward/<device>/api/…` */
+  remoteOrchestrationId: string | null;
+  remoteChatId: string | null;
+  /** The task's status there, as last read */
+  remoteStatus: OrchestrationTaskStatus | null;
+  resultCommit: string | null;
+  /** When the device last answered for it */
+  lastSeenAt: string | null;
+  /** Reads in a row that failed; a device that stays silent is given up as `lost` */
+  failures: number;
+  /** The device has yet to acknowledge a stop: it is asked again until it does, or no longer knows the task */
+  stopOwed?: boolean;
+  /** Its refs were deleted from the remote; until then each end of the task tries again */
+  refsCleared?: boolean;
+}
+
+/** An orchestration that another of the person's devices placed here: one task, run for that device */
+export interface OrchestrationPlacedFrom {
+  placementId: string;
+  device: string;
+  deviceName: string;
+  orchestrationId: string;
+  taskId: string;
 }
 
 // ---------- The person's profile: my configuration follows me (docs/mesh-profile.md) ----------
