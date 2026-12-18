@@ -283,6 +283,9 @@ export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } f
 export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
 export {
   DeviceRefused,
+  PER_DEVICE_CONCURRENCY,
+  VIEW_BUDGET_BYTES,
+  readJsonAnswer,
   FORWARD_MAX_BODY,
   FORWARD_METHODS,
   LOCAL_API_RANGE,
@@ -304,6 +307,7 @@ export {
   isDeviceActor,
   isForwardRefusal,
   queryWithoutToken,
+  sensitiveRead,
   updateDevices,
   type DeviceAnswer,
   type DeviceCall,

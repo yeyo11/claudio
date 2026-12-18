@@ -156,11 +156,14 @@ export function forwardResponseHeaders(headers: Record<string, string>): Record<
   }
   const type = out['content-type'];
   const essence = type?.split(';')[0]?.trim().toLowerCase();
-  if (essence !== undefined && !SAFE_TYPES.has(essence)) {
+  // An answer with no type is sniffed by the browser into whatever it looks like: a download too
+  if (essence === undefined || !SAFE_TYPES.has(essence)) {
     out['content-type'] = 'application/octet-stream';
     out['content-disposition'] = 'attachment';
   }
   out['x-content-type-options'] = 'nosniff';
+  // Whatever slips past the types, opened as a page it runs in no origin at all
+  out['content-security-policy'] = 'sandbox';
   return out;
 }
 
@@ -213,18 +216,55 @@ export function forwardFailure(error: unknown, deviceName: string, fit: ApiFit =
 }
 
 /**
- * What a forwarded request (the actor `device:<id>`) may never do on the device it reaches: manage
- * the mesh identity, the devices or the person key, fan out again, or reach Servers. A device that
- * could would let one stolen machine enrol another, revoke the person's devices or export the person
- * key from any of them. It reads who it is and the device list, and nothing else here.
+ * What a forwarded request (the actor `device:<id>`, the person through another device) may never do
+ * on the device it reaches. The device actor is the person, but through a machine that could be
+ * stolen, so it never touches what outlives a revocation or widens who can get in: it does not issue,
+ * rotate or weaken a credential, change the auth mode, read-only, the allowed hosts, the network
+ * exposure (LAN, tunnel) or the terminal's policy, sign Claude in or out, loosen the guards, manage
+ * the mesh identity, the devices or the person key, or fan out again. These rules narrow the gateway;
+ * they are not a boundary against a device that is already compromised, which can run code on the
+ * target through a chat (docs/mesh-devices.md, "Threat model").
  */
 const DEVICE_READS: ReadonlySet<string> = new Set(['/api/me', '/api/me/profile', '/api/me/settings', '/api/devices', '/api/presence']);
 const MESH_MANAGEMENT = /^\/api\/(?:me|devices|presence)(?:\/|$)/;
+/** Every method: the credentials and their exposure */
+const DEVICE_DENIED_ANY: readonly RegExp[] = [/^\/api\/security\/(?:token|allowed-hosts)(?:\/|$)/];
+/** Every write; reads stay open */
+const DEVICE_DENIED_WRITES: readonly RegExp[] = [
+  // The auth mode, read-only, the owner token and the allowed hosts
+  /^\/api\/security(?:\/|$)/,
+  // Network exposure
+  /^\/api\/lan(?:\/|$)/,
+  /^\/api\/tunnel(?:\/|$)/,
+  // The terminal's policy (who may open one, from where, with which shell)
+  /^\/api\/terminal\/settings$/,
+  // The app settings hold the allowed hosts and the default permission mode; a reset can widen either
+  /^\/api\/settings\/(?:app|state|guards)(?:\/|$)/,
+  // Claude's own credentials and API keys
+  /^\/api\/auth\/credentials$/,
+  /^\/api\/accounts\/token$/,
+];
+
+const DEVICE_REFUSAL = (what: string): ForwardRefusal => ({ status: 403, code: 'forward.device-forbidden', error: `${what} is changed on the device itself, never through another one` });
 
 export function deviceForbidden(method: string, path: string): ForwardRefusal | null {
   const bare = path.split('?')[0] ?? path;
   if (ONE_HOP.test(bare)) return { status: 403, code: 'forward.one-hop', error: "a forwarded request cannot reach this device's own forwarding or servers" };
+  const read = method === 'GET' || method === 'HEAD';
+  if (DEVICE_DENIED_ANY.some((re) => re.test(bare))) return DEVICE_REFUSAL('a credential');
+  if (!read && DEVICE_DENIED_WRITES.some((re) => re.test(bare))) return DEVICE_REFUSAL('access to this device');
   if (!MESH_MANAGEMENT.test(bare)) return null;
-  if ((method === 'GET' || method === 'HEAD') && DEVICE_READS.has(bare.replace(/\/$/, ''))) return null;
-  return { status: 403, code: 'forward.device-forbidden', error: "the person's identity, devices and keys are managed on the device itself, never through another one" };
+  if (read && DEVICE_READS.has(bare.replace(/\/$/, ''))) return null;
+  return DEVICE_REFUSAL("the person's identity, devices and keys");
+}
+
+/**
+ * The reads a device actor makes that the target's audit records too, as it records every write:
+ * what holds the person's work or credentials whole (transcripts and exports, accounts, Claude's
+ * sign-in, uploads, memory, config files).
+ */
+const SENSITIVE_READS = /^\/api\/(?:chats\/[^/]+(?:\/(?:export|transcript|stream|messages))?|accounts(?:\/.*)?|auth(?:\/.*)?|uploads\/[^/]+\/content|projects\/[^/]+\/(?:export|lessons\/export)|eval-runs\/[^/]+\/export|memory(?:\/.*)?|config\/files(?:\/.*)?)$/;
+
+export function sensitiveRead(method: string, path: string): boolean {
+  return (method === 'GET' || method === 'HEAD') && SENSITIVE_READS.test(path.split('?')[0] ?? path);
 }

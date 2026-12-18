@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest, InjectOptions } from 'fastify';
 import type { WebSocket } from 'ws';
-import { checkForwardPath, deviceForbidden, type Core, type DeviceAnswer, type DeviceCall, type ForwardInboundHandler, type ForwardInboundRequest, type ForwardReply, type ForwardUpgrade } from '@claudio/core';
+import { MeshError, checkForwardPath, deviceForbidden, isDeviceActor, readJsonAnswer, type Core, type DeviceAnswer, type DeviceCall, type ForwardInboundHandler, type ForwardInboundRequest, type ForwardReply, type ForwardUpgrade } from '@claudio/core';
 import type { InProcessClaims } from '../security.ts';
 
 /**
@@ -23,11 +23,21 @@ const MAX_CLAIMS = 4096;
  * The name and peer a mounted request shows. Not loopback, so nothing that trusts this machine (the
  * terminal's local rule, the desktop secret, a chat token's local check) mistakes it for a local
  * process; and the origin is its own, so the routes that compare `Origin` with `Host` (a terminal
- * ticket and its socket) see one page, as Servers' gateway shows a remote its own origin.
+ * ticket and its socket) see one page, as Servers' gateway shows a remote its own origin, and one
+ * per device (`mountHost`).
  */
 const MOUNT_HOST = 'claudio-mesh.invalid';
-const MOUNT_ORIGIN = `http://${MOUNT_HOST}`;
 const MOUNT_PEER = 'claudio-mesh';
+
+/**
+ * The host a mounted request shows: its own per device, so what a device's request was handed (a
+ * terminal ticket, bound to its origin) opens nothing for another device. A device id is 64
+ * hexadecimal characters, one more than a DNS label holds, so it is written as two labels.
+ */
+export function mountHost(actor: string): string {
+  const device = isDeviceActor(actor) ? actor.slice('device:'.length).toLowerCase() : null;
+  return device && /^[0-9a-f]{64}$/.test(device) ? `${device.slice(0, 32)}.${device.slice(32)}.${MOUNT_HOST}` : MOUNT_HOST;
+}
 
 /** The claims of requests mounted in-process, each for one request and one use */
 export class InProcessClaimStore implements InProcessClaims {
@@ -58,31 +68,47 @@ export class InProcessClaimStore implements InProcessClaims {
   }
 
   headers(actor: string): Record<string, string> {
-    return { host: MOUNT_HOST, origin: MOUNT_ORIGIN, [CLAIM_HEADER]: this.issue(actor) };
+    const host = mountHost(actor);
+    return { host, origin: `http://${host}`, [CLAIM_HEADER]: this.issue(actor) };
   }
 }
 
-/** The largest answer an aggregated view reads whole from this device */
-const MAX_LOCAL_ANSWER = 16 * 1024 * 1024;
-
-/** Asks this device itself, as `actor`: the aggregated views' part for this device */
-export async function askHere(app: FastifyInstance, claims: InProcessClaimStore, actor: string, call: DeviceCall): Promise<DeviceAnswer> {
-  const options: InjectOptions = {
-    method: call.method,
-    url: call.path,
-    remoteAddress: MOUNT_PEER,
-    headers: { accept: 'application/json', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }), ...claims.headers(actor) },
-    ...(call.body === undefined ? {} : { payload: JSON.stringify(call.body) }),
+/**
+ * An in-process request that ends when `signal` aborts: the answer is destroyed, which closes it as a
+ * client leaving closes a real one (an event stream stops, a long read gives up). The signal is not
+ * handed to `inject` itself: light-my-request ties it to the answer's stream before anyone reads
+ * it, and an abort there is an error nobody listens to, which takes the process down.
+ */
+async function injectUntil(app: FastifyInstance, options: InjectOptions, signal: AbortSignal): Promise<Awaited<ReturnType<FastifyInstance['inject']>>> {
+  if (signal.aborted) throw new MeshError('aborted', 'the request was given up');
+  const res = await app.inject({ ...options, payloadAsStream: true });
+  const answer = res.raw.res;
+  const end = (): void => {
+    answer.destroy();
   };
-  const res = await app.inject(options);
-  if (res.rawPayload.length > MAX_LOCAL_ANSWER) return { status: 502, body: { error: 'the answer is too large', code: 'forward.bad-answer' } };
-  let body: unknown = null;
-  try {
-    body = res.payload ? JSON.parse(res.payload) : null;
-  } catch {
-    body = null;
+  if (signal.aborted) end();
+  else {
+    signal.addEventListener('abort', end, { once: true });
+    answer.once('close', () => signal.removeEventListener('abort', end));
   }
-  return { status: res.statusCode, body };
+  return res;
+}
+
+/** Asks this device itself, as `actor`: the aggregated views' part for this device. Read as it streams, never past `call.maxBytes` */
+export async function askHere(app: FastifyInstance, claims: InProcessClaimStore, actor: string, call: DeviceCall): Promise<DeviceAnswer> {
+  const res = await injectUntil(
+    app,
+    {
+      method: call.method,
+      url: call.path,
+      remoteAddress: MOUNT_PEER,
+      headers: { accept: 'application/json', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }), ...claims.headers(actor) },
+      ...(call.body === undefined ? {} : { payload: JSON.stringify(call.body) }),
+    },
+    call.signal,
+  );
+  const read = await readJsonAnswer(res.stream(), call.maxBytes, call.signal);
+  return { status: res.statusCode, ...read };
 }
 
 /**
@@ -134,15 +160,17 @@ async function serveHttp(app: FastifyInstance, claims: InProcessClaimStore, requ
   const abort = new AbortController();
   reply.onClose(() => abort.abort());
   const body = request.method === 'GET' || request.method === 'HEAD' ? null : await bodyOf(request.body);
-  const res = await app.inject({
-    method: request.method as InjectOptions['method'],
-    url: request.path,
-    remoteAddress: MOUNT_PEER,
-    headers: { ...request.headers, ...(body ? { 'transfer-encoding': 'chunked' } : {}), ...claims.headers(request.actor) },
-    ...(body ? { payload: body } : {}),
-    payloadAsStream: true,
-    signal: abort.signal,
-  });
+  const res = await injectUntil(
+    app,
+    {
+      method: request.method as InjectOptions['method'],
+      url: request.path,
+      remoteAddress: MOUNT_PEER,
+      headers: { ...request.headers, ...(body ? { 'transfer-encoding': 'chunked' } : {}), ...claims.headers(request.actor) },
+      ...(body ? { payload: body } : {}),
+    },
+    abort.signal,
+  );
   reply.head(res.statusCode, stringHeaders(res.headers));
   const stream = res.stream();
   try {

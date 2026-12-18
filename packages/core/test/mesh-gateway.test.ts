@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { API_VERSION } from '@claudio/shared';
-import { checkForwardPath, deviceForbidden, forwardFailure, forwardRequestHeaders, forwardResponseHeaders, forwardTarget, queryWithoutToken } from '../src/mesh/gateway.ts';
+import { checkForwardPath, deviceForbidden, forwardFailure, forwardRequestHeaders, forwardResponseHeaders, forwardTarget, queryWithoutToken, sensitiveRead } from '../src/mesh/gateway.ts';
 import { myDevices } from '../src/mesh/my-devices.ts';
 import { MeshError } from '../src/mesh/protocol.ts';
 
@@ -42,7 +42,7 @@ test("the entry's credentials, cookies and forwarding headers stay here, and not
     { accept: 'text/event-stream', 'last-event-id': '42', 'content-type': 'application/json' },
   );
   const back = forwardResponseHeaders({ 'Set-Cookie': 'a=b', location: '/api/x', 'access-control-allow-origin': '*', 'content-type': 'text/html; charset=utf-8', etag: '"1"' });
-  assert.deepEqual(back, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', etag: '"1"', 'x-content-type-options': 'nosniff' });
+  assert.deepEqual(back, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', etag: '"1"', 'x-content-type-options': 'nosniff', 'content-security-policy': 'sandbox' });
   assert.equal(forwardResponseHeaders({ 'content-type': 'text/event-stream' })['content-type'], 'text/event-stream');
   assert.equal(queryWithoutToken('token=abc&since=4&tok%65n=x'), '?since=4');
 });
@@ -107,4 +107,41 @@ test('the device list puts this device first and judges each other by its range'
       ['C', false, false, 'unknown'],
     ],
   );
+});
+
+test('an untyped answer from a device is a download, and every forwarded answer runs sandboxed', () => {
+  assert.deepEqual(forwardResponseHeaders({ etag: '"2"' }), { etag: '"2"', 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'x-content-type-options': 'nosniff', 'content-security-policy': 'sandbox' });
+  assert.equal(forwardResponseHeaders({ 'content-type': 'application/json' })['content-security-policy'], 'sandbox');
+  assert.equal(forwardResponseHeaders({ 'content-type': 'application/json' })['content-disposition'], undefined);
+});
+
+test('a device actor never issues, rotates or weakens credentials, auth, network exposure or terminal policy', () => {
+  for (const [method, path] of [
+    ['POST', '/api/security/token'],
+    ['DELETE', '/api/security/token'],
+    ['PUT', '/api/security/auth'],
+    ['POST', '/api/security/allowed-hosts/claim'],
+    ['PUT', '/api/lan/settings'],
+    ['POST', '/api/lan/start'],
+    ['POST', '/api/lan/stop'],
+    ['PUT', '/api/tunnel/settings'],
+    ['POST', '/api/tunnel/start'],
+    ['PUT', '/api/terminal/settings'],
+    ['PUT', '/api/settings/app'],
+    ['DELETE', '/api/settings/state/allowed-hosts'],
+    ['PUT', '/api/settings/guards'],
+    ['PUT', '/api/auth/credentials'],
+    ['DELETE', '/api/auth/credentials'],
+    ['POST', '/api/accounts/token'],
+  ]) {
+    assert.equal(deviceForbidden(method ?? '', path ?? '')?.code, 'forward.device-forbidden', `${method} ${path}`);
+  }
+  for (const path of ['/api/security/auth', '/api/lan', '/api/tunnel', '/api/terminal', '/api/settings/app', '/api/auth']) assert.equal(deviceForbidden('GET', path), null, path);
+  for (const [method, path] of [['POST', '/api/projects'], ['POST', '/api/terminals'], ['POST', '/api/system/desktop-update']]) assert.equal(deviceForbidden(method ?? '', path ?? ''), null, `${method} ${path}`);
+});
+
+test("another device's reads of transcripts, exports, accounts and Claude's sign-in are the audited ones", () => {
+  for (const path of ['/api/chats/abc', '/api/chats/abc/export', '/api/accounts', '/api/accounts/x/config/plan', '/api/auth', '/api/uploads/u1/content', '/api/projects/p/export', '/api/memory/p']) assert.equal(sensitiveRead('GET', path), true, path);
+  for (const path of ['/api/chats', '/api/me', '/api/projects', '/api/orchestrations']) assert.equal(sensitiveRead('GET', path), false, path);
+  assert.equal(sensitiveRead('POST', '/api/accounts'), false, 'writes are audited anyway');
 });

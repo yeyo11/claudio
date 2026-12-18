@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T12:00:00Z
+updated_at: 2026-12-18T18:00:00Z
 tags:
     - mesh
     - remote-access
@@ -54,9 +54,13 @@ in `packages/core/src/mesh/gateway.ts`). It keeps every lesson of
 [Servers' gateway](servers.md#the-gateway); only the transport changed, from a paired token over
 HTTPS to the daemons' authenticated iroh stream.
 
-- **Only the person.** The owner's token or OIDC identity, or the open actor under auth mode `none`
-  (`403 forward.not-owner` for anyone else). A forwarded request (`device:*`) or a paired hub
-  (`server:*`) is a second hop: `403 forward.one-hop`. `400 forward.self` names this device.
+- **Only the person, signed in.** The owner's token or OIDC identity (`403 forward.not-owner` for
+  anyone else). Under auth mode `none` the gateway and the views refuse everyone with
+  `403 forward.needs-auth`, as updates refuse with `update.needs-auth`: there every process of the
+  machine is `local` (another user, a chat that dropped its token, a page's `<img>` on `localhost`),
+  and the gateway would make each of them the owner of every other device. A forwarded request
+  (`device:*`) or a paired hub (`server:*`) is a second hop: `403 forward.one-hop`. `400 forward.self`
+  names this device.
 - **The path** must stay under `/api/` however it is decoded: decoded up to four times, every spelling
   checked for dot segments, `//`, backslashes, spaces and control characters; an encoded slash,
   backslash, dot or NUL is refused outright (`400 forward.path-refused`), as the daemons refuse it.
@@ -67,8 +71,10 @@ HTTPS to the daemons' authenticated iroh stream.
   and `?token=` (this device's credential for a stream) is taken off the query. The guard accepts
   `?token=` on the gateway only for the other device's own stream and download routes.
 - **Headers back** are an allowlist too: no `Set-Cookie`, `Location`, CORS or HSTS. A content type a
-  browser would run (HTML, SVG, a script) is sent as `application/octet-stream` with
-  `Content-Disposition: attachment`, and every answer carries `X-Content-Type-Options: nosniff`.
+  browser would run (HTML, SVG, a script), and an answer with no type at all, is sent as
+  `application/octet-stream` with `Content-Disposition: attachment`, and every answer carries
+  `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. Servers' gateway follows
+  the same two rules.
 - **Answers that would act on this origin.** The device's `401` is `502 forward.target-refused`, so
   this device's sign-in screen never shows for it. A redirect is `502 forward.redirect-refused`:
   followed by the browser, a `307` would carry a write to any path of this origin.
@@ -78,8 +84,11 @@ HTTPS to the daemons' authenticated iroh stream.
 - **The terminal's WebSocket**, and no other upgrade (`404 forward.not-a-socket`). A browser's socket
   carries no token, so the gateway opens it only for a ticket it saw the device mint through it
   (`POST /forward/<device>/api/terminals/:id/ticket`): bound to the device, the terminal, the actor and
-  the page's origin, 30 s and one use, with the sign-in back-off on wrong tickets. The socket is opened
-  on the device first and the browser's accepted only then, so a refusal arrives as its status.
+  the page's origin, 30 s and one use, with the sign-in back-off on wrong tickets. Only a real upgrade
+  spends a ticket: a plain `GET` that names one (`Upgrade: websocket`, with or without
+  `Connection: upgrade`) is `400 forward.not-an-upgrade` and spends nothing. The socket is opened on
+  the device first and the browser's accepted only then, so a refusal arrives as its status; one the
+  browser's side never takes is closed on the device after 10 s.
 
 **The daemons' refusals** each have a status and a code (`forwardFailure`):
 
@@ -112,21 +121,36 @@ request of its own:
   memory for a minute at most) that only this process hands out; the guard takes it and sets
   `device:<id>`. A claim header from the network opens nothing and is dropped before any route sees
   it. No bearer token is involved, and none could be: the daemon holds no credential of the core's.
-- **Not this machine.** The mounted request shows the peer `claudio-mesh` and the host
-  `claudio-mesh.invalid`: nothing that trusts loopback (the terminal's local rule, the desktop
+- **Not this machine.** The mounted request shows the peer `claudio-mesh` and a host of its own per
+  device, `<first 32 hex>.<last 32 hex>.claudio-mesh.invalid` (`mountHost`): nothing that trusts loopback (the terminal's local rule, the desktop
   secret, a chat token's local check) mistakes it for a local process. Its `Origin` is its own host,
   as Servers' gateway shows a remote its own origin, so the terminal's ticket and its socket see one
-  page. The terminal's gate then treats it as another device: with the default `remote: tunnel`, a
+  page, and a ticket one device was handed opens nothing for another. The terminal's gate then treats it as another device: with the default `remote: tunnel`, a
   device's terminal stays closed through the gateway unless the person allowed it there.
-- **The audit** records the line with actor `device:<id>`, so every write says which device made it.
-- **Read-only mode** refuses its writes as it refuses any write.
-- **What a device may never do** (`deviceForbidden`), refused by the guard with
-  `403 forward.device-forbidden`: anything under `/api/me`, `/api/devices` and `/api/presence` but
-  reading `GET /me`, `/me/profile`, `/me/settings`, `/devices` and `/presence`. That covers creating or
-  recovering the person, exporting the recovery file (the person key), the daemon's settings, the
-  profile's switches and guard confirmations, enrolment, renaming and revoking devices, and the views
-  and updates below, which would fan out again. A stolen device could otherwise enrol another, revoke
-  the person's devices or export the person key from any of them.
+- **The audit** records the line with actor `device:<id>`, so every write says which device made it,
+  and so does every read of what holds the person's work or credentials whole (`sensitiveRead`: a
+  chat and its transcript, stream and export, project and eval exports, accounts, Claude's sign-in,
+  uploads, memory, config files). What the entry device knew of its caller (the owner's token or an
+  OIDC identity; under `none` the gateway refuses) does not travel: the daemons' request carries no
+  field for it and their header allowlist drops anything else, so it waits on a protocol change.
+- **Read-only mode** binds a device actor whole: every write is refused, read-only's own exceptions
+  (turning it off, answering a prompt) included.
+- **What a device actor may not do** (`deviceForbidden`), refused by the guard with
+  `403 forward.device-forbidden`. The device actor is the person through a machine that could be
+  stolen, so it never touches what outlives a revocation or widens who can get in:
+  - any method on `/security/token` and `/security/allowed-hosts`;
+  - writes to `/security/*` (the auth mode, read-only, the owner token), `/lan*` and `/tunnel*`
+    (network exposure), `/terminal/settings` (the terminal's policy), `/settings/app`,
+    `/settings/state` and `/settings/guards` (the allowed hosts, the default permission mode and the
+    guards, or a reset of them), `/auth/credentials` and `/accounts/token` (Claude's credentials);
+  - anything under `/me`, `/devices` and `/presence` but reading `GET /me`, `/me/profile`,
+    `/me/settings`, `/devices` and `/presence`: creating or recovering the person, the recovery file,
+    the daemon's settings, the profile's switches and guard confirmations, enrolment, renaming and
+    revoking devices, and the views and updates below, which would fan out again.
+
+  Its event stream never carries a sign-in's URL or code (`login.updated` is redacted for it, as for
+  a chat). These rules narrow what a device can do **through the gateway**. They are not a boundary
+  against a compromised device: see [the threat model](#threat-model).
 - **The body.** The daemons carry no `Content-Length` and Fastify reads no body without one, so a
   body with bytes is handed on chunked, and an empty one (a bodyless `POST`) not at all.
 
@@ -137,6 +161,12 @@ request of its own:
 typed list, so the OpenAPI document and the web client stay typed per view, and a view can take its
 own query (`state` for chats).
 
+- **Memory is bounded.** All of a view's answers together read at most 16 MiB
+  (`VIEW_BUDGET_BYTES`); a list at most 8 MiB and one chat's requests at most 256 KiB, each read as it
+  streams and given up past its cap (`forward.answer-too-large`); at most 4 requests in flight per
+  device; and identical reads in flight at once (two tabs on the same view) share one request, given
+  up only when every caller gave it up. This device's part is read the same way, and its in-process
+  request ends when the view gives up.
 - **Who is asked.** Every device of `GET /me/devices`, in parallel: this device in-process, as the
   caller, the others through the gateway, as the person through this device.
 - **Each device gets a status**: `ok`; `off`, never asked nor waited on; `version-mismatch`, with
@@ -179,23 +209,49 @@ whose auth mode is `none`, `update.busy`…), so nothing is refused silently. De
 of range `version-mismatch`, unreachable `error`. The answer is `{ version, devices }`, `version`
 being the one `newer` is judged against.
 
+## Threat model
+
+This is how it stands today, plan §7.5 and the daemon unchanged (whether the person key should leave
+a device's reach is a question for the owner):
+
+- **A compromised device is the person on every device it can reach; revocation is the defence.** A
+  device actor runs code on the target through what the person may do there: a chat in
+  `bypassPermissions`, an MCP server's command, a hook. That code runs as the same operating-system
+  user as the target's core, so it can reach the target's daemon socket, and through it the person
+  key wherever that device holds it. The deny list above closes the direct routes (credentials, auth,
+  exposure, mesh management), not this one.
+- Revoking a device (`DELETE /devices/:id` on a device that holds the person key) closes its
+  forwarding connections on every device that learns it, and the target checks the list again on
+  every request ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)).
+- Under auth mode `none` on the entry device, nothing reaches another device through it
+  (`forward.needs-auth`).
+- An OIDC subject spelled like one of Claudio's own actors (`device:`, `server:`, `chat:`, `token:`,
+  `local`, `desktop`…) is refused at sign-in, so no identity provider's user can pass for another
+  device or a hub in the audit or the one-hop rule.
+
 ## Tests
 
 - `packages/core/test/mesh-gateway.test.ts`: the path rules (every spelling under `/api/`, encoded
-  slashes, dots and backslashes, one hop), the header allowlists both ways, `?token=` taken off, every
-  daemon refusal's status and code, a version mismatch naming the side, what a device may never
-  reach, and the device list.
+  slashes, dots and backslashes, one hop), the header allowlists both ways, an untyped answer made a
+  download and every answer sandboxed, `?token=` taken off, every daemon refusal's status and code, a
+  version mismatch naming the side, the device actor's deny list per route class, the audited reads,
+  and the device list.
 - `packages/core/test/mesh-device-views.test.ts`: the views over a fake caller (devices asked in
   parallel, off and out-of-range devices never asked, a hanging device given up at its deadline, the
   items tagged and ordered) and Update all my devices through each route, a newer device left alone
-  and a refusal passed on.
+  and a refusal passed on; the shared budget, four requests at most per device, the caps, and a read
+  given up on abort.
 - `apps/api/test/mesh-devices.test.ts`: two whole cores, each behind a fake daemon that forwards to
   the other's (`packages/core/test/mesh-fake-pair.ts`), both asking for the owner's token. A write
   through the gateway lands on B as `device:<A>` without B's token and its audit names A; B's own
   token on the entry is refused; the person's identity, devices and keys are refused on B; the path,
   one-hop and offline, not-serving and version-mismatch refusals; an event stream through the
   gateway; a terminal socket on B opened through the gateway with a ticket minted through it (and the
-  ticket spent); the views and the update across A, B, a device that is off and one out of range.
+  ticket spent, and a plain GET naming an upgrade spending nothing); the views and the update across
+  A, B, a device that is off and one out of range; the deny list and read-only through the gateway;
+  the audited reads; the per-device mount origin; an untyped Servers answer; this device's part of a
+  view capped and aborted; and, under auth `none`, the gateway and the views refused.
+  `packages/core/test/security.test.ts` refuses an OIDC subject spelled like an actor.
 
 ## Not done yet
 

@@ -176,7 +176,7 @@ function upstreamHeaders(req: FastifyRequest, target: GatewayTarget, options: { 
   return out;
 }
 
-function downstreamHeaders(headers: IncomingHttpHeaders, status: number): Record<string, string | string[]> {
+export function downstreamHeaders(headers: IncomingHttpHeaders, status: number): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [name, value] of Object.entries(headers)) {
     if (value === undefined || (!RESPONSE_HEADERS.has(name) && !CLAUDIO_HEADER.test(name))) continue;
@@ -184,11 +184,14 @@ function downstreamHeaders(headers: IncomingHttpHeaders, status: number): Record
   }
   const type = out['content-type'];
   const essence = typeof type === 'string' ? type.split(';')[0]?.trim().toLowerCase() : undefined;
-  if (essence !== undefined && !SAFE_TYPES.has(essence)) {
+  // An untyped answer is sniffed by the browser into whatever it looks like: a download too
+  if ((essence === undefined && status !== 204 && status !== 304) || (essence !== undefined && !SAFE_TYPES.has(essence))) {
     out['content-type'] = 'application/octet-stream';
     out['content-disposition'] = 'attachment';
   }
   out['x-content-type-options'] = 'nosniff';
+  // Whatever slips past the types, opened as a page it runs in no origin at all
+  out['content-security-policy'] = 'sandbox';
   if (status === 204 || status === 304) delete out['content-length'];
   return out;
 }

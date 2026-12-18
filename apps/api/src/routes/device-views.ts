@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { devicesChats, devicesNotifications, devicesOrchestrations, updateDevices, type Core, type DeviceAnswer, type DeviceCall, type DeviceCaller } from '@claudio/core';
+import { MeshError, devicesChats, devicesNotifications, devicesOrchestrations, readJsonAnswer, updateDevices, type Core, type DeviceAnswer, type DeviceCall, type DeviceCaller } from '@claudio/core';
 import type { MyDevice, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
 import { gatewayCallerRefusal } from './forward.ts';
 import { askHere, type InProcessClaimStore } from './forwarded.ts';
@@ -13,8 +13,6 @@ import { meshErrors } from './me.ts';
  * the web client stay typed per view.
  */
 
-/** The largest answer read whole from another device for a view: a page of chats is far below it */
-const MAX_ANSWER = 16 * 1024 * 1024;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
@@ -23,23 +21,47 @@ function limitOf(raw: unknown): number {
   return Number.isInteger(n) && n >= 1 ? Math.min(n, MAX_LIMIT) : DEFAULT_LIMIT;
 }
 
-async function readJson(body: AsyncIterable<unknown> & { destroy(): unknown }): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of body) {
-    const bytes = chunk as Buffer;
-    size += bytes.length;
-    if (size > MAX_ANSWER) {
-      body.destroy();
-      return { error: 'the answer is too large', code: 'forward.bad-answer' };
+/**
+ * Identical reads in flight at once (two tabs opening the same view, the same chat asked twice) share
+ * one request to the device. The shared request is given up only when every caller gave it up, and
+ * each caller still has its own deadline.
+ */
+class Coalesced {
+  private readonly flying = new Map<string, { answer: Promise<DeviceAnswer>; abort: AbortController; waiters: number }>();
+
+  get(key: string, signal: AbortSignal, ask: (signal: AbortSignal) => Promise<DeviceAnswer>): Promise<DeviceAnswer> {
+    let entry = this.flying.get(key);
+    if (!entry) {
+      const abort = new AbortController();
+      const created = { answer: ask(abort.signal), abort, waiters: 0 };
+      entry = created;
+      this.flying.set(key, created);
+      const done = (): void => {
+        if (this.flying.get(key) === created) this.flying.delete(key);
+      };
+      created.answer.then(done, done);
     }
-    chunks.push(bytes);
-  }
-  const text = Buffer.concat(chunks).toString('utf8');
-  try {
-    return text ? (JSON.parse(text) as unknown) : null;
-  } catch {
-    return null;
+    const shared = entry;
+    shared.waiters += 1;
+    return new Promise<DeviceAnswer>((resolve, reject) => {
+      const leave = (): void => {
+        shared.waiters -= 1;
+        if (shared.waiters === 0) shared.abort.abort();
+        reject(new MeshError('aborted', 'the view gave the request up'));
+      };
+      if (signal.aborted) return leave();
+      signal.addEventListener('abort', leave, { once: true });
+      shared.answer.then(
+        (answer) => {
+          signal.removeEventListener('abort', leave);
+          resolve(answer);
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', leave);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
   }
 }
 
@@ -47,25 +69,32 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
   meshErrors(app);
   const mesh = core.mesh;
 
+  const coalesced = new Coalesced();
+
   /** Asks each device as the person who called: this one in-process, the others through the gateway */
   const callerFor = (req: FastifyRequest): DeviceCaller => {
     const actor = req.actor ?? 'local';
-    return async (device: MyDevice, call: DeviceCall): Promise<DeviceAnswer> => {
-      if (device.self) return askHere(root, claims, actor, call);
+    const fetch = async (device: MyDevice, call: DeviceCall, signal: AbortSignal): Promise<DeviceAnswer> => {
+      if (device.self) return askHere(root, claims, actor, { ...call, signal });
       const res = await mesh.forwardClient().request(device.device, {
         method: call.method,
         path: call.path,
         headers: { accept: 'application/json', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
-        signal: call.signal,
+        signal,
       });
-      return { status: res.status, body: await readJson(res.body) };
+      const read = await readJsonAnswer(res.body, call.maxBytes, signal);
+      return { status: res.status, ...read };
+    };
+    return (device, call) => {
+      if (call.method !== 'GET') return fetch(device, call, call.signal);
+      return coalesced.get([actor, device.device, call.path, String(call.maxBytes)].join('\u0000'), call.signal, (signal) => fetch(device, call, signal));
     };
   };
 
   /** A view or an update fans out: never for a device's forwarded request or a hub's token (one hop) */
   const refused = (req: FastifyRequest, reply: FastifyReply): FastifyReply | null => {
-    const refusal = gatewayCallerRefusal(req.actor);
+    const refusal = gatewayCallerRefusal(req.actor, core.security.mode);
     return refusal ? reply.status(refusal.status).send({ error: refusal.error, code: refusal.code }) : null;
   };
 

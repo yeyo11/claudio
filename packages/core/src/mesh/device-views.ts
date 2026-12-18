@@ -19,8 +19,8 @@ import { MeshError } from './protocol.ts';
 
 /*
  * What the person does across all their devices at once (plan §7.5, docs/mesh-devices.md): the
- * aggregated views (chats, orchestrations and
- * what waits for the person on every device that is on), and Update all my devices. Each device is
+ * aggregated views (chats, orchestrations and what waits for the person on every device that is
+ * on), and Update all my devices. Each device is
  * asked through the gateway, in parallel, by a `DeviceCaller` the API hands in; this device is asked
  * in-process, as the same person. A device that is off is reported off and never asked; one out of
  * the version range is reported, never half-used; the wait is bounded per device.
@@ -30,6 +30,8 @@ import { MeshError } from './protocol.ts';
 export interface DeviceAnswer {
   status: number;
   body: unknown;
+  /** How many bytes the body took: what the view's budget is charged */
+  bytes: number;
 }
 
 export interface DeviceCall {
@@ -38,6 +40,8 @@ export interface DeviceCall {
   path: string;
   body?: unknown;
   signal: AbortSignal;
+  /** The most the caller reads of the answer; past it the call fails with `forward.answer-too-large` */
+  maxBytes: number;
 }
 
 /** Asks a device a question; rejects with the forwarding error (a `MeshError`) when it cannot be asked */
@@ -49,6 +53,85 @@ export const VIEW_TIMEOUT_MS = 5_000;
 export const UPDATE_TIMEOUT_MS = 20_000;
 /** Waiting chats asked for their requests, per device */
 const MAX_WAITING_CHATS = 20;
+/** What one view may read from all devices together: the answers are held until the view is sorted */
+export const VIEW_BUDGET_BYTES = 16 * 1024 * 1024;
+/** A list (chats, orchestrations) of one device */
+const LIST_ANSWER_BYTES = 8 * 1024 * 1024;
+/** One chat's pending requests */
+const REQUESTS_ANSWER_BYTES = 256 * 1024;
+/** A status (`/meta`, the update routes) */
+const STATUS_ANSWER_BYTES = 1024 * 1024;
+/** Requests in flight at once to one device */
+export const PER_DEVICE_CONCURRENCY = 4;
+
+/** An answer over what the reader takes, or over what is left of the view's budget */
+export const answerTooLarge = (): DeviceRefused => new DeviceRefused(502, 'forward.answer-too-large', 'the answer is larger than the view reads');
+
+/**
+ * Reads an answer's JSON body, at most `maxBytes` of it, and gives up the rest (and the request
+ * behind it) past that, or when the signal aborts. Never holds more than `maxBytes`.
+ */
+export async function readJsonAnswer(body: AsyncIterable<unknown> & { destroy(error?: Error): unknown }, maxBytes: number, signal?: AbortSignal): Promise<{ body: unknown; bytes: number }> {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  const onAbort = (): void => {
+    body.destroy(new MeshError('aborted', 'the view gave the request up'));
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    if (signal?.aborted) onAbort();
+    for await (const chunk of body) {
+      const piece = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      bytes += piece.length;
+      if (bytes > maxBytes) {
+        body.destroy();
+        throw answerTooLarge();
+      }
+      chunks.push(piece);
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  try {
+    return { body: text ? (JSON.parse(text) as unknown) : null, bytes };
+  } catch {
+    return { body: null, bytes };
+  }
+}
+
+/** At most `limit` calls in flight; the rest wait their turn */
+function limited(caller: DeviceCaller, limit: number): DeviceCaller {
+  let running = 0;
+  const waiting: Array<() => void> = [];
+  return async (device, call) => {
+    if (running >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    running += 1;
+    try {
+      return await caller(device, call);
+    } finally {
+      running -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+/** What one view has left to read, across every device */
+class ViewBudget {
+  constructor(private left: number) {}
+
+  get remaining(): number {
+    return this.left;
+  }
+
+  charge(bytes: number): void {
+    if (bytes > this.left) {
+      this.left = 0;
+      throw answerTooLarge();
+    }
+    this.left -= bytes;
+  }
+}
 
 /** Whether a device can be asked, or its status in a view when it cannot */
 function reachability(device: MyDevice): Pick<MyDeviceListStatus, 'status' | 'update' | 'error'> | null {
@@ -108,6 +191,9 @@ async function ask(caller: DeviceCaller, device: MyDevice, call: DeviceCall): Pr
   return answer.body;
 }
 
+/** A GET of one device within a view: bounded by its own cap and by what is left of the view's budget */
+type ViewAsk = (path: string, maxBytes: number) => Promise<unknown>;
+
 function errorStatus(device: MyDevice, error: unknown): Pick<MyDeviceListStatus, 'status' | 'update' | 'error'> {
   if (error instanceof DeviceRefused) return { status: 'error', update: null, error: { code: error.code, message: error.message } };
   const failure = forwardFailure(error, device.name, device.fit);
@@ -116,16 +202,30 @@ function errorStatus(device: MyDevice, error: unknown): Pick<MyDeviceListStatus,
   return { status: 'error', update: null, error: { code: failure.code, message: failure.error } };
 }
 
-/** Asks every device in parallel; `read` returns the device's items. A device off is never asked */
-async function gather<T>(devices: MyDevice[], caller: DeviceCaller, timeoutMs: number, read: (device: MyDevice, signal: AbortSignal) => Promise<T[]>): Promise<{ devices: MyDeviceListStatus[]; items: T[] }> {
+/**
+ * Asks every device in parallel; `read` returns the device's items. A device off is never asked.
+ * Each device has at most `PER_DEVICE_CONCURRENCY` requests in flight, and all of them together
+ * read at most `VIEW_BUDGET_BYTES`: a device whose answers would pass it is an `error`.
+ */
+async function gather<T>(devices: MyDevice[], caller: DeviceCaller, timeoutMs: number, read: (device: MyDevice, ask: ViewAsk) => Promise<T[]>): Promise<{ devices: MyDeviceListStatus[]; items: T[] }> {
+  const budget = new ViewBudget(VIEW_BUDGET_BYTES);
   const results = await Promise.all(
     devices.map(async (device): Promise<{ status: MyDeviceListStatus; items: T[] }> => {
       const base = { device: device.device, name: device.name, self: device.self };
       const unreachable = reachability(device);
       if (unreachable) return { status: { ...base, ...unreachable, tookMs: null }, items: [] };
       const started = Date.now();
+      const slots = limited(caller, PER_DEVICE_CONCURRENCY);
       try {
-        const items = await bounded(timeoutMs, (signal) => read(device, signal));
+        const items = await bounded(timeoutMs, (signal) =>
+          read(device, async (path, cap) => {
+            if (budget.remaining <= 0) throw answerTooLarge();
+            const answer = await slots(device, { method: 'GET', path, signal, maxBytes: Math.min(cap, budget.remaining) });
+            budget.charge(answer.bytes);
+            if (answer.status < 200 || answer.status > 299) throw refusedBy(answer);
+            return answer.body;
+          }),
+        );
         return { status: { ...base, status: 'ok', update: null, error: null, tookMs: Date.now() - started }, items };
       } catch (error) {
         return { status: { ...base, ...errorStatus(device, error), tookMs: Date.now() - started }, items: [] };
@@ -154,8 +254,8 @@ export interface ViewOptions {
 export async function devicesChats(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions & { state?: string }) {
   const query = new URLSearchParams({ limit: String(options.limit) });
   if (options.state) query.set('state', options.state);
-  const gathered = await gather<MyDeviceChat>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, signal) => {
-    const body = await ask(caller, device, { method: 'GET', path: `/api/chats?${query.toString()}`, signal });
+  const gathered = await gather<MyDeviceChat>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, ask) => {
+    const body = await ask(`/api/chats?${query.toString()}`, LIST_ANSWER_BYTES);
     return arrayOf(body, 'its chats').filter(isChat).map((chat) => ({ device: device.device, chat }));
   });
   gathered.items.sort((a, b) => timeOf(b.chat.updatedAt) - timeOf(a.chat.updatedAt));
@@ -164,8 +264,8 @@ export async function devicesChats(devices: MyDevice[], caller: DeviceCaller, op
 
 /** `GET /me/devices/orchestrations`: each device's orchestrations (its `GET /orchestrations`), newest first */
 export async function devicesOrchestrations(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions) {
-  const gathered = await gather<MyDeviceOrchestration>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, signal) => {
-    const body = await ask(caller, device, { method: 'GET', path: '/api/orchestrations', signal });
+  const gathered = await gather<MyDeviceOrchestration>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, ask) => {
+    const body = await ask('/api/orchestrations', LIST_ANSWER_BYTES);
     return arrayOf(body, 'its orchestrations')
       .filter(isOrchestration)
       .map((orchestration) => ({ device: device.device, orchestration }));
@@ -180,12 +280,12 @@ export async function devicesOrchestrations(devices: MyDevice[], caller: DeviceC
  * the web's own list builds its waiting notifications. Oldest request first: it has waited longest.
  */
 export async function devicesNotifications(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions) {
-  const gathered = await gather<MyDeviceWaiting>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, signal) => {
-    const body = await ask(caller, device, { method: 'GET', path: `/api/chats?state=waiting&limit=${String(MAX_WAITING_CHATS)}`, signal });
+  const gathered = await gather<MyDeviceWaiting>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, ask) => {
+    const body = await ask(`/api/chats?state=waiting&limit=${String(MAX_WAITING_CHATS)}`, LIST_ANSWER_BYTES);
     const chats = arrayOf(body, 'its waiting chats').filter(isChat);
     return Promise.all(
       chats.map(async (chat) => {
-        const requests = arrayOf(await ask(caller, device, { method: 'GET', path: `/api/chats/${encodeURIComponent(chat.id)}/permissions`, signal }), 'its requests').filter(isRequest);
+        const requests = arrayOf(await ask(`/api/chats/${encodeURIComponent(chat.id)}/permissions`, REQUESTS_ANSWER_BYTES), 'its requests').filter(isRequest);
         return { device: device.device, chat, requests };
       }),
     );
@@ -212,19 +312,19 @@ const outcome = (o: Partial<Outcome> & Pick<Outcome, 'outcome'>): Outcome => ({ 
  * unit is there. Every step that does not go ahead says why; nothing is refused silently.
  */
 async function updateOne(caller: DeviceCaller, device: MyDevice, ownVersion: string, signal: AbortSignal): Promise<Outcome> {
-  const meta = await ask(caller, device, { method: 'GET', path: '/api/meta', signal });
+  const meta = await ask(caller, device, { method: 'GET', path: '/api/meta', signal, maxBytes: STATUS_ANSWER_BYTES });
   const version = isMeta(meta) ? meta.version : null;
   if (version !== null && !device.self && compareVersions(version, ownVersion) > 0) {
     return outcome({ outcome: 'newer', version, message: `${device.name} runs Claudio ${version}, newer than this device's ${ownVersion}` });
   }
   const post = async (path: string, body: unknown, via: Outcome['via'], done: Partial<Outcome> & Pick<Outcome, 'outcome'>): Promise<Outcome> => {
-    const answer = await caller(device, { method: 'POST', path, body, signal });
+    const answer = await caller(device, { method: 'POST', path, body, signal, maxBytes: STATUS_ANSWER_BYTES });
     if (answer.status >= 200 && answer.status < 300) return outcome({ via, version, ...done });
     const refused = refusedBy(answer);
     return outcome({ outcome: 'refused', via, version, code: refused.code, message: refused.message });
   };
 
-  const bundle = await ask(caller, device, { method: 'GET', path: '/api/system/server-update', signal });
+  const bundle = await ask(caller, device, { method: 'GET', path: '/api/system/server-update', signal, maxBytes: STATUS_ANSWER_BYTES });
   if (!isServerUpdate(bundle)) throw new DeviceRefused(502, 'forward.bad-answer', 'the device answered its update status with something else');
   let unsupported: { code: string; message: string } | null = null;
   if (bundle.unsupportedReason === null) {
@@ -242,7 +342,7 @@ async function updateOne(caller: DeviceCaller, device: MyDevice, ownVersion: str
     unsupported = { code: `update.${bundle.unsupportedReason}`, message: `${device.name} does not update its own server (${bundle.unsupportedReason})` };
   }
 
-  const desktop = await ask(caller, device, { method: 'GET', path: '/api/system/desktop-update', signal });
+  const desktop = await ask(caller, device, { method: 'GET', path: '/api/system/desktop-update', signal, maxBytes: STATUS_ANSWER_BYTES });
   if (!isDesktopUpdate(desktop) || desktop.state === 'unavailable') return outcome({ outcome: 'unsupported', version, ...unsupported });
   if (desktop.state === 'needs-login') return outcome({ outcome: 'refused', via: 'desktop-package', version, code: 'update.needs-login', message: 'the system refused the update unit: the claudio-update group applies at the next sign-in there' });
   if (desktop.state === 'installing') return outcome({ outcome: 'in-progress', via: 'desktop-package', version, message: 'its package update is installing' });

@@ -13,6 +13,9 @@ import type { MyDevice, Terminal, TerminalTicket, MyDevicesChats, MyDevicesNotif
 import { Core, loadConfig, MESH_SETTINGS_FILE } from '@claudio/core';
 import { fakeMesh, type FakeDevice } from '../../../packages/core/test/mesh-fake-pair.ts';
 import { buildApp } from '../src/app.ts';
+import { seesSignIns } from '../src/routes/events.ts';
+import { askHere, InProcessClaimStore, mountHost } from '../src/routes/forwarded.ts';
+import { downstreamHeaders } from '../src/routes/servers-gateway.ts';
 
 /*
  * The device gateway through two whole cores (docs/mesh-devices.md): A and B each run behind a fake
@@ -216,17 +219,21 @@ test('update all my devices asks each device that is on through its own update r
 });
 
 test('a socket through the gateway opens only with a ticket the entry saw minted', async () => {
-  const res = await a.app.inject({
-    method: 'GET',
-    url: `/api/forward/${B.device}/api/terminals/t1/socket?ticket=forged`,
-    headers: { connection: 'upgrade', upgrade: 'websocket', origin: 'http://localhost', host: 'localhost' },
+  if (!a.app.server.listening) await a.app.listen({ port: 0, host: '127.0.0.1' });
+  const { port } = a.app.server.address() as AddressInfo;
+  const page = `http://127.0.0.1:${String(port)}`;
+  const forged = new WebSocket(`ws://127.0.0.1:${String(port)}/api/forward/${B.device}/api/terminals/t1/socket?ticket=forged`, { origin: page });
+  const status = await new Promise<number>((resolve) => {
+    forged.once('open', () => resolve(101));
+    forged.once('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+    forged.once('error', () => resolve(0));
   });
-  assert.equal(res.statusCode, 401, res.payload);
-  assert.equal(res.json<{ code: string }>().code, 'terminal.bad-ticket');
+  forged.terminate();
+  assert.equal(status, 401);
 });
 
 test('an event stream comes through the gateway as the device writes it', async () => {
-  await a.app.listen({ port: 0, host: '127.0.0.1' });
+  if (!a.app.server.listening) await a.app.listen({ port: 0, host: '127.0.0.1' });
   const { port } = a.app.server.address() as AddressInfo;
   const first = await new Promise<string>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, path: `/api/forward/${B.device}/api/events?token=${a.token}`, headers: { accept: 'text/event-stream' } }, (res) => {
@@ -256,6 +263,12 @@ test("a terminal socket on the other device opens through the gateway with a tic
   const minted = await a.call('POST', `/api/forward/${B.device}/api/terminals/${terminal.id}/ticket`, undefined, { origin: page, host: `127.0.0.1:${String(port)}` });
   assert.equal(minted.status, 200, minted.payload);
   const { ticket } = minted.json() as TerminalTicket;
+  // A plain GET that names an upgrade it is not making spends nothing and opens nothing
+  for (const headers of [{ upgrade: 'websocket' }, { upgrade: 'websocket', connection: 'upgrade' }] as Array<Record<string, string>>) {
+    const named = await a.call('GET', `/api/forward/${B.device}/api/terminals/${terminal.id}/socket?ticket=${ticket}`, undefined, { ...headers, origin: page, host: `127.0.0.1:${String(port)}` });
+    assert.notEqual(named.status, 101);
+    assert.equal((named.json() as { code: string }).code, 'forward.not-an-upgrade', named.payload);
+  }
   const socket = new WebSocket(`ws://127.0.0.1:${String(port)}/api/forward/${B.device}/api/terminals/${terminal.id}/socket?ticket=${ticket}`, { origin: page });
   t.after(() => socket.terminate());
   const hello = await new Promise<{ type: string }>((resolve, reject) => {
@@ -275,6 +288,88 @@ test("a terminal socket on the other device opens through the gateway with a tic
     again.once('error', () => resolve(0));
   });
   assert.equal(status, 401);
+});
+
+test("a forwarded request never touches the other device's credentials, auth, network exposure or terminal policy", async () => {
+  for (const [method, path, body] of [
+    ['POST', '/api/security/token', {}],
+    ['PUT', '/api/security/auth', { mode: 'none' }],
+    ['PUT', '/api/security/auth', { readOnly: false }],
+    ['POST', '/api/security/allowed-hosts/claim', {}],
+    ['PUT', '/api/lan/settings', { bind: 'all' }],
+    ['PUT', '/api/tunnel/settings', {}],
+    ['PUT', '/api/terminal/settings', { remote: 'any' }],
+    ['PUT', '/api/settings/app', { allowedHosts: ['evil.example'] }],
+    ['PUT', '/api/settings/guards', {}],
+    ['DELETE', '/api/auth/credentials', undefined],
+    ['POST', '/api/accounts/token', { token: 'x' }],
+  ] as const) {
+    const res = await a.call(method, `/api/forward/${B.device}${path}`, body);
+    assert.equal(res.status, 403, `${method} ${path}: ${res.payload}`);
+    assert.equal((res.json() as { code: string }).code, 'forward.device-forbidden', `${method} ${path}`);
+  }
+  assert.equal(b.core.security.mode, 'token', "B's auth is as it was");
+  assert.equal(seesSignIns(`device:${A.device}`), false, "another device's stream never carries a sign-in's URL or code");
+  assert.equal(seesSignIns('token:1'), true);
+});
+
+test("read-only on the other device binds a forwarded request whole, its own exceptions included", async () => {
+  assert.equal((await b.call('PUT', '/api/security/auth', { readOnly: true })).status, 200);
+  try {
+    const write = await a.call('POST', `/api/forward/${B.device}/api/projects`, { name: 'while-read-only' });
+    assert.equal(write.status, 405, write.payload);
+    const answer = await a.call('POST', `/api/forward/${B.device}/api/chats/c1/permissions/r1`, { behavior: 'allow' });
+    assert.equal(answer.status, 405, answer.payload);
+  } finally {
+    await b.call('PUT', '/api/security/auth', { readOnly: false });
+  }
+});
+
+test("another device's reads of accounts and transcripts are in the audit, with the device", async () => {
+  assert.equal((await a.call('GET', `/api/forward/${B.device}/api/accounts`)).status, 200);
+  const audit = (await b.call('GET', '/api/audit')).json() as { entries: Array<{ actor: string; path: string; method: string }> };
+  assert.ok(audit.entries.some((e) => e.method === 'GET' && e.path === '/api/accounts' && e.actor === `device:${A.device}`), JSON.stringify(audit.entries.slice(0, 3)));
+});
+
+test('each device is mounted on its own origin, so what one was handed opens nothing for another', () => {
+  const one = mountHost(`device:${A.device}`);
+  const other = mountHost(`device:${C.device}`);
+  assert.notEqual(one, other);
+  assert.ok(one.endsWith('.claudio-mesh.invalid') && one.includes(A.device.slice(0, 32)));
+  assert.doesNotThrow(() => new URL(`http://${one}`));
+});
+
+test('a servers gateway answer with no type is a download, and every relayed answer runs sandboxed', () => {
+  const untyped = downstreamHeaders({ etag: '"1"' }, 200);
+  assert.deepEqual([untyped['content-type'], untyped['content-disposition'], untyped['content-security-policy']], ['application/octet-stream', 'attachment', 'sandbox']);
+  assert.equal(downstreamHeaders({ 'content-type': 'application/json' }, 200)['content-security-policy'], 'sandbox');
+});
+
+test("this device's part of a view is read only up to its cap, and gives up when the view does", async () => {
+  const claims = new InProcessClaimStore();
+  await assert.rejects(askHere(a.app, claims, 'token:x', { method: 'GET', path: '/api/chats', signal: new AbortController().signal, maxBytes: 4 }), /larger than the view reads/);
+  const abort = new AbortController();
+  abort.abort();
+  await assert.rejects(askHere(a.app, claims, 'token:x', { method: 'GET', path: '/api/chats', signal: abort.signal, maxBytes: 1024 }));
+});
+
+test('with authentication off, this device reaches no other device and gathers nothing from them', async () => {
+  assert.equal((await a.call('PUT', '/api/security/auth', { mode: 'none' })).status, 200);
+  try {
+    for (const [method, url] of [
+      ['GET', `/api/forward/${B.device}/api/chats`],
+      ['POST', `/api/forward/${B.device}/api/projects`],
+      ['GET', '/api/me/devices/chats'],
+      ['GET', '/api/me/devices/notifications'],
+      ['POST', '/api/me/devices/update'],
+    ] as const) {
+      const res = await a.app.inject({ method, url, headers: { host: 'localhost' }, ...(method === 'POST' ? { payload: '{}', headers: { host: 'localhost', 'content-type': 'application/json' } } : {}) });
+      assert.equal(res.statusCode, 403, `${method} ${url}: ${res.payload}`);
+      assert.equal(res.json<{ code: string }>().code, 'forward.needs-auth', `${method} ${url}`);
+    }
+  } finally {
+    assert.equal((await a.app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'token' }), headers: { host: 'localhost', 'content-type': 'application/json' } })).statusCode, 200);
+  }
 });
 
 test('a device whose core stopped serving is refused as not serving, at once', async () => {

@@ -340,6 +340,18 @@ test('an OIDC token is accepted only when its signature, audience and expiry all
   await assert.rejects(verifier.verify(unsigned, config), /not a signed JWT|unsupported algorithm/);
 });
 
+test("an OIDC subject spelled like one of Claudio's own actors is refused, so it never passes for another device, a hub or a chat", async (t) => {
+  const issuer = await startIssuer();
+  t.after(() => issuer.close());
+  const config: OidcConfig = { issuer: issuer.url, audience: 'claudio', clientId: '' };
+  const verifier = new OidcVerifier();
+  const now = Math.floor(Date.now() / 1000);
+  for (const sub of [`device:${'a'.repeat(64)}`, 'server:abc', 'chat:123', 'token:1', 'DEVICE:x', 'local', 'desktop', 'anonymous', 'webhook']) {
+    await assert.rejects(verifier.verify(issuer.jwt({ iss: issuer.url, aud: 'claudio', sub, exp: now + 600 }), config), /spelled like one of Claudio's own actors/, sub);
+  }
+  assert.equal(await verifier.verify(issuer.jwt({ iss: issuer.url, aud: 'claudio', sub: 'devices-team@example.test', exp: now + 600 }), config), 'devices-team@example.test');
+});
+
 test('a configured client id rejects a token issued to another client', async (t) => {
   const issuer = await startIssuer();
   t.after(() => issuer.close());

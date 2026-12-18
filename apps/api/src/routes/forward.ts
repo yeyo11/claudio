@@ -16,6 +16,7 @@ import {
   type ForwardResponse,
   type ForwardSocket,
 } from '@claudio/core';
+import type { AuthMode } from '@claudio/shared';
 import { isOwnerActor, type Guard } from '../security.ts';
 import { TICKET_TTL_MS, originAllowed } from '../terminal-socket.ts';
 import { gatewayBodyLimit } from './servers-gateway.ts';
@@ -36,6 +37,8 @@ const TICKET_ROUTE = /^\/api\/terminals\/([^/]+)\/ticket$/;
 const SOCKET_ROUTE = /^\/api\/terminals\/([^/]+)\/socket$/;
 const TICKET_LIMIT = 16 * 1024;
 const MAX_RELAYED_TICKETS = 1024;
+/** How long a socket opened on the device waits for the browser's side to be bridged to it */
+const BRIDGE_WAIT_MS = 10_000;
 
 const hash = (ticket: string): string => createHash('sha256').update(ticket).digest('hex');
 
@@ -110,13 +113,16 @@ interface Refusal {
 }
 
 /**
- * Only the person, and only from where they stand: a device's forwarded request or a paired hub
- * driving this gateway would be a second hop, and the desktop shell's or a chat's credential is not
- * the person's.
+ * Only the person, signed in, and only from where they stand: a device's forwarded request or a
+ * paired hub driving this gateway would be a second hop, the desktop shell's or a chat's credential
+ * is not the person's, and with authentication off nobody is.
  */
-export function gatewayCallerRefusal(actor: string | null): Refusal | null {
+export function gatewayCallerRefusal(actor: string | null, mode: AuthMode): Refusal | null {
   if (isDeviceActor(actor) || isServerActor(actor)) return { status: 403, code: 'forward.one-hop', error: 'a forwarded request or a hub cannot reach another device through this one (one hop)' };
-  if (actor !== 'local' && !isOwnerActor(actor)) return { status: 403, code: 'forward.not-owner', error: "only the person reaches their other devices" };
+  // Under `none` every process of this machine (another user, a chat without its token, a page's
+  // `<img>` on localhost) is `local`, and the gateway would make each the owner of every device
+  if (mode === 'none') return { status: 403, code: 'forward.needs-auth', error: 'reaching your other devices needs this Claudio to ask for a sign-in: turn on token or OIDC authentication' };
+  if (!isOwnerActor(actor)) return { status: 403, code: 'forward.not-owner', error: 'only the person reaches their other devices' };
   return null;
 }
 
@@ -147,7 +153,7 @@ export const forwardRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
   const admit = (req: FastifyRequest): { device: string; path: string; query: string } | Refusal => {
     const located = forwardTarget(req.url);
     if (isForwardRefusal(located)) return located;
-    const refused = gatewayCallerRefusal(req.actor);
+    const refused = gatewayCallerRefusal(req.actor, core.security.mode);
     if (refused) return refused;
     if (core.mesh.status.identity?.deviceId === located.device) return { status: 400, code: 'forward.self', error: 'this is the device you are on: call its own /api directly' };
     return located;
@@ -239,6 +245,10 @@ export const forwardRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
    */
   const openSocket = async (req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> => {
     if (req.headers.upgrade === undefined) return undefined;
+    // A GET that names an upgrade it is not making spends no ticket and opens nothing
+    if (!(req as FastifyRequest & { ws?: boolean }).ws) return send(reply, { status: 400, code: 'forward.not-an-upgrade', error: 'a WebSocket is opened by a real upgrade' });
+    const refusedCaller = core.security.mode === 'none' ? gatewayCallerRefusal('local', 'none') : null;
+    if (refusedCaller) return send(reply, refusedCaller);
     const located = forwardTarget(req.url);
     if (isForwardRefusal(located)) return send(reply, located);
     const socketRoute = SOCKET_ROUTE.exec(located.path);
@@ -266,6 +276,13 @@ export const forwardRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
       return failure(reply, located.device, error);
     }
     sockets.set(req, socket);
+    // The bridge takes it next; one that never comes (the client went away during the upgrade) must not leave it open on the device
+    const unclaimed = setTimeout(() => {
+      if (sockets.get(req) !== socket) return;
+      sockets.delete(req);
+      socket.close(1001, 'the client went away');
+    }, BRIDGE_WAIT_MS);
+    unclaimed.unref();
     return undefined;
   };
 

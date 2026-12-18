@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, isServerActor, type Core, type RuntimeHosts } from '@claudio/core';
+import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, isServerActor, sensitiveRead, type Core, type RuntimeHosts } from '@claudio/core';
 import type { AuthMode, ChatOrigin, HostRefusal } from '@claudio/shared';
 import { allowedOrigin } from './origins.ts';
 import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
@@ -759,7 +759,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
       }
       if (core.security.readOnly && MUTATING.has(req.method)) {
         const claimedRoute = apiRoute(req);
-        if (claimedRoute === null || !READ_ONLY_ALLOWED.has(claimedRoute)) {
+        // Read-only binds another device whole: none of its exceptions (turning it off among them) is theirs
+        if (isDeviceActor(claimed) || claimedRoute === null || !READ_ONLY_ALLOWED.has(claimedRoute)) {
           void reply.status(405).send({ error: 'read-only mode is on: this wrapper accepts no changes.' });
           return reply;
         }
@@ -819,7 +820,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     const ticketed =
       route === TERMINAL_SOCKET ||
       (route === GATEWAY_GET && req.headers.upgrade !== undefined && GATEWAY_SOCKET.test(path)) ||
-      (route === FORWARD_GET && req.headers.upgrade !== undefined && FORWARD_SOCKET.test(path));
+      // Only a real upgrade is ticketed: a plain GET that merely names one is authenticated as any GET
+      (route === FORWARD_GET && req.headers.upgrade !== undefined && /\bupgrade\b/i.test(String(req.headers.connection ?? '')) && FORWARD_SOCKET.test(path));
     if (ticketed && mode !== 'none') req.actor = 'anonymous';
     if (guarded && mode !== 'none' && !ticketed) {
       // Still audited when it is a write, and as what it was: nobody we could name
@@ -992,7 +994,9 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
   });
 
   app.addHook('onResponse', async (req, reply) => {
-    if (!MUTATING.has(req.method) || req.actor === 'webhook') return;
+    // Another device's reads of what holds the person's work or credentials whole are recorded as writes are
+    const deviceRead = isDeviceActor(req.actor) && sensitiveRead(req.method, pathOf(req.url));
+    if ((!MUTATING.has(req.method) && !deviceRead) || req.actor === 'webhook') return;
     const path = pathOf(req.url);
     const anonymous = req.actor === 'anonymous';
     // A refused spelling of a path is a refusal like the others, whatever it looked like
