@@ -1,4 +1,5 @@
 import type { Lesson } from '@claudio/shared';
+import { escapeMentions } from '../prompt-data.ts';
 import { pasted, pastedId } from '../prompt-rules.ts';
 
 /*
@@ -77,7 +78,8 @@ export function renderSection(lessons: readonly Lesson[], budget: number, id: st
   for (const lesson of due) {
     const line = lessonLine(lesson);
     // The newline that joins it to the line before
-    const size = byteLength(line) + (lines.length ? 1 : 0);
+    // Measured as the block writes it: an escaped `@` takes six bytes
+    const size = byteLength(escapeMentions(line)) + (lines.length ? 1 : 0);
     if (bytes + size > budget) continue;
     bytes += size;
     lines.push(line);

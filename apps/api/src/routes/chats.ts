@@ -29,6 +29,7 @@ import type {
   SwitchChatAccountResponse,
   UsageBucket,
 } from '@claudio/shared';
+import { agentWords } from '../agent-words.ts';
 import { claudioMcpChat } from '../security.ts';
 import { openStream } from '../sse.ts';
 import { spendGate } from './spend.ts';
@@ -145,7 +146,8 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
   });
 
   app.post<{ Body: NewChatRequest }>('/chats', { preHandler: spendGate(core) }, async (req, reply) => {
-    const body = newChatBody(req.body);
+    const parsed = newChatBody(req.body);
+    const body = parsed.prompt === undefined ? parsed : { ...parsed, prompt: agentWords(req, parsed.prompt) };
     // A model the provider does not list is refused before anything starts (`400 model-unknown`)
     if (typeof body.model === 'string') await chats.checkModel(body.provider, body.model);
     // An agent is a name checked against the folder's own: the file `--agents` reads is one Claudio writes, never a path of the body's
@@ -184,14 +186,16 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
   app.post<{ Params: { id: string }; Body: ResumeChatRequest }>('/chats/:id/resume', { preHandler: spendGate(core) }, async (req) => {
     // A confined API chat is continued with messages while it lives, and by `/v1`; its policy is not reopened here (D14)
     if (core.runtime.get(req.params.id)?.policy) throw Object.assign(new Error('a confined API chat cannot be resumed here: start a new chat'), { statusCode: 409 });
-    const body = req.body ?? ({} as ResumeChatRequest);
+    const asked = req.body ?? ({} as ResumeChatRequest);
+    const body = typeof asked.prompt === 'string' ? { ...asked, prompt: agentWords(req, asked.prompt) } : asked;
     // As for a start: a model the chat's provider does not list is refused before a process starts on it
     if (typeof body.model === 'string') await chats.checkModelOf(req.params.id, body.provider, body.model);
     return chats.resume(req.params.id, body);
   });
 
   app.post<{ Params: { id: string }; Body: ForkChatRequest }>('/chats/:id/fork', { preHandler: spendGate(core) }, async (req, reply) => {
-    const asked = req.body ?? ({} as ForkChatRequest);
+    const given = req.body ?? ({} as ForkChatRequest);
+    const asked = typeof given.prompt === 'string' ? { ...given, prompt: agentWords(req, given.prompt) } : given;
     // A fork keeps its source's Claudio MCP server, which makes it the owner on every orchestration
     // route (D12 of docs/plans/claudio-servers.md). A chat that is not such a chat itself (a worker of
     // a graph, a chat without the server) would mint one by forking the person's, with a prompt of its
@@ -229,7 +233,7 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
   const midTurn = spendGate(core, { inFlight: (req) => core.runtime.get((req.params as { id: string }).id)?.status === 'busy' });
   app.post<{ Params: { id: string }; Body: ChatMessageRequest }>('/chats/:id/messages', { preHandler: midTurn }, (req) =>
     chats.send(req.params.id, {
-      text: req.body?.text ?? '',
+      text: agentWords(req, req.body?.text ?? ''),
       attachments: Array.isArray(req.body?.attachments) ? req.body.attachments : [],
       // Checked to be a UUID by the service: the CLI takes it as the message's own id
       ...(req.body?.id !== undefined ? { id: req.body.id } : {}),
@@ -244,7 +248,7 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
 
   // A hint sent over HTTP is a person's: the Supervisor's own go through core, marked as automatic
   app.post<{ Params: { id: string }; Body: HintRequest | undefined }>('/chats/:id/hint', (req) =>
-    chats.hint(req.params.id, typeof req.body?.text === 'string' ? req.body.text : '', { source: 'person' }),
+    chats.hint(req.params.id, agentWords(req, typeof req.body?.text === 'string' ? req.body.text : ''), { source: 'person' }),
   );
 
   // Withdraws a message the agent has not read yet (`cancel_async_message`): 409 once it has
@@ -389,7 +393,7 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
   // (docs/agent-messages.md). A chat's token may not write to its own subagents: the security gate refuses it
   // `via: 'lead'` hands them to the lead to pass on instead, when the bridge cannot carry them
   app.post<{ Params: { id: string; agentId: string }; Body: SubagentMessageRequest | undefined }>('/chats/:id/subagents/:agentId/messages', (req) => {
-    const text = typeof req.body?.text === 'string' ? req.body.text : '';
+    const text = agentWords(req, typeof req.body?.text === 'string' ? req.body.text : '');
     const via: unknown = req.body?.via;
     if (via !== undefined && via !== 'lead') throw Object.assign(new Error("via must be 'lead' when given"), { statusCode: 400 });
     return via === 'lead' ? chats.relayToAgent(req.params.id, req.params.agentId, text, { source: 'person' }) : chats.messageAgent(req.params.id, req.params.agentId, text, { source: 'person' });

@@ -68,9 +68,10 @@ async function slot(work) {
 const byId = Object.fromEntries(TASKS.map((t) => [t.id, t]))
 
 // A task's result as another agent is handed it: marked as pasted content, with the id the task
-// was given when the script was generated (the sandbox has no randomness of its own)
+// was given when the script was generated (the sandbox has no randomness of its own). Its at signs
+// are escaped as pasted() escapes them, so no mention of a path in a result is read as a file to attach
 function paste(task, text) {
-  return '<pasted_content id="' + task.paste + '">\n' + text + '\n</pasted_content id="' + task.paste + '">'
+  return '<pasted_content id="' + task.paste + '">\n' + String(text).split('@').join('\\u0040') + '\n</pasted_content id="' + task.paste + '">'
 }
 // A task's name is words someone wrote, so it is marked the same way and never sits in an attribute
 function block(task, text, status) {
