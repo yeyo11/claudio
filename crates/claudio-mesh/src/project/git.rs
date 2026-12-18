@@ -32,8 +32,11 @@ pub const MAX_BLOB: usize = 256 << 20;
 /// few GiB would be read whole into memory before any check.
 pub const MAX_ROUND_READ: usize = 512 << 20;
 
-const FIXED_ENV: [(&str, &str); 8] = [
+const FIXED_ENV: [(&str, &str); 9] = [
     ("GIT_TERMINAL_PROMPT", "0"),
+    // git's messages in the daemon's language whatever the machine's locale: they reach the log and
+    // the errors the core shows, beside the daemon's own English
+    ("LC_ALL", "C"),
     // The transports git may use: a remote comes from an invite, which another person wrote, and a
     // `<helper>::` URL would run whatever `git-remote-<helper>` is on the PATH (`fd::` and `ext::`
     // among them). `insteadOf` rewrites still apply first.

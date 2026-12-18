@@ -143,6 +143,10 @@ pub async fn round_locked(
     r
 }
 
+/// A ref read in one round: its name, the commit it was read up to, and the (device, seq) of every
+/// op it carried.
+type MovedRef = (String, String, Vec<(String, u64)>);
+
 async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     let me = d.project_me()?;
     let remote = d
@@ -162,7 +166,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     let mut ops: Vec<Op> = Vec::new();
     let mut roster: Vec<RosterEntry> = Vec::new();
     // Per ref read: the commit it was read up to, and the device and seq of every op it carried
-    let mut moved: Vec<(String, String, Vec<(String, u64)>)> = Vec::new();
+    let mut moved: Vec<MovedRef> = Vec::new();
     let mut budget = git::MAX_ROUND_READ;
     for (name, tip) in git.refs(&tdir).await.map_err(git_err)? {
         if read.get(&name) == Some(&tip) {
@@ -191,7 +195,10 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
                 Ok(b) if b.project.0 == project => {
                     entries.extend(b.entries);
                     carried.extend(
-                        b.ops.iter().filter(|o| o.project.0 == project && o.check_shape().is_ok()).map(|o| (o.device.0.clone(), o.seq)),
+                        b.ops
+                            .iter()
+                            .filter(|o| o.project.0 == project && o.check_shape().is_ok())
+                            .map(|o| (o.device.0.clone(), o.seq)),
                     );
                     ops.extend(b.ops);
                     roster.extend(b.roster);
