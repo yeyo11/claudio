@@ -48,6 +48,8 @@ const ROOT_TYPES = [
   // People and devices over the mesh daemon (docs/people.md)
   'MeshStatus', 'CreatePersonRequest', 'ExportRecoveryFileRequest', 'RecoverPersonRequest', 'MeshSettingsView', 'UpdateMeshSettingsRequest', 'MeshDeviceList', 'RenameDeviceRequest',
   'OpenEnrolRequest', 'MeshEnrolWindow', 'MeshEnrolRequest', 'ApproveEnrolRequest', 'DenyEnrolRequest', 'StartEnrolRequest', 'MeshEnrolStarted', 'MeshPresence',
+  // The person's profile (docs/mesh-profile.md)
+  'MeshProfileView', 'UpdateMeshProfileSwitchesRequest',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets
