@@ -22883,6 +22883,416 @@
     },
     "description": "`PUT /me/profile/switches`: only what is sent changes. `secrets` switches sign-ins and vault secrets one by one (`signin:<key>`, `secret:<name>`); `confirmed` confirms a guard setting's version on this device (its `from.op`), or withdraws the confirmation with null."
   },
+  "MyDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean",
+        "description": "This device: it is always on, and its lists are read here without forwarding"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "sinceMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Since when it is online, and when it was last heard, epoch ms; null when never"
+      },
+      "lastSeenMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rttMs": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "apiVersion": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "current",
+              "min"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The API range its core serves forwarded requests with; null while it does not"
+      },
+      "serves": {
+        "type": "boolean",
+        "description": "Its core serves forwarded requests: the gateway can reach it"
+      },
+      "fit": {
+        "$ref": "#/components/schemas/MyDeviceFit"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "online",
+      "sinceMs",
+      "lastSeenMs",
+      "rttMs",
+      "apiVersion",
+      "serves",
+      "fit"
+    ],
+    "description": "`GET /me/devices`: one of the person's devices, this one included, as presence knows it"
+  },
+  "MyDeviceFit": {
+    "type": "string",
+    "enum": [
+      "ok",
+      "device-too-old",
+      "this-too-old",
+      "unknown"
+    ],
+    "description": "Whether this device's web can drive a device whose core answers `apiVersion`: `ok`, `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the device's core does not serve forwarded requests (it is off, or its core has not said)."
+  },
+  "MyDevicesChats": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceListStatus"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceChat"
+        },
+        "description": "Newest activity first, across devices"
+      }
+    },
+    "required": [
+      "devices",
+      "items"
+    ],
+    "description": "`GET /me/devices/chats`"
+  },
+  "MyDeviceListStatus": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean"
+      },
+      "status": {
+        "$ref": "#/components/schemas/MyDeviceReach"
+      },
+      "update": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "device",
+          "this",
+          null
+        ],
+        "description": "On `version-mismatch`: which side to update, when known"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "On `error` and `version-mismatch`: the gateway's code (`forward.timeout`, `forward.not-serving`…) and its message"
+      },
+      "tookMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How long the device took to answer; null when it was not asked"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "status",
+      "update",
+      "error",
+      "tookMs"
+    ],
+    "description": "One device's part of an aggregated view"
+  },
+  "MyDeviceReach": {
+    "type": "string",
+    "enum": [
+      "ok",
+      "off",
+      "version-mismatch",
+      "error"
+    ],
+    "description": "How one device answered an aggregated view: `off` is never waited on"
+  },
+  "MyDeviceChat": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "chat": {
+        "$ref": "#/components/schemas/ChatSummary"
+      }
+    },
+    "required": [
+      "device",
+      "chat"
+    ],
+    "description": "A chat of one of my devices"
+  },
+  "MyDevicesOrchestrations": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceListStatus"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceOrchestration"
+        },
+        "description": "Newest first, across devices"
+      }
+    },
+    "required": [
+      "devices",
+      "items"
+    ],
+    "description": "`GET /me/devices/orchestrations`"
+  },
+  "MyDeviceOrchestration": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "orchestration": {
+        "$ref": "#/components/schemas/OrchestrationSummary"
+      }
+    },
+    "required": [
+      "device",
+      "orchestration"
+    ],
+    "description": "An orchestration of one of my devices"
+  },
+  "MyDevicesNotifications": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceListStatus"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceWaiting"
+        },
+        "description": "Oldest request first, across devices"
+      }
+    },
+    "required": [
+      "devices",
+      "items"
+    ],
+    "description": "`GET /me/devices/notifications`"
+  },
+  "MyDeviceWaiting": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "chat": {
+        "$ref": "#/components/schemas/ChatSummary"
+      },
+      "requests": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PermissionRequest"
+        }
+      }
+    },
+    "required": [
+      "device",
+      "chat",
+      "requests"
+    ],
+    "description": "What waits for the person on one of my devices: a chat waiting on them and its pending requests. These are the notifications a server holds; the others are made by each browser from its own event stream, so they cannot be gathered."
+  },
+  "MyDevicesUpdate": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "description": "The version this device runs, against which `newer` is judged"
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDeviceUpdate"
+        }
+      }
+    },
+    "required": [
+      "version",
+      "devices"
+    ],
+    "description": "`POST /me/devices/update`"
+  },
+  "MyDeviceUpdate": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean"
+      },
+      "outcome": {
+        "$ref": "#/components/schemas/MyDeviceUpdateOutcome"
+      },
+      "via": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "desktop-package",
+          "server-bundle",
+          null
+        ],
+        "description": "The update route used: the desktop app's package (`/system/desktop-update`) or the server bundle (`/system/server-update`)"
+      },
+      "version": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The version it runs, when it said"
+      },
+      "target": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The version it goes to, when known"
+      },
+      "update": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "device",
+          "this",
+          null
+        ],
+        "description": "On `version-mismatch`: which side to update, when known"
+      },
+      "code": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "message": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "outcome",
+      "via",
+      "version",
+      "target",
+      "update",
+      "code",
+      "message"
+    ],
+    "description": "One device's answer to `POST /me/devices/update`"
+  },
+  "MyDeviceUpdateOutcome": {
+    "type": "string",
+    "enum": [
+      "started",
+      "applying",
+      "in-progress",
+      "up-to-date",
+      "newer",
+      "restart-needed",
+      "off",
+      "version-mismatch",
+      "unsupported",
+      "refused",
+      "error"
+    ],
+    "description": "What asking one device to update did:\n- `started`: its desktop package update or its download began;\n- `applying`: a downloaded update restarts it once nothing is running;\n- `in-progress`: an update was already under way there;\n- `up-to-date`: it runs the newest release it knows;\n- `newer`: it runs a newer Claudio than this device, and is left alone;\n- `restart-needed`: its package is installed and waits for the app's restart, which is the person's;\n- `off`, `version-mismatch`: not asked;\n- `unsupported`: it cannot update itself (`code` says why);\n- `refused`: it refused (`code` is its own, `update.needs-auth`…);\n- `error`: it could not be asked."
+  },
   "GuardSettingsView": {
     "type": "object",
     "properties": {

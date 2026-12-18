@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { API_VERSION } from '@claudio/shared';
+import type { MyDevice } from '@claudio/shared';
+import { PER_DEVICE_CONCURRENCY, VIEW_BUDGET_BYTES, devicesChats, devicesNotifications, readJsonAnswer, updateDevices, type DeviceCall, type DeviceCaller } from '../src/mesh/device-views.ts';
+import { Readable } from 'node:stream';
+import { MeshError } from '../src/mesh/protocol.ts';
+
+/*
+ * The views across my devices and Update all my devices (docs/mesh-devices.md) over a fake
+ * `DeviceCaller`: who is asked, who is not, the bound on the wait, the order and the tags of the
+ * items, and each update route a device is taken through. The whole path through two cores and their
+ * daemons is apps/api/test/mesh-devices.test.ts.
+ */
+
+const device = (name: string, extra: Partial<MyDevice> = {}): MyDevice => ({
+  device: name.padEnd(64, '0'),
+  name,
+  self: false,
+  online: true,
+  sinceMs: 1,
+  lastSeenMs: 1,
+  rttMs: 1,
+  apiVersion: { current: API_VERSION, min: API_VERSION },
+  serves: true,
+  fit: 'ok',
+  ...extra,
+});
+
+test('a view asks the devices in parallel, never asks one that is off, and bounds the wait of one that hangs', async () => {
+  const asked: string[] = [];
+  const caller: DeviceCaller = async (d, call: DeviceCall) => {
+    asked.push(`${d.name} ${call.path}`);
+    if (d.name === 'Slow') {
+      await new Promise((resolve, reject) => {
+        call.signal.addEventListener('abort', () => reject(new MeshError('aborted', 'given up')));
+        setTimeout(resolve, 10_000).unref();
+      });
+    }
+    if (d.name === 'Broken') throw new MeshError('target-failed', 'its core broke');
+    return { status: 200, bytes: 100, body: [{ id: `${d.name}-1`, updatedAt: d.name === 'A' ? '2026-12-18T10:00:00Z' : '2026-12-18T11:00:00Z' }] };
+  };
+  const started = Date.now();
+  const view = await devicesChats(
+    [device('A', { self: true }), device('B'), device('Off', { online: false, serves: false, apiVersion: null, fit: 'unknown' }), device('Old', { fit: 'device-too-old' }), device('Slow'), device('Broken'), device('Quiet', { serves: false, apiVersion: null, fit: 'unknown' })],
+    caller,
+    { limit: 10, timeoutMs: 300 },
+  );
+  assert.ok(Date.now() - started < 2_000, 'a hanging device is given up at its deadline');
+  assert.deepEqual(
+    view.devices.map((d) => [d.name, d.status, d.update, d.error?.code ?? null]),
+    [
+      ['A', 'ok', null, null],
+      ['B', 'ok', null, null],
+      ['Off', 'off', null, null],
+      ['Old', 'version-mismatch', 'device', 'forward.version-mismatch'],
+      ['Slow', 'error', null, 'forward.timeout'],
+      ['Broken', 'error', null, 'forward.target-failed'],
+      ['Quiet', 'error', null, 'forward.not-serving'],
+    ],
+  );
+  assert.deepEqual(asked.sort(), ['A /api/chats?limit=10', 'B /api/chats?limit=10', 'Broken /api/chats?limit=10', 'Slow /api/chats?limit=10']);
+  assert.deepEqual(
+    view.items.map((i) => i.chat.id),
+    ['B-1', 'A-1'],
+    'tagged items, newest first',
+  );
+  assert.equal(view.items[0]?.device, device('B').device);
+});
+
+test('the notifications view pairs each waiting chat with its requests, oldest first', async () => {
+  const caller: DeviceCaller = async (d, call) => {
+    if (call.path.startsWith('/api/chats?state=waiting')) return { status: 200, bytes: 50, body: [{ id: `${d.name}-chat` }] };
+    return { status: 200, bytes: 50, body: [{ id: `${d.name}-req`, requestedAt: d.name === 'B' ? '2026-12-18T09:00:00Z' : '2026-12-18T10:00:00Z' }] };
+  };
+  const view = await devicesNotifications([device('A', { self: true }), device('B')], caller, { limit: 10 });
+  assert.deepEqual(
+    view.items.map((i) => [i.chat.id, i.requests.map((r) => r.id)]),
+    [
+      ['B-chat', ['B-req']],
+      ['A-chat', ['A-req']],
+    ],
+  );
+});
+
+test('update all my devices takes each through its own update route, leaves a newer one alone and says why for each', async () => {
+  const posts: string[] = [];
+  const statuses: Record<string, { bundle: unknown; desktop: unknown; version: string; post?: { status: number; body: unknown; bytes: number } }> = {
+    Bundle: { version: '1.0.0', bundle: { state: 'idle', unsupportedReason: null, running: '1.0.0', target: null, offer: { version: '1.1.0', installable: true, blocked: null } }, desktop: { state: 'unavailable', restartNeeded: false, installed: '1.0.0' } },
+    Ready: { version: '1.0.0', bundle: { state: 'ready', unsupportedReason: null, running: '1.0.0', target: '1.1.0', offer: null }, desktop: { state: 'unavailable', restartNeeded: false, installed: '1.0.0' } },
+    Shell: { version: '1.0.0', bundle: { state: 'idle', unsupportedReason: null, running: '1.0.0', target: null, offer: { version: '1.1.0', installable: false, blocked: 'needs-shell' } }, desktop: { state: 'up-to-date', restartNeeded: false, installed: '1.0.0' } },
+    Current: { version: '1.1.0', bundle: { state: 'idle', unsupportedReason: null, running: '1.1.0', target: null, offer: null }, desktop: { state: 'unavailable', restartNeeded: false, installed: '1.1.0' } },
+    Newer: { version: '2.0.0', bundle: {}, desktop: {} },
+    Source: { version: '1.0.0', bundle: { state: 'idle', unsupportedReason: 'not-docker', running: '1.0.0', target: null, offer: null }, desktop: { state: 'unavailable', restartNeeded: false, installed: '1.0.0' } },
+    OpenAuth: { version: '1.0.0', bundle: { state: 'idle', unsupportedReason: 'no-launcher', running: '1.0.0', target: null, offer: null }, desktop: { state: 'idle', restartNeeded: false, installed: '1.0.0' }, post: { status: 403, bytes: 60, body: { error: 'needs a token', code: 'update.needs-auth' } } },
+  };
+  const caller: DeviceCaller = async (d, call) => {
+    const s = statuses[d.name];
+    if (!s) throw new Error(d.name);
+    if (call.method === 'POST') {
+      posts.push(`${d.name} ${call.path} ${JSON.stringify(call.body ?? null)}`);
+      return s.post ?? { status: 202, bytes: 2, body: {} };
+    }
+    if (call.path === '/api/meta') return { status: 200, bytes: 20, body: { version: s.version } };
+    if (call.path === '/api/system/server-update') return { status: 200, bytes: 200, body: s.bundle };
+    return { status: 200, bytes: 100, body: s.desktop };
+  };
+  const devices = [...Object.keys(statuses).map((name) => device(name)), device('Off', { online: false, serves: false, apiVersion: null, fit: 'unknown' })];
+  const result = await updateDevices(devices, caller, { version: '1.1.0' });
+  assert.deepEqual(
+    result.map((r) => [r.name, r.outcome, r.via, r.code]),
+    [
+      ['Bundle', 'started', 'server-bundle', null],
+      ['Ready', 'applying', 'server-bundle', null],
+      ['Shell', 'started', 'desktop-package', null],
+      ['Current', 'up-to-date', 'server-bundle', null],
+      ['Newer', 'newer', null, null],
+      ['Source', 'unsupported', null, 'update.not-docker'],
+      ['OpenAuth', 'refused', 'desktop-package', 'update.needs-auth'],
+      ['Off', 'off', null, null],
+    ],
+  );
+  assert.deepEqual(posts.sort(), [
+    'Bundle /api/system/server-update/download {"version":"1.1.0"}',
+    'OpenAuth /api/system/desktop-update null',
+    'Ready /api/system/server-update/apply {"whenIdle":true}',
+    'Shell /api/system/desktop-update null',
+  ]);
+});
+
+test("a view's answers share one budget across devices, a device holds at most four requests at once, and each read is capped", async () => {
+  // Every device answers a chat list as large as a whole view may read: the first fills it, the others pass it
+  const big: DeviceCaller = async (d, call) => ({ status: 200, bytes: VIEW_BUDGET_BYTES / 2 + 1, body: [{ id: `${d.name}-${call.maxBytes}` }] });
+  const view = await devicesChats([device('A', { self: true }), device('B'), device('C')], big, { limit: 10 });
+  const failed = view.devices.filter((d) => d.status === 'error');
+  assert.ok(failed.length >= 1, 'the budget is shared, so not every device fits');
+  assert.ok(failed.every((d) => d.error?.code === 'forward.answer-too-large'));
+
+  // A device with many waiting chats: never more than four of its requests in flight, and a request list read with a small cap
+  let inFlight = 0;
+  let most = 0;
+  const caps: number[] = [];
+  const many: DeviceCaller = async (_d, call) => {
+    inFlight += 1;
+    most = Math.max(most, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight -= 1;
+    if (call.path.startsWith('/api/chats?state=waiting')) return { status: 200, bytes: 10, body: Array.from({ length: 20 }, (_, i) => ({ id: `c${String(i)}` })) };
+    caps.push(call.maxBytes);
+    return { status: 200, bytes: 10, body: [{ id: 'r', requestedAt: '2026-12-18T09:00:00Z' }] };
+  };
+  const waiting = await devicesNotifications([device('B')], many, { limit: 50 });
+  assert.equal(waiting.items.length, 20);
+  assert.equal(most, PER_DEVICE_CONCURRENCY);
+  assert.ok(caps.every((cap) => cap <= 256 * 1024), 'a request list is read with its own small cap');
+});
+
+test('an answer is read only up to its cap, and an aborted read gives the stream up', async () => {
+  await assert.rejects(readJsonAnswer(Readable.from([Buffer.alloc(600, 32), Buffer.alloc(600, 32)]), 1000), (e: unknown) => e instanceof Error && 'code' in e && (e as { code: string }).code === 'forward.answer-too-large');
+  assert.deepEqual(await readJsonAnswer(Readable.from([Buffer.from('[1,'), Buffer.from('2]')]), 1000), { body: [1, 2], bytes: 5 });
+  const abort = new AbortController();
+  const endless = new Readable({ read() {} });
+  const reading = readJsonAnswer(endless, 1000, abort.signal);
+  abort.abort();
+  await assert.rejects(reading);
+  assert.equal(endless.destroyed, true);
+});

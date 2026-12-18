@@ -50,6 +50,7 @@ const ROOT_TYPES = [
   'OpenEnrolRequest', 'MeshEnrolWindow', 'MeshEnrolRequest', 'ApproveEnrolRequest', 'DenyEnrolRequest', 'StartEnrolRequest', 'MeshEnrolStarted', 'MeshPresence',
   // The person's profile (docs/mesh-profile.md)
   'MeshProfileView', 'UpdateMeshProfileSwitchesRequest',
+  'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets
