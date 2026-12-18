@@ -129,6 +129,10 @@ export interface SharedProjectsOptions {
   emit(event: ClaudioEventInput): void;
   sshExec?: SshExec;
   log?(message: string): void;
+  /** The tag an item's create carries when something other than a chat made it (a tracker's import); undefined for the usual one */
+  tagOf?(event: ClaudioEvent): string | undefined;
+  /** Asked before this device leaves a shared project, while it still writes there; a failure does not stop the leave */
+  beforeLeave?(projectId: string, meshProject: string): Promise<void>;
 }
 
 /** One read of a shared project's projection and members */
@@ -369,6 +373,11 @@ export class SharedProjects {
     const link = this.mustLink(projectId);
     const known = this.known.get(projectId);
     if (known?.state.owner && known.state.owner === this.me()) throw new SharedProjectError('the owner does not leave the shared project: there is one owner', 409, 'owner');
+    try {
+      await this.opts.beforeLeave?.(projectId, link.meshProject);
+    } catch (error) {
+      this.opts.log?.(`shared projects: before leaving ${projectId}: ${errorMessage(error)}`);
+    }
     await this.queue(projectId, async () => {
       try {
         await this.opts.mesh.projectService().project('project.leave', { project: link.meshProject });
@@ -432,7 +441,7 @@ export class SharedProjects {
     if (!this.links[projectId]) return;
     const itemId = event.itemId;
     if (event.type === 'workitem.created') {
-      const chat = chatTag(null, event.source);
+      const chat = chatTag(null, event.source) ?? this.opts.tagOf?.(event);
       this.queue(projectId, () => this.sendCreated(projectId, itemId, chat)).catch((error: unknown) => this.failed(projectId, error));
       return;
     }
@@ -995,5 +1004,7 @@ function chatTag(actor: WorkItemActor | null, cause: WorkItemSource | null): str
 
 /** Who an op's author is in the rows: an agent when a chat made it, and the member when it is not this person */
 function actorOf(author: MeshProjectAuthor, me: string | null): WorkItemActor {
-  return { kind: author.chat ? 'agent' : 'person', role: null, ...(author.person !== me ? { person: author.person } : {}) };
+  // What a tracker's sync owner wrote from the tracker is Claudio's own act, not an agent's
+  const kind = author.chat?.startsWith('tracker:') ? 'system' : author.chat ? 'agent' : 'person';
+  return { kind, role: null, ...(author.person !== me ? { person: author.person } : {}) };
 }

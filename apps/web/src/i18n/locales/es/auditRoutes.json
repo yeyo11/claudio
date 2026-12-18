@@ -223,6 +223,7 @@
   "POST /projects/:id/review-roles/:role": "Escribir el archivo de rol predeterminado de un revisor",
   "POST /projects/:id/sharing": "Compartir un proyecto",
   "POST /projects/:id/sharing/invites": "Invitar a una persona a un proyecto compartido",
+  "POST /projects/:id/sharing/trackers/owner": "Sincronizar desde este dispositivo el tracker de un proyecto compartido",
   "POST /projects/:id/team/from-template": "Añadir el equipo de la plantilla",
   "POST /projects/:id/tracker/import": "Importar incidencias como tareas",
   "POST /projects/:id/webhooks": "Registrar el webhook del repositorio",

@@ -62,6 +62,12 @@ export interface TrackerImportDeps {
   access: (projectPath: string, tracker: TrackerId) => Promise<TrackerAccess>;
   /** `issue.triage`: asked with every page and read back as marks; absent where nothing marks */
   triage?: IssueTriage;
+  /**
+   * In a shared project only the tracker's sync owner imports (docs/mesh-trackers.md): resolves when
+   * this device may, taking the sync when nobody holds it, and throws the refusal otherwise. Absent
+   * where no project is shared; it resolves at once for a project that is not.
+   */
+  importer?: (projectId: string, tracker: TrackerId) => Promise<void>;
 }
 
 interface Resolved {
@@ -124,6 +130,7 @@ export class TrackerImportService {
    */
   async importIssues(projectId: string, keys: readonly string[]): Promise<TrackerImportResult> {
     const r = await this.resolve(projectId);
+    await this.deps.importer?.(projectId, r.tracker.id);
     const unique = [...new Set(keys.map((k) => k.trim()))];
     if (!unique.length) throw new TrackerError('keys must name at least one issue', 400);
     if (unique.length > IMPORT_MAX_KEYS) throw new TrackerError(`one import takes at most ${String(IMPORT_MAX_KEYS)} issues`, 400);

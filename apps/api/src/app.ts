@@ -29,6 +29,7 @@ import { tunnelRoutes } from './routes/tunnel.ts';
 import { meRoutes } from './routes/me.ts';
 import { sharedProjectRoutes } from './routes/shared-projects.ts';
 import { meshCoordinationRoutes } from './routes/mesh-coordination.ts';
+import { meshTrackerRoutes } from './routes/mesh-trackers.ts';
 import { deviceRoutes } from './routes/devices.ts';
 import { lanRoutes } from './routes/lan.ts';
 import { serverLinkRoutes } from './routes/server-links.ts';
@@ -277,6 +278,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(sharedProjectRoutes, { core });
       // Claims, messages between agents and the wake policy in shared projects (docs/mesh-coordination.md)
       await api.register(meshCoordinationRoutes, { core });
+      await api.register(meshTrackerRoutes, { core });
       // My devices together, and the gateway to them over the mesh (docs/mesh-devices.md); headless runs no mesh routes
       if (!headless) {
         await api.register(myDeviceRoutes, { core });

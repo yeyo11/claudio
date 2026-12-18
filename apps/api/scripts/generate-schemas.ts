@@ -56,6 +56,8 @@ const ROOT_TYPES = [
   // Mesh coordination (docs/mesh-coordination.md)
   'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
   'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
+  // Trackers of shared projects (docs/mesh-trackers.md)
+  'SharedTrackerSync', 'TrackerSyncOwner',
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
   'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
   // Guards (docs/plans/guards.md)
