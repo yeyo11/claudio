@@ -17,6 +17,7 @@ import type { ClaudioEventInput } from './events.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
 import type { MemorySearchQuery } from './memory-search/index.ts';
 import { MAX_QUERY_LENGTH } from './memory-search/query.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { pasted, PASTED_NOTE } from './prompt-rules.ts';
 import { actorOf } from './work-item-rows.ts';
 import { PERSON, WorkItemError } from './work-item-validation.ts';
@@ -279,7 +280,8 @@ export class JournalService {
     bytes += Buffer.byteLength(lead);
     for (const row of rows) {
       const line = this.render(this.entryOf(row));
-      const size = Buffer.byteLength(line) + 1;
+      // Measured as the block writes it: an escaped `@` takes six bytes
+      const size = Buffer.byteLength(escapeMentions(line)) + 1;
       if (bytes + size > JOURNAL_HANDOFF_BYTES) break;
       bytes += size;
       lines.push(line);

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-17T22:00:00Z
+updated_at: 2026-12-17T23:30:00Z
 tags:
     - mesh
     - people
@@ -93,12 +93,21 @@ recoveries; a headless box or a shared machine is enrolled without it.
 trip and the addresses. A heartbeat every second; a device is offline 3 s after its last frame.
 `mesh.presence` says when one comes online or goes offline.
 
+## The person's profile
+
+The configuration that follows the person between their devices (plugins, MCP servers, user files,
+settings, Claudio's own settings, and sign-ins and vault secrets switched on one by one) is
+[mesh-profile.md](mesh-profile.md). `GET /me/profile` shows it as it applies on this device, with
+where each item came from and what was not applied here and why. `PUT /me/profile/switches` changes
+this device's switches and guard confirmations, and `POST /me/profile/apply` applies it now; the
+`mesh.profile` event says when it changed or was applied. No route carries a value.
+
 ## Access and secrets
 
 - **The person's only.** Every route here is class `person` in `apps/api/src/openapi/routes.ts`
   ([route access classes](decisions/route-access-classes.md)): a chat's token answers
   `403 chat-forbidden`, reads included.
-- **Events.** `mesh.status`, `mesh.devices`, `mesh.presence` and `mesh.enrol` reach only a stream
+- **Events.** `mesh.status`, `mesh.devices`, `mesh.presence`, `mesh.enrol` and `mesh.profile` reach only a stream
   opened with an owner credential (or with authentication off). A device that is enrolling carries
   its code in its status, and a chat has no business with the person's devices.
 - **Never logged.** Request bodies are not logged by the API, and the passphrase and the recovery
@@ -132,6 +141,7 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
   build`, or `CLAUDIO_MESH_BIN`; skipped without cargo and in CI): a person created on A and its
   recovery file downloaded, B enrolled by the code typed on A (a wrong code first), renamed and
   revoked, and C recovered from the file (a wrong passphrase first).
+- The profile's tests are listed in [mesh-profile.md](mesh-profile.md#tests-and-measurements).
 
 ## Known gaps
 
@@ -140,7 +150,10 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
   set through `PUT /me/settings` until the *Me* page adds the row.
 - The daemon is not built or packaged by CI yet (plan §14, S3): without `CLAUDIO_MESH_BIN` or a
   `binPath`, an install reads `unavailable: no-binary`.
-- The person's profile (plan §7.6) and forwarding between devices (phase 2) are not built.
+- Forwarding between devices (phase 2) is not built. The person's profile (plan §7.6) runs once a
+  device is enrolled and holds the profile key, and is served by `GET /me/profile`,
+  `PUT /me/profile/switches` and `POST /me/profile/apply` ([mesh-profile.md](mesh-profile.md)); its
+  page waits for the *Me* page.
 
 ## Related
 

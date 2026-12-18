@@ -846,10 +846,12 @@ export interface RunEvent {
 /**
  * Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from
  * the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it
- * for its own reasons, such as telling the agent a command was cancelled. Only a person's message is
- * the person's to hurry ("Send now"); the others are notices.
+ * for its own reasons, such as telling the agent a command was cancelled. `agent`: another agent sent
+ * it over the mesh, from another person or another of the person's devices; who exactly is read from
+ * Claudio's record of it, keyed by the message's id, never from its text (docs/mesh-coordination.md).
+ * Only a person's message is the person's to hurry ("Send now"); the others are notices.
  */
-export type ChatMessageSource = 'person' | 'supervisor' | 'claudio';
+export type ChatMessageSource = 'person' | 'supervisor' | 'claudio' | 'agent';
 
 /**
  * Why a message ended `undelivered`, for the page to act on. `cancelled`: withdrawn from the agent's
@@ -9317,6 +9319,141 @@ export interface MeshEnrolEvent extends ClaudioEventBase {
   enrol: MeshEnrolChange;
 }
 
+// ---------- The person's profile: my configuration follows me (docs/mesh-profile.md) ----------
+//
+// What travels between the person's devices, as this device sees it. No value is ever served: an
+// item names what it is, where it came from and what happened to it here, never what it holds.
+
+/** The kind of a profile item, the part of its key before the first `:` */
+export type MeshProfileKind = 'plugin' | 'marketplace' | 'mcp' | 'file' | 'settings' | 'claudio' | 'signin' | 'secret';
+
+/**
+ * What applying an item did on this device: `applied`, `unchanged`, `switched-off` (this device's
+ * switch), `not-installed` (a command, path or marketplace missing here), `hook-missing` (applied
+ * without the hooks whose script is not here), `needs-confirmation` (a guard not confirmed here),
+ * `needs-secret` (a withheld value this device has none for), `canary-failed` and `canary-pending`
+ * (the CLI canary stops that kind of write), `refused` (not an item this device takes) or `failed`.
+ */
+export type MeshProfileOutcome =
+  | 'applied'
+  | 'unchanged'
+  | 'switched-off'
+  | 'not-installed'
+  | 'hook-missing'
+  | 'needs-confirmation'
+  | 'needs-secret'
+  | 'canary-failed'
+  | 'canary-pending'
+  | 'refused'
+  | 'failed';
+
+/** Who wrote a version: through Claudio, a terminal `claude` the watcher saw, or the CLI's own rewrite of something applied */
+export type MeshProfileOrigin = 'claudio' | 'terminal' | 'applied';
+
+/** One signed version of an item, without its value */
+export interface MeshProfileVersionView {
+  /** The operation's hash: what a guard's confirmation names */
+  op: string;
+  /** The device that wrote it, and its name in the device list (null when it is no longer listed) */
+  device: string;
+  deviceName: string | null;
+  atMs: number;
+  origin: MeshProfileOrigin;
+  removed: boolean;
+}
+
+/** What happened to an item on this device: never a value, only the outcome and why */
+export interface MeshProfileItemResult {
+  item: string;
+  outcome: MeshProfileOutcome;
+  /** The missing path, the canary check, the CLI's words; null when there is nothing to add */
+  detail: string | null;
+}
+
+export interface MeshProfileItemView {
+  /** `<kind>:<name>` */
+  item: string;
+  kind: string;
+  /** This device's switch for the item */
+  on: boolean;
+  /** What applies here: this device's override, the shared value, or nothing (removed) */
+  source: 'shared' | 'override' | null;
+  /** The version that applies here, with the device it came from */
+  from: MeshProfileVersionView | null;
+  /** The devices that keep an override of their own (a path, a hook) */
+  overrides: MeshProfileVersionView[];
+  /** A concurrent write of another device that lost: shown, never applied */
+  conflict: MeshProfileVersionView | null;
+  /** A setting that runs a command or loosens a guard: it applies here only once confirmed here */
+  guard: boolean;
+  /** The guard's current version was confirmed on this device */
+  confirmed: boolean;
+  /** What the last application here did with it; null before one ran */
+  result: MeshProfileItemResult | null;
+}
+
+/** This device's switches: one per kind that travels, and each secret on its own (absent is off) */
+export interface MeshProfileSwitches {
+  plugins: boolean;
+  mcpServers: boolean;
+  userFiles: boolean;
+  settings: boolean;
+  claudioSettings: boolean;
+  /** `signin:` and `secret:` items switched on or off on this device */
+  secrets: Record<string, boolean>;
+  /** Guard item to the operation the person confirmed on this device */
+  confirmed: Record<string, string>;
+}
+
+/** A kind of write the CLI canary holds back on this device, and why */
+export interface MeshProfileBlocked {
+  kind: MeshProfileKind;
+  outcome: 'canary-failed' | 'canary-pending';
+  detail: string;
+}
+
+/** `GET /me/profile`: the person's profile as it applies on this device */
+export interface MeshProfileView {
+  items: MeshProfileItemView[];
+  switches: MeshProfileSwitches;
+  /** The sign-ins and vault secrets this device could share once switched on: their item keys, never a value */
+  secrets: string[];
+  /** The kinds of write the CLI canary stops here */
+  blocked: MeshProfileBlocked[];
+  /** The last application on this device: when, and what it did not apply and why (switched-off items left out) */
+  lastApply: { at: string; notApplied: MeshProfileItemResult[] } | null;
+}
+
+/**
+ * `PUT /me/profile/switches`: only what is sent changes. `secrets` switches sign-ins and vault secrets
+ * one by one (`signin:<key>`, `secret:<name>`); `confirmed` confirms a guard setting's version on this
+ * device (its `from.op`), or withdraws the confirmation with null.
+ */
+export interface UpdateMeshProfileSwitchesRequest {
+  plugins?: boolean;
+  mcpServers?: boolean;
+  userFiles?: boolean;
+  settings?: boolean;
+  claudioSettings?: boolean;
+  secrets?: Record<string, boolean>;
+  confirmed?: Record<string, string | null>;
+}
+
+/**
+ * The person's profile moved on this device: operations of another device arrived or this device sent
+ * its own (`changed`, with the items and the device they came from), or it was applied here
+ * (`applied`, with the items written and how many were not applied). Read `GET /me/profile` again.
+ */
+export interface MeshProfileEvent extends ClaudioEventBase {
+  type: 'mesh.profile';
+  change: 'changed' | 'applied';
+  items: string[];
+  /** `changed`: the device whose operations these are */
+  from: string | null;
+  /** `applied`: the items not applied here, switched-off ones left out */
+  notApplied: number;
+}
+
 // ---------- Terminal: the person's own shell ----------
 
 /** What a terminal is opened in: a project's directory or worktree, a chat's working directory, or the workspace where chats outside any project run. */
@@ -10336,6 +10473,7 @@ export type ClaudioEvent =
   | MeshDevicesChangedEvent
   | MeshPresenceEvent
   | MeshEnrolEvent
+  | MeshProfileEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -11400,4 +11538,101 @@ export interface RunGuardEvent {
   reason: string;
   /** The command or path, masked, at most 240 characters */
   excerpt: string;
+}
+
+// ---------- Mesh coordination: claims, wake and the inbox (docs/mesh-coordination.md) ----------
+
+/** The chat that holds a claim, on the device that runs it, for the person it works for */
+export interface MeshClaimHolder {
+  person: string;
+  device: string;
+  chat: string;
+}
+
+/**
+ * What a claim covers. An `item` claim is exclusive per person (an item may have several assignees,
+ * each with their own claim); a `branch` claim is exclusive. Claims never cover files.
+ */
+export type MeshClaimTarget = { project: string; kind: 'item'; id: string } | { project: string; kind: 'branch'; name: string };
+
+/**
+ * `mesh_claim`'s answer when someone else holds the target. Advisory: nothing stops the caller, it is
+ * told who holds it, since when (ISO, the holder's hybrid logical clock) and in how long the claim
+ * lapses unless it is renewed, judged on this device's own clock.
+ */
+export interface MeshClaimRefusal {
+  holder: MeshClaimHolder;
+  since: string;
+  expiresInMs: number;
+}
+
+/**
+ * Whose messages may start a turn in one of the person's chats. `off` (the default): none, the
+ * messages wait in the inbox; `members`: any member of the chat's shared project; `listed`: only the
+ * people in `people`.
+ */
+export type MeshWakeMode = 'off' | 'members' | 'listed';
+
+export interface MeshWakePolicy {
+  mode: MeshWakeMode;
+  /** Person ids allowed under `listed` */
+  people: string[];
+  /** Woken turns per recipient person per local day */
+  dailyCap: number;
+  /** Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout */
+  minIntervalMs: number;
+  /** Use (0..1) of the account the turn would run on at which wakes wait */
+  quotaGuard: number;
+  /** A chat in `bypassPermissions` is woken only when the person allowed it here */
+  allowBypass: boolean;
+}
+
+/**
+ * The far end of a message that crossed a device or a person, as Claudio recorded it when the
+ * message arrived (the sender's signing device, its person, the chat tag and the shared project),
+ * never as the text claims. `agent` is the sending chat's agent or role, null when it has none.
+ */
+export interface RemoteAgentEnd {
+  kind: 'remote';
+  person: { id: string; name: string };
+  device: { id: string; name: string };
+  agent: string | null;
+  chat: string;
+  project: string;
+}
+
+/**
+ * A message from another agent in a chat's inbox. `queued`: waiting for the wake policy to allow a
+ * turn; `delivered`: handed to the chat as a turn of its own (`woke` when it started the process or
+ * the turn); `rejected`: the policy refused it for good (`reason`); `undelivered`: the chat went away.
+ */
+export type MeshInboxState = 'queued' | 'delivered' | 'rejected' | 'undelivered';
+
+export interface MeshInboxMessage {
+  /** The message id, also the stdin uuid the CLI keeps on the transcript line */
+  id: string;
+  chatId: string;
+  from: RemoteAgentEnd;
+  text: string;
+  state: MeshInboxState;
+  /** Why it was refused or is still waiting, as the policy's code */
+  reason: string | null;
+  /** When the sender sent it, from its hybrid logical clock (ISO) */
+  sentAt: string;
+  receivedAt: string;
+  deliveredAt: string | null;
+  woke: boolean;
+}
+
+/**
+ * The CLI retried a refused response on another model (its `model_refusal_fallback` system line):
+ * the API's safeguards stopped the chat's model, and `scope` says for how long the fallback holds.
+ */
+export interface ModelRefusalFallback {
+  trigger: string | null;
+  direction: string | null;
+  scope: string | null;
+  originalModel: string | null;
+  fallbackModel: string | null;
+  category: string | null;
 }

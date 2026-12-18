@@ -27,6 +27,13 @@ export interface ProfileWatcherOptions extends ApplyOptions {
   ledger: ProfileLedger;
   /** How long the files stay quiet before a pass; default 1 s */
   debounceMs?: number;
+  /**
+   * Other files whose change is a change of the profile, by absolute path: Claudio's own documents,
+   * which their stores write in the data directory
+   */
+  alsoWatch?: readonly string[];
+  /** Told after a pass sent something to the daemon */
+  published?: (report: PublishReport) => void;
   log?: (line: string) => void;
 }
 
@@ -56,6 +63,13 @@ export class ProfileWatcher {
     // The state file holds the user MCP servers; it lives in $HOME without CLAUDE_CONFIG_DIR
     const state = this.opts.stateFile;
     if (dirname(state) !== dir) this.watchDir(dirname(state), (name) => name === basename(state));
+    const others = new Map<string, Set<string>>();
+    for (const file of this.opts.alsoWatch ?? []) {
+      const names = others.get(dirname(file)) ?? new Set<string>();
+      names.add(basename(file));
+      others.set(dirname(file), names);
+    }
+    for (const [at, names] of others) this.watchDir(at, (name) => names.has(name));
     this.nudge();
   }
 
@@ -93,6 +107,14 @@ export class ProfileWatcher {
       }
       return report;
     });
+  }
+
+  /** Resolves once the pass under way (if any) has ended, for a shutdown that waits on it */
+  idle(): Promise<void> {
+    return this.queue.then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
@@ -135,7 +157,9 @@ export class ProfileWatcher {
     const result = writes.length ? await this.opts.mesh.writeProfile(writes) : null;
     for (const r of result?.refused ?? []) this.sayOnce(`refused:${r.item}:${r.reason}`, `profile: the daemon refused ${r.item} (${r.reason})`);
     await ledger.save();
-    return { writes, result };
+    const report = { writes, result };
+    if (result?.written.length) this.opts.published?.(report);
+    return report;
   }
 
   private watchDir(dir: string, wanted: (name: string) => boolean, recursive = false): void {

@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { decideWake, DEFAULT_WAKE_POLICY, type WakeInput } from '../src/coordination/wake-policy.ts';
+
+// The wake policy (docs/mesh-coordination.md): a pure function, asked before any CLI call. Each
+// refusal, the boundaries of the cap, the interval and the quota guard, and the order of the checks.
+
+function input(over: Partial<WakeInput> = {}): WakeInput {
+  return {
+    policy: { ...DEFAULT_WAKE_POLICY, mode: 'members' },
+    sender: { person: 'ana', member: true, revoked: false },
+    ownDevice: false,
+    chat: { state: 'idle', permissionMode: 'manual' },
+    queuedAhead: 0,
+    wokenToday: 0,
+    sinceLastWakeMs: null,
+    admission: { room: true },
+    quota: { account: 'acc-1', utilization: 0.3, out: false },
+    ...over,
+  };
+}
+
+test('a member writing to an idle chat wakes it; a chat with no process is respawned', () => {
+  assert.deepEqual(decideWake(input()), { action: 'wake', respawn: false });
+  assert.deepEqual(decideWake(input({ chat: { state: 'no-process', permissionMode: 'manual' } })), { action: 'wake', respawn: true });
+});
+
+test('the default policy is off and keeps the message without a turn, even from the person own device', () => {
+  assert.equal(DEFAULT_WAKE_POLICY.mode, 'off');
+  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY })), { action: 'queue', reason: 'policy-off' });
+  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true })), { action: 'queue', reason: 'policy-off' });
+});
+
+test('a revoked device, a non-member, an unlisted person and a gone chat are rejected', () => {
+  assert.deepEqual(decideWake(input({ sender: { person: 'ana', member: true, revoked: true } })), { action: 'reject', reason: 'revoked' });
+  assert.deepEqual(decideWake(input({ sender: { person: 'eve', member: false, revoked: false } })), { action: 'reject', reason: 'not-member' });
+  const listed = { ...DEFAULT_WAKE_POLICY, mode: 'listed' as const, people: ['bob'] };
+  assert.deepEqual(decideWake(input({ policy: listed })), { action: 'reject', reason: 'not-listed' });
+  assert.deepEqual(decideWake(input({ policy: { ...listed, people: ['ana'] } })), { action: 'wake', respawn: false });
+  assert.deepEqual(decideWake(input({ policy: listed, ownDevice: true })), { action: 'wake', respawn: false }, 'the person own devices are listed by definition');
+  assert.deepEqual(decideWake(input({ chat: { state: 'gone', permissionMode: 'manual' } })), { action: 'reject', reason: 'chat-gone' });
+});
+
+test('a busy, starting or leaving chat is never written to: the message waits', () => {
+  for (const state of ['busy', 'starting', 'leaving'] as const) {
+    assert.deepEqual(decideWake(input({ chat: { state, permissionMode: 'manual' } })), { action: 'queue', reason: 'busy' });
+  }
+  assert.deepEqual(decideWake(input({ queuedAhead: 1 })), { action: 'queue', reason: 'queued-ahead' });
+});
+
+test('a chat in bypassPermissions is woken only when the person allowed it', () => {
+  const chat = { state: 'idle' as const, permissionMode: 'bypassPermissions' as const };
+  assert.deepEqual(decideWake(input({ chat })), { action: 'queue', reason: 'bypass' });
+  assert.deepEqual(decideWake(input({ chat, policy: { ...DEFAULT_WAKE_POLICY, mode: 'members', allowBypass: true } })), { action: 'wake', respawn: false });
+});
+
+test('the daily cap counts per recipient person and queues at the cap', () => {
+  const policy = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const, dailyCap: 20 };
+  assert.equal(decideWake(input({ policy, wokenToday: 19 })).action, 'wake');
+  assert.deepEqual(decideWake(input({ policy, wokenToday: 20 })), { action: 'queue', reason: 'daily-cap' });
+});
+
+test('two wakes of one chat are at least the minimum interval apart, and the wait says how long', () => {
+  const policy = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const, minIntervalMs: 600_000 };
+  assert.deepEqual(decideWake(input({ policy, sinceLastWakeMs: 599_000 })), { action: 'queue', reason: 'interval', retryInMs: 1_000 });
+  assert.equal(decideWake(input({ policy, sinceLastWakeMs: 600_000 })).action, 'wake');
+});
+
+test('admission is read only for a respawn, and no slot queues it', () => {
+  const none = { room: false, reason: 'every run slot is taken' };
+  assert.deepEqual(decideWake(input({ chat: { state: 'no-process', permissionMode: 'manual' }, admission: none })), { action: 'queue', reason: 'no-slot' });
+  assert.equal(decideWake(input({ admission: none })).action, 'wake', 'a live idle process needs no new slot');
+});
+
+test('the quota guard reads the account the turn would run on', () => {
+  assert.deepEqual(decideWake(input({ quota: { account: 'acc-1', utilization: 0.85, out: false } })), { action: 'queue', reason: 'quota' });
+  assert.equal(decideWake(input({ quota: { account: 'acc-1', utilization: 0.849, out: false } })).action, 'wake');
+  assert.deepEqual(decideWake(input({ quota: { account: 'acc-1', utilization: null, out: true } })), { action: 'queue', reason: 'quota' });
+  assert.equal(decideWake(input({ quota: { account: null, utilization: null, out: false } })).action, 'wake');
+});
+
+test('who sent it is judged before the chat, and the chat before the budgets', () => {
+  const everything = input({
+    sender: { person: 'eve', member: false, revoked: true },
+    chat: { state: 'busy', permissionMode: 'manual' },
+    wokenToday: 99,
+    quota: { account: 'a', utilization: 1, out: true },
+  });
+  assert.deepEqual(decideWake(everything), { action: 'reject', reason: 'revoked' });
+  assert.deepEqual(decideWake({ ...everything, sender: { person: 'ana', member: true, revoked: false } }), { action: 'queue', reason: 'busy' });
+  assert.deepEqual(decideWake({ ...everything, sender: { person: 'ana', member: true, revoked: false }, chat: { state: 'idle', permissionMode: 'manual' } }), { action: 'queue', reason: 'daily-cap' });
+});

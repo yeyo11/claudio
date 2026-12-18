@@ -9,14 +9,17 @@
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::daemon::{Daemon, RpcError};
+use crate::forward;
 
 const MAX_LINE: u64 = 1 << 20;
 
@@ -84,8 +87,33 @@ impl Drop for SocketGuard {
     }
 }
 
+/// Connections, numbered so a serving connection that closes withdraws only itself.
+static CONN: AtomicU64 = AtomicU64::new(1);
+
+/// One line, at most [`MAX_LINE`] bytes; `None` at the end of the stream.
+async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<Result<Vec<u8>, ()>> {
+    let mut buf = Vec::new();
+    match reader.take(MAX_LINE + 1).read_until(b'\n', &mut buf).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) if buf.len() as u64 > MAX_LINE => Some(Err(())),
+        Ok(_) => Some(Ok(buf)),
+    }
+}
+
 async fn handle(d: Arc<Daemon>, stream: UnixStream) {
+    let conn = CONN.fetch_add(1, Ordering::Relaxed);
     let (r, mut w) = stream.into_split();
+    let mut reader = BufReader::new(r);
+    // A forwarded request takes a connection of its own: after its first line, the connection
+    // carries tunnel frames instead of lines (crate::forward)
+    let first = read_line(&mut reader).await;
+    if let Some(Ok(line)) = &first
+        && let Ok(req) = serde_json::from_slice::<Value>(line)
+        && let Some(m @ ("forward.open" | "forward.accept")) = req.get("method").and_then(Value::as_str)
+    {
+        let m = m.to_string();
+        return tunnel(d, &m, req, reader, w).await;
+    }
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let writer = tokio::spawn(async move {
         while let Some(mut line) = rx.recv().await {
@@ -95,21 +123,24 @@ async fn handle(d: Arc<Daemon>, stream: UnixStream) {
             }
         }
     });
-    let mut reader = BufReader::new(r);
     let mut subscribed = false;
+    let mut first = Some(first);
     loop {
-        let mut buf = Vec::new();
-        match (&mut reader).take(MAX_LINE + 1).read_until(b'\n', &mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        if buf.len() as u64 > MAX_LINE {
-            let _ = tx.send(error_line(
-                Value::Null,
-                &RpcError { code: -32600, message: "request too large".into(), reason: None },
-            ));
-            break;
-        }
+        let next = match first.take() {
+            Some(f) => f,
+            None => read_line(&mut reader).await,
+        };
+        let buf = match next {
+            None => break,
+            Some(Err(())) => {
+                let _ = tx.send(error_line(
+                    Value::Null,
+                    &RpcError { code: -32600, message: "request too large".into(), reason: None },
+                ));
+                break;
+            }
+            Some(Ok(buf)) => buf,
+        };
         let line = String::from_utf8_lossy(&buf);
         let line = line.trim();
         if line.is_empty() {
@@ -145,6 +176,23 @@ async fn handle(d: Arc<Daemon>, stream: UnixStream) {
             }
             continue;
         }
+        if method == "forward.serve" {
+            // The core serves forwarded requests from my devices: each arrives on this connection
+            // as a `forward.incoming {id}` notification, and the core takes it with `forward.accept`
+            let r = serde_json::from_value::<forward::ServeParams>(params)
+                .map(|p| {
+                    d.fwd.serve(conn, p.api_version, tx.clone());
+                    json!({})
+                })
+                .map_err(|e| RpcError::params(e.to_string()));
+            if let Some(id) = id {
+                let _ = tx.send(match r {
+                    Ok(v) => json!({"jsonrpc": "2.0", "id": id, "result": v}).to_string(),
+                    Err(e) => error_line(id, &e),
+                });
+            }
+            continue;
+        }
         let d = d.clone();
         let tx = tx.clone();
         tokio::spawn(async move {
@@ -158,8 +206,81 @@ async fn handle(d: Arc<Daemon>, stream: UnixStream) {
             let _ = tx.send(line);
         });
     }
+    d.fwd.unserve(conn);
     drop(tx);
     let _ = writer.await;
+}
+
+/// `forward.open` (the entry side) or `forward.accept` (the target side): the answer line, then the
+/// tunnel's frames until the request is over.
+async fn tunnel(
+    d: Arc<Daemon>,
+    method: &str,
+    req: Value,
+    mut reader: BufReader<OwnedReadHalf>,
+    mut w: OwnedWriteHalf,
+) {
+    let id = req.get("id").cloned().unwrap_or(Value::Null);
+    let params = req.get("params").cloned().unwrap_or(Value::Null);
+    let answer = |v: Value| json!({"jsonrpc": "2.0", "id": id, "result": v}).to_string() + "\n";
+    let max = d.fwd.max_body;
+    if method == "forward.open" {
+        let p = match serde_json::from_value::<forward::OpenParams>(params) {
+            Ok(p) => p,
+            Err(e) => return refuse_line(&mut w, &id, RpcError::params(e.to_string())).await,
+        };
+        let device = p.device.clone();
+        let mut opened = match forward::open(&d, p).await {
+            Ok(o) => o,
+            Err(e) => return refuse_line(&mut w, &id, e).await,
+        };
+        if w.write_all(answer(json!({"device": device, "name": opened.name})).as_bytes()).await.is_err() {
+            let _ = opened.send.reset(1u32.into());
+            return;
+        }
+        let k = opened.kind;
+        forward::relay(
+            true,
+            k,
+            max,
+            &mut reader,
+            forward::quic_sink(opened.send),
+            &mut opened.recv,
+            forward::unix_sink(w),
+        )
+        .await;
+    } else {
+        let p = match serde_json::from_value::<forward::AcceptParams>(params) {
+            Ok(p) => p,
+            Err(e) => return refuse_line(&mut w, &id, RpcError::params(e.to_string())).await,
+        };
+        let Some(mut inc) = d.fwd.take(&p.id) else {
+            let e = RpcError::app("no-such-request", "no forwarded request waits with this id");
+            return refuse_line(&mut w, &id, e).await;
+        };
+        if w.write_all(answer(forward::accepted_json(&inc)).as_bytes()).await.is_err() {
+            let _ = inc.send.reset(1u32.into());
+            return;
+        }
+        let k = inc.req.kind;
+        forward::relay(
+            false,
+            k,
+            max,
+            &mut inc.recv,
+            forward::unix_sink(w),
+            &mut reader,
+            forward::quic_sink(inc.send),
+        )
+        .await;
+    }
+}
+
+async fn refuse_line(w: &mut OwnedWriteHalf, id: &Value, e: RpcError) {
+    let mut line = error_line(id.clone(), &e);
+    line.push('\n');
+    let _ = w.write_all(line.as_bytes()).await;
+    let _ = w.shutdown().await;
 }
 
 fn error_line(id: Value, e: &RpcError) -> String {

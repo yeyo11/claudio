@@ -33,6 +33,8 @@ export interface MeshClientOptions {
   expectedUid?: number;
   /** A connection was dropped unused because the socket is not this user's */
   onRefusedSocket?(message: string): void;
+  /** A notification that is none of the protocol's events (`forward.incoming` on a serving connection) */
+  onNotification?(method: string, params: unknown): void;
 }
 
 interface Pending {
@@ -170,16 +172,7 @@ export class MeshRpcClient {
 
   /** Why the socket must not be written to, or null when it is a socket of this user's */
   private untrustedSocket(): string | null {
-    const uid = this.opts.expectedUid ?? process.getuid?.();
-    if (uid === undefined) return null;
-    try {
-      const stat = lstatSync(this.opts.socketPath);
-      if (!stat.isSocket()) return `${this.opts.socketPath} is not a socket`;
-      if (stat.uid !== uid) return `${this.opts.socketPath} is owned by uid ${stat.uid}, not ${uid}: nothing is sent to it`;
-      return null;
-    } catch (error) {
-      return `${this.opts.socketPath} cannot be checked: ${errorMessage(error)}`;
-    }
+    return untrustedSocket(this.opts.socketPath, this.opts.expectedUid);
   }
 
   private dropped(wasUp: boolean): void {
@@ -228,11 +221,29 @@ export class MeshRpcClient {
       // An event the protocol does not name, or whose params have another shape, is dropped
       const event = parseMeshEvent(message.method, message.params);
       if (event) this.opts.onEvent?.(event);
+      else this.opts.onNotification?.(message.method, message.params);
     }
   }
 }
 
-function toError(error: Record<string, unknown>): MeshError {
+/**
+ * Why the daemon's socket must not be written to, or null when it is a socket of this user's
+ * (`expectedUid`, this process's by default). Checked on every connection before its first byte.
+ */
+export function untrustedSocket(socketPath: string, expectedUid?: number): string | null {
+  const uid = expectedUid ?? process.getuid?.();
+  if (uid === undefined) return null;
+  try {
+    const stat = lstatSync(socketPath);
+    if (!stat.isSocket()) return `${socketPath} is not a socket`;
+    if (stat.uid !== uid) return `${socketPath} is owned by uid ${stat.uid}, not ${uid}: nothing is sent to it`;
+    return null;
+  } catch (error) {
+    return `${socketPath} cannot be checked: ${errorMessage(error)}`;
+  }
+}
+
+export function toError(error: Record<string, unknown>): MeshError {
   const data = isRecord(error.data) ? error.data : {};
   const reason = typeof data.reason === 'string' ? data.reason : error.code === -32602 ? 'bad-params' : 'rpc';
   const message = typeof error.message === 'string' ? error.message : reason;

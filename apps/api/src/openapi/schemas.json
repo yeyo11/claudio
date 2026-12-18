@@ -2786,9 +2786,10 @@
     "enum": [
       "person",
       "supervisor",
-      "claudio"
+      "claudio",
+      "agent"
     ],
-    "description": "Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it for its own reasons, such as telling the agent a command was cancelled. Only a person's message is the person's to hurry (\"Send now\"); the others are notices."
+    "description": "Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it for its own reasons, such as telling the agent a command was cancelled. `agent`: another agent sent it over the mesh, from another person or another of the person's devices; who exactly is read from Claudio's record of it, keyed by the message's id, never from its text (docs/mesh-coordination.md). Only a person's message is the person's to hurry (\"Send now\"); the others are notices."
   },
   "ChatPendingBlocker": {
     "type": "object",
@@ -8815,6 +8816,9 @@
         "$ref": "#/components/schemas/MeshEnrolEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshProfileEvent"
+      },
+      {
         "$ref": "#/components/schemas/TerminalChangedEvent"
       },
       {
@@ -14690,6 +14694,61 @@
       }
     ],
     "description": "An enrolment moved: a new device asked (`requested`, on the approving device), a request was settled there (`resolved`: approved, denied, expired…), or this device's own enrolment `completed` or `failed`."
+  },
+  "MeshProfileEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.profile"
+      },
+      "change": {
+        "type": "string",
+        "enum": [
+          "changed",
+          "applied"
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`changed`: the device whose operations these are"
+      },
+      "notApplied": {
+        "type": "number",
+        "description": "`applied`: the items not applied here, switched-off ones left out"
+      }
+    },
+    "required": [
+      "at",
+      "change",
+      "from",
+      "id",
+      "items",
+      "notApplied",
+      "title",
+      "type"
+    ],
+    "description": "The person's profile moved on this device: operations of another device arrived or this device sent its own (`changed`, with the items and the device they came from), or it was applied here (`applied`, with the items written and how many were not applied). Read `GET /me/profile` again."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -22468,6 +22527,361 @@
       "addrs"
     ],
     "description": "One of the person's devices as presence sees it"
+  },
+  "MeshProfileView": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshProfileItemView"
+        }
+      },
+      "switches": {
+        "$ref": "#/components/schemas/MeshProfileSwitches"
+      },
+      "secrets": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The sign-ins and vault secrets this device could share once switched on: their item keys, never a value"
+      },
+      "blocked": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshProfileBlocked"
+        },
+        "description": "The kinds of write the CLI canary stops here"
+      },
+      "lastApply": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "notApplied": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MeshProfileItemResult"
+                }
+              }
+            },
+            "required": [
+              "at",
+              "notApplied"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The last application on this device: when, and what it did not apply and why (switched-off items left out)"
+      }
+    },
+    "required": [
+      "items",
+      "switches",
+      "secrets",
+      "blocked",
+      "lastApply"
+    ],
+    "description": "`GET /me/profile`: the person's profile as it applies on this device"
+  },
+  "MeshProfileItemView": {
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "`<kind>:<name>`"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "on": {
+        "type": "boolean",
+        "description": "This device's switch for the item"
+      },
+      "source": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "shared",
+          "override",
+          null
+        ],
+        "description": "What applies here: this device's override, the shared value, or nothing (removed)"
+      },
+      "from": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MeshProfileVersionView"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The version that applies here, with the device it came from"
+      },
+      "overrides": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshProfileVersionView"
+        },
+        "description": "The devices that keep an override of their own (a path, a hook)"
+      },
+      "conflict": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MeshProfileVersionView"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "A concurrent write of another device that lost: shown, never applied"
+      },
+      "guard": {
+        "type": "boolean",
+        "description": "A setting that runs a command or loosens a guard: it applies here only once confirmed here"
+      },
+      "confirmed": {
+        "type": "boolean",
+        "description": "The guard's current version was confirmed on this device"
+      },
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MeshProfileItemResult"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What the last application here did with it; null before one ran"
+      }
+    },
+    "required": [
+      "item",
+      "kind",
+      "on",
+      "source",
+      "from",
+      "overrides",
+      "conflict",
+      "guard",
+      "confirmed",
+      "result"
+    ]
+  },
+  "MeshProfileVersionView": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": "string",
+        "description": "The operation's hash: what a guard's confirmation names"
+      },
+      "device": {
+        "type": "string",
+        "description": "The device that wrote it, and its name in the device list (null when it is no longer listed)"
+      },
+      "deviceName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "atMs": {
+        "type": "number"
+      },
+      "origin": {
+        "$ref": "#/components/schemas/MeshProfileOrigin"
+      },
+      "removed": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "op",
+      "device",
+      "deviceName",
+      "atMs",
+      "origin",
+      "removed"
+    ],
+    "description": "One signed version of an item, without its value"
+  },
+  "MeshProfileOrigin": {
+    "type": "string",
+    "enum": [
+      "claudio",
+      "terminal",
+      "applied"
+    ],
+    "description": "Who wrote a version: through Claudio, a terminal `claude` the watcher saw, or the CLI's own rewrite of something applied"
+  },
+  "MeshProfileItemResult": {
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string"
+      },
+      "outcome": {
+        "$ref": "#/components/schemas/MeshProfileOutcome"
+      },
+      "detail": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The missing path, the canary check, the CLI's words; null when there is nothing to add"
+      }
+    },
+    "required": [
+      "item",
+      "outcome",
+      "detail"
+    ],
+    "description": "What happened to an item on this device: never a value, only the outcome and why"
+  },
+  "MeshProfileOutcome": {
+    "type": "string",
+    "enum": [
+      "applied",
+      "unchanged",
+      "switched-off",
+      "not-installed",
+      "hook-missing",
+      "needs-confirmation",
+      "needs-secret",
+      "canary-failed",
+      "canary-pending",
+      "refused",
+      "failed"
+    ],
+    "description": "What applying an item did on this device: `applied`, `unchanged`, `switched-off` (this device's switch), `not-installed` (a command, path or marketplace missing here), `hook-missing` (applied without the hooks whose script is not here), `needs-confirmation` (a guard not confirmed here), `needs-secret` (a withheld value this device has none for), `canary-failed` and `canary-pending` (the CLI canary stops that kind of write), `refused` (not an item this device takes) or `failed`."
+  },
+  "MeshProfileSwitches": {
+    "type": "object",
+    "properties": {
+      "plugins": {
+        "type": "boolean"
+      },
+      "mcpServers": {
+        "type": "boolean"
+      },
+      "userFiles": {
+        "type": "boolean"
+      },
+      "settings": {
+        "type": "boolean"
+      },
+      "claudioSettings": {
+        "type": "boolean"
+      },
+      "secrets": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "boolean"
+        },
+        "description": "`signin:` and `secret:` items switched on or off on this device"
+      },
+      "confirmed": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "Guard item to the operation the person confirmed on this device"
+      }
+    },
+    "required": [
+      "plugins",
+      "mcpServers",
+      "userFiles",
+      "settings",
+      "claudioSettings",
+      "secrets",
+      "confirmed"
+    ],
+    "description": "This device's switches: one per kind that travels, and each secret on its own (absent is off)"
+  },
+  "MeshProfileBlocked": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "$ref": "#/components/schemas/MeshProfileKind"
+      },
+      "outcome": {
+        "type": "string",
+        "enum": [
+          "canary-failed",
+          "canary-pending"
+        ]
+      },
+      "detail": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "outcome",
+      "detail"
+    ],
+    "description": "A kind of write the CLI canary holds back on this device, and why"
+  },
+  "MeshProfileKind": {
+    "type": "string",
+    "enum": [
+      "plugin",
+      "marketplace",
+      "mcp",
+      "file",
+      "settings",
+      "claudio",
+      "signin",
+      "secret"
+    ],
+    "description": "The kind of a profile item, the part of its key before the first `:`"
+  },
+  "UpdateMeshProfileSwitchesRequest": {
+    "type": "object",
+    "properties": {
+      "plugins": {
+        "type": "boolean"
+      },
+      "mcpServers": {
+        "type": "boolean"
+      },
+      "userFiles": {
+        "type": "boolean"
+      },
+      "settings": {
+        "type": "boolean"
+      },
+      "claudioSettings": {
+        "type": "boolean"
+      },
+      "secrets": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "boolean"
+        }
+      },
+      "confirmed": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "description": "`PUT /me/profile/switches`: only what is sent changes. `secrets` switches sign-ins and vault secrets one by one (`signin:<key>`, `secret:<name>`); `confirmed` confirms a guard setting's version on this device (its `from.op`), or withdraws the confirmation with null."
   },
   "GuardSettingsView": {
     "type": "object",

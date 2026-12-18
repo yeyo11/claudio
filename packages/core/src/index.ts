@@ -121,6 +121,7 @@ import { canBranch, existingItemWorktree, itemWorktree, orchestrationDraft, star
 import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
 import { MeshHost } from './mesh-host.ts';
+import { claudioDocuments, cliExec, profileSecrets, type ProfileWiring } from './mesh/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
@@ -182,10 +183,12 @@ import { projectScope, userScope, type ConfigScope } from './config/scope.ts';
 import { Plugins } from './plugins.ts';
 import { UploadStore } from './uploads.ts';
 export { UPLOAD_LIMITS } from './uploads.ts';
+export { escapeMentions, jsonForPrompt, unescapeMentions } from './prompt-data.ts';
 import { MemoryStore } from './memory.ts';
 import { JournalService } from './journal.ts';
 import { listParam, MemoryIndex, MemorySearchError, type MemorySearchQuery } from './memory-search/index.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { PASTED_NOTE } from './prompt-rules.ts';
 import { LessonService } from './lessons/service.ts';
 import { LessonStore } from './lessons/store.ts';
@@ -277,7 +280,7 @@ export { acquireDataDirLock, DataDirLockedError, DATA_DIR_LOCK_FILE } from './da
 export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type CoreConfig, type HeadlessStart, type LanSwitch } from './paths.ts';
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
-export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, type MeshHostOptions } from './mesh-host.ts';
+export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
 export { MESH_BIN_ENV, MeshError, type MeshErrorReason } from './mesh/index.ts';
 export { runsIn, SUBSYSTEMS, type Subsystem } from './subsystems.ts';
 export { installProcessGuards } from './launcher/process-guards.ts';
@@ -298,6 +301,7 @@ export { AccountSwitchRefusal, ChatNotFoundError, ChatRefusal, MemoryRefusal, Ru
 export { REVIEW_ROLES, type ReviewRole } from './review-roles.ts';
 export { ChatConflictError, DEFAULT_ORIGINS } from './chat-service.ts';
 export { AgentMessageRefusal, AgentMessages, BRIDGE_UNAVAILABLE_MS, BRIDGE_WAIT_MAX_S, type AgentMessage } from './agent-messages.ts';
+export * from './coordination/index.ts';
 export { BRIDGE_MOD_FILES, BRIDGE_MOD_NAME, BRIDGE_MOD_VERSION, bridgeModDir, writeBridgeMod } from './bridge-mod.ts';
 export { summarizeOrchestration } from './orchestrator.ts';
 export { ServerUpdateRefusal } from './updates/server-update.ts';
@@ -1863,7 +1867,7 @@ export class Core {
     };
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
     // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), log: (message) => console.warn(message) });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
@@ -2946,7 +2950,9 @@ export class Core {
     const record = this.requireProject(projectId);
     const doc = this.projectDocs.find(projectId, docId);
     if (!existsSync(record.path)) throw new ProjectDocsError(`the project's directory ${record.path} is missing`, 409);
-    const lead = language === 'es' ? `Hablemos del documento «${doc.title}»` : `Let's talk about the document "${doc.title}"`;
+    // The title is the document's, which anyone it is shared with may have written
+    const title = escapeMentions(doc.title);
+    const lead = language === 'es' ? `Hablemos del documento «${title}»` : `Let's talk about the document "${title}"`;
     const prompt = [
       lead,
       `The document lives in Claude Docs: ${doc.url}`,
@@ -4016,6 +4022,43 @@ export class Core {
 
   private readonly accountListeners = new Set<() => void>();
   private accountsChangedTimer: NodeJS.Timeout | null = null;
+
+  /**
+   * What the person's profile needs to run on this device (docs/mesh-profile.md): the default
+   * account and its CLI, run as the plugin reconciler runs it; the canary of the CLI version in use,
+   * which stops a kind of write when it fails; the rotation the sign-in reconciler learned; Claudio's
+   * own documents through their stores; the vault's secrets that may travel; and the documents' files,
+   * so an edit in Settings is sent like an edit in a terminal.
+   */
+  private meshProfileWiring(config: CoreConfig): ProfileWiring {
+    // As `envFor` does for the default account: naming the stock `~/.claude` would move the CLI's state file
+    const stock = !process.env.CLAUDE_CONFIG_DIR && resolve(config.configDir) === resolve(homedir(), '.claude');
+    const signIns = this.accountSignIns;
+    const presetsFile = join(config.dataDir, 'tool-presets.json');
+    return {
+      configDir: config.configDir,
+      stateFile: stock ? join(homedir(), '.claude.json') : join(config.configDir, '.claude.json'),
+      exec: cliExec({ claude: () => config.claudeBin, configDirEnv: stock ? null : config.configDir, onSpawn: (child) => this.children.add(child) }),
+      canary: () => this.cliCanary.status().result,
+      get rotation() {
+        return signIns.rotation();
+      },
+      claudio: claudioDocuments({
+        accounts: this.accounts,
+        presets: this.toolPresets,
+        presetsStored: () => existsSync(presetsFile),
+        guards: this.guards,
+        decisions: {
+          get: () => this.decisionSettings.get(),
+          stored: () => this.decisionSettings.stored(),
+          save: (input) => this.decisions.saveSettings(input),
+          resetKeys: (paths) => this.decisionSettings.resetKeys(paths),
+        },
+      }),
+      secrets: profileSecrets(this.vault),
+      alsoWatch: ['accounts.json', 'tool-presets.json', 'guards.json', 'decisions.json'].map((name) => join(config.dataDir, name)),
+    };
+  }
 
   /**
    * An account's reading or stored state changed (`AccountStore.onChange`). Before 2026-10-29 nothing

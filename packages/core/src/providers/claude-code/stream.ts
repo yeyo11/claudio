@@ -174,6 +174,24 @@ export class ClaudeStream {
       return;
     }
 
+    // The safeguards stopped the chat's model and the CLI retried on an older one, possibly for the rest
+    // of the session: a message from someone else can cause it, so the chat says so (docs/mesh-coordination.md)
+    if (type === 'system' && subtype === 'model_refusal_fallback') {
+      const text = (key: string): string | null => (typeof raw[key] === 'string' ? raw[key] : null);
+      sink({
+        kind: 'model-fallback',
+        fallback: {
+          trigger: text('trigger'),
+          direction: text('direction'),
+          scope: text('scope'),
+          originalModel: text('original_model'),
+          fallbackModel: text('fallback_model'),
+          category: text('api_refusal_category'),
+        },
+      });
+      return;
+    }
+
     if (type === 'system' && subtype === 'status') {
       // Read before the mode, so a status that carries both says both: a compaction is not swallowed by the mode
       this.compactionStatus(raw);

@@ -106,20 +106,25 @@ export const REMOVED = 'removed';
 
 export class ProfileLedger {
   private readonly map = new Map<string, string>();
+  private loaded = false;
 
   constructor(private readonly file?: string) {
     if (!file) return;
     try {
       const doc: unknown = JSON.parse(readFileSync(file, 'utf8'));
       if (isRecord(doc) && isRecord(doc.items)) for (const [k, v] of Object.entries(doc.items)) if (typeof v === 'string') this.map.set(k, v);
+      this.loaded = true;
     } catch {
       // No ledger yet: the profile wins over what is here until something changes
     }
   }
 
-  /** Whether the ledger came from a file, so a value it does not know was there before this run */
+  /**
+   * Whether the ledger was read from a file kept by an earlier run, so a value it does not know was
+   * there before this run. A first run (no file yet) lets the profile win over what is here.
+   */
   get persisted(): boolean {
-    return this.file !== undefined;
+    return this.loaded;
   }
 
   get(item: string): string | undefined {
