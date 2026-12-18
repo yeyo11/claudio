@@ -22,6 +22,12 @@ use zeroize::Zeroizing;
 
 /// The largest plaintext opened: a batch of a device's whole log stays far below it
 pub const MAX_PLAIN: u64 = 256 << 20;
+/// Recipient stanzas a sealed file may carry. Opening tries this device's key on each X25519 stanza
+/// (one Diffie-Hellman each): anyone who can push to the remote and knows a device id could
+/// otherwise make every round spend minutes on a header of millions of them.
+pub const MAX_STANZAS: usize = 4096;
+/// The header that holds them, in bytes (about 100 per X25519 stanza)
+const MAX_HEADER: usize = MAX_STANZAS * 128;
 
 /// The X25519 recipient of a device. Refused for a weak (small-order) key, which would make every
 /// seal to the set fail.
@@ -51,6 +57,10 @@ pub fn seal(recipients: &[age::x25519::Recipient], plain: &[u8]) -> Result<Vec<u
     if recipients.is_empty() {
         bail!("no recipient to seal to");
     }
+    // Room for the stanza of random type age adds to some files (grease)
+    if recipients.len() > MAX_STANZAS - 8 {
+        bail!("over {} recipients", MAX_STANZAS - 8);
+    }
     let enc = age::Encryptor::with_recipients(recipients.iter().map(|r| r as &dyn age::Recipient))?;
     let mut out = Vec::with_capacity(plain.len() + 256 + 200 * recipients.len());
     let mut w = enc.wrap_output(&mut out)?;
@@ -61,6 +71,7 @@ pub fn seal(recipients: &[age::x25519::Recipient], plain: &[u8]) -> Result<Vec<u
 
 /// What a sealed file holds, when this identity is one of its recipients; `None` when it is not.
 pub fn open(identity: &age::x25519::Identity, sealed: &[u8]) -> Result<Option<Vec<u8>>> {
+    check_header(sealed)?;
     let dec = age::Decryptor::new(sealed)?;
     match dec.decrypt(std::iter::once(identity as &dyn age::Identity)) {
         Ok(r) => {
@@ -74,6 +85,20 @@ pub fn open(identity: &age::x25519::Identity, sealed: &[u8]) -> Result<Option<Ve
         Err(age::DecryptError::NoMatchingKeys) => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+/// The binary age header is text lines up to the one starting `---` (its MAC): bounded in size and
+/// in stanzas (lines starting `-> `) before age parses it.
+fn check_header(sealed: &[u8]) -> Result<()> {
+    let window = &sealed[..sealed.len().min(MAX_HEADER)];
+    let Some(end) = window.windows(4).position(|w| w == b"\n---") else {
+        bail!("an age header of over {MAX_HEADER} bytes, or none");
+    };
+    let stanzas = window[..end].windows(4).filter(|w| w == b"\n-> ").count();
+    if stanzas > MAX_STANZAS {
+        bail!("an age header of {stanzas} stanzas");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -106,5 +131,37 @@ mod tests {
         bad[n - 3] ^= 1;
         assert!(open(&identity(&a).unwrap(), &bad).is_err());
         assert!(seal(&[], b"x").is_err());
+    }
+
+    #[test]
+    fn a_header_of_too_many_stanzas_is_refused_before_any_key_is_tried() {
+        let a = SecretKey::generate();
+        let me = identity(&a).unwrap();
+        // Many recipients: within the limit it opens
+        let many: Vec<_> = (0..200).map(|_| recipient(&SecretKey::generate().public()).unwrap()).collect();
+        let mut with_me = many.clone();
+        with_me.push(recipient(&a.public()).unwrap());
+        let sealed = seal(&with_me, b"hello").unwrap();
+        assert_eq!(open(&me, &sealed).unwrap().as_deref(), Some(&b"hello"[..]));
+        // A writer cannot seal past it
+        let too_many: Vec<_> = (0..MAX_STANZAS).map(|_| many[0].clone()).collect();
+        assert!(seal(&too_many, b"x").is_err());
+        // A hostile file that carries more stanzas is refused before age parses it: the stanzas of
+        // a real file repeated past the limit
+        let text = String::from_utf8_lossy(&sealed[..sealed.windows(4).position(|w| w == b"\n---").unwrap()])
+            .to_string();
+        let stanza_start = text.find("\n-> ").unwrap();
+        let stanza_end = text[stanza_start + 1..].find("\n-> ").unwrap() + stanza_start + 1;
+        let stanza = &text[stanza_start..stanza_end];
+        let mut forged = text[..stanza_start].to_string();
+        while forged.len() < MAX_HEADER - 200 {
+            forged.push_str(stanza);
+        }
+        forged.push_str("\n--- AAAA\n");
+        let e = open(&me, forged.as_bytes()).unwrap_err();
+        assert!(e.to_string().contains("stanzas"), "{e}");
+        // And a header with no end in sight
+        let endless = "-> X25519 a\n".repeat(MAX_HEADER / 8);
+        assert!(open(&me, endless.as_bytes()).is_err());
     }
 }

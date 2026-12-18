@@ -25,11 +25,19 @@ pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(60);
 /// The blob a batch commit's tree holds
 pub const BATCH_FILE: &str = "batch";
-/// The largest sealed batch read back
-const MAX_BLOB: usize = 256 << 20;
+/// The largest sealed batch read back; a larger one is skipped unread, as unreadable
+pub const MAX_BLOB: usize = 256 << 20;
+/// What one round reads of the refs' blobs at most, all refs together; the rest waits for the next
+/// round. Anyone who can push to the remote decides what the refs hold: without it, one commit of a
+/// few GiB would be read whole into memory before any check.
+pub const MAX_ROUND_READ: usize = 512 << 20;
 
-const FIXED_ENV: [(&str, &str); 7] = [
+const FIXED_ENV: [(&str, &str); 8] = [
     ("GIT_TERMINAL_PROMPT", "0"),
+    // The transports git may use: a remote comes from an invite, which another person wrote, and a
+    // `<helper>::` URL would run whatever `git-remote-<helper>` is on the PATH (`fd::` and `ext::`
+    // among them). `insteadOf` rewrites still apply first.
+    ("GIT_ALLOW_PROTOCOL", "file:git:http:https:ssh"),
     ("GIT_AUTHOR_NAME", "claudio"),
     ("GIT_AUTHOR_EMAIL", "claudio@mesh.invalid"),
     ("GIT_AUTHOR_DATE", "@0 +0000"),
@@ -60,6 +68,40 @@ pub fn check_url(url: &str) -> Result<()> {
         bail!("the ext:: transport runs commands; it is not used");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_that_runs_a_helper_or_an_option_is_refused() {
+        assert!(check_url("-uevil").is_err());
+        assert!(check_url("EXT::sh -c id").is_err());
+        check_url("/tmp/remote.git").unwrap();
+        check_url("git@example.org:team/board.git").unwrap();
+    }
+
+    #[tokio::test]
+    async fn git_refuses_a_transport_outside_the_list() {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-git-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let g = Git::open(&dir.join("repo")).await.unwrap();
+        // `fd::` runs git-remote-fd; ext:: is refused before git, so ask git with fd::
+        let e = g.fetch("fd::7", "refs/claudio/v1/x", "refs/claudio-remote/v1/x").await.unwrap_err();
+        assert!(format!("{e:#}").contains("transport 'fd' not allowed"), "{e:#}");
+        // A local bare repository is a file transport, allowed
+        let remote = dir.join("remote.git");
+        let out = std::process::Command::new("git")
+            .args(["init", "--bare", "--quiet"])
+            .arg(&remote)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        g.fetch(remote.to_str().unwrap(), "refs/claudio/v1/x", "refs/claudio-remote/v1/x").await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// The outcome of a push of one ref.
@@ -208,30 +250,60 @@ impl Git {
         Ok((String::from_utf8_lossy(&out).lines().map(str::to_string).collect(), rerooted))
     }
 
-    /// Each commit's batch blob, in one `git cat-file --batch` (plan §7.6b: no process per batch).
-    /// A commit without one gives an empty vector.
-    pub async fn batches(&self, commits: &[String]) -> Result<Vec<Vec<u8>>> {
+    /// Each commit's batch blob, in one `git cat-file --batch` (plan §7.6b: no process per batch),
+    /// after one `--batch-check` for their sizes, so nothing is read before its size is known. A
+    /// commit without a batch, or with one over [`MAX_BLOB`], gives an empty vector. Stops before
+    /// the blob that would take what was read past `budget`, which it lowers: the vector can be
+    /// shorter than `commits`, and the caller reads the rest in a later round.
+    pub async fn batches(&self, commits: &[String], budget: &mut usize) -> Result<Vec<Vec<u8>>> {
         if commits.is_empty() {
             return Ok(Vec::new());
         }
         let input: String = commits.iter().map(|c| format!("{c}:{BATCH_FILE}\n")).collect();
-        let out = self.run(&["cat-file", "--batch"], Some(input.as_bytes()), LOCAL_TIMEOUT).await?;
-        let mut blobs = Vec::with_capacity(commits.len());
-        let mut at = 0;
+        let out = self.run(&["cat-file", "--batch-check"], Some(input.as_bytes()), LOCAL_TIMEOUT).await?;
+        let out = String::from_utf8_lossy(&out);
+        let mut lines = out.lines();
+        // Per commit: the blob to read, or none
+        let mut wanted: Vec<Option<(String, usize)>> = Vec::with_capacity(commits.len());
+        let mut total = 0usize;
         for _ in commits {
-            let nl =
-                out[at..].iter().position(|b| *b == b'\n').ok_or_else(|| anyhow!("cat-file: cut short"))?;
-            let head = String::from_utf8_lossy(&out[at..at + nl]).to_string();
-            at += nl + 1;
-            let parts: Vec<&str> = head.split(' ').collect();
-            if parts.len() != 3 || parts[1] != "blob" {
-                // "<name> missing", or not a blob: no batch in that commit
+            let line = lines.next().ok_or_else(|| anyhow!("cat-file: cut short"))?;
+            let parts: Vec<&str> = line.split(' ').collect();
+            // "<name> missing", or not a blob: no batch in that commit
+            let blob = match parts.as_slice() {
+                [sha, "blob", size] => {
+                    let size: usize = size.parse().context("cat-file: a size")?;
+                    (size <= MAX_BLOB).then(|| (sha.to_string(), size))
+                }
+                _ => None,
+            };
+            if let Some((_, size)) = &blob {
+                if total + size > *budget {
+                    break;
+                }
+                total += size;
+            }
+            wanted.push(blob);
+        }
+        *budget -= total;
+        let input: String = wanted.iter().flatten().map(|(sha, _)| format!("{sha}\n")).collect();
+        let out = if input.is_empty() {
+            Vec::new()
+        } else {
+            self.run(&["cat-file", "--batch"], Some(input.as_bytes()), LOCAL_TIMEOUT).await?
+        };
+        let mut blobs = Vec::with_capacity(wanted.len());
+        let mut at = 0;
+        for w in wanted {
+            let Some((_, size)) = w else {
                 blobs.push(Vec::new());
                 continue;
-            }
-            let size: usize = parts[2].parse().context("cat-file: a size")?;
-            if size > MAX_BLOB || at + size > out.len() {
-                bail!("cat-file: a blob of {size} bytes");
+            };
+            let nl =
+                out[at..].iter().position(|b| *b == b'\n').ok_or_else(|| anyhow!("cat-file: cut short"))?;
+            at += nl + 1;
+            if at + size > out.len() {
+                bail!("cat-file: a blob cut short");
             }
             blobs.push(out[at..at + size].to_vec());
             at += size + 1;

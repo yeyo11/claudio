@@ -34,6 +34,15 @@ use crate::keys::{DeviceCert, FORMAT_VERSION, check_name, now_ms, pk_from_hex};
 
 /// Ops held back for an earlier op of their device, or for their person's `add` entry
 pub const MAX_PENDING: usize = 8192;
+/// What those ops may take in memory together ([`Op::weight`]): a peer that sends ops which can
+/// never join (a stranger's, a gap that is never filled) fills this, not the daemon's memory
+pub const MAX_PENDING_BYTES: usize = 64 << 20;
+/// An op whose clock is further ahead of this device's wall clock is not taken yet. A device's
+/// clock never runs more than [`hlc::MAX_DRIFT_MS`] ahead of its own wall clock, so this leaves
+/// minutes for the skew between two devices; an op far in the future would otherwise win every
+/// last-writer-wins field it touches for good, over the owner too and past its author's removal.
+/// It is taken once the time comes, when it is offered again (a catch-up, the next refs round).
+pub const MAX_FUTURE_MS: u64 = 10 * 60 * 1000;
 /// Requests in one `project.append`
 pub const MAX_APPEND: usize = 1024;
 /// A claim's time to live when the caller names none
@@ -93,6 +102,8 @@ pub struct Project {
     logs: BTreeMap<String, DevLog>,
     index: HashSet<String>,
     pending: BTreeMap<(String, u64), Op>,
+    /// The ops in `pending`, by [`Op::weight`]
+    pending_bytes: usize,
     proj: Projection,
     disk: Option<Disk>,
 }
@@ -120,6 +131,7 @@ impl Project {
             logs: BTreeMap::new(),
             index: HashSet::new(),
             pending: BTreeMap::new(),
+            pending_bytes: 0,
             proj: Projection::default(),
             disk,
         }
@@ -140,7 +152,8 @@ impl Project {
         for file in disk.load_ops()? {
             let Some(device) = file.first().map(|o| o.device.0.clone()) else { continue };
             let n = file.len();
-            let r = p.ingest(file);
+            // What this device stored was taken once: a wall clock set back since must not cut it
+            let r = p.ingest_with(file, None);
             let held = p.logs.get(&device).map_or(0, |l| l.ops.len());
             // What did not check out leaves the file; what waits (for an entry the chain lost, say)
             // stays in memory and is written again once taken
@@ -214,6 +227,13 @@ impl Project {
         out
     }
 
+    /// Whether an op of this device and seq needs no other look: its seq is held (this op, or
+    /// another one, which it can never replace). What a refs round asks before it marks a commit
+    /// read, so an op that waits or was turned away for now is read again in the next round.
+    pub fn holds_seq(&self, device: &str, seq: u64) -> bool {
+        self.logs.get(device).is_some_and(|l| seq <= l.ops.len() as u64)
+    }
+
     /// Every membership entry held, parents first.
     pub fn entries(&self) -> Vec<Entry> {
         self.chain.entries()
@@ -245,18 +265,24 @@ impl Project {
     /// device's earlier ops are held, whose person some `add` entry names, and whose run checks out.
     /// The others wait (bounded) or are refused.
     pub fn ingest(&mut self, ops: Vec<Op>) -> Ingest {
+        self.ingest_with(ops, Some(now_ms()))
+    }
+
+    /// [`Self::ingest`], with `now` the wall clock that ops from the future are judged against
+    /// (`None`: they are not, for ops read back from this device's own files).
+    pub fn ingest_with(&mut self, ops: Vec<Op>, now: Option<u64>) -> Ingest {
         let mut rep = Ingest::default();
         // In slices, so a long log sent in order never fills the waiting room: each slice's runs
         // join the log before the next slice waits
         let mut ops = ops.into_iter().peekable();
         while ops.peek().is_some() {
             let slice: Vec<Op> = ops.by_ref().take(MAX_PENDING / 2).collect();
-            self.ingest_slice(slice, &mut rep);
+            self.ingest_slice(slice, now, &mut rep);
         }
         rep
     }
 
-    fn ingest_slice(&mut self, ops: Vec<Op>, rep: &mut Ingest) {
+    fn ingest_slice(&mut self, ops: Vec<Op>, now: Option<u64>, rep: &mut Ingest) {
         for op in ops {
             let short = op.device.0.get(..8).unwrap_or("?").to_string();
             if op.project.0 != self.id {
@@ -275,17 +301,52 @@ impl Project {
                 }
                 continue;
             }
+            if let Some(now) = now
+                && op.at.at_ms > now.saturating_add(MAX_FUTURE_MS)
+            {
+                rep.refused.push(format!("{short}#{}: its clock is ahead of this device's", op.seq));
+                continue;
+            }
             let slot = (op.device.0.clone(), op.seq);
-            if self.pending.contains_key(&slot) {
+            if let Some(held) = self.pending.get(&slot) {
+                // Whoever sent an op first does not keep its slot: a forged op there would make the
+                // device's real one a duplicate, dropped, and the forgery refused when its run is
+                // checked, so the real op would be lost until offered again. Two signatures are
+                // checked only when two ops claim one slot, and the peer that makes it happen pays
+                // a strike for it.
+                if held.id() != op.id() {
+                    rep.fallback = true;
+                    if held.verify_sig().is_err() && op.verify_sig().is_ok() {
+                        self.unpend(&slot);
+                        self.pend(op);
+                    } else {
+                        rep.refused.push(format!("{short}#{}: another op waits in this seq", op.seq));
+                    }
+                }
                 continue;
             }
-            if self.pending.len() >= MAX_PENDING {
-                rep.refused.push(format!("{short}#{}: too many ops wait", op.seq));
-                continue;
+            if !self.pend(op) {
+                rep.refused.push(format!("{short}#{}: too many ops wait", slot.1));
             }
-            self.pending.insert(slot, op);
         }
         self.drain(rep);
+    }
+
+    /// An op into the waiting room, if it has room for it.
+    fn pend(&mut self, op: Op) -> bool {
+        let w = op.weight();
+        if self.pending.len() >= MAX_PENDING || self.pending_bytes + w > MAX_PENDING_BYTES {
+            return false;
+        }
+        self.pending_bytes += w;
+        self.pending.insert((op.device.0.clone(), op.seq), op);
+        true
+    }
+
+    fn unpend(&mut self, slot: &(String, u64)) -> Option<Op> {
+        let op = self.pending.remove(slot)?;
+        self.pending_bytes -= op.weight();
+        Some(op)
     }
 
     /// Moves every run that can now be checked from `pending` into the log.
@@ -295,7 +356,7 @@ impl Project {
         for dev in devices {
             let held = self.logs.get(&dev).map_or(0, |l| l.ops.len() as u64);
             let mut run = Vec::new();
-            while let Some(op) = self.pending.remove(&(dev.clone(), held + 1 + run.len() as u64)) {
+            while let Some(op) = self.unpend(&(dev.clone(), held + 1 + run.len() as u64)) {
                 run.push(op);
             }
             if run.is_empty() {
@@ -369,9 +430,7 @@ impl Project {
 
     fn put_back(&mut self, ops: Vec<Op>) {
         for op in ops {
-            if self.pending.len() < MAX_PENDING {
-                self.pending.insert((op.device.0.clone(), op.seq), op);
-            }
+            self.pend(op);
         }
     }
 
@@ -824,9 +883,18 @@ impl AppendReq {
                 if fields.len() > op::MAX_FIELDS {
                     return Err(RpcError::params(format!("fields: at most {}", op::MAX_FIELDS)));
                 }
+                let mut total = 0;
                 for (f, v) in fields {
                     check_field(f).map_err(bad)?;
-                    check_value(f, &v.to_string()).map_err(bad)?;
+                    let text = v.to_string();
+                    check_value(f, &text).map_err(bad)?;
+                    total += f.len() + text.len();
+                }
+                if total > op::MAX_CREATE {
+                    return Err(RpcError::params(format!(
+                        "fields: at most {} bytes together",
+                        op::MAX_CREATE
+                    )));
                 }
             }
             AppendReq::ItemSet { item, field, value } => {
