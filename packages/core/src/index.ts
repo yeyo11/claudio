@@ -121,7 +121,8 @@ import { canBranch, existingItemWorktree, itemWorktree, orchestrationDraft, star
 import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
 import { MeshHost } from './mesh-host.ts';
-import { claudioDocuments, cliExec, profileSecrets, type ProfileWiring } from './mesh/index.ts';
+import { claudioDocuments, cliExec, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
@@ -280,6 +281,7 @@ export { acquireDataDirLock, DataDirLockedError, DATA_DIR_LOCK_FILE } from './da
 export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type CoreConfig, type HeadlessStart, type LanSwitch } from './paths.ts';
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
+export * from './placement/index.ts';
 export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
 export {
   DeviceRefused,
@@ -551,6 +553,8 @@ export class Core {
   readonly lan: LanListener;
   /** The person and their devices, over the `claudio-mesh` daemon it runs (docs/people.md) */
   readonly mesh: MeshHost;
+  /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
+  readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
   readonly identity: ServerIdentity;
   /** The servers this Claudio drives as a hub: `servers.json`, their tokens in the vault, the gateway's targets (docs/plans/claudio-servers.md, §4.2) */
@@ -1909,8 +1913,31 @@ export class Core {
     };
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
     // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), log: (message) => console.warn(message) });
+    const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
+    const placementSettings = new PlacementSettingsStore(config.dataDir);
+    this.placement = {
+      settings: placementSettings,
+      entry: new PlacementEntry({
+        settings: placementSettings,
+        devices: async () => {
+          const devices = await this.mesh.myDevices();
+          return { devices, presence: await this.mesh.mesh.presence() };
+        },
+        transport: gatewayTransport(() => this.mesh.forwardClient()),
+        selfCapacity: () => readCapacity(runSlots()),
+        log: (message) => console.warn(message),
+      }),
+      target: new PlacementTarget({
+        settings: placementSettings,
+        orchestrations: this.orchestrator,
+        clones: () => this.projectStore.list().map((p) => ({ path: p.path, remote: p.repo?.remote ?? null })),
+        capacity: () => readCapacity(runSlots()),
+        log: (message) => console.warn(message),
+      }),
+    };
+    this.orchestrator.placer = this.placement.entry;
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,

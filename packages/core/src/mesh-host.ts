@@ -20,7 +20,7 @@ import {
 } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
 import type { ClaudioEventInput } from './events.ts';
-import { ForwardClient, ForwardServer, isGuard, MESH_BIN_ENV, MeshError, MeshService, meshBinary, myDevices, parseItem, ProfileHost, type ForwardInboundHandler, type MeshProfileSwitchesPatch, type MeshServiceEvent, type MeshServiceStatus, type ProfileWiring } from './mesh/index.ts';
+import { CapacityReporter, ForwardClient, ForwardServer, isGuard, MESH_BIN_ENV, MeshError, MeshService, meshBinary, myDevices, parseItem, ProfileHost, type ForwardInboundHandler, type MeshProfileSwitchesPatch, type MeshServiceEvent, type MeshServiceStatus, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import type { SecretVault } from './secret-vault.ts';
 
 /*
@@ -248,6 +248,11 @@ export interface MeshHostOptions {
   profile?: ProfileWiring;
   /** How long the default account's files stay quiet before a pass; 1 s by default */
   profileDebounceMs?: number;
+  /**
+   * The core's run slots: with them, this device reports its capacity to the daemon while it runs
+   * enrolled, for the person's other devices (docs/mesh-placement.md)
+   */
+  runSlots?: () => RunSlots;
   log?(message: string): void;
 }
 
@@ -265,6 +270,8 @@ export class MeshHost {
   private forwardHandler: ForwardInboundHandler | null = null;
   /** Serving forwarded requests, on the daemon that runs now */
   private forwardServer: ForwardServer | null = null;
+  /** Reporting this device's capacity, on the daemon that runs now */
+  private capacity: CapacityReporter | null = null;
 
   constructor(private readonly opts: MeshHostOptions) {
     this.current = this.read();
@@ -316,7 +323,13 @@ export class MeshHost {
     // The watcher first, so nothing is sent to a daemon on its way out
     await this.profile?.detach();
     this.syncForwarding(null);
+    this.syncCapacity(null);
     await this.service.stop();
+  }
+
+  /** Reports this device's capacity now, after a run started or ended; nothing while it does not report */
+  reportCapacityNow(): void {
+    void this.capacity?.reportNow();
   }
 
   // ---------- My devices (docs/mesh-devices.md) ----------
@@ -380,6 +393,7 @@ export class MeshHost {
       const wasStarted = this.started;
       await this.profile?.detach();
       this.syncForwarding(null);
+      this.syncCapacity(null);
       await this.service.stop();
       this.off();
       this.service = this.build();
@@ -577,6 +591,21 @@ export class MeshHost {
     this.forwardServer.start();
   }
 
+  /** Reports capacity while the daemon runs and this device is enrolled: only admitted sessions carry it */
+  private syncCapacity(status: MeshServiceStatus | null): void {
+    const runSlots = this.opts.runSlots;
+    const wanted = runSlots !== undefined && this.started && status?.availability === 'running' && status.identity?.state === 'enrolled';
+    if (!wanted) {
+      this.capacity?.stop();
+      this.capacity = null;
+      return;
+    }
+    if (this.capacity) return;
+    const service = this.service;
+    this.capacity = new CapacityReporter({ report: (reading) => service.reportCapacity(reading), runs: runSlots, ...(this.opts.log ? { log: this.opts.log } : {}) });
+    this.capacity.start();
+  }
+
   /** The service, when its daemon runs and holds its keys; `unavailable` otherwise, and the daemon is not asked */
   private running(): MeshService {
     const status = this.service.status;
@@ -609,6 +638,7 @@ export class MeshHost {
         this.publish(event.params);
         this.syncProfile(service, event.params);
         this.syncForwarding(event.params);
+        this.syncCapacity(event.params);
         return;
       }
       if (event.event === 'profile.changed') this.profileChanged(service, event.params.items, event.params.from);
