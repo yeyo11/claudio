@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T19:30:00Z
-updated_at: 2026-12-17T20:00:00Z
+updated_at: 2026-12-17T20:30:00Z
 tags:
     - plan
     - ci
@@ -446,8 +446,26 @@ cancellation, so neither ran. The steps after it show no start at all.
 ### Left open
 
 - **The cause of the shard that hung (49989813113).** Not reproduced and not found. The next one
-  stops at 16 min with its phase named, the processes of the run listed and `e2e.log` uploaded:
-  read that first (`gh run download <id> -n e2e-screenshots-<k>`).
+  stops with its phase named, the processes of the run listed and `e2e.log` uploaded: read that
+  first (`gh run download <id> -n e2e-screenshots-<k>`). Since #274 it stops within about 7.7 min of
+  the run's start rather than 16, because a run's limit follows its predicted seconds and a spec's
+  its recorded time ([decisions/e2e-two-parts-per-shard.md](../decisions/e2e-two-parts-per-shard.md)).
+- **`chats.spec`, under two parts a shard (#274).** It wrote three transcripts and read `/chats` at
+  once, but the listing trusts the transcripts watcher, which on the loaded runner had not reported
+  them yet. The spec now waits for them, up to 10 s.
+- **`reviews.spec`, a merge request's approval, under two parts a shard (#274, run 50051854373).**
+  The spec read the review block once "Reading the review" was gone, but the GitLab approval is a
+  query of its own (`apps/web/src/pages/tasks/item/Review.tsx`), and on the loaded runner it had not
+  answered yet: the block had the threads and no "Your approval" row. The spec now waits for that
+  row before it reads the block.
+- **`live-monitor.test.ts`, the refusal's doubling wait, in `unit-rest` (#274, run 50059536121).**
+  The first gap between two reads of the overview was 88 ms where the spell is 100 ms. The feed and
+  the overview start together and the first refusal of either opens the quiet spell, so the
+  overview's first read can reach the server after the feed's refusal began it. The app is right;
+  the test now counts the first spell from the first request of the two.
+- **`terminals-lifetime.test.ts`, reapStrays, locally (#274).** It recorded its rows under a fixed
+  "dead" server pid, 4,000,000; on a busy host with `pid_max` 4,194,304 that pid was alive, owned the
+  rows, and nothing was reaped. The test now takes the first pid from there that nothing holds.
 
 - **The installer's own downloads.** `install.sh` (pinned by checksum) fetches the manifest and the
   binary with a bare `curl -fsSL`, with no retry. A TLS blip there would still fail a shard. It has not
@@ -456,4 +474,4 @@ cancellation, so neither ran. The steps after it show no start at all.
 
 ## Related
 
-[[plans/ci-flaky-tests-2026-11-09.md]] · [[collaborators.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]
+[[plans/ci-flaky-tests-2026-11-09.md]] · [[decisions/e2e-two-parts-per-shard.md]] · [[collaborators.md]] · [[plans/e2e-harness-waits.md]] · [[plans/e2e-flakes-under-load.md]] · [[accounts.md]]

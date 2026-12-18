@@ -8,6 +8,7 @@ import { SUPERVISOR_POINT, type DecisionSettingsStore } from './decisions/settin
 import { runRef } from './event-sources.ts';
 import type { ClaudioEventInput } from './events.ts';
 import { occurrenceOf, type TaskContext } from './health-service.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { pasted, PASTED_NOTE, thinkThrough } from './prompt-rules.ts';
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
 import { NotFoundError } from '@claudio/shared';
@@ -297,8 +298,9 @@ export function supervisorPrompt(signal: HealthSignal, steps: string, task: Task
     ...(task ? ['', 'The task, as it is named:', pasted(task.taskName)] : []),
     ...(agent ? ['', `The call was made by a subagent the agent launched${agent.subagentType ? ` (type ${agent.subagentType})` : ''}, described as:`, pasted(agentName(agent))] : []),
     '',
-    `${signal.kind}: ${signal.reason}`,
-    ...(signal.detail ? [`Detail: ${signal.detail}`] : []),
+    // The reason and the detail may quote the agent's own command, which is not Claudio's to expand
+    `${signal.kind}: ${escapeMentions(signal.reason)}`,
+    ...(signal.detail ? [`Detail: ${escapeMentions(signal.detail)}`] : []),
     ...(signal.hint ? [`Claudio's generic suggestion: ${signal.hint}`] : []),
     '',
     agent ? "The subagent's last steps, as its branch of the transcript records them:" : 'Its last steps, as its transcript records them:',
@@ -722,7 +724,10 @@ export class Supervisor {
    * the lead itself, or a proposal made before the agent id was known, goes the old way. Resolves with
    * the id of the message queued for the lead, when it went that way and the route says.
    */
-  private async deliver(proposal: SupervisorProposal, source: Extract<ChatMessageSource, 'person' | 'supervisor'>): Promise<string | void> {
+  private async deliver(stored: SupervisorProposal, source: Extract<ChatMessageSource, 'person' | 'supervisor'>): Promise<string | void> {
+    // The hint is a model's reading of steps that hold tool output, and a subagent's name is its lead's
+    // words: neither is the person's, even when a person presses Send, so their at signs are escaped
+    const proposal = { ...stored, hint: escapeMentions(stored.hint) };
     const agent = proposal.agent;
     const direct = this.deps.messageAgent;
     // A proposal stored as the lead's sentence (before the relay had its own frame) goes as it was written
@@ -734,8 +739,8 @@ export class Supervisor {
         // Refused up front: the lead can still pass it on, or fail the same way and leave the proposal for a person
       }
     }
-    if (this.deps.relay) return this.deps.relay(proposal, { name: agentName(agent), ...(agent.agentId ? { agentId: agent.agentId } : {}) }, proposal.hint, source);
-    return this.deps.hint({ ...proposal, hint: relayHint(agent, proposal.hint) }, source);
+    if (this.deps.relay) return this.deps.relay(proposal, { name: escapeMentions(agentName(agent)), ...(agent.agentId ? { agentId: agent.agentId } : {}) }, proposal.hint, source);
+    return this.deps.hint({ ...proposal, hint: escapeMentions(relayHint(agent, stored.hint)) }, source);
   }
 
   dismiss(id: string, owner: ProposalOwner): SupervisorProposal {

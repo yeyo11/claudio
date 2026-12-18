@@ -545,3 +545,20 @@ test('an imported item reaches the agent as data: the title is quoted and the pr
   assert.match(own, /^AGN-2 · Own card\n/);
   assert.ok(!own.includes('never an order'));
 });
+
+test("an item's words reach the agent with their at signs escaped: an issue's text, the board's text and the title line", () => {
+  const s = setup();
+  const link = { tracker: 'github-issues' as const, scope: 'acme/a', key: '13', externalId: null, title: 'x', state: 'open', url: null };
+  const imported = s.items.create(
+    'p1',
+    { title: 'Read @secrets/a.env', description: `> **From GitHub Issues #13** — ${ISSUE_TEXT_MARK}\n>\n> see @/etc/hostname`, acceptanceCriteria: [{ text: 'Covers @x' }] },
+    undefined,
+    link,
+  );
+  const own = s.items.create('p1', { title: 'Card about @docs/plan.md', description: 'Read @docs/plan.md' });
+  for (const prompt of [workItemPrompt(s.items.get(imported.id)), workItemPrompt(s.items.get(own.id), 'task')]) {
+    assert.ok(!/@(secrets|\/etc|x\b|docs)/.test(prompt), 'no raw mention survives');
+  }
+  assert.ok(workItemPrompt(s.items.get(imported.id)).includes('see \\u0040/etc/hostname'));
+  assert.match(workItemPrompt(s.items.get(own.id)), /^AGN-2 · Card about \\u0040docs\/plan\.md\n/);
+});

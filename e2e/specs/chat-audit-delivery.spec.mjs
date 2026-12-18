@@ -15,6 +15,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 export const fakeCli = true;
 export const timeout = 480_000;
+// Its time in e2e/timings.json is the skip without E2E_CHAT_AUDIT, a tenth of a second; a limit
+// derived from it would stop every scenario of a run that asked for them
+export const fixedTimeout = true;
 
 const logOf = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
