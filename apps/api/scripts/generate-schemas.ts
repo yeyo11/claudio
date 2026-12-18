@@ -51,6 +51,7 @@ const ROOT_TYPES = [
   // The person's profile (docs/mesh-profile.md)
   'MeshProfileView', 'UpdateMeshProfileSwitchesRequest',
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
+  'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets

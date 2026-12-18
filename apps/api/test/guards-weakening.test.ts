@@ -135,6 +135,9 @@ test('every shared type holding a GuardOverride is covered by a route checked he
     ResumeOrchestrationRequest: ['POST /orchestrations/:id/resume'],
     // The read model echoes the spec's override; nothing writes it
     Orchestration: [],
+    // Only another device calls it, never a chat (`placement.devices-only`), and the target keeps
+    // only what tightens its own guards (`tighteningOnly`, packages/core/test/placement-policy.test.ts)
+    PlaceTaskRequest: ['POST /placement/tasks'],
   };
   assert.deepEqual([...holders].sort(), Object.keys(covered).sort(), 'a shared type with a GuardOverride has no covered route: add the weakening check and list it here');
 });

@@ -46,6 +46,7 @@ import { InProcessClaimStore, serveForwardedRequests } from './routes/forwarded.
 import { guardRoutes } from './routes/guards.ts';
 import { myDeviceRoutes } from './routes/my-devices.ts';
 import { deviceViewRoutes } from './routes/device-views.ts';
+import { placementRoutes } from './routes/placement.ts';
 import { scheduleRoutes } from './routes/schedules.ts';
 import { supervisorRoutes } from './routes/supervisor.ts';
 import { decisionRoutes } from './routes/decisions.ts';
@@ -275,6 +276,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
         await api.register(myDeviceRoutes, { core });
         await api.register(deviceViewRoutes, { core, root: app, claims: inProcess });
         await api.register(forwardRoutes, { core, guard });
+        await api.register(placementRoutes, { core });
       }
       await api.register(serverLinkRoutes, { core, guard });
       // The hub: the servers it drives and the gateway to them, before the UI's fallback takes what no route did

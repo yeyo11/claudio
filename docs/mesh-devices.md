@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T18:00:00Z
+updated_at: 2026-12-18T20:00:00Z
 tags:
     - mesh
     - remote-access
@@ -259,8 +259,8 @@ a device's reach is a question for the owner):
   pages served through this one's gateway under a scope like Servers' `/s/<id>`), the aggregated
   lists and Update all my devices wait for their design round with the owner. The web client needs a
   scope for `/api/forward/<device>/api`, as `createApi(base)` has for Servers.
-- **Placement**: capacity is reported by the daemon but nothing places a run by it yet, and
-  `CapacityReporter` is not wired into `Core`.
+- **Placement** of graph tasks on these devices is built on this gateway:
+  [mesh-placement.md](mesh-placement.md).
 - **Tuning**: the gateway is measured only on loopback through the fake and the real daemons'
   tests; a LAN and a relay are not ([reports/mesh-forwarding.md](reports/mesh-forwarding.md)).
 - Servers is removed once the owner has used this from the phone to PC-Yeyo to PC-Rati, with one of
@@ -269,4 +269,4 @@ a device's reach is a question for the owner):
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
-[[reports/mesh-forwarding.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]]
+[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]]
