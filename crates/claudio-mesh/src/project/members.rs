@@ -37,6 +37,8 @@ pub const TICKET_PREFIX: &str = "claudio-invite:1:";
 pub const MAX_ENTRIES: usize = 4096;
 /// Entries waiting for the entry before them
 const MAX_WAITING: usize = 1024;
+/// Entries one merge refuses before it stops looking at the rest of them
+pub const MAX_BAD_ENTRIES: usize = 16;
 /// A ticket's text, hex of its encoding
 pub const MAX_TICKET: usize = 512 * 1024;
 
@@ -368,12 +370,19 @@ impl Chain {
     pub fn merge(&mut self, incoming: impl IntoIterator<Item = Entry>) -> ChainMerge {
         let mut report = ChainMerge::default();
         let before = self.canonical.clone();
-        for e in incoming {
+        let mut incoming = incoming.into_iter();
+        while let Some(e) = incoming.next() {
             let id = e.id();
             if self.entries.contains_key(&id) {
                 continue;
             }
             let short = id[..8].to_string();
+            // One sender's entries come in one call: past a few forgeries, the rest of what it sent
+            // is not worth a signature check each (a frame holds over 20,000 entries)
+            if report.refused.len() >= MAX_BAD_ENTRIES {
+                report.refused.push(format!("{short}: and {} more, not checked", incoming.count()));
+                break;
+            }
             if e.owner.0 != self.owner {
                 report.refused.push(format!("{short}: not signed by the project's owner"));
                 continue;
@@ -725,6 +734,44 @@ mod tests {
             assert!(!x.named(&h(&people[3]).0));
             assert!(x.named(&h(&people[2]).0));
         }
+    }
+
+    #[test]
+    fn a_flood_of_forged_entries_costs_a_few_signature_checks() {
+        let owner = SecretKey::generate();
+        let forger = SecretKey::generate();
+        let g = Entry::genesis(&owner, "Board", "Jose", Hlc::new(1, 0));
+        let mut c = Chain::from_genesis(g.clone()).unwrap();
+        // Entries that claim the owner and carry another key's signature: each costs a check
+        let forged: Vec<Entry> = (0..2_000)
+            .map(|i| {
+                let mut e = Entry::signed(
+                    &forger,
+                    Some(g.id()),
+                    Hlc::new(2 + i, 0),
+                    MemberBody::Add { person: h(&forger), name: "Eve".into(), role: Role::Member },
+                );
+                e.owner = h(&owner);
+                e
+            })
+            .collect();
+        let t = std::time::Instant::now();
+        let m = c.merge(forged);
+        let took = t.elapsed();
+        assert!(m.added.is_empty());
+        assert_eq!(m.refused.len(), MAX_BAD_ENTRIES + 1, "{:?}", m.refused.last());
+        assert!(m.refused.last().unwrap().contains("not checked"), "{:?}", m.refused.last());
+        assert_eq!(c.len(), 1);
+        // A real entry in a call of its own still goes in
+        let add = Entry::signed(
+            &owner,
+            Some(g.id()),
+            Hlc::new(3, 0),
+            MemberBody::Add { person: h(&forger), name: "Eve".into(), role: Role::Member },
+        );
+        assert!(c.merge([add]).refused.is_empty());
+        assert_eq!(c.len(), 2);
+        eprintln!("TIMING forged-entries-2000 {:.1}", took.as_secs_f64() * 1000.0);
     }
 
     #[test]

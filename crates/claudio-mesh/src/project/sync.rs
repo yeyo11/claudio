@@ -77,6 +77,9 @@ pub struct State {
     /// Per remote-tracking ref, the commit read last
     #[serde(default)]
     pub read: BTreeMap<String, String>,
+    /// Per remote-tracking ref, the rounds in a row that read it and could not take all its ops
+    #[serde(default)]
+    pub rereads: BTreeMap<String, u32>,
     #[serde(default)]
     pub known: BTreeMap<String, Known>,
     /// A local change not pushed yet, since when

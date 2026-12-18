@@ -41,6 +41,9 @@ use crate::keys::{FORMAT_VERSION, pk_from_hex};
 const BATCH_MAGIC: &[u8] = b"claudio-mesh/batch\n";
 const REF_PROJECT_CONTEXT: &str = "claudio-mesh 2026-12-18 ref name of a project";
 const REF_DEVICE_CONTEXT: &str = "claudio-mesh 2026-12-18 ref name of a device in a project";
+/// Rounds in a row that read a ref again because some of its ops could not be taken, before it
+/// counts as read anyway
+pub const MAX_REREADS: u32 = 3;
 
 /// What one commit of a device's ref holds, sealed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -161,14 +164,22 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     // ---- read: every ref that moved since it was read last ----
     git.fetch(&remote, &rdir, &tdir).await.map_err(git_err)?;
     let identity = seal::identity(&me.device_sk).map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
-    let read = d.sync.with_state(project, |s| s.read.clone());
-    let mut entries: Vec<Entry> = Vec::new();
+    let (read, rereads) = d.sync.with_state(project, |s| (s.read.clone(), s.rereads.clone()));
+    // Per ref, its entries: each ref's are merged apart, so the forgeries one writer sends cost
+    // that writer's entries their check, never another's (see `Chain::merge`)
+    let mut entries: Vec<Vec<Entry>> = Vec::new();
     let mut ops: Vec<Op> = Vec::new();
     let mut roster: Vec<RosterEntry> = Vec::new();
     // Per ref read: the commit it was read up to, and the device and seq of every op it carried
     let mut moved: Vec<MovedRef> = Vec::new();
     let mut budget = git::MAX_ROUND_READ;
-    for (name, tip) in git.refs(&tdir).await.map_err(git_err)? {
+    let mut refs = git.refs(&tdir).await.map_err(git_err)?;
+    // Refs whose ops could not all be taken last round are read after the others: whoever can push
+    // to the remote must not take the round's read budget from everyone else's refs (a stable
+    // sort, so the rest keep their order)
+    refs.sort_by_key(|(name, _)| rereads.get(name).copied().unwrap_or(0));
+    let present: BTreeSet<String> = refs.iter().map(|(name, _)| name.clone()).collect();
+    for (name, tip) in refs {
         if read.get(&name) == Some(&tip) {
             continue;
         }
@@ -178,6 +189,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         let Some(upto) = blobs.len().checked_sub(1).map(|i| commits[i].clone()) else { continue };
         rep.refs += 1;
         let mut carried = Vec::new();
+        let mut its_entries = Vec::new();
         for blob in blobs {
             rep.batches += 1;
             let plain = match seal::open(&identity, &blob) {
@@ -193,7 +205,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
             };
             match Batch::decode(&plain) {
                 Ok(b) if b.project.0 == project => {
-                    entries.extend(b.entries);
+                    its_entries.extend(b.entries);
                     carried.extend(
                         b.ops
                             .iter()
@@ -206,14 +218,18 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
                 _ => rep.bad += 1,
             }
         }
+        entries.push(its_entries);
         moved.push((name, upto, carried));
     }
     // Every ref's ops at once, entries first: an op that needs an entry another ref carries waits
     // for it inside one ingest, never across rounds
-    if !entries.is_empty() || !ops.is_empty() {
+    if entries.iter().any(|e| !e.is_empty()) || !ops.is_empty() {
         let mut dedup = BTreeSet::new();
-        entries.retain(|e| dedup.insert(e.id()));
-        if let Some(r) = d.project_ingest(project, entries, ops) {
+        for group in &mut entries {
+            group.retain(|e| dedup.insert(e.id()));
+        }
+        entries.retain(|g| !g.is_empty());
+        if let Some(r) = d.project_ingest_from(project, entries, ops) {
             rep.ops = r.added.len();
             rep.entries = r.entries.len();
             rep.refused = r.refused.len();
@@ -224,17 +240,33 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     // A ref counts as read only once every op it carried is held: one that waits (for an entry, an
     // earlier op, its time) or was turned away for room is read again next round, rather than lost
     // to this device's refs for good. Taking an op twice is a no-op.
-    let settled: Vec<(String, String)> = d.with_projects(|ps| {
+    let outcome: Vec<(String, String, bool)> = d.with_projects(|ps| {
         let Some(p) = ps.get(project) else { return Vec::new() };
         moved
             .into_iter()
-            .filter(|(_, _, carried)| carried.iter().all(|(dev, seq)| p.holds_seq(dev, *seq)))
-            .map(|(name, upto, _)| (name, upto))
+            .map(|(name, upto, carried)| {
+                let settled = carried.iter().all(|(dev, seq)| p.holds_seq(dev, *seq));
+                (name, upto, settled)
+            })
             .collect()
     });
     d.sync.with_state_saved(project, |s| {
-        for (name, upto) in settled {
-            s.read.insert(name, upto);
+        s.rereads.retain(|name, _| present.contains(name));
+        for (name, upto, settled) in outcome {
+            if settled {
+                s.rereads.remove(&name);
+                s.read.insert(name, upto);
+                continue;
+            }
+            // Not for ever, though: ops that can never be taken (a stranger's, a gap never filled,
+            // signatures that fail) would make every round read the ref, open it and check it again.
+            // After a few rounds it counts as read: what waits stays in memory until what it needs
+            // arrives, and the ref is read again when it moves, once, and after the others.
+            let n = s.rereads.entry(name.clone()).or_insert(0);
+            *n = n.saturating_add(1);
+            if *n >= MAX_REREADS {
+                s.read.insert(name, upto);
+            }
         }
     });
 

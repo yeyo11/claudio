@@ -594,25 +594,21 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
             }
             d.sync.live.send_to(device, frames);
         }
-        Frame::Entries { entries, .. } => {
-            if let Some(rep) = d.project_ingest(&project, entries, Vec::new()) {
-                d.sync.after_ingest(d, &project, &rep, Some(device));
-            }
-        }
-        Frame::Ops { ops, .. } => {
-            if let Some(rep) = d.project_ingest(&project, Vec::new(), ops) {
-                let fallback = rep.fallback;
-                d.sync.after_ingest(d, &project, &rep, Some(device));
-                if fallback && d.sync.live.strike(device) {
-                    eprintln!(
-                        "claudio-mesh: project peer {} rate-limited: its runs keep failing",
-                        &device[..8]
-                    );
-                    d.sync.live.close(device, close::RATE_LIMITED, b"rate limited");
-                }
-            }
-        }
+        Frame::Entries { entries, .. } => ingest(d, device, &project, entries, Vec::new()),
+        Frame::Ops { ops, .. } => ingest(d, device, &project, Vec::new(), ops),
         Frame::Roster { devices, .. } => d.sync.absorb_roster(d, &project, devices),
+    }
+}
+
+/// A peer's entries or ops, taken; a peer whose frames cost checks that fail (a run checked op by
+/// op, a forged certificate or membership entry) gets a strike.
+fn ingest(d: &Arc<Daemon>, device: &str, project: &str, entries: Vec<Entry>, ops: Vec<Op>) {
+    let Some(rep) = d.project_ingest(project, entries, ops) else { return };
+    let fallback = rep.fallback;
+    d.sync.after_ingest(d, project, &rep, Some(device));
+    if fallback && d.sync.live.strike(device) {
+        eprintln!("claudio-mesh: project peer {} rate-limited: its frames keep failing", &device[..8]);
+        d.sync.live.close(device, close::RATE_LIMITED, b"rate limited");
     }
 }
 

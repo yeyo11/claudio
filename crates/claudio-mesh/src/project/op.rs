@@ -433,12 +433,21 @@ pub struct RunCheck {
     pub ok: usize,
     /// The run's head did not vouch for the whole run, and ops were checked one by one
     pub fallback: bool,
+    /// Signatures checked
+    pub checked: usize,
 }
 
 /// Checks a run of one device's consecutive ops: one hash chain and the signature at its head
 /// (plan §7.6c, 3.8 µs an op against 57 µs for a signature each). When the chain breaks or the head's
-/// signature fails, it falls back to the ops one by one: the longest prefix that ends in an op whose
-/// own signature verifies is authentic, since that signature covers the chain behind it.
+/// signature fails, it falls back to the ops one at a time: a prefix that ends in an op whose own
+/// signature verifies is authentic, since that signature covers the chain behind it.
+///
+/// The fallback is a binary search, not a walk: whoever sends ops chained to a device's head with
+/// signatures that fail (no key needed: ids are public) would otherwise cost one check per op. Ops
+/// signed by the device come first in a linked run and forgeries after (an op signed by the device
+/// cannot name a forgery's id as its `prev`), so the search finds the longest authentic prefix in
+/// about log2(n) checks. A device that signs some ops of its own chain and not others gets an
+/// authentic prefix, maybe not the longest one.
 ///
 /// `ids` are the ops' ids, `prev` the id of the op held before the run (`None` before the first).
 pub fn verify_run(run: &[Op], ids: &[String], prev: Option<&str>) -> RunCheck {
@@ -451,15 +460,30 @@ pub fn verify_run(run: &[Op], ids: &[String], prev: Option<&str>) -> RunCheck {
         expect = Some(ids[i].as_str());
         linked = i + 1;
     }
-    if linked == run.len() && run.last().is_some_and(|op| op.verify_sig().is_ok()) {
-        return RunCheck { ok: linked, fallback: false };
+    let mut checked = 0;
+    let mut signed = |i: usize| {
+        checked += 1;
+        run[i].verify_sig().is_ok()
+    };
+    if linked == 0 {
+        return RunCheck { ok: 0, fallback: !run.is_empty(), checked: 0 };
     }
-    for j in (0..linked).rev() {
-        if run[j].verify_sig().is_ok() {
-            return RunCheck { ok: j + 1, fallback: true };
+    // The last linked op: the head when the whole run is linked
+    if signed(linked - 1) {
+        let ok = linked;
+        return RunCheck { ok, fallback: ok < run.len(), checked };
+    }
+    // ops[..good] are authentic; ops[bad] does not verify
+    let (mut good, mut bad) = (0, linked - 1);
+    while good < bad {
+        let mid = good + (bad - good) / 2;
+        if signed(mid) {
+            good = mid + 1;
+        } else {
+            bad = mid;
         }
     }
-    RunCheck { ok: 0, fallback: !run.is_empty() }
+    RunCheck { ok: good, fallback: true, checked }
 }
 
 #[cfg(test)]
@@ -498,26 +522,30 @@ mod tests {
         (ops, ids)
     }
 
+    fn outcome(r: RunCheck) -> (usize, bool) {
+        (r.ok, r.fallback)
+    }
+
     #[test]
     fn a_run_is_checked_by_its_chain_and_its_head() {
         let sk = SecretKey::generate();
         let (ops, ids) = chain_of(&sk, 50);
-        assert_eq!(verify_run(&ops, &ids, None), RunCheck { ok: 50, fallback: false });
+        assert_eq!(verify_run(&ops, &ids, None), RunCheck { ok: 50, fallback: false, checked: 1 });
         // A run that starts later chains to the op held before it
-        assert_eq!(verify_run(&ops[10..], &ids[10..], Some(&ids[9])), RunCheck { ok: 40, fallback: false });
+        assert_eq!(outcome(verify_run(&ops[10..], &ids[10..], Some(&ids[9]))), (40, false));
         assert_eq!(verify_run(&ops[10..], &ids[10..], Some(&ids[8])).ok, 0);
 
-        // A bad signature at the head: every op before it still stands, checked one by one
+        // A bad signature at the head: every op before it still stands
         let mut bad = ops.clone();
         bad[49].sig = "00".repeat(64);
-        assert_eq!(verify_run(&bad, &ids, None), RunCheck { ok: 49, fallback: true });
+        assert_eq!(outcome(verify_run(&bad, &ids, None)), (49, true));
 
         // A tampered op in the middle breaks the chain there: what came before stands
         let mut tampered = ops.clone();
         tampered[20].body = Body::Post { text: "forged".into() };
         let tids: Vec<String> = tampered.iter().map(Op::id).collect();
         let r = verify_run(&tampered, &tids, None);
-        assert_eq!(r, RunCheck { ok: 20, fallback: true });
+        assert_eq!(outcome(r), (20, true));
 
         // Another device's key over the same ops: nothing
         let mut stolen = ops.clone();
@@ -527,6 +555,41 @@ mod tests {
         }
         let sids: Vec<String> = stolen.iter().map(Op::id).collect();
         assert_eq!(verify_run(&stolen, &sids, None).ok, 0);
+    }
+
+    /// `n` ops chained behind `ops`, each with a signature that fails: what anyone can make, since
+    /// ids are public.
+    fn forged_after(ops: &[Op], ids: &[String], n: usize) -> (Vec<Op>, Vec<String>) {
+        let (mut ops, mut ids) = (ops.to_vec(), ids.to_vec());
+        let template = ops.last().expect("a head to chain to").clone();
+        for i in 0..n {
+            let op = Op {
+                seq: template.seq + 1 + i as u64,
+                prev: ids.last().cloned().map(H),
+                body: Body::Post { text: format!("forged {i}") },
+                sig: "00".repeat(64),
+                ..template.clone()
+            };
+            ids.push(op.id());
+            ops.push(op);
+        }
+        (ops, ids)
+    }
+
+    #[test]
+    fn a_run_of_forgeries_costs_a_few_signature_checks() {
+        let sk = SecretKey::generate();
+        let (ops, ids) = chain_of(&sk, 300);
+        // Thousands of forgeries chained to a held head: refused in a handful of checks
+        let (forged, fids) = forged_after(&ops[..1], &ids[..1], 4_000);
+        let r = verify_run(&forged[1..], &fids[1..], Some(&ids[0]));
+        assert_eq!((r.ok, r.fallback), (0, true));
+        assert!(r.checked <= 14, "{} signatures checked", r.checked);
+        // Behind a real run: the real ops stand, the forgeries do not, in as few checks
+        let (mixed, mids) = forged_after(&ops, &ids, 4_000);
+        let r = verify_run(&mixed, &mids, None);
+        assert_eq!((r.ok, r.fallback), (300, true));
+        assert!(r.checked <= 14, "{} signatures checked", r.checked);
     }
 
     #[test]
