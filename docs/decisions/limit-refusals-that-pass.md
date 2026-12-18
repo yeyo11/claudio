@@ -49,6 +49,17 @@ and it did not go on later. The cause was a chain:
    - A wait that ended, for any reason (a person's Stop included), is that limit's decision and is
      left alone.
 
+5. **A turn none of our messages opened is a turn at a limit.**
+   - Which turns: the agent's own turn, an adopted process's open turn, or a continued cut turn
+     (`unwrittenTurn`).
+   - What happens at a limit: it is announced and decided like any other.
+   - What goes on: the session, with the nudge, never our last message, which an earlier turn
+     answered.
+6. **An eval run's wait is its row.**
+   - A run `waiting` with nothing in flight is not ended by a graceful stop.
+   - The next start takes it over, with the checks a resume makes and the ceiling the person
+     confirmed.
+
 ## Alternatives rejected
 
 - **Make every unknown error transient.** A missing working directory or a model the CLI refuses
@@ -56,6 +67,9 @@ and it did not go on later. The cause was a chain:
   member with the reason it passes.
 - **Kill whatever holds the session before a replay.** The holder may be a person's terminal or
   another Claudio on the same data directory. Waiting for it is safe; killing it is not.
+- **Put eval waits in `provider_moves`.** The rotation never replays a sample (it is run again from
+  scratch), so a move row would carry nothing the runner needs; the run's own row already holds the
+  state and the reset.
 - **Reopen failed waits at start-up.** A failed wait may be the right end (the chat's folder is
   gone). Restarting is no reason to retry it. Decision 4 covers only limits that never had a
   decision.

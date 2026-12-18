@@ -225,6 +225,12 @@ if (resumesCut) {
     setTimeout(() => {
       out({ type: 'system', subtype: 'init', session_id: startedSession, cwd: dir, model: flag('--model') || 'fake', tools: [] });
       out({ type: 'assistant', session_id: startedSession, message: { role: 'assistant', content: [{ type: 'text', text: 'Carrying on.' }] } });
+      // $FAKE_CLAUDE_CONTINUE_LIMIT=1: the continued turn dies against the rate limit, as one that a
+      // restart cut and whose account ran out meanwhile does
+      if (process.env.FAKE_CLAUDE_CONTINUE_LIMIT === '1') {
+        out({ type: 'result', subtype: 'error_during_execution', is_error: true, api_error_status: 429, num_turns: 1, total_cost_usd: 0.01, result: "You've hit your usage limit" });
+        return;
+      }
       out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0.01, result: `continued: ${prompt}` });
     }, 50);
   }

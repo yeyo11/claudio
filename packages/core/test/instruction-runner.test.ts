@@ -365,6 +365,28 @@ describe('instruction eval runner', () => {
     assert.ok(events.some((e) => e.type === 'eval.run' && e.state === 'waiting'));
   });
 
+  it('a run waiting for a reset outlives a restart: its row is the wait, and the next start goes on with it (O4)', async () => {
+    let resetAt = 0;
+    rt.behave = (n) => {
+      if (n > 0) return passes();
+      resetAt = Date.now() + 400;
+      return { result: { isError: true, cause: 'rate-limit', result: 'limit', costUsd: 0 } };
+    };
+    extra = { availability: () => (Date.now() < resetAt ? { waitUntil: resetAt } : null) };
+    runner = build();
+    maxRuns = 1;
+    const run = await runner.start(input(def({ cases: [def().cases[0]!] })));
+    await waitFor(() => store.summary(run.id)?.state === 'waiting');
+    await runner.close();
+    assert.equal(store.summary(run.id)?.state, 'waiting', 'a graceful stop leaves the wait to the next start');
+    runner = build({ startedAt: 'the next start' });
+    await runner.load();
+    const done = await ended(run.id);
+    assert.equal(done.outcome, 'completed');
+    assert.deepEqual(done.counts, { limit: 1, passed: 1 });
+    assert.ok(Date.now() >= resetAt, 'it went on at the reset, not before');
+  });
+
   it('a run pinned to an account passes it on and waits rather than switching', async () => {
     rt.behave = passes;
     const run = await runner.start(input(def({ cases: [def().cases[0]!] }), { account: 'acc-1' }));

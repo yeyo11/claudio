@@ -537,19 +537,7 @@ export class EvalRunner {
       throw new EvalStartError('consent-required', 'the eval file has not been accepted: review what it runs first');
     }
 
-    const user = def.target.scope === 'user';
-    const rel = this.relativeTarget(def, repo);
-    const plans = new Map<EvalVariant, VariantPlan>();
-    for (const info of deps.store.variants(runId)) {
-      if (info.present && info.content === null) throw new EvalStartError('not-resumable', 'a variant of this run was too large to keep, so it cannot be run again');
-      const text = info.variant === 'pinned' ? null : info.content;
-      plans.set(info.variant, {
-        info,
-        text,
-        overlay: info.variant !== 'pinned' && !user && rel && text !== null ? { [rel]: text } : {},
-        absent: info.variant !== 'pinned' && !user && !info.present,
-      });
-    }
+    const plans = this.storedPlans(runId, def, repo);
 
     const pending = deps.store.samples(runId).filter((s) => s.state === 'ended' && (s.outcome === 'skipped' || s.outcome === 'interrupted')).length;
     const cap = def.limits?.maxCostUsdPerSample ?? EVAL_LIMITS.maxCostUsdPerSample.default;
@@ -576,6 +564,55 @@ export class EvalRunner {
     const reopened = deps.store.summary(runId);
     if (!reopened) throw new Error('the run was not stored');
     return reopened;
+  }
+
+  /** The variants of a run as it stored them, to run again after a resume or a restart. */
+  private storedPlans(runId: string, def: EvalDefinition, repo: string): Map<EvalVariant, VariantPlan> {
+    const user = def.target.scope === 'user';
+    const rel = this.relativeTarget(def, repo);
+    const plans = new Map<EvalVariant, VariantPlan>();
+    for (const info of this.deps.store.variants(runId)) {
+      if (info.present && info.content === null) throw new EvalStartError('not-resumable', 'a variant of this run was too large to keep, so it cannot be run again');
+      const text = info.variant === 'pinned' ? null : info.content;
+      plans.set(info.variant, {
+        info,
+        text,
+        overlay: info.variant !== 'pinned' && !user && rel && text !== null ? { [rel]: text } : {},
+        absent: info.variant !== 'pinned' && !user && !info.present,
+      });
+    }
+    return plans;
+  }
+
+  /**
+   * Takes over, after a restart, a run that was waiting for a usage limit to reset with nothing in
+   * flight: its row is the wait (`waiting`, `resets_at`), and the run goes on from it as it would have
+   * in the process before, under the ceiling the person confirmed. False when it cannot be (no repo,
+   * no consent, a variant not kept, another process took it), and the run ends `interrupted` as before
+   * (O4 of docs/plans/limit-authority.md).
+   */
+  private async takeOverWait(runId: string): Promise<boolean> {
+    const { deps } = this;
+    const summary = deps.store.summary(runId);
+    const def = deps.store.definition(runId);
+    if (!summary || !def || summary.state !== 'waiting' || deps.store.runningSamples(runId).length > 0) return false;
+    const repo = deps.projectPath(summary.projectId);
+    if (!repo || !existsSync(repo) || !isGitRepo(repo)) return false;
+    const hasCommands = !!def.setup || def.cases.some((c) => c.expect.some((e) => e.kind === 'command'));
+    const written = deps.definitions?.wroteSha(join(repo, EVAL_DIR, `${summary.evalName}.json`), summary.definitionSha) ?? true;
+    if ((hasCommands || !written) && !(await deps.consents.has(repo, summary.evalName, summary.definitionSha))) return false;
+    let plans: Map<EvalVariant, VariantPlan>;
+    try {
+      plans = this.storedPlans(runId, def, repo);
+      ensureLanesRoot(this.root);
+    } catch {
+      return false;
+    }
+    if (!deps.store.adoptRun(runId, this.pid, this.startedAt)) return false;
+    // The lanes the process before made are its own to have cleaned: they start again from nothing
+    await removeRunLanes(repo, this.root, runId).catch(() => undefined);
+    this.activate({ id: runId, projectId: summary.projectId, repo, evalName: summary.evalName, def, sha: summary.definitionSha, account: summary.account, maxCostUsd: summary.maxCostUsd, plans }, judgeExtraUsd(def, def.cases));
+    return true;
   }
 
   private relativeTarget(def: EvalDefinition, repo: string): string | null {
@@ -1189,6 +1226,8 @@ export class EvalRunner {
   async load(): Promise<void> {
     for (const row of this.deps.store.liveRuns()) {
       if (this.active.has(row.id) || !this.ownerGone(row.ownerPid, row.ownerStartedAt)) continue;
+      // A wait for a reset is a row, not a timer: it outlives the process that began it
+      if (row.state === 'waiting' && (await this.takeOverWait(row.id))) continue;
       await this.recoverRun(row.id, row.projectId, 'interrupted');
     }
     this.stopSweep?.();
@@ -1203,6 +1242,14 @@ export class EvalRunner {
   async close(): Promise<void> {
     this.stopSweep?.();
     this.stopSweep = null;
+    const waiting = [...this.active.values()].filter((r) => r.inflight.size === 0 && !r.ending && this.deps.store.summary(r.id)?.state === 'waiting');
+    for (const run of waiting) {
+      // Left waiting: nothing of it runs, and the next start takes its row over (`load`)
+      if (run.timer) clearTimeout(run.timer);
+      run.timer = null;
+      run.abort.abort();
+      this.active.delete(run.id);
+    }
     await Promise.all([...this.active.values()].map((r) => this.finish(r, 'interrupted', 'the server stopped')));
   }
 

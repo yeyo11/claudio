@@ -698,6 +698,13 @@ export class LiveChat {
   nativeId: string | null = null;
   /** The last message sent, files included: a chat with none has no turn a limit could replay */
   lastUserTurn: { text: string; attachments: string[] } | null = null;
+  /**
+   * The open turn is one no message of this server's started: the agent opened it by itself, an
+   * adopted process was on it, or it continues a turn a restart cut. At a limit it goes on with the
+   * nudge, never with the last message, which an earlier turn already answered (O1 and O3 of
+   * docs/plans/limit-authority.md)
+   */
+  unwrittenTurn = false;
   /** The turn died against its provider's usage limit */
   rateLimited = false;
   /**
