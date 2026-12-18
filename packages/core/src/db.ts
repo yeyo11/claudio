@@ -95,6 +95,7 @@ const CHAT_ROW_TABLES = [
   'openai_chat_prompts',
   'agent_messages',
   'chat_schedule_events',
+  'mesh_inbox',
 ] as const;
 
 /**
@@ -1829,6 +1830,44 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
    DROP TABLE IF EXISTS collab_used_invites;
    DROP TABLE IF EXISTS collab_join_denials;
    DROP TABLE IF EXISTS collab_agent_reads;`,
+
+  // Messages from other agents over the mesh (docs/mesh-coordination.md). The inbox holds each one
+  // a chat of this device received, under the id that is also its stdin uuid, so a resend is
+  // recognised and the card reads its sender from here rather than from the text; `woke` rows are
+  // what the daily cap counts. The outbox keeps what this device sent until the recipient's core
+  // acked it as in its inbox, and sends it again on every new session.
+  `CREATE TABLE mesh_inbox (
+     id                 TEXT PRIMARY KEY,
+     chat_id            TEXT NOT NULL,
+     project            TEXT NOT NULL,
+     recipient          TEXT NOT NULL,
+     sender_person      TEXT NOT NULL,
+     sender_person_name TEXT NOT NULL,
+     sender_device      TEXT NOT NULL,
+     sender_device_name TEXT NOT NULL,
+     sender_chat        TEXT NOT NULL,
+     sender_agent       TEXT,
+     text               TEXT NOT NULL,
+     sent_hlc           TEXT NOT NULL,
+     sent_at            TEXT NOT NULL,
+     received_at        TEXT NOT NULL,
+     state              TEXT NOT NULL,
+     reason             TEXT,
+     delivered_at       TEXT,
+     woke               INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX mesh_inbox_chat ON mesh_inbox (chat_id, state);
+   CREATE INDEX mesh_inbox_woken ON mesh_inbox (recipient, delivered_at) WHERE woke = 1;
+   CREATE TABLE mesh_outbox (
+     id           TEXT PRIMARY KEY,
+     recipient    TEXT NOT NULL,
+     message      TEXT NOT NULL,
+     created_at   TEXT NOT NULL,
+     attempts     INTEGER NOT NULL DEFAULT 0,
+     last_sent_at TEXT,
+     acked_at     TEXT
+   );
+   CREATE INDEX mesh_outbox_pending ON mesh_outbox (recipient) WHERE acked_at IS NULL;`,
 ];
 
 /**
@@ -1917,6 +1956,9 @@ export const LESSONS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === '
 export const EVALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE eval_runs')) + 1;
 /** The migration that dropped the tables of the removed Collaborators: a test starts a database from just before it */
 export const COLLAB_REMOVED_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('DROP TABLE IF EXISTS collab_records')) + 1;
+
+/** The migration that added the mesh inbox and outbox: a test starts a database from just before it */
+export const MESH_INBOX_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE mesh_inbox')) + 1;
 
 /** The migration that keyed the environments by chat: a test starts a database from just before it */
 export const ENVIRONMENTS_BY_CHAT_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE environments_by_chat')) + 1;

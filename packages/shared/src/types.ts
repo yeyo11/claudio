@@ -846,10 +846,12 @@ export interface RunEvent {
 /**
  * Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from
  * the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it
- * for its own reasons, such as telling the agent a command was cancelled. Only a person's message is
- * the person's to hurry ("Send now"); the others are notices.
+ * for its own reasons, such as telling the agent a command was cancelled. `agent`: another agent sent
+ * it over the mesh, from another person or another of the person's devices; who exactly is read from
+ * Claudio's record of it, keyed by the message's id, never from its text (docs/mesh-coordination.md).
+ * Only a person's message is the person's to hurry ("Send now"); the others are notices.
  */
-export type ChatMessageSource = 'person' | 'supervisor' | 'claudio';
+export type ChatMessageSource = 'person' | 'supervisor' | 'claudio' | 'agent';
 
 /**
  * Why a message ended `undelivered`, for the page to act on. `cancelled`: withdrawn from the agent's
@@ -11400,4 +11402,101 @@ export interface RunGuardEvent {
   reason: string;
   /** The command or path, masked, at most 240 characters */
   excerpt: string;
+}
+
+// ---------- Mesh coordination: claims, wake and the inbox (docs/mesh-coordination.md) ----------
+
+/** The chat that holds a claim, on the device that runs it, for the person it works for */
+export interface MeshClaimHolder {
+  person: string;
+  device: string;
+  chat: string;
+}
+
+/**
+ * What a claim covers. An `item` claim is exclusive per person (an item may have several assignees,
+ * each with their own claim); a `branch` claim is exclusive. Claims never cover files.
+ */
+export type MeshClaimTarget = { project: string; kind: 'item'; id: string } | { project: string; kind: 'branch'; name: string };
+
+/**
+ * `mesh_claim`'s answer when someone else holds the target. Advisory: nothing stops the caller, it is
+ * told who holds it, since when (ISO, the holder's hybrid logical clock) and in how long the claim
+ * lapses unless it is renewed, judged on this device's own clock.
+ */
+export interface MeshClaimRefusal {
+  holder: MeshClaimHolder;
+  since: string;
+  expiresInMs: number;
+}
+
+/**
+ * Whose messages may start a turn in one of the person's chats. `off` (the default): none, the
+ * messages wait in the inbox; `members`: any member of the chat's shared project; `listed`: only the
+ * people in `people`.
+ */
+export type MeshWakeMode = 'off' | 'members' | 'listed';
+
+export interface MeshWakePolicy {
+  mode: MeshWakeMode;
+  /** Person ids allowed under `listed` */
+  people: string[];
+  /** Woken turns per recipient person per local day */
+  dailyCap: number;
+  /** Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout */
+  minIntervalMs: number;
+  /** Use (0..1) of the account the turn would run on at which wakes wait */
+  quotaGuard: number;
+  /** A chat in `bypassPermissions` is woken only when the person allowed it here */
+  allowBypass: boolean;
+}
+
+/**
+ * The far end of a message that crossed a device or a person, as Claudio recorded it when the
+ * message arrived (the sender's signing device, its person, the chat tag and the shared project),
+ * never as the text claims. `agent` is the sending chat's agent or role, null when it has none.
+ */
+export interface RemoteAgentEnd {
+  kind: 'remote';
+  person: { id: string; name: string };
+  device: { id: string; name: string };
+  agent: string | null;
+  chat: string;
+  project: string;
+}
+
+/**
+ * A message from another agent in a chat's inbox. `queued`: waiting for the wake policy to allow a
+ * turn; `delivered`: handed to the chat as a turn of its own (`woke` when it started the process or
+ * the turn); `rejected`: the policy refused it for good (`reason`); `undelivered`: the chat went away.
+ */
+export type MeshInboxState = 'queued' | 'delivered' | 'rejected' | 'undelivered';
+
+export interface MeshInboxMessage {
+  /** The message id, also the stdin uuid the CLI keeps on the transcript line */
+  id: string;
+  chatId: string;
+  from: RemoteAgentEnd;
+  text: string;
+  state: MeshInboxState;
+  /** Why it was refused or is still waiting, as the policy's code */
+  reason: string | null;
+  /** When the sender sent it, from its hybrid logical clock (ISO) */
+  sentAt: string;
+  receivedAt: string;
+  deliveredAt: string | null;
+  woke: boolean;
+}
+
+/**
+ * The CLI retried a refused response on another model (its `model_refusal_fallback` system line):
+ * the API's safeguards stopped the chat's model, and `scope` says for how long the fallback holds.
+ */
+export interface ModelRefusalFallback {
+  trigger: string | null;
+  direction: string | null;
+  scope: string | null;
+  originalModel: string | null;
+  fallbackModel: string | null;
+  category: string | null;
 }

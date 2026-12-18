@@ -5,6 +5,7 @@ import type {
   EffectiveEnvironment,
   LiveMcpServer,
   ModelOption,
+  ModelRefusalFallback,
   PermissionDecision,
   PermissionMode,
   PermissionUpdate,
@@ -487,5 +488,7 @@ export type DriverEvent =
   | { kind: 'guard-missing'; guard: RunGuardEvent; run: RunDraft }
   /** Claudio's own words about something the agent did that the person may want to see, with no change of status */
   | { kind: 'notice'; text: string }
+  /** The API's safeguards refused a response and the agent retried it on another model */
+  | { kind: 'model-fallback'; fallback: ModelRefusalFallback }
   /** A stdout line that is not the protocol */
   | { kind: 'unreadable'; text: string };

@@ -2786,9 +2786,10 @@
     "enum": [
       "person",
       "supervisor",
-      "claudio"
+      "claudio",
+      "agent"
     ],
-    "description": "Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it for its own reasons, such as telling the agent a command was cancelled. Only a person's message is the person's to hurry (\"Send now\"); the others are notices."
+    "description": "Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it for its own reasons, such as telling the agent a command was cancelled. `agent`: another agent sent it over the mesh, from another person or another of the person's devices; who exactly is read from Claudio's record of it, keyed by the message's id, never from its text (docs/mesh-coordination.md). Only a person's message is the person's to hurry (\"Send now\"); the others are notices."
   },
   "ChatPendingBlocker": {
     "type": "object",
