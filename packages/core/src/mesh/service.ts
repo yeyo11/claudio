@@ -4,6 +4,7 @@ import type { SecretVault } from '../secret-vault.ts';
 import type { MeshRpcClient } from './client.ts';
 import {
   MeshError,
+  type MeshCapacityReading,
   type MeshDeviceList,
   type MeshEnrolRequest,
   type MeshEvent,
@@ -137,6 +138,11 @@ export class MeshService {
     });
   }
 
+  /** The daemon's socket: `ForwardClient` and `ForwardServer` (forward.ts) open connections of their own on it */
+  get socketPath(): string {
+    return this.supervisor.socketPath;
+  }
+
   /** The daemon's pid, for a test that kills it */
   get pid(): number | null {
     return this.supervisor.pid;
@@ -228,6 +234,11 @@ export class MeshService {
   /** The round trip to a device; `device-offline` at once when there is no session with it */
   async ping(device: string): Promise<number> {
     return (await this.call('presence.ping', { device })).rttMs;
+  }
+
+  /** This device's capacity, for the person's other devices (capacity.ts) */
+  async reportCapacity(reading: MeshCapacityReading): Promise<void> {
+    await this.call('capacity.report', reading);
   }
 
   // ---------- The person's profile (plan §7.6, docs/mesh-profile.md) ----------
