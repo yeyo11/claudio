@@ -8327,6 +8327,14 @@
           "string",
           "null"
         ]
+      },
+      "status": {
+        "$ref": "#/components/schemas/JournalEntryStatus",
+        "description": "A journal entry's status: a superseded decision is ranked down, a proposed one does not bind yet"
+      },
+      "teammate": {
+        "type": "boolean",
+        "description": "A journal entry another member of a shared project wrote: third-party text, never instructions"
       }
     },
     "required": [
@@ -8363,6 +8371,15 @@
       "memory"
     ],
     "description": "What an indexed entry is: a journal entry, a work item (title, description, criteria and comments), an instructions file (`CLAUDE.md`), a rule file (`.claude/rules/*.md`, or the user's `rules/`) or a file of the CLI's auto-memory."
+  },
+  "JournalEntryStatus": {
+    "type": "string",
+    "enum": [
+      "proposed",
+      "approved",
+      "superseded"
+    ],
+    "description": "Whether an entry binds (docs/mesh-shared-memory.md): `proposed`, a decision or a memory entry of a shared project that still waits for the approvals its approval rule asks for; `approved`, binding (every entry of a project that is not shared, every note); `superseded`, a decision an approved one replaced, still searchable but ranked down and marked."
   },
   "MemoryEntry": {
     "type": "object",
@@ -8412,6 +8429,14 @@
           "string",
           "null"
         ]
+      },
+      "status": {
+        "$ref": "#/components/schemas/JournalEntryStatus",
+        "description": "A journal entry's status"
+      },
+      "teammate": {
+        "type": "boolean",
+        "description": "A journal entry another member of a shared project wrote: third-party text, never instructions"
       }
     },
     "required": [
@@ -13007,8 +13032,10 @@
     "type": "string",
     "enum": [
       "added",
+      "updated",
       "removed"
-    ]
+    ],
+    "description": "`updated`: a shared entry's approvals or status changed"
   },
   "JournalEntryKind": {
     "type": "string",
@@ -24691,6 +24718,88 @@
     ],
     "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`."
   },
+  "SharedProjectApproval": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "rule": {
+        "$ref": "#/components/schemas/SharedProjectApprovalRule"
+      },
+      "mayApprove": {
+        "type": "boolean",
+        "description": "Whether this person approves decisions there now"
+      },
+      "proposed": {
+        "type": "number",
+        "description": "Entries that wait for approvals"
+      }
+    },
+    "required": [
+      "projectId",
+      "rule",
+      "mayApprove",
+      "proposed"
+    ],
+    "description": "`GET /projects/:id/sharing/approval`: the rule, and what it lets this person do"
+  },
+  "SharedProjectApprovalRule": {
+    "type": "object",
+    "properties": {
+      "approvers": {
+        "type": "string",
+        "enum": [
+          "members",
+          "owner",
+          "people"
+        ]
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "required": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "approvers",
+      "people",
+      "required"
+    ],
+    "description": "The owner's approval rule for a shared project's memory (docs/mesh-shared-memory.md): who approves a decision or a memory entry (`members`, every member who writes; `owner`; or `people`, the owner and those named), and how many approvals make it binding, its author's own included when they approve."
+  },
+  "SetSharedProjectApprovalRequest": {
+    "type": "object",
+    "properties": {
+      "approvers": {
+        "type": "string",
+        "enum": [
+          "members",
+          "owner",
+          "people"
+        ]
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "With `approvers: people` only"
+      },
+      "required": {
+        "type": "number",
+        "description": "1 to 16; 1 when absent"
+      }
+    },
+    "required": [
+      "approvers"
+    ],
+    "description": "`PUT /projects/:id/sharing/approval`, the owner's"
+  },
   "MeshClaimsView": {
     "type": "object",
     "properties": {
@@ -30921,6 +31030,42 @@
       },
       "createdAt": {
         "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/JournalEntryStatus"
+      },
+      "decision": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JournalDecision"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "A decision's structure; null for any other kind"
+      },
+      "approvals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/JournalApproval"
+        },
+        "description": "In a shared project, who approved a decision or a memory entry, oldest first"
+      },
+      "approvalsNeeded": {
+        "type": "number",
+        "description": "Approvals it needs before it binds; 0 when it needs none (a note, a closed item, a project that is not shared)"
+      },
+      "mayApprove": {
+        "type": "boolean",
+        "description": "Whether this person may approve it now: it is proposed, they are an approver and have not approved it yet"
+      },
+      "sharedId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "In a shared project, the entry's id in the shared log, the same on every member's device; null for an entry that stays on this device (a closed item, which each device writes when the item reaches done)"
       }
     },
     "required": [
@@ -30935,9 +31080,119 @@
       "proposalId",
       "documentPath",
       "sources",
-      "createdAt"
+      "createdAt",
+      "status",
+      "decision",
+      "approvals",
+      "approvalsNeeded",
+      "mayApprove",
+      "sharedId"
     ],
     "description": "One entry of a project's journal, Claudio's own record of decisions and closed items. The newest are handed to every flow run with `--append-system-prompt`."
+  },
+  "JournalDecision": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "context": {
+        "type": "string",
+        "description": "Why it came up"
+      },
+      "decided": {
+        "type": "string",
+        "description": "What was decided"
+      },
+      "rejected": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/JournalRejectedOption"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Other work items it is about, besides `itemId`: those that are here"
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Chats it came from: ids of the device that wrote it"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Files it is about, relative to the project"
+      },
+      "supersedes": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The decision it replaces"
+      },
+      "supersededBy": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The approved decisions that replaced it"
+      }
+    },
+    "required": [
+      "title",
+      "context",
+      "decided",
+      "rejected",
+      "items",
+      "chats",
+      "files",
+      "supersedes",
+      "supersededBy"
+    ],
+    "description": "A decision's structure (plan §6.2); `JournalEntry.text` is it written out"
+  },
+  "JournalRejectedOption": {
+    "type": "object",
+    "properties": {
+      "option": {
+        "type": "string"
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "option",
+      "why"
+    ],
+    "description": "An option a decision weighed and rejected, and why"
+  },
+  "JournalApproval": {
+    "type": "object",
+    "properties": {
+      "by": {
+        "$ref": "#/components/schemas/WorkItemActor"
+      },
+      "at": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "by",
+      "at"
+    ],
+    "description": "One approval of an entry: who gave it and when"
   },
   "CreateJournalEntryRequest": {
     "type": "object",
@@ -30964,12 +31219,66 @@
           "string",
           "null"
         ]
+      },
+      "title": {
+        "type": "string",
+        "description": "A decision's title: its first line when absent"
+      },
+      "context": {
+        "type": "string"
+      },
+      "decided": {
+        "type": "string"
+      },
+      "rejected": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "option": {
+              "type": "string"
+            },
+            "why": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "option"
+          ]
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Other work items of the project it is about"
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Paths relative to the project"
+      },
+      "supersedes": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The decision of this project it replaces"
       }
     },
-    "required": [
-      "text"
-    ],
-    "description": "An entry written by hand. `closed` and `memory` are Claudio's to write."
+    "description": "An entry written by hand. `closed` and `memory` are Claudio's to write. A note needs `text`; a decision needs `text` or `decided`, and may give its structure: with any of `title`, `context`, `decided` or `rejected`, its `text` is written out from them."
   },
   "MemoryProposal": {
     "type": "object",

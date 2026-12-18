@@ -30,6 +30,7 @@ const MESH_STATUS: Record<string, number> = {
   // Shared projects (docs/mesh-shared-projects.md)
   'no-such-project': 404,
   'no-such-item': 404,
+  'no-such-entry': 404,
   'not-owner': 403,
   forbidden: 403,
   'not-a-member': 409,

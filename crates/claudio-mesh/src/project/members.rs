@@ -8,11 +8,12 @@
 //!   ops that named an entry of the losing branch are validated at that branch's last canonical
 //!   ancestor. Entries of a losing branch are kept, so every device holds the same set.
 //! - **Entries.** `add {person, name, role}`, `remove {person, heads}`, `role {person, role}` and
-//!   `policy {create, agents, arrival}`. A removal records the heads of the removed person's devices
+//!   `policy {create, agents, arrival}` and `approval {approvers, required}`. A removal records the heads of the removed person's devices
 //!   that the owner had seen: an op of theirs past those heads counts only with a clock before the
 //!   removal's (that window trusts the member's clock, plan §7.6b). A policy is the owner's intake
 //!   policy (plan §3.1), in force from its place on the chain: ops are judged by the policy at the
-//!   entry they name, as they are by the membership there.
+//!   entry they name, as they are by the membership there. An approval rule says who approves the
+//!   project's decisions and memory entries, and how many approvals make one binding (plan §6.2).
 //! - **Invites** are tickets signed by the owner's person key: the chain so far (where the invitee's
 //!   `add` already is), the invitee, the role, an expiry, the project's git remote and the owner's
 //!   devices to reach. A ticket names its invitee, so a ticket that leaks admits no one else.
@@ -106,9 +107,15 @@ pub enum MemberBody {
         agents: bool,
         arrival: Arrival,
     },
+    /// The owner's approval rule for the project's memory (plan §6.2): who approves a decision or a
+    /// memory entry, and how many of them make it binding
+    Approval {
+        approvers: CreateRule,
+        required: u8,
+    },
 }
 
-/// Who may create items in the project.
+/// Who may create items in the project, or approve its memory.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum CreateRule {
     /// Every member who writes
@@ -128,8 +135,81 @@ pub enum Arrival {
     People(Vec<H>),
 }
 
-/// People one policy lets create items
+/// People one policy lets create items, or one rule lets approve
 pub const MAX_CREATORS: usize = 256;
+/// Approvals a rule may ask for before an entry is binding
+pub const MAX_REQUIRED: u8 = 16;
+
+impl CreateRule {
+    /// Whether this person is among those the rule names; the owner always is.
+    pub fn admits(&self, person: &str, owner: &str) -> bool {
+        match self {
+            CreateRule::Members => true,
+            CreateRule::Owner => person == owner,
+            CreateRule::People(list) => person == owner || list.iter().any(|p| p.0 == person),
+        }
+    }
+
+    fn to_json(&self) -> (&'static str, Vec<String>) {
+        match self {
+            CreateRule::Members => ("members", Vec::new()),
+            CreateRule::Owner => ("owner", Vec::new()),
+            CreateRule::People(l) => ("people", l.iter().map(|p| p.0.clone()).collect()),
+        }
+    }
+}
+
+/// People a policy or a rule names: valid person keys, bounded, each once.
+fn check_people(list: &[H], max: usize, what: &str) -> Result<()> {
+    if list.is_empty() || list.len() > max {
+        bail!("{what}: 1 to {max} people");
+    }
+    let mut seen = HashSet::new();
+    for p in list {
+        pk_from_hex(&p.0)?;
+        if !seen.insert(&p.0) {
+            bail!("{what}: a person twice");
+        }
+    }
+    Ok(())
+}
+
+/// The approval rule in force at one point of the chain (plan §6.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Approval {
+    pub approvers: CreateRule,
+    /// How many approvers' approvals make an entry binding, its author's own included
+    pub required: u8,
+}
+
+impl Default for Approval {
+    /// A project's rule until its owner sets one: any member approves, and one approval is enough,
+    /// so a member's own decision is binding when they write it
+    fn default() -> Self {
+        Approval { approvers: CreateRule::Members, required: 1 }
+    }
+}
+
+impl Approval {
+    pub fn check(&self) -> Result<()> {
+        if self.required == 0 || self.required > MAX_REQUIRED {
+            bail!("required: 1 to {MAX_REQUIRED} approvals");
+        }
+        if let CreateRule::People(list) = &self.approvers {
+            check_people(list, MAX_CREATORS, "approvers")?;
+        }
+        Ok(())
+    }
+
+    pub fn may_approve(&self, person: &str, owner: &str) -> bool {
+        self.approvers.admits(person, owner)
+    }
+
+    pub fn to_json(&self) -> Value {
+        let (approvers, people) = self.approvers.to_json();
+        json!({"approvers": approvers, "people": people, "required": self.required})
+    }
+}
 
 /// The intake policy in force at one point of the chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,44 +229,23 @@ impl Default for Policy {
 impl Policy {
     /// Lists of valid person keys, bounded, each person once.
     pub fn check(&self) -> Result<()> {
-        fn people(list: &[H], max: usize, what: &str) -> Result<()> {
-            if list.is_empty() || list.len() > max {
-                bail!("{what}: 1 to {max} people");
-            }
-            let mut seen = HashSet::new();
-            for p in list {
-                pk_from_hex(&p.0)?;
-                if !seen.insert(&p.0) {
-                    bail!("{what}: a person twice");
-                }
-            }
-            Ok(())
-        }
         if let CreateRule::People(list) = &self.create {
-            people(list, MAX_CREATORS, "creators")?;
+            check_people(list, MAX_CREATORS, "creators")?;
         }
         if let Arrival::People(list) = &self.arrival {
-            people(list, super::op::MAX_ASSIGNEES, "arrival")?;
+            check_people(list, super::op::MAX_ASSIGNEES, "arrival")?;
         }
         Ok(())
     }
 
     /// Whether this person may create items; the owner always may.
     pub fn may_create(&self, person: &str, owner: &str) -> bool {
-        match &self.create {
-            CreateRule::Members => true,
-            CreateRule::Owner => person == owner,
-            CreateRule::People(list) => person == owner || list.iter().any(|p| p.0 == person),
-        }
+        self.create.admits(person, owner)
     }
 
     pub fn to_json(&self) -> Value {
         let ids = |l: &[H]| l.iter().map(|p| p.0.clone()).collect::<Vec<_>>();
-        let (create, creators) = match &self.create {
-            CreateRule::Members => ("members", Vec::new()),
-            CreateRule::Owner => ("owner", Vec::new()),
-            CreateRule::People(l) => ("people", ids(l)),
-        };
+        let (create, creators) = self.create.to_json();
         let (arrival, arrival_people) = match &self.arrival {
             Arrival::Nobody => ("nobody", Vec::new()),
             Arrival::Creator => ("creator", Vec::new()),
@@ -210,6 +269,7 @@ impl MemberBody {
             MemberBody::Remove { .. } => "member.remove",
             MemberBody::Role { .. } => "member.role",
             MemberBody::Policy { .. } => "project.policy",
+            MemberBody::Approval { .. } => "project.approval",
         }
     }
 }
@@ -292,6 +352,9 @@ impl Entry {
                         Policy { create: create.clone(), agents: *agents, arrival: arrival.clone() }
                             .check()?
                     }
+                    MemberBody::Approval { approvers, required } => {
+                        Approval { approvers: approvers.clone(), required: *required }.check()?
+                    }
                     MemberBody::Genesis { .. } => unreachable!(),
                 }
                 if let MemberBody::Add { person, .. }
@@ -325,6 +388,9 @@ impl Entry {
             MemberBody::Role { person, role } => json!({"person": person.0, "role": role.as_str()}),
             MemberBody::Policy { create, agents, arrival } => {
                 Policy { create: create.clone(), agents: *agents, arrival: arrival.clone() }.to_json()
+            }
+            MemberBody::Approval { approvers, required } => {
+                Approval { approvers: approvers.clone(), required: *required }.to_json()
             }
         };
         if let (Some(o), Value::Object(b)) = (out.as_object_mut(), body) {
@@ -385,6 +451,8 @@ pub struct Chain {
     people: BTreeMap<String, Vec<Event>>,
     /// The policy entries along the canonical chain, by position
     policies: Vec<(usize, Policy)>,
+    /// The approval rules along the canonical chain, by position
+    approvals: Vec<(usize, Approval)>,
     /// Everyone an `add` entry names, canonical or not: whose devices' ops are taken into the log
     named: HashSet<String>,
     waiting: HashMap<String, Vec<Entry>>,
@@ -409,6 +477,7 @@ impl Chain {
             pos: HashMap::new(),
             people: BTreeMap::new(),
             policies: Vec::new(),
+            approvals: Vec::new(),
             named: HashSet::from([owner]),
             waiting: HashMap::new(),
             waiting_n: 0,
@@ -562,6 +631,7 @@ impl Chain {
         self.pos = chain.iter().enumerate().map(|(i, id)| (id.clone(), i)).collect();
         self.people.clear();
         self.policies.clear();
+        self.approvals.clear();
         for (pos, id) in chain.iter().enumerate() {
             let Some(e) = self.entries.get(id) else { continue };
             let (person, ev) = match &e.body {
@@ -570,6 +640,11 @@ impl Chain {
                 MemberBody::Policy { create, agents, arrival } => {
                     let policy = Policy { create: create.clone(), agents: *agents, arrival: arrival.clone() };
                     self.policies.push((pos, policy));
+                    continue;
+                }
+                MemberBody::Approval { approvers, required } => {
+                    self.approvals
+                        .push((pos, Approval { approvers: approvers.clone(), required: *required }));
                     continue;
                 }
                 MemberBody::Add { person, name, role } => {
@@ -635,6 +710,17 @@ impl Chain {
     /// The intake policy at the head.
     pub fn policy_now(&self) -> Policy {
         self.policy_at(self.canonical.len().saturating_sub(1))
+    }
+
+    /// The approval rule at one point of the canonical chain: the last rule at or before it.
+    pub fn approval_at(&self, pos: usize) -> Approval {
+        let i = self.approvals.partition_point(|(p, _)| *p <= pos);
+        i.checked_sub(1).and_then(|i| self.approvals.get(i)).map(|(_, a)| a.clone()).unwrap_or_default()
+    }
+
+    /// The approval rule at the head.
+    pub fn approval_now(&self) -> Approval {
+        self.approval_at(self.canonical.len().saturating_sub(1))
     }
 
     /// The person's role at the head; `None` when not a member now.

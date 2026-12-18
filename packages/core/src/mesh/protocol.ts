@@ -283,6 +283,41 @@ export interface MeshProjectPolicy {
   arrivalPeople: string[];
 }
 
+/** The owner's approval rule for the project's memory, an entry of the membership chain (plan §6.2) */
+export interface MeshProjectApproval {
+  /** Who approves: every member who writes, the owner only, or the owner and `people` */
+  approvers: 'members' | 'owner' | 'people';
+  people: string[];
+  /** Approvals that make a decision or a memory entry binding, its author's own included when they approve */
+  required: number;
+}
+
+/** One approval of a memory entry: its author's, when they approve, or an `entry.approve` op's */
+export interface MeshProjectApprovalMark {
+  person: string;
+  device: string;
+  atMs: number;
+  op: string;
+}
+
+/**
+ * A memory entry of the shared project (plan §6.2): the id of its `entry.create` op, its fields as
+ * written (`kind`, `title`, `text`, `context`, `decided`, `rejected`, `item`, `items`, `chats`, `files`,
+ * `documentPath`, `supersedes`), and its status as the projection works it out.
+ */
+export interface MeshProjectMemoryEntry {
+  id: string;
+  fields: Record<string, unknown>;
+  createdBy: MeshProjectAuthor;
+  createdMs: number;
+  status: 'proposed' | 'approved' | 'superseded';
+  /** Approvals the rule at its entry asks for; 0 for a note */
+  required: number;
+  approvals: MeshProjectApprovalMark[];
+  /** The approved decisions that supersede it */
+  supersededBy: string[];
+}
+
 /** `project.state`: the projection, the same on every device that holds the same ops */
 export interface MeshProjectState {
   project: string;
@@ -303,6 +338,10 @@ export interface MeshProjectState {
   intake: Record<string, MeshProjectIntake>;
   /** The owner's intake policy at the head of the membership chain */
   policy: MeshProjectPolicy;
+  /** The project's memory entries, in the order they were written */
+  memory: MeshProjectMemoryEntry[];
+  /** The owner's approval rule at the head of the membership chain */
+  approval: MeshProjectApproval;
   counts: { ops: number; effective: number; excluded: number; waiting: number; pending: number };
 }
 
@@ -319,7 +358,7 @@ export interface MeshProjectMember {
 /** One entry of the membership chain, signed by the owner */
 export interface MeshProjectEntry {
   entry: string;
-  type: 'genesis' | 'member.add' | 'member.remove' | 'member.role' | 'project.policy';
+  type: 'genesis' | 'member.add' | 'member.remove' | 'member.role' | 'project.policy' | 'project.approval';
   prev: string | null;
   atMs: number;
   person?: string;
@@ -463,7 +502,10 @@ export type MeshProjectAppend =
   | { type: 'milestone.create'; fields: Record<string, unknown> }
   | { type: 'milestone.set'; milestone: string; field: string; value: unknown }
   | { type: 'intake'; mode: MeshProjectIntake['mode']; agent?: string; device?: string }
-  | ({ type: 'project.policy' } & Partial<MeshProjectPolicy> & Pick<MeshProjectPolicy, 'create'>);
+  | ({ type: 'project.policy' } & Partial<MeshProjectPolicy> & Pick<MeshProjectPolicy, 'create'>)
+  | { type: 'entry.create'; fields: Record<string, unknown> }
+  | { type: 'entry.approve'; entry: string }
+  | ({ type: 'project.approval' } & Partial<MeshProjectApproval> & Pick<MeshProjectApproval, 'approvers'>);
 
 /** `project.ticket`: what an invite holds, checked as `project.join` checks it, without joining */
 export interface MeshProjectTicket {
@@ -863,6 +905,19 @@ const isProjectState = shape<MeshProjectState>({
     arrival: oneOf('nobody', 'creator', 'people'),
     arrivalPeople: arrayOf(isString),
   }),
+  memory: arrayOf(
+    shape<MeshProjectMemoryEntry>({
+      id: isString,
+      fields: isUnknownMap,
+      createdBy: isProjectAuthor,
+      createdMs: isNumber,
+      status: oneOf('proposed', 'approved', 'superseded'),
+      required: isNumber,
+      approvals: arrayOf(shape<MeshProjectApprovalMark>({ person: isString, device: isString, atMs: isNumber, op: isString })),
+      supersededBy: arrayOf(isString),
+    }),
+  ),
+  approval: shape<MeshProjectApproval>({ approvers: oneOf('members', 'owner', 'people'), people: arrayOf(isString), required: isNumber }),
   counts: shape<MeshProjectState['counts']>({ ops: isNumber, effective: isNumber, excluded: isNumber, waiting: isNumber, pending: isNumber }),
 });
 
@@ -883,7 +938,7 @@ const isProjectMembers = shape<MeshProjectMembers>({
   entries: arrayOf(
     shape<Pick<MeshProjectEntry, 'entry' | 'type' | 'prev' | 'atMs'>>({
       entry: isString,
-      type: oneOf('genesis', 'member.add', 'member.remove', 'member.role', 'project.policy'),
+      type: oneOf('genesis', 'member.add', 'member.remove', 'member.role', 'project.policy', 'project.approval'),
       prev: nullable(isString),
       atMs: isNumber,
     }),
@@ -958,6 +1013,9 @@ const isProjectAppended = shape<MeshProjectAppended>({
     'milestone.set',
     'intake',
     'project.policy',
+    'entry.create',
+    'entry.approve',
+    'project.approval',
   ),
   op: optional(isString),
   item: optional(isString),

@@ -28,6 +28,12 @@ const entry = (id: string, over: Partial<JournalEntry>): JournalEntry => ({
   documentPath: null,
   sources: [],
   createdAt: new Date().toISOString(),
+  status: 'approved',
+  decision: null,
+  approvals: [],
+  approvalsNeeded: 0,
+  mayApprove: false,
+  sharedId: null,
   ...over,
 });
 

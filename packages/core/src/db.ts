@@ -1934,6 +1934,23 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      detail     TEXT,
      arrived_at TEXT NOT NULL
    );`,
+  // Shared project memory (docs/mesh-shared-memory.md): a journal entry's status, a decision's
+  // structure (JSON) and the decision it supersedes, its approvals (JSON) and how many it needs, and the
+  // member who wrote it when it is not this device's person. Every entry written before was binding.
+  // `shared_journal` maps each entry to its shared one (the id of its `entry.create` op).
+  `ALTER TABLE journal_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'approved';
+   ALTER TABLE journal_entries ADD COLUMN decision TEXT;
+   ALTER TABLE journal_entries ADD COLUMN supersedes TEXT;
+   ALTER TABLE journal_entries ADD COLUMN approvals TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE journal_entries ADD COLUMN approvals_needed INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE journal_entries ADD COLUMN author_person TEXT;
+   CREATE INDEX journal_entries_supersedes ON journal_entries (supersedes) WHERE supersedes IS NOT NULL;
+   CREATE TABLE shared_journal (
+     mesh_project TEXT NOT NULL,
+     mesh_entry   TEXT NOT NULL,
+     entry_id     TEXT NOT NULL UNIQUE REFERENCES journal_entries (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, mesh_entry)
+   );`,
 ];
 
 /**
@@ -1944,7 +1961,9 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
 export const JEV_COST_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes("provider = 'jev' AND cost_usd IS NULL")) + 1;
 /** The version that added the spend ledger and its alerts, for the test that upgrades a database from the one before */
 export const SPEND_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE spend_ledger')) + 1;
-export const WORK_ITEMS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE work_item_counters')) + 1;
+/** The version that added the shared milestones and intake, right after the assignees fold, for the test that upgrades across the fold */
+export const SHARED_MILESTONES_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE shared_milestones')) + 1;
+export const WORK_ITEMS_SCHEMA_VERSION =MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE work_item_counters')) + 1;
 
 /** The version that added the flow's runs, for the test that upgrades a database from the one before */
 export const FLOW_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE flow_runs')) + 1;

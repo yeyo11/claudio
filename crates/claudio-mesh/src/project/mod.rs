@@ -25,10 +25,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use self::hlc::Hlc;
-use self::members::{Arrival, Chain, CreateRule, Entry, MemberBody, Policy, Role, Ticket, TicketPeer};
+use self::members::{
+    Approval, Arrival, Chain, CreateRule, Entry, MemberBody, Policy, Role, Ticket, TicketPeer,
+};
 use self::op::{
-    Body, H, Op, RunCheck, check_field, check_intake, check_milestone_value, check_status, check_value,
-    verify_run,
+    Body, H, Op, RunCheck, check_entry_value, check_field, check_intake, check_milestone_value, check_status,
+    check_value, verify_run,
 };
 use self::projection::{Projection, Verdict, verdict};
 use self::store::{Disk, Meta};
@@ -553,6 +555,43 @@ impl Project {
         Ok(id)
     }
 
+    fn entry_param(&self, s: &str) -> Result<String, RpcError> {
+        let id = id_param(s, "entry")?;
+        if !self.proj.has_entry(&id) {
+            return Err(RpcError::app("no-such-entry", format!("no memory entry {}", &id[..8])));
+        }
+        Ok(id)
+    }
+
+    /// The approval rule a `project.approval` request asks for, checked.
+    fn approval_of(&self, req: &ApprovalReq) -> Result<Approval, RpcError> {
+        let given = req.people.as_ref().is_some_and(|l| !l.is_empty());
+        let approvers = match req.approvers.as_str() {
+            "members" | "owner" if given => {
+                return Err(RpcError::params("people: only when approvers is people"));
+            }
+            "members" => CreateRule::Members,
+            "owner" => CreateRule::Owner,
+            "people" => CreateRule::People(
+                req.people
+                    .iter()
+                    .flatten()
+                    .map(|p| self.policy_person(p, "people"))
+                    .collect::<Result<_, _>>()?,
+            ),
+            _ => return Err(RpcError::params("approvers: members, owner or people")),
+        };
+        let required = match req.required {
+            None => 1,
+            Some(n) => u8::try_from(n).map_err(|_| {
+                RpcError::params(format!("required: 1 to {} approvals", members::MAX_REQUIRED))
+            })?,
+        };
+        let rule = Approval { approvers, required };
+        rule.check().map_err(|e| RpcError::params(format!("{e:#}")))?;
+        Ok(rule)
+    }
+
     /// A person named by a policy: a valid key of someone who is a member now.
     fn policy_person(&self, s: &str, what: &str) -> Result<H, RpcError> {
         let person = id_param(s, what)?;
@@ -655,6 +694,18 @@ impl Project {
                     }
                     self.policy_of(req)?;
                 }
+                AppendReq::ProjectApproval(req) => {
+                    if chat.is_some() {
+                        return Err(RpcError::app("forbidden", "an agent does not set the approval rule"));
+                    }
+                    if me.person != self.chain.owner() || me.person_sk.is_none() {
+                        return Err(RpcError::app(
+                            "not-owner",
+                            "only the owner's person key sets the project's approval rule",
+                        ));
+                    }
+                    self.approval_of(req)?;
+                }
                 AppendReq::MemberRemove { person } | AppendReq::MemberRole { person, .. } => {
                     if chat.is_some() {
                         return Err(RpcError::app("forbidden", "an agent does not change membership"));
@@ -695,6 +746,22 @@ impl Project {
                     }
                     if matches!(other, AppendReq::ItemCreate { .. }) {
                         self.may_create(&me.person, chat.is_some())?;
+                    }
+                    if chat.is_some()
+                        && matches!(other, AppendReq::EntryCreate { .. } | AppendReq::EntryApprove { .. })
+                    {
+                        return Err(RpcError::app(
+                            "forbidden",
+                            "an agent proposes memory to a person, and never writes or approves it in the log",
+                        ));
+                    }
+                    if matches!(other, AppendReq::EntryApprove { .. })
+                        && !self.chain.approval_now().may_approve(&me.person, self.chain.owner())
+                    {
+                        return Err(RpcError::app(
+                            "forbidden",
+                            "the project's approval rule does not name this person among its approvers",
+                        ));
                     }
                 }
             }
@@ -744,6 +811,19 @@ impl Project {
                         self.owner_entry(me, MemberBody::Policy { create, agents, arrival }, now, &mut rep);
                     out.push(json!({"type": kind, "entry": id}));
                     continue;
+                }
+                AppendReq::ProjectApproval(req) => {
+                    let Approval { approvers, required } = self.approval_of(&req)?;
+                    let id =
+                        self.owner_entry(me, MemberBody::Approval { approvers, required }, now, &mut rep);
+                    out.push(json!({"type": kind, "entry": id}));
+                    continue;
+                }
+                AppendReq::EntryCreate { fields } => Body::EntryCreate {
+                    fields: fields.into_iter().map(|(f, v)| (f, v.to_string())).collect(),
+                },
+                AppendReq::EntryApprove { entry } => {
+                    Body::EntryApprove { entry: H::new(self.entry_param(&entry)?) }
                 }
                 AppendReq::ItemCreate { fields } => {
                     let status = fields.get("status").and_then(Value::as_str).map(str::to_string);
@@ -808,6 +888,11 @@ impl Project {
                 Body::MilestoneSet { milestone, .. } => Some(milestone.0.clone()),
                 _ => None,
             };
+            let entry = match &op.body {
+                Body::EntryCreate { .. } => Some(id.clone()),
+                Body::EntryApprove { entry } => Some(entry.0.clone()),
+                _ => None,
+            };
             self.take_own(op, &mut rep)?;
             let mut v = json!({"type": kind, "op": id});
             if let Some(item) = item {
@@ -815,6 +900,9 @@ impl Project {
             }
             if let Some(m) = milestone {
                 v["milestone"] = json!(m);
+            }
+            if let Some(e) = entry {
+                v["entry"] = json!(e);
             }
             out.push(v);
         }
@@ -880,6 +968,7 @@ impl Project {
         o.insert("role".into(), json!(me.and_then(|p| self.chain.role_now(p)).map(Role::as_str)));
         o.insert("members".into(), json!(self.chain.head()));
         o.insert("policy".into(), self.chain.policy_now().to_json());
+        o.insert("approval".into(), self.chain.approval_now().to_json());
         o.insert("heads".into(), self.heads_json());
         o.insert("hash".into(), json!(self.hash()));
         o.insert(
@@ -1023,6 +1112,26 @@ pub enum AppendReq {
     },
     #[serde(rename = "project.policy")]
     ProjectPolicy(PolicyReq),
+    #[serde(rename = "entry.create")]
+    EntryCreate {
+        #[serde(default)]
+        fields: Map<String, Value>,
+    },
+    #[serde(rename = "entry.approve")]
+    EntryApprove { entry: String },
+    #[serde(rename = "project.approval")]
+    ProjectApproval(ApprovalReq),
+}
+
+/// `project.approval`, as the core sends it.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalReq {
+    pub approvers: String,
+    #[serde(default)]
+    pub people: Option<Vec<String>>,
+    #[serde(default)]
+    pub required: Option<u64>,
 }
 
 /// `project.policy`, as the core sends it.
@@ -1057,6 +1166,9 @@ impl AppendReq {
             AppendReq::MilestoneSet { .. } => "milestone.set",
             AppendReq::Intake { .. } => "intake",
             AppendReq::ProjectPolicy(_) => "project.policy",
+            AppendReq::EntryCreate { .. } => "entry.create",
+            AppendReq::EntryApprove { .. } => "entry.approve",
+            AppendReq::ProjectApproval(_) => "project.approval",
         }
     }
 
@@ -1064,7 +1176,10 @@ impl AppendReq {
     fn is_member_op(&self) -> bool {
         matches!(
             self,
-            AppendReq::MemberRemove { .. } | AppendReq::MemberRole { .. } | AppendReq::ProjectPolicy(_)
+            AppendReq::MemberRemove { .. }
+                | AppendReq::MemberRole { .. }
+                | AppendReq::ProjectPolicy(_)
+                | AppendReq::ProjectApproval(_)
         )
     }
 
@@ -1137,7 +1252,37 @@ impl AppendReq {
                 }
                 check_len(text)?;
             }
-            AppendReq::MemberRemove { .. } | AppendReq::MemberRole { .. } | AppendReq::ProjectPolicy(_) => {}
+            AppendReq::EntryCreate { fields } => {
+                check_create(fields, check_entry_value)?;
+                if !fields.contains_key("kind") {
+                    return Err(RpcError::params("fields: an entry names its kind"));
+                }
+                if let Some(Value::String(i)) = fields.get("item") {
+                    p.item_param(i)?;
+                }
+                for i in fields.get("items").and_then(Value::as_array).into_iter().flatten() {
+                    p.item_param(i.as_str().unwrap_or_default())?;
+                }
+                if let Some(Value::String(old)) = fields.get("supersedes") {
+                    if fields.get("kind").and_then(Value::as_str) != Some("decision") {
+                        return Err(RpcError::params("supersedes: only a decision supersedes"));
+                    }
+                    let old = p.entry_param(old)?;
+                    if p.proj.entry_kind(&old).as_deref() != Some("decision") {
+                        return Err(RpcError::params("supersedes: a decision supersedes a decision"));
+                    }
+                }
+            }
+            AppendReq::EntryApprove { entry } => {
+                let entry = p.entry_param(entry)?;
+                if p.proj.entry_kind(&entry).as_deref() == Some("note") {
+                    return Err(RpcError::params("entry: a note needs no approval"));
+                }
+            }
+            AppendReq::MemberRemove { .. }
+            | AppendReq::MemberRole { .. }
+            | AppendReq::ProjectPolicy(_)
+            | AppendReq::ProjectApproval(_) => {}
         }
         Ok(())
     }

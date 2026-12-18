@@ -17,10 +17,12 @@ Phase 3 of the [people, machines and shared projects plan](plans/people-projects
 
 - a **membership chain** signed by the owner;
 - one **signed op log per device and project**;
-- the **deterministic projection** of both into items, milestones, the channel, messages and
-  each person's intake;
+- the **deterministic projection** of both into items, milestones, the channel, messages,
+  each person's intake and the project's memory entries with their status;
 - the owner's **intake policy** (plan §3.1): who creates items and whom a new item is assigned to,
   enforced where ops are applied;
+- the owner's **approval rule** (plan §6.2): who approves a decision or a memory entry, and how many
+  approvals bind one ([mesh-shared-memory.md](mesh-shared-memory.md));
 - **invites** as signed tickets;
 - the JSON-RPC methods the core calls, and an event when a projection changes;
 - **sync**: durable through one git ref per device, sealed with age to the members' devices, and
@@ -56,6 +58,7 @@ The core uses it for shared projects and their boards ([mesh-shared-projects.md]
 | `member.remove` | `person`, `heads`: each of the person's devices and the last seq of it the owner had seen | the owner (`project.append`) |
 | `member.role` | `person`, `role` | the owner (`project.append`, or an invite with another role) |
 | `project.policy` | `create`, `creators`, `agents`, `arrival`, `arrivalPeople`: the [intake policy](#the-intake-policy) | the owner (`project.append`) |
+| `project.approval` | `approvers` (`members`, `owner` or `people`), `people`, `required` (1 to 16): the [approval rule](mesh-shared-memory.md#status-and-approval) | the owner (`project.append`) |
 
 - **One signer.** Every entry is signed by the owner's **person key**. Only a device holding it
   writes the chain, and never an op tagged with a chat. The owner's own membership never changes, and
@@ -119,6 +122,8 @@ version byte and a domain (`claudio-mesh/project-op`), JSON only on the RPC.
 | `milestone.create {fields}` | A new milestone; its id is this op's id |
 | `milestone.set {milestone, field, value}` | One field of a milestone |
 | `intake {mode, agent?, device?}` | The writer's own intake (plan §3.1): `manual`, `flow` or `agent`, the agent definition when `agent`, and the device it runs on |
+| `entry.create {fields}` | A memory entry (plan §6.2): a `decision`, `note` or `memory`; its id is this op's id; never edited ([mesh-shared-memory.md](mesh-shared-memory.md)) |
+| `entry.approve {entry}` | The writer approves a decision or a memory entry |
 
 - **`seq` and `prev`.** Each device numbers its ops 1, 2, 3… and `prev` is the id of its op before,
   so a device's log is a hash chain.
@@ -204,12 +209,13 @@ they came in.
     removal's (plan §7.6b: this last window trusts the member's clock, so it is bounded; a device
     the owner had not seen gets none, see the [security review](#security-review));
   - if it carries a chat, it does not set Done (`item.set status done`, an `item.move` to `done`, or
-    an `item.create` with that status) nor an intake;
-  - an `item.create` is allowed by the [intake policy](#the-intake-policy) at that entry.
+    an `item.create` with that status) nor an intake, nor writes or approves a memory entry;
+  - an `item.create` is allowed by the [intake policy](#the-intake-policy) at that entry, and an
+    `entry.approve` comes from an approver of the approval rule there.
 - **Kept and excluded, never dropped.** An authentic op that fails is kept in the log and in the
   heads, and left out of the projection (`excluded`, with a reason: `not-a-member`,
   `after-removal`, `viewer`, `done-by-a-chat`, `intake-by-a-chat`, `intake-agents`,
-  `intake-closed`). An op that names a membership entry not held yet is
+  `intake-closed`, `memory-by-a-chat`, `approval-by-a-chat`, `not-an-approver`). An op that names a membership entry not held yet is
   `waiting` until it arrives. Any new membership entry rebuilds the projection from every op.
 - **Fields** are last-writer-wins on `(at, device id, op id)`, and every write is kept as the item's
   history.
@@ -220,6 +226,10 @@ they came in.
 - **Intakes** are last-writer-wins per person, on the same key: the last one any of the person's
   devices set.
 - **Assignment on arrival** follows the [intake policy](#the-intake-policy).
+- **Memory entries** are never edited. One is `approved` once as many approvers as the rule at its
+  entry asks for approved it (its author counting when they are one), `proposed` until then, and
+  `superseded` once an approved decision names it in `supersedes`; a note binds at once. All of it is
+  worked out when read, from the set of approvals held.
 - **Order** is the `rank` field; ties break by item id. Ranks follow
   `packages/core/src/work-item-rank.ts`, ported to Rust with its tests' values.
 - **Comments, posts and messages** are append-only, ordered by clock.
@@ -318,7 +328,7 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 | `project.ticket` | `ticket` | `{project, name, owner, ownerName, invitee, inviteeName, role, remote, issuedMs, expiresMs, expired, forMe, joined}`: checked as `project.join` checks it, nothing stored; `bad-ticket` |
 | `project.leave` | `project` | `{project}`: this device forgets the project (its files, its refs' repository, its sync state) after any round of it, and every live session is checked again; `forbidden` for the owner |
 | `project.append` | `project`, `ops: [{type, …}]`, `chat?` | `{ops: [{type, op?, item?, entry?}], hash}` |
-| `project.state` | `project` | `{project, name, owner, role, members, policy, heads, hash, items, channel, messages, milestones, intake, counts}`, below |
+| `project.state` | `project` | `{project, name, owner, role, members, policy, approval, heads, hash, items, channel, messages, milestones, intake, memory, counts}`, below |
 | `project.members` | `project` | `{project, owner, head, members: [{person, name, role, addedMs, removedMs, devices}], entries, offChain}` |
 | `project.log` | `project`, `device?`, `item?`, `afterSeq?`, `limit?` (500, at most 10,000) | `{project, ops: [op with status and reason], more, heads, history}`; `history` is the item's writes when `item` is named |
 | `project.sync` | `project` | one round of the git refs now, after any round running: `{project, refs, batches, unreadable, bad, ops, entries, refused, pushed, rerooted, sealedTo, tip, hash}`; `no-remote`, `bad-remote`, `git-failed` |
@@ -333,6 +343,10 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
   milestones whose create counts, in the order they were created.
 - `intake`: `{<person id>: {mode, agent, device, atMs, op}}`, each person's last intake, sorted by
   person.
+- `approval`: the approval rule at the head, `{approvers, people, required}`, the default
+  `{members, [], 1}` until the owner sets one.
+- `memory`: `[{id, fields, createdBy, createdMs, status, required, approvals: [{person, device, atMs,
+  op}], supersededBy}]`, the entries whose create counts, in the order they were written.
 
 **`project.append` requests:**
 
@@ -354,6 +368,14 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
   `arrival` `nobody` when not given. The owner's person key, no chat; each person named a member now
   (`not-a-member`); `creators` only with `create: people` and `arrivalPeople` only with
   `arrival: people` (`bad-params`; an empty list counts as none). Answers `{type, entry}`.
+- `entry.create {fields}`: a `kind` is required; `item` and `items` must exist (`no-such-item`),
+  `supersedes` must name a decision and only a decision supersedes (`no-such-entry`, `bad-params`);
+  never with a chat (`forbidden`). Answers `{type, op, entry}`;
+- `entry.approve {entry}`: the entry must exist (`no-such-entry`) and not be a note (`bad-params`),
+  and the approval rule at the head must name this person (`forbidden`); never with a chat. Answers
+  `{type, op, entry}`;
+- `project.approval {approvers, people?, required?}`: the owner's person key, no chat; each person
+  named a member now; `required` 1 to 16, 1 when not given. Answers `{type, entry}`.
 
 Every request is checked before any is signed, so a batch with one bad request writes nothing. The
 checks: the shapes, that the items named exist (`no-such-item`), that the person is a member
@@ -618,6 +640,8 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   - assignment on arrival by creator and by named people, the same in any order, dropping a removed
     person, and not applied when the create named assignees;
   - the policy, intake and milestone requests refused before signing;
+  - memory entries approved and superseded alike on every replica, an agent's entry and approval and
+    a non-approver's approval left out, and the memory requests refused before signing;
   - a policy along the chain, its checks, and an invite that carries it;
   - an op and an entry encoded before the new bodies, decoded with the same ids;
   - moves and close-edit conflicts with history;

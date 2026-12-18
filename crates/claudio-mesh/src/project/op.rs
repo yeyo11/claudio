@@ -48,6 +48,15 @@ pub const INTAKE_MODES: [&str; 3] = ["manual", "flow", "agent"];
 pub const MILESTONE_STATES: [&str; 2] = ["open", "closed"];
 /// The longest a claim lasts before it must be renewed (renewals are not log ops, plan §7.6b)
 pub const MAX_CLAIM_TTL_MS: u64 = 24 * 3600 * 1000;
+/// What a memory entry of the project records (plan §6.2): a structured decision, a person's note, or
+/// an approved memory proposal
+pub const ENTRY_KINDS: [&str; 3] = ["decision", "note", "memory"];
+/// A memory entry's title, in characters
+pub const MAX_ENTRY_TITLE: usize = 200;
+/// Options a decision rejected, and the items, chats and files an entry links to, each
+pub const MAX_ENTRY_LINKS: usize = 32;
+/// A path an entry names, relative to the repository
+pub const MAX_PATH: usize = 1024;
 /// Today's work-item statuses (`WorkItemStatus` in the shared types)
 pub const STATUSES: [&str; 5] = ["backlog", "todo", "in_progress", "in_review", "done"];
 /// The one status only a person may set
@@ -133,6 +142,16 @@ pub enum Body {
         agent: Option<String>,
         device: Option<H>,
     },
+    /// A memory entry of the project (plan §6.2): a decision, a note or an approved memory; its id is
+    /// this op's id. Field values are JSON text. An entry is never edited: a decision that changes is
+    /// a new one that `supersedes` it.
+    EntryCreate {
+        fields: Vec<(String, String)>,
+    },
+    /// A person approves a decision or a memory entry, under the owner's approval rule
+    EntryApprove {
+        entry: H,
+    },
 }
 
 impl Body {
@@ -150,6 +169,8 @@ impl Body {
             Body::MilestoneCreate { .. } => "milestone.create",
             Body::MilestoneSet { .. } => "milestone.set",
             Body::Intake { .. } => "intake",
+            Body::EntryCreate { .. } => "entry.create",
+            Body::EntryApprove { .. } => "entry.approve",
         }
     }
 }
@@ -260,6 +281,98 @@ pub fn check_milestone_value(field: &str, text: &str) -> Result<Value> {
         _ => {}
     }
     Ok(v)
+}
+
+/// A memory entry field's value, as JSON text: bounded, and checked for the fields the daemon knows.
+pub fn check_entry_value(field: &str, text: &str) -> Result<Value> {
+    if text.len() > MAX_VALUE {
+        bail!("a value of over {MAX_VALUE} bytes");
+    }
+    let v: Value = serde_json::from_str(text).map_err(|e| anyhow!("a value is JSON: {e}"))?;
+    let string = |v: &Value, what: &str| -> Result<()> {
+        let s = v.as_str().ok_or_else(|| anyhow!("{what} is a string"))?;
+        if s.len() > MAX_TEXT {
+            bail!("{what} has at most {MAX_TEXT} bytes");
+        }
+        Ok(())
+    };
+    let list = |v: &Value, what: &str| -> Result<Vec<Value>> {
+        let l = v.as_array().ok_or_else(|| anyhow!("{what} is a list"))?;
+        if l.len() > MAX_ENTRY_LINKS {
+            bail!("{what}: at most {MAX_ENTRY_LINKS}");
+        }
+        Ok(l.clone())
+    };
+    let path = |s: &str, what: &str| -> Result<()> {
+        if s.is_empty() || s.len() > MAX_PATH || s.chars().any(char::is_control) {
+            bail!("{what} has 1 to {MAX_PATH} bytes and no control characters");
+        }
+        Ok(())
+    };
+    match field {
+        "kind" => {
+            if !ENTRY_KINDS.contains(&v.as_str().unwrap_or_default()) {
+                bail!("an entry is a decision, a note or a memory");
+            }
+        }
+        "title" => {
+            let t = v.as_str().ok_or_else(|| anyhow!("a title is a string"))?;
+            let chars = t.chars().count();
+            if chars == 0 || chars > MAX_ENTRY_TITLE || t.chars().any(char::is_control) {
+                bail!("a title has 1 to {MAX_ENTRY_TITLE} characters, no control characters");
+            }
+        }
+        "text" | "context" | "decided" => string(&v, field)?,
+        "item" | "supersedes" => {
+            if let Some(s) = v.as_str() {
+                check_id(s, field)?;
+            } else if !v.is_null() {
+                bail!("{field} is an id or null");
+            }
+        }
+        "items" => {
+            for i in list(&v, "items")? {
+                check_id(i.as_str().ok_or_else(|| anyhow!("items holds item ids"))?, "an item")?;
+            }
+        }
+        "rejected" => {
+            for r in list(&v, "rejected")? {
+                let o = r.as_object().ok_or_else(|| anyhow!("a rejected option is {{option, why}}"))?;
+                string(o.get("option").unwrap_or(&Value::Null), "a rejected option")?;
+                if let Some(why) = o.get("why").filter(|w| !w.is_null()) {
+                    string(why, "why it was rejected")?;
+                }
+            }
+        }
+        "chats" => {
+            for c in list(&v, "chats")? {
+                check_tag(c.as_str().ok_or_else(|| anyhow!("chats holds chat ids"))?, "a chat id")?;
+            }
+        }
+        "files" => {
+            for f in list(&v, "files")? {
+                path(f.as_str().ok_or_else(|| anyhow!("files holds paths"))?, "a file")?;
+            }
+        }
+        "documentPath" => {
+            if let Some(s) = v.as_str() {
+                path(s, "a document path")?;
+            } else if !v.is_null() {
+                bail!("a document path is a string or null");
+            }
+        }
+        _ => {}
+    }
+    Ok(v)
+}
+
+/// The fields of an `entry.create`: as any create's, and a kind among [`ENTRY_KINDS`].
+pub fn check_entry_fields(fields: &[(String, String)]) -> Result<()> {
+    check_fields(fields, check_entry_value)?;
+    if !fields.iter().any(|(f, _)| f == "kind") {
+        bail!("an entry names its kind");
+    }
+    Ok(())
 }
 
 /// An id as fields name it: 64 lower-case hex digits, the way ids are written everywhere.
@@ -449,6 +562,8 @@ impl Op {
                     pk_from_hex(&d.0)?;
                 }
             }
+            Body::EntryCreate { fields } => check_entry_fields(fields)?,
+            Body::EntryApprove { entry } => entry.check("entry")?,
         }
         Ok(())
     }
@@ -471,6 +586,8 @@ impl Op {
             }
             Body::MilestoneSet { field, value, .. } => field.len() + value.len(),
             Body::Intake { mode, agent, .. } => mode.len() + agent.as_ref().map_or(0, String::len),
+            Body::EntryCreate { fields } => fields.iter().map(|(f, v)| f.len() + v.len() + 48).sum::<usize>(),
+            Body::EntryApprove { .. } => 0,
         };
         // The fixed fields (ids, keys, the signature) as hex strings, and the containers around them
         1024 + self.chat.as_ref().map_or(0, String::len) + body
@@ -545,6 +662,11 @@ impl Op {
             Body::Intake { mode, agent, device } => {
                 json!({"mode": mode, "agent": agent, "device": device.as_ref().map(|d| d.0.clone())})
             }
+            Body::EntryCreate { fields } => json!({
+                "entry": id,
+                "fields": fields.iter().map(|(f, v)| (f.clone(), parse(v))).collect::<serde_json::Map<_, _>>(),
+            }),
+            Body::EntryApprove { entry } => json!({"entry": entry.0}),
         };
         if let (Some(o), Value::Object(b)) = (out.as_object_mut(), body) {
             o.extend(b);
@@ -784,6 +906,58 @@ mod tests {
             Body::Post { text: "before milestones".into() },
         );
         assert_eq!(today.id(), OLD_POST_ID);
+    }
+
+    #[test]
+    fn memory_entries_and_approvals_are_checked_by_their_shape() {
+        let id = "ab".repeat(32);
+        let sk = SecretKey::generate();
+        let (ops, _) = chain_of(&sk, 2);
+        let mut o = ops[1].clone();
+        let entry = |f: serde_json::Value| Body::EntryCreate {
+            fields: f.as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.to_string())).collect(),
+        };
+        for (f, ok) in [
+            (json!({"kind": "decision", "title": "Drop Servers", "decided": "Phase 2 replaces it"}), true),
+            (json!({"kind": "note", "text": "x"}), true),
+            (
+                json!({"kind": "memory", "text": "x", "item": id, "items": [id], "chats": ["c1"], "files": ["a/b.md"]}),
+                true,
+            ),
+            (
+                json!({"kind": "decision", "rejected": [{"option": "keep it", "why": "two ways"}, {"option": "y"}]}),
+                true,
+            ),
+            (json!({"kind": "decision", "supersedes": id, "documentPath": "docs/x.md", "later": [1]}), true),
+            (json!({"text": "no kind"}), false),
+            (json!({"kind": "closed", "text": "Claudio's own"}), false),
+            (json!({"kind": "note", "title": ""}), false),
+            (json!({"kind": "note", "title": "a\nb"}), false),
+            (json!({"kind": "note", "title": "é".repeat(MAX_ENTRY_TITLE + 1)}), false),
+            (json!({"kind": "note", "text": 3}), false),
+            (json!({"kind": "note", "text": "x".repeat(MAX_TEXT + 1)}), false),
+            (json!({"kind": "decision", "supersedes": "x"}), false),
+            (json!({"kind": "decision", "items": vec![id.clone(); MAX_ENTRY_LINKS + 1]}), false),
+            (json!({"kind": "decision", "rejected": ["just a string"]}), false),
+            (json!({"kind": "decision", "rejected": [{"why": "no option"}]}), false),
+            (json!({"kind": "note", "chats": [""]}), false),
+            (json!({"kind": "note", "files": ["x".repeat(MAX_PATH + 1)]}), false),
+            (json!({"kind": "note", "documentPath": 3}), false),
+        ] {
+            o.body = entry(f.clone());
+            assert_eq!(o.check_shape().is_ok(), ok, "{f}");
+        }
+        o.body = Body::EntryApprove { entry: H::new(id.clone()) };
+        o.check_shape().unwrap();
+        assert_eq!(o.to_json("x")["entry"], json!(id));
+        o.body = Body::EntryApprove { entry: H::new("ab") };
+        assert!(o.check_shape().is_err());
+        // The new bodies round-trip, and the old ones keep their place
+        o.body = entry(json!({"kind": "note", "text": "kept"}));
+        let bin = postcard::to_allocvec(&o).unwrap();
+        assert_eq!(postcard::from_bytes::<Op>(&bin).unwrap(), o);
+        assert_eq!(o.to_json("e1")["fields"]["text"], json!("kept"));
+        assert_eq!(o.to_json("e1")["type"], json!("entry.create"));
     }
 
     #[test]

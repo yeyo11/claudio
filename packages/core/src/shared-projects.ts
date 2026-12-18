@@ -14,6 +14,8 @@ import {
   type PersonIntake,
   type PersonIntakeMode,
   type SharedProject,
+  type SharedProjectApproval,
+  type SharedProjectApprovalRule,
   type SharedProjectIntake,
   type SharedProjectIntakePolicy,
   type SharedProjectCheckout,
@@ -36,6 +38,8 @@ import type { SshExec } from './hosts/remote.ts';
 import {
   MeshError,
   type MeshProjectAppend,
+  type MeshProjectAppended,
+  type MeshProjectApproval,
   type MeshProjectAuthor,
   type MeshProjectItem,
   type MeshProjectMembers,
@@ -93,6 +97,11 @@ const MAX_AGENT = 256;
 
 /** The policy a shared project has before its owner sets one: every member creates, nobody is assigned on arrival */
 export const DEFAULT_INTAKE_POLICY: SharedProjectIntakePolicy = { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] };
+
+/** The approval rule a shared project has before its owner sets one: any member approves, one approval binds */
+export const DEFAULT_APPROVAL_RULE: SharedProjectApprovalRule = { approvers: 'members', people: [], required: 1 };
+/** The daemon's bound on the approvals a rule asks for */
+const MAX_REQUIRED = 16;
 
 /** An op's field for each change the board can make to an item; `status` and order travel as moves */
 const FIELD_OF: Partial<Record<WorkItemChange, string>> = {
@@ -188,6 +197,8 @@ export class SharedProjects {
   private readonly linking = new Set<string>();
   /** Who hears every read of a projection: the coordination, for the messages and the members */
   private readonly readers = new Set<(read: SharedProjectRead) => void>();
+  /** Who hears a read once its items are in the rows: the shared memory, whose entries name items */
+  private readonly applied = new Set<(read: SharedProjectRead) => void>();
 
   constructor(private readonly opts: SharedProjectsOptions) {
     this.links = this.read();
@@ -316,6 +327,85 @@ export class SharedProjects {
   onRead(listener: (read: SharedProjectRead) => void): () => void {
     this.readers.add(listener);
     return () => void this.readers.delete(listener);
+  }
+
+  /**
+   * Hears every read once the board is in the rows, inside the project's queue: what it writes is
+   * written before the next send or read of the project.
+   */
+  onApplied(listener: (read: SharedProjectRead) => void): () => void {
+    this.applied.add(listener);
+    return () => this.applied.delete(listener);
+  }
+
+  /** Runs a job in the project's queue, after whatever it holds: a send that must not cross a read */
+  run(projectId: string, job: () => Promise<void>): Promise<void> {
+    return this.queue(projectId, job);
+  }
+
+  /** Reads the projection into the rows after whatever the queue holds, and waits for it */
+  refresh(projectId: string): Promise<void> {
+    return this.readNow(projectId);
+  }
+
+  /** Appends ops to a linked project's log as this person (never tagged with a chat): what the daemon answers for each */
+  async appendOps(projectId: string, ops: MeshProjectAppend[]): Promise<MeshProjectAppended[]> {
+    const link = this.mustLink(projectId);
+    return this.append(link.meshProject, ops, undefined);
+  }
+
+  /** This device's person; null before it is enrolled */
+  person(): string | null {
+    return this.me();
+  }
+
+  /**
+   * The journal's guard for a shared project's memory: null for a project that is not shared; else
+   * why this person cannot write it now (as the board's guard says), how many approvals the owner's
+   * rule asks for, and whether this person approves.
+   */
+  memoryPolicy(projectId: string): { refusal: { message: string; statusCode: 403 | 503 } | null; needed: number; approver: boolean } | null {
+    const policy = this.policy(projectId);
+    if (!policy) return null;
+    const known = this.known.get(projectId);
+    const rule = ruleOf(known?.state.approval);
+    const me = this.me();
+    const approver = me !== null && known !== undefined && known.state.role !== null && known.state.role !== 'viewer' && mayApprove(rule, me, known.state.owner);
+    const refusal = policy.refusal;
+    return { refusal, needed: rule.required, approver };
+  }
+
+  /** The owner's approval rule for the project's memory, and what it lets this person do */
+  async approval(projectId: string): Promise<SharedProjectApproval> {
+    this.mustLink(projectId);
+    const known = await this.knownOf(projectId);
+    const rule = ruleOf(known.state.approval);
+    const me = this.me();
+    const writes = known.state.role === 'owner' || known.state.role === 'member';
+    const proposed = (this.sql.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE project_id = ? AND status = 'proposed'").get(projectId) as { n: number }).n;
+    return { projectId, rule, mayApprove: writes && me !== null && mayApprove(rule, me, known.state.owner), proposed };
+  }
+
+  /** The owner replaces the approval rule: an entry of the membership chain, signed by their person key */
+  async setApproval(projectId: string, raw: unknown): Promise<SharedProjectApproval> {
+    const link = this.mustLink(projectId);
+    const request = obj(raw);
+    for (const key of Object.keys(request)) if (!['approvers', 'people', 'required'].includes(key)) bad(`unknown field '${key}'`);
+    const approvers = oneOfOr(request.approvers, ['members', 'owner', 'people'] as const, null as never) ?? bad('approvers must be members, owner or people');
+    const named = request.people === undefined || request.people === null ? [] : people(request.people, 'people', 256);
+    if (approvers === 'people' && !named.length) bad("approvers 'people' names at least one person in people");
+    if (approvers !== 'people' && named.length) bad("people go with approvers 'people' only");
+    let required = 1;
+    if (request.required !== undefined && request.required !== null) {
+      if (typeof request.required !== 'number' || !Number.isInteger(request.required) || request.required < 1 || request.required > MAX_REQUIRED) {
+        bad(`required must be a whole number from 1 to ${String(MAX_REQUIRED)}`);
+      }
+      required = request.required;
+    }
+    const op: MeshProjectAppend = { type: 'project.approval', approvers, required, ...(named.length ? { people: named } : {}) };
+    await this.opts.mesh.projectService().project('project.append', { project: link.meshProject, ops: [op] });
+    await this.readNow(projectId);
+    return this.approval(projectId);
   }
 
   // ---------- Routes ----------
@@ -720,7 +810,7 @@ export class SharedProjects {
     return items.length;
   }
 
-  private async append(meshProject: string, ops: MeshProjectAppend[], chat: string | undefined): Promise<Array<{ op?: string; item?: string; milestone?: string }>> {
+  private async append(meshProject: string, ops: MeshProjectAppend[], chat: string | undefined): Promise<MeshProjectAppended[]> {
     const answer = await this.opts.mesh.projectService().project('project.append', { project: meshProject, ops, ...(chat ? { chat } : {}) });
     return answer.ops;
   }
@@ -843,6 +933,13 @@ export class SharedProjects {
       }
     } finally {
       this.applying -= 1;
+    }
+    for (const listener of this.applied) {
+      try {
+        listener({ projectId, meshProject: link.meshProject, state, members });
+      } catch (error) {
+        this.opts.log?.(`shared projects: applying a read of ${projectId} failed: ${errorMessage(error)}`);
+      }
     }
     if (before && before.members.head !== members.head) this.announce(projectId, 'members');
     if (changed || (before && before.state.hash !== state.hash)) this.announce(projectId, 'board');
@@ -1249,6 +1346,17 @@ function milestoneSnapshot(m: MeshProjectMilestone): SharedMilestoneSnapshot {
     description: typeof f.description === 'string' ? f.description.slice(0, MILESTONE_DESCRIPTION_MAX) : '',
     state: f.state === 'closed' ? 'closed' : 'open',
   };
+}
+
+function ruleOf(a: MeshProjectApproval | undefined): SharedProjectApprovalRule {
+  if (!a) return { ...DEFAULT_APPROVAL_RULE };
+  return { approvers: a.approvers, people: [...a.people], required: a.required };
+}
+
+/** Whether the rule names this person among the approvers: the same check every member's daemon makes */
+function mayApprove(rule: SharedProjectApprovalRule, person: string, owner: string): boolean {
+  if (person === owner || rule.approvers === 'members') return true;
+  return rule.approvers === 'people' && rule.people.includes(person);
 }
 
 function policyOf(p: MeshProjectPolicy | undefined): SharedProjectIntakePolicy {
