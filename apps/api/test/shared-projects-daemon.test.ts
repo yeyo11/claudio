@@ -11,11 +11,15 @@ import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/cor
 import type {
   ClaudioEvent,
   ForYouPage,
+  JournalEntry,
+  JournalPage,
   JoinSharedProjectResult,
+  MemorySearchResult,
   MeshStatus,
   Milestone,
   Project,
   SharedProject,
+  SharedProjectApproval,
   SharedProjectIntake,
   SharedProjectInvite,
   SharedProjectTicket,
@@ -32,7 +36,8 @@ import { buildApp } from '../src/app.ts';
  * two people, each on a wrapper of their own on loopback with relays off, each with a checkout of the
  * same repository, a local bare one. Jose shares his project and invites Ana; she joins from the
  * ticket onto her checkout; both edit the same item at once, through the work item routes, and the
- * two boards converge; then Ana leaves and Jose removes her.
+ * two boards converge; a decision and its approvals converge in both journals; then Ana leaves and
+ * Jose removes her.
  */
 
 const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', import.meta.url)));
@@ -134,7 +139,7 @@ test('two cores share a project, edit the same item at once and converge', { tim
   // ---- Jose shares his project, with its items
   const jose = await wrapper('Jose', found.bin);
   checkout(join(scratch, 'jose-board'), remote);
-  const josesProject = (await jose.send('POST', '/api/projects/import', { path: join(scratch, 'jose-board'), name: 'Board', modules: ['board'] })).body as Project;
+  const josesProject = (await jose.send('POST', '/api/projects/import', { path: join(scratch, 'jose-board'), name: 'Board', modules: ['board', 'memory'] })).body as Project;
   const first = (await jose.send('POST', `/api/projects/${josesProject.id}/work-items`, { title: 'Ship shared projects', status: 'todo' })).body as WorkItem;
   const shared = await jose.send('POST', `/api/projects/${josesProject.id}/sharing`, {});
   assert.equal(shared.status, 201, shared.text);
@@ -148,7 +153,7 @@ test('two cores share a project, edit the same item at once and converge', { tim
   const anaPerson = (await ana.get<MeshStatus>('/api/me')).identity?.person;
   assert.ok(anaPerson);
   checkout(join(scratch, 'ana-board'), remote);
-  const anasProject = (await ana.send('POST', '/api/projects/import', { path: join(scratch, 'ana-board'), name: 'Board (Ana)', modules: ['board'] })).body as Project;
+  const anasProject = (await ana.send('POST', '/api/projects/import', { path: join(scratch, 'ana-board'), name: 'Board (Ana)', modules: ['board', 'memory'] })).body as Project;
 
   const invited = await jose.send('POST', `/api/projects/${josesProject.id}/sharing/invites`, { person: anaPerson, name: 'Ana' });
   assert.equal(invited.status, 201, invited.text);
@@ -240,6 +245,57 @@ test('two cores share a project, edit the same item at once and converge', { tim
   assert.equal(jose.core.sharedProjects.intakeOf(josesProject.id, anaPerson).mode, 'flow', "Ana's intake reached Jose's replica");
   const forYou = await ana.get<ForYouPage>('/api/for-you');
   assert.ok(forYou.entries.some((e) => e.item.id === arrived?.id && e.shared && e.reasons.some((r) => r.kind === 'assigned')), JSON.stringify(forYou.entries.map((e) => e.item.title)));
+
+  // ---- Shared memory (docs/mesh-shared-memory.md): Jose asks for two approvals, so Ana's decision waits for his
+  const rule = await jose.send('PUT', `/api/projects/${josesProject.id}/sharing/approval`, { approvers: 'members', required: 2 });
+  assert.equal(rule.status, 200, rule.text);
+  assert.equal(code((await ana.send('PUT', `/api/projects/${anasProject.id}/sharing/approval`, { approvers: 'owner' })).body), 'mesh-not-owner');
+  await until("the approval rule on Ana's side", async () => (await ana.get<SharedProjectApproval>(`/api/projects/${anasProject.id}/sharing/approval`)).rule.required === 2);
+  const decided = await ana.send('POST', `/api/projects/${anasProject.id}/journal`, {
+    kind: 'decision',
+    title: 'Keep the board in rows',
+    decided: 'The rows are a copy of the projection',
+    rejected: [{ option: 'Serve the board from the log', why: 'a second code path' }],
+    itemId: anasFollowUp,
+  });
+  assert.equal(decided.status, 201, decided.text);
+  const anasDecision = decided.body as JournalEntry;
+  assert.ok(anasDecision.sharedId, 'answered once the log holds it');
+  assert.equal(anasDecision.status, 'proposed');
+  assert.equal(anasDecision.approvalsNeeded, 2);
+  const journalOf = async (w: Wrapper, projectId: string) => (await w.get<JournalPage>(`/api/projects/${projectId}/journal`)).entries;
+  const onJoseSide = await until("Ana's decision in Jose's journal", async () => (await journalOf(jose, josesProject.id)).find((e) => e.sharedId === anasDecision.sharedId));
+  assert.equal(onJoseSide.status, 'proposed');
+  assert.equal(onJoseSide.author.person, anaPerson, "on Jose's side the decision is Ana's");
+  assert.equal(onJoseSide.decision?.title, 'Keep the board in rows');
+  assert.deepEqual(onJoseSide.decision?.rejected, [{ option: 'Serve the board from the log', why: 'a second code path' }]);
+  assert.equal(onJoseSide.itemId, onJose.id, 'the item it is about, by the shared id');
+  assert.equal(onJoseSide.mayApprove, true);
+  assert.equal(onJoseSide.text, anasDecision.text);
+  // Jose approves it: both journals converge on a binding decision with both approvals
+  const approved = await jose.send('POST', `/api/journal/${onJoseSide.id}/approve`);
+  assert.equal(approved.status, 200, approved.text);
+  assert.equal((approved.body as JournalEntry).status, 'approved');
+  assert.equal(code((await jose.send('POST', `/api/journal/${onJoseSide.id}/approve`)).body), 'not-proposed');
+  const onAnaSide = await until("Jose's approval on Ana's side", async () => (await journalOf(ana, anasProject.id)).find((e) => e.id === anasDecision.id && e.status === 'approved'));
+  assert.deepEqual(onAnaSide.approvals.map((a) => a.by.person ?? 'Ana').sort(), ['Ana', (await jose.get<MeshStatus>('/api/me')).identity?.person].sort());
+  // Jose reverses it; once Ana approves the reversal, the first decision is superseded on both sides
+  const reversal = await jose.send('POST', `/api/projects/${josesProject.id}/journal`, { kind: 'decision', title: 'Serve the board from the log', decided: 'One code path after all', supersedes: onJoseSide.id });
+  assert.equal(reversal.status, 201, reversal.text);
+  const reversalOnAna = await until("Jose's reversal in Ana's journal", async () => (await journalOf(ana, anasProject.id)).find((e) => e.sharedId === (reversal.body as JournalEntry).sharedId));
+  assert.equal(reversalOnAna.decision?.supersedes, anasDecision.id);
+  assert.equal((await ana.send('POST', `/api/journal/${reversalOnAna.id}/approve`)).status, 200);
+  await until('the first decision superseded on both sides', async () => {
+    const [j, a] = await Promise.all([journalOf(jose, josesProject.id), journalOf(ana, anasProject.id)]);
+    return j.find((e) => e.id === onJoseSide.id)?.status === 'superseded' && a.find((e) => e.id === anasDecision.id)?.status === 'superseded';
+  });
+  // The memory search finds it on Jose's side, marked as Ana's and as superseded
+  const searched = await jose.get<MemorySearchResult>(`/api/projects/${josesProject.id}/memory/search?q=${encodeURIComponent('board rows projection')}`);
+  const hit = searched.hits.find((h) => h.ref === `journal:${onJoseSide.id}`);
+  assert.ok(hit, JSON.stringify(searched.hits.map((h) => h.ref)));
+  assert.equal(hit.status, 'superseded');
+  assert.equal(hit.teammate, true);
+  assert.equal((await ana.send('DELETE', `/api/journal/${anasDecision.id}`)).status, 409, "a shared project's memory keeps its entries");
 
   // ---- Ana leaves on her device and keeps her items; Jose removes her
   const left = await ana.send('DELETE', `/api/projects/${anasProject.id}/sharing`);

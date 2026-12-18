@@ -138,15 +138,23 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
     let me = &w.devices[d];
     let p = &mut w.replicas[d];
     let items: Vec<String> = p.projection().column(None).into_iter().map(|(_, id)| id).collect();
-    let milestones: Vec<String> = p.projection().to_json()["milestones"]
+    let state = p.projection().to_json();
+    let milestones: Vec<String> = state["milestones"]
         .as_array()
         .unwrap()
         .iter()
         .map(|m| m["id"].as_str().unwrap().to_string())
         .collect();
+    let decisions: Vec<String> = state["memory"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["fields"]["kind"] == json!("decision"))
+        .map(|e| e["id"].as_str().unwrap().to_string())
+        .collect();
     let chat = rng.chance(30).then(|| format!("chat-{}", rng.below(3)));
     let pick = |rng: &mut Rng| items.get(rng.below(items.len().max(1))).cloned();
-    let req = match rng.below(11) {
+    let req = match rng.below(12) {
         0 | 1 => AppendReq::ItemCreate {
             fields: serde_json::from_value(
                 json!({"title": format!("item {}", rng.below(1000)), "status": "todo"}),
@@ -190,6 +198,17 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
             _ => AppendReq::MilestoneCreate { fields: fields(json!({"name": format!("m{}", rng.below(5))})) },
         },
         9 => AppendReq::Intake { mode: ["manual", "flow"][rng.below(2)].into(), agent: None, device: None },
+        10 => match decisions.get(rng.below(decisions.len().max(1))) {
+            Some(d) if rng.chance(50) => AppendReq::EntryApprove { entry: d.clone() },
+            Some(d) => AppendReq::EntryCreate {
+                fields: fields(
+                    json!({"kind": "decision", "title": format!("d{}", rng.below(9)), "supersedes": d}),
+                ),
+            },
+            None => AppendReq::EntryCreate {
+                fields: fields(json!({"kind": (["decision", "note"][rng.below(2)]), "title": "first"})),
+            },
+        },
         _ => AppendReq::Post { text: format!("post {}", rng.below(100)) },
     };
     // A milestone's state is open or closed: a name drawn for it is not one
@@ -199,8 +218,12 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
         }
         other => other,
     };
-    // Only the person sets their intake: the step does not ask an agent to
-    let chat = if matches!(req, AppendReq::Intake { .. }) { None } else { chat };
+    // Only the person sets their intake and writes memory: the step does not ask an agent to
+    let personal = matches!(
+        req,
+        AppendReq::Intake { .. } | AppendReq::EntryCreate { .. } | AppendReq::EntryApprove { .. }
+    );
+    let chat = if personal { None } else { chat };
     // A move after the item itself is refused by the daemon; so is a move whose `after` is in another column
     // Refusals expected: a viewer writes nothing, a removed member who heard of it neither
     let r = p.append_local(me, vec![req.clone()], chat.clone(), now);
@@ -1361,5 +1384,248 @@ fn policy_intake_and_milestone_writes_are_checked_before_anything_is_signed() {
     let members = p.members_json();
     let last = members["entries"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["type"], json!("project.policy"));
+    assert_eq!(members["members"].as_array().unwrap().len(), 4);
+}
+
+fn entry_req(f: serde_json::Value) -> AppendReq {
+    AppendReq::EntryCreate { fields: fields(f) }
+}
+
+fn approval_req(approvers: &str, people: &[&str], required: Option<u64>) -> AppendReq {
+    AppendReq::ProjectApproval(ApprovalReq {
+        approvers: approvers.into(),
+        people: (!people.is_empty()).then(|| people.iter().map(|p| p.to_string()).collect()),
+        required,
+    })
+}
+
+fn memory<'a>(state: &'a Value, id: &str) -> &'a Value {
+    state["memory"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()
+}
+
+fn approvers_of(entry: &Value) -> Vec<String> {
+    entry["approvals"].as_array().unwrap().iter().map(|a| a["person"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn decisions_are_approved_and_superseded_alike_on_every_replica() {
+    let mut rng = Rng(31);
+    let mut w = world(&mut rng);
+    let (owner, ana, carl) = (&w.devices[OWNER_A], &w.devices[2], &w.devices[CARL]);
+    // Under the default rule a member's own decision is binding when written
+    let (out, _) = w.replicas[2]
+        .append_local(
+            ana,
+            vec![entry_req(json!({
+                "kind": "decision",
+                "title": "Keep the board in rows",
+                "context": "Every reader of items reads rows",
+                "decided": "The rows are a copy of the projection",
+                "rejected": [{"option": "Serve the board from project.state", "why": "a second code path"}],
+            }))],
+            None,
+            10_000,
+        )
+        .unwrap();
+    assert_eq!(out[0]["type"], json!("entry.create"));
+    let d1 = out[0]["entry"].as_str().unwrap().to_string();
+    assert_eq!(out[0]["entry"], out[0]["op"]);
+    // An agent's entry and approval, past the local checks: kept, and left out
+    let agents = raw(
+        &mut w.replicas[2],
+        ana,
+        Some("chat-1"),
+        Body::EntryCreate {
+            fields: vec![("kind".into(), "\"note\"".into()), ("text".into(), "\"x\"".into())],
+        },
+        10_001,
+    );
+    // The owner restricts approval to Ana and himself, two approvals needed
+    w.replicas[OWNER_A]
+        .append_local(owner, vec![approval_req("people", &[&ana.person], Some(2))], None, 11_000)
+        .unwrap();
+    let from = w.replicas[OWNER_A].clone();
+    sync(&from, &mut w.replicas[CARL]);
+    sync(&from, &mut w.replicas[2]);
+    let from = w.replicas[2].clone();
+    sync(&from, &mut w.replicas[CARL]);
+    sync(&from, &mut w.replicas[OWNER_A]);
+    // Carl proposes the reversal and writes a note; he approves nothing
+    let (out, _) = w.replicas[CARL]
+        .append_local(
+            carl,
+            vec![
+                entry_req(
+                    json!({"kind": "decision", "title": "Serve the board from the log", "supersedes": d1}),
+                ),
+                entry_req(json!({"kind": "note", "text": "Asked on the channel"})),
+            ],
+            None,
+            12_000,
+        )
+        .unwrap();
+    let d2 = out[0]["entry"].as_str().unwrap().to_string();
+    let note = out[1]["entry"].as_str().unwrap().to_string();
+    let e = w.replicas[CARL].append_local(
+        carl,
+        vec![AppendReq::EntryApprove { entry: d2.clone() }],
+        None,
+        12_001,
+    );
+    assert_eq!(e.unwrap_err().reason, Some("forbidden"));
+    let carls =
+        raw(&mut w.replicas[CARL], carl, None, Body::EntryApprove { entry: H::new(d2.clone()) }, 12_002);
+    let from = w.replicas[CARL].clone();
+    sync(&from, &mut w.replicas[OWNER_A]);
+    sync(&from, &mut w.replicas[2]);
+    {
+        let state = w.replicas[OWNER_A].projection().to_json();
+        assert_eq!(memory(&state, &d2)["status"], json!("proposed"));
+        assert_eq!(memory(&state, &d2)["required"], json!(2));
+        assert_eq!(memory(&state, &d1)["status"], json!("approved"));
+    }
+    // The owner and Ana approve it at once, each on their own replica; Ana's agent tries too
+    w.replicas[OWNER_A]
+        .append_local(owner, vec![AppendReq::EntryApprove { entry: d2.clone() }], None, 13_000)
+        .unwrap();
+    {
+        let state = w.replicas[OWNER_A].projection().to_json();
+        assert_eq!(memory(&state, &d2)["status"], json!("proposed"), "one of two");
+    }
+    w.replicas[2].meta.clock = Hlc::new(13_000, 0);
+    let (out, _) = w.replicas[2]
+        .append_local(ana, vec![AppendReq::EntryApprove { entry: d2.clone() }], None, 13_000)
+        .unwrap();
+    assert_eq!(out[0]["entry"], json!(d2));
+    let her_agent = raw(
+        &mut w.replicas[2],
+        ana,
+        Some("chat-1"),
+        Body::EntryApprove { entry: H::new(d2.clone()) },
+        13_001,
+    );
+
+    for p in [delivered_twice(&w, &mut rng), delivered_twice(&w, &mut rng)] {
+        assert_eq!(p.verdict_of(&agents), Verdict::Excluded("memory-by-a-chat"));
+        assert_eq!(p.verdict_of(&carls), Verdict::Excluded("not-an-approver"));
+        assert_eq!(p.verdict_of(&her_agent), Verdict::Excluded("approval-by-a-chat"));
+        let state = p.state_json(None);
+        let first = memory(&state, &d1);
+        assert_eq!(first["status"], json!("superseded"));
+        assert_eq!(first["supersededBy"], json!([d2]));
+        assert_eq!(approvers_of(first), std::slice::from_ref(&ana.person));
+        assert_eq!(first["required"], json!(1));
+        assert_eq!(first["fields"]["rejected"][0]["option"], json!("Serve the board from project.state"));
+        let second = memory(&state, &d2);
+        assert_eq!(second["status"], json!("approved"));
+        assert_eq!(second["createdBy"]["person"], json!(carl.person));
+        let mut who = approvers_of(second);
+        who.sort();
+        let mut expected = vec![owner.person.clone(), ana.person.clone()];
+        expected.sort();
+        assert_eq!(who, expected);
+        let n = memory(&state, &note);
+        assert_eq!(n["status"], json!("approved"));
+        assert_eq!(n["required"], json!(0));
+        assert_eq!(n["approvals"], json!([]));
+        assert_eq!(state["memory"].as_array().unwrap().len(), 3, "the agent's entry is not there");
+        assert_eq!(state["approval"], json!({"approvers": "people", "people": [ana.person], "required": 2}));
+    }
+    // The replicas themselves agree once they meet
+    let all: Vec<Project> = w.replicas.clone();
+    for i in [OWNER_A, 2, CARL] {
+        for other in &all {
+            sync(other, &mut w.replicas[i]);
+        }
+    }
+    assert_eq!(w.replicas[OWNER_A].hash(), w.replicas[2].hash());
+    assert_eq!(w.replicas[CARL].hash(), w.replicas[2].hash());
+    let state = w.replicas[CARL].projection().to_json();
+    assert_eq!(memory(&state, &d2)["status"], json!("approved"));
+}
+
+#[test]
+fn memory_writes_are_checked_before_anything_is_signed() {
+    let mut rng = Rng(33);
+    let mut w = world(&mut rng);
+    let (owner, ana) = (&w.devices[OWNER_A], &w.devices[2]);
+    let mut pa = w.replicas[2].clone();
+    let mut pb = w.replicas[BEA].clone();
+    let p = &mut w.replicas[OWNER_A];
+    let stranger = pk_hex(&SecretKey::generate().public());
+    let reason = |r: Result<(Vec<Value>, Ingest), RpcError>| r.unwrap_err().reason;
+
+    // The approval rule: the owner's person key, never an agent, people who are members now, 1 to 16
+    let ok = || approval_req("owner", &[], Some(1));
+    assert_eq!(reason(pa.append_local(ana, vec![ok()], None, 10_000)), Some("not-owner"));
+    assert_eq!(reason(p.append_local(owner, vec![ok()], Some("c".into()), 10_000)), Some("forbidden"));
+    for (req, why) in [
+        (approval_req("members", &[&ana.person], None), "bad-params"),
+        (approval_req("people", &[], None), "bad-params"),
+        (approval_req("people", &[&stranger], None), "not-a-member"),
+        (approval_req("people", &[&ana.person, &ana.person], None), "bad-params"),
+        (approval_req("members", &[], Some(0)), "bad-params"),
+        (approval_req("members", &[], Some(17)), "bad-params"),
+        (approval_req("members", &[], Some(300)), "bad-params"),
+        (approval_req("anyone", &[], None), "bad-params"),
+    ] {
+        assert_eq!(reason(p.append_local(owner, vec![req.clone()], None, 10_000)), Some(why), "{req:?}");
+    }
+    assert_eq!(
+        p.state_json(None)["approval"],
+        json!({"approvers": "members", "people": [], "required": 1}),
+        "the default until the owner sets one"
+    );
+
+    // Entries: a kind, values that fit, items and decisions that exist; never an agent nor a viewer
+    for (f, why) in [
+        (json!({"text": "no kind"}), "bad-params"),
+        (json!({"kind": "closed", "text": "x"}), "bad-params"),
+        (json!({"kind": "note", "title": ""}), "bad-params"),
+        (json!({"kind": "note", "item": "ab".repeat(32)}), "no-such-item"),
+        (json!({"kind": "note", "items": ["ab".repeat(32)]}), "no-such-item"),
+        (json!({"kind": "decision", "supersedes": "ab".repeat(32)}), "no-such-entry"),
+    ] {
+        assert_eq!(reason(p.append_local(owner, vec![entry_req(f.clone())], None, 10_000)), Some(why), "{f}");
+    }
+    let note = entry_req(json!({"kind": "note", "text": "x"}));
+    assert_eq!(
+        reason(p.append_local(owner, vec![note.clone()], Some("c".into()), 10_000)),
+        Some("forbidden")
+    );
+    let bea = &w.devices[BEA];
+    assert_eq!(reason(pb.append_local(bea, vec![note.clone()], None, 10_000)), Some("forbidden"));
+    let (out, _) = p.append_local(owner, vec![note], None, 10_001).unwrap();
+    let n = out[0]["entry"].as_str().unwrap().to_string();
+    // Only a decision supersedes, and only a decision
+    let over_note = entry_req(json!({"kind": "decision", "supersedes": n}));
+    assert_eq!(reason(p.append_local(owner, vec![over_note], None, 10_002)), Some("bad-params"));
+    let (out, _) = p
+        .append_local(owner, vec![entry_req(json!({"kind": "decision", "title": "a"}))], None, 10_003)
+        .unwrap();
+    let d = out[0]["entry"].as_str().unwrap().to_string();
+    let by_note = entry_req(json!({"kind": "note", "supersedes": d}));
+    assert_eq!(reason(p.append_local(owner, vec![by_note], None, 10_004)), Some("bad-params"));
+    // Approvals: of an entry that exists, never of a note, never by an agent, only by an approver
+    let approve = |e: &str| AppendReq::EntryApprove { entry: e.to_string() };
+    assert_eq!(
+        reason(p.append_local(owner, vec![approve(&"ab".repeat(32))], None, 10_005)),
+        Some("no-such-entry")
+    );
+    assert_eq!(reason(p.append_local(owner, vec![approve(&n)], None, 10_005)), Some("bad-params"));
+    assert_eq!(reason(p.append_local(owner, vec![approve(&d)], Some("c".into()), 10_005)), Some("forbidden"));
+    p.append_local(owner, vec![ok()], None, 10_006).unwrap();
+    sync(&p.clone(), &mut pa);
+    assert_eq!(reason(pa.append_local(ana, vec![approve(&d)], None, 10_007)), Some("forbidden"));
+    let n_ops = pa.len();
+    // A batch with a refused request signs nothing
+    let e = pa.append_local(ana, vec![AppendReq::Post { text: "ok".into() }, approve(&d)], None, 10_008);
+    assert_eq!(reason(e), Some("forbidden"));
+    assert_eq!(pa.len(), n_ops);
+    // The rule is in the members' entries, and changes no one's membership
+    let members = p.members_json();
+    let last = members["entries"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["type"], json!("project.approval"));
+    assert_eq!(last["approvers"], json!("owner"));
     assert_eq!(members["members"].as_array().unwrap().len(), 4);
 }

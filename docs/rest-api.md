@@ -196,6 +196,8 @@ core's own a plain `code`.
 | GET | `/projects/:id/sharing/intake` | `{ projectId, policy, mine, mayCreate }`: the owner's intake policy (who creates items, who they arrive assigned to) and this person's own intake (`manual`, `flow` or `agent`, and the device that acts) |
 | PUT | `/projects/:id/sharing/intake/policy` | `{ create, creators?, agents?, arrival?, arrivalPeople? }`: the owner replaces the intake policy, a signed entry every member's daemon applies. `403 mesh-not-owner` |
 | PUT | `/projects/:id/sharing/intake/mine` | `{ mode, agent?, device? }`: this person's intake, an op only they write |
+| GET | `/projects/:id/sharing/approval` | `{ projectId, rule, mayApprove, proposed }`: the owner's approval rule for the project's memory (who approves a decision or a memory entry, and how many approvals bind one), whether this person approves, and how many entries wait ([mesh-shared-memory.md](mesh-shared-memory.md)) |
+| PUT | `/projects/:id/sharing/approval` | `{ approvers, people?, required? }`: the owner replaces the approval rule, a signed entry every member's daemon applies. `403 mesh-not-owner` |
 | GET | `/for-you` | `?limit&cursor`: across every project, shared or not, what is assigned to the person, waits for their decision or review, or mentions them, each item with its `reasons`, newest first, a page at a time |
 
 ## Mesh coordination
@@ -1028,8 +1030,9 @@ project's Memory module on.
 | Method | Route | Description |
 | --- | --- | --- |
 | GET | `/projects/:id/journal?limit=&before=` | The journal, newest first, paged, with what a flow run is handed |
-| POST | `/projects/:id/journal` | Write a decision or a note by hand — body `{ text, kind?, itemId?, documentPath? }` |
-| DELETE | `/journal/:entryId` | Delete a journal entry |
+| POST | `/projects/:id/journal` | Write a decision or a note by hand — body `{ text, kind?, itemId?, documentPath? }`, and for a decision its structure `{ title?, context?, decided?, rejected?, items?, chats?, files?, supersedes? }`. In a shared project it joins the shared memory, and a decision waits as `proposed` until the approval rule's approvals are in ([mesh-shared-memory.md](mesh-shared-memory.md)) |
+| POST | `/journal/:entryId/approve` | Approve a proposed decision or memory entry of a shared project, as an approver of its rule: answers the entry with its `status` and `approvals` |
+| DELETE | `/journal/:entryId` | Delete a journal entry; `409` for an entry of a shared project's memory |
 | GET | `/projects/:id/memory/proposals?status=` | The team's memory proposals, newest first, by status |
 | POST | `/memory-proposals/:proposalId/approve` | Approve a proposal, optionally with edited `text` (and, for a `rule` target, another `file`), and write it to its target: `CLAUDE.md`, a memory file, the journal, or a path-scoped rule in `.claude/rules/<file>` (new, appended when its paths are the same, 409 when they differ); a chat's token gets 403 |
 | POST | `/memory-proposals/:proposalId/reject` | Reject a proposal, with an optional `reason`; nothing is written; a chat's token gets 403 |

@@ -27,7 +27,17 @@ export const journalRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { c
       const item = core.workItems.find(itemId);
       if (!item || item.projectId !== req.params.id) throw new WorkItemError(`${itemId} is not a work item of this project`, 400);
     }
-    return reply.status(201).send(core.journal.create(req.params.id, body));
+    // In a shared project the entry is answered once the shared log holds it, with the status it read back
+    const entry = await core.sharedMemory.settle(core.journal.create(req.params.id, body));
+    return reply.status(201).send(entry);
+  });
+
+  // Shared project memory (docs/mesh-shared-memory.md): an approver approves a proposed decision or memory entry
+  app.post<{ Params: { entryId: string } }>('/journal/:entryId/approve', async (req) => {
+    const entry = core.journal.find(req.params.entryId);
+    if (!entry) throw new WorkItemError('journal entry not found', 404);
+    await core.memoryProject(entry.projectId, 'write');
+    return core.sharedMemory.approve(entry.id);
   });
 
   app.delete<{ Params: { entryId: string } }>('/journal/:entryId', async (req) => {

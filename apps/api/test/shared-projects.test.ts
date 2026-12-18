@@ -71,6 +71,8 @@ const calls = (): Array<[string, string, unknown]> => [
   ['GET', `/api/projects/${withRemote.id}/sharing/intake`, undefined],
   ['PUT', `/api/projects/${withRemote.id}/sharing/intake/policy`, { create: 'owner' }],
   ['PUT', `/api/projects/${withRemote.id}/sharing/intake/mine`, { mode: 'manual' }],
+  ['GET', `/api/projects/${withRemote.id}/sharing/approval`, undefined],
+  ['PUT', `/api/projects/${withRemote.id}/sharing/approval`, { approvers: 'owner' }],
 ];
 
 /** The person's own routes of this tag that need no shared project */

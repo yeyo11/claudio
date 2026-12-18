@@ -16,6 +16,9 @@ Phase 3 of the [people, machines and shared projects plan](plans/people-projects
 signed op log, the membership chain and the sync; the core shares a project, invites, joins from a
 ticket, lists members, leaves, and keeps the project's board equal to the projection of the log.
 
+A shared project's journal is its shared memory, with structured decisions and the owner's approval
+rule: [mesh-shared-memory.md](mesh-shared-memory.md).
+
 There is no screen yet: the All projects board, *For you*, the intake settings and the member screens
 wait for their design round with the owner. Everything here is reached through the REST routes below
 and the work item routes, and the `mesh.project` event.
@@ -376,4 +379,4 @@ Left for later, low:
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-projects.md]] · [[mesh-daemon.md]] · [[people.md]] ·
-[[work-items.md]] · [[rest-api.md]] · [[mesh-coordination.md]]
+[[work-items.md]] · [[rest-api.md]] · [[mesh-coordination.md]] · [[mesh-shared-memory.md]]

@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import {
+  isRecord,
   type ClaudioEvent,
   type CreateJournalEntryRequest,
+  type JournalApproval,
+  type JournalChangeAction,
+  type JournalDecision,
   type JournalEntry,
   type JournalEntryKind,
+  type JournalEntryStatus,
   type JournalPage,
+  type JournalRejectedOption,
   type WorkItemActor,
   type WorkItemRef,
   type WorkItemSource,
@@ -31,6 +37,11 @@ import { PERSON, WorkItemError } from './work-item-validation.ts';
  * Three things write it: an item reaching `done` (once per item, whoever moved it), a memory
  * proposal addressed to the journal once a person approves it, and a person by hand. Every entry
  * records who wrote it and, when it needed one, who approved it.
+ *
+ * In a shared project the journal is the project's shared memory (docs/mesh-shared-memory.md): its
+ * decisions, notes and approved memory travel as ops of the shared log, and a decision or a memory
+ * entry binds once the approvals the owner's rule asks for are in. The rows are a copy of the
+ * projection, kept by `SharedMemory`; this class only knows which project is shared and its rule.
  */
 
 /**
@@ -43,6 +54,38 @@ export const JOURNAL_HANDOFF_BYTES = 16 * 1024;
 export const JOURNAL_ENTRY_MAX = 8_000;
 export const JOURNAL_PAGE_DEFAULT = 50;
 export const JOURNAL_PAGE_MAX = 200;
+/** A decision's title, in characters: the daemon's bound */
+export const JOURNAL_TITLE_MAX = 200;
+/** Options a decision rejected, and the items, chats and files it names, each: the daemon's bound */
+export const JOURNAL_LINKS_MAX = 32;
+const PATH_MAX = 1024;
+const CHAT_ID_MAX = 256;
+
+/** What the journal needs of the shared projects (docs/mesh-shared-memory.md) */
+export interface JournalSharing {
+  /**
+   * Null for a project that is not shared. Otherwise why this person cannot write its memory now (null
+   * when they can: a viewer, a removed member and a stopped mesh cannot), how many approvals the
+   * owner's rule asks for, and whether this person is an approver.
+   */
+  memoryPolicy(projectId: string): { refusal: { message: string; statusCode: 403 | 503 } | null; needed: number; approver: boolean } | null;
+  /** The shared ids of the entries that have one */
+  sharedEntryIds(entryIds: readonly string[]): Map<string, string>;
+}
+
+/** A shared entry as the rows hold it, read from the projection: every value checked, since another member wrote it */
+export interface SharedEntrySnapshot {
+  kind: Extract<JournalEntryKind, 'decision' | 'note' | 'memory'>;
+  text: string;
+  itemId: string | null;
+  documentPath: string | null;
+  decision: Omit<JournalDecision, 'supersededBy'> | null;
+  author: WorkItemActor;
+  createdAt: string;
+  status: JournalEntryStatus;
+  approvals: JournalApproval[];
+  approvalsNeeded: number;
+}
 
 export interface JournalServiceDeps {
   db: Db;
@@ -58,6 +101,8 @@ export interface JournalServiceDeps {
   lessons?: (projectId: string) => LessonSection;
   /** The memory index's search, to put the entries that match a run's item first; without it the handoff is newest first */
   search?: (query: MemorySearchQuery) => { hits: ReadonlyArray<{ ref: string; score: number }> };
+  /** Which projects are shared, and their approval rule; without it no project is */
+  shared?: JournalSharing;
 }
 
 /** What a run is about: the card or task it is handed the journal for */
@@ -105,6 +150,7 @@ export interface JournalWrite {
   proposalId?: string | null;
   documentPath?: string | null;
   sources?: WorkItemSource[];
+  decision?: Omit<JournalDecision, 'supersededBy'> | null;
 }
 
 interface EntryRow {
@@ -122,9 +168,19 @@ interface EntryRow {
   document_path: string | null;
   sources: string;
   created_at: string;
+  status: string;
+  decision: string | null;
+  supersedes: string | null;
+  approvals: string;
+  approvals_needed: number;
+  author_person: string | null;
 }
 
 const KINDS: Record<JournalEntryKind, true> = { closed: true, decision: true, memory: true, note: true };
+const STATUSES: Record<JournalEntryStatus, true> = { proposed: true, approved: true, superseded: true };
+/** What a decision's structure is made of in a request: any of these makes its text written out from them */
+const STRUCTURE = ['title', 'context', 'decided', 'rejected'] as const;
+const DECISION_ONLY = [...STRUCTURE, 'items', 'chats', 'files', 'supersedes'] as const;
 
 /** The search query for a run's item: its title, description and criteria, kept under the search's length cap */
 function topicQuery(topic: JournalTopic): string {
@@ -278,7 +334,9 @@ export class JournalService {
     const section = this.deps.lessons?.(projectId) ?? EMPTY_SECTION;
     const lead = section.text ? `${section.text}\n` : '';
     bytes += Buffer.byteLength(lead);
-    for (const row of rows) {
+    // A superseded decision is ranked down: after every entry that still holds, in the order given
+    const ordered = [...rows.filter((r) => r.status !== 'superseded'), ...rows.filter((r) => r.status === 'superseded')];
+    for (const row of ordered) {
       const line = this.render(this.entryOf(row));
       // Measured as the block writes it: an escaped `@` takes six bytes
       const size = Buffer.byteLength(escapeMentions(line)) + 1;
@@ -300,29 +358,167 @@ export class JournalService {
 
   // ---------- writing ----------
 
-  /** An entry a person writes by hand: a decision or a note. */
+  /**
+   * An entry a person writes by hand: a decision or a note. A decision may carry its structure
+   * (`title`, `context`, `decided`, `rejected`, the items, chats and files it names, the decision it
+   * supersedes); its text is then written out from it.
+   */
   create(projectId: string, input: CreateJournalEntryRequest): JournalEntry {
-    const body = input as Partial<CreateJournalEntryRequest> | undefined;
-    const kind = body?.kind ?? 'note';
+    const body = (isRecord(input) ? input : {}) as Partial<CreateJournalEntryRequest> & Record<string, unknown>;
+    const kind = body.kind ?? 'note';
     if (kind !== 'decision' && kind !== 'note') throw new WorkItemError('kind must be one of decision, note: closed and memory entries are written by Claudio', 400);
-    const itemId = body?.itemId ?? null;
+    const shared = this.deps.shared?.memoryPolicy(projectId) ?? null;
+    if (shared?.refusal) throw new WorkItemError(shared.refusal.message, shared.refusal.statusCode);
+    const itemId = body.itemId ?? null;
     if (itemId !== null) {
       if (typeof itemId !== 'string') throw new WorkItemError('itemId must be text', 400);
       const item = this.deps.item?.(itemId);
       if (this.deps.item && !item) throw new WorkItemError('work item not found', 404);
     }
-    return this.add(projectId, { kind, text: entryText(body?.text), itemId, author: PERSON, documentPath: documentPath(body?.documentPath) });
+    if (kind === 'note') {
+      const given = DECISION_ONLY.filter((field) => body[field] !== undefined && body[field] !== null);
+      if (given.length) throw new WorkItemError(`only a decision has ${given.join(', ')}`, 400);
+      return this.add(projectId, { kind, text: entryText(body.text), itemId, author: PERSON, documentPath: documentPath(body.documentPath) });
+    }
+    const decision = this.decisionOf(projectId, body);
+    const structured = STRUCTURE.some((field) => body[field] !== undefined && body[field] !== null);
+    const text = structured ? entryText(renderDecision(decision)) : entryText(body.text);
+    return this.add(projectId, { kind, text, itemId, author: PERSON, documentPath: documentPath(body.documentPath), decision });
   }
 
   /** Any entry, as Claudio writes it: the checks on the text and the path still hold. */
   add(projectId: string, input: JournalWrite): JournalEntry {
     if (!KINDS[input.kind]) throw new WorkItemError(`unknown journal entry kind: ${String(input.kind)}`, 400);
     const id = randomUUID();
-    this.insert(id, projectId, { ...input, text: entryText(input.text), documentPath: documentPath(input.documentPath) }, false);
+    const decision = input.kind === 'decision' ? (input.decision ?? decisionOfText(input.text)) : null;
+    // In a shared project a decision or a memory entry waits for the read of the projection, which says
+    // whether its approvals are in; anywhere else, and a note, binds when written
+    const shared = this.deps.shared?.memoryPolicy(projectId) ?? null;
+    const proposed = shared !== null && (input.kind === 'decision' || input.kind === 'memory');
+    this.insert(
+      id,
+      projectId,
+      { ...input, text: entryText(input.text), documentPath: documentPath(input.documentPath), decision },
+      false,
+      { status: proposed ? 'proposed' : 'approved', approvals: [], approvalsNeeded: proposed ? shared.needed : 0 },
+    );
     const entry = this.find(id);
     if (!entry) throw new Error('the journal entry was not persisted');
     this.announce(entry, 'added');
+    if (!shared && entry.status === 'approved' && decision?.supersedes) this.supersede(decision.supersedes);
     return entry;
+  }
+
+  /**
+   * A shared entry the projection holds, into the rows (`SharedMemory`): created when `entryId` is
+   * null, else its status, approvals and links brought to the projection's. An entry is never edited
+   * in the log, so its kind, text and author stay as first written.
+   */
+  applyShared(projectId: string, entryId: string | null, snap: SharedEntrySnapshot): JournalEntry {
+    const decision = snap.decision ? { ...snap.decision, rejected: snap.decision.rejected.map((r) => ({ ...r })) } : null;
+    if (entryId === null) {
+      const id = randomUUID();
+      this.insert(
+        id,
+        projectId,
+        { kind: snap.kind, text: snap.text, itemId: snap.itemId, author: snap.author, documentPath: snap.documentPath, decision },
+        false,
+        { status: snap.status, approvals: snap.approvals, approvalsNeeded: snap.approvalsNeeded, createdAt: snap.createdAt },
+      );
+      const entry = this.find(id);
+      if (!entry) throw new Error('the journal entry was not persisted');
+      this.announce(entry, 'added');
+      return entry;
+    }
+    const row = this.row(entryId);
+    if (!row) throw new WorkItemError('journal entry not found', 404);
+    const next = {
+      status: snap.status,
+      decision: decision ? JSON.stringify(decision) : null,
+      supersedes: decision?.supersedes ?? null,
+      approvals: JSON.stringify(snap.approvals),
+      approvals_needed: snap.approvalsNeeded,
+      item_id: snap.itemId,
+    };
+    const same = row.status === next.status && row.decision === next.decision && row.supersedes === next.supersedes && row.approvals === next.approvals && row.approvals_needed === next.approvals_needed && row.item_id === next.item_id;
+    if (!same) {
+      this.sql
+        .prepare('UPDATE journal_entries SET status = ?, decision = ?, supersedes = ?, approvals = ?, approvals_needed = ?, item_id = ? WHERE id = ?')
+        .run(next.status, next.decision, next.supersedes, next.approvals, next.approvals_needed, next.item_id, entryId);
+    }
+    const entry = this.find(entryId);
+    if (!entry) throw new Error('the journal entry is gone');
+    if (!same) this.announce(entry, 'updated');
+    return entry;
+  }
+
+  /** A shared entry whose create no longer counts (its author was removed before writing it) leaves the journal */
+  removeShared(entryId: string): void {
+    const entry = this.find(entryId);
+    if (!entry) return;
+    this.sql.prepare('DELETE FROM journal_entries WHERE id = ?').run(entryId);
+    this.announce(entry, 'removed');
+  }
+
+  /**
+   * What the memory search marks on its journal hits: each entry's status, and whether another member
+   * of a shared project wrote it. Entries that are gone are left out.
+   */
+  marks(entryIds: readonly string[]): Map<string, { status: JournalEntryStatus; teammate: boolean }> {
+    if (!entryIds.length) return new Map();
+    const rows = this.sql
+      .prepare('SELECT id, status, author_person FROM journal_entries WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(entryIds)) as unknown as Array<{ id: string; status: string; author_person: string | null }>;
+    return new Map(rows.map((r) => [r.id, { status: statusOf(r.status), teammate: r.author_person !== null }]));
+  }
+
+  /** A decision's structure from a request, checked: the decision it supersedes is one of this project's */
+  private decisionOf(projectId: string, body: Partial<CreateJournalEntryRequest> & Record<string, unknown>): Omit<JournalDecision, 'supersededBy'> {
+    const decided = optionalText(body.decided, 'decided') ?? '';
+    const base = decided || (typeof body.text === 'string' ? body.text.trim() : '');
+    if (!base) throw new WorkItemError('a decision needs text or decided', 400);
+    const title = body.title === undefined || body.title === null ? firstLine(base) : titleOf(body.title);
+    const rejected = listOf(body.rejected, 'rejected').map((r, i): JournalRejectedOption => {
+      if (!isRecord(r)) throw new WorkItemError(`rejected[${String(i)}] must be { option, why }`, 400);
+      const option = optionalText(r.option, `rejected[${String(i)}].option`);
+      if (!option) throw new WorkItemError(`rejected[${String(i)}].option is required`, 400);
+      return { option, why: optionalText(r.why, `rejected[${String(i)}].why`) ?? null };
+    });
+    const items = listOf(body.items, 'items').map((id, i) => {
+      if (typeof id !== 'string') throw new WorkItemError(`items[${String(i)}] must be the id of a work item`, 400);
+      if (this.deps.item && !this.deps.item(id)) throw new WorkItemError(`items[${String(i)}]: work item not found`, 404);
+      return id;
+    });
+    const chats = listOf(body.chats, 'chats').map((id, i) => {
+      if (typeof id !== 'string' || !id || id.length > CHAT_ID_MAX || /\p{Cc}/u.test(id)) throw new WorkItemError(`chats[${String(i)}] must be a chat id`, 400);
+      return id;
+    });
+    const files = listOf(body.files, 'files').map((path, i) => {
+      const clean = documentPath(path);
+      if (!clean || clean.length > PATH_MAX) throw new WorkItemError(`files[${String(i)}] must be a path inside the project`, 400);
+      return clean;
+    });
+    let supersedes: string | null = null;
+    if (body.supersedes !== undefined && body.supersedes !== null) {
+      if (typeof body.supersedes !== 'string') throw new WorkItemError('supersedes must be the id of a decision', 400);
+      const old = this.row(body.supersedes);
+      if (!old || old.project_id !== projectId) throw new WorkItemError('supersedes: no decision of this project has that id', 404);
+      if (old.kind !== 'decision') throw new WorkItemError('supersedes: a decision supersedes a decision', 400);
+      supersedes = old.id;
+    }
+    return { title, context: optionalText(body.context, 'context') ?? '', decided: base, rejected, items: [...new Set(items)], chats: [...new Set(chats)], files: [...new Set(files)], supersedes };
+  }
+
+  /** A decision of a project that is not shared, replaced by an approved one */
+  private supersede(entryId: string): void {
+    const result = this.sql.prepare("UPDATE journal_entries SET status = 'superseded' WHERE id = ? AND kind = 'decision' AND status <> 'superseded'").run(entryId);
+    if (Number(result.changes) === 0) return;
+    const entry = this.find(entryId);
+    if (entry) this.announce(entry, 'updated');
+  }
+
+  private row(entryId: string): EntryRow | null {
+    return (this.sql.prepare('SELECT * FROM journal_entries WHERE id = ?').get(entryId) as EntryRow | undefined) ?? null;
   }
 
   /**
@@ -348,6 +544,7 @@ export class JournalService {
   remove(entryId: string): JournalEntry {
     const entry = this.find(entryId);
     if (!entry) throw new WorkItemError('journal entry not found', 404);
+    if (entry.sharedId) throw new WorkItemError("a shared project's memory keeps every entry: write a decision that supersedes it instead", 409);
     this.sql.prepare('DELETE FROM journal_entries WHERE id = ?').run(entryId);
     this.announce(entry, 'removed');
     return entry;
@@ -369,12 +566,20 @@ export class JournalService {
   // ---------- rows ----------
 
   /** False when `ignoreDuplicate` swallowed a second `closed` entry for the same item. */
-  private insert(id: string, projectId: string, input: JournalWrite, ignoreDuplicate: boolean): boolean {
+  private insert(
+    id: string,
+    projectId: string,
+    input: JournalWrite,
+    ignoreDuplicate: boolean,
+    state: { status: JournalEntryStatus; approvals: JournalApproval[]; approvalsNeeded: number; createdAt?: string } = { status: 'approved', approvals: [], approvalsNeeded: 0 },
+  ): boolean {
+    const decision = input.decision ?? null;
     const result = this.sql
       .prepare(
         `INSERT ${ignoreDuplicate ? 'OR IGNORE ' : ''}INTO journal_entries (id, project_id, kind, text, item_id, author_kind, author_role,
-           approved_by_kind, approved_by_role, proposal_id, document_path, sources, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           approved_by_kind, approved_by_role, proposal_id, document_path, sources, created_at,
+           status, decision, supersedes, approvals, approvals_needed, author_person)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -389,42 +594,83 @@ export class JournalService {
         input.proposalId ?? null,
         input.documentPath ?? null,
         JSON.stringify(input.sources ?? []),
-        new Date().toISOString(),
+        state.createdAt ?? new Date().toISOString(),
+        state.status,
+        decision ? JSON.stringify(decision) : null,
+        decision?.supersedes ?? null,
+        JSON.stringify(state.approvals),
+        state.approvalsNeeded,
+        input.author.person ?? null,
       );
     return Number(result.changes) > 0;
   }
 
   private entryOf(row: EntryRow): JournalEntry {
+    const status = statusOf(row.status);
+    const approvals = approvalsOf(row.approvals);
+    const kind = (KINDS[row.kind as JournalEntryKind] ? row.kind : 'note') as JournalEntryKind;
+    const sharedId = this.deps.shared?.sharedEntryIds([row.id]).get(row.id) ?? null;
+    const policy = status === 'proposed' ? (this.deps.shared?.memoryPolicy(row.project_id) ?? null) : null;
     return {
       id: row.id,
       projectId: row.project_id,
-      kind: (KINDS[row.kind as JournalEntryKind] ? row.kind : 'note') as JournalEntryKind,
+      kind,
       text: row.text,
       itemId: row.item_id,
       item: row.item_id ? (this.deps.item?.(row.item_id) ?? null) : null,
-      author: actorOf(row.author_kind, row.author_role),
+      author: actorOf(row.author_kind, row.author_role, row.author_person),
       approvedBy: row.approved_by_kind ? actorOf(row.approved_by_kind, row.approved_by_role) : null,
       proposalId: row.proposal_id,
       documentPath: row.document_path,
       sources: sourcesOf(row.sources),
       createdAt: row.created_at,
+      status,
+      decision: kind === 'decision' ? this.decisionFrom(row) : null,
+      approvals,
+      approvalsNeeded: row.approvals_needed,
+      // This person's approval carries no `person`: it is theirs
+      mayApprove: Boolean(policy && !policy.refusal && policy.approver && sharedId && !approvals.some((a) => a.by.kind === 'person' && !a.by.person)),
+      sharedId,
     };
   }
 
-  /** One entry as a flow run reads it: when, what kind, the item's key, then the text. */
+  /** A decision's stored structure, with the approved decisions that replaced it; a decision written before structure had none */
+  private decisionFrom(row: EntryRow): JournalDecision {
+    const stored = parseDecision(row.decision) ?? decisionOfText(row.text);
+    const by = this.sql
+      .prepare("SELECT id FROM journal_entries WHERE supersedes = ? AND kind = 'decision' AND status <> 'proposed' ORDER BY seq")
+      .all(row.id) as unknown as Array<{ id: string }>;
+    return { ...stored, supersededBy: by.map((r) => r.id) };
+  }
+
+  /**
+   * One entry as a flow run reads it: when, what kind, the item's key, who when it is not this
+   * person, whether it binds, then the text.
+   */
   private render(entry: JournalEntry): string {
     const day = entry.createdAt.slice(0, 10);
     const key = entry.item ? ` ${entry.item.key}` : '';
-    const who = entry.author.kind === 'agent' ? ` (${entry.author.role ?? 'agent'})` : '';
+    const marks = [
+      ...(entry.author.kind === 'agent' ? [entry.author.role ?? 'agent'] : []),
+      ...(entry.author.person ? ['by a teammate'] : []),
+      ...(entry.status === 'proposed' ? ['proposed, not binding yet'] : []),
+      ...(entry.status === 'superseded' ? ['superseded: do not act on it'] : []),
+    ];
+    const who = marks.length ? ` (${marks.join('; ')})` : '';
     const doc = entry.documentPath ? ` [${entry.documentPath}]` : '';
     const text = entry.text.trim().replace(/\n/g, '\n  ');
     return `- ${day} ${entry.kind}${key}${who}${doc}: ${text}`;
   }
 
-  private announce(entry: JournalEntry, action: 'added' | 'removed'): void {
+  private announce(entry: JournalEntry, action: JournalChangeAction): void {
+    const titles: Record<JournalChangeAction, string> = {
+      added: `Journal: ${entry.kind} entry added`,
+      updated: `Journal: ${entry.kind} entry ${entry.status}`,
+      removed: `Journal: ${entry.kind} entry removed`,
+    };
     this.deps.emit?.({
       type: 'journal.changed',
-      title: action === 'added' ? `Journal: ${entry.kind} entry added` : `Journal: ${entry.kind} entry removed`,
+      title: titles[action],
       projectId: entry.projectId,
       entryId: entry.id,
       action,
@@ -456,6 +702,15 @@ function documentPath(value: unknown): string | null {
   }
 }
 
+/** A path another member wrote, as {@link documentPath} would store it; null when it is not one */
+export function journalDocumentPath(value: unknown): string | null {
+  try {
+    return documentPath(value);
+  } catch {
+    return null;
+  }
+}
+
 function pageLimit(value: unknown): number {
   if (value === undefined || value === '') return JOURNAL_PAGE_DEFAULT;
   const n = Number(value);
@@ -477,4 +732,86 @@ function sourcesOf(json: string): WorkItemSource[] {
   } catch {
     return [];
   }
+}
+
+function statusOf(value: string): JournalEntryStatus {
+  return STATUSES[value as JournalEntryStatus] ? (value as JournalEntryStatus) : 'approved';
+}
+
+function approvalsOf(json: string): JournalApproval[] {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((a): JournalApproval[] =>
+      isRecord(a) && isRecord(a.by) && typeof a.at === 'string'
+        ? [{ by: actorOf(typeof a.by.kind === 'string' ? a.by.kind : null, null, typeof a.by.person === 'string' ? a.by.person : null), at: a.at }]
+        : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+function parseDecision(json: string | null): Omit<JournalDecision, 'supersededBy'> | null {
+  if (!json) return null;
+  try {
+    const d = JSON.parse(json) as unknown;
+    if (!isRecord(d)) return null;
+    const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    return {
+      title: typeof d.title === 'string' ? d.title : '',
+      context: typeof d.context === 'string' ? d.context : '',
+      decided: typeof d.decided === 'string' ? d.decided : '',
+      rejected: Array.isArray(d.rejected)
+        ? d.rejected.flatMap((r): JournalRejectedOption[] => (isRecord(r) && typeof r.option === 'string' ? [{ option: r.option, why: typeof r.why === 'string' ? r.why : null }] : []))
+        : [],
+      items: strings(d.items),
+      chats: strings(d.chats),
+      files: strings(d.files),
+      supersedes: typeof d.supersedes === 'string' ? d.supersedes : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The structure of a decision written as plain text: its first line is its title, the text what was decided */
+function decisionOfText(text: string): Omit<JournalDecision, 'supersededBy'> {
+  return { title: firstLine(text), context: '', decided: text.trim(), rejected: [], items: [], chats: [], files: [], supersedes: null };
+}
+
+/** A decision written out, as its entry's text: what the handoff and the memory search read */
+export function renderDecision(d: Pick<JournalDecision, 'title' | 'context' | 'decided' | 'rejected'>): string {
+  const parts = [d.title.trim()];
+  if (d.decided.trim() && d.decided.trim() !== d.title.trim()) parts.push(`Decided: ${d.decided.trim()}`);
+  if (d.context.trim()) parts.push(`Context: ${d.context.trim()}`);
+  if (d.rejected.length) parts.push(['Rejected:', ...d.rejected.map((r) => `- ${r.option.trim()}${r.why?.trim() ? `: ${r.why.trim()}` : ''}`)].join('\n'));
+  return parts.join('\n\n');
+}
+
+function firstLine(text: string): string {
+  const line = text.trim().split('\n')[0]?.replace(/\s+/g, ' ').trim() ?? '';
+  return line.length > JOURNAL_TITLE_MAX ? `${line.slice(0, JOURNAL_TITLE_MAX - 1)}…` : line;
+}
+
+function titleOf(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) throw new WorkItemError('title must be text', 400);
+  const title = value.trim();
+  if (title.length > JOURNAL_TITLE_MAX || /\p{Cc}/u.test(title)) throw new WorkItemError(`title is one line of at most ${String(JOURNAL_TITLE_MAX)} characters`, 400);
+  return title;
+}
+
+function optionalText(value: unknown, field: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new WorkItemError(`${field} must be text`, 400);
+  const text = value.trim();
+  if (text.length > JOURNAL_ENTRY_MAX) throw new WorkItemError(`${field} is longer than ${String(JOURNAL_ENTRY_MAX)} characters`, 400);
+  return text || null;
+}
+
+function listOf(value: unknown, field: string): unknown[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new WorkItemError(`${field} must be a list`, 400);
+  if (value.length > JOURNAL_LINKS_MAX) throw new WorkItemError(`${field} holds at most ${String(JOURNAL_LINKS_MAX)}`, 400);
+  return value;
 }

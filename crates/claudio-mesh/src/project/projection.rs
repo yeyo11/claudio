@@ -13,9 +13,15 @@
 //!   expiry is shown, not applied, so the projection does not depend on the time it is read.
 //! - **Milestones** are last-writer-wins per field, as items are; **intakes** last-writer-wins per
 //!   person.
+//! - **Memory entries** (plan §6.2) are never edited. A decision or a memory entry is `approved` once
+//!   as many approvers as the rule at its entry asks for have approved it, its author counting when
+//!   they are one; `proposed` until then. A note needs no approval. An approved decision that
+//!   `supersedes` another marks that one `superseded`. All of it is worked out when read, from the
+//!   set of approvals held, so the order they came in does not matter.
 //! - **Validation when applied** ([`verdict`]): an op counts only if its person was a member at the
 //!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done nor
-//!   an intake. An `item.create` also follows the owner's intake policy at that entry. An authentic
+//!   an intake nor write or approve memory. An `item.create` also follows the owner's intake policy at
+//!   that entry, and an `entry.approve` the approval rule there. An authentic
 //!   op that fails is kept in the log and left out here. After its person's removal, an op counts
 //!   within the heads the removal recorded, or at most [`MAX_PAST_HEADS`] past one of them with a
 //!   clock before the removal's.
@@ -86,6 +92,17 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
     }
     match &op.body {
         Body::Intake { .. } if op.chat.is_some() => Verdict::Excluded("intake-by-a-chat"),
+        // Nothing an agent proposes enters shared memory until a person approves it (plan §6.2): an
+        // agent's proposal stays on its device, and the person who approves it writes the entry
+        Body::EntryCreate { .. } if op.chat.is_some() => Verdict::Excluded("memory-by-a-chat"),
+        Body::EntryApprove { .. } if op.chat.is_some() => Verdict::Excluded("approval-by-a-chat"),
+        Body::EntryApprove { .. } => {
+            if chain.approval_at(pos).may_approve(&op.person.0, chain.owner()) {
+                Verdict::Effective
+            } else {
+                Verdict::Excluded("not-an-approver")
+            }
+        }
         Body::ItemCreate { .. } => {
             let policy = chain.policy_at(pos);
             if !policy.agents && op.chat.is_some() {
@@ -168,6 +185,61 @@ struct IntakeReg {
 }
 
 #[derive(Clone, Debug)]
+struct EntryMade {
+    key: Key,
+    author: Author,
+    fields: Vec<(String, String)>,
+    /// The author is an approver at the entry their op names: writing it is their approval
+    approves: bool,
+    /// Approvals the rule there asks for
+    required: u8,
+}
+
+#[derive(Clone, Debug, Default)]
+struct EntryAcc {
+    created: Option<EntryMade>,
+    /// Each approver's first approval
+    approvals: BTreeMap<String, (Key, Author)>,
+}
+
+impl EntryAcc {
+    fn field(&self, f: &str) -> Option<Value> {
+        let made = self.created.as_ref()?;
+        made.fields.iter().find(|(k, _)| k == f).map(|(_, v)| parse(v))
+    }
+
+    fn kind(&self) -> Option<String> {
+        self.field("kind").and_then(|v| v.as_str().map(str::to_string))
+    }
+
+    /// Who approved it, oldest first: its author when they approve, then every other approver
+    fn approvers(&self) -> Vec<(&Key, &Author)> {
+        let Some(made) = &self.created else { return Vec::new() };
+        let mut out: Vec<(&Key, &Author)> = Vec::new();
+        if made.approves {
+            out.push((&made.key, &made.author));
+        }
+        let mut rest: Vec<(&Key, &Author)> = self
+            .approvals
+            .iter()
+            .filter(|(person, _)| !(made.approves && **person == made.author.person))
+            .map(|(_, (k, a))| (k, a))
+            .collect();
+        rest.sort_by(|a, b| a.0.cmp(b.0));
+        out.extend(rest);
+        out
+    }
+
+    fn approved(&self) -> bool {
+        match &self.created {
+            None => false,
+            Some(_) if self.kind().as_deref() == Some("note") => true,
+            Some(made) => self.approvers().len() >= usize::from(made.required),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 struct ClaimReg {
     key: Key,
     claim: Option<(Option<String>, u64)>,
@@ -182,6 +254,8 @@ pub struct Projection {
     milestones: BTreeMap<String, MilestoneAcc>,
     /// Per person
     intake: BTreeMap<String, IntakeReg>,
+    /// The project's memory entries, by id
+    entries: BTreeMap<String, EntryAcc>,
     pub effective: usize,
     pub excluded: usize,
     pub waiting: usize,
@@ -278,6 +352,29 @@ impl Projection {
                 Self::set_milestone(acc, field, &key, value);
                 None
             }
+            Body::EntryCreate { fields } => {
+                let rule =
+                    chain.position_of(&op.members.0).map(|pos| chain.approval_at(pos)).unwrap_or_default();
+                let approves = rule.may_approve(&op.person.0, chain.owner());
+                self.entries.entry(id.to_string()).or_default().created = Some(EntryMade {
+                    key,
+                    author,
+                    fields: fields.clone(),
+                    approves,
+                    required: rule.required,
+                });
+                None
+            }
+            Body::EntryApprove { entry } => {
+                let acc = self.entries.entry(entry.0.clone()).or_default();
+                match acc.approvals.get(&op.person.0) {
+                    Some((old, _)) if *old <= key => {}
+                    _ => {
+                        acc.approvals.insert(op.person.0.clone(), (key, author));
+                    }
+                }
+                None
+            }
             Body::Intake { mode, agent, device } => {
                 let reg = IntakeReg {
                     key,
@@ -303,6 +400,80 @@ impl Projection {
                 acc.fields.insert(field.to_string(), (key.clone(), value.to_string()));
             }
         }
+    }
+
+    /// Whether a memory entry was written by an op that counts.
+    pub fn has_entry(&self, entry: &str) -> bool {
+        self.entries.get(entry).is_some_and(|a| a.created.is_some())
+    }
+
+    /// A memory entry's kind, once it was written by an op that counts.
+    pub fn entry_kind(&self, entry: &str) -> Option<String> {
+        self.entries.get(entry).and_then(EntryAcc::kind)
+    }
+
+    /// The project's memory entries as JSON, in the order they were written, each with its status.
+    fn entries_json(&self) -> Vec<Value> {
+        // An approved decision supersedes the decision it names
+        let mut superseded: BTreeMap<&str, Vec<(&Key, &str)>> = BTreeMap::new();
+        for (id, acc) in &self.entries {
+            let Some(made) = &acc.created else { continue };
+            if acc.kind().as_deref() != Some("decision") || !acc.approved() {
+                continue;
+            }
+            if let Some(Value::String(old)) = acc.field("supersedes")
+                && old != *id
+                && self.entry_kind(&old).as_deref() == Some("decision")
+            {
+                let (k, _) = self.entries.get_key_value(old.as_str()).expect("checked above");
+                superseded.entry(k.as_str()).or_default().push((&made.key, id.as_str()));
+            }
+        }
+        let mut out: Vec<(&Key, Value)> = self
+            .entries
+            .iter()
+            .filter_map(|(id, acc)| {
+                let made = acc.created.as_ref()?;
+                let note = acc.kind().as_deref() == Some("note");
+                let by = superseded.get(id.as_str()).map(|l| {
+                    let mut l = l.clone();
+                    l.sort();
+                    l.into_iter().map(|(_, i)| i.to_string()).collect::<Vec<_>>()
+                });
+                let status = match (&by, acc.approved()) {
+                    (Some(_), _) => "superseded",
+                    (None, true) => "approved",
+                    (None, false) => "proposed",
+                };
+                let approvals: Vec<Value> = if note {
+                    Vec::new()
+                } else {
+                    acc.approvers()
+                        .into_iter()
+                        .map(|(k, a)| {
+                            json!({"person": a.person, "device": a.device, "atMs": k.0.at_ms, "op": k.2})
+                        })
+                        .collect()
+                };
+                let fields: serde_json::Map<String, Value> =
+                    made.fields.iter().map(|(f, v)| (f.clone(), parse(v))).collect();
+                Some((
+                    &made.key,
+                    json!({
+                        "id": id,
+                        "fields": fields,
+                        "createdBy": made.author.json(),
+                        "createdMs": made.key.0.at_ms,
+                        "status": status,
+                        "required": if note { 0 } else { made.required },
+                        "approvals": approvals,
+                        "supersededBy": by.unwrap_or_default(),
+                    }),
+                ))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(b.0));
+        out.into_iter().map(|(_, v)| v).collect()
     }
 
     /// Whether a milestone was created by an op that counts.
@@ -494,6 +665,7 @@ impl Projection {
             "messages": messages,
             "milestones": milestones.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
             "intake": intake,
+            "memory": self.entries_json(),
         })
     }
 

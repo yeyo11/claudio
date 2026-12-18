@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T03:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-18T23:59:00Z
 tags:
     - memory
     - search
@@ -144,12 +144,14 @@ lines or 25 KB of `MEMORY.md`; topic files on demand).
 ## What is not here yet
 
 - A search box in the web UI and the command palette; it waits for its design round.
-- Structured decisions with `supersedes`, memory shared between people and devices, and the
-  proposal-by-proposal promotion between levels: later phases of the plan.
+- Promotion proposal by proposal between levels: a later phase of the plan. Structured decisions
+  with `supersedes` and a shared project's memory are built ([mesh-shared-memory.md](mesh-shared-memory.md)):
+  a shared entry is indexed as the project's own, and the core marks each journal hit with its
+  `status` and `teammate`, a superseded decision keeping a quarter of its score.
 - Embeddings. Keyword search is the baseline for a project's own vocabulary; a vector leg can be fused
   by rank later.
 
 ## Related
 
 [[reports/memory-search-s5.md]] · [[claudio-mcp-server.md]] · [[rest-api.md]] · [[team-and-flow.md]] ·
-[[lessons.md]] · [[projects.md]] · [[knowledge-base.md]]
+[[lessons.md]] · [[projects.md]] · [[knowledge-base.md]] · [[mesh-shared-memory.md]]

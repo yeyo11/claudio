@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { WorkItemActor, WorkItemCause, WorkItemLink, WorkItemStatus } from '@claudio/shared';
-import { Db, WORK_ITEMS_SCHEMA_VERSION, migrate } from '../src/db.ts';
+import { Db, SHARED_MILESTONES_SCHEMA_VERSION, WORK_ITEMS_SCHEMA_VERSION, migrate } from '../src/db.ts';
 import type { ClaudioEventInput } from '../src/events.ts';
 import { WorkItemError, WorkItemService, type WorkItemLinkState, type WorkItemProject } from '../src/work-items.ts';
 import { CRITERION_MAX, DESCRIPTION_MAX, MILESTONE_DESCRIPTION_MAX } from '../src/work-item-validation.ts';
@@ -1103,13 +1103,9 @@ test('an item is found by its key in any case, in whichever project holds that p
 test('the single assignee folds into the list on upgrade, with the members a shared item had', () => {
   const config = tempConfig();
   mkdirSync(config.dataDir, { recursive: true });
-  // Every migration but the last two: the fold and the shared milestones and intake
-  const fresh = new DatabaseSync(':memory:');
-  migrate(fresh);
-  const latest = (fresh.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  fresh.close();
+  // Every migration before the fold and the shared milestones and intake
   const raw = new DatabaseSync(join(config.dataDir, 'wrapper.db'));
-  migrate(raw, latest - 2);
+  migrate(raw, SHARED_MILESTONES_SCHEMA_VERSION - 2);
   const insert = raw.prepare(
     `INSERT INTO work_items (id, project_id, number, type, title, description, status, priority, assignee_kind, assignee_role, rank, created_at, updated_at, assignees)
      VALUES (?, 'p1', ?, 'task', ?, '', 'todo', 'medium', ?, ?, ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', ?)`,

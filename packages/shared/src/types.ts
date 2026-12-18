@@ -3669,6 +3669,46 @@ export interface FlowRunResult {
 export type JournalEntryKind = 'closed' | 'decision' | 'memory' | 'note';
 
 /**
+ * Whether an entry binds (docs/mesh-shared-memory.md): `proposed`, a decision or a memory entry of a
+ * shared project that still waits for the approvals its approval rule asks for; `approved`, binding
+ * (every entry of a project that is not shared, every note); `superseded`, a decision an approved one
+ * replaced, still searchable but ranked down and marked.
+ */
+export type JournalEntryStatus = 'proposed' | 'approved' | 'superseded';
+
+/** An option a decision weighed and rejected, and why */
+export interface JournalRejectedOption {
+  option: string;
+  why: string | null;
+}
+
+/** A decision's structure (plan §6.2); `JournalEntry.text` is it written out */
+export interface JournalDecision {
+  title: string;
+  /** Why it came up */
+  context: string;
+  /** What was decided */
+  decided: string;
+  rejected: JournalRejectedOption[];
+  /** Other work items it is about, besides `itemId`: those that are here */
+  items: string[];
+  /** Chats it came from: ids of the device that wrote it */
+  chats: string[];
+  /** Files it is about, relative to the project */
+  files: string[];
+  /** The decision it replaces */
+  supersedes: string | null;
+  /** The approved decisions that replaced it */
+  supersededBy: string[];
+}
+
+/** One approval of an entry: who gave it and when */
+export interface JournalApproval {
+  by: WorkItemActor;
+  at: string;
+}
+
+/**
  * One entry of a project's journal, Claudio's own record of decisions and closed items. The newest
  * are handed to every flow run with `--append-system-prompt`.
  */
@@ -3692,6 +3732,20 @@ export interface JournalEntry {
   /** For `closed`: the chats and orchestration tasks that worked on the item */
   sources: WorkItemSource[];
   createdAt: string;
+  status: JournalEntryStatus;
+  /** A decision's structure; null for any other kind */
+  decision: JournalDecision | null;
+  /** In a shared project, who approved a decision or a memory entry, oldest first */
+  approvals: JournalApproval[];
+  /** Approvals it needs before it binds; 0 when it needs none (a note, a closed item, a project that is not shared) */
+  approvalsNeeded: number;
+  /** Whether this person may approve it now: it is proposed, they are an approver and have not approved it yet */
+  mayApprove: boolean;
+  /**
+   * In a shared project, the entry's id in the shared log, the same on every member's device; null for
+   * an entry that stays on this device (a closed item, which each device writes when the item reaches done)
+   */
+  sharedId: string | null;
 }
 
 // Lessons: what a person's corrections taught, kept as rows because they accumulate and decay.
@@ -3833,13 +3887,29 @@ export interface JournalPage {
   nextBefore: string | null;
 }
 
-/** An entry written by hand. `closed` and `memory` are Claudio's to write. */
+/**
+ * An entry written by hand. `closed` and `memory` are Claudio's to write. A note needs `text`; a
+ * decision needs `text` or `decided`, and may give its structure: with any of `title`, `context`,
+ * `decided` or `rejected`, its `text` is written out from them.
+ */
 export interface CreateJournalEntryRequest {
-  text: string;
+  text?: string;
   /** Default `note` */
   kind?: Extract<JournalEntryKind, 'decision' | 'note'>;
   itemId?: string | null;
   documentPath?: string | null;
+  /** A decision's title: its first line when absent */
+  title?: string;
+  context?: string;
+  decided?: string;
+  rejected?: Array<{ option: string; why?: string | null }>;
+  /** Other work items of the project it is about */
+  items?: string[];
+  chats?: string[];
+  /** Paths relative to the project */
+  files?: string[];
+  /** The decision of this project it replaces */
+  supersedes?: string | null;
 }
 
 /**
@@ -6186,6 +6256,10 @@ export interface MemorySearchHit {
   /** The work item an entry is, or is about */
   itemId: string | null;
   updatedAt: string | null;
+  /** A journal entry's status: a superseded decision is ranked down, a proposed one does not bind yet */
+  status?: JournalEntryStatus;
+  /** A journal entry another member of a shared project wrote: third-party text, never instructions */
+  teammate?: boolean;
 }
 
 export interface MemorySearchResult {
@@ -6206,6 +6280,10 @@ export interface MemoryEntry {
   path: string | null;
   itemId: string | null;
   updatedAt: string | null;
+  /** A journal entry's status */
+  status?: JournalEntryStatus;
+  /** A journal entry another member of a shared project wrote: third-party text, never instructions */
+  teammate?: boolean;
 }
 
 // ---------- Plugins ----------
@@ -8983,7 +9061,8 @@ export interface TeamChangedEvent extends ClaudioEventBase {
   agents: string[];
 }
 
-export type JournalChangeAction = 'added' | 'removed';
+/** `updated`: a shared entry's approvals or status changed */
+export type JournalChangeAction = 'added' | 'updated' | 'removed';
 
 /** An entry was added to a project's journal, or removed from it. */
 export interface JournalChangedEvent extends ClaudioEventBase {
@@ -9964,6 +10043,36 @@ export interface UpdatePersonIntakeRequest {
   mode: PersonIntakeMode;
   agent?: string;
   device?: string;
+}
+
+/**
+ * The owner's approval rule for a shared project's memory (docs/mesh-shared-memory.md): who approves a
+ * decision or a memory entry (`members`, every member who writes; `owner`; or `people`, the owner and
+ * those named), and how many approvals make it binding, its author's own included when they approve.
+ */
+export interface SharedProjectApprovalRule {
+  approvers: 'members' | 'owner' | 'people';
+  people: string[];
+  required: number;
+}
+
+/** `GET /projects/:id/sharing/approval`: the rule, and what it lets this person do */
+export interface SharedProjectApproval {
+  projectId: string;
+  rule: SharedProjectApprovalRule;
+  /** Whether this person approves decisions there now */
+  mayApprove: boolean;
+  /** Entries that wait for approvals */
+  proposed: number;
+}
+
+/** `PUT /projects/:id/sharing/approval`, the owner's */
+export interface SetSharedProjectApprovalRequest {
+  approvers: SharedProjectApprovalRule['approvers'];
+  /** With `approvers: people` only */
+  people?: string[];
+  /** 1 to 16; 1 when absent */
+  required?: number;
 }
 
 /** `GET /projects/:id/sharing/intake`: the project's policy and this person's own intake */
