@@ -376,6 +376,8 @@ impl Daemon {
                 project::refs::round(self, &p.project).await
             }
             "project.syncStatus" => self.project_sync_status(params(p)?),
+            "project.signal" => self.project_signal(params(p)?),
+            "project.leave" => self.project_leave(params(p)?).await,
             m if m.starts_with("project.") => self.project_call(m, p),
             "forward.open" | "forward.accept" => Err(RpcError::app(
                 "bad-params",
@@ -1948,6 +1950,85 @@ impl Daemon {
         Ok(self.sync.status_json(self, &id, remote))
     }
 
+    /// `project.signal`: an ephemeral message of the core's (phase 4's claims: a claim, its renewals,
+    /// a refusal) to the live sessions of the project's current members, or of one of them. Never
+    /// logged, never relayed: a lost one is what the claims' TTL is for. Only a member who writes
+    /// sends one.
+    fn project_signal(&self, p: SignalParams) -> RpcResult {
+        let me = self.project_me()?;
+        let id = p.project.trim().to_ascii_lowercase();
+        if p.payload.len() > project::live::MAX_SIGNAL {
+            return Err(RpcError::params(format!("payload: at most {} bytes", project::live::MAX_SIGNAL)));
+        }
+        let to = p.to.map(|t| t.trim().to_ascii_lowercase());
+        if let Some(t) = &to
+            && (t.len() != 64 || !t.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(RpcError::params("to: a person id"));
+        }
+        let role = self
+            .with_projects(|ps| ps.get(&id).map(|p| p.chain().role_now(&me.person)))
+            .ok_or_else(|| RpcError::app("no-such-project", "no such project"))?;
+        match role {
+            None => return Err(RpcError::app("not-a-member", "this person is not a member of the project")),
+            Some(r) if !r.writes() => return Err(RpcError::app("forbidden", "a viewer sends nothing")),
+            Some(_) => {}
+        }
+        let devices = self.sync.live.signal(self, &id, &p.payload, to.as_deref());
+        Ok(json!({"devices": devices}))
+    }
+
+    /// A signal from a live peer whose person is a member of the project now: handed to the core
+    /// with who sent it, as the session's handshake and certificate established it.
+    pub(crate) fn project_signal_in(
+        &self,
+        project: &str,
+        person: &str,
+        device: &str,
+        device_name: &str,
+        payload: String,
+    ) {
+        let person_name = self.with_projects(|ps| {
+            let p = ps.get(project)?;
+            p.chain()
+                .members_json()
+                .into_iter()
+                .find(|m| m["person"] == json!(person))
+                .and_then(|m| m["name"].as_str().map(str::to_string))
+        });
+        self.emit(
+            "project.signal",
+            json!({
+                "project": project,
+                "person": person,
+                "personName": person_name.unwrap_or_default(),
+                "device": device,
+                "deviceName": device_name,
+                "payload": payload,
+            }),
+        );
+    }
+
+    /// A live session with a member's device opened or closed: the core renews its claims and sends
+    /// what waits for that person when one opens.
+    pub(crate) fn project_peer(&self, device: &str, person: &str, name: &str, up: bool) {
+        self.emit("project.peer", json!({"device": device, "person": person, "name": name, "up": up}));
+    }
+
+    /// `project.leave`: after any refs round of the project, so none writes into what is removed;
+    /// then the sync layer forgets it and every live session is checked again, so a peer this
+    /// device shared nothing else with is closed.
+    async fn project_leave(&self, p: project::ProjectParams) -> RpcResult {
+        let me = self.project_me()?;
+        let id = p.project.trim().to_ascii_lowercase();
+        let lock = self.sync.round_lock(&id);
+        let _round = lock.lock().await;
+        let answer = self.projects.lock().unwrap().leave(&me, &id)?;
+        self.sync.forget(&id);
+        self.sync.live.recheck(self);
+        Ok(answer)
+    }
+
     /// The shared projects, under their lock (a leaf: take no other lock inside).
     pub(crate) fn with_projects<R>(&self, f: impl FnOnce(&mut Projects) -> R) -> R {
         f(&mut self.projects.lock().unwrap())
@@ -2236,6 +2317,15 @@ pub(crate) fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr 
         addr = addr.with_relay_url(r);
     }
     addr
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SignalParams {
+    project: String,
+    payload: String,
+    #[serde(default)]
+    to: Option<String>,
 }
 
 #[derive(Deserialize)]

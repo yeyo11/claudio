@@ -34,6 +34,9 @@ export const CLAUDIO_MCP_READ_TOOL_NAMES = [
   'get_schedule_runs',
   'preview_schedule',
   'run_query',
+  'mesh_claims',
+  'mesh_inbox',
+  'mesh_presence',
 ] as const;
 
 export type ClaudioMcpReadToolName = (typeof CLAUDIO_MCP_READ_TOOL_NAMES)[number];
@@ -81,6 +84,10 @@ export const CLAUDIO_MCP_WRITE_TOOL_NAMES = [
   'update_schedule',
   'run_schedule',
   'delete_schedule',
+  'mesh_claim',
+  'mesh_release',
+  'mesh_send',
+  'mesh_post',
 ] as const;
 
 export type ClaudioMcpWriteToolName = (typeof CLAUDIO_MCP_WRITE_TOOL_NAMES)[number];

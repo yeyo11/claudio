@@ -415,6 +415,26 @@ export type MeshProjectAppend =
   | { type: 'member.remove'; person: string }
   | { type: 'member.role'; person: string; role: MeshProjectGivenRole };
 
+/** `project.ticket`: what an invite holds, checked as `project.join` checks it, without joining */
+export interface MeshProjectTicket {
+  project: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  invitee: string;
+  inviteeName: string;
+  role: MeshProjectGivenRole;
+  /** The owner's remote, without the user info of a URL */
+  remote: string | null;
+  issuedMs: number;
+  expiresMs: number;
+  expired: boolean;
+  /** Whether this device's person is the invitee; null before this device is enrolled */
+  forMe: boolean | null;
+  /** This device holds the project already */
+  joined: boolean;
+}
+
 /** What one request became: an op (and the item it is about) or a membership entry */
 export interface MeshProjectAppended {
   type: MeshProjectAppend['type'];
@@ -469,6 +489,10 @@ export interface MeshMethods {
   };
   /** Any device of the invited person; `remote` when its clone reaches the git remote by another URL */
   'project.join': { params: { ticket: string; remote?: string }; result: MeshProjectSummary };
+  /** Reads an invite without joining: the core finds the local checkout of its repository first */
+  'project.ticket': { params: { ticket: string }; result: MeshProjectTicket };
+  /** This device forgets a project it is a member of (never the owner's): its replica and its refs' repository */
+  'project.leave': { params: { project: string }; result: { project: string } };
   /** `chat` tags every op as an agent's: it never sets Done or writes membership */
   'project.append': { params: { project: string; ops: MeshProjectAppend[]; chat?: string }; result: { ops: MeshProjectAppended[]; hash: string } };
   'project.state': { params: { project: string }; result: MeshProjectState };
@@ -477,6 +501,12 @@ export interface MeshMethods {
   /** One round of the project's git refs now: fetch, read, then push this device's new batch */
   'project.sync': { params: { project: string }; result: MeshProjectSyncReport };
   'project.syncStatus': { params: { project: string }; result: MeshProjectSyncStatus };
+  /**
+   * An ephemeral message of the core's (a claim, its renewal or release, a refusal) to the live
+   * sessions of the project's current members, or of one person's devices: never logged, never
+   * relayed. Answers the devices it was queued to; a member who writes only (`forbidden` for a viewer)
+   */
+  'project.signal': { params: { project: string; payload: string; to?: string }; result: { devices: string[] } };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -500,6 +530,10 @@ export interface MeshEvents {
   'profile.changed': { items: string[]; from: string };
   /** A project's projection or membership changed here; `rebuilt` when a membership change re-read every op */
   'project.changed': { project: string; hash: string; items: string[]; rebuilt: boolean };
+  /** A member's device sent a `project.signal`; who sent it is the session's, as its handshake and certificate proved */
+  'project.signal': { project: string; person: string; personName: string; device: string; deviceName: string; payload: string };
+  /** A live session with a member's device opened (`up`) or closed */
+  'project.peer': { device: string; person: string; name: string; up: boolean };
 }
 
 export type MeshEventName = keyof MeshEvents;
@@ -881,12 +915,29 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'project.create': isProjectSummary,
   'project.invite': shape<MeshMethods['project.invite']['result']>({ ticket: isString, expiresMs: isNumber, entry: nullable(isString) }),
   'project.join': isProjectSummary,
+  'project.ticket': shape<MeshProjectTicket>({
+    project: isString,
+    name: isString,
+    owner: isString,
+    ownerName: isString,
+    invitee: isString,
+    inviteeName: isString,
+    role: oneOf<MeshProjectGivenRole>('member', 'viewer'),
+    remote: nullable(isString),
+    issuedMs: isNumber,
+    expiresMs: isNumber,
+    expired: isBoolean,
+    forMe: nullable(isBoolean),
+    joined: isBoolean,
+  }),
+  'project.leave': shape<{ project: string }>({ project: isString }),
   'project.append': shape<MeshMethods['project.append']['result']>({ ops: arrayOf(isProjectAppended), hash: isString }),
   'project.state': isProjectState,
   'project.members': isProjectMembers,
   'project.log': isProjectLog,
   'project.sync': isProjectSyncReport,
   'project.syncStatus': isProjectSyncStatus,
+  'project.signal': shape<{ devices: string[] }>({ devices: arrayOf(isString) }),
 };
 
 /**
@@ -919,6 +970,12 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
       return shape<MeshEvents['profile.changed']>({ items: arrayOf(isString), from: isString })(params) ? { event: name, params } : null;
     case 'project.changed':
       return shape<MeshEvents['project.changed']>({ project: isString, hash: isString, items: arrayOf(isString), rebuilt: isBoolean })(params) ? { event: name, params } : null;
+    case 'project.signal':
+      return shape<MeshEvents['project.signal']>({ project: isString, person: isString, personName: isString, device: isString, deviceName: isString, payload: isString })(params)
+        ? { event: name, params }
+        : null;
+    case 'project.peer':
+      return shape<MeshEvents['project.peer']>({ device: isString, person: isString, name: isString, up: isBoolean })(params) ? { event: name, params } : null;
     case 'events.lagged':
       return shape<MeshEvents['events.lagged']>({ missed: isNumber })(params) ? { event: name, params } : null;
     default:

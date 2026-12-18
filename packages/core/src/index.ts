@@ -121,6 +121,9 @@ import { canBranch, existingItemWorktree, itemWorktree, orchestrationDraft, star
 import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
 import { MeshHost } from './mesh-host.ts';
+import { SharedProjects } from './shared-projects.ts';
+import { MeshCoordination } from './mesh-coordination.ts';
+import { chatWakeHost } from './coordination/index.ts';
 import { claudioDocuments, cliExec, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
@@ -379,7 +382,9 @@ export { MergeError } from './hosts/merge-service.ts';
 export { OrchestrationPullRequestError } from './orchestration-pull-requests.ts';
 export { projectExportFilename, projectToJson, projectToMarkdown } from './project-export.ts';
 export { Db, MAX_AUDIT_PATH } from './db.ts';
-export { WorkItemError, type WorkItemCommentContext } from './work-items.ts';
+export { WorkItemError, type SharedItemSnapshot, type SharedItemsPolicy, type WorkItemCommentContext } from './work-items.ts';
+export { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
+export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
 export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
 export { AuthStore, DESKTOP_ACTOR, SERVER_ACTOR_PREFIX, isServerActor, serverActor, parseServerLinkHub, serverLinksNeedAuth, type ServerLinkHub, type ServerTokenInfo } from './security/auth.ts';
@@ -553,6 +558,10 @@ export class Core {
   readonly lan: LanListener;
   /** The person and their devices, over the `claudio-mesh` daemon it runs (docs/people.md) */
   readonly mesh: MeshHost;
+  /** Projects shared with other people through the mesh, their boards kept equal to the shared log (docs/mesh-shared-projects.md) */
+  readonly sharedProjects: SharedProjects;
+  /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
+  readonly meshCoordination: MeshCoordination;
   /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
   readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
@@ -1281,6 +1290,8 @@ export class Core {
       emit: (event) => this.events.emit(event),
       linkState: (link) => this.workItemLinkState(link),
       decisions: this.decisions,
+      // Built with the mesh, below: nothing writes an item before the constructor ends
+      shared: (projectId) => this.sharedProjects.policy(projectId),
     });
     this.documents = new DocumentService({
       items: this.workItems,
@@ -1916,6 +1927,48 @@ export class Core {
     const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
     this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
+    this.sharedProjects = new SharedProjects({
+      dataDir: config.dataDir,
+      db: this.db,
+      mesh: this.mesh,
+      items: this.workItems,
+      project: (id) => {
+        const record = this.projectStore.get(id);
+        return record ? { id: record.id, name: record.name, path: record.path } : null;
+      },
+      projects: () => this.projectStore.list().map((record) => ({ id: record.id, name: record.name, path: record.path })),
+      observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+    });
+    this.sharedProjects.start();
+    this.meshCoordination = new MeshCoordination({
+      dataDir: config.dataDir,
+      db: this.db,
+      mesh: this.mesh,
+      shared: this.sharedProjects,
+      items: this.workItems,
+      chats: {
+        exists: (id) => this.runtime.get(id) !== null,
+        projectOf: (id) => {
+          const chat = this.runtime.get(id);
+          return chat ? (this.projectOf(resolve(chat.cwd)).project?.id ?? null) : null;
+        },
+        live: (id) => this.runtime.live(id),
+        ids: () => this.runtime.list().map((chat) => chat.id),
+        notice: (id, text, data) => this.runtime.notice(id, text, data),
+        wakeHost: chatWakeHost(this.runtime),
+      },
+      observe: (listener) => this.events.observe(listener),
+      log: (message) => console.warn(message),
+    });
+    // A chat's process gone: its claims go at once, not after the TTL
+    this.runtime.on('chat-process-exited', (chatId: string) => this.meshCoordination.chatExited(chatId));
+    // A finished turn: a message from another agent that waited for it is asked about again
+    this.runtime.on('chat-result', (chatId: string) => {
+      if (!this.closed) this.meshCoordination.chatIdle(chatId);
+    });
+    this.meshCoordination.start();
     const placementSettings = new PlacementSettingsStore(config.dataDir);
     this.placement = {
       settings: placementSettings,
@@ -3371,6 +3424,7 @@ export class Core {
     const link = (chatId: string): void => {
       try {
         this.workItems.link(item.id, { kind: 'chat', role: run.stage, chatId, teamRole: member.role }, { actor: { kind: 'agent', role: member.role } });
+        this.meshCoordination.chatStarted(chatId);
       } catch {
         // The run knows its chat, and its result still lands; only the item's list of chats misses it
       }
@@ -3726,6 +3780,8 @@ export class Core {
     this.checkWorkable(item);
     const options = startOptions(request);
     if (!existsSync(record.path)) throw new WorkItemError(`the project's directory ${record.path} is missing`, 409);
+    // A second chat of this person on an item their claim holds is not started, here or on another of their devices
+    this.meshCoordination.assertCanStart(itemId);
     const place = itemWorktree(record.path, item);
     if (place && (place.worktree !== item.worktree || place.branch !== item.branch)) {
       this.workItems.setWorktree(itemId, { worktree: place.worktree, branch: place.branch });
@@ -3740,6 +3796,7 @@ export class Core {
         throw err;
       }
       this.workLinks.chatStarted(started.id);
+      this.meshCoordination.chatStarted(started.id);
     });
     if (!linked.link) throw new ChatStartError('the chat started without being linked to its work item');
     return { item: this.workItems.find(itemId) ?? item, chat, link: linked.link };
@@ -3815,6 +3872,7 @@ export class Core {
       }
       // As "Work on it" is held to: a launch is the other way to put an agent on the item
       this.checkWorkable(item, `${label}: `);
+      this.meshCoordination.assertCanStart(item.id);
     }
   }
 
@@ -4349,7 +4407,12 @@ export class Core {
     this.retention?.stop();
     const terminals = this.terminals.shutdown();
     // Closes the daemon's stdin and waits for it to exit; it removes its own socket
-    const mesh = this.mesh.stop();
+    // What the shared projects were sending reaches the daemon before it stops
+    // The claims are released first, while the daemon still runs
+    const mesh = this.meshCoordination
+      .stop()
+      .then(() => this.sharedProjects.stop())
+      .then(() => this.mesh.stop());
     this.workspaces.close();
     const chats = this.runtime.stopAll();
     // Each writes its last rows on its way out (the shells that ended, the evals cut short, a chat's

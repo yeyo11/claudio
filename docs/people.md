@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-17T23:30:00Z
+updated_at: 2026-12-18T23:00:00Z
 tags:
     - mesh
     - people
@@ -102,6 +102,12 @@ where each item came from and what was not applied here and why. `PUT /me/profil
 this device's switches and guard confirmations, and `POST /me/profile/apply` applies it now; the
 `mesh.profile` event says when it changed or was applied. No route carries a value.
 
+## Shared projects
+
+A project shared with other people, their invites, joining from a ticket, members and leaving are
+[mesh-shared-projects.md](mesh-shared-projects.md), served under `/api/shared-projects` and
+`/api/projects/:id/sharing` with the `mesh.project` event.
+
 ## Access and secrets
 
 - **The person's only.** Every route here is class `person` in `apps/api/src/openapi/routes.ts`
@@ -157,4 +163,4 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
 
 ## Related
 
-[[mesh-daemon.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]
+[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]

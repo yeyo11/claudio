@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T06:00:00Z
-updated_at: 2026-10-30T12:00:00Z
+updated_at: 2026-12-18T23:00:00Z
 tags:
     - work-items
     - pull-request
@@ -64,6 +64,11 @@ A work item has a key, type, title, Markdown description, status, priority, free
 (the person, or a team role of the project), an epic, a milestone, an **acceptance
 checklist** (each entry checked on its own, recording who checked it), **relations** (`blocks` and
 `blocked_by` only), comments by the person and by agents, its history, and its links. No attachments.
+
+In a **shared project** ([mesh-shared-projects.md](mesh-shared-projects.md)) the items are the same
+rows, kept equal to the projection of the members' signed operations: an item also has
+`assignees` (members, by person id), only a person sets Done, a viewer writes nothing, items are not
+deleted, and a history entry or comment by another member names them in `actor.person`.
 
 A project's settings name the types its board offers and an optional **limit per column**. Going
 over a limit is allowed: the move succeeds and reports it, and the board shows the column in the warn
@@ -849,4 +854,4 @@ without descriptions, with Done and the lists paged (20).
 
 ## Related
 
-[[projects.md]] · [[team-and-flow.md]] · [[assistant.md]] · [[claudio-assistant.md]] · [[plans/project-ecosystem.md]] · [[plans/work-item-pull-requests.md]] · [[plans/project-ecosystem-audit.md]] · [[code-hosts.md]] · [[trackers.md]] · [[design-system.md]] · [[status.md]]
+[[projects.md]] · [[mesh-shared-projects.md]] · [[team-and-flow.md]] · [[assistant.md]] · [[claudio-assistant.md]] · [[plans/project-ecosystem.md]] · [[plans/work-item-pull-requests.md]] · [[plans/project-ecosystem-audit.md]] · [[code-hosts.md]] · [[trackers.md]] · [[design-system.md]] · [[status.md]]

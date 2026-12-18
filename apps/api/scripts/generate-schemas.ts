@@ -50,6 +50,12 @@ const ROOT_TYPES = [
   'OpenEnrolRequest', 'MeshEnrolWindow', 'MeshEnrolRequest', 'ApproveEnrolRequest', 'DenyEnrolRequest', 'StartEnrolRequest', 'MeshEnrolStarted', 'MeshPresence',
   // The person's profile (docs/mesh-profile.md)
   'MeshProfileView', 'UpdateMeshProfileSwitchesRequest',
+  // Shared projects (docs/mesh-shared-projects.md)
+  'SharedProject', 'SharedProjectView', 'ShareProjectRequest', 'InviteToSharedProjectRequest', 'SharedProjectInvite', 'UpdateSharedProjectMemberRequest',
+  'SharedProjectTicketRequest', 'JoinSharedProjectRequest', 'SharedProjectTicket', 'JoinSharedProjectResult',
+  // Mesh coordination (docs/mesh-coordination.md)
+  'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
+  'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
   'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
   // Guards (docs/plans/guards.md)

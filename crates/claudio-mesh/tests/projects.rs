@@ -193,3 +193,58 @@ fn project_methods_answer_their_errors() {
     );
     assert_eq!(reason(&e), "bad-params");
 }
+
+#[test]
+fn an_invite_is_read_before_joining_and_a_member_leaves_on_this_device() {
+    let s = Scratch::new("projects-leave");
+    let mut jose = Node::start(&s, "J");
+    jose.create_person("Jose");
+    let mut ana = Node::start(&s, "A");
+    ana.create_person("Ana");
+    let ana_person = person_of(&mut ana);
+    let created = jose
+        .call("project.create", json!({"name": "Board", "remote": "https://tok@example.com/acme/board.git"}));
+    let project = created["project"].as_str().unwrap().to_string();
+    let ticket = jose.call(
+        "project.invite",
+        json!({"project": project, "person": ana_person, "name": "Ana", "role": "viewer"}),
+    )["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Read on both sides without joining: the core finds the checkout before it joins
+    let read = ana.call("project.ticket", json!({"ticket": ticket}));
+    assert_eq!(read["project"], json!(project));
+    assert_eq!(read["name"], json!("Board"));
+    assert_eq!(read["ownerName"], json!("Jose"));
+    assert_eq!(read["invitee"], json!(ana_person));
+    assert_eq!(read["inviteeName"], json!("Ana"));
+    assert_eq!(read["role"], json!("viewer"));
+    assert_eq!(read["remote"], json!("https://example.com/acme/board.git"));
+    assert_eq!(read["forMe"], json!(true));
+    assert_eq!(read["joined"], json!(false));
+    assert_eq!(read["expired"], json!(false));
+    assert_eq!(jose.call("project.ticket", json!({"ticket": ticket}))["forMe"], json!(false));
+    assert_eq!(ana.call("project.list", json!({}))["projects"], json!([]), "reading an invite joins nothing");
+    let e = ana.call_err("project.ticket", json!({"ticket": "claudio-invite:1:00"}));
+    assert_eq!(reason(&e), "bad-ticket");
+
+    ana.call("project.join", json!({"ticket": ticket}));
+    assert_eq!(ana.call("project.ticket", json!({"ticket": ticket}))["joined"], json!(true));
+    let dir = ana.data.join("projects").join(&project);
+    assert!(dir.is_dir());
+
+    // The owner does not leave; a member forgets the project on this device
+    let e = jose.call_err("project.leave", json!({"project": project}));
+    assert_eq!(reason(&e), "forbidden");
+    assert_eq!(ana.call("project.leave", json!({"project": project})), json!({"project": project}));
+    assert!(!dir.exists(), "the replica's files are gone");
+    assert_eq!(ana.call("project.list", json!({}))["projects"], json!([]));
+    let e = ana.call_err("project.leave", json!({"project": project}));
+    assert_eq!(reason(&e), "no-such-project");
+    // Still a member in the owner's chain until the owner removes her, so the ticket joins again
+    assert_eq!(ana.call("project.join", json!({"ticket": ticket}))["role"], json!("viewer"));
+    ana.restart();
+    assert_eq!(ana.call("project.list", json!({}))["projects"].as_array().unwrap().len(), 1);
+}

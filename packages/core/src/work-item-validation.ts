@@ -8,7 +8,7 @@ import type { WorkItemContext } from './work-items.ts';
 export class WorkItemError extends Error {
   constructor(
     message: string,
-    readonly statusCode: 400 | 404 | 409 | 429,
+    readonly statusCode: 400 | 403 | 404 | 409 | 429 | 503,
   ) {
     super(message);
   }
@@ -138,6 +138,23 @@ export function filterOf<T extends object>(value: T | null | undefined): T {
     if (!ok) throw new WorkItemError(lists.has(field) ? `${field} must be a list of text` : `${field} must be text`, 400);
   }
   return value;
+}
+
+/** The most people one item is assigned to: the daemon's own bound (`MAX_ASSIGNEES`) */
+export const ASSIGNEES_MAX = 32;
+const PERSON_ID = /^[0-9a-f]{64}$/;
+
+/** Members of a shared project as person ids: 64 hexadecimal characters each, without repeats */
+export function assigneesList(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new WorkItemError('assignees must be a list of person ids', 400);
+  if (value.length > ASSIGNEES_MAX) throw new WorkItemError(`an item has at most ${String(ASSIGNEES_MAX)} assignees`, 400);
+  const out: string[] = [];
+  for (const entry of value) {
+    const id = typeof entry === 'string' ? entry.trim().toLowerCase() : '';
+    if (!PERSON_ID.test(id)) throw new WorkItemError('an assignee is a person id: 64 hexadecimal characters', 400);
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
 export function commentBody(value: unknown): string {

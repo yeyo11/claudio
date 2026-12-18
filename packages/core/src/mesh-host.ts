@@ -218,8 +218,12 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
     // The profile host says it as `mesh.profile`, once it knows the profile runs here
     case 'profile.changed':
       return null;
-    // Shared projects are not wired into the core yet (docs/mesh-projects.md)
+    // The shared projects say it as `mesh.project`, once the rows follow the projection
     case 'project.changed':
+      return null;
+    // The coordination's own (claims' renewals, sessions with members' devices): nothing a screen shows as such
+    case 'project.signal':
+    case 'project.peer':
       return null;
     case 'enrol.request':
       return enrol({ kind: 'requested', ...event.params }, `${event.params.name} asks to join your devices`);
@@ -266,6 +270,8 @@ export class MeshHost {
   private changing: Promise<unknown> = Promise.resolve();
   /** The person's profile on this device (docs/mesh-profile.md); null when the core supplied no wiring */
   private readonly profile: ProfileHost | null;
+  /** The core's other users of the daemon's events: the shared projects (shared-projects.ts) */
+  private readonly listeners = new Set<(event: MeshServiceEvent) => void>();
   /** What serves the person's other devices here (docs/mesh-devices.md): the routes hand it in */
   private forwardHandler: ForwardInboundHandler | null = null;
   /** Serving forwarded requests, on the daemon that runs now */
@@ -522,6 +528,19 @@ export class MeshHost {
     return profile.view();
   }
 
+  // ---------- Shared projects ----------
+
+  /** Every event of the daemon, and the service's status, whichever daemon runs after a settings change */
+  onEvent(listener: (event: MeshServiceEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  /** The running service, for the shared projects; `unavailable` while the mesh does not run */
+  projectService(): MeshService {
+    return this.running();
+  }
+
   // ---------- Inside ----------
 
   /** The profile host, once this device is enrolled and holds the profile key; the refusal the person reads otherwise */
@@ -634,6 +653,13 @@ export class MeshHost {
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     this.off = service.on((event) => {
+      for (const listener of this.listeners) {
+        try {
+          listener(event);
+        } catch (error) {
+          this.opts.log?.(`mesh: a listener failed: ${errorMessage(error)}`);
+        }
+      }
       if (event.event === 'status') {
         this.publish(event.params);
         this.syncProfile(service, event.params);

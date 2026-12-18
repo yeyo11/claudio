@@ -24,6 +24,8 @@ export interface ClaimLostNotice {
 export class SecondChatRefusal extends Error {
   readonly statusCode = 409;
   readonly code = 'item-claimed-by-you';
+  /** What the API answers as `code` */
+  readonly reason = 'item-claimed-by-you';
 
   constructor(readonly refusal: MeshClaimRefusal) {
     super(`your chat ${refusal.holder.chat} on device ${refusal.holder.device} already works on this item: continue there, or end it first`);
@@ -141,6 +143,19 @@ export class ClaimKeeper {
     const holder = this.holderOf(chat);
     for (const own of mine.values()) this.send('release', own.target, holder, own.since);
     if (this.own.size === 0) this.disarm();
+  }
+
+  /** Releases one claim of the chat's (`mesh_release`); false when the chat does not hold it */
+  release(chat: string, target: MeshClaimTarget): boolean {
+    const mine = this.own.get(chat);
+    const key = claimKey(target, this.self.person);
+    const own = mine?.get(key);
+    if (!mine || !own || !sameTarget(own.target, target)) return false;
+    mine.delete(key);
+    if (mine.size === 0) this.own.delete(chat);
+    if (this.own.size === 0) this.disarm();
+    this.send('release', own.target, this.holderOf(chat), own.since);
+    return true;
   }
 
   /** The targets a chat holds now */

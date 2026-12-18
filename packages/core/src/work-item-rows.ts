@@ -63,6 +63,8 @@ export interface ItemRow {
   bounces: number;
   /** A `WorkItemWaitReason`, or null */
   waiting: string | null;
+  /** JSON: the members it is assigned to in a shared project, `[]` otherwise; absent from a row built by hand */
+  assignees?: string;
   created_at: string;
   updated_at: string;
   closed_at: string | null;
@@ -130,6 +132,8 @@ export interface HistoryRow {
   to_value: string | null;
   actor_kind: string;
   actor_role: string | null;
+  /** A shared project's member who is not this device's person */
+  actor_person: string | null;
   cause_kind: string | null;
   cause_event: string | null;
   cause_chat_id: string | null;
@@ -143,6 +147,8 @@ export interface CommentRow {
   item_id: string;
   author_kind: string;
   author_role: string | null;
+  /** A shared project's member who is not this device's person */
+  author_person: string | null;
   source_kind: string | null;
   source_chat_id: string | null;
   source_orchestration_id: string | null;
@@ -180,9 +186,19 @@ export const inList = (values: readonly string[]): string => JSON.stringify(valu
 export const statusIndex = (status: string): number => WORK_ITEM_STATUSES.indexOf(status as WorkItemStatus);
 
 /** A kind this version does not know reads as the system: never as the person, whose moves the links respect. */
-export function actorOf(kind: string | null, role: string | null): WorkItemActor {
+export function actorOf(kind: string | null, role: string | null, person: string | null = null): WorkItemActor {
   const k = kind === 'person' || kind === 'agent' ? kind : 'system';
-  return { kind: k, role: role ?? null };
+  return { kind: k, role: role ?? null, ...(person ? { person } : {}) };
+}
+
+/** A row's assignees: person ids, whatever a hand-edited row holds */
+export function assigneesOf(row: ItemRow): string[] {
+  try {
+    const parsed: unknown = JSON.parse(row.assignees ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 export function sourceOf(kind: string | null, chatId: string | null, orchestrationId: string | null, taskId: string | null): WorkItemSource | null {
@@ -257,7 +273,7 @@ export function commentOf(row: CommentRow): WorkItemComment {
   return {
     id: row.id,
     itemId: row.item_id,
-    author: actorOf(row.author_kind, row.author_role),
+    author: actorOf(row.author_kind, row.author_role, row.author_person),
     source: sourceOf(row.source_kind, row.source_chat_id, row.source_orchestration_id, row.source_task_id),
     body: row.body,
     createdAt: row.created_at,

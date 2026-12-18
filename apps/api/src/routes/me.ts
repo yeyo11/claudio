@@ -27,6 +27,18 @@ const MESH_STATUS: Record<string, number> = {
   'device-offline': 409,
   'enrol-failed': 409,
   'enrol-unreachable': 502,
+  // Shared projects (docs/mesh-shared-projects.md)
+  'no-such-project': 404,
+  'no-such-item': 404,
+  'not-owner': 403,
+  forbidden: 403,
+  'not-a-member': 409,
+  'bad-ticket': 400,
+  'bad-remote': 400,
+  'ticket-expired': 409,
+  'not-invitee': 409,
+  'no-remote': 409,
+  'git-failed': 502,
 };
 
 /** A reason the client gave because the connection is gone, which the person reads as "not running" */

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T22:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -23,7 +23,7 @@ Phase 3 of the [people, machines and shared projects plan](plans/people-projects
 - **sync**: durable through one git ref per device, sealed with age to the members' devices, and
   live over iroh between members' online devices ([below](#sync-git-refs-and-iroh)).
 
-The core, the routes and the screens do not use it yet.
+The core uses it for shared projects and their boards ([mesh-shared-projects.md](mesh-shared-projects.md)); the screens wait for their design round.
 
 - Code: `crates/claudio-mesh/src/project/`:
   - `op.rs`: an op, its encoding, signature and run check;
@@ -247,12 +247,15 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 | `project.create` | `name`, `remote?` | summary; needs the person key (`no-person-key`) |
 | `project.invite` | `project`, `person`, `name`, `role?` (`member`, `viewer`), `ttlMs?` | `{ticket, expiresMs, entry}`; the owner only (`not-owner`) |
 | `project.join` | `ticket`, `remote?` | summary; `bad-ticket`, `not-invitee`, `ticket-expired` |
+| `project.ticket` | `ticket` | `{project, name, owner, ownerName, invitee, inviteeName, role, remote, issuedMs, expiresMs, expired, forMe, joined}`: checked as `project.join` checks it, nothing stored; `bad-ticket` |
+| `project.leave` | `project` | `{project}`: this device forgets the project (its files, its refs' repository, its sync state) after any round of it, and every live session is checked again; `forbidden` for the owner |
 | `project.append` | `project`, `ops: [{type, …}]`, `chat?` | `{ops: [{type, op?, item?, entry?}], hash}` |
 | `project.state` | `project` | `{project, name, owner, role, members, heads, hash, items, channel, messages, counts}` |
 | `project.members` | `project` | `{project, owner, head, members: [{person, name, role, addedMs, removedMs, devices}], entries, offChain}` |
 | `project.log` | `project`, `device?`, `item?`, `afterSeq?`, `limit?` (500, at most 10,000) | `{project, ops: [op with status and reason], more, heads, history}`; `history` is the item's writes when `item` is named |
 | `project.sync` | `project` | one round of the git refs now, after any round running: `{project, refs, batches, unreadable, bad, ops, entries, refused, pushed, rerooted, sealedTo, tip, hash}`; `no-remote`, `bad-remote`, `git-failed` |
 | `project.syncStatus` | `project` | `{project, remote, live: [{device, person, name, sinceMs, dialledUs}], git: {tip, sealedTo, known, last}}`; `last` is the last round since the daemon started, `{atMs, ok, report}` |
+| `project.signal` | `project`, `payload` (at most 16 KiB), `to?` (a person) | `{devices}`: an ephemeral message of the core's (phase 4's claims) to the live sessions of the project's current members, or of one person's; never logged, never relayed. `forbidden` for a viewer, `not-a-member` once removed ([mesh-coordination.md](mesh-coordination.md)) |
 
 **`project.append` requests:**
 
@@ -271,10 +274,16 @@ checks: the shapes, that the items named exist (`no-such-item`), that the person
 (`not-a-member`), that a viewer writes nothing, and that a chat never sets Done nor writes membership
 (`forbidden`). A device's first op in a project is its `device` op, added by itself.
 
+**Events of phase 4:** `project.signal {project, person, personName, device, deviceName, payload}`, a
+member's signal with its sender as the live session established it, and `project.peer {device,
+person, name, up}` when a session with a member's device opens or closes
+([mesh-coordination.md](mesh-coordination.md)).
+
 **Event:** `project.changed {project, hash, items, rebuilt}`. It fires when a local write, or ops or
 entries taken from elsewhere, changed a project. `rebuilt` is set when a membership change re-read
-every op, and `items` then lists only the items the new ops touched. The core maps it to nothing yet
-(`mesh-host.ts`).
+every op, and `items` then lists only the items the new ops touched. The core's shared projects
+re-read the projection on it and write it into the board's rows
+([mesh-shared-projects.md](mesh-shared-projects.md)).
 
 **What the sync layer uses:** `Daemon::project_ingest(project, entries, ops)`, which takes entries
 then ops, stores them and emits the event; and `Project::heads`, `missing_for(heads)`, `entries()`,
@@ -633,10 +642,11 @@ a test that fails without its fix: checked by putting each fix back as it was an
 - **A device that restarts from an old backup** would sign a second op at a seq already held. Peers
   keep the first one they saw and refuse the other, so such a device must not write until it caught
   up.
-- The core's wiring, the routes, *For you*, the All projects board and intake policies; the claims'
-  ephemeral renewals (phase 4).
+- *For you*, the All projects board and intake policies. The claims' ephemeral renewals travel as
+  `project.signal` ([mesh-coordination.md](mesh-coordination.md)).
+  The core's wiring and routes are [mesh-shared-projects.md](mesh-shared-projects.md).
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] ·
+[[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[mesh-shared-projects.md]] ·
 [[reports/mesh-s2-local.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s4-local.md]]

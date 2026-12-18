@@ -1868,6 +1868,27 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      acked_at     TEXT
    );
    CREATE INDEX mesh_outbox_pending ON mesh_outbox (recipient) WHERE acked_at IS NULL;`,
+  // Shared projects (docs/mesh-shared-projects.md): a shared project's items stay rows of
+  // work_items, kept equal to the projection of its operation log. `shared_items` maps each to the
+  // shared item (the id of its `item.create` op), `shared_comments` each comment to its op, so an
+  // op is written into the rows once and a local row is sent as an op once. Assignees are members'
+  // person ids, and the person columns say which member did something when it was not this
+  // device's person.
+  `ALTER TABLE work_items ADD COLUMN assignees TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE work_item_history ADD COLUMN actor_person TEXT;
+   ALTER TABLE work_item_comments ADD COLUMN author_person TEXT;
+   CREATE TABLE shared_items (
+     mesh_project TEXT NOT NULL,
+     mesh_item    TEXT NOT NULL,
+     item_id      TEXT NOT NULL UNIQUE REFERENCES work_items (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, mesh_item)
+   );
+   CREATE TABLE shared_comments (
+     mesh_project TEXT NOT NULL,
+     op           TEXT NOT NULL,
+     comment_id   TEXT NOT NULL UNIQUE REFERENCES work_item_comments (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, op)
+   );`,
 ];
 
 /**

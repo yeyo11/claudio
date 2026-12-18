@@ -100,7 +100,8 @@ export class WakeService {
       hlc: this.deps.clock.now(),
     };
     this.deps.outbox.put(message, iso(this.now()));
-    return { id: message.id, acked: await this.attempt(message) };
+    const sent = await this.attempt(message);
+    return { id: sent ?? message.id, acked: sent !== null };
   }
 
   /** Sends again every message not acked yet, to one recipient or to all */
@@ -108,15 +109,17 @@ export class WakeService {
     for (const { message } of this.deps.outbox.pending(recipient)) await this.attempt(message);
   }
 
-  private async attempt(message: WakeMessage): Promise<boolean> {
+  /** The id the message travels under once acked (the transport's own when it names one), or null */
+  private async attempt(message: WakeMessage): Promise<string | null> {
     this.deps.outbox.sent(message.id, iso(this.now()));
+    let named: string | void;
     try {
-      await this.deps.transport.send({ person: message.to.person }, message);
+      named = await this.deps.transport.send({ person: message.to.person }, message);
     } catch {
-      return false;
+      return null;
     }
     this.deps.outbox.acked(message.id, iso(this.now()));
-    return true;
+    return named ?? message.id;
   }
 
   /**

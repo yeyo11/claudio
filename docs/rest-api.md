@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-18T18:00:00Z
+updated_at: 2026-12-18T23:00:00Z
 tags:
     - rest-api
     - api
@@ -174,6 +174,47 @@ the daemon's carries `code: mesh-<reason>`. Passphrases and recovery files are n
 | POST | `/placement/tasks/:id/deliver` | Pushes the finished task's branch to `refs/claudio/placement/<id>/result` on origin (`409 placement.not-done`, `placement.no-result`, `502 placement.push-failed`) |
 | POST | `/placement/tasks/:id/stop` | Stops a placed task's orchestration here |
 
+## Shared projects
+
+A project shared with other people through the mesh daemon
+([mesh-shared-projects.md](mesh-shared-projects.md)). Every route is the person's (a chat's token
+gets `403 chat-forbidden`, reads included). The shared board's items are read and written through
+the [work item routes](#work-items); a refusal of the daemon's carries `code: mesh-<reason>`, the
+core's own a plain `code`.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/shared-projects` | The projects shared from or joined on this device: project, mesh id, name, owner, `role`, `remote`, `hash`, item count and members |
+| POST | `/shared-projects/inspect` | `{ ticket }`: what an invite holds, without joining: the shared project, the invitee and role, the remote, expiry, `forMe`, `joinedAs` and the local `checkouts` of its repository |
+| POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too; `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
+| GET | `/projects/:id/sharing` | `{ projectId, shared }`: null for a project that is not shared |
+| POST | `/projects/:id/sharing` | `{ remote? }`: shares the project through a git remote of its repository and sends its items as the first ops; `201` with the shared project. `409 no-remote`, `already-shared`, `mesh-no-person-key` |
+| DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. `409 owner` for the owner |
+| POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only |
+| PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |
+| DELETE | `/projects/:id/sharing/members/:person` | The owner removes a member; their later operations no longer count |
+
+## Mesh coordination
+
+Agents of different people and devices in one shared project
+([mesh-coordination.md](mesh-coordination.md)): what Claudio's MCP tools `mesh_claim`,
+`mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post` and `mesh_presence` call.
+The `/chats/:id/mesh/*` routes act for that chat: a chat's token for its own only (`403
+chat-not-own`), the person for any of theirs. `409 not-shared` when the chat's project is not
+shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/chats/:id/mesh/claims` | The live claims of the chat's shared project: target, holder, `since`, `expiresInMs`, `mine` |
+| POST | `/chats/:id/mesh/claims` | `{ item?, branch? }`: claims them for the chat, renewed while its process lives; what someone else holds comes back in `refused`, advisory |
+| POST | `/chats/:id/mesh/claims/release` | `{ item?, branch? }`, or `{}` for all: releases the chat's claims at once |
+| GET | `/chats/:id/mesh/presence` | The members, their roles and devices, each `online` when a live session with it is open |
+| GET | `/chats/:id/mesh/inbox` | `?limit=`: the messages other agents sent the chat, with their state and why they wait |
+| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn |
+| POST | `/chats/:id/mesh/posts` | `{ text }`: a post to the channel; `201` with `{ op }` |
+| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
+| PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
+
 ## Servers
 
 Every Claudio can be driven by another one, its hub ([plans/claudio-servers.md](plans/claudio-servers.md)).
@@ -294,12 +335,15 @@ otherwise); what a project holds stays readable with the module off, so nothing 
 server writes each item's history, one entry per field that changed, and every change reaches the
 event feed. Filters take comma-separated lists: `status`, `type`, `priority`, `labels`, `assignee`
 (`person`, `none`, `role:<role>`), `epicId`, `milestoneId` and `q` (title, description and key).
+A [shared project](#shared-projects)'s items are written the same way and sent to the other members
+as operations; there a viewer or a removed member gets `403`, an agent setting Done `403`, and a write
+while the mesh is not running `503`.
 
 | Method | Route | Description |
 | --- | --- | --- |
 | GET | `/projects/:id/work-items?status=&type=&…` | The project's work items in board order, filtered, descriptions left out (`hasDescription`) |
 | GET | `/projects/:id/work-items/page?…&limit=&cursor=` | The same list a page at a time (100 by default, 500 at most): `{ items, total, nextCursor }` |
-| POST | `/projects/:id/work-items` | `{ title, type?, description?, status?, priority?, labels?, assignee?, epicId?, milestoneId?, acceptanceCriteria? }` — create one; it takes the next number of the project, never reused. Emits `workitem.created` |
+| POST | `/projects/:id/work-items` | `{ title, type?, description?, status?, priority?, labels?, assignee?, assignees?, epicId?, milestoneId?, acceptanceCriteria? }` — create one; it takes the next number of the project, never reused. `assignees` are members of a shared project (`400` on one that is not shared). Emits `workitem.created` |
 | GET | `/projects/:id/work-items/board?…&doneLimit=` | The five columns, each with its limit, its real count, whether it is over the limit, and the items that pass the filter in rank order, descriptions left out. Done holds its newest `doneLimit` items (20 by default) and `more` counts the rest |
 | POST | `/projects/:id/work-items/triage` | `{ title, description? }` — what `board.triage` would prefill for a draft: `{ triage: { type, priority, duplicate, decisionId } \| null }`, null unless the point is active and answered in time. Creates nothing |
 | POST | `/projects/:id/work-items/orchestrate` | `{ itemIds }` — a draft orchestration to review, not launched: one node per item, `dependsOn` from `blocks` inside the selection, and the blockers left outside it. `POST /orchestrations` launches it |
@@ -311,7 +355,7 @@ event feed. Filters take comma-separated lists: `status`, `type`, `priority`, `l
 | GET | `/work-items/by-key/:key` | The item a key names (`AGN-12`, any case), as `/work-items/:itemId` answers it; 404 when none has it |
 | GET | `/work-items/:itemId` | One item with its children, links, comments and history |
 | PATCH | `/work-items/:itemId` | Change any field but the status; `acceptanceCriteria` replaces the checklist, keeping the check of entries sent with their `id`. Emits `workitem.updated` |
-| DELETE | `/work-items/:itemId` | Delete an item for good; its number is not reused. Emits `workitem.removed` |
+| DELETE | `/work-items/:itemId` | Delete an item for good; its number is not reused. Emits `workitem.removed`. `409` for an item of a shared project, which is moved to Done instead |
 | POST | `/work-items/:itemId/move` | `{ status, afterId? }` — move to a column, right after `afterId` (`null` first, absent last). Over the column's limit is allowed and reported. Emits `workitem.moved` |
 | PATCH | `/work-items/:itemId/criteria/:criterionId` | `{ checked }` — check or uncheck one acceptance criterion |
 | GET | `/work-items/:itemId/comments` | The item's comments, oldest first |

@@ -96,7 +96,13 @@ test('every tool is called once and answers with the seeded data', async () => {
   const template = await s.call('get_orchestration_template', { templateId: 'nope' });
   assert.equal(template.isError, true);
   assert.match(template.text, /^get_orchestration_template failed: 404/);
-  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template', 'memory_get']);
+  // The coordination reads act for the chat the server runs in; this client runs in none, and says so
+  for (const name of ['mesh_claims', 'mesh_inbox', 'mesh_presence']) {
+    const mesh = await s.call(name, {});
+    assert.equal(mesh.isError, true, name);
+    assert.match(mesh.text, /CLAUDIO_CHAT_ID/, name);
+  }
+  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template', 'memory_get', 'mesh_claims', 'mesh_inbox', 'mesh_presence']);
   assert.deepEqual([...covered].sort(), [...CLAUDIO_MCP_READ_TOOL_NAMES].sort());
 });
 

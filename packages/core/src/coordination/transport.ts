@@ -2,10 +2,11 @@ import type { MeshClaimHolder, MeshClaimTarget } from '@claudio/shared';
 import type { Hlc } from './hlc.ts';
 
 /*
- * What claims and wake messages need of the mesh, and nothing more (docs/mesh-coordination.md). The
- * `claudio-mesh` daemon implements it later; until then only the tests' in-memory fake does. Every
- * message here is signed by the sending device and ephemeral: none goes into the project's operation
- * log (a chat renewing two claims sends about 3,000 messages a day).
+ * What claims and wake messages need of the mesh, and nothing more (docs/mesh-coordination.md).
+ * `DaemonTransport` (daemon-transport.ts) implements it over the `claudio-mesh` daemon; the tests also
+ * drive it with an in-memory fake. Claim messages are ephemeral and travel live only (a chat renewing
+ * two claims sends about 3,000 a day); taking and releasing an item's claim, and every wake message,
+ * are also ops of the project's signed log there.
  */
 
 /** Who signed a message, as the transport verified it: the device's key and the person's certificate for it */
@@ -86,11 +87,13 @@ export interface MeshTransport {
    */
   publish(project: string, message: ClaimMessage | ClaimRefusedMessage): void;
   /**
-   * Sends a wake message to the devices of one person. Resolves once the recipient's core has it in
-   * its inbox (the handler of {@link onMessage} returned), and rejects when no device of theirs took
-   * it now: the outbox keeps it and sends it again on the next session.
+   * Sends a wake message to the devices of one person. Resolves once it cannot be lost any more: the
+   * recipient's core has it in its inbox, or the project's signed log holds it (the daemon's
+   * transport, whose sync carries it); rejects when neither happened now, and the outbox keeps it and
+   * sends it again on the next session. A transport that names the message itself (the daemon's,
+   * after its op) resolves to that id, which is the message's id end to end from then on.
    */
-  send(to: { person: string }, message: WakeMessage): Promise<void>;
+  send(to: { person: string }, message: WakeMessage): Promise<string | void>;
   /**
    * Every message received, its signature already verified: a forged one never reaches the handler.
    * The transport acks a wake message when the handler returns without throwing.

@@ -9029,6 +9029,9 @@
         "$ref": "#/components/schemas/MeshProfileEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshProjectEvent"
+      },
+      {
         "$ref": "#/components/schemas/TerminalChangedEvent"
       },
       {
@@ -12520,6 +12523,7 @@
       "priority",
       "labels",
       "assignee",
+      "assignees",
       "epic",
       "milestone",
       "criterion",
@@ -12543,6 +12547,10 @@
           "null"
         ],
         "description": "The team role an agent acted as, once the Team module exists"
+      },
+      "person": {
+        "type": "string",
+        "description": "In a shared project, the member who did it (or whose agent did) when it is not this device's person: their person id. Absent for this device's person."
       }
     },
     "required": [
@@ -14959,6 +14967,52 @@
       "type"
     ],
     "description": "The person's profile moved on this device: operations of another device arrived or this device sent its own (`changed`, with the items and the device they came from), or it was applied here (`applied`, with the items written and how many were not applied). Read `GET /me/profile` again."
+  },
+  "MeshProjectEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.project"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "change": {
+        "type": "string",
+        "enum": [
+          "shared",
+          "joined",
+          "left",
+          "members",
+          "board"
+        ]
+      }
+    },
+    "required": [
+      "at",
+      "change",
+      "id",
+      "meshProject",
+      "projectId",
+      "title",
+      "type"
+    ],
+    "description": "A shared project changed here: shared, joined or left on this device, its members or roles, or its board from other members' operations (`board`, after the local rows were updated and their `workitem.*` events emitted). Read `GET /projects/:id/sharing` again."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -23093,6 +23147,945 @@
     },
     "description": "`PUT /me/profile/switches`: only what is sent changes. `secrets` switches sign-ins and vault secrets one by one (`signin:<key>`, `secret:<name>`); `confirmed` confirms a guard setting's version on this device (its `from.op`), or withdraws the confirmation with null."
   },
+  "SharedProject": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string",
+        "description": "The shared project's id in the mesh: the same on every member's device"
+      },
+      "name": {
+        "type": "string"
+      },
+      "owner": {
+        "type": "string"
+      },
+      "ownerName": {
+        "type": "string"
+      },
+      "role": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SharedProjectRole"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "This person's role now; null once the owner removed them"
+      },
+      "remote": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The git remote whose refs carry the log; null when it is shared live only"
+      },
+      "hash": {
+        "type": "string",
+        "description": "Equal on two devices exactly when they show the same board"
+      },
+      "items": {
+        "type": "number",
+        "description": "Items of the shared board"
+      },
+      "members": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SharedProjectMember"
+        }
+      },
+      "since": {
+        "type": "string",
+        "description": "When this device shared or joined it"
+      }
+    },
+    "required": [
+      "projectId",
+      "meshProject",
+      "name",
+      "owner",
+      "ownerName",
+      "role",
+      "remote",
+      "hash",
+      "items",
+      "members",
+      "since"
+    ],
+    "description": "A Claudio project shared with other people: its board is the projection of the shared operation log"
+  },
+  "SharedProjectRole": {
+    "type": "string",
+    "enum": [
+      "owner",
+      "member",
+      "viewer"
+    ],
+    "description": "A person's place in a shared project: one owner, members who write, viewers who read"
+  },
+  "SharedProjectMember": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string",
+        "description": "Their person id: 64 hexadecimal characters"
+      },
+      "name": {
+        "type": "string"
+      },
+      "role": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SharedProjectRole"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null once removed"
+      },
+      "addedAt": {
+        "type": "string"
+      },
+      "removedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "device",
+            "name"
+          ]
+        },
+        "description": "The devices of theirs whose operations this device holds"
+      },
+      "me": {
+        "type": "boolean",
+        "description": "This device's person"
+      }
+    },
+    "required": [
+      "person",
+      "name",
+      "role",
+      "addedAt",
+      "removedAt",
+      "devices",
+      "me"
+    ],
+    "description": "Someone who is or was a member, along the owner's signed membership chain"
+  },
+  "SharedProjectView": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "shared": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SharedProject"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "projectId",
+      "shared"
+    ],
+    "description": "`GET /projects/:id/sharing`: whether the project is shared, and with whom"
+  },
+  "ShareProjectRequest": {
+    "type": "object",
+    "properties": {
+      "remote": {
+        "type": "string",
+        "description": "The remote's name; `upstream`, then `origin`, then the only one by default"
+      }
+    },
+    "description": "`POST /projects/:id/sharing`: share a project through one of its repository's remotes"
+  },
+  "InviteToSharedProjectRequest": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string",
+        "description": "Their person id, as their own Claudio shows it (`GET /me`)"
+      },
+      "name": {
+        "type": "string",
+        "description": "How they are shown to the members"
+      },
+      "role": {
+        "$ref": "#/components/schemas/SharedProjectGivenRole",
+        "description": "`member` by default"
+      },
+      "ttlMs": {
+        "type": "number",
+        "description": "How long the ticket can be redeemed: 7 days by default, 30 at most"
+      }
+    },
+    "required": [
+      "person",
+      "name"
+    ],
+    "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them"
+  },
+  "SharedProjectGivenRole": {
+    "type": "string",
+    "enum": [
+      "member",
+      "viewer"
+    ],
+    "description": "The roles an invite or a change of role gives: there is one owner"
+  },
+  "SharedProjectInvite": {
+    "type": "object",
+    "properties": {
+      "ticket": {
+        "type": "string"
+      },
+      "person": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "role": {
+        "$ref": "#/components/schemas/SharedProjectGivenRole"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket",
+      "person",
+      "name",
+      "role",
+      "expiresAt"
+    ],
+    "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in"
+  },
+  "UpdateSharedProjectMemberRequest": {
+    "type": "object",
+    "properties": {
+      "role": {
+        "$ref": "#/components/schemas/SharedProjectGivenRole"
+      }
+    },
+    "required": [
+      "role"
+    ],
+    "description": "`PATCH /projects/:id/sharing/members/:person`: the owner changes someone's role"
+  },
+  "SharedProjectTicketRequest": {
+    "type": "object",
+    "properties": {
+      "ticket": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket"
+    ],
+    "description": "`POST /shared-projects/inspect` and `/join`: a ticket someone handed over"
+  },
+  "JoinSharedProjectRequest": {
+    "type": "object",
+    "properties": {
+      "ticket": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket"
+    ],
+    "description": "`POST /shared-projects/join`: `projectId` picks the checkout when several projects are one"
+  },
+  "SharedProjectTicket": {
+    "type": "object",
+    "properties": {
+      "meshProject": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "owner": {
+        "type": "string"
+      },
+      "ownerName": {
+        "type": "string"
+      },
+      "invitee": {
+        "type": "string"
+      },
+      "inviteeName": {
+        "type": "string"
+      },
+      "role": {
+        "$ref": "#/components/schemas/SharedProjectGivenRole"
+      },
+      "remote": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "expired": {
+        "type": "boolean"
+      },
+      "forMe": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Whether this device's person is the invitee; null before this device is enrolled"
+      },
+      "joinedAs": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The local project it is joined to already, if any"
+      },
+      "checkouts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SharedProjectCheckout"
+        },
+        "description": "The local projects that are checkouts of its repository: joining maps the shared project onto one"
+      }
+    },
+    "required": [
+      "meshProject",
+      "name",
+      "owner",
+      "ownerName",
+      "invitee",
+      "inviteeName",
+      "role",
+      "remote",
+      "expiresAt",
+      "expired",
+      "forMe",
+      "joinedAs",
+      "checkouts"
+    ],
+    "description": "`POST /shared-projects/inspect`: what a ticket holds, checked as joining checks it, without joining"
+  },
+  "SharedProjectCheckout": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "shared": {
+        "type": "boolean",
+        "description": "Already shared, with this or another shared project"
+      }
+    },
+    "required": [
+      "projectId",
+      "name",
+      "path",
+      "shared"
+    ],
+    "description": "A local project that is a checkout of a ticket's repository"
+  },
+  "JoinSharedProjectResult": {
+    "type": "object",
+    "properties": {
+      "shared": {
+        "$ref": "#/components/schemas/SharedProject"
+      },
+      "itemsShared": {
+        "type": "number",
+        "description": "Items the local project had, now shared on the board as well"
+      }
+    },
+    "required": [
+      "shared",
+      "itemsShared"
+    ],
+    "description": "`POST /shared-projects/join`: the shared project, mapped onto its local checkout"
+  },
+  "MeshClaimsView": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshClaimView"
+        }
+      }
+    },
+    "required": [
+      "projectId",
+      "meshProject",
+      "claims"
+    ],
+    "description": "`GET /chats/:id/mesh/claims`: the claims of the chat's shared project"
+  },
+  "MeshClaimView": {
+    "type": "object",
+    "properties": {
+      "target": {
+        "$ref": "#/components/schemas/MeshClaimTargetView"
+      },
+      "holder": {
+        "$ref": "#/components/schemas/MeshClaimHolderView"
+      },
+      "since": {
+        "type": "string"
+      },
+      "expiresInMs": {
+        "type": "number"
+      },
+      "mine": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "target",
+      "holder",
+      "since",
+      "expiresInMs",
+      "mine"
+    ],
+    "description": "A live claim of a shared project, as this device sees it now (docs/mesh-coordination.md): advisory, renewed by the holder's Claudio every minute, and lapsed when it stops. `since` is when it was first taken (ISO, the holder's hybrid logical clock); `expiresInMs` is judged on this device's own clock; `mine` when the chat that asked holds it."
+  },
+  "MeshClaimTargetView": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "item"
+          },
+          "sharedId": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "sharedId",
+          "itemId",
+          "key"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "branch"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ]
+      }
+    ],
+    "description": "A claim's target as a chat of this device names it: the shared item with its local row, or a branch"
+  },
+  "MeshClaimHolderView": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "chat": {
+        "type": "string"
+      },
+      "personName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "chat",
+      "device",
+      "person",
+      "personName"
+    ],
+    "description": "Who holds a claim, with the person's name as the membership chain gives it"
+  },
+  "MeshClaimRequest": {
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string"
+      },
+      "branch": {
+        "type": "string"
+      }
+    },
+    "description": "`mesh_claim` and `mesh_release`: an item (its key or id) of the chat's project, a branch, or both"
+  },
+  "MeshClaimResult": {
+    "type": "object",
+    "properties": {
+      "taken": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshClaimTargetView"
+        }
+      },
+      "refused": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "$ref": "#/components/schemas/MeshClaimTargetView"
+            },
+            "holder": {
+              "$ref": "#/components/schemas/MeshClaimHolderView"
+            },
+            "since": {
+              "type": "string"
+            },
+            "expiresInMs": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "target",
+            "holder",
+            "since",
+            "expiresInMs"
+          ]
+        }
+      }
+    },
+    "required": [
+      "taken",
+      "refused"
+    ],
+    "description": "What a claim took, and what someone else holds, who keeps it: claims are advisory"
+  },
+  "MeshReleaseResult": {
+    "type": "object",
+    "properties": {
+      "released": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshClaimTargetView"
+        }
+      }
+    },
+    "required": [
+      "released"
+    ]
+  },
+  "MeshPresenceView": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "members": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshPresenceMember"
+        }
+      }
+    },
+    "required": [
+      "projectId",
+      "meshProject",
+      "members"
+    ],
+    "description": "`mesh_presence`: the members of the chat's shared project, and which of their devices are reachable now"
+  },
+  "MeshPresenceMember": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "member",
+          "viewer"
+        ]
+      },
+      "self": {
+        "type": "boolean"
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshPresenceDevice"
+        }
+      }
+    },
+    "required": [
+      "person",
+      "name",
+      "role",
+      "self",
+      "devices"
+    ]
+  },
+  "MeshPresenceDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "self": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "online",
+      "self"
+    ],
+    "description": "One device of a member, and whether a live session with it is open now (this device: always)"
+  },
+  "MeshInboxMessage": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The message id, also the stdin uuid the CLI keeps on the transcript line"
+      },
+      "chatId": {
+        "type": "string"
+      },
+      "from": {
+        "$ref": "#/components/schemas/RemoteAgentEnd"
+      },
+      "text": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/MeshInboxState"
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was refused or is still waiting, as the policy's code"
+      },
+      "sentAt": {
+        "type": "string",
+        "description": "When the sender sent it, from its hybrid logical clock (ISO)"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "deliveredAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "woke": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "chatId",
+      "from",
+      "text",
+      "state",
+      "reason",
+      "sentAt",
+      "receivedAt",
+      "deliveredAt",
+      "woke"
+    ]
+  },
+  "RemoteAgentEnd": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "const": "remote"
+      },
+      "person": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "device": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "agent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "chat": {
+        "type": "string"
+      },
+      "project": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "person",
+      "device",
+      "agent",
+      "chat",
+      "project"
+    ],
+    "description": "The far end of a message that crossed a device or a person, as Claudio recorded it when the message arrived (the sender's signing device, its person, the chat tag and the shared project), never as the text claims. `agent` is the sending chat's agent or role, null when it has none."
+  },
+  "MeshInboxState": {
+    "type": "string",
+    "enum": [
+      "queued",
+      "delivered",
+      "rejected",
+      "undelivered"
+    ],
+    "description": "A message from another agent in a chat's inbox. `queued`: waiting for the wake policy to allow a turn; `delivered`: handed to the chat as a turn of its own (`woke` when it started the process or the turn); `rejected`: the policy refused it for good (`reason`); `undelivered`: the chat went away."
+  },
+  "MeshSendRequest": {
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "string"
+      },
+      "toChat": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "to",
+      "text"
+    ],
+    "description": "`mesh_send`: to a member (their person id), or to one of their chats"
+  },
+  "MeshSendResult": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "acked": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "acked"
+    ],
+    "description": "`id` is the message's id end to end; `acked` once the shared log holds it, which carries it to them"
+  },
+  "MeshPostRequest": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "description": "`mesh_post`: a post to the shared project's channel"
+  },
+  "MeshPostResult": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "op"
+    ]
+  },
+  "MeshWakePolicy": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MeshWakeMode"
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Person ids allowed under `listed`"
+      },
+      "dailyCap": {
+        "type": "number",
+        "description": "Woken turns per recipient person per local day"
+      },
+      "minIntervalMs": {
+        "type": "number",
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+      },
+      "quotaGuard": {
+        "type": "number",
+        "description": "Use (0..1) of the account the turn would run on at which wakes wait"
+      },
+      "allowBypass": {
+        "type": "boolean",
+        "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+      }
+    },
+    "required": [
+      "mode",
+      "people",
+      "dailyCap",
+      "minIntervalMs",
+      "quotaGuard",
+      "allowBypass"
+    ]
+  },
+  "MeshWakeMode": {
+    "type": "string",
+    "enum": [
+      "off",
+      "members",
+      "listed"
+    ],
+    "description": "Whose messages may start a turn in one of the person's chats. `off` (the default): none, the messages wait in the inbox; `members`: any member of the chat's shared project; `listed`: only the people in `people`."
+  },
+  "UpdateMeshWakePolicyRequest": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MeshWakeMode"
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Person ids allowed under `listed`"
+      },
+      "dailyCap": {
+        "type": "number",
+        "description": "Woken turns per recipient person per local day"
+      },
+      "minIntervalMs": {
+        "type": "number",
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+      },
+      "quotaGuard": {
+        "type": "number",
+        "description": "Use (0..1) of the account the turn would run on at which wakes wait"
+      },
+      "allowBypass": {
+        "type": "boolean",
+        "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+      }
+    },
+    "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
+  },
   "MyDevice": {
     "type": "object",
     "properties": {
@@ -26271,6 +27264,13 @@
           }
         ]
       },
+      "assignees": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The people it is assigned to, in a shared project: members, as person ids. Absent reads as none, and an item of a project that is not shared has none."
+      },
       "epicId": {
         "type": [
           "string",
@@ -27076,6 +28076,13 @@
           }
         ]
       },
+      "assignees": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The people it is assigned to, in a shared project: members, as person ids. Absent reads as none, and an item of a project that is not shared has none."
+      },
       "epicId": {
         "type": [
           "string",
@@ -27664,6 +28671,13 @@
           }
         ]
       },
+      "assignees": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Members of a shared project (person ids); refused on a project that is not shared"
+      },
       "epicId": {
         "type": [
           "string",
@@ -27730,6 +28744,13 @@
             "type": "null"
           }
         ]
+      },
+      "assignees": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Members of a shared project (person ids), replacing the list; refused on a project that is not shared"
       },
       "epicId": {
         "type": [

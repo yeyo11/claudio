@@ -1022,6 +1022,12 @@ pub struct JoinParams {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TicketParams {
+    pub ticket: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppendParams {
     pub project: String,
     pub ops: Vec<AppendReq>,
@@ -1157,6 +1163,10 @@ impl Projects {
             "project.create" => self.create(me?, params(p)?, now),
             "project.invite" => self.invite(me?, params(p)?, now),
             "project.join" => self.join(me?, params(p)?, now),
+            "project.ticket" => {
+                let p: TicketParams = params(p)?;
+                Ok((self.ticket(me.ok().map(|m| m.person.as_str()), &p.ticket, now)?, None))
+            }
             "project.append" => {
                 let me = me?;
                 let p: AppendParams = params(p)?;
@@ -1240,6 +1250,57 @@ impl Projects {
         proj.persist_meta();
         let changed = Changed::of(proj, &rep);
         Ok((json!({"ticket": ticket.encode(), "expiresMs": expires_ms, "entry": entry}), changed))
+    }
+
+    /// `project.ticket`: what an invite holds, checked as `project.join` checks it, without joining.
+    /// The core reads it to find the local checkout of the invite's repository before it joins.
+    fn ticket(&self, me: Option<&str>, text: &str, now: u64) -> Result<Value, RpcError> {
+        let opened = Ticket::open(text).map_err(rpc_err("bad-ticket"))?;
+        let t = &opened.ticket;
+        let invitee_name = opened
+            .chain
+            .members_json()
+            .into_iter()
+            .find(|m| m["person"].as_str() == Some(t.invitee.0.as_str()))
+            .and_then(|m| m["name"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        Ok(json!({
+            "project": opened.chain.project(),
+            "name": opened.chain.name(),
+            "owner": opened.chain.owner(),
+            "ownerName": opened.chain.owner_name(),
+            "invitee": t.invitee.0,
+            "inviteeName": invitee_name,
+            "role": t.role.as_str(),
+            "remote": t.remote,
+            "issuedMs": t.issued_ms,
+            "expiresMs": t.expires_ms,
+            "expired": t.expires_ms < now,
+            "forMe": me.map(|p| p == t.invitee.0),
+            "joined": self.map.contains_key(opened.chain.project()),
+        }))
+    }
+
+    /// `project.leave`: this device forgets a project it is a member of: its replica, its log and
+    /// the daemon's repository of its refs. The membership chain is the owner's to sign, so the
+    /// person stays listed until the owner removes them, and the owner does not leave. The caller
+    /// holds the project's round lock, so no refs round writes into the directory meanwhile.
+    pub fn leave(&mut self, me: &Me, project: &str) -> Result<Value, RpcError> {
+        let id = id_param(project, "project")?;
+        if self.project(&id)?.chain.owner() == me.person {
+            return Err(RpcError::app(
+                "forbidden",
+                "the owner does not leave the project: there is one owner",
+            ));
+        }
+        self.map.remove(&id);
+        let dir = self.data_dir.join(store::PROJECTS_DIR).join(&id);
+        if let Err(e) = std::fs::remove_dir_all(&dir)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(RpcError::app("bad-state", format!("the project's files were not removed: {e}")));
+        }
+        Ok(json!({"project": id}))
     }
 
     fn join(&mut self, me: &Me, p: JoinParams, now: u64) -> Answer {
