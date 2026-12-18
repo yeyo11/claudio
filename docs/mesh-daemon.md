@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-18T20:00:00Z
+updated_at: 2026-12-18T22:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -657,6 +657,32 @@ Also from the review:
   types: each is checked against its shape (`bad-answer` for an answer that does not match).
 - **Plaintext wiped.** The recovery file's derived key, its plaintext and the person key's hex are
   held in `zeroize` buffers and wiped when dropped, on export and on recovery.
+
+## Packaging and CI
+
+What builds where. Every build uses the `dist` profile and the one toolchain pin of
+`.github/actions/mesh-rust`, through `.github/actions/mesh-binary`, which caches the binary under a hash of
+the crate's sources.
+
+| Target | Runner | Built by | Where it goes |
+| --- | --- | --- | --- |
+| linux x64 | `ubuntu-latest` | `mesh.yml`, and `ci.yml`'s `mesh-build` for the tests | the .deb and the AppImage, a release asset |
+| linux arm64 | `ubuntu-24.04-arm` | `mesh.yml` | a release asset |
+| macOS arm64 (`aarch64-apple-darwin`) | `macos-latest` (Apple silicon) | `mesh.yml` | a release asset |
+| any, in the image | the Dockerfile's `mesh` stage | `image.yml` | `/app/mesh` |
+
+The release assets are `claudio-mesh-<version>-<os>-<arch>` (`linux-x64`, `linux-arm64`, `darwin-arm64`)
+and a `.sha256` of each, attested and attached to the draft release; the run keeps the binary as the
+artifact `claudio-mesh-<os>-<arch>`, in a tarball that keeps the execute bit. A macOS build that fails
+fails `desktop.yml`'s `mesh` job, so a release stops before `publish`.
+
+The macOS binary is a release asset only: it is not signed or notarised, and nothing packages for macOS.
+The crate needs no `cfg` for it. The socket's peer check uses tokio's `peer_cred`, which is `SO_PEERCRED`
+on Linux and `getpeereid` on macOS, `geteuid` comes from `libc`, and the rest is POSIX. The core finds the
+binary by the name `claudio-mesh` on every platform (`packages/core/src/mesh/supervisor.ts`: the setting,
+the packaged folders, `CLAUDIO_MESH_BIN`, the `PATH`), so a downloaded `darwin-arm64` asset is renamed to
+that name, or pointed at by the setting or the variable. The macOS build was not run: no macOS machine and
+no `aarch64-apple-darwin` target were available when it was written.
 
 ## Not done yet
 
