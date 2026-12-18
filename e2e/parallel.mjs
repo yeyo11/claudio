@@ -4,8 +4,11 @@
 // closes its own server, browser and sandbox from its 'exit' handler.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { dirname, resolve } from 'node:path';
 import { killGroup } from './processes.mjs';
+import { formatTable } from './timings.mjs';
 
 const STATUS = /^([✓✗]) (\S+\.spec\.mjs)\b/;
 const SKIPPED = /^- (\S+\.spec\.mjs) \(/;
@@ -81,15 +84,43 @@ async function freePort() {
   return port;
 }
 
+/** Where child `k` writes its timings when the run as a whole writes them to `path` */
+export const childTimingsPath = (path, k) => path.replace(/(\.json)?$/, `-${k}.json`);
+
+/**
+ * The children's timing files folded into `path`, the one file the run was asked for, and the parts
+ * removed: CI uploads one file per job, and e2e/timings-update.mjs reads `timings-<k>.json` only.
+ * Each spec ran in one child, so nothing is overwritten. A part that is missing or broken (its child
+ * died before writing it) is skipped. Returns the number of specs written.
+ */
+export function mergeTimings(path, parts) {
+  const merged = {};
+  for (const part of parts) {
+    if (!existsSync(part)) continue;
+    try {
+      const table = JSON.parse(readFileSync(part, 'utf8'));
+      if (table && typeof table === 'object' && !Array.isArray(table)) Object.assign(merged, table);
+    } catch {
+      // a half-written part: its specs are missing from the merge, as they would be from the child's own
+    }
+    rmSync(part, { force: true });
+  }
+  mkdirSync(dirname(resolve(path)), { recursive: true });
+  writeFileSync(path, formatTable(merged));
+  return Object.keys(merged).length;
+}
+
 /**
  * Runs `shards` (from `splitSpecs`) as children of `runner` and returns the exit code. `order` is
  * the global spec order; `basePort`, when given, is the first of `shards.length` consecutive ports.
+ * `childEnv(k, count)` is what tells child `k` which specs are its own; `label` is how the report
+ * names a child ("shard" when the run is the whole suite, "part" inside a CI job's shard).
  */
-export async function runShards({ runner, args, shards, order, basePort, runLimitMs }) {
+export async function runShards({ runner, args, shards, order, basePort, runLimitMs, childEnv = (k, count) => ({ E2E_SHARD: `${k}/${count}` }), label = 'shard' }) {
   const count = shards.length;
   const ports = [];
   for (let k = 0; k < count; k++) ports.push(basePort ? basePort + k : await freePort());
-  console.log(`- ${count} shards in parallel, on ports ${ports.join(', ')}`);
+  console.log(`- ${count} ${label}s in parallel, on ports ${ports.join(', ')}`);
 
   const children = [];
   // Every way out passes through 'exit': SIGTERM to every child at once, then wait for each
@@ -120,12 +151,13 @@ export async function runShards({ runner, args, shards, order, basePort, runLimi
     const child = spawn(process.execPath, [runner, ...args], {
       env: {
         ...process.env,
-        E2E_SHARD: `${k}/${count}`,
+        E2E_SUBSHARD: '',
+        ...childEnv(k, count),
         E2E_SHARDS: '',
         E2E_PORT: String(ports[i]),
         E2E_CDP_PORT: '0',
-        // One file per shard, as CI writes them, rather than each child overwriting the others'
-        ...(process.env.E2E_TIMINGS ? { E2E_TIMINGS: process.env.E2E_TIMINGS.replace(/(\.json)?$/, `-${k}.json`) } : {}),
+        // One file per child rather than each overwriting the others'; merged into the run's below
+        ...(process.env.E2E_TIMINGS ? { E2E_TIMINGS: childTimingsPath(process.env.E2E_TIMINGS, k) } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
@@ -136,7 +168,7 @@ export async function runShards({ runner, args, shards, order, basePort, runLimi
         results.set(file, ok);
         merger.add(file, text);
       },
-      other: (text) => console.log(`[shard ${k}] ${text}`),
+      other: (text) => console.log(`[${label} ${k}] ${text}`),
     });
     let rest = '';
     child.stdout.setEncoding('utf8');
@@ -150,13 +182,13 @@ export async function runShards({ runner, args, shards, order, basePort, runLimi
     child.stderr.on('data', (chunk) => {
       const lines = (errRest + chunk).split('\n');
       errRest = lines.pop() ?? '';
-      for (const text of lines) if (text.trim()) console.error(`[shard ${k}] ${text}`);
+      for (const text of lines) if (text.trim()) console.error(`[${label} ${k}] ${text}`);
     });
     const [code, signal] = await once(child, 'exit');
     // The pipes close once the last writer has; a server that inherited stderr must not hold the report
     if (child.stdout.readable) await Promise.race([once(child.stdout, 'close'), new Promise((r) => setTimeout(r, 3000))]);
     if (rest) reader.line(rest);
-    if (errRest.trim()) console.error(`[shard ${k}] ${errRest}`);
+    if (errRest.trim()) console.error(`[${label} ${k}] ${errRest}`);
     reader.end();
     const seconds = (Date.now() - started) / 1000;
     // Specs a failed shard never reached (it crashed, its server did not start, or a spec timed out
@@ -164,16 +196,23 @@ export async function runShards({ runner, args, shards, order, basePort, runLimi
     for (const file of shard.files) {
       if (merger.has(file)) continue;
       results.set(file, false);
-      merger.add(file, `✗ ${file}\n  not run: shard ${k} ended early (${signal ?? `exit ${code}`})`);
+      merger.add(file, `✗ ${file}\n  not run: ${label} ${k} ended early (${signal ?? `exit ${code}`})`);
     }
     return { k, code: code ?? 1, seconds, files: shard.files, estimate: shard.seconds };
   });
   const ended = await Promise.all(runs);
+  if (process.env.E2E_TIMINGS) {
+    try {
+      mergeTimings(process.env.E2E_TIMINGS, ended.map((r) => childTimingsPath(process.env.E2E_TIMINGS, r.k)));
+    } catch (error) {
+      console.log(`- could not write E2E_TIMINGS: ${error.message}`);
+    }
+  }
   const failed = order.filter((file) => results.get(file) === false);
   console.log('');
-  for (const r of ended) console.log(`shard ${r.k}/${count}: ${r.files.length} spec(s), ${r.seconds.toFixed(1)}s (estimated ${Math.round(r.estimate)}s)${r.code ? `, exit ${r.code}` : ''}`);
+  for (const r of ended) console.log(`${label} ${r.k}/${count}: ${r.files.length} spec(s), ${r.seconds.toFixed(1)}s (estimated ${Math.round(r.estimate)}s)${r.code ? `, exit ${r.code}` : ''}`);
   const bad = ended.some((r) => r.code !== 0);
   if (failed.length) console.log(`\nfailed:\n${failed.map((f) => `✗ ${f}`).join('\n')}`);
-  console.log(failed.length ? `${failed.length} spec(s) failed` : bad ? '\na shard failed outside its specs' : `\nall ${order.length} spec file(s) passed`);
+  console.log(failed.length ? `${failed.length} spec(s) failed` : bad ? `\na ${label} failed outside its specs` : `\nall ${order.length} spec file(s) passed`);
   return bad || failed.length ? 1 : 0;
 }

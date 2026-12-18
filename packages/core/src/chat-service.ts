@@ -29,6 +29,7 @@ import { backgroundLogs, isLiveCliSession, listActiveCliSessions, stopBackground
 import type { Orchestrator } from './orchestrator.ts';
 import type { CoreConfig } from './paths.ts';
 import { drivesSession, forgetStreamJsonProcesses, recentStreamJsonProcesses, streamJsonProcesses, type CliProcess } from './processes.ts';
+import { escapeMentions } from './prompt-data.ts';
 import type { SessionStore } from './sessions.ts';
 import { SessionStoreTranscripts, TranscriptUnavailable, type TranscriptStore } from './providers/transcripts.ts';
 import { emptyTokenUsage, localDay } from './usage.ts';
@@ -1142,7 +1143,8 @@ export class ChatService {
     await this.inOrder(id, () => {
       // Read when its turn in the order comes: a process that ended meanwhile is not started again for a nudge
       if (this.deps.runtime.get(id)?.pid == null) throw new ChatConflictError('The chat has no live process to nudge. Send it a message to continue it.', null);
-      return this.deps.runtime.sendMessage(id, `${prefix}\n\n${words}`, [], opts.messageId, undefined, { source, words });
+      // Only a person's own hint keeps its mentions: one nobody typed is escaped (docs/decisions/escape-at-mentions.md)
+      return this.deps.runtime.sendMessage(id, `${prefix}\n\n${source === 'person' ? words : escapeMentions(words)}`, [], opts.messageId, undefined, { source, words });
     });
     return this.require(id);
   }
@@ -1186,7 +1188,9 @@ export class ChatService {
     const prefix = byPerson ? CANCEL_NOTICE_PREFIX : AUTO_CANCEL_NOTICE_PREFIX;
     const parent = cancelled.parentToolUseId;
     this.deps.runtime.notice(id, `${prefix} \`${cancelled.command.slice(0, 120)}\`${reason ? `: ${reason}` : '.'}`, { toolUseId, ...(parent ? { parentToolUseId: parent } : {}) });
-    const words = `${prefix} \`${cancelled.command.slice(0, 200)}\` while it was running${reason ? `: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}` : '.'} It did not fail by itself.`;
+    // The command is the agent's own words, and a reason nobody typed is the Supervisor's: neither keeps a mention
+    const said = reason && !byPerson ? escapeMentions(reason) : reason;
+    const words = `${prefix} \`${escapeMentions(cancelled.command.slice(0, 200))}\` while it was running${said ? `: ${said}${/[.!?]$/.test(said) ? '' : '.'}` : '.'} It did not fail by itself.`;
     // Claudio's words either way: the page shows the notice, not a message of the person's to hurry
     const source: ChatMessageSource = byPerson ? 'claudio' : (opts.source ?? 'claudio');
     try {
@@ -1243,7 +1247,7 @@ export class ChatService {
       if (target.status === 'stopped') throw new AgentMessageRefusal('You stopped this subagent, and a stopped subagent cannot be resumed.', 409, 'agent-stopped');
       // The Supervisor's own prefix lets the subagent's row say "Supervisor" rather than "Claudio"
       const prefix = source === 'person' ? AGENT_MESSAGE_PERSON_PREFIX : source === 'supervisor' ? AGENT_MESSAGE_SUPERVISOR_PREFIX : AGENT_MESSAGE_AUTO_PREFIX;
-      return this.deps.runtime.agentMessages.write(id, target.agentId, { words, text: `${prefix}\n\n${words}`, source });
+      return this.deps.runtime.agentMessages.write(id, target.agentId, { words, text: `${prefix}\n\n${source === 'person' ? words : escapeMentions(words)}`, source });
     });
   }
 
@@ -1281,7 +1285,9 @@ export class ChatService {
     return this.inOrder(id, () => {
       // Read when its turn in the order comes: a process that ended meanwhile is not started again for a relay
       if (this.deps.runtime.get(id)?.pid == null) throw new ChatConflictError('The chat has no live process to pass the message on.', null);
-      return this.deps.runtime.sendMessage(id, relayToSubagent(source, target, said), [], undefined, undefined, { source, words: said });
+      // The subagent's name is its lead's words; the words are the person's own only when a person sent them
+      const framed = relayToSubagent(source, { ...target, name: escapeMentions(target.name) }, source === 'person' ? said : escapeMentions(said));
+      return this.deps.runtime.sendMessage(id, framed, [], undefined, undefined, { source, words: said });
     });
   }
 

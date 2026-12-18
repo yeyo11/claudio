@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.2](https://github.com/yeyo11/claudio/compare/v0.21.1...v0.21.2) (2026-12-17)
+
+
+### Bug fixes
+
+* **core:** escape @ in third-party text handed to the CLI ([#284](https://github.com/yeyo11/claudio/issues/284)) ([3523177](https://github.com/yeyo11/claudio/commit/352317751260b07906e0e34d66b8cc74c1b5396e))
+
+## [0.21.1](https://github.com/yeyo11/claudio/compare/v0.21.0...v0.21.1) (2026-12-17)
+
+
+### Documentation
+
+* **plans:** record the second round of the CI-speed budget ([#279](https://github.com/yeyo11/claudio/issues/279)) ([6567526](https://github.com/yeyo11/claudio/commit/65675269c2f0cc304e603a5fc9a4a51c91719d76))
+
 ## [0.21.0](https://github.com/yeyo11/claudio/compare/v0.20.0...v0.21.0) (2026-12-17)
 
 

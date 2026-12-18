@@ -1,11 +1,13 @@
 // The split and the merged report, without a browser: `node --test e2e/shards.test.mjs`.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { createBlockReader, createMerger } from './parallel.mjs';
-import { defaultShardCount, groupSpecs, loadTimings, median, parseCount, parseShard, splitSpecs } from './shards.mjs';
+import { GRACE_MS } from './watchdog.mjs';
+import { childTimingsPath, createBlockReader, createMerger, mergeTimings } from './parallel.mjs';
+import { defaultShardCount, groupSpecs, loadTimings, median, parseCount, parseShard, predictSeconds, runLimit, specLimit, splitSpecs } from './shards.mjs';
 
 const spec = (file, fake = false) => ({ file, fake });
 
@@ -143,4 +145,80 @@ test('blocks are printed in the global order, each as soon as the ones before it
   merger.add('a', 'again');
   merger.add('d', 'D');
   assert.deepEqual(printed, ['A', 'B', 'C', 'D']);
+});
+
+test('a split shard’s parts cover its specs once each and balance by the table', () => {
+  const timings = { a: 100, b: 90, c: 50, d: 40, e: 10, f: 5 };
+  const all = Object.keys(timings).map((f) => spec(f, f === 'e'));
+  const [shard] = splitSpecs(all, timings, 1);
+  const parts = splitSpecs(all.filter((e) => shard.files.includes(e.file)), timings, 2);
+  assert.deepEqual(parts.flatMap((p) => p.files).sort(), shard.files);
+  assert.deepEqual(parts.map((p) => p.seconds), [150, 145]);
+});
+
+test('the predicted seconds of some specs sum the table, a missing one at the median', () => {
+  assert.equal(predictSeconds(['a', 'b'], { a: 10, b: 20, c: 60 }), 30);
+  assert.equal(predictSeconds(['a', 'x'], { a: 10, b: 20, c: 60 }), 30);
+  assert.equal(predictSeconds([], { a: 10 }), 0);
+});
+
+test('a spec with a recorded time is held to a multiple of it, at least the floor and never above what it declares', () => {
+  const at = (recordedSeconds, declaredMs = 600_000) => specLimit({ declaredMs, recordedSeconds, factor: 3, minMs: 60_000 });
+  assert.deepEqual(at(165.5), { ms: 497_000, derived: true }, 'merge: 3 × 165.5 s, up to the second, instead of 600 s');
+  assert.deepEqual(at(5), { ms: 60_000, derived: true }, 'a short spec gets the floor');
+  assert.deepEqual(at(100, 180_000), { ms: 180_000, derived: false }, 'never above the declared limit');
+  assert.deepEqual(at(undefined), { ms: 600_000, derived: false }, 'no recorded time: the declared limit');
+  assert.deepEqual(specLimit({ declaredMs: 600_000, recordedSeconds: 10, factor: 0, minMs: 60_000 }), { ms: 600_000, derived: false }, 'factor 0 turns it off');
+});
+
+test('the run limit follows the predicted seconds when a factor is set, and never passes the cap', () => {
+  assert.deepEqual(runLimit({ capMs: 960_000, predictedSeconds: 200, factor: 1.4, marginMs: 75_000 }), { ms: 355_000, derived: true });
+  assert.deepEqual(runLimit({ capMs: 300_000, predictedSeconds: 200, factor: 1.4, marginMs: 75_000 }), { ms: 300_000, derived: false });
+  assert.deepEqual(runLimit({ capMs: 960_000, predictedSeconds: 200, factor: 0, marginMs: 75_000 }), { ms: 960_000, derived: false });
+});
+
+test('the parts’ timings fold into the one file the shard uploads, and the parts are removed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'claudio-shards-test-'));
+  try {
+    const target = join(dir, 'e2e-timings', 'timings-3.json');
+    assert.equal(childTimingsPath(target, 2), join(dir, 'e2e-timings', 'timings-3-2.json'));
+    const parts = [childTimingsPath(target, 1), childTimingsPath(target, 2), childTimingsPath(target, 3)];
+    mkdirSync(join(dir, 'e2e-timings'));
+    writeFileSync(parts[0], JSON.stringify({ 'b.spec.mjs': 2 }));
+    writeFileSync(parts[1], JSON.stringify({ 'a.spec.mjs': 1 }));
+    // the third part's child died before it wrote anything
+    assert.equal(mergeTimings(target, parts), 2);
+    assert.equal(readFileSync(target, 'utf8'), '{\n  "a.spec.mjs": 1,\n  "b.spec.mjs": 2\n}\n');
+    assert.ok(parts.every((p) => !existsSync(p)));
+    // e2e/timings-update.mjs takes timings-<k>.json and nothing else from an artifact
+    assert.match(target, /timings-\d+\.json$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('in CI, a hang in any part of any shard is stopped by name within 435 s of its part’s start, and no part is cut before 1.3 times its predicted time', () => {
+  // The first red of a run may take 9 minutes (docs/plans/ci-speed.md); before the part's clock come
+  // about 10 s for the `changes` job, up to 45 s of setup and 3 s of start, and after the stop about
+  // 35 s of killing what is left and the uploads (docs/decisions/e2e-two-parts-per-shard.md). So the
+  // worst a part may take to be stopped, its own limit or its watchdog's GRACE_MS after it, has to
+  // stay within 435 s. A suite that grows past it needs more shards or parts, not a larger limit
+  const here = dirname(fileURLToPath(import.meta.url));
+  const workflow = readFileSync(join(here, '..', '.github', 'workflows', 'e2e.yml'), 'utf8');
+  const env = (name) => Number(new RegExp(`^\\s+${name}: '([0-9.]+)'$`, 'm').exec(workflow)?.[1]);
+  const shards = JSON.parse(/shards:[\s\S]*?default: '(\[[^\]]*\])'/.exec(workflow)?.[1] ?? '[]').length;
+  const [capMs, factor, marginMs, parts] = [env('E2E_TIMEOUT'), env('E2E_TIMEOUT_FACTOR'), env('E2E_TIMEOUT_MARGIN'), env('E2E_SHARDS')];
+  assert.ok(shards > 0 && capMs > 0 && factor > 0 && marginMs > 0 && parts > 0, 'e2e.yml sets the shards and the run limit');
+  const timings = loadTimings(join(here, 'timings.json'));
+  const all = readdirSync(join(here, 'specs')).filter((f) => f.endsWith('.spec.mjs')).map((file) => spec(file));
+  let worst = 0;
+  for (const shard of splitSpecs(all, timings, shards)) {
+    for (const part of splitSpecs(all.filter((e) => shard.files.includes(e.file)), timings, parts)) {
+      const predicted = predictSeconds(part.files, timings);
+      const limit = runLimit({ capMs, predictedSeconds: predicted, factor, marginMs });
+      assert.ok(limit.ms >= 1.3 * predicted * 1000, `a part of ${Math.round(predicted)} s may run to ${limit.ms / 1000} s only`);
+      worst = Math.max(worst, limit.ms);
+    }
+  }
+  assert.ok(worst + GRACE_MS <= 435_000, `the worst part is stopped ${(worst + GRACE_MS) / 1000} s after its start`);
 });
