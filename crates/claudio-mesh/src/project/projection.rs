@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::hlc::Hlc;
-use super::members::{Arrival, Chain};
+use super::members::{Arrival, Chain, Writer};
 use super::op::{Body, Op};
 
 /// Two writes of one field this close are a conflict the person sees
@@ -74,15 +74,13 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
     };
     let st = chain.standing(&op.person.0, pos);
     let Some(role) = st.role else { return Verdict::Excluded("not-a-member") };
-    if let Some(rm) = st.removal_after {
-        let head = rm.heads.get(&op.device.0).copied();
-        let seen = head.is_some_and(|h| op.seq <= h);
-        // Past the head: only on a device the owner had seen, a bounded number of ops, each with a
-        // clock before the removal's. A device the owner never saw gets no window at all.
-        let in_flight = head.is_some_and(|h| op.seq <= h.saturating_add(MAX_PAST_HEADS)) && op.at < rm.at;
-        if !seen && !in_flight {
-            return Verdict::Excluded("after-removal");
-        }
+    let writer = writer_of(op);
+    // Past the head: only on a device the owner had seen, a bounded number of ops, each with a clock
+    // before the removal's. A device the owner never saw gets no window at all.
+    if let Some(rm) = st.removal_after
+        && !rm.before(writer.device, writer.seq, writer.at)
+    {
+        return Verdict::Excluded("after-removal");
     }
     if !role.writes() {
         return Verdict::Excluded("viewer");
@@ -97,14 +95,14 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
         Body::EntryCreate { .. } if op.chat.is_some() => Verdict::Excluded("memory-by-a-chat"),
         Body::EntryApprove { .. } if op.chat.is_some() => Verdict::Excluded("approval-by-a-chat"),
         Body::EntryApprove { .. } => {
-            if chain.approval_at(pos).may_approve(&op.person.0, chain.owner()) {
+            if chain.approval_for(pos, &writer).may_approve(&op.person.0, chain.owner()) {
                 Verdict::Effective
             } else {
                 Verdict::Excluded("not-an-approver")
             }
         }
         Body::ItemCreate { .. } => {
-            let policy = chain.policy_at(pos);
+            let policy = chain.policy_for(pos, &writer);
             if !policy.agents && op.chat.is_some() {
                 return Verdict::Excluded("intake-agents");
             }
@@ -121,13 +119,17 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
 /// entry the op names: only members there, in the policy's order.
 fn arrival_assignees(op: &Op, chain: &Chain) -> Vec<String> {
     let Some(pos) = chain.position_of(&op.members.0) else { return Vec::new() };
-    match chain.policy_at(pos).arrival {
+    match chain.policy_for(pos, &writer_of(op)).arrival {
         Arrival::Nobody => Vec::new(),
         Arrival::Creator => vec![op.person.0.clone()],
         Arrival::People(list) => {
             list.into_iter().filter(|p| chain.standing(&p.0, pos).role.is_some()).map(|p| p.0).collect()
         }
     }
+}
+
+fn writer_of(op: &Op) -> Writer<'_> {
+    Writer { device: &op.device.0, seq: op.seq, at: op.at }
 }
 
 /// Whether an `item.create`'s fields name at least one assignee.
@@ -353,8 +355,10 @@ impl Projection {
                 None
             }
             Body::EntryCreate { fields } => {
-                let rule =
-                    chain.position_of(&op.members.0).map(|pos| chain.approval_at(pos)).unwrap_or_default();
+                let rule = chain
+                    .position_of(&op.members.0)
+                    .map(|pos| chain.approval_for(pos, &writer_of(op)))
+                    .unwrap_or_default();
                 let approves = rule.may_approve(&op.person.0, chain.owner());
                 self.entries.entry(id.to_string()).or_default().created = Some(EntryMade {
                     key,

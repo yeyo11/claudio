@@ -57,8 +57,8 @@ The core uses it for shared projects and their boards ([mesh-shared-projects.md]
 | `member.add` | `person`, `name`, `role` (`member` or `viewer`) | the owner (`project.invite`) |
 | `member.remove` | `person`, `heads`: each of the person's devices and the last seq of it the owner had seen | the owner (`project.append`) |
 | `member.role` | `person`, `role` | the owner (`project.append`, or an invite with another role) |
-| `project.policy` | `create`, `creators`, `agents`, `arrival`, `arrivalPeople`: the [intake policy](#the-intake-policy) | the owner (`project.append`) |
-| `project.approval` | `approvers` (`members`, `owner` or `people`), `people`, `required` (1 to 16): the [approval rule](mesh-shared-memory.md#status-and-approval) | the owner (`project.append`) |
+| `project.policy` | `create`, `creators`, `agents`, `arrival`, `arrivalPeople`: the [intake policy](#the-intake-policy); `heads`: every device's last seq the owner held (at most 1,024) | the owner (`project.append`) |
+| `project.approval` | `approvers` (`members`, `owner` or `people`), `people`, `required` (1 to 16): the [approval rule](mesh-shared-memory.md#status-and-approval); `heads` as a policy's | the owner (`project.append`) |
 
 - **One signer.** Every entry is signed by the owner's **person key**. Only a device holding it
   writes the chain, and never an op tagged with a chat. The owner's own membership never changes, and
@@ -78,8 +78,16 @@ The core uses it for shared projects and their boards ([mesh-shared-projects.md]
 ### The intake policy
 
 Plan §3.1. The owner decides who creates items in the project and whom a new item is assigned to; the
-policy is an entry of the chain, so every replica judges an op by the policy at the entry the op
-names, as it judges membership there.
+policy is an entry of the chain, so every replica judges an op by the same policy.
+
+**Which policy judges an op.** The policy at the entry the op names, unless a later policy already
+held when the op was written. A policy records the heads the owner held when signing it, as a removal
+does: an op naming an older entry was written before the policy if the owner had seen it, or if it is
+at most 1,024 ops past its device's recorded head with a clock before the policy's (in flight). Any
+other op is judged by the later policy. Without this, a member who names an entry from before the
+owner's policy would be judged by the policy the owner had replaced ([security
+review](mesh-shared-projects.md#security-review-the-rest-of-phase-3), finding 1). The approval rule
+is looked up the same way.
 
 | Field | Values | Default |
 | --- | --- | --- |
@@ -658,6 +666,8 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   - Ana's log file carried to the owner the way a ref would, then the owner restarted: both show
     the same hash and heads;
   - a removal, and the errors;
+  - `naming_an_entry_before_the_owners_rules_does_not_bring_the_old_rules_back`: a policy and an
+    approval rule hold for an op written after them, whatever entry it names;
   - over a live session, the owner's policy (only the owner creates, new items are the owner's): the
     member's create refused, the owner's item assigned on both sides with one hash, the member's
     intake and milestone shown to the owner, and the owner's change to it shown to the member.
@@ -755,6 +765,10 @@ a test that fails without its fix: checked by putting each fix back as it was an
   capped. The dial loop then sends handshakes to the addresses those rosters name, which are hints.
 - **git's errors** reach stderr and `project.syncStatus`, and may echo a remote URL with credentials
   that the person put in it themselves. They stay on this machine.
+
+**A third pass**, on the rest of phase 3 (intake policies, approval rules, the memory ops), is
+recorded with the core's: [mesh-shared-projects.md](mesh-shared-projects.md#security-review-the-rest-of-phase-3).
+Its finding 1 is this layer's: policies and approval rules record heads, as removals do.
 
 ## Not done yet
 

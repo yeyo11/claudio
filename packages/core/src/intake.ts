@@ -15,9 +15,14 @@ import type { WorkItemService } from './work-items.ts';
  * - `agent`: a chat starts on it as the named agent definition ("Work on it" with `agent`).
  *
  * Only the device their intake names acts, so two of the person's devices never both start a run.
+ * An item an agent assigned (any member's agent, the person's own included) waits for the person
+ * whatever the intake: otherwise an agent's follow-up item would start the next agent, without end.
  * An item arrives once: `intake_arrivals` keeps one row per item while the person is one of its
  * assignees, with what was done, and the row goes when they stop being one.
  */
+
+/** Why an item an agent assigned waits for the person whatever their intake */
+export const AGENT_ASSIGNED = 'an agent assigned it: it waits for a person, so no agent starts another';
 
 /** What the intake did with an item that arrived */
 export type IntakeOutcome = 'waiting' | 'flow' | 'flow-off' | 'agent' | 'failed' | 'elsewhere' | 'skipped';
@@ -115,10 +120,26 @@ export class IntakeService {
     }
     if (this.arrival(itemId)) return;
     const intake = this.opts.shared.intakeOf(item.projectId, me);
-    const { outcome, detail } = before ? { outcome: 'skipped' as const, detail: 'on the board before this device shared or joined the project' } : this.act(item, intake);
+    const { outcome, detail } = before
+      ? { outcome: 'skipped' as const, detail: 'on the board before this device shared or joined the project' }
+      : intake.mode !== 'manual' && this.assignedByAgent(itemId)
+        ? { outcome: 'waiting' as const, detail: AGENT_ASSIGNED }
+        : this.act(item, intake);
     sql
       .prepare('INSERT OR IGNORE INTO intake_arrivals (item_id, project_id, mode, outcome, detail, arrived_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(itemId, item.projectId, intake.mode, outcome, detail, new Date().toISOString());
+  }
+
+  /**
+   * Whether an agent made the item's newest assignment (or created it, assigned): any member's, this
+   * person's own included. Such an item waits for the person: an agent whose item started another
+   * agent here would make a chain of runs nobody asked for, each spending this person's quota.
+   */
+  private assignedByAgent(itemId: string): boolean {
+    const row = this.opts.db.connection
+      .prepare("SELECT actor_kind FROM work_item_history WHERE item_id = ? AND change IN ('assignees', 'assignee', 'created') ORDER BY seq DESC LIMIT 1")
+      .get(itemId) as { actor_kind: string } | undefined;
+    return row?.actor_kind === 'agent';
   }
 
   /** Another member moved an item this person's flow took: the run of its new column starts */

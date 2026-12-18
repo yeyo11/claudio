@@ -807,15 +807,17 @@ impl Project {
                 }
                 AppendReq::ProjectPolicy(req) => {
                     let Policy { create, agents, arrival } = self.policy_of(&req)?;
-                    let id =
-                        self.owner_entry(me, MemberBody::Policy { create, agents, arrival }, now, &mut rep);
+                    let heads = self.rule_heads()?;
+                    let body = MemberBody::Policy { create, agents, arrival, heads };
+                    let id = self.owner_entry(me, body, now, &mut rep);
                     out.push(json!({"type": kind, "entry": id}));
                     continue;
                 }
                 AppendReq::ProjectApproval(req) => {
                     let Approval { approvers, required } = self.approval_of(&req)?;
-                    let id =
-                        self.owner_entry(me, MemberBody::Approval { approvers, required }, now, &mut rep);
+                    let heads = self.rule_heads()?;
+                    let body = MemberBody::Approval { approvers, required, heads };
+                    let id = self.owner_entry(me, body, now, &mut rep);
                     out.push(json!({"type": kind, "entry": id}));
                     continue;
                 }
@@ -908,6 +910,19 @@ impl Project {
         }
         self.persist_meta();
         Ok((out, rep))
+    }
+
+    /// What a policy or an approval rule records: every device's last seq held here, so an op that
+    /// names an older entry counts under the older rule only when it was written before this one
+    /// (`members::Cutoff`).
+    fn rule_heads(&self) -> Result<Vec<(H, u64)>, RpcError> {
+        if self.logs.len() > members::MAX_RULE_HEADS {
+            return Err(RpcError::app(
+                "refused",
+                format!("a rule records at most {} devices' heads", members::MAX_RULE_HEADS),
+            ));
+        }
+        Ok(self.logs.iter().map(|(d, l)| (H::new(d.clone()), l.ops.len() as u64)).collect())
     }
 
     /// Whether the policy at the head lets this person (or their agent) create an item: what an
