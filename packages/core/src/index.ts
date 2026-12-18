@@ -301,6 +301,7 @@ export { AccountSwitchRefusal, ChatNotFoundError, ChatRefusal, MemoryRefusal, Ru
 export { REVIEW_ROLES, type ReviewRole } from './review-roles.ts';
 export { ChatConflictError, DEFAULT_ORIGINS } from './chat-service.ts';
 export { AgentMessageRefusal, AgentMessages, BRIDGE_UNAVAILABLE_MS, BRIDGE_WAIT_MAX_S, type AgentMessage } from './agent-messages.ts';
+export * from './coordination/index.ts';
 export { BRIDGE_MOD_FILES, BRIDGE_MOD_NAME, BRIDGE_MOD_VERSION, bridgeModDir, writeBridgeMod } from './bridge-mod.ts';
 export { summarizeOrchestration } from './orchestrator.ts';
 export { ServerUpdateRefusal } from './updates/server-update.ts';
