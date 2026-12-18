@@ -7,7 +7,7 @@ import { Db } from '../src/db.ts';
 import type { ClaudioEventInput } from '../src/events.ts';
 import type { HostCall } from '../src/hosts/code-host.ts';
 import type { HostResult } from '../src/hosts/exec.ts';
-import { MeshError, type MeshMethods, type MeshProjectAppend, type MeshProjectAuthor, type MeshProjectHistoryEntry, type MeshProjectItem, type MeshProjectMember, type MeshProjectPost, type MeshServiceEvent } from '../src/mesh/index.ts';
+import { MeshError, type MeshMethods, type MeshProjectAppend, type MeshProjectAuthor, type MeshProjectHistoryEntry, type MeshProjectItem, type MeshProjectMember, type MeshProjectPolicy, type MeshProjectPost, type MeshServiceEvent } from '../src/mesh/index.ts';
 import { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects } from '../src/shared-projects.ts';
 import { TrackerImportService, type TrackerAccess } from '../src/trackers/import.ts';
 import { ITEM_CALLS_PER_HOUR, MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from '../src/trackers/mesh-bridge.ts';
@@ -44,6 +44,8 @@ class Hub {
     { person: JOSE, name: 'Jose', role: 'owner', addedMs: 1, removedMs: null, devices: [{ device: JOSE_DESK, name: 'desk', seq: 1 }] },
     { person: ANA, name: 'Ana', role: 'member', addedMs: 1, removedMs: null, devices: [{ device: ANA_DESK, name: 'laptop', seq: 1 }] },
   ];
+  /** The owner's intake policy, as the head of the membership chain holds it */
+  policy: MeshProjectPolicy = { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] };
   private readonly listeners = new Set<(event: MeshServiceEvent) => void>();
   private seq = 0;
   /** The clock ops are stamped with */
@@ -84,6 +86,11 @@ class Hub {
           items: [...this.items].sort((a, b) => a.rank.localeCompare(b.rank)).map((i) => structuredClone(i)),
           channel: structuredClone(this.channel),
           messages: [],
+          milestones: [],
+          intake: {},
+          policy: structuredClone(this.policy),
+          memory: [],
+          approval: { approvers: 'members', people: [], required: 1 },
           counts: { ops: this.seq, effective: this.seq, excluded: 0, waiting: 0, pending: 0 },
         });
       case 'project.members':
@@ -119,9 +126,19 @@ class Hub {
       return found;
     };
     switch (op.type) {
-      case 'item.create':
-        this.items.push({ id, rank, fields: { ...(op.fields ?? {}) }, createdBy: by, createdMs: this.clock(), updatedMs: this.clock(), conflicts: [], comments: [], claims: [] });
+      case 'item.create': {
+        // The daemon's intake rules: a `tracker:` tag is an import, its person's create, not an agent's
+        const p = this.policy;
+        const owner = by.person === JOSE;
+        const agent = by.chat !== null && !by.chat.startsWith('tracker:');
+        if ((p.create === 'owner' && !owner) || (p.create === 'people' && !owner && !p.creators.includes(by.person)) || (!p.agents && agent)) return { op: id };
+        const fields = { ...(op.fields ?? {}) };
+        const named = Array.isArray(fields.assignees) && fields.assignees.length > 0;
+        if (!named && p.arrival === 'creator') fields.assignees = [by.person];
+        if (!named && p.arrival === 'people') fields.assignees = p.arrivalPeople.filter((person) => this.members.some((m) => m.person === person && m.role !== null));
+        this.items.push({ id, rank, fields, createdBy: by, createdMs: this.clock(), updatedMs: this.clock(), conflicts: [], comments: [], claims: [] });
         return { op: id, item: id };
+      }
       case 'item.set':
         item(op.item).fields[op.field] = op.value;
         this.history.set(op.item, [...(this.history.get(op.item) ?? []), { op: id, field: op.field, value: op.value, by, atMs: this.clock() }]);
@@ -574,4 +591,31 @@ test('L6: before the bridge runs, a project shared on this device writes nothing
   // An item links a bounded number of issues (M5)
   for (let n = 2; n <= 20; n += 1) items.linkIssue(item.id, { tracker: 'youtrack', scope: 'PROJ', key: `PROJ-${String(n)}`, externalId: null, title: 'x', state: 'Open', url: null });
   assert.throws(() => items.linkIssue(item.id, { tracker: 'youtrack', scope: 'PROJ', key: 'PROJ-21', externalId: null, title: 'x', state: 'Open', url: null }), (error: unknown) => error instanceof Error && /at most 20/.test(error.message));
+});
+
+test("an import under the owner's intake policy is its person's create: it counts where agents may not create, and arrives assigned to every person named", async () => {
+  const hub = new Hub();
+  hub.policy = { create: 'owner', creators: [], agents: false, arrival: 'people', arrivalPeople: [JOSE, ANA] };
+  const youtrack = new FakeYoutrack();
+  const jose = device(hub, youtrack, JOSE, JOSE_DESK, true);
+  const ana = device(hub, youtrack, ANA, ANA_DESK, false);
+  const both = [jose, ana];
+  await until('Jose to own the sync', () => jose.bridge.route('p1')?.here, both);
+  // The policy reached both devices: Ana may not create there, and no agent may
+  await until("the policy on Ana's device", () => ana.shared.policy('p1')?.create.person, both);
+  assert.ok(jose.shared.policy('p1')?.create.agent, 'no agent creates items there');
+
+  const result = await jose.importer.importIssues('p1', ['PROJ-2']);
+  assert.equal(result.imported.length, 1);
+  const assignees = (id: string, d: Device): string[] =>
+    (d.items.find(id)?.assignees ?? []).map((a) => (a.kind === 'person' ? (a.person ?? '') : a.kind)).sort();
+  const anaItem = await until("the import on Ana's board, assigned to both", () => ana.items.list({ projectId: 'p1' }).find((i) => i.title === 'Export orders as CSV' && assignees(i.id, ana).length === 2), both);
+  assert.deepEqual(assignees(anaItem.id, ana), [JOSE, ANA].sort());
+  const create = hub.appends.find((a) => a.ops.some((op) => op.type === 'item.create'));
+  assert.equal(create?.chat, 'tracker:youtrack', "the create is tagged as the tracker's");
+  const joseItem = result.imported[0]?.itemId ?? '';
+  await until("the arrival's assignees on Jose's own row", () => assignees(joseItem, jose).length === 2, both);
+  // Written by the device that syncs: Claudio's act on Ana's device, never an agent's assignment
+  assert.equal(ana.items.history(anaItem.id).find((h) => h.change === 'created')?.actor.kind, 'system');
+  await stopAll(both);
 });

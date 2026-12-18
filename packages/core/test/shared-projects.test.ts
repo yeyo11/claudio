@@ -175,7 +175,7 @@ class FakeDaemon {
       case 'item.create': {
         // The daemon's rules when an op is applied: who may create, and who an item arrives assigned to
         const owner = by.person === p.owner;
-        if ((policy.create === 'owner' && !owner) || (policy.create === 'people' && !owner && !policy.creators.includes(by.person)) || (!policy.agents && by.chat)) return { op: id };
+        if ((policy.create === 'owner' && !owner) || (policy.create === 'people' && !owner && !policy.creators.includes(by.person)) || (!policy.agents && by.chat && !by.chat.startsWith('tracker:'))) return { op: id };
         const fields = { ...(op.fields ?? {}) };
         const named = Array.isArray(fields.assignees) && fields.assignees.length > 0;
         if (!named && policy.arrival === 'creator') fields.assignees = [by.person];
