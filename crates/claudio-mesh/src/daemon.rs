@@ -1123,12 +1123,34 @@ impl Daemon {
             Ok::<_, anyhow::Error>((send, recv))
         }
         .await;
-        let (send, recv) = opened.map_err(|e| RpcError::app("enrol-unreachable", e.to_string()))?;
+        let target_id = target.id.clone();
+        let (send, recv) = match opened {
+            Ok(streams) => streams,
+            // The other device refuses (no window open, too many requests) by closing the
+            // connection, which can beat the request being written. That refusal is reported
+            // like one that arrives a moment later, through `enrol.failed` after this answer, so
+            // a caller sees one shape whatever the timing
+            Err(e) => match conn.close_reason() {
+                Some(r) => {
+                    let reason = format!("the other device closed the request: {r}");
+                    log!("enrolment failed: {reason}");
+                    *self.enrolling.lock().unwrap() = Enrolling::Failed { reason: reason.clone() };
+                    let d = self.clone();
+                    tokio::spawn(async move { d.emit("enrol.failed", json!({"reason": reason})) });
+                    let mut out =
+                        json!({"code": code, "deviceId": pk_hex(&device_sk.public()), "target": target_id});
+                    if generated {
+                        out["keys"] = Self::keys_json(&self.id.lock().unwrap());
+                    }
+                    return Ok(out);
+                }
+                None => return Err(RpcError::app("enrol-unreachable", e.to_string())),
+            },
+        };
         *self.enrolling.lock().unwrap() =
             Enrolling::Waiting { code: code.clone(), target: target.id.clone() };
         let d = self.clone();
         let ttl = self.cfg.enrol.ttl;
-        let target_id = target.id.clone();
         tokio::spawn(async move {
             let result = d.clone().enrol_wait(conn.clone(), send, recv, target, ttl).await;
             match result {
