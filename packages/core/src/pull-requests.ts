@@ -24,8 +24,8 @@ import {
 } from './git.ts';
 import { checksFixPrompt, reviewFixPrompt } from './flow.ts';
 import { trackerAdapter } from './trackers/adapters.ts';
-import { isFromIssue, linkedIssueLines, neutralizeClosing, titleIssueKeys } from './trackers/links.ts';
-import type { ClosedIssue } from './trackers/tracker.ts';
+import { isFromIssue, linkedIssueLines, neutralizeClosing, neutralizeMentions, titleIssueKeys } from './trackers/links.ts';
+import { requestNumber, type ClosedIssue } from './trackers/tracker.ts';
 import type { MergedNotice, MergedOutcome } from './trackers/sync.ts';
 import { ChecksError, type ChecksService, type ChecksTarget } from './hosts/checks-service.ts';
 import { reviewDiff } from './hosts/review-diff.ts';
@@ -249,12 +249,12 @@ export { ciOf } from './hosts/github/adapter.ts';
  * Conventional type, or else `fix` for a bug and `feat` for anything else. The part before the key
  * is trimmed to 72 characters.
  */
-export function pullRequestTitle(item: Pick<WorkItem, 'key' | 'title' | 'type' | 'labels' | 'issues'>): string {
+export function pullRequestTitle(item: Pick<WorkItem, 'key' | 'title' | 'type' | 'labels' | 'issues'>, untrusted = false): string {
   const label = item.labels.map((l) => l.trim().toLowerCase()).find((l): l is (typeof CONVENTIONAL_TYPES)[number] => (CONVENTIONAL_TYPES as readonly string[]).includes(l));
   const type = label ?? (item.type === 'bug' ? 'fix' : 'feat');
   const written = item.title.replace(/\s+/g, ' ').trim();
   // An issue's title is another person's text, and the squash commit takes this title as its message
-  let head = `${type}: ${isFromIssue({ description: '', issues: item.issues }) ? neutralizeClosing(written) : written}`;
+  let head = `${type}: ${untrusted ? othersText(written) : isFromIssue({ description: '', issues: item.issues }) ? neutralizeClosing(written) : written}`;
   if (head.length > TITLE_MAX) head = `${head.slice(0, TITLE_MAX - 1).trimEnd()}…`;
   return `${head} (${[item.key, ...titleIssueKeys(item.issues ?? [])].join(', ')})`;
 }
@@ -269,17 +269,20 @@ export function pullRequestBody(
   webOrigin: string | null,
   /** The item's issues, already worded for this change request: `linkedIssueLines` */
   linked: readonly string[] = [],
+  /** The item is a shared project's: other members wrote its text, which closes nothing and pings nobody */
+  untrusted = false,
 ): string {
   const parts: string[] = [];
   // What came from an issue must not close another one; only the Linked issue lines below may
-  if (item.description.trim()) parts.push(isFromIssue(item) ? neutralizeClosing(item.description.trim()) : item.description.trim());
+  const description = item.description.trim();
+  if (description) parts.push(untrusted ? othersText(description) : isFromIssue(item) ? neutralizeClosing(description) : description);
   if (linked.length) parts.push(['## Linked issue', '', ...linked].join('\n'));
   if (item.acceptanceCriteria.length) {
     const lines = ['## Acceptance criteria', ''];
     for (const c of item.acceptanceCriteria) {
       const verdict = verdicts.find((v) => v.id === c.id);
       const mark = c.checked || verdict?.met ? 'x' : ' ';
-      lines.push(`- [${mark}] ${c.text}${verdict?.note ? ` — ${verdict.note}` : ''}`);
+      lines.push(`- [${mark}] ${untrusted ? othersText(c.text) : c.text}${verdict?.note ? ` — ${verdict.note}` : ''}`);
     }
     parts.push(lines.join('\n'));
   }
@@ -288,6 +291,11 @@ export function pullRequestBody(
   parts.push(['## Work item', '', card].join('\n'));
   const body = parts.join('\n\n');
   return body.length > BODY_MAX ? `${body.slice(0, BODY_MAX)}\n\n… cut at ${BODY_MAX} characters` : body;
+}
+
+/** Text other members wrote, as a change request carries it: no closing word reaches an issue, no mention a person */
+function othersText(text: string): string {
+  return neutralizeMentions(neutralizeClosing(text));
 }
 
 // ---------- the service ----------
@@ -305,6 +313,8 @@ export interface PullRequestDeps {
   webOrigin: () => string | null;
   /** The project's tracker, for the issue lines of a change request; without it a request names no issue */
   projectTracker?: (projectId: string) => ProjectTrackerSettings | null;
+  /** The project is shared with other people (docs/mesh-shared-projects.md): its items' text is theirs too */
+  sharedProject?: (projectId: string) => boolean;
   /** Merged over the process's environment for git and the host CLIs: where a test puts its fakes */
   env?: NodeJS.ProcessEnv;
   now?: () => number;
@@ -474,7 +484,8 @@ export class PullRequestService {
       // no origin: the issue is named without a closing word
     }
     const defaultBranch = (await this.readiness(projectPath)).defaultBranch;
-    return linkedIssueLines(item.issues, tracker, { host: hostOf(row.host), repoPath, closing: defaultBranch !== null && defaultBranch === row.base });
+    const shared = this.deps.sharedProject?.(item.projectId) ?? false;
+    return linkedIssueLines(item.issues, tracker, { host: hostOf(row.host), repoPath, closing: defaultBranch !== null && defaultBranch === row.base, ...(shared ? { onlyScope: tracker.scope } : {}) });
   }
 
   /**
@@ -737,8 +748,9 @@ export class PullRequestService {
       }
       // Read again: the issues may have been linked while the branch was prepared
       const fresh = this.deps.items.find(item.id) ?? item;
-      const body = pullRequestBody(fresh, this.deps.verdicts(item.id), this.deps.webOrigin(), await this.issueLines(fresh, project.path, row));
-      const { number, url } = await this.create(row, project.path, wt, { title: pullRequestTitle(fresh), body });
+      const untrusted = this.deps.sharedProject?.(fresh.projectId) ?? false;
+      const body = pullRequestBody(fresh, this.deps.verdicts(item.id), this.deps.webOrigin(), await this.issueLines(fresh, project.path, row), untrusted);
+      const { number, url } = await this.create(row, project.path, wt, { title: pullRequestTitle(fresh, untrusted), body });
       this.opened(row, item, number, url);
     } catch (err) {
       const step = err instanceof StepError ? err : new StepError('create', firstLine(errorMessage(err)));
@@ -1312,9 +1324,35 @@ export class PullRequestService {
   private async tellTracker(row: PullRequestRow, projectPath: string): Promise<MergedOutcome | null> {
     if (!this.deps.onMerged) return null;
     try {
-      return await this.deps.onMerged({ itemId: row.item_id, host: row.host, closed: await this.closedByMerge(row) });
+      return await this.deps.onMerged({ itemId: row.item_id, host: row.host, closed: await this.closedByMerge(row), number: row.number });
     } catch {
       // the merge is done; the tracker's state is on its own row
+      return null;
+    }
+  }
+
+  /**
+   * What the host says of change request `number` of a project's repository: whether it is merged and,
+   * when the project's tracker is that host's own, which issues it closed (null when that could not be
+   * read). Null when the request could not be read at all. A shared project's sync owner asks this
+   * before it closes anything on another member's word that a request merged (docs/mesh-trackers.md).
+   */
+  async mergeOnHost(projectId: string, number: number): Promise<{ merged: boolean; host: CodeHostId; closed: ClosedIssue[] | null } | null> {
+    const project = this.deps.project(projectId);
+    if (!project) return null;
+    try {
+      const access = await this.hostAccess(project.path);
+      const target = await this.target(project.path, { host: access.host, hostname: access.hostname });
+      const cwd = mainCheckout(project.path);
+      const out = await this.call(target, target.adapter.view(target.repo, requestNumber(number)), cwd);
+      if (out.exitCode !== 0) return null;
+      const merged = target.adapter.parseView(out.stdout).state === 'merged';
+      const tracker = this.deps.projectTracker?.(projectId) ?? null;
+      const adapter = tracker ? trackerAdapter(tracker.id) : null;
+      if (!merged || !adapter?.closedByChangeRequest || !adapter.parseClosedByChangeRequest || adapter.host !== access.host) return { merged, host: access.host, closed: [] };
+      const read = await this.call(target, adapter.closedByChangeRequest(target.repo, number), cwd);
+      return { merged, host: access.host, closed: read.exitCode === 0 ? adapter.parseClosedByChangeRequest(read.stdout) : null };
+    } catch {
       return null;
     }
   }

@@ -9880,6 +9880,33 @@ export interface JoinSharedProjectResult {
   itemsShared: number;
 }
 
+/** Who syncs one tracker of a shared project: one device of a member that has it configured */
+export interface TrackerSyncOwner {
+  tracker: TrackerId;
+  /** The owner's device id; null when no device syncs this tracker now */
+  device: string | null;
+  deviceName: string | null;
+  /** The owner's person id */
+  person: string | null;
+  personName: string | null;
+  /** The owner is this device */
+  me: boolean;
+  /** When the owner last said it syncs (it says so again every few hours while it runs) */
+  since: string | null;
+  /** The owner has not said so for longer than the threshold: a device with the tracker configured takes over */
+  stale: boolean;
+}
+
+/** `GET /projects/:id/sharing/trackers`: who syncs a shared project's trackers, and what this device could */
+export interface SharedTrackerSync {
+  projectId: string;
+  meshProject: string;
+  /** The project's tracker as this device configured it and has it switched on; null for none, and then this device never syncs */
+  tracker: TrackerId | null;
+  /** One per tracker some device syncs, and this device's own tracker even when nobody syncs it */
+  owners: TrackerSyncOwner[];
+}
+
 /**
  * A shared project changed here: shared, joined or left on this device, its members or roles, or its
  * board from other members' operations (`board`, after the local rows were updated and their
@@ -9889,7 +9916,8 @@ export interface MeshProjectEvent extends ClaudioEventBase {
   type: 'mesh.project';
   projectId: string;
   meshProject: string;
-  change: 'shared' | 'joined' | 'left' | 'members' | 'board';
+  /** `trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md) */
+  change: 'shared' | 'joined' | 'left' | 'members' | 'board' | 'trackers';
 }
 
 // ---------- Terminal: the person's own shell ----------

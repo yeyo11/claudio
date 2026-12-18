@@ -14999,8 +14999,10 @@
           "joined",
           "left",
           "members",
-          "board"
-        ]
+          "board",
+          "trackers"
+        ],
+        "description": "`trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md)"
       }
     },
     "required": [
@@ -24086,6 +24088,111 @@
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
   },
+  "SharedTrackerSync": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "tracker": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TrackerId"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The project's tracker as this device configured it and has it switched on; null for none, and then this device never syncs"
+      },
+      "owners": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TrackerSyncOwner"
+        },
+        "description": "One per tracker some device syncs, and this device's own tracker even when nobody syncs it"
+      }
+    },
+    "required": [
+      "projectId",
+      "meshProject",
+      "tracker",
+      "owners"
+    ],
+    "description": "`GET /projects/:id/sharing/trackers`: who syncs a shared project's trackers, and what this device could"
+  },
+  "TrackerId": {
+    "type": "string",
+    "enum": [
+      "github-issues",
+      "gitlab-issues",
+      "youtrack"
+    ],
+    "description": "The issue trackers Claudio knows. Closed: adding one is a code change."
+  },
+  "TrackerSyncOwner": {
+    "type": "object",
+    "properties": {
+      "tracker": {
+        "$ref": "#/components/schemas/TrackerId"
+      },
+      "device": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The owner's device id; null when no device syncs this tracker now"
+      },
+      "deviceName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "person": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The owner's person id"
+      },
+      "personName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "me": {
+        "type": "boolean",
+        "description": "The owner is this device"
+      },
+      "since": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When the owner last said it syncs (it says so again every few hours while it runs)"
+      },
+      "stale": {
+        "type": "boolean",
+        "description": "The owner has not said so for longer than the threshold: a device with the tracker configured takes over"
+      }
+    },
+    "required": [
+      "tracker",
+      "device",
+      "deviceName",
+      "person",
+      "personName",
+      "me",
+      "since",
+      "stale"
+    ],
+    "description": "Who syncs one tracker of a shared project: one device of a member that has it configured"
+  },
   "MyDevice": {
     "type": "object",
     "properties": {
@@ -27038,15 +27145,6 @@
       "statusMap"
     ],
     "description": "A project's tracker, in its settings document (`ProjectSettings.tracker`)."
-  },
-  "TrackerId": {
-    "type": "string",
-    "enum": [
-      "github-issues",
-      "gitlab-issues",
-      "youtrack"
-    ],
-    "description": "The issue trackers Claudio knows. Closed: adding one is a code change."
   },
   "ProjectProvidersSettings": {
     "type": "object",

@@ -1,4 +1,5 @@
 import type { CodeHostId, IssueRef, ProjectTrackerSettings, TrackerId } from '@claudio/shared';
+import { keyInScope } from './mesh-sync.ts';
 
 // How a change request names the issues of its work item (docs/plans/code-hosts.md, phase 5 and
 // matrix F9). The item's branch stays `claudio-task/<key>`; the issue travels in the title and the body,
@@ -27,6 +28,11 @@ export interface LinkedIssueContext {
   repoPath: string | null;
   /** The request's base is the project's default branch, the only one a closing word works into */
   closing: boolean;
+  /**
+   * In a shared project, the scope of the project's tracker here: any member can link an issue, so a
+   * link to another repository or YouTrack project is not named at all (docs/mesh-trackers.md)
+   */
+  onlyScope?: string | null;
 }
 
 /**
@@ -40,6 +46,7 @@ export function linkedIssueLines(issues: readonly Pick<IssueRef, 'tracker' | 'sc
   const lines: string[] = [];
   for (const issue of issues) {
     if (issue.tracker !== tracker.id || !PLAIN_KEY.test(issue.key)) continue;
+    if (ctx.onlyScope !== undefined && (ctx.onlyScope === null || issue.scope?.toLowerCase() !== ctx.onlyScope.toLowerCase() || !keyInScope(issue.tracker, ctx.onlyScope, issue.key))) continue;
     const own = trackerHost(issue.tracker);
     if (own === null) {
       lines.push(issue.key);
@@ -78,4 +85,16 @@ const EACH_REFERENCE = new RegExp(REFERENCE, 'g');
  */
 export function neutralizeClosing(text: string): string {
   return text.replace(CLOSING, (_all, word: string, sep: string, refs: string) => `${word}${sep}${refs.replace(EACH_REFERENCE, (r) => `\`${r}\``)}`);
+}
+
+/** A mention as GitHub and GitLab read one: `@user`, `@org/team`, `@group/subgroup`, not an e-mail address */
+const MENTION = /(^|[^\w`@/.-])@([A-Za-z0-9][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_.-]+)*)/g;
+
+/**
+ * Text another person wrote, made unable to notify anyone when a host renders it: each mention goes
+ * in backticks, which neither host reads as one. A shared project's items are written by other
+ * members, and a change request's body would otherwise ping whoever they named.
+ */
+export function neutralizeMentions(text: string): string {
+  return text.replace(MENTION, (_all, before: string, name: string) => `${before}\`@${name}\``);
 }

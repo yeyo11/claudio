@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-02T12:00:00Z
-updated_at: 2026-10-08T21:00:00Z
+updated_at: 2026-12-19T01:00:00Z
 tags:
     - trackers
     - issues
@@ -80,6 +80,12 @@ REST API. It is the one tracker with a CLI of its own and credentials Claudio ke
 What was recorded and what it showed is in
 `packages/core/test/fixtures/recordings/youtrack-app/NOTES.md`; the e2e suite runs a fake built on
 it (`e2e/fake-trackers/youtrack-app`).
+
+## Shared projects
+
+On a project shared through the mesh, one device per tracker (the sync owner) imports and writes,
+and every issue link is a shared field of the item: [mesh-trackers.md](mesh-trackers.md). A project
+that is not shared keeps everything on this page as it is.
 
 ## Settings
 
@@ -237,4 +243,4 @@ as `already-imported`, and the unique index holds when a write skips the check.
 
 ## Related
 
-[[plans/code-hosts.md]] · [[code-hosts.md]] · [[work-items.md]] · [[decision-engine.md]] · [[providers.md]] · [[status.md]]
+[[plans/code-hosts.md]] · [[code-hosts.md]] · [[mesh-trackers.md]] · [[work-items.md]] · [[decision-engine.md]] · [[providers.md]] · [[status.md]]

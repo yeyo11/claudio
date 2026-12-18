@@ -483,7 +483,7 @@ test('a merged PR tells the tracker sync once, after the item is Done, and what 
     await new PullRequestWatcher(s.service).tick();
     await new PullRequestWatcher(s.service).tick();
     // no tracker on the project: nothing a host closes is its, and nothing is read
-    assert.deepEqual(told, [{ itemId: item.id, closed: [], host: 'github', status: 'done' }]);
+    assert.deepEqual(told, [{ itemId: item.id, closed: [], host: 'github', number: 7, status: 'done' }]);
   } finally {
     cleanup(s);
   }
