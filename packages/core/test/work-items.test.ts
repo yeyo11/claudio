@@ -287,14 +287,14 @@ test('an update writes one history entry per field that changed, and nothing for
     [
       ['title', 'Old', 'New'],
       ['labels', [], ['x']],
-      ['assignee', null, { kind: 'role', role: 'qa' }],
+      ['assignees', [], [{ kind: 'role', role: 'qa' }]],
       ['milestone', null, { id: milestone.id, label: 'v0.19' }],
     ],
   );
   assert.ok(history.every((h) => h.actor.kind === 'agent' && h.actor.role === 'developer'));
   assert.deepEqual(history[0]?.cause, cause);
   const updated = events.find((e) => e.type === 'workitem.updated');
-  assert.deepEqual(updated && 'changes' in updated ? updated.changes : null, ['title', 'labels', 'assignee', 'milestone']);
+  assert.deepEqual(updated && 'changes' in updated ? updated.changes : null, ['title', 'labels', 'assignees', 'milestone']);
 
   // The same values again change nothing and announce nothing
   events.length = 0;
@@ -1098,4 +1098,37 @@ test('an item is found by its key in any case, in whichever project holds that p
   // Two projects holding one prefix (a removed one kept it) both answer; the caller picks
   projects.set('p2', { keyPrefix: 'AGN', columnLimits: {} });
   assert.deepEqual(service.withKey('AGN-1').map((i) => i.id).sort(), [a.id, b.id].sort());
+});
+
+test('the single assignee folds into the list on upgrade, with the members a shared item had', () => {
+  const config = tempConfig();
+  mkdirSync(config.dataDir, { recursive: true });
+  // Every migration but the last two: the fold and the shared milestones and intake
+  const fresh = new DatabaseSync(':memory:');
+  migrate(fresh);
+  const latest = (fresh.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+  fresh.close();
+  const raw = new DatabaseSync(join(config.dataDir, 'wrapper.db'));
+  migrate(raw, latest - 2);
+  const insert = raw.prepare(
+    `INSERT INTO work_items (id, project_id, number, type, title, description, status, priority, assignee_kind, assignee_role, rank, created_at, updated_at, assignees)
+     VALUES (?, 'p1', ?, 'task', ?, '', 'todo', 'medium', ?, ?, ?, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', ?)`,
+  );
+  const ana = 'b'.repeat(64);
+  insert.run('mine', 1, 'Mine', 'person', null, 'a', '[]');
+  insert.run('role', 2, 'A role', 'role', 'qa', 'b', '[]');
+  insert.run('shared', 3, 'Shared', 'person', null, 'c', JSON.stringify([ana]));
+  insert.run('nobody', 4, 'Nobody', null, null, 'd', '[]');
+  raw.close();
+
+  const db = new Db(config);
+  const service = new WorkItemService({ db, project: () => ({ keyPrefix: 'AGN', columnLimits: {} }) });
+  assert.deepEqual(service.find('mine')?.assignees, [{ kind: 'person' }]);
+  assert.deepEqual(service.find('role')?.assignees, [{ kind: 'role', role: 'qa' }]);
+  assert.deepEqual(service.find('shared')?.assignees, [{ kind: 'person' }, { kind: 'person', person: ana }]);
+  assert.deepEqual(service.find('nobody')?.assignees, []);
+  assert.deepEqual(service.find('role')?.assignee, { kind: 'role', role: 'qa' }, 'the single assignee still reads, as the first of the list');
+  const columns = (db.connection.prepare('PRAGMA table_info(work_items)').all() as Array<{ name: string }>).map((c) => c.name);
+  assert.ok(!columns.includes('assignee_kind') && !columns.includes('assignee_role'), 'the two columns are gone');
+  db.close();
 });

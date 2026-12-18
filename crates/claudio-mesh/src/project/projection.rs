@@ -11,18 +11,24 @@
 //! - **Comments, posts and messages** are append-only, ordered by clock.
 //! - **Claims** are last-writer-wins per item, device and chat between `claim` and `release`; their
 //!   expiry is shown, not applied, so the projection does not depend on the time it is read.
+//! - **Milestones** are last-writer-wins per field, as items are; **intakes** last-writer-wins per
+//!   person.
 //! - **Validation when applied** ([`verdict`]): an op counts only if its person was a member at the
-//!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done. An
-//!   authentic op that fails is kept in the log and left out here. After its person's removal, an op
-//!   counts within the heads the removal recorded, or at most [`MAX_PAST_HEADS`] past one of them
-//!   with a clock before the removal's.
+//!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done nor
+//!   an intake. An `item.create` also follows the owner's intake policy at that entry. An authentic
+//!   op that fails is kept in the log and left out here. After its person's removal, an op counts
+//!   within the heads the removal recorded, or at most [`MAX_PAST_HEADS`] past one of them with a
+//!   clock before the removal's.
+//! - **Assignment on arrival.** An effective `item.create` without assignees is given the ones the
+//!   policy at its entry names, as a write of the create itself (its clock, its author), so every
+//!   replica assigns it alike.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
 use super::hlc::Hlc;
-use super::members::Chain;
+use super::members::{Arrival, Chain};
 use super::op::{Body, Op};
 
 /// Two writes of one field this close are a conflict the person sees
@@ -78,7 +84,38 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
     if op.chat.is_some() && op.sets_done() {
         return Verdict::Excluded("done-by-a-chat");
     }
-    Verdict::Effective
+    match &op.body {
+        Body::Intake { .. } if op.chat.is_some() => Verdict::Excluded("intake-by-a-chat"),
+        Body::ItemCreate { .. } => {
+            let policy = chain.policy_at(pos);
+            if !policy.agents && op.chat.is_some() {
+                return Verdict::Excluded("intake-agents");
+            }
+            if !policy.may_create(&op.person.0, chain.owner()) {
+                return Verdict::Excluded("intake-closed");
+            }
+            Verdict::Effective
+        }
+        _ => Verdict::Effective,
+    }
+}
+
+/// The assignees an item created by `op` without any is given on arrival, by the policy at the
+/// entry the op names: only members there, in the policy's order.
+fn arrival_assignees(op: &Op, chain: &Chain) -> Vec<String> {
+    let Some(pos) = chain.position_of(&op.members.0) else { return Vec::new() };
+    match chain.policy_at(pos).arrival {
+        Arrival::Nobody => Vec::new(),
+        Arrival::Creator => vec![op.person.0.clone()],
+        Arrival::People(list) => {
+            list.into_iter().filter(|p| chain.standing(&p.0, pos).role.is_some()).map(|p| p.0).collect()
+        }
+    }
+}
+
+/// Whether an `item.create`'s fields name at least one assignee.
+fn names_assignees(fields: &[(String, String)]) -> bool {
+    fields.iter().any(|(f, v)| f == "assignees" && parse(v).as_array().is_some_and(|l| !l.is_empty()))
 }
 
 /// The order of last-writer-wins and of every list: clock, then device, then op id.
@@ -115,6 +152,21 @@ struct ItemAcc {
     comments: BTreeMap<Key, (Author, String)>,
 }
 
+#[derive(Clone, Debug, Default)]
+struct MilestoneAcc {
+    created: Option<(Key, Author)>,
+    /// The winning write of each field
+    fields: BTreeMap<String, (Key, String)>,
+}
+
+#[derive(Clone, Debug)]
+struct IntakeReg {
+    key: Key,
+    mode: String,
+    agent: Option<String>,
+    device: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 struct ClaimReg {
     key: Key,
@@ -127,6 +179,9 @@ pub struct Projection {
     channel: BTreeMap<Key, (Author, String)>,
     messages: BTreeMap<Key, (Author, String, Option<String>, String)>,
     claims: BTreeMap<(String, String, Option<String>), ClaimReg>,
+    milestones: BTreeMap<String, MilestoneAcc>,
+    /// Per person
+    intake: BTreeMap<String, IntakeReg>,
     pub effective: usize,
     pub excluded: usize,
     pub waiting: usize,
@@ -138,8 +193,9 @@ fn parse(v: &str) -> Value {
 
 impl Projection {
     /// Counts an op under its verdict, and applies it when it is effective. Returns the item it
-    /// changed, if any.
-    pub fn apply(&mut self, op: &Op, id: &str, v: Verdict) -> Option<String> {
+    /// changed, if any. `chain` is what the verdict was reached against: an item's assignees on
+    /// arrival follow its policy.
+    pub fn apply(&mut self, op: &Op, id: &str, v: Verdict, chain: &Chain) -> Option<String> {
         match v {
             Verdict::Effective => self.effective += 1,
             Verdict::Excluded(_) => {
@@ -168,6 +224,13 @@ impl Projection {
                     write(acc, f, v.clone());
                 }
                 write(acc, "rank", json!(rank).to_string());
+                if !names_assignees(fields) {
+                    let people = arrival_assignees(op, chain);
+                    // Under the create's own key: it replaces an empty list the create wrote
+                    if !people.is_empty() {
+                        write(acc, "assignees", json!(people).to_string());
+                    }
+                }
                 Some(id.to_string())
             }
             Body::ItemSet { item, field, value } => {
@@ -202,7 +265,49 @@ impl Projection {
                 self.messages.insert(key, (author, to.0.clone(), to_chat.clone(), text.clone()));
                 None
             }
+            Body::MilestoneCreate { fields } => {
+                let acc = self.milestones.entry(id.to_string()).or_default();
+                acc.created = Some((key.clone(), author));
+                for (f, v) in fields {
+                    Self::set_milestone(acc, f, &key, v);
+                }
+                None
+            }
+            Body::MilestoneSet { milestone, field, value } => {
+                let acc = self.milestones.entry(milestone.0.clone()).or_default();
+                Self::set_milestone(acc, field, &key, value);
+                None
+            }
+            Body::Intake { mode, agent, device } => {
+                let reg = IntakeReg {
+                    key,
+                    mode: mode.clone(),
+                    agent: agent.clone(),
+                    device: device.as_ref().map(|d| d.0.clone()),
+                };
+                match self.intake.get(&op.person.0) {
+                    Some(old) if old.key >= reg.key => {}
+                    _ => {
+                        self.intake.insert(op.person.0.clone(), reg);
+                    }
+                }
+                None
+            }
         }
+    }
+
+    fn set_milestone(acc: &mut MilestoneAcc, field: &str, key: &Key, value: &str) {
+        match acc.fields.get(field) {
+            Some((old, _)) if old >= key => {}
+            _ => {
+                acc.fields.insert(field.to_string(), (key.clone(), value.to_string()));
+            }
+        }
+    }
+
+    /// Whether a milestone was created by an op that counts.
+    pub fn has_milestone(&self, milestone: &str) -> bool {
+        self.milestones.get(milestone).is_some_and(|a| a.created.is_some())
     }
 
     fn claim(&mut self, item: String, author: &Author, key: Key, claim: Option<(Option<String>, u64)>) {
@@ -352,10 +457,43 @@ impl Projection {
                 json!({"op": k.2, "by": a.json(), "to": to, "toChat": to_chat, "atMs": k.0.at_ms, "text": t})
             })
             .collect();
+        let mut milestones: Vec<(&Key, Value)> = self
+            .milestones
+            .iter()
+            .filter_map(|(id, acc)| {
+                let (ck, author) = acc.created.as_ref()?;
+                let fields: serde_json::Map<String, Value> =
+                    acc.fields.iter().map(|(f, (_, v))| (f.clone(), parse(v))).collect();
+                let updated = acc.fields.values().map(|(k, _)| k.0.at_ms).fold(ck.0.at_ms, u64::max);
+                Some((
+                    ck,
+                    json!({
+                        "id": id,
+                        "fields": fields,
+                        "createdBy": author.json(),
+                        "createdMs": ck.0.at_ms,
+                        "updatedMs": updated,
+                    }),
+                ))
+            })
+            .collect();
+        milestones.sort_by(|a, b| a.0.cmp(b.0));
+        let intake: serde_json::Map<String, Value> = self
+            .intake
+            .iter()
+            .map(|(person, r)| {
+                (
+                    person.clone(),
+                    json!({"mode": r.mode, "agent": r.agent, "device": r.device, "atMs": r.key.0.at_ms, "op": r.key.2}),
+                )
+            })
+            .collect();
         json!({
             "items": items.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>(),
             "channel": channel,
             "messages": messages,
+            "milestones": milestones.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+            "intake": intake,
         })
     }
 

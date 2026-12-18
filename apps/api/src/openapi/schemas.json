@@ -12374,6 +12374,10 @@
           }
         ],
         "description": "Set when a chat created it, from one of its messages"
+      },
+      "actor": {
+        "$ref": "#/components/schemas/WorkItemActor",
+        "description": "Who made it, when that is not this device's person: another member of a shared project (with `person`) or their agent. Absent for every item made here."
       }
     },
     "required": [
@@ -12450,6 +12454,38 @@
       "orchestration"
     ],
     "description": "What acts on a work item on an agent's behalf: a chat, or a task of an orchestration. Final: a team role acts through a chat (the actor names the role), the person acts with no source at all, and a document never acts, it is only linked (see  {@link  WorkItemLinkKind } )."
+  },
+  "WorkItemActor": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "$ref": "#/components/schemas/WorkItemActorKind"
+      },
+      "role": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The team role an agent acted as, once the Team module exists"
+      },
+      "person": {
+        "type": "string",
+        "description": "In a shared project, the member who did it (or whose agent did) when it is not this device's person: their person id. Absent for this device's person."
+      }
+    },
+    "required": [
+      "kind"
+    ],
+    "description": "Who did something to a work item: made a change, wrote a comment, checked a criterion."
+  },
+  "WorkItemActorKind": {
+    "type": "string",
+    "enum": [
+      "person",
+      "agent",
+      "system"
+    ],
+    "description": "`system` is Claudio itself acting on a chat's or a node's behalf; the cause beside it says which."
   },
   "WorkItemUpdatedEvent": {
     "type": "object",
@@ -12534,38 +12570,6 @@
       "pull_request"
     ],
     "description": "What a history entry, or a `workitem.updated` event, says changed. `created` opens every history; `comment` only appears on events, since comments are their own list. `waiting` is the flow's  {@link  WorkItemWaitReason }  starting or ending, from and to the reason or null."
-  },
-  "WorkItemActor": {
-    "type": "object",
-    "properties": {
-      "kind": {
-        "$ref": "#/components/schemas/WorkItemActorKind"
-      },
-      "role": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The team role an agent acted as, once the Team module exists"
-      },
-      "person": {
-        "type": "string",
-        "description": "In a shared project, the member who did it (or whose agent did) when it is not this device's person: their person id. Absent for this device's person."
-      }
-    },
-    "required": [
-      "kind"
-    ],
-    "description": "Who did something to a work item: made a change, wrote a comment, checked a criterion."
-  },
-  "WorkItemActorKind": {
-    "type": "string",
-    "enum": [
-      "person",
-      "agent",
-      "system"
-    ],
-    "description": "`system` is Claudio itself acting on a chat's or a node's behalf; the cause beside it says which."
   },
   "WorkItemCause": {
     "type": "object",
@@ -23543,6 +23547,1150 @@
     ],
     "description": "`POST /shared-projects/join`: the shared project, mapped onto its local checkout"
   },
+  "SharedProjectIntake": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "policy": {
+        "$ref": "#/components/schemas/SharedProjectIntakePolicy"
+      },
+      "mine": {
+        "$ref": "#/components/schemas/PersonIntake"
+      },
+      "mayCreate": {
+        "type": "boolean",
+        "description": "Whether this person may create items there now, by the policy"
+      }
+    },
+    "required": [
+      "projectId",
+      "policy",
+      "mine",
+      "mayCreate"
+    ],
+    "description": "`GET /projects/:id/sharing/intake`: the project's policy and this person's own intake"
+  },
+  "SharedProjectIntakePolicy": {
+    "type": "object",
+    "properties": {
+      "create": {
+        "$ref": "#/components/schemas/SharedIntakeCreate"
+      },
+      "creators": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "With `create: 'people'`: who besides the owner may create items; empty otherwise"
+      },
+      "agents": {
+        "type": "boolean",
+        "description": "Whether an agent (a chat of a member allowed to create) may create items too"
+      },
+      "arrival": {
+        "$ref": "#/components/schemas/SharedIntakeArrival"
+      },
+      "arrivalPeople": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "With `arrival: 'people'`: the members an item created with nobody assigned is assigned to; empty otherwise"
+      }
+    },
+    "required": [
+      "create",
+      "creators",
+      "agents",
+      "arrival",
+      "arrivalPeople"
+    ],
+    "description": "The owner's intake policy of a shared project (plan §3.1), an entry of the owner's signed membership chain: every member's daemon applies it to every op, so every replica agrees on which items count and who they arrive assigned to."
+  },
+  "SharedIntakeCreate": {
+    "type": "string",
+    "enum": [
+      "members",
+      "owner",
+      "people"
+    ],
+    "description": "Who may create items in a shared project: every member who writes, the owner only, or the people named"
+  },
+  "SharedIntakeArrival": {
+    "type": "string",
+    "enum": [
+      "nobody",
+      "creator",
+      "people"
+    ],
+    "description": "Who an item created with nobody assigned is assigned to on arrival: nobody, its creator, or the people named"
+  },
+  "PersonIntake": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/PersonIntakeMode"
+      },
+      "agent": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The agent a chat starts as, with `mode: 'agent'`; null otherwise"
+      },
+      "device": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The device of theirs that acts on it, so two of their devices never both start a run; null when never set"
+      },
+      "here": {
+        "type": "boolean",
+        "description": "Whether that device is this one"
+      }
+    },
+    "required": [
+      "mode",
+      "agent",
+      "device",
+      "here"
+    ],
+    "description": "A person's intake in one shared project, set by that person only, on every one of their devices"
+  },
+  "PersonIntakeMode": {
+    "type": "string",
+    "enum": [
+      "manual",
+      "flow",
+      "agent"
+    ],
+    "description": "What a person's Claudio does with an item assigned to them (plan §3.1): `manual` shows it in *For you* and waits for them; `flow` hands it to the project's flow by column; `agent` starts a chat as the named agent definition on it."
+  },
+  "UpdateSharedIntakePolicyRequest": {
+    "type": "object",
+    "properties": {
+      "create": {
+        "$ref": "#/components/schemas/SharedIntakeCreate"
+      },
+      "creators": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "agents": {
+        "type": "boolean",
+        "description": "Default true"
+      },
+      "arrival": {
+        "$ref": "#/components/schemas/SharedIntakeArrival",
+        "description": "Default `nobody`"
+      },
+      "arrivalPeople": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "create"
+    ],
+    "description": "`PUT /projects/:id/sharing/intake/policy`: the owner replaces the policy; absent fields take their defaults"
+  },
+  "UpdatePersonIntakeRequest": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/PersonIntakeMode"
+      },
+      "agent": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "mode"
+    ],
+    "description": "`PUT /projects/:id/sharing/intake/mine`: this person's intake; `device` defaults to this device"
+  },
+  "ForYouPage": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ForYouEntry"
+        }
+      },
+      "total": {
+        "type": "number",
+        "description": "Every entry across the pages"
+      },
+      "nextCursor": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Opaque: pass as `cursor` for the next page; null on the last"
+      }
+    },
+    "required": [
+      "entries",
+      "total",
+      "nextCursor"
+    ],
+    "description": "`GET /for-you`: what waits for the person across every project, shared or not, a page at a time"
+  },
+  "ForYouEntry": {
+    "type": "object",
+    "properties": {
+      "item": {
+        "$ref": "#/components/schemas/WorkItem"
+      },
+      "projectName": {
+        "type": "string"
+      },
+      "shared": {
+        "type": "boolean",
+        "description": "Whether the item's project is shared"
+      },
+      "reasons": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ForYouReason"
+        },
+        "description": "Newest first; at least one"
+      },
+      "at": {
+        "type": "string",
+        "description": "The newest reason's time: what the list is ordered by, newest first"
+      }
+    },
+    "required": [
+      "item",
+      "projectName",
+      "shared",
+      "reasons",
+      "at"
+    ]
+  },
+  "WorkItem": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Ours and stable: the key changes with the prefix, the id never does"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "number": {
+        "type": "number",
+        "description": "Never reused inside the project"
+      },
+      "key": {
+        "type": "string",
+        "description": "`<prefix>-<number>`, composed when read"
+      },
+      "type": {
+        "$ref": "#/components/schemas/WorkItemType"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string",
+        "description": "Markdown. Left out of board and list payloads (the board, the lists and their pages, a chat's items), where it is `''` and  {@link  WorkItem.hasDescription }  says whether there is one: the item's own page fetches it (`GET /work-items/:itemId`, `GET /work-items/by-key/:key`)."
+      },
+      "hasDescription": {
+        "type": "boolean",
+        "description": "Whether the item has a description, set wherever `description` is left out. Absent where the description is served whole, where it reads as `description !== ''`."
+      },
+      "status": {
+        "$ref": "#/components/schemas/WorkItemStatus"
+      },
+      "priority": {
+        "$ref": "#/components/schemas/WorkItemPriority"
+      },
+      "labels": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Free text, in the order they were given"
+      },
+      "assignee": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemAssignee"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "deprecated": "The first of {@link WorkItem.assignees }, or null: what clients that knew one assignee\nread. Kept until the board's design round moves every client to the list."
+      },
+      "assignees": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkItemAssignee"
+        },
+        "description": "Everyone it is assigned to, in the order they were given; empty when nobody is"
+      },
+      "sharedId": {
+        "type": "string",
+        "description": "In a shared project, the item's id in the shared log (the id of its `item.create` op): the same on every member's device, where `key` is not. Absent for an item of a project that is not shared, or one the log does not hold yet."
+      },
+      "epicId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Always null for an epic: there is one level of hierarchy"
+      },
+      "epic": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemRef"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The epic, filled in when read, so a card can show its label"
+      },
+      "milestoneId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "acceptanceCriteria": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AcceptanceCriterion"
+        }
+      },
+      "relations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkItemRelation"
+        }
+      },
+      "rank": {
+        "type": "string",
+        "description": "Order inside its column, compared as plain strings. Opaque to clients, which move an item by naming its neighbour ( {@link  MoveWorkItemRequest } ), so the order a person drags survives."
+      },
+      "worktree": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The item's own git worktree, once something worked on it, on branch `claudio-task/<key>` in lower case"
+      },
+      "branch": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "activeLink": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemLink"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The chat or orchestration task working on it right now, filled in when read: what makes a card live. Null when nothing is."
+      },
+      "bounces": {
+        "type": "number",
+        "description": "Times the verifying role sent it back to `in_progress` in the current round of work, compared with  {@link  ProjectFlowSettings.maxBounces } ; a person moving it starts a new round. Written by the flow by column: absent reads as 0."
+      },
+      "waiting": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemWaitReason"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What it waits for from the person, which the board shows in the idle colour with a word. Written by the flow by column: absent reads as null, waiting for nothing."
+      },
+      "waitingCause": {
+        "type": "string",
+        "const": "plateau",
+        "description": "Why it waits for bounces when that was the plateau rule (`flow.plateau`) and not the limit, so the board can say \"no improvement in two rounds\"; absent for every other wait."
+      },
+      "pullRequest": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemPullRequest"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Its newest pull request; absent or null when it never had one"
+      },
+      "issues": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IssueRef"
+        },
+        "description": "The tracker issues it was imported from or linked to; absent reads as none"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "closedAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When it last entered `done`; null while it is anywhere else"
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "number",
+      "key",
+      "type",
+      "title",
+      "description",
+      "status",
+      "priority",
+      "labels",
+      "assignee",
+      "assignees",
+      "epicId",
+      "milestoneId",
+      "acceptanceCriteria",
+      "relations",
+      "rank",
+      "worktree",
+      "branch",
+      "createdAt",
+      "updatedAt",
+      "closedAt"
+    ]
+  },
+  "WorkItemPriority": {
+    "type": "string",
+    "enum": [
+      "low",
+      "medium",
+      "high",
+      "urgent"
+    ],
+    "description": "Not a status: only `urgent` may be shown in a colour."
+  },
+  "WorkItemAssignee": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "person"
+          },
+          "person": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "role"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "role"
+        ]
+      }
+    ],
+    "description": "One of the people or roles a work item is assigned to: a person, or a team role once the Team module exists. A discriminated union, so a kind added later leaves the existing ones as they are.\n\nA `person` without `person` is whoever uses this Claudio; in a shared project a person is always a member, by their person id (64 hexadecimal characters), and an entry without one is read as this device's person. Roles are this device's own: a shared project shares its people, never its roles."
+  },
+  "WorkItemRef": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "type": {
+        "$ref": "#/components/schemas/WorkItemType"
+      },
+      "status": {
+        "$ref": "#/components/schemas/WorkItemStatus"
+      }
+    },
+    "required": [
+      "id",
+      "key",
+      "title",
+      "type",
+      "status"
+    ],
+    "description": "Another work item as a field refers to it: enough to draw its chip without fetching it."
+  },
+  "AcceptanceCriterion": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "checked": {
+        "type": "boolean"
+      },
+      "checkedBy": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemActor"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Who checked it; null while unchecked"
+      }
+    },
+    "required": [
+      "id",
+      "text",
+      "checked",
+      "checkedBy"
+    ],
+    "description": "One entry of the acceptance checklist, checked on its own. Its position is its order in the list."
+  },
+  "WorkItemRelation": {
+    "type": "object",
+    "properties": {
+      "type": {
+        "$ref": "#/components/schemas/WorkItemRelationType"
+      },
+      "item": {
+        "$ref": "#/components/schemas/WorkItemRef"
+      }
+    },
+    "required": [
+      "type",
+      "item"
+    ]
+  },
+  "WorkItemRelationType": {
+    "type": "string",
+    "enum": [
+      "blocks",
+      "blocked_by"
+    ],
+    "description": "`blocks` and `blocked_by` only. Stored once, as `blocks`, and reported from both ends: the item that blocks shows `blocks`, the other `blocked_by`. Orchestrating a selection turns them into the graph's `dependsOn`."
+  },
+  "WorkItemLink": {
+    "type": "object",
+    "properties": {
+      "chatId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The chat's session id; for an orchestration task, the chat of its worker once it has one"
+      },
+      "orchestrationId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "taskId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "itemId": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/WorkItemLinkKind"
+      },
+      "role": {
+        "$ref": "#/components/schemas/WorkItemLinkRole"
+      },
+      "documentPath": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For a `document` link, its path relative to the project; absent or null for the others"
+      },
+      "documentKind": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "For a `document` link, what kind of document it is; absent or null for the others"
+      },
+      "teamRole": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The team role whose flow run made the link (the Product Owner's specification, QA's chat); absent or null for a link a person or a chat outside the flow made"
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The chat's title or the task's name, filled in when read; null when it is gone"
+      },
+      "chatState": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChatState"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Filled in when read, for a chat"
+      },
+      "taskStatus": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskStatus"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Filled in when read, for an orchestration task"
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "chatId",
+      "createdAt",
+      "id",
+      "itemId",
+      "kind",
+      "orchestrationId",
+      "role",
+      "taskId"
+    ],
+    "description": "A chat, an orchestration task or a document tied to a work item. An item keeps every link, not only the last."
+  },
+  "WorkItemLinkKind": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/WorkItemSourceKind"
+      },
+      {
+        "type": "string",
+        "const": "document"
+      }
+    ],
+    "description": "What a work item can be linked to: what can act on it ( {@link  WorkItemSourceKind } ), and a document of the project (a specification, an architecture decision) tied to it by the Documents module."
+  },
+  "WorkItemLinkRole": {
+    "type": "string",
+    "enum": [
+      "origin",
+      "refine",
+      "work",
+      "verify",
+      "reference"
+    ],
+    "description": "The part a linked chat, orchestration task or document played in the item's life. The roles past `origin` follow the fixed columns, so they cannot grow with the flow: whichever team role a project puts on a column, its chat is `refine` in `backlog` and `todo`, `work` in `in_progress` and `verify` in `in_review`.\n\n- `origin`: the item was created from it (the chat of \"Create a task from this message\", or a   document the assistant proposed items from).\n- `refine`: refined it before work started; for a document, the specification refinement wrote.\n- `work`: worked on it (\"Work on it\", a node of an orchestration built from it); for a document,   one written while working, such as an architecture decision.\n- `verify`: verified it against its acceptance criteria; for a document, the verification report.\n- `reference`: tied to it by hand, without playing a part in its life. Documents only, in practice.\n\n`refine`, `work` and `verify` are also what a flow run's chat gets, by its  {@link  FlowStage } ; a client handles every member all the same."
+  },
+  "DocumentKind": {
+    "type": "string",
+    "enum": [
+      "spec",
+      "adr",
+      "report",
+      "doc"
+    ],
+    "description": "What a document tied to a work item is: `spec`, a specification (the Product Owner's, refining); `adr`, an architecture decision; `report`, a verification report (QA's); `doc`, anything else."
+  },
+  "WorkItemWaitReason": {
+    "type": "string",
+    "enum": [
+      "approval",
+      "bounces",
+      "merge"
+    ],
+    "description": "Why an item waits for the person under the flow by column: `approval`, an agent finished and asks for the move to `done`, which only a person makes; `bounces`, verification sent it back more times than the project allows; `merge`, the person approved it and its pull request is open on GitHub, waiting for the person to merge it there. Each ends when a person moves it; `merge` also ends when the PR is merged (the item reaches `done`) or closed unmerged (back to `approval`)."
+  },
+  "WorkItemPullRequest": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The row id the `/change-requests/:id/…` routes take; the server always sends it"
+      },
+      "phase": {
+        "$ref": "#/components/schemas/WorkItemPullRequestPhase"
+      },
+      "host": {
+        "$ref": "#/components/schemas/CodeHostId",
+        "description": "The host that holds it; absent reads as `github` (rows opened before hosts existed)"
+      },
+      "number": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Null until the host's CLI answered the create"
+      },
+      "ref": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "How the host writes the number: `#12` or `!12`; null without a number"
+      },
+      "url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "branch": {
+        "type": "string",
+        "description": "The item's branch, `claudio-task/<key>`"
+      },
+      "base": {
+        "type": "string",
+        "description": "The default branch it is proposed to"
+      },
+      "ci": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemPullRequestCi"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null until the watcher first read it"
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The paths the update left conflicted, while `phase` is `conflict` or `awaiting-verify`"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "detail"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why the last attempt failed: a step or readiness code, and git's or gh's first line of error"
+      },
+      "openedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "closedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "checkedAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When the watcher last asked gh about it"
+      },
+      "fixState": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChangeRequestFixState"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The fix of failing checks under way; absent or null when none"
+      },
+      "fixOrigin": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChangeRequestFixOrigin"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "fixKind": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChangeRequestFixKind"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Absent or null reads as `checks`"
+      },
+      "fixAttempts": {
+        "type": "number",
+        "description": "Fixes started for `fixHead`, a person's and the decision's together"
+      },
+      "fixHead": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The head commit the failures were seen on"
+      },
+      "addressed": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "head": {
+                "type": "string"
+              },
+              "threadIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "head",
+              "threadIds"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The push the last address of review comments made: the head it left and the threads it was handed. Null when it made none (a card taken over drops the fix without one), or after another fix started."
+      }
+    },
+    "required": [
+      "phase",
+      "number",
+      "url",
+      "branch",
+      "base",
+      "ci",
+      "conflicts",
+      "error",
+      "openedAt",
+      "closedAt",
+      "checkedAt"
+    ],
+    "description": "An item's pull request, the newest of its rows: an item keeps every PR it had, closed ones too."
+  },
+  "WorkItemPullRequestPhase": {
+    "type": "string",
+    "enum": [
+      "preparing",
+      "conflict",
+      "awaiting-verify",
+      "open",
+      "merged",
+      "closed",
+      "failed"
+    ],
+    "description": "Where an item's pull request stands (docs/plans/work-item-pull-requests.md):\n\n- `preparing`: approved, and Claudio is committing, updating, pushing and opening it;\n- `conflict`: updating the branch with the default branch conflicted, and the merge waits in the   item's worktree for the Developer (or the person) to resolve it;\n- `awaiting-verify`: the conflict was handed to the Developer, and QA's next pass opens the PR   without a second approval;\n- `open`: on GitHub, waiting for the person to merge it;\n- `merged` and `closed`: GitHub's own outcome;\n- `failed`: a step failed, and  {@link  WorkItemPullRequest.error }  says which and why."
+  },
+  "IssueRef": {
+    "type": "object",
+    "properties": {
+      "tracker": {
+        "$ref": "#/components/schemas/TrackerId"
+      },
+      "key": {
+        "type": "string",
+        "description": "What the person reads: `12` on GitHub and GitLab, `PROJ-12` on YouTrack"
+      },
+      "scope": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The tracker scope (the repository, for GitHub and GitLab) the issue was imported from. Every call and every closing word about this issue uses it, whatever the project's scope is now; null when it was never recorded, and Claudio then writes nothing to the issue."
+      },
+      "externalId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The tracker's own id, when it differs from the key"
+      },
+      "title": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "description": "The state the tracker last reported, in the tracker's words"
+      },
+      "url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "importedAt": {
+        "type": "string"
+      },
+      "syncedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "syncState": {
+        "$ref": "#/components/schemas/IssueSyncState"
+      },
+      "syncReason": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HostReason"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why the last sync failed; null unless `syncState` is `failed`"
+      }
+    },
+    "required": [
+      "tracker",
+      "key",
+      "scope",
+      "externalId",
+      "title",
+      "state",
+      "url",
+      "importedAt",
+      "syncedAt",
+      "syncState",
+      "syncReason"
+    ],
+    "description": "An issue linked to a work item (a `work_item_issues` row)."
+  },
+  "TrackerId": {
+    "type": "string",
+    "enum": [
+      "github-issues",
+      "gitlab-issues",
+      "youtrack"
+    ],
+    "description": "The issue trackers Claudio knows. Closed: adding one is a code change."
+  },
+  "IssueSyncState": {
+    "type": "string",
+    "enum": [
+      "none",
+      "synced",
+      "failed"
+    ],
+    "description": "Where the last write to the tracker for an issue stands: `none` is nothing synced yet."
+  },
+  "HostReason": {
+    "type": "string",
+    "enum": [
+      "cli-missing",
+      "cli-incompatible",
+      "cli-signed-out",
+      "unsupported-host",
+      "no-default-branch",
+      "timeout",
+      "output-too-large",
+      "unexpected-output",
+      "auth-failed",
+      "forbidden",
+      "not-found",
+      "rate-limited",
+      "slowed-down",
+      "server-error",
+      "unreachable",
+      "busy",
+      "write-unconfirmed",
+      "already-open",
+      "create-failed",
+      "nothing-to-propose",
+      "log-unavailable",
+      "rerun-refused",
+      "check-not-rerunnable",
+      "nothing-to-fix",
+      "fix-in-progress",
+      "fix-attempts-spent",
+      "own-change-request",
+      "pending-review-exists",
+      "line-not-in-diff",
+      "not-resolvable",
+      "review-partly-posted",
+      "head-moved",
+      "method-not-allowed",
+      "merge-failed",
+      "auto-merge-not-allowed",
+      "auto-merge-not-needed",
+      "waiting-for-pipeline",
+      "tracker-signed-out",
+      "tracker-disabled",
+      "transition-unknown",
+      "issue-is-pull-request",
+      "issue-scope-unknown",
+      "closing-unchecked",
+      "issue-closed-unlinked",
+      "hook-no-permission",
+      "hook-unreachable",
+      "not-recorded"
+    ],
+    "description": "Why a call to a code host did not do what was asked: one taxonomy for every phase. The web words each code; the host's first line travels beside it as the detail."
+  },
+  "ForYouReason": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "assigned"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "decision"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WorkItemWaitReason"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "waiting",
+          "at"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "review"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "mention"
+          },
+          "commentId": {
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/WorkItemActor"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "commentId",
+          "by",
+          "at"
+        ]
+      }
+    ],
+    "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`."
+  },
   "MeshClaimsView": {
     "type": "object",
     "properties": {
@@ -27039,15 +28187,6 @@
     ],
     "description": "A project's tracker, in its settings document (`ProjectSettings.tracker`)."
   },
-  "TrackerId": {
-    "type": "string",
-    "enum": [
-      "github-issues",
-      "gitlab-issues",
-      "youtrack"
-    ],
-    "description": "The issue trackers Claudio knows. Closed: adding one is a code change."
-  },
   "ProjectProvidersSettings": {
     "type": "object",
     "properties": {
@@ -27209,818 +28348,6 @@
     ],
     "description": "A role of the project's team as a template or the settings describe it. `role` is free text (`product-owner`, `developer`, `qa`…) until the Team module defines its roles."
   },
-  "WorkItem": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string",
-        "description": "Ours and stable: the key changes with the prefix, the id never does"
-      },
-      "projectId": {
-        "type": "string"
-      },
-      "number": {
-        "type": "number",
-        "description": "Never reused inside the project"
-      },
-      "key": {
-        "type": "string",
-        "description": "`<prefix>-<number>`, composed when read"
-      },
-      "type": {
-        "$ref": "#/components/schemas/WorkItemType"
-      },
-      "title": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string",
-        "description": "Markdown. Left out of board and list payloads (the board, the lists and their pages, a chat's items), where it is `''` and  {@link  WorkItem.hasDescription }  says whether there is one: the item's own page fetches it (`GET /work-items/:itemId`, `GET /work-items/by-key/:key`)."
-      },
-      "hasDescription": {
-        "type": "boolean",
-        "description": "Whether the item has a description, set wherever `description` is left out. Absent where the description is served whole, where it reads as `description !== ''`."
-      },
-      "status": {
-        "$ref": "#/components/schemas/WorkItemStatus"
-      },
-      "priority": {
-        "$ref": "#/components/schemas/WorkItemPriority"
-      },
-      "labels": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "Free text, in the order they were given"
-      },
-      "assignee": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemAssignee"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
-      "assignees": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "The people it is assigned to, in a shared project: members, as person ids. Absent reads as none, and an item of a project that is not shared has none."
-      },
-      "epicId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "Always null for an epic: there is one level of hierarchy"
-      },
-      "epic": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemRef"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "The epic, filled in when read, so a card can show its label"
-      },
-      "milestoneId": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "acceptanceCriteria": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/AcceptanceCriterion"
-        }
-      },
-      "relations": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/WorkItemRelation"
-        }
-      },
-      "rank": {
-        "type": "string",
-        "description": "Order inside its column, compared as plain strings. Opaque to clients, which move an item by naming its neighbour ( {@link  MoveWorkItemRequest } ), so the order a person drags survives."
-      },
-      "worktree": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The item's own git worktree, once something worked on it, on branch `claudio-task/<key>` in lower case"
-      },
-      "branch": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "activeLink": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemLink"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "The chat or orchestration task working on it right now, filled in when read: what makes a card live. Null when nothing is."
-      },
-      "bounces": {
-        "type": "number",
-        "description": "Times the verifying role sent it back to `in_progress` in the current round of work, compared with  {@link  ProjectFlowSettings.maxBounces } ; a person moving it starts a new round. Written by the flow by column: absent reads as 0."
-      },
-      "waiting": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemWaitReason"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "What it waits for from the person, which the board shows in the idle colour with a word. Written by the flow by column: absent reads as null, waiting for nothing."
-      },
-      "waitingCause": {
-        "type": "string",
-        "const": "plateau",
-        "description": "Why it waits for bounces when that was the plateau rule (`flow.plateau`) and not the limit, so the board can say \"no improvement in two rounds\"; absent for every other wait."
-      },
-      "pullRequest": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemPullRequest"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Its newest pull request; absent or null when it never had one"
-      },
-      "issues": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/IssueRef"
-        },
-        "description": "The tracker issues it was imported from or linked to; absent reads as none"
-      },
-      "createdAt": {
-        "type": "string"
-      },
-      "updatedAt": {
-        "type": "string"
-      },
-      "closedAt": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "When it last entered `done`; null while it is anywhere else"
-      }
-    },
-    "required": [
-      "id",
-      "projectId",
-      "number",
-      "key",
-      "type",
-      "title",
-      "description",
-      "status",
-      "priority",
-      "labels",
-      "assignee",
-      "epicId",
-      "milestoneId",
-      "acceptanceCriteria",
-      "relations",
-      "rank",
-      "worktree",
-      "branch",
-      "createdAt",
-      "updatedAt",
-      "closedAt"
-    ]
-  },
-  "WorkItemPriority": {
-    "type": "string",
-    "enum": [
-      "low",
-      "medium",
-      "high",
-      "urgent"
-    ],
-    "description": "Not a status: only `urgent` may be shown in a colour."
-  },
-  "WorkItemAssignee": {
-    "anyOf": [
-      {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "person"
-          }
-        },
-        "required": [
-          "kind"
-        ]
-      },
-      {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "role"
-          },
-          "role": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "role"
-        ]
-      }
-    ],
-    "description": "Who a work item is assigned to: the person, or a team role once the Team module exists. A discriminated union, so a kind added later (a named member) leaves the existing ones as they are."
-  },
-  "WorkItemRef": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "key": {
-        "type": "string"
-      },
-      "title": {
-        "type": "string"
-      },
-      "type": {
-        "$ref": "#/components/schemas/WorkItemType"
-      },
-      "status": {
-        "$ref": "#/components/schemas/WorkItemStatus"
-      }
-    },
-    "required": [
-      "id",
-      "key",
-      "title",
-      "type",
-      "status"
-    ],
-    "description": "Another work item as a field refers to it: enough to draw its chip without fetching it."
-  },
-  "AcceptanceCriterion": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "text": {
-        "type": "string"
-      },
-      "checked": {
-        "type": "boolean"
-      },
-      "checkedBy": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemActor"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Who checked it; null while unchecked"
-      }
-    },
-    "required": [
-      "id",
-      "text",
-      "checked",
-      "checkedBy"
-    ],
-    "description": "One entry of the acceptance checklist, checked on its own. Its position is its order in the list."
-  },
-  "WorkItemRelation": {
-    "type": "object",
-    "properties": {
-      "type": {
-        "$ref": "#/components/schemas/WorkItemRelationType"
-      },
-      "item": {
-        "$ref": "#/components/schemas/WorkItemRef"
-      }
-    },
-    "required": [
-      "type",
-      "item"
-    ]
-  },
-  "WorkItemRelationType": {
-    "type": "string",
-    "enum": [
-      "blocks",
-      "blocked_by"
-    ],
-    "description": "`blocks` and `blocked_by` only. Stored once, as `blocks`, and reported from both ends: the item that blocks shows `blocks`, the other `blocked_by`. Orchestrating a selection turns them into the graph's `dependsOn`."
-  },
-  "WorkItemLink": {
-    "type": "object",
-    "properties": {
-      "chatId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The chat's session id; for an orchestration task, the chat of its worker once it has one"
-      },
-      "orchestrationId": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "taskId": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "id": {
-        "type": "string"
-      },
-      "itemId": {
-        "type": "string"
-      },
-      "kind": {
-        "$ref": "#/components/schemas/WorkItemLinkKind"
-      },
-      "role": {
-        "$ref": "#/components/schemas/WorkItemLinkRole"
-      },
-      "documentPath": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "For a `document` link, its path relative to the project; absent or null for the others"
-      },
-      "documentKind": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/DocumentKind"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "For a `document` link, what kind of document it is; absent or null for the others"
-      },
-      "teamRole": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The team role whose flow run made the link (the Product Owner's specification, QA's chat); absent or null for a link a person or a chat outside the flow made"
-      },
-      "name": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The chat's title or the task's name, filled in when read; null when it is gone"
-      },
-      "chatState": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ChatState"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Filled in when read, for a chat"
-      },
-      "taskStatus": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/OrchestrationTaskStatus"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Filled in when read, for an orchestration task"
-      },
-      "createdAt": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "chatId",
-      "createdAt",
-      "id",
-      "itemId",
-      "kind",
-      "orchestrationId",
-      "role",
-      "taskId"
-    ],
-    "description": "A chat, an orchestration task or a document tied to a work item. An item keeps every link, not only the last."
-  },
-  "WorkItemLinkKind": {
-    "anyOf": [
-      {
-        "$ref": "#/components/schemas/WorkItemSourceKind"
-      },
-      {
-        "type": "string",
-        "const": "document"
-      }
-    ],
-    "description": "What a work item can be linked to: what can act on it ( {@link  WorkItemSourceKind } ), and a document of the project (a specification, an architecture decision) tied to it by the Documents module."
-  },
-  "WorkItemLinkRole": {
-    "type": "string",
-    "enum": [
-      "origin",
-      "refine",
-      "work",
-      "verify",
-      "reference"
-    ],
-    "description": "The part a linked chat, orchestration task or document played in the item's life. The roles past `origin` follow the fixed columns, so they cannot grow with the flow: whichever team role a project puts on a column, its chat is `refine` in `backlog` and `todo`, `work` in `in_progress` and `verify` in `in_review`.\n\n- `origin`: the item was created from it (the chat of \"Create a task from this message\", or a   document the assistant proposed items from).\n- `refine`: refined it before work started; for a document, the specification refinement wrote.\n- `work`: worked on it (\"Work on it\", a node of an orchestration built from it); for a document,   one written while working, such as an architecture decision.\n- `verify`: verified it against its acceptance criteria; for a document, the verification report.\n- `reference`: tied to it by hand, without playing a part in its life. Documents only, in practice.\n\n`refine`, `work` and `verify` are also what a flow run's chat gets, by its  {@link  FlowStage } ; a client handles every member all the same."
-  },
-  "DocumentKind": {
-    "type": "string",
-    "enum": [
-      "spec",
-      "adr",
-      "report",
-      "doc"
-    ],
-    "description": "What a document tied to a work item is: `spec`, a specification (the Product Owner's, refining); `adr`, an architecture decision; `report`, a verification report (QA's); `doc`, anything else."
-  },
-  "WorkItemWaitReason": {
-    "type": "string",
-    "enum": [
-      "approval",
-      "bounces",
-      "merge"
-    ],
-    "description": "Why an item waits for the person under the flow by column: `approval`, an agent finished and asks for the move to `done`, which only a person makes; `bounces`, verification sent it back more times than the project allows; `merge`, the person approved it and its pull request is open on GitHub, waiting for the person to merge it there. Each ends when a person moves it; `merge` also ends when the PR is merged (the item reaches `done`) or closed unmerged (back to `approval`)."
-  },
-  "WorkItemPullRequest": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string",
-        "description": "The row id the `/change-requests/:id/…` routes take; the server always sends it"
-      },
-      "phase": {
-        "$ref": "#/components/schemas/WorkItemPullRequestPhase"
-      },
-      "host": {
-        "$ref": "#/components/schemas/CodeHostId",
-        "description": "The host that holds it; absent reads as `github` (rows opened before hosts existed)"
-      },
-      "number": {
-        "type": [
-          "number",
-          "null"
-        ],
-        "description": "Null until the host's CLI answered the create"
-      },
-      "ref": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "How the host writes the number: `#12` or `!12`; null without a number"
-      },
-      "url": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "branch": {
-        "type": "string",
-        "description": "The item's branch, `claudio-task/<key>`"
-      },
-      "base": {
-        "type": "string",
-        "description": "The default branch it is proposed to"
-      },
-      "ci": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemPullRequestCi"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Null until the watcher first read it"
-      },
-      "conflicts": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "The paths the update left conflicted, while `phase` is `conflict` or `awaiting-verify`"
-      },
-      "error": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "detail": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "code",
-              "detail"
-            ]
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Why the last attempt failed: a step or readiness code, and git's or gh's first line of error"
-      },
-      "openedAt": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "closedAt": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "checkedAt": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "When the watcher last asked gh about it"
-      },
-      "fixState": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ChangeRequestFixState"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "The fix of failing checks under way; absent or null when none"
-      },
-      "fixOrigin": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ChangeRequestFixOrigin"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
-      "fixKind": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ChangeRequestFixKind"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Absent or null reads as `checks`"
-      },
-      "fixAttempts": {
-        "type": "number",
-        "description": "Fixes started for `fixHead`, a person's and the decision's together"
-      },
-      "fixHead": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The head commit the failures were seen on"
-      },
-      "addressed": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "head": {
-                "type": "string"
-              },
-              "threadIds": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "head",
-              "threadIds"
-            ]
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "The push the last address of review comments made: the head it left and the threads it was handed. Null when it made none (a card taken over drops the fix without one), or after another fix started."
-      }
-    },
-    "required": [
-      "phase",
-      "number",
-      "url",
-      "branch",
-      "base",
-      "ci",
-      "conflicts",
-      "error",
-      "openedAt",
-      "closedAt",
-      "checkedAt"
-    ],
-    "description": "An item's pull request, the newest of its rows: an item keeps every PR it had, closed ones too."
-  },
-  "WorkItemPullRequestPhase": {
-    "type": "string",
-    "enum": [
-      "preparing",
-      "conflict",
-      "awaiting-verify",
-      "open",
-      "merged",
-      "closed",
-      "failed"
-    ],
-    "description": "Where an item's pull request stands (docs/plans/work-item-pull-requests.md):\n\n- `preparing`: approved, and Claudio is committing, updating, pushing and opening it;\n- `conflict`: updating the branch with the default branch conflicted, and the merge waits in the   item's worktree for the Developer (or the person) to resolve it;\n- `awaiting-verify`: the conflict was handed to the Developer, and QA's next pass opens the PR   without a second approval;\n- `open`: on GitHub, waiting for the person to merge it;\n- `merged` and `closed`: GitHub's own outcome;\n- `failed`: a step failed, and  {@link  WorkItemPullRequest.error }  says which and why."
-  },
-  "IssueRef": {
-    "type": "object",
-    "properties": {
-      "tracker": {
-        "$ref": "#/components/schemas/TrackerId"
-      },
-      "key": {
-        "type": "string",
-        "description": "What the person reads: `12` on GitHub and GitLab, `PROJ-12` on YouTrack"
-      },
-      "scope": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The tracker scope (the repository, for GitHub and GitLab) the issue was imported from. Every call and every closing word about this issue uses it, whatever the project's scope is now; null when it was never recorded, and Claudio then writes nothing to the issue."
-      },
-      "externalId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The tracker's own id, when it differs from the key"
-      },
-      "title": {
-        "type": "string"
-      },
-      "state": {
-        "type": "string",
-        "description": "The state the tracker last reported, in the tracker's words"
-      },
-      "url": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "importedAt": {
-        "type": "string"
-      },
-      "syncedAt": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "syncState": {
-        "$ref": "#/components/schemas/IssueSyncState"
-      },
-      "syncReason": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/HostReason"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Why the last sync failed; null unless `syncState` is `failed`"
-      }
-    },
-    "required": [
-      "tracker",
-      "key",
-      "scope",
-      "externalId",
-      "title",
-      "state",
-      "url",
-      "importedAt",
-      "syncedAt",
-      "syncState",
-      "syncReason"
-    ],
-    "description": "An issue linked to a work item (a `work_item_issues` row)."
-  },
-  "IssueSyncState": {
-    "type": "string",
-    "enum": [
-      "none",
-      "synced",
-      "failed"
-    ],
-    "description": "Where the last write to the tracker for an issue stands: `none` is nothing synced yet."
-  },
-  "HostReason": {
-    "type": "string",
-    "enum": [
-      "cli-missing",
-      "cli-incompatible",
-      "cli-signed-out",
-      "unsupported-host",
-      "no-default-branch",
-      "timeout",
-      "output-too-large",
-      "unexpected-output",
-      "auth-failed",
-      "forbidden",
-      "not-found",
-      "rate-limited",
-      "slowed-down",
-      "server-error",
-      "unreachable",
-      "busy",
-      "write-unconfirmed",
-      "already-open",
-      "create-failed",
-      "nothing-to-propose",
-      "log-unavailable",
-      "rerun-refused",
-      "check-not-rerunnable",
-      "nothing-to-fix",
-      "fix-in-progress",
-      "fix-attempts-spent",
-      "own-change-request",
-      "pending-review-exists",
-      "line-not-in-diff",
-      "not-resolvable",
-      "review-partly-posted",
-      "head-moved",
-      "method-not-allowed",
-      "merge-failed",
-      "auto-merge-not-allowed",
-      "auto-merge-not-needed",
-      "waiting-for-pipeline",
-      "tracker-signed-out",
-      "tracker-disabled",
-      "transition-unknown",
-      "issue-is-pull-request",
-      "issue-scope-unknown",
-      "closing-unchecked",
-      "issue-closed-unlinked",
-      "hook-no-permission",
-      "hook-unreachable",
-      "not-recorded"
-    ],
-    "description": "Why a call to a code host did not do what was asked: one taxonomy for every phase. The web words each code; the host's first line travels beside it as the detail."
-  },
   "WorkItemDetail": {
     "type": "object",
     "properties": {
@@ -28074,14 +28401,19 @@
           {
             "type": "null"
           }
-        ]
+        ],
+        "deprecated": "The first of {@link WorkItem.assignees }, or null: what clients that knew one assignee\nread. Kept until the board's design round moves every client to the list."
       },
       "assignees": {
         "type": "array",
         "items": {
-          "type": "string"
+          "$ref": "#/components/schemas/WorkItemAssignee"
         },
-        "description": "The people it is assigned to, in a shared project: members, as person ids. Absent reads as none, and an item of a project that is not shared has none."
+        "description": "Everyone it is assigned to, in the order they were given; empty when nobody is"
+      },
+      "sharedId": {
+        "type": "string",
+        "description": "In a shared project, the item's id in the shared log (the id of its `item.create` op): the same on every member's device, where `key` is not. Absent for an item of a project that is not shared, or one the log does not hold yet."
       },
       "epicId": {
         "type": [
@@ -28240,6 +28572,7 @@
     "required": [
       "acceptanceCriteria",
       "assignee",
+      "assignees",
       "branch",
       "children",
       "closedAt",
@@ -28376,6 +28709,12 @@
       },
       {
         "$ref": "#/components/schemas/WorkItemAssignee"
+      },
+      {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkItemAssignee"
+        }
       },
       {
         "$ref": "#/components/schemas/WorkItemHistoryRef"
@@ -28619,7 +28958,7 @@
         "items": {
           "type": "string"
         },
-        "description": "`person`, `none`, or `role:<role>`"
+        "description": "`person` (whoever uses this Claudio: an entry without an id, or with this device's person id), `person:<person id>`, `role:<role>`, or `none`"
       },
       "epicId": {
         "type": "string"
@@ -28669,14 +29008,22 @@
           {
             "type": "null"
           }
-        ]
+        ],
+        "deprecated": "One assignee, the list's only entry; ignored when `assignees` is given"
       },
       "assignees": {
         "type": "array",
         "items": {
-          "type": "string"
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WorkItemAssignee"
+            },
+            {
+              "type": "string"
+            }
+          ]
         },
-        "description": "Members of a shared project (person ids); refused on a project that is not shared"
+        "description": "Everyone it is assigned to. A string is read as a member's person id. A person with an id is refused on a project that is not shared, and must be a current member of one that is."
       },
       "epicId": {
         "type": [
@@ -28743,14 +29090,22 @@
           {
             "type": "null"
           }
-        ]
+        ],
+        "deprecated": "Replaces the whole list with this one assignee (null: nobody); ignored when `assignees` is given"
       },
       "assignees": {
         "type": "array",
         "items": {
-          "type": "string"
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WorkItemAssignee"
+            },
+            {
+              "type": "string"
+            }
+          ]
         },
-        "description": "Members of a shared project (person ids), replacing the list; refused on a project that is not shared"
+        "description": "Replaces the list; the same rules as  {@link  CreateWorkItemRequest.assignees }"
       },
       "epicId": {
         "type": [
@@ -29255,7 +29610,7 @@
         "items": {
           "type": "string"
         },
-        "description": "`person`, `none`, or `role:<role>`"
+        "description": "`person` (whoever uses this Claudio: an entry without an id, or with this device's person id), `person:<person id>`, `role:<role>`, or `none`"
       },
       "epicId": {
         "type": "string"

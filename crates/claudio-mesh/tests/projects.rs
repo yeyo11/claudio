@@ -248,3 +248,120 @@ fn an_invite_is_read_before_joining_and_a_member_leaves_on_this_device() {
     ana.restart();
     assert_eq!(ana.call("project.list", json!({}))["projects"].as_array().unwrap().len(), 1);
 }
+
+/// Polls until `cond` holds, or fails after `timeout`.
+fn until(what: &str, timeout: Duration, mut cond: impl FnMut() -> bool) {
+    let deadline = Instant::now() + timeout;
+    while !cond() {
+        assert!(Instant::now() < deadline, "{what}: not within {timeout:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn state(n: &mut Node, project: &str) -> Value {
+    n.call("project.state", json!({"project": project}))
+}
+
+#[test]
+fn the_owners_intake_policy_holds_on_both_sides_and_intakes_and_milestones_travel() {
+    let s = Scratch::new("projects-policy");
+    let mut jose = Node::start(&s, "J");
+    jose.create_person("Jose");
+    let mut ana = Node::start(&s, "A");
+    ana.create_person("Ana");
+    let (jose_person, ana_person) = (person_of(&mut jose), person_of(&mut ana));
+    let ana_dev = ana.id();
+    let project =
+        jose.call("project.create", json!({"name": "Board"}))["project"].as_str().unwrap().to_string();
+    let ticket = jose
+        .call("project.invite", json!({"project": project, "person": ana_person, "name": "Ana"}))["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    ana.call("project.join", json!({"ticket": ticket}));
+    until("a live session with the owner", 10 * SECOND, || {
+        let st = ana.call("project.syncStatus", json!({"project": project}));
+        st["live"].as_array().unwrap().len() == 1
+    });
+
+    // Only the owner creates items, and a new item without assignees is the owner's
+    let e = ana.call_err(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "project.policy", "create": "members"}]}),
+    );
+    assert_eq!(reason(&e), "not-owner");
+    let out = jose.call(
+        "project.append",
+        json!({"project": project, "ops": [{
+            "type": "project.policy", "create": "owner", "arrival": "people", "arrivalPeople": [jose_person],
+        }]}),
+    );
+    assert_eq!(out["ops"][0]["type"], json!("project.policy"));
+    assert!(out["ops"][0]["entry"].is_string());
+    let policy = json!({
+        "create": "owner", "creators": [], "agents": true, "arrival": "people", "arrivalPeople": [jose_person],
+    });
+    assert_eq!(state(&mut jose, &project)["policy"], policy);
+    until("Ana holds the policy", 5 * SECOND, || state(&mut ana, &project)["policy"] == policy);
+
+    let e = ana.call_err(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "Mine", "status": "todo"}}]}),
+    );
+    assert_eq!(reason(&e), "forbidden");
+    let out = jose.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "Plan", "status": "todo"}}]}),
+    );
+    let item = out["ops"][0]["item"].as_str().unwrap().to_string();
+    let h = out["hash"].as_str().unwrap().to_string();
+    until("Ana shows the item", 5 * SECOND, || state(&mut ana, &project)["hash"] == json!(h));
+    for n in [&mut jose, &mut ana] {
+        let st = state(n, &project);
+        assert_eq!(st["items"][0]["id"], json!(item), "{}", n.name);
+        assert_eq!(st["items"][0]["fields"]["assignees"], json!([jose_person]), "{}", n.name);
+    }
+
+    // Ana's intake: her own, never her agent's; the owner sees it
+    let e = ana.call_err(
+        "project.append",
+        json!({"project": project, "chat": "c-1", "ops": [{"type": "intake", "mode": "flow"}]}),
+    );
+    assert_eq!(reason(&e), "forbidden");
+    let out = ana.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "intake", "mode": "agent", "agent": "backend"}]}),
+    );
+    assert_eq!(out["ops"][0]["type"], json!("intake"));
+    // A milestone, from her side
+    let out = ana.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "milestone.create", "fields": {"name": "v1", "state": "open"}}]}),
+    );
+    let milestone = out["ops"][0]["milestone"].as_str().unwrap().to_string();
+    let h = out["hash"].as_str().unwrap().to_string();
+    until("Jose shows Ana's intake and milestone", 5 * SECOND, || {
+        state(&mut jose, &project)["hash"] == json!(h)
+    });
+    let st = state(&mut jose, &project);
+    let intake = &st["intake"][&ana_person];
+    assert_eq!(intake["mode"], json!("agent"), "{st}");
+    assert_eq!(intake["agent"], json!("backend"));
+    assert_eq!(intake["device"], json!(ana_dev));
+    assert_eq!(st["milestones"][0]["id"], json!(milestone));
+    assert_eq!(st["milestones"][0]["fields"], json!({"name": "v1", "state": "open"}));
+    assert_eq!(st["milestones"][0]["createdBy"]["person"], json!(ana_person));
+    // Jose closes it; Ana sees it closed
+    let out = jose.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "milestone.set", "milestone": milestone, "field": "state", "value": "closed"}]}),
+    );
+    let h = out["hash"].as_str().unwrap().to_string();
+    until("Ana shows the milestone closed", 5 * SECOND, || state(&mut ana, &project)["hash"] == json!(h));
+    assert_eq!(state(&mut ana, &project)["milestones"][0]["fields"]["state"], json!("closed"));
+    let e = jose.call_err(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "milestone.set", "milestone": "ab".repeat(32), "field": "state", "value": "open"}]}),
+    );
+    assert_eq!(reason(&e), "no-such-milestone");
+}

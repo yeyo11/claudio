@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Core } from '@claudio/core';
-import type { JoinSharedProjectResult, SharedProject, SharedProjectInvite, SharedProjectTicket, SharedProjectView } from '@claudio/shared';
+import type { ForYouPage, JoinSharedProjectResult, SharedProject, SharedProjectIntake, SharedProjectInvite, SharedProjectTicket, SharedProjectView } from '@claudio/shared';
 import { meshErrors } from './me.ts';
 
 /*
@@ -45,4 +45,14 @@ export const sharedProjectRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
     '/projects/:id/sharing/members/:person',
     (req): Promise<SharedProject> => shared.removeMember(req.params.id, req.params.person),
   );
+
+  // Intake (plan §3.1): the owner's policy for new items, and this person's own intake
+  app.get<{ Params: { id: string } }>('/projects/:id/sharing/intake', (req): Promise<SharedProjectIntake> => shared.intake(req.params.id));
+
+  app.put<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/intake/policy', (req): Promise<SharedProjectIntake> => shared.setPolicy(req.params.id, req.body));
+
+  app.put<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/intake/mine', (req): Promise<SharedProjectIntake> => shared.setMyIntake(req.params.id, req.body));
+
+  // For you: across every project, shared or not
+  app.get<{ Querystring: { limit?: string; cursor?: string } }>('/for-you', (req): ForYouPage => core.forYou(req.query));
 };

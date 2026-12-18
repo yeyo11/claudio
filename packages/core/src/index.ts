@@ -74,6 +74,7 @@ import type {
   ReviewRound,
   RelaunchOrchestrationRequest,
   WorkflowDefinition,
+  ForYouPage,
   WorkItem,
   WorkItemRef,
   WorkItemCause,
@@ -122,6 +123,8 @@ import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
 import { MeshHost } from './mesh-host.ts';
 import { SharedProjects } from './shared-projects.ts';
+import { IntakeService } from './intake.ts';
+import { forYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
 import { claudioDocuments, cliExec, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
@@ -383,7 +386,9 @@ export { OrchestrationPullRequestError } from './orchestration-pull-requests.ts'
 export { projectExportFilename, projectToJson, projectToMarkdown } from './project-export.ts';
 export { Db, MAX_AUDIT_PATH } from './db.ts';
 export { WorkItemError, type SharedItemSnapshot, type SharedItemsPolicy, type WorkItemCommentContext } from './work-items.ts';
-export { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
+export { DEFAULT_INTAKE_POLICY, SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
+export { IntakeService, isAssigned, type IntakeArrival, type IntakeOutcome, type IntakeServiceOptions } from './intake.ts';
+export { FOR_YOU_PAGE, FOR_YOU_PAGE_MAX, forYou, type ForYouOptions } from './for-you.ts';
 export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
 export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
@@ -560,6 +565,8 @@ export class Core {
   readonly mesh: MeshHost;
   /** Projects shared with other people through the mesh, their boards kept equal to the shared log (docs/mesh-shared-projects.md) */
   readonly sharedProjects: SharedProjects;
+  /** What this person's Claudio does with a shared project's item assigned to them (plan §3.1) */
+  readonly intake: IntakeService;
   /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
   readonly meshCoordination: MeshCoordination;
   /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
@@ -1292,6 +1299,8 @@ export class Core {
       decisions: this.decisions,
       // Built with the mesh, below: nothing writes an item before the constructor ends
       shared: (projectId) => this.sharedProjects.policy(projectId),
+      sharedIds: (ids) => this.sharedProjects.sharedIds(ids),
+      person: () => this.mesh.status.identity?.person ?? null,
     });
     this.documents = new DocumentService({
       items: this.workItems,
@@ -1942,6 +1951,19 @@ export class Core {
       log: (message) => console.warn(message),
     });
     this.sharedProjects.start();
+    this.intake = new IntakeService({
+      db: this.db,
+      shared: this.sharedProjects,
+      items: this.workItems,
+      observe: (listener) => this.events.observe(listener),
+      person: () => this.mesh.status.identity?.person ?? null,
+      admitToFlow: (itemId) => this.flow.admit(itemId),
+      startAgent: async (itemId, agent) => {
+        await this.workOnItem(itemId, undefined, { agent });
+      },
+      log: (message) => console.warn(message),
+    });
+    this.intake.start();
     this.meshCoordination = new MeshCoordination({
       dataDir: config.dataDir,
       db: this.db,
@@ -3595,6 +3617,27 @@ export class Core {
   }
 
   /** The item, after the same check on the project it belongs to. Reads of a removed project's items still work. */
+  /**
+   * `GET /for-you`: what waits for the person across every project, shared or not: assigned to them,
+   * waiting for their decision or review, or mentioning them (docs/mesh-shared-projects.md, "For you").
+   */
+  forYou(query: { limit?: unknown; cursor?: unknown } = {}): ForYouPage {
+    return forYou(
+      {
+        db: this.db,
+        items: this.workItems,
+        projectName: (projectId) => this.projectStore.get(projectId)?.name ?? null,
+        isShared: (projectId) => this.sharedProjects.isShared(projectId),
+        person: () => this.mesh.status.identity?.person ?? null,
+        names: () => {
+          const name = this.mesh.status.identity?.personName?.trim() ?? '';
+          return name ? [name, name.split(/\s+/)[0] ?? name] : [];
+        },
+      },
+      query,
+    );
+  }
+
   async workItemAccess(itemId: string, access: 'read' | 'write'): Promise<WorkItem> {
     const item = this.workItems.find(itemId);
     if (!item) throw new WorkItemError('work item not found', 404);
@@ -3774,7 +3817,7 @@ export class Core {
    * again after), prompted with the item. The chat is linked in the tick it is spawned, before any
    * of its output can arrive, so the item follows it from its very first status.
    */
-  async workOnItem(itemId: string, request?: WorkOnWorkItemRequest): Promise<WorkOnWorkItemResult> {
+  async workOnItem(itemId: string, request?: WorkOnWorkItemRequest, as?: { agent: string }): Promise<WorkOnWorkItemResult> {
     const item = await this.workItemAccess(itemId, 'write');
     const record = this.requireProject(item.projectId);
     this.checkWorkable(item);
@@ -3787,7 +3830,8 @@ export class Core {
       this.workItems.setWorktree(itemId, { worktree: place.worktree, branch: place.branch });
     }
     const linked: { link?: WorkItemLink } = {};
-    const chat = await this.chats.create({ ...options, prompt: workItemPrompt(item), cwd: place?.cwd ?? record.path }, (started) => {
+    // `as`: the agent an intake starts the chat as (plan §3.1), checked against the folder's agents like any chat's
+    const chat = await this.chats.create({ ...options, ...(as ? { agent: as.agent } : {}), prompt: workItemPrompt(item), cwd: place?.cwd ?? record.path }, (started) => {
       try {
         linked.link = this.workItems.link(itemId, { kind: 'chat', role: 'work', chatId: started.id });
       } catch (err) {
@@ -4411,6 +4455,7 @@ export class Core {
     // The claims are released first, while the daemon still runs
     const mesh = this.meshCoordination
       .stop()
+      .then(() => this.intake.stop())
       .then(() => this.sharedProjects.stop())
       .then(() => this.mesh.stop());
     this.workspaces.close();

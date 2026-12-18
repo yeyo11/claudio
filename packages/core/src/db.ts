@@ -1889,6 +1889,51 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      comment_id   TEXT NOT NULL UNIQUE REFERENCES work_item_comments (id) ON DELETE CASCADE,
      PRIMARY KEY (mesh_project, op)
    );`,
+  // Several assignees (docs/mesh-shared-projects.md, plan §3.1): the single assignee (the person or
+  // a team role, two columns) joins the `assignees` list as its first entry, and the members' person
+  // ids already there become `{kind: 'person', person}` entries, so one list says who an item is
+  // assigned to on every project, shared or not. The two columns go: nothing reads them any more.
+  (db: DatabaseSync): void => {
+    const rows = db.prepare('SELECT id, assignee_kind, assignee_role, assignees FROM work_items').all() as Array<{
+      id: string;
+      assignee_kind: string | null;
+      assignee_role: string | null;
+      assignees: string;
+    }>;
+    const update = db.prepare('UPDATE work_items SET assignees = ? WHERE id = ?');
+    for (const row of rows) {
+      const list: Array<Record<string, string>> = [];
+      if (row.assignee_kind === 'person') list.push({ kind: 'person' });
+      else if (row.assignee_kind === 'role' && row.assignee_role) list.push({ kind: 'role', role: row.assignee_role });
+      let people: unknown = [];
+      try {
+        people = JSON.parse(row.assignees);
+      } catch {
+        people = [];
+      }
+      if (Array.isArray(people)) for (const p of people) if (typeof p === 'string') list.push({ kind: 'person', person: p });
+      if (list.length) update.run(JSON.stringify(list), row.id);
+    }
+    db.exec('ALTER TABLE work_items DROP COLUMN assignee_kind; ALTER TABLE work_items DROP COLUMN assignee_role;');
+  },
+  // Shared projects' milestones and intake (docs/mesh-shared-projects.md). `shared_milestones` maps
+  // each local milestone to its shared one (the id of its `milestone.create` op). `intake_arrivals`
+  // records each item this person was assigned to in a shared project, and what their intake did
+  // with it, so an item arrives once: the row goes when they stop being an assignee.
+  `CREATE TABLE shared_milestones (
+     mesh_project   TEXT NOT NULL,
+     mesh_milestone TEXT NOT NULL,
+     milestone_id   TEXT NOT NULL UNIQUE REFERENCES milestones (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, mesh_milestone)
+   );
+   CREATE TABLE intake_arrivals (
+     item_id    TEXT PRIMARY KEY REFERENCES work_items (id) ON DELETE CASCADE,
+     project_id TEXT NOT NULL,
+     mode       TEXT NOT NULL,
+     outcome    TEXT NOT NULL,
+     detail     TEXT,
+     arrived_at TEXT NOT NULL
+   );`,
 ];
 
 /**

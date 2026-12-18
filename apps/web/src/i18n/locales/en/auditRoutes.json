@@ -315,6 +315,8 @@
   "PUT /projects/:id/documents/file": "Write a document",
   "PUT /projects/:id/evals/:name": "Write an eval file",
   "PUT /projects/:id/settings": "Replace a project's settings",
+  "PUT /projects/:id/sharing/intake/mine": "Change what happens to an item assigned to you in a shared project",
+  "PUT /projects/:id/sharing/intake/policy": "Change a shared project's intake policy",
   "PUT /projects/:id/sharing/wake": "Change the wake policy of a shared project",
   "PUT /projects/:id/team/:agent": "Create or replace a team member",
   "PUT /projects/:id/tracker": "Choose a project's issue tracker",

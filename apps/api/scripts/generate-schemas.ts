@@ -53,6 +53,7 @@ const ROOT_TYPES = [
   // Shared projects (docs/mesh-shared-projects.md)
   'SharedProject', 'SharedProjectView', 'ShareProjectRequest', 'InviteToSharedProjectRequest', 'SharedProjectInvite', 'UpdateSharedProjectMemberRequest',
   'SharedProjectTicketRequest', 'JoinSharedProjectRequest', 'SharedProjectTicket', 'JoinSharedProjectResult',
+  'SharedProjectIntake', 'UpdateSharedIntakePolicyRequest', 'UpdatePersonIntakeRequest', 'ForYouPage',
   // Mesh coordination (docs/mesh-coordination.md)
   'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
   'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',

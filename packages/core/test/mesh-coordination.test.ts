@@ -50,6 +50,9 @@ function state(messages: MeshProjectMessage[]): MeshProjectState {
     items: [],
     channel: [],
     messages,
+    milestones: [],
+    intake: {},
+    policy: { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] },
     counts: { ops: 0, effective: 0, excluded: 0, waiting: 0, pending: 0 },
   };
 }
