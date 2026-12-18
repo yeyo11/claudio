@@ -51,7 +51,7 @@ function serve(core: Core): ForwardInboundHandler {
           answer = taken.status;
         } else if (task?.[1] && !task[2] && request.method === 'GET') answer = target.status(request.actor, task[1]);
         else if (task?.[1] && task[2] === '/deliver') answer = await target.deliver(request.actor, task[1]);
-        else if (task?.[1] && task[2] === '/stop') answer = target.stop(request.actor, task[1]);
+        else if (task?.[1] && task[2] === '/stop') answer = await target.stop(request.actor, task[1]);
         else {
           status = 404;
           answer = { error: 'no such route' };
@@ -71,6 +71,7 @@ async function device(fake: FakeDevice, clone: string): Promise<Core> {
   cores.push(core);
   core.mesh.serveForwarded(serve(core));
   core.orchestrator.placementPollMs = 50;
+  core.orchestrator.placementUpkeepMs = 50;
   await core.importProject({ path: clone });
   await core.placement.settings.update({ enabled: true });
   return core;
@@ -140,6 +141,42 @@ test('stopping the graph here stops the task on the device that runs it', async 
   });
   assert.equal(there.tasks[0]?.status, 'stopped');
   assert.equal(a.orchestrator.get(started.id)?.tasks[0]?.placement?.state, 'stopped');
+  // Nothing of it is left on the remote, nor B's copy of its base
+  await until('the refs of the stopped task gone from the remote', () => !git(remote, 'for-each-ref', 'refs/claudio/').includes(placed.placementId));
+  assert.equal(git(cloneB, 'for-each-ref', `refs/claudio/placement/${placed.placementId}`), '');
+  await until('the stop acknowledged', () => a.orchestrator.get(started.id)?.tasks[0]?.placement?.stopOwed === false);
+});
+
+test("a placed task runs under the stricter of the target's guards and the graph's: only what tightens travels", async () => {
+  const started = a.orchestrator.create({
+    ...graph('guards', [{ id: 'g', name: 'G', prompt: 'FAKE-WRITE g.txt guarded', device: 'B' }]),
+    guards: { enabled: false, rules: { push: false, 'protect-configs': true } },
+  });
+  const placed = await until('the task placed on B', () => a.orchestrator.get(started.id)?.tasks[0]?.placement?.remoteOrchestrationId);
+  assert.deepEqual(b.orchestrator.get(placed)?.guards, { rules: { 'protect-configs': true } });
+  await settled(a, started.id);
+});
+
+test("the target names the caller from its own device list, and a task another device is taking reads as unknown to the others", async () => {
+  const placementId = '3f8fad5b-d9cb-469f-a165-70867728950e';
+  const base = git(cloneA, 'rev-parse', 'HEAD');
+  git(cloneA, 'push', '-q', 'origin', `${base}:refs/claudio/placement/${placementId}/base`);
+  const request = {
+    placementId,
+    remote,
+    baseCommit: base,
+    fromName: 'Spoofed',
+    orchestration: { id: 'o', name: 'direct', objective: null, model: null, effort: null, permissionMode: 'acceptEdits', allowedTools: [], permissionPrompts: 'none', maxAttempts: 1 },
+    task: { id: 'd', name: 'D', prompt: 'FAKE-WRITE d.txt direct' },
+  };
+  const first = b.placement.target.accept(`device:${A.device}`, request);
+  // While A's is being taken, another device asking for the same id learns nothing of it
+  await assert.rejects(b.placement.target.accept(`device:${'c'.repeat(64)}`, request), (e: unknown) => e instanceof PlacementError && e.code === 'placement.not-found');
+  const taken = await first;
+  assert.equal(taken.created, true);
+  assert.equal(b.orchestrator.get(taken.status.orchestrationId)?.placedFrom?.deviceName, 'A');
+  b.orchestrator.stop(taken.status.orchestrationId);
+  git(cloneA, 'push', '-q', 'origin', `:refs/claudio/placement/${placementId}/base`);
 });
 
 test('with placement off a task runs here as before, and one pinned to another device fails saying why', async () => {
@@ -179,7 +216,9 @@ test('a device that goes off mid-task leaves the task interrupted, naming it, an
   a.orchestrator.retryTask(pinnedGraph.id, 'cut');
   const done = await settled(a, pinnedGraph.id);
   assert.equal(done.status, 'completed', String(done.tasks[0]?.error));
-  assert.equal(done.tasks[0]?.placement ?? null, null, 'it ran here');
+  assert.equal(done.tasks[0]?.placement?.state, 'returned', 'it ran here');
+  // B is gone, so A deletes the refs itself
+  await until('the refs of the lost task gone from the remote', () => git(remote, 'for-each-ref', 'refs/claudio/') === '');
   assert.ok(existsSync(done.tasks[0]?.worktree ?? ''), 'in its worktree on this device');
   assert.equal(git(cloneA, 'show', `${done.integration?.branch ?? ''}:cut.txt`), 'done');
 });

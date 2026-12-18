@@ -4764,6 +4764,10 @@
           }
         ],
         "description": "Set when another of the person's devices placed this graph's one task here"
+      },
+      "noPlacement": {
+        "type": "boolean",
+        "description": "Launched by a chat's token or by another device through the gateway: none of its tasks is ever placed on another device, and it may pin none (docs/mesh-placement.md)"
       }
     },
     "required": [
@@ -5030,7 +5034,14 @@
             "type": "null"
           }
         ],
-        "description": "Where placement sent it, when it runs on another of the person's devices; absent or null when it runs here"
+        "description": "Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back"
+      },
+      "previousPlacements": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OrchestrationTaskPlacement"
+        },
+        "description": "Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal"
       }
     },
     "required": [
@@ -5489,6 +5500,14 @@
       "failures": {
         "type": "number",
         "description": "Reads in a row that failed; a device that stays silent is given up as `lost`"
+      },
+      "stopOwed": {
+        "type": "boolean",
+        "description": "The device has yet to acknowledge a stop: it is asked again until it does, or no longer knows the task"
+      },
+      "refsCleared": {
+        "type": "boolean",
+        "description": "Its refs were deleted from the remote; until then each end of the task tries again"
       }
     },
     "required": [
@@ -5516,9 +5535,10 @@
       "delivered",
       "failed",
       "stopped",
-      "lost"
+      "lost",
+      "returned"
     ],
-    "description": "Where a task of a graph runs when placement sent it to another of the person's devices:\n- `starting`: the base is being pushed and the device asked to take it;\n- `running`: the device runs it, and this one follows it;\n- `delivering`: it finished there, and its result is being brought back;\n- `delivered`: its result is on the task's branch here;\n- `failed`, `stopped`: it ended there that way;\n- `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a   retry runs it here."
+    "description": "Where a task of a graph runs when placement sent it to another of the person's devices:\n- `starting`: the base is being pushed and the device asked to take it;\n- `running`: the device runs it, and this one follows it;\n- `delivering`: it finished there, and its result is being brought back;\n- `delivered`: its result is on the task's branch here;\n- `failed`, `stopped`: it ended there that way;\n- `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a   retry runs it here;\n- `returned`: it runs on this device after all: a retry after `lost`, or a device that could not take it."
   },
   "OrchestrationIntegration": {
     "type": "object",
@@ -6828,6 +6848,10 @@
         ],
         "description": "Set when another of the person's devices placed this graph's one task here"
       },
+      "noPlacement": {
+        "type": "boolean",
+        "description": "Launched by a chat's token or by another device through the gateway: none of its tasks is ever placed on another device, and it may pin none (docs/mesh-placement.md)"
+      },
       "tasks": {
         "type": "array",
         "items": {
@@ -7026,7 +7050,14 @@
             "type": "null"
           }
         ],
-        "description": "Where placement sent it, when it runs on another of the person's devices; absent or null when it runs here"
+        "description": "Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back"
+      },
+      "previousPlacements": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OrchestrationTaskPlacement"
+        },
+        "description": "Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal"
       },
       "id": {},
       "name": {},
@@ -23619,6 +23650,17 @@
           },
           "maxAttempts": {
             "type": "number"
+          },
+          "guards": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuardOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The graph's guard override; the target keeps only what tightens its own settings"
           }
         },
         "required": [

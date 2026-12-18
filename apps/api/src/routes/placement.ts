@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { PlacementError, type Core } from '@claudio/core';
+import { spendGate } from './spend.ts';
 import type { ApiError, PlacedTaskDelivery, PlacedTaskStatus, PlacementProbe, PlacementSettings } from '@claudio/shared';
 
 /**
@@ -24,7 +25,8 @@ export const placementRoutes: FastifyPluginAsync<{ core: Core }> = async (app, {
 
   app.get<{ Querystring: { remote?: string } }>('/placement/probe', (req): PlacementProbe => target.probe(req.actor, req.query.remote));
 
-  app.post<{ Body: unknown }>('/placement/tasks', async (req, reply) => {
+  // Over this device's daily cap a task is refused here as a launch of its own would be (`409 spend-cap`)
+  app.post<{ Body: unknown }>('/placement/tasks', { preHandler: spendGate(core) }, async (req, reply) => {
     const { created, status } = await target.accept(req.actor, req.body);
     return reply.status(created ? 201 : 200).send(status satisfies PlacedTaskStatus);
   });
@@ -33,5 +35,5 @@ export const placementRoutes: FastifyPluginAsync<{ core: Core }> = async (app, {
 
   app.post<{ Params: { id: string } }>('/placement/tasks/:id/deliver', (req): Promise<PlacedTaskDelivery> => target.deliver(req.actor, req.params.id));
 
-  app.post<{ Params: { id: string } }>('/placement/tasks/:id/stop', (req): PlacedTaskStatus => target.stop(req.actor, req.params.id));
+  app.post<{ Params: { id: string } }>('/placement/tasks/:id/stop', (req): Promise<PlacedTaskStatus> => target.stop(req.actor, req.params.id));
 };

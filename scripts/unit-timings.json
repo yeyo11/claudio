@@ -215,6 +215,7 @@
     "test/parked.test.ts": 5.3,
     "test/permissions.test.ts": 11.4,
     "test/placement-devices.test.ts": 20.0,
+    "test/placement-orchestrator.test.ts": 8.0,
     "test/placement-policy.test.ts": 1.0,
     "test/plugins.test.ts": 0.4,
     "test/policy-judge.test.ts": 0.1,

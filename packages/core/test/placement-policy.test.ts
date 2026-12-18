@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Orchestration, OrchestrationSpec, PlacementCapacity } from '@claudio/shared';
-import { choosePlacement, headroom, MAX_PROBES, PLACEMENT_SETTINGS_FILE, PlacementError, PlacementSettingsStore, PlacementTarget, worthAsking, type PlacementCandidate, type PlacementDecision } from '../src/placement/index.ts';
+import type { MyDevice, Orchestration, OrchestrationSpec, PlacementCapacity } from '@claudio/shared';
+import { choosePlacement, headroom, MAX_PLACED_IN_FLIGHT, MAX_PLACED_KEPT, MAX_PROBES, parsePlaceTask, placedStatusOf, PLACEMENT_SETTINGS_FILE, PlacementEntry, PlacementError, PlacementSettingsStore, PlacementTarget, publicUrlOf, tighteningOnly, worthAsking, type PlacementCandidate, type PlacementDecision } from '../src/placement/index.ts';
+import { sensitiveRead } from '../src/mesh/gateway.ts';
+
+const B_ID = 'b'.repeat(64);
 
 /*
  * The placement policy (docs/mesh-placement.md): a pure function of what the person's devices said
@@ -96,9 +100,8 @@ test('headroom weighs free slots most, then CPU, then memory, and stays between 
 
 const settingsIn = (enabled: boolean): PlacementSettingsStore => {
   const dir = mkdtempSync(join(tmpdir(), 'placement-settings-'));
-  const store = new PlacementSettingsStore(dir);
-  void store.update({ enabled });
-  return store;
+  writeFileSync(join(dir, PLACEMENT_SETTINGS_FILE), JSON.stringify({ enabled }));
+  return new PlacementSettingsStore(dir);
 };
 
 function target(enabled: boolean, orchestrations: Orchestration[] = []): PlacementTarget {
@@ -138,10 +141,10 @@ test('only another of my devices may probe or hand a task, and a clone is matche
   assert.deepEqual([t.probe(ME, 'https://github.com/me/app/').clone, t.probe(ME, 'ssh://git@github.com/me/app.git').clone, t.probe(ME, 'https://github.com/me/other').clone], [true, true, false]);
 });
 
-test('a device with placement off says so and takes no task', async () => {
+test('a device with placement off refuses the probe and every task with 409', async () => {
   const t = target(false);
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(t.probe(ME, 'https://github.com/me/app').accepts, false);
+  assert.throws(() => t.probe(ME, 'https://github.com/me/app'), (e: unknown) => refusal('placement.off')(e) && (e as PlacementError).statusCode === 409);
   await assert.rejects(t.accept(ME, {}), refusal('placement.off'));
 });
 
@@ -161,10 +164,130 @@ test('a task request is checked field by field, and a device without a clone ref
   await assert.rejects(t.accept(ME, request), refusal('placement.no-clone'));
 });
 
-test("another device's placed task reads as unknown", () => {
+test("another device's placed task reads as unknown", async () => {
   const placed = { id: 'o', status: 'running', tasks: [{ id: 't', status: 'running' }], placedFrom: { placementId: '0f8fad5b-d9cb-469f-a165-70867728950e', device: 'b'.repeat(64), deviceName: 'B', orchestrationId: 'x', taskId: 't' } } as unknown as Orchestration;
   const t = target(true, [placed]);
   assert.throws(() => t.status(ME, '0f8fad5b-d9cb-469f-a165-70867728950e'), refusal('placement.not-found'));
   assert.equal(t.status(`device:${'b'.repeat(64)}`, '0f8fad5b-d9cb-469f-a165-70867728950e').orchestrationId, 'o');
-  assert.throws(() => t.stop(ME, '0f8fad5b-d9cb-469f-a165-70867728950e'), refusal('placement.not-found'));
+  await assert.rejects(t.stop(ME, '0f8fad5b-d9cb-469f-a165-70867728950e'), refusal('placement.not-found'));
+});
+
+// ---------- what the security review asked for ----------
+
+const REQUEST = {
+  placementId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+  remote: 'https://github.com/me/elsewhere',
+  baseCommit: 'a'.repeat(40),
+  fromName: 'PC-Yeyo',
+  orchestration: { id: 'o', name: 'g', objective: null, model: null, effort: null, permissionMode: 'acceptEdits', allowedTools: [], permissionPrompts: 'none', maxAttempts: 2 },
+  task: { id: 't', name: 't', prompt: 'p' },
+};
+
+test("a placed task's limits are held to a launch's own checks: finite numbers above zero, nothing else", () => {
+  for (const limits of [{ maxCostUsd: -1 }, { maxCostUsd: 0 }, { maxMinutes: '5' }, { maxCostUsd: 1e400 }]) {
+    assert.throws(() => parsePlaceTask({ ...REQUEST, task: { ...REQUEST.task, limits } }), refusal('placement.bad-request'), JSON.stringify(limits));
+  }
+  assert.deepEqual(parsePlaceTask({ ...REQUEST, task: { ...REQUEST.task, limits: { maxCostUsd: 2, other: 'x' } } }).task.limits, { maxCostUsd: 2 });
+});
+
+test("only what tightens a graph's guards travels: the target's own settings are the floor", () => {
+  assert.deepEqual(tighteningOnly({ enabled: false, rules: { push: false, 'protect-configs': true } }), { rules: { 'protect-configs': true } });
+  assert.deepEqual(tighteningOnly({ enabled: true }), { enabled: true });
+  assert.equal(tighteningOnly({ enabled: false }), undefined);
+  const parsed = parsePlaceTask({ ...REQUEST, orchestration: { ...REQUEST.orchestration, guards: { enabled: false } } });
+  assert.equal(parsed.orchestration.guards, undefined, 'a guard switched off never reaches the target');
+  assert.throws(() => parsePlaceTask({ ...REQUEST, orchestration: { ...REQUEST.orchestration, guards: { open: true } } }), refusal('placement.bad-request'));
+});
+
+test('one device has at most so many placed tasks running here, and so many kept', async () => {
+  const graph = (i: number, status: string): Orchestration =>
+    ({ id: `o${String(i)}`, status, tasks: [{ id: 't', status: 'running' }], placedFrom: { placementId: `${String(i).padStart(8, '0')}-0000-0000-0000-000000000000`, device: 'a'.repeat(64), deviceName: 'A', orchestrationId: 'x', taskId: 't' } }) as unknown as Orchestration;
+  const busy = target(true, Array.from({ length: MAX_PLACED_IN_FLIGHT }, (_, i) => graph(i, 'running')));
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(busy.accept(ME, REQUEST), (e: unknown) => refusal('placement.too-many')(e) && (e as PlacementError).statusCode === 429);
+  const kept = target(true, Array.from({ length: MAX_PLACED_KEPT }, (_, i) => graph(i, 'completed')));
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(kept.accept(ME, REQUEST), refusal('placement.too-many'));
+  // Another device is not held to this one's count
+  await assert.rejects(busy.accept(`device:${'c'.repeat(64)}`, REQUEST), refusal('placement.no-clone'));
+});
+
+test('a finished task that left no branch is delivered as no result, never as the base', async () => {
+  const done = { id: 'o', cwd: '/nonexistent', baseCommit: 'a'.repeat(40), status: 'completed', tasks: [{ id: 't', status: 'completed', branch: null }], placedFrom: { placementId: REQUEST.placementId, device: 'a'.repeat(64), deviceName: 'A', orchestrationId: 'x', taskId: 't' } } as unknown as Orchestration;
+  const t = target(true, [done]);
+  await assert.rejects(t.deliver(ME, REQUEST.placementId), (e: unknown) => refusal('placement.no-result')(e) && (e as PlacementError).statusCode === 409);
+});
+
+test("a placed task's status is taken only when it is the task asked about and its fields are what they claim", () => {
+  const good = { placementId: REQUEST.placementId, orchestrationId: 'o', taskId: 't', chatId: null, status: 'running', graphStatus: 'running', result: null, error: null, costUsd: 0.5, attempts: 1, startedAt: null, endedAt: null };
+  assert.ok(placedStatusOf(good, REQUEST.placementId));
+  assert.equal(placedStatusOf(good, '1f8fad5b-d9cb-469f-a165-70867728950e'), null, 'another placement');
+  assert.equal(placedStatusOf({ ...good, status: 'exploded' }, REQUEST.placementId), null);
+  assert.equal(placedStatusOf({ ...good, graphStatus: 'x' }, REQUEST.placementId), null);
+  assert.equal(placedStatusOf({ ...good, costUsd: -3 }, REQUEST.placementId), null);
+  assert.equal(placedStatusOf({ ...good, result: 7 }, REQUEST.placementId), null);
+});
+
+test("another device's read of a placed task is in the target's audit", () => {
+  assert.equal(sensitiveRead('GET', '/api/placement/tasks/0f8fad5b-d9cb-469f-a165-70867728950e'), true);
+});
+
+test('the anonymous URL a remote is read from, or none for one off the network', () => {
+  assert.equal(publicUrlOf('git@github.com:me/app.git'), 'https://github.com/me/app.git');
+  assert.equal(publicUrlOf('ssh://git@gitlab.com:22/me/app'), 'https://gitlab.com/me/app');
+  assert.equal(publicUrlOf('https://token@github.com/me/app'), 'https://github.com/me/app');
+  assert.equal(publicUrlOf('/srv/git/app.git'), null);
+  assert.equal(publicUrlOf('file:///srv/git/app.git'), null);
+});
+
+test('a project whose origin is public is not placed unpinned, a pin still is, and each decision is audited', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'placement-public-'));
+  execFileSync('git', ['init', '-q', dir]);
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/me/app']);
+  const audit: string[] = [];
+  const probes: string[] = [];
+  const devices: MyDevice[] = [
+    { device: 'f'.repeat(64), name: 'Here', self: true, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: true, fit: 'ok' },
+    { device: B_ID, name: 'B', self: false, online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 1, apiVersion: { current: 1, min: 1 }, serves: true, fit: 'ok' },
+  ];
+  const entry = new PlacementEntry({
+    settings: settingsIn(true),
+    devices: async () => ({ devices, presence: [] }),
+    transport: {
+      async call(_device, _method, path) {
+        probes.push(path);
+        return { status: 200, body: { accepts: true, clone: true, capacity: room() } };
+      },
+    },
+    selfCapacity: () => busy,
+    publicRemote: async () => true,
+    audit: (row) => audit.push(row.summary),
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const unpinned = await entry.decide({ cwd: dir, pinned: null, mergePending: false });
+  assert.equal(unpinned.kind, 'here');
+  assert.match(unpinned.kind === 'here' ? unpinned.reason : '', /public/);
+  assert.deepEqual(probes, [], 'nobody was asked');
+  const pinned = await entry.decide({ cwd: dir, pinned: 'B', mergePending: false });
+  assert.equal(pinned.kind, 'device');
+  assert.ok(audit.some((line) => /Placement: to B: pinned to B/.test(line)));
+});
+
+test('a device whose placement is off answers the probe with 409, which the entry reads as not taking tasks', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'placement-off-'));
+  execFileSync('git', ['init', '-q', dir]);
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', '/srv/git/app.git']);
+  const devices: MyDevice[] = [
+    { device: 'f'.repeat(64), name: 'Here', self: true, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: true, fit: 'ok' },
+    { device: B_ID, name: 'B', self: false, online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 1, apiVersion: { current: 1, min: 1 }, serves: true, fit: 'ok' },
+  ];
+  const entry = new PlacementEntry({
+    settings: settingsIn(true),
+    devices: async () => ({ devices, presence: [] }),
+    transport: { call: async () => ({ status: 409, body: { error: 'off', code: 'placement.off' } }) },
+    selfCapacity: () => busy,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const decision = await entry.decide({ cwd: dir, pinned: 'B', mergePending: false });
+  assert.equal(decision.kind === 'refused' ? decision.code : decision.kind, 'not-accepting');
 });

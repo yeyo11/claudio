@@ -229,6 +229,8 @@ const WORKFLOW_TICK_MS = 1000;
 const PLACEMENT_POLL_MS = 3000;
 /** Reads in a row a placed task may fail (a timeout, a busy device) before the device is given up for it */
 const PLACEMENT_MAX_FAILURES = 10;
+/** How long an ended placement waits between tries of what it still owes (a stop, its refs' deletion) */
+const PLACEMENT_UPKEEP_MS = 30_000;
 /** A watchdog bound as a person reads it */
 const span = (ms: number): string => (ms >= 60_000 ? `${String(Math.round(ms / 60_000))} min` : `${String(Math.round(ms / 1000))} s`);
 const now = () => new Date().toISOString();
@@ -596,6 +598,11 @@ export function validateSpecSettings(spec: Pick<OrchestrationSpec, 'model' | 'ef
  */
 const MAX_DEVICE = 200;
 
+/** Who launched a graph, as far as placement cares: a chat's token or another device never place its tasks */
+export interface LaunchOrigin {
+  noPlacement?: boolean;
+}
+
 /** A task whose device went off mid-task: `interrupted`, and run again only when a person retries it, here */
 function lostPlacement(task: OrchestrationTaskState | undefined): boolean {
   return task?.status === 'interrupted' && task.placement?.state === 'lost';
@@ -739,6 +746,8 @@ export class Orchestrator {
   placer: TaskPlacer | null = null;
   /** How often a task running on another device is read; a test shortens it */
   placementPollMs = PLACEMENT_POLL_MS;
+  /** How long a placement that still owes a stop or its refs' deletion waits before it is tried again */
+  placementUpkeepMs = PLACEMENT_UPKEEP_MS;
   private placementTimer: NodeJS.Timeout | null = null;
   /** Placed tasks being read or delivered now, by placement id: a slow device is not asked twice at once */
   private readonly placementBusy = new Set<string>();
@@ -873,15 +882,17 @@ export class Orchestrator {
       // A task running on another device was not cut: that device runs it on, and `recover()` follows it again
       if (task.placement && (task.placement.state === 'running' || task.placement.state === 'delivering')) continue;
       if (task.placement?.state === 'starting') {
-        // Whether the device took it is not known: it is given up here, and a retry runs it on this device
+        // Whether the device took it is not known: it is given up here and told to stop, and a retry runs it on this device
         task.placement.state = 'lost';
+        task.placement.stopOwed = true;
+        task.placement.refsCleared = false;
         task.error = `a restart cut its hand-over to ${task.placement.deviceName}; retry it to run it here`;
       }
       task.status = 'interrupted';
       task.endedAt = (task.runId ? this.db.chatUpdatedAt(task.runId) : null) ?? task.startedAt ?? now();
       if (task.endedAt > lastHeard) lastHeard = task.endedAt;
     }
-    const goesOn = orch.engine === 'graph' && !orch.endedAt && orch.tasks.some((t) => t.status === 'pending' || t.status === 'interrupted' || (t.status === 'running' && t.placement));
+    const goesOn = orch.engine === 'graph' && !orch.endedAt && orch.tasks.some((t) => t.status === 'pending' || t.status === 'interrupted' || (t.status === 'running' && (t.placement?.state === 'running' || t.placement?.state === 'delivering')));
     if (goesOn) return;
     // Stopped as before, so a workflow `recover()` cannot resume reads as cut; the resume, when it comes, runs it again
     if (orch.engine === 'workflow' && !orch.endedAt) this.cutWorkflows.add(orch.id);
@@ -896,6 +907,8 @@ export class Orchestrator {
    */
   recover(): void {
     this.closeStepWaits();
+    // Tasks still running on other devices are followed again, and the ended ones finish what they owe: a stop, their refs
+    if ([...this.items.values()].some((o) => o.tasks.some((t) => (t.previousPlacements?.length || (t.placement && (t.placement.state === 'running' || t.placement.state === 'delivering' || this.owesUpkeep(t.placement))))))) this.followPlacements();
     for (const orch of this.items.values()) {
       // A workflow kept running through the restart waits for its limit: watched again, so it is never left
       // unwatched. Only one with no watcher: recovery runs once the chats are restored, and a graph launched
@@ -905,7 +918,6 @@ export class Orchestrator {
         this.followWorkflow(orch, orch.workflow.runId);
       }
       if (orch.status !== 'running' || orch.engine !== 'graph') continue;
-      if (orch.tasks.some((t) => t.status === 'running' && t.placement)) this.followPlacements();
       // A task that waits for a limit to reset was not cut off: the rotation re-arms the wait and replays
       // its turn, so it stays running rather than go on in a second execution
       for (const t of orch.tasks) {
@@ -1121,10 +1133,14 @@ export class Orchestrator {
     return this.list().filter((o) => o.status === 'running').length;
   }
 
-  create(spec: OrchestrationSpec, origin: { relaunchedFrom?: string; templateId?: string; placed?: { from: OrchestrationPlacedFrom; baseCommit: string } } = {}): Orchestration {
+  create(spec: OrchestrationSpec, origin: LaunchOrigin & { relaunchedFrom?: string; templateId?: string; placed?: { from: OrchestrationPlacedFrom; baseCommit: string } } = {}): Orchestration {
     validateTasks(spec.tasks);
     validateSpecSettings(spec);
     validatePinned(spec);
+    // One hop, and the person's own choice: a graph launched by a chat or by another device pins nothing
+    if ((origin.noPlacement || origin.placed) && spec.tasks.some((t) => t.device !== undefined)) {
+      throw Object.assign(new Error(origin.placed ? 'a placed task is not placed again' : 'only the person places a task on another device: a chat or another device cannot pin one'), { statusCode: 403, reason: 'placement.not-allowed' });
+    }
     const root = resolve(spec.cwd ?? this.config.workspaceDir);
     // Fail here rather than per task: half a graph isolated and half of it not is worse than
     // refusing outright.
@@ -1171,6 +1187,7 @@ export class Orchestrator {
       // task another device placed here starts from the base that device pushed
       baseCommit: spec.worktree === true ? (origin.placed?.baseCommit ?? baseOf(root)) : null,
       ...(origin.placed ? { placedFrom: origin.placed.from } : {}),
+      ...(origin.noPlacement ? { noPlacement: true } : {}),
       integration: null,
       synthesisRunId: null,
       engine,
@@ -1241,7 +1258,6 @@ export class Orchestrator {
    */
   createPlaced(spec: OrchestrationSpec, from: OrchestrationPlacedFrom, baseCommit: string): Orchestration {
     if (spec.tasks.length !== 1 || spec.worktree !== true) throw new Error('a placed graph is one task in a worktree of its own');
-    if (spec.tasks.some((t) => t.device)) throw new Error('a placed task is not placed again');
     return this.create(spec, { placed: { from, baseCommit } });
   }
 
@@ -1449,7 +1465,7 @@ export class Orchestrator {
   }
 
   /** Launches a template on a new objective and directory; what is given here is for this run only. */
-  launchTemplate(id: string, req: LaunchOrchestrationTemplateRequest = {}): Orchestration {
+  launchTemplate(id: string, req: LaunchOrchestrationTemplateRequest = {}, origin: LaunchOrigin = {}): Orchestration {
     const template = this.templates.get(id);
     if (!template) throw new NotFoundError('template not found');
     const spec: OrchestrationSpec = { ...template.spec };
@@ -1461,7 +1477,7 @@ export class Orchestrator {
       validateEffort(req.effort);
       spec.effort = req.effort;
     }
-    return this.create(spec, { templateId: template.id });
+    return this.create(spec, { ...origin, templateId: template.id });
   }
 
   /** What every worker is told first; shared by both engines, so a task reads the same either way. */
@@ -1743,11 +1759,16 @@ export class Orchestrator {
    * off and no device pinned nothing is asked. A task whose device went off mid-task runs here.
    */
   private async placeElsewhere(orch: Orchestration, task: OrchestrationTaskState, prepared: PreparedWorktree, stamp: number): Promise<boolean> {
-    if (task.placement?.state === 'lost') {
-      task.placement = null;
+    const previous = task.placement;
+    if (previous?.state === 'lost' || previous?.state === 'returned') {
+      // The person retried it after its device went off: it runs here, and the record says so
+      previous.state = 'returned';
       return false;
     }
     if (task.builtIn || !task.worktree) return false;
+    // One hop: a graph another device placed here, or one a chat or another device launched, is
+    // never sent on, whatever this device's setting (`create` refuses their pins)
+    if (orch.placedFrom || orch.noPlacement) return false;
     const pinned = task.device ?? null;
     const placer = this.placer;
     if (!pinned && !placer?.enabled()) return false;
@@ -1776,7 +1797,10 @@ export class Orchestrator {
       resultCommit: null,
       lastSeenAt: null,
       failures: 0,
+      refsCleared: false,
     };
+    // What an earlier placement still owes is kept until it is done
+    if (previous && this.owesUpkeep(previous)) task.previousPlacements = [...(task.previousPlacements ?? []), previous];
     task.placement = placement;
     task.error = null;
     this.persist();
@@ -1796,6 +1820,8 @@ export class Orchestrator {
           allowedTools: [...(orch.allowedTools ?? [])],
           permissionPrompts: orch.permissionPrompts,
           maxAttempts: orch.maxAttempts,
+          // The device keeps only what tightens its own guards: the graph's are never loosened there
+          guards: orch.guards ?? null,
         },
         task: {
           id: task.id,
@@ -1809,7 +1835,7 @@ export class Orchestrator {
       placement.baseCommit = baseCommit;
       if (!this.attemptCurrent(orch, task, stamp) || task.placement !== placement) {
         // Stopped while the device took it: it stops there too
-        void placer.stop(placement.device, placement.placementId).catch(() => undefined);
+        this.endPlacement(placement, 'stopped', true);
         return true;
       }
       Object.assign(placement, { state: 'running', remoteOrchestrationId: status.orchestrationId, remoteChatId: status.chatId, remoteStatus: status.status, lastSeenAt: now() });
@@ -1823,17 +1849,17 @@ export class Orchestrator {
       this.followPlacements();
       return true;
     } catch (err) {
-      if (!this.attemptCurrent(orch, task, stamp) || task.placement !== placement) return true;
       // The device may have taken it before the answer was lost: it is told to stop either way
-      void placer.stop(placement.device, placement.placementId).catch(() => undefined);
+      this.endPlacement(placement, 'failed', true);
+      if (!this.attemptCurrent(orch, task, stamp) || task.placement !== placement) return true;
       if (placement.pinned) {
-        placement.state = 'failed';
         this.failPlacement(orch, task, `pinned to ${placement.deviceName}, which could not take it: ${errorMessage(err)}`);
         return true;
       }
-      // Not pinned: it runs here after all, and the log says why it did not move
-      console.warn(`placement: task ${task.id} of ${orch.name} runs here: ${placement.deviceName} could not take it: ${errorMessage(err)}`);
-      task.placement = null;
+      // Not pinned: it runs here after all, and the record says why it did not move
+      placement.state = 'returned';
+      placement.reason = `${placement.deviceName} could not take it: ${errorMessage(err)}`;
+      this.persist();
       return false;
     }
   }
@@ -1855,19 +1881,46 @@ export class Orchestrator {
     this.persist();
   }
 
-  /** Reads the tasks running on other devices now and then, while there are any */
+  /**
+   * Ends a placement here: its state, a stop the device owes an answer to when it may still run the
+   * task, and its refs to delete from the remote. Both are kept until done (`placementUpkeep`).
+   */
+  private endPlacement(placement: OrchestrationTaskPlacement, state: OrchestrationTaskPlacement['state'], stop: boolean): void {
+    placement.state = state;
+    if (stop) placement.stopOwed = true;
+    this.followPlacements();
+    this.upkeepSoon(placement);
+  }
+
+  /** Reads the tasks running on other devices, and finishes ending the others, now and then, while there are any */
   private followPlacements(): void {
     if (this.placementTimer || this.closed || !this.placer) return;
     this.placementTimer = setInterval(() => this.pollPlacements(), this.placementPollMs);
     this.placementTimer.unref();
   }
 
+  /** A placement that has ended but still owes a stop or its refs' deletion */
+  private owesUpkeep(placement: OrchestrationTaskPlacement): boolean {
+    if (placement.state === 'starting' || placement.state === 'running' || placement.state === 'delivering') return false;
+    return placement.stopOwed === true || placement.refsCleared === false;
+  }
+
   private pollPlacements(): void {
     let following = false;
     for (const orch of this.items.values()) {
       for (const task of orch.tasks) {
+        for (const earlier of task.previousPlacements ?? []) {
+          following = true;
+          this.upkeep(orch, task, earlier);
+        }
         const placement = task.placement;
-        if (task.status !== 'running' || !placement || (placement.state !== 'running' && placement.state !== 'delivering')) continue;
+        if (!placement) continue;
+        if (this.owesUpkeep(placement)) {
+          following = true;
+          this.upkeep(orch, task, placement);
+          continue;
+        }
+        if (task.status !== 'running' || (placement.state !== 'running' && placement.state !== 'delivering')) continue;
         following = true;
         if (this.placementBusy.has(placement.placementId)) continue;
         this.placementBusy.add(placement.placementId);
@@ -1878,6 +1931,43 @@ export class Orchestrator {
       clearInterval(this.placementTimer);
       this.placementTimer = null;
     }
+  }
+
+  /** When each placement that owes upkeep may be tried again: a device that is off is not asked every tick */
+  private readonly upkeepAt = new Map<string, number>();
+
+  private upkeepSoon(placement: OrchestrationTaskPlacement): void {
+    this.upkeepAt.delete(placement.placementId);
+  }
+
+  /** Sends the stop the device owes an answer to, then deletes the refs; what fails is tried again later */
+  private upkeep(orch: Orchestration, task: OrchestrationTaskState, placement: OrchestrationTaskPlacement): void {
+    const placer = this.placer;
+    const id = placement.placementId;
+    if (!placer || this.placementBusy.has(id) || (this.upkeepAt.get(id) ?? 0) > Date.now()) return;
+    this.placementBusy.add(id);
+    this.upkeepAt.set(id, Date.now() + this.placementUpkeepMs);
+    void (async () => {
+      if (placement.stopOwed) {
+        try {
+          await placer.stop(placement.device, id);
+          placement.stopOwed = false;
+        } catch (err) {
+          // A device that no longer knows the task, or is no longer the person's, owes nothing; one that is off is asked when it is back
+          if (placer.goneForGood(err)) placement.stopOwed = false;
+          else console.warn(`placement: task ${task.id} of ${orch.name} is still to be stopped on ${placement.deviceName}: ${errorMessage(err)}`);
+        }
+      }
+      if (placement.refsCleared === false && (await placer.release(id, orch.cwd).catch(() => false))) placement.refsCleared = true;
+      if (!this.owesUpkeep(placement)) {
+        this.upkeepAt.delete(id);
+        if (task.previousPlacements?.includes(placement)) {
+          task.previousPlacements = task.previousPlacements.filter((p) => p !== placement);
+          if (task.previousPlacements.length === 0) delete task.previousPlacements;
+        }
+      }
+      this.persist();
+    })().finally(() => this.placementBusy.delete(id));
   }
 
   /** Whether this placement is still the task's running one: a stop, a retry or a restart's recovery may have moved on */
@@ -1908,13 +1998,12 @@ export class Orchestrator {
     if (status.status === 'completed') return this.deliverPlaced(orch, task, placement, status);
     if (status.status === 'failed' || status.status === 'skipped' || status.status === 'stopped') {
       const stopped = status.status === 'stopped';
-      placement.state = stopped ? 'stopped' : 'failed';
+      // Its graph there would wait for a decision nobody there makes: a retry is decided here
+      this.endPlacement(placement, stopped ? 'stopped' : 'failed', !stopped);
       task.status = stopped ? 'stopped' : 'failed';
       task.error = stopped ? `stopped on ${placement.deviceName}` : `on ${placement.deviceName}: ${status.error ?? 'the task failed'}`;
       task.endedAt = now();
       this.endAttempt(orch, task);
-      // Its graph there would wait for a decision nobody there makes: a retry is decided here
-      if (!stopped) void placer.stop(placement.device, placement.placementId).catch(() => undefined);
       return this.schedule(orch);
     }
     if (JSON.stringify([placement.remoteStatus, placement.remoteChatId, task.costUsd, placement.failures]) !== before) this.persist();
@@ -1925,7 +2014,8 @@ export class Orchestrator {
     const gone = this.placer?.lost(err) ?? null;
     placement.failures += 1;
     if (!gone && placement.failures < PLACEMENT_MAX_FAILURES) return this.persist();
-    placement.state = 'lost';
+    // Should it come back with the task still running, it is told to stop
+    this.endPlacement(placement, 'lost', true);
     task.status = 'interrupted';
     task.error = `${placement.deviceName} ${gone ?? `stopped answering (${errorMessage(err)})`}; retry it to run it here`;
     task.endedAt = now();
@@ -1940,7 +2030,7 @@ export class Orchestrator {
     if (!placer || !worktree) return;
     placement.state = 'delivering';
     this.persist();
-    let commit: string;
+    let commit: string | null;
     try {
       ({ commit } = await placer.deliver(placement.device, placement.placementId, worktree));
     } catch (err) {
@@ -1950,11 +2040,12 @@ export class Orchestrator {
       placement.failures += 1;
       if (gone) return this.placedUnanswered(orch, task, placement, err);
       if (placement.failures < PLACEMENT_MAX_FAILURES) return this.persist();
-      placement.state = 'failed';
+      this.endPlacement(placement, 'failed', false);
       return this.failPlacement(orch, task, `could not bring the result back from ${placement.deviceName}: ${errorMessage(err)}`);
     }
     if (!this.placedCurrent(task, placement)) return;
-    Object.assign(placement, { state: 'delivered', resultCommit: commit });
+    placement.resultCommit = commit;
+    this.endPlacement(placement, 'delivered', false);
     task.status = 'completed';
     task.result = status.result ?? '';
     task.error = null;
@@ -1963,14 +2054,11 @@ export class Orchestrator {
     this.schedule(orch);
   }
 
-  /** Stops a task on the device it runs on; what the device answers is not waited for */
+  /** Stops a task on the device it runs on; the stop is sent again until the device acknowledges it */
   private stopPlaced(task: OrchestrationTaskState): void {
     const placement = task.placement;
     if (!placement || !['starting', 'running', 'delivering'].includes(placement.state)) return;
-    placement.state = 'stopped';
-    const placer = this.placer;
-    if (!placer) return;
-    void placer.stop(placement.device, placement.placementId).catch((err: unknown) => console.warn(`placement: could not stop task ${task.id} on ${placement.deviceName}: ${errorMessage(err)}`));
+    this.endPlacement(placement, 'stopped', true);
   }
 
   /**

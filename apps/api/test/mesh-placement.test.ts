@@ -121,3 +121,32 @@ test('a graph task pinned to another device runs there through its routes, and c
   const chat = await a.call('GET', `/api/forward/${B.device}/api/chats/${placement?.remoteChatId ?? ''}`);
   assert.equal(chat.status, 200, chat.payload);
 });
+
+test('a graph launched through the gateway pins nothing and is never placed: one hop only', async () => {
+  const cwd = join(scratch, 'B', 'clone');
+  const pinned = await a.call('POST', `/api/forward/${B.device}/api/orchestrations`, { name: 'hop', cwd, worktree: true, tasks: [{ id: 't', name: 't', prompt: 'p', device: 'A' }] });
+  assert.equal(pinned.status, 403, pinned.payload);
+  assert.equal((pinned.json() as { code: string }).code, 'placement.not-allowed');
+  const plain = await a.call('POST', `/api/forward/${B.device}/api/orchestrations`, { name: 'hop', cwd, worktree: true, tasks: [{ id: 't', name: 't', prompt: 'FAKE-WRITE hop.txt b' }] });
+  assert.equal(plain.status, 201, plain.payload);
+  assert.equal((plain.json() as Orchestration).noPlacement, true);
+});
+
+test("a chat's token cannot pin a task to another device, nor launch a graph that placement would move", async () => {
+  const token = a.core.security.chatTokens.mint('chat-42');
+  const cwd = join(scratch, 'A', 'clone');
+  const launch = (tasks: unknown[]) =>
+    a.app.inject({
+      method: 'POST',
+      url: '/api/orchestrations',
+      remoteAddress: '127.0.0.1',
+      headers: { host: '127.0.0.1:34331', authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      payload: JSON.stringify({ name: 'from a chat', cwd, worktree: true, tasks }),
+    });
+  const pinned = await launch([{ id: 't', name: 't', prompt: 'p', device: 'B' }]);
+  assert.equal(pinned.statusCode, 403, pinned.payload);
+  assert.equal(pinned.json<{ code: string }>().code, 'placement.not-allowed');
+  const plain = await launch([{ id: 't', name: 't', prompt: 'FAKE-WRITE chat.txt a' }]);
+  assert.equal(plain.statusCode, 201, plain.payload);
+  assert.equal(plain.json<Orchestration>().noPlacement, true);
+});

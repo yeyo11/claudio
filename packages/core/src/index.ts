@@ -196,7 +196,7 @@ import { LessonStore } from './lessons/store.ts';
 import { MemoryProposalService } from './memory-proposals.ts';
 import { ReviewStore } from './review-store.ts';
 import { DEFAULT_ROLE_BODIES, readRole, REVIEW_ROLES, roleFileName, type ReviewRole } from './review-roles.ts';
-import { Orchestrator, PUSH_DENIED, validateEffort } from './orchestrator.ts';
+import { Orchestrator, PUSH_DENIED, validateEffort, type LaunchOrigin } from './orchestrator.ts';
 import { orchestrationTimings } from './orchestration-timings.ts';
 import { loadConfig, type CoreConfig } from './paths.ts';
 import { admissionLimitsFrom, chatProcessUsage, readSystemLoad } from './system-load.ts';
@@ -347,7 +347,7 @@ export { ChatConflictError, DEFAULT_ORIGINS } from './chat-service.ts';
 export { AgentMessageRefusal, AgentMessages, BRIDGE_UNAVAILABLE_MS, BRIDGE_WAIT_MAX_S, type AgentMessage } from './agent-messages.ts';
 export * from './coordination/index.ts';
 export { BRIDGE_MOD_FILES, BRIDGE_MOD_NAME, BRIDGE_MOD_VERSION, bridgeModDir, writeBridgeMod } from './bridge-mod.ts';
-export { summarizeOrchestration } from './orchestrator.ts';
+export { summarizeOrchestration, type LaunchOrigin } from './orchestrator.ts';
 export { ServerUpdateRefusal } from './updates/server-update.ts';
 export { DesktopUpdateRefusal, DesktopUpdates, type SystemctlRunner } from './updates/desktop-update.ts';
 export { resolveClaudeBin, type ClaudeBinOptions } from './claude-bin.ts';
@@ -1927,6 +1927,8 @@ export class Core {
         },
         transport: gatewayTransport(() => this.mesh.forwardClient()),
         selfCapacity: () => readCapacity(runSlots()),
+        // What placement chooses, pushes and deletes on the remote is Claudio's own doing: audited as such
+        audit: (row) => this.db.appendAudit({ at: new Date().toISOString(), actor: 'claudio', status: 200, ...row }),
         log: (message) => console.warn(message),
       }),
       target: new PlacementTarget({
@@ -1934,6 +1936,7 @@ export class Core {
         orchestrations: this.orchestrator,
         clones: () => this.projectStore.list().map((p) => ({ path: p.path, remote: p.repo?.remote ?? null })),
         capacity: () => readCapacity(runSlots()),
+        deviceName: async (device) => (await this.mesh.devices()).devices.find((d) => d.device === device)?.name ?? null,
         log: (message) => console.warn(message),
       }),
     };
@@ -3779,16 +3782,16 @@ export class Core {
    * Launches a graph. A node that names a work item must name one that may be changed, and only one
    * node per item: the item follows its node, and two nodes would pull it two ways.
    */
-  async launchOrchestration(spec: OrchestrationSpec): Promise<Orchestration> {
+  async launchOrchestration(spec: OrchestrationSpec, origin: LaunchOrigin = {}): Promise<Orchestration> {
     await this.checkWorkItemNodes(spec?.tasks, spec?.cwd);
-    return this.orchestrator.create(spec);
+    return this.orchestrator.create(spec, origin);
   }
 
   /** A relaunch names its items as the first launch did, and is held to the same checks. */
-  async relaunchOrchestration(id: string, changes: RelaunchOrchestrationRequest = {}): Promise<Orchestration> {
+  async relaunchOrchestration(id: string, changes: RelaunchOrchestrationRequest = {}, origin: LaunchOrigin = {}): Promise<Orchestration> {
     const spec = this.orchestrator.relaunchSpec(id, changes);
     await this.checkWorkItemNodes(spec.tasks, spec.cwd);
-    return this.orchestrator.create(spec, { relaunchedFrom: id });
+    return this.orchestrator.create(spec, { ...origin, relaunchedFrom: id });
   }
 
   private async checkWorkItemNodes(tasks: unknown, cwd: unknown): Promise<void> {

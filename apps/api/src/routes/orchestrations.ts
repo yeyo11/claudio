@@ -1,5 +1,5 @@
-import type { FastifyPluginAsync } from 'fastify';
-import { changeRequestRefusal, parseChangeScope, parseDiffContext, summarizeOrchestration, type Core, type DiffOptions } from '@claudio/core';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { changeRequestRefusal, isDeviceActor, parseChangeScope, parseDiffContext, summarizeOrchestration, type Core, type DiffOptions, type LaunchOrigin } from '@claudio/core';
 import { agentWords } from '../agent-words.ts';
 import { fromChat, grantAfterOverride, spendGate } from './spend.ts';
 import { overrideWeakens, refuseWeakerOverride } from './guards.ts';
@@ -49,6 +49,12 @@ const boundedInt = (raw: unknown, name: string, min: number, max: number): numbe
 
 export const diffOptions = (query: DiffQuery): DiffOptions => ({ ...parseChangeScope(query), context: parseDiffContext(query.context) });
 
+/**
+ * A graph a chat's token or another device launches never places a task on another device and pins
+ * none (docs/mesh-placement.md): the gateway is the person's, and one hop is all it takes.
+ */
+export const launchOrigin = (req: FastifyRequest): LaunchOrigin => (isDeviceActor(req.actor) || fromChat(req) ? { noPlacement: true } : {});
+
 export const orchestrationRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core }) => {
   // Over the cap these answer 409 `spend-cap`; the person's override on a graph's own route gives that graph today's pass
   const gate = spendGate(core);
@@ -59,7 +65,7 @@ export const orchestrationRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
   // Through core rather than the orchestrator: a node that names a work item is checked and linked
   app.post<{ Body: OrchestrationSpec }>('/orchestrations', { preHandler: gate }, async (req, reply) => {
     refuseWeakerOverride(core, req, req.body?.guards, 'guards');
-    const launched = await core.launchOrchestration(req.body ?? ({} as OrchestrationSpec));
+    const launched = await core.launchOrchestration(req.body ?? ({} as OrchestrationSpec), launchOrigin(req));
     grantAfterOverride(core, req, launched.id);
     return reply.status(201).send(launched);
   });
@@ -112,7 +118,7 @@ export const orchestrationRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
     if (fromChat(req) && overrideWeakens(core, core.orchestrator.templates.get(req.params.templateId)?.spec.guards)) {
       throw Object.assign(new Error("a chat's token cannot launch a template whose guards are weaker than the default: that is the person's setting"), { statusCode: 403 });
     }
-    const launched = core.orchestrator.launchTemplate(req.params.templateId, req.body ?? {});
+    const launched = core.orchestrator.launchTemplate(req.params.templateId, req.body ?? {}, launchOrigin(req));
     grantAfterOverride(core, req, launched.id);
     return reply.status(201).send(launched);
   });
@@ -172,7 +178,7 @@ export const orchestrationRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
   // core, as a launch is: its nodes still name their work items, and are checked the same way
   app.post<{ Params: { id: string }; Body: RelaunchOrchestrationRequest }>('/orchestrations/:id/relaunch', { preHandler: gate }, async (req, reply) => {
     refuseWeakerOverride(core, req, req.body?.spec?.guards, 'spec.guards');
-    const launched = await core.relaunchOrchestration(req.params.id, req.body ?? {});
+    const launched = await core.relaunchOrchestration(req.params.id, req.body ?? {}, launchOrigin(req));
     grantAfterOverride(core, req, launched.id);
     return reply.status(201).send(launched);
   });

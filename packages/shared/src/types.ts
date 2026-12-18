@@ -4656,8 +4656,10 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   lastErrorSignature?: string | null;
   /** Tool calls the guard blocked in this task's runs; filled on read from `guard_events` */
   guardBlocks?: number;
-  /** Where placement sent it, when it runs on another of the person's devices; absent or null when it runs here */
+  /** Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back */
   placement?: OrchestrationTaskPlacement | null;
+  /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
+  previousPlacements?: OrchestrationTaskPlacement[];
 }
 
 export interface Orchestration {
@@ -4731,6 +4733,11 @@ export interface Orchestration {
   spendPass?: string | null;
   /** Set when another of the person's devices placed this graph's one task here */
   placedFrom?: OrchestrationPlacedFrom | null;
+  /**
+   * Launched by a chat's token or by another device through the gateway: none of its tasks is ever
+   * placed on another device, and it may pin none (docs/mesh-placement.md)
+   */
+  noPlacement?: boolean;
 }
 
 /** A task as a list shows it: its prompt and its result are left out, and the graph's own page has them. */
@@ -9508,6 +9515,8 @@ export interface PlaceTaskRequest {
     allowedTools: string[];
     permissionPrompts: 'host' | 'none';
     maxAttempts: number;
+    /** The graph's guard override; the target keeps only what tightens its own settings */
+    guards?: GuardOverride | null;
   };
   task: {
     id: string;
@@ -9553,9 +9562,10 @@ export interface PlacedTaskDelivery {
  * - `delivered`: its result is on the task's branch here;
  * - `failed`, `stopped`: it ended there that way;
  * - `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a
- *   retry runs it here.
+ *   retry runs it here;
+ * - `returned`: it runs on this device after all: a retry after `lost`, or a device that could not take it.
  */
-export type OrchestrationTaskPlacementState = 'starting' | 'running' | 'delivering' | 'delivered' | 'failed' | 'stopped' | 'lost';
+export type OrchestrationTaskPlacementState = 'starting' | 'running' | 'delivering' | 'delivered' | 'failed' | 'stopped' | 'lost' | 'returned';
 
 export interface OrchestrationTaskPlacement {
   placementId: string;
@@ -9577,6 +9587,10 @@ export interface OrchestrationTaskPlacement {
   lastSeenAt: string | null;
   /** Reads in a row that failed; a device that stays silent is given up as `lost` */
   failures: number;
+  /** The device has yet to acknowledge a stop: it is asked again until it does, or no longer knows the task */
+  stopOwed?: boolean;
+  /** Its refs were deleted from the remote; until then each end of the task tries again */
+  refsCleared?: boolean;
 }
 
 /** An orchestration that another of the person's devices placed here: one task, run for that device */

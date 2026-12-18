@@ -72,10 +72,53 @@ export async function fastForward(worktree: string, commit: string): Promise<voi
   await run(worktree, ['merge', '--ff-only', '--quiet', commit]);
 }
 
-/** Removes the refs here and on origin; what fails stays for the next clean-up, and nothing waits on it */
-export async function dropRefs(cwd: string, refs: string[], remote: boolean): Promise<void> {
+/**
+ * Removes the refs here and, with `remote`, on origin. Answers whether origin no longer has them (a
+ * ref already gone counts), so a caller that got false tries again later.
+ */
+export async function dropRefs(cwd: string, refs: string[], remote: boolean): Promise<boolean> {
   for (const ref of refs) await run(cwd, ['update-ref', '-d', ref]).catch(() => undefined);
-  if (remote) await run(cwd, ['push', '--no-verify', '--quiet', 'origin', ...refs.map((ref) => `:${ref}`)]).catch(() => undefined);
+  if (!remote) return true;
+  try {
+    await run(cwd, ['push', '--no-verify', '--quiet', 'origin', ...refs.map((ref) => `:${ref}`)]);
+    return true;
+  } catch (error) {
+    return /remote ref does not exist/i.test(String(error));
+  }
+}
+
+/** Both refs of a placement */
+export const placementRefs = (placementId: string): string[] => [placementRef(placementId, 'base'), placementRef(placementId, 'result')];
+
+/**
+ * Whether anyone can read the repository behind `url` without signing in: `git ls-remote` over
+ * https with no credential helper and no prompt. Answers false for a local path, a `file:` URL, and
+ * whatever fails (a private repository, no network): only a repository proven public is reported.
+ */
+export function isPublicRemote(url: string): Promise<boolean> {
+  const https = publicUrlOf(url);
+  if (!https) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['-c', 'credential.helper=', '-c', 'core.askPass=', 'ls-remote', '--heads', https],
+      { timeout: 10_000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', LC_ALL: 'C' } },
+      (err) => resolve(!err),
+    );
+  });
+}
+
+/** The anonymous https URL a remote would be read from, or null for one that is not on a network host */
+export function publicUrlOf(url: string): string | null {
+  const trimmed = url.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\/(?:[^/@]*@)?([^/]+)(\/.*)$/i.exec(trimmed);
+  if (scheme) {
+    const [, protocol = '', host = '', path = ''] = scheme;
+    if (!/^(?:https?|ssh|git)$/i.test(protocol)) return null;
+    return `https://${host.replace(/:\d+$/, '')}${path}`;
+  }
+  const scp = /^(?:[^@/:]+@)?([^/:]+):(?!\/)(.+)$/.exec(trimmed);
+  return scp ? `https://${scp[1] ?? ''}/${scp[2] ?? ''}` : null;
 }
 
 /** The commit a branch points at; null when there is no such branch */
