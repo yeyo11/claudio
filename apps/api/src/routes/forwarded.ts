@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest, InjectOptions } from 'fastify';
 import type { WebSocket } from 'ws';
-import { checkForwardPath, deviceForbidden, type Core, type ForwardInboundHandler, type ForwardInboundRequest, type ForwardReply, type ForwardUpgrade } from '@claudio/core';
+import { checkForwardPath, deviceForbidden, type Core, type DeviceAnswer, type DeviceCall, type ForwardInboundHandler, type ForwardInboundRequest, type ForwardReply, type ForwardUpgrade } from '@claudio/core';
 import type { InProcessClaims } from '../security.ts';
 
 /**
@@ -60,6 +60,29 @@ export class InProcessClaimStore implements InProcessClaims {
   headers(actor: string): Record<string, string> {
     return { host: MOUNT_HOST, origin: MOUNT_ORIGIN, [CLAIM_HEADER]: this.issue(actor) };
   }
+}
+
+/** The largest answer an aggregated view reads whole from this device */
+const MAX_LOCAL_ANSWER = 16 * 1024 * 1024;
+
+/** Asks this device itself, as `actor`: the aggregated views' part for this device */
+export async function askHere(app: FastifyInstance, claims: InProcessClaimStore, actor: string, call: DeviceCall): Promise<DeviceAnswer> {
+  const options: InjectOptions = {
+    method: call.method,
+    url: call.path,
+    remoteAddress: MOUNT_PEER,
+    headers: { accept: 'application/json', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }), ...claims.headers(actor) },
+    ...(call.body === undefined ? {} : { payload: JSON.stringify(call.body) }),
+  };
+  const res = await app.inject(options);
+  if (res.rawPayload.length > MAX_LOCAL_ANSWER) return { status: 502, body: { error: 'the answer is too large', code: 'forward.bad-answer' } };
+  let body: unknown = null;
+  try {
+    body = res.payload ? JSON.parse(res.payload) : null;
+  } catch {
+    body = null;
+  }
+  return { status: res.statusCode, body };
 }
 
 /**

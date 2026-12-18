@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test';
 import { WebSocket } from 'ws';
 import type { FastifyInstance } from 'fastify';
 import { API_VERSION } from '@claudio/shared';
-import type { MyDevice, Terminal, TerminalTicket } from '@claudio/shared';
+import type { MyDevice, Terminal, TerminalTicket, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
 import { Core, loadConfig, MESH_SETTINGS_FILE } from '@claudio/core';
 import { fakeMesh, type FakeDevice } from '../../../packages/core/test/mesh-fake-pair.ts';
 import { buildApp } from '../src/app.ts';
@@ -148,6 +148,7 @@ test("routes that manage the person's identity, devices or keys are refused to a
     ['PUT', '/api/me/profile/switches', { plugins: false }],
     ['GET', '/api/devices/enrol/pending', undefined],
     ['GET', '/api/me/devices', undefined],
+    ['POST', '/api/me/devices/update', undefined],
   ] as const) {
     const res = await a.call(method, `/api/forward/${B.device}${path}`, body);
     assert.equal(res.status, 403, `${method} ${path}: ${res.payload}`);
@@ -173,6 +174,45 @@ test('the path stays under /api, one hop only, and every refusal of the daemons 
   const mismatch = await a.call('GET', `/api/forward/${D.device}/api/me`);
   assert.equal(mismatch.status, 409);
   assert.deepEqual([(mismatch.json() as { code: string }).code, (mismatch.json() as { update: string }).update], ['forward.version-mismatch', 'this']);
+});
+
+test('the views gather every device that is on, tag each item with its device, and report the others without waiting', async () => {
+  await b.call('POST', '/api/projects', { name: 'on-b' });
+  const started = Date.now();
+  const chats = (await a.call('GET', '/api/me/devices/chats')).json() as MyDevicesChats;
+  assert.ok(Date.now() - started < 4_000, 'an off device is not waited on');
+  assert.deepEqual(
+    chats.devices.map((d) => [d.name, d.status, d.update]),
+    [
+      ['A', 'ok', null],
+      ['B', 'ok', null],
+      ['C', 'off', null],
+      ['D', 'version-mismatch', 'this'],
+    ],
+  );
+  assert.deepEqual(chats.items, []);
+  const orchestrations = (await a.call('GET', '/api/me/devices/orchestrations')).json() as MyDevicesOrchestrations;
+  assert.deepEqual(orchestrations.devices.map((d) => d.status), ['ok', 'ok', 'off', 'version-mismatch']);
+  const waiting = (await a.call('GET', '/api/me/devices/notifications')).json() as MyDevicesNotifications;
+  assert.deepEqual(waiting.devices.map((d) => d.status), ['ok', 'ok', 'off', 'version-mismatch']);
+  assert.equal((await a.call('GET', '/api/me/devices/chats?state=bogus')).status, 400);
+});
+
+test('update all my devices asks each device that is on through its own update routes and says what each did', async () => {
+  const res = await a.call('POST', '/api/me/devices/update');
+  assert.equal(res.status, 200, res.payload);
+  const update = res.json() as MyDevicesUpdate;
+  // Source installs: neither the server bundle nor the desktop package updates them, and each says so
+  assert.deepEqual(
+    update.devices.map((d) => [d.name, d.outcome, d.code]),
+    [
+      ['A', 'unsupported', 'update.not-docker'],
+      ['B', 'unsupported', 'update.not-docker'],
+      ['C', 'off', null],
+      ['D', 'version-mismatch', 'forward.version-mismatch'],
+    ],
+  );
+  assert.equal(update.version, a.core.identity.meta.version);
 });
 
 test('a socket through the gateway opens only with a ticket the entry saw minted', async () => {
@@ -243,4 +283,6 @@ test('a device whose core stopped serving is refused as not serving, at once', a
   const res = await a.call('GET', `/api/forward/${B.device}/api/me`);
   assert.equal(res.status, 409);
   assert.equal((res.json() as { code: string }).code, 'forward.not-serving');
+  const chats = (await a.call('GET', '/api/me/devices/chats')).json() as MyDevicesChats;
+  assert.deepEqual(chats.devices[1]?.error?.code, 'forward.not-serving');
 });

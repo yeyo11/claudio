@@ -5,15 +5,18 @@ tags:
     - mesh
     - remote-access
     - security
+    - updates
     - feature
 ---
-# My devices and the gateway to them
+# My devices: the gateway, the views across them and Update all my devices
 
 Plan §7.5 of [people, machines and shared projects](plans/people-projects-mesh.md), phase 2: any of
 the person's devices that is on is an entry point to every other one that is on. The entry device's
 core forwards a request over the two `claudio-mesh` daemons
 ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)) to the other device's core, which
-serves it as **the person, through device D** (the actor `device:<id>`). No address, pairing code, token or certificate is set up on either side: the
+serves it as **the person, through device D** (the actor `device:<id>`). On top of the gateway, the
+person sees the chats, orchestrations and waiting requests of every device at once, and updates them
+all with one call. No address, pairing code, token or certificate is set up on either side: the
 device list and the daemons' admission are the whole trust.
 
 This page is the API and the core. The device switcher and its screens wait for their design round
@@ -25,6 +28,10 @@ with the owner.
 | --- | --- |
 | `GET /me/devices` | This device first, then the others: presence, `apiVersion`, `serves`, `fit` |
 | `GET POST PUT PATCH DELETE /forward/:device/*` | The gateway: that device's `/api/*` |
+| `GET /me/devices/chats` | The chats of every device that is on |
+| `GET /me/devices/orchestrations` | Their orchestrations |
+| `GET /me/devices/notifications` | What waits for the person on each: waiting chats and their requests |
+| `POST /me/devices/update` | Update all my devices |
 
 Every route is `person`: a chat's token is refused (`403 chat-forbidden`). The full list of codes is
 in [rest-api.md](rest-api.md#people). While the mesh is not running they answer
@@ -117,11 +124,60 @@ request of its own:
   `403 forward.device-forbidden`: anything under `/api/me`, `/api/devices` and `/api/presence` but
   reading `GET /me`, `/me/profile`, `/me/settings`, `/devices` and `/presence`. That covers creating or
   recovering the person, exporting the recovery file (the person key), the daemon's settings, the
-  profile's switches and guard confirmations, enrolment, renaming and revoking devices, and the
-  device list of `/me/devices`, from which anything that fans out to the devices again would start. A stolen device could otherwise enrol another, revoke
+  profile's switches and guard confirmations, enrolment, renaming and revoking devices, and the views
+  and updates below, which would fan out again. A stolen device could otherwise enrol another, revoke
   the person's devices or export the person key from any of them.
 - **The body.** The daemons carry no `Content-Length` and Fastify reads no body without one, so a
   body with bytes is handed on chunked, and an empty one (a bodyless `POST`) not at all.
+
+## The views across my devices
+
+`GET /me/devices/chats`, `/orchestrations` and `/notifications` (`apps/api/src/routes/device-views.ts`,
+`packages/core/src/mesh/device-views.ts`). **Three routes, not one with a kind:** each answers its own
+typed list, so the OpenAPI document and the web client stay typed per view, and a view can take its
+own query (`state` for chats).
+
+- **Who is asked.** Every device of `GET /me/devices`, in parallel: this device in-process, as the
+  caller, the others through the gateway, as the person through this device.
+- **Each device gets a status**: `ok`; `off`, never asked nor waited on; `version-mismatch`, with
+  `update`; or `error`, with the gateway's `code` (`forward.not-serving` for a device whose core does
+  not serve, `forward.timeout`, the device's own refusal code).
+- **The wait is bounded**: 5 s per device (`VIEW_TIMEOUT_MS`), after which the device is `error:
+  forward.timeout` and its forwarded request is given up.
+- **Each item is tagged with its device**: `{ device, chat }`, `{ device, orchestration }`.
+- **Chats** are each device's `GET /chats?limit=` (with `state`), newest activity first across
+  devices. **Orchestrations** are each device's `GET /orchestrations`, newest first. `limit` is 1–200,
+  50 by default.
+- **Notifications** are what a server holds of them: each device's chats waiting on the person
+  (`GET /chats?state=waiting`, 20 at most) with their pending requests (`GET /chats/:id/permissions`),
+  `{ device, chat, requests }`, oldest request first. The other notifications are made by each
+  browser from its own event stream, so no server holds them and they cannot be gathered. The web
+  turns these into notifications with `waitingDrafts` (`packages/shared/src/notifications.ts`), as its
+  own list does.
+
+## Update all my devices
+
+`POST /me/devices/update` asks each device that is on, this one included, to update itself through
+its **own** update routes ([updates.md](updates.md), [servers.md](servers.md#the-ui)), in parallel,
+each within 20 s (`UPDATE_TIMEOUT_MS`):
+
+1. `GET /api/meta`: a device that runs a **newer** Claudio than this one is left alone (`newer`).
+2. **The server bundle** (`/system/server-update`), first because it carries work over the restart:
+   a downloaded update (`ready`) is applied with `whenIdle`, so it restarts once nothing runs
+   (`applying`); one under way is `in-progress`; no offer is `up-to-date`; an installable offer is
+   downloaded (`started`; updating again once it is downloaded applies it). An offer blocked for
+   another reason than a newer desktop app is `unsupported` with `update.<blocked>`.
+3. **The desktop app's package** (`/system/desktop-update`, the apt unit), when the bundle needs a
+   newer desktop app or the server does not update itself: `needs-login` is `refused`, `installing`
+   is `in-progress`, an installed version waiting for the app's restart is `restart-needed` (the
+   restart is the person's: it would end live work), otherwise the unit is started (`started`).
+4. Neither: `unsupported`, with the server's `update.<unsupportedReason>` (`update.not-docker` for a
+   source install).
+
+Each device's own refusal comes back as `refused` with its code (`update.needs-auth` on a device
+whose auth mode is `none`, `update.busy`…), so nothing is refused silently. Devices off are `off`, out
+of range `version-mismatch`, unreachable `error`. The answer is `{ version, devices }`, `version`
+being the one `newer` is judged against.
 
 ## Tests
 
@@ -129,20 +185,23 @@ request of its own:
   slashes, dots and backslashes, one hop), the header allowlists both ways, `?token=` taken off, every
   daemon refusal's status and code, a version mismatch naming the side, what a device may never
   reach, and the device list.
+- `packages/core/test/mesh-device-views.test.ts`: the views over a fake caller (devices asked in
+  parallel, off and out-of-range devices never asked, a hanging device given up at its deadline, the
+  items tagged and ordered) and Update all my devices through each route, a newer device left alone
+  and a refusal passed on.
 - `apps/api/test/mesh-devices.test.ts`: two whole cores, each behind a fake daemon that forwards to
   the other's (`packages/core/test/mesh-fake-pair.ts`), both asking for the owner's token. A write
   through the gateway lands on B as `device:<A>` without B's token and its audit names A; B's own
   token on the entry is refused; the person's identity, devices and keys are refused on B; the path,
   one-hop and offline, not-serving and version-mismatch refusals; an event stream through the
   gateway; a terminal socket on B opened through the gateway with a ticket minted through it (and the
-  ticket spent); the device list with a device that is off and one out of range.
+  ticket spent); the views and the update across A, B, a device that is off and one out of range.
 
 ## Not done yet
 
-- **The views across my devices and Update all my devices** (plan §7.5).
 - **The screens**: the device switcher (each device with its presence and fit, the other device's
-  pages served through this one's gateway under a scope like Servers' `/s/<id>`) waits for its
-  design round with the owner. The web client needs a
+  pages served through this one's gateway under a scope like Servers' `/s/<id>`), the aggregated
+  lists and Update all my devices wait for their design round with the owner. The web client needs a
   scope for `/api/forward/<device>/api`, as `createApi(base)` has for Servers.
 - **Placement**: capacity is reported by the daemon but nothing places a run by it yet, and
   `CapacityReporter` is not wired into `Core`.
@@ -154,4 +213,4 @@ request of its own:
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
-[[reports/mesh-forwarding.md]] · [[rest-api.md]] · [[security-model.md]]
+[[reports/mesh-forwarding.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]]

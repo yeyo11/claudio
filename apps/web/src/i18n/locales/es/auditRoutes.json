@@ -161,6 +161,7 @@
   "POST /limits/waits/:id/cancel": "Dejar de esperar a que se restablezca",
   "POST /limits/waits/:id/run-now": "Ejecutar ahora un turno que espera",
   "POST /me": "Crear la persona en este dispositivo",
+  "POST /me/devices/update": "Actualizar todos mis dispositivos",
   "POST /me/profile/apply": "Aplicar el perfil en este dispositivo ahora",
   "POST /me/recover": "Recuperar la persona desde un archivo de recuperación",
   "POST /me/recovery-file": "Descargar el archivo de recuperación",

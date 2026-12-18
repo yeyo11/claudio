@@ -103,7 +103,8 @@ function acceptsQueryToken(route: string | null, path: string): boolean {
 
 /**
  * Who a request mounted in-process acts as: one another of the person's devices forwarded
- * (`device:<id>`, the daemon's claim). Only the process's own `inject` can carry it (`routes/forwarded.ts`); null for anything
+ * (`device:<id>`, the daemon's claim) or one an aggregated view asked this device as the person who
+ * called it. Only the process's own `inject` can carry it (`routes/forwarded.ts`); null for anything
  * else, a request from the network that names it included.
  */
 export interface InProcessClaims {
@@ -746,7 +747,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     // A CORS preflight carries no credential by definition, and answering it reveals nothing
     if (req.method === 'OPTIONS') return;
     // Mounted in-process: who asks was proved before it got here (the daemon's claim for another
-    // device), and no host, credential or origin of the network is in it. What a device may never do, and read-only, still hold
+    // device, the caller's own credential for an aggregated view), and no host, credential or
+    // origin of the network is in it. What a device may never do, and read-only, still hold
     const claimed = claims?.take(req) ?? null;
     if (claimed !== null) {
       req.actor = claimed;

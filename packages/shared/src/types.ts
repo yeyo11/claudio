@@ -9319,7 +9319,7 @@ export interface MeshEnrolEvent extends ClaudioEventBase {
   enrol: MeshEnrolChange;
 }
 
-// ---------- My devices and the gateway to them (docs/mesh-devices.md) ----------
+// ---------- My devices: the gateway, aggregated views and updates (docs/mesh-devices.md) ----------
 
 /**
  * Whether this device's web can drive a device whose core answers `apiVersion`: `ok`,
@@ -9344,6 +9344,107 @@ export interface MyDevice {
   /** Its core serves forwarded requests: the gateway can reach it */
   serves: boolean;
   fit: MyDeviceFit;
+}
+
+/** How one device answered an aggregated view: `off` is never waited on */
+export type MyDeviceReach = 'ok' | 'off' | 'version-mismatch' | 'error';
+
+/** One device's part of an aggregated view */
+export interface MyDeviceListStatus {
+  device: string;
+  name: string;
+  self: boolean;
+  status: MyDeviceReach;
+  /** On `version-mismatch`: which side to update, when known */
+  update: 'device' | 'this' | null;
+  /** On `error` and `version-mismatch`: the gateway's code (`forward.timeout`, `forward.not-serving`…) and its message */
+  error: { code: string; message: string } | null;
+  /** How long the device took to answer; null when it was not asked */
+  tookMs: number | null;
+}
+
+/** A chat of one of my devices */
+export interface MyDeviceChat {
+  device: string;
+  chat: ChatSummary;
+}
+
+/** `GET /me/devices/chats` */
+export interface MyDevicesChats {
+  devices: MyDeviceListStatus[];
+  /** Newest activity first, across devices */
+  items: MyDeviceChat[];
+}
+
+/** An orchestration of one of my devices */
+export interface MyDeviceOrchestration {
+  device: string;
+  orchestration: OrchestrationSummary;
+}
+
+/** `GET /me/devices/orchestrations` */
+export interface MyDevicesOrchestrations {
+  devices: MyDeviceListStatus[];
+  /** Newest first, across devices */
+  items: MyDeviceOrchestration[];
+}
+
+/**
+ * What waits for the person on one of my devices: a chat waiting on them and its pending
+ * requests. These are the notifications a server holds; the others are made by each browser from
+ * its own event stream, so they cannot be gathered.
+ */
+export interface MyDeviceWaiting {
+  device: string;
+  chat: ChatSummary;
+  requests: PermissionRequest[];
+}
+
+/** `GET /me/devices/notifications` */
+export interface MyDevicesNotifications {
+  devices: MyDeviceListStatus[];
+  /** Oldest request first, across devices */
+  items: MyDeviceWaiting[];
+}
+
+/**
+ * What asking one device to update did:
+ * - `started`: its desktop package update or its download began;
+ * - `applying`: a downloaded update restarts it once nothing is running;
+ * - `in-progress`: an update was already under way there;
+ * - `up-to-date`: it runs the newest release it knows;
+ * - `newer`: it runs a newer Claudio than this device, and is left alone;
+ * - `restart-needed`: its package is installed and waits for the app's restart, which is the person's;
+ * - `off`, `version-mismatch`: not asked;
+ * - `unsupported`: it cannot update itself (`code` says why);
+ * - `refused`: it refused (`code` is its own, `update.needs-auth`…);
+ * - `error`: it could not be asked.
+ */
+export type MyDeviceUpdateOutcome = 'started' | 'applying' | 'in-progress' | 'up-to-date' | 'newer' | 'restart-needed' | 'off' | 'version-mismatch' | 'unsupported' | 'refused' | 'error';
+
+/** One device's answer to `POST /me/devices/update` */
+export interface MyDeviceUpdate {
+  device: string;
+  name: string;
+  self: boolean;
+  outcome: MyDeviceUpdateOutcome;
+  /** The update route used: the desktop app's package (`/system/desktop-update`) or the server bundle (`/system/server-update`) */
+  via: 'desktop-package' | 'server-bundle' | null;
+  /** The version it runs, when it said */
+  version: string | null;
+  /** The version it goes to, when known */
+  target: string | null;
+  /** On `version-mismatch`: which side to update, when known */
+  update: 'device' | 'this' | null;
+  code: string | null;
+  message: string | null;
+}
+
+/** `POST /me/devices/update` */
+export interface MyDevicesUpdate {
+  /** The version this device runs, against which `newer` is judged */
+  version: string;
+  devices: MyDeviceUpdate[];
 }
 
 // ---------- The person's profile: my configuration follows me (docs/mesh-profile.md) ----------

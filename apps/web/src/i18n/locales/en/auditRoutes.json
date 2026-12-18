@@ -161,6 +161,7 @@
   "POST /limits/waits/:id/cancel": "Stop waiting for a reset",
   "POST /limits/waits/:id/run-now": "Run a waiting turn now",
   "POST /me": "Create the person on this device",
+  "POST /me/devices/update": "Update all my devices",
   "POST /me/profile/apply": "Apply the profile on this device now",
   "POST /me/recover": "Recover the person from a recovery file",
   "POST /me/recovery-file": "Download the recovery file",

@@ -45,6 +45,7 @@ import { forwardRoutes } from './routes/forward.ts';
 import { InProcessClaimStore, serveForwardedRequests } from './routes/forwarded.ts';
 import { guardRoutes } from './routes/guards.ts';
 import { myDeviceRoutes } from './routes/my-devices.ts';
+import { deviceViewRoutes } from './routes/device-views.ts';
 import { scheduleRoutes } from './routes/schedules.ts';
 import { supervisorRoutes } from './routes/supervisor.ts';
 import { decisionRoutes } from './routes/decisions.ts';
@@ -272,6 +273,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       // My devices together, and the gateway to them over the mesh (docs/mesh-devices.md); headless runs no mesh routes
       if (!headless) {
         await api.register(myDeviceRoutes, { core });
+        await api.register(deviceViewRoutes, { core, root: app, claims: inProcess });
         await api.register(forwardRoutes, { core, guard });
       }
       await api.register(serverLinkRoutes, { core, guard });
