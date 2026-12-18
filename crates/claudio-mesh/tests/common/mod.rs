@@ -203,6 +203,9 @@ impl Node {
             .arg("--data-dir")
             .arg(&self.data)
             .args(&self.net_args)
+            // Shared projects run git: the person's own configuration stays out of the tests
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)

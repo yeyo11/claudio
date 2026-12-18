@@ -10,6 +10,7 @@ pub mod enrol;
 pub mod forward;
 pub mod keys;
 pub mod profile;
+pub mod project;
 pub mod recovery;
 pub mod rpc;
 pub mod state;

@@ -173,6 +173,256 @@ export interface MeshProfileWriteResult {
 
 export type MeshProfileSwitchesPatch = Partial<Omit<MeshProfileSwitches, 'confirmed'>>;
 
+// ---------- Shared projects (plan §7.2, docs/mesh-projects.md) ----------
+
+export type MeshProjectRole = 'owner' | 'member' | 'viewer';
+
+/** The roles an invite or a `member.role` gives: there is one owner */
+export type MeshProjectGivenRole = Exclude<MeshProjectRole, 'owner'>;
+
+/** The statuses the daemon checks (`WorkItemStatus`); only a person, never a chat, sets `done` */
+export type MeshProjectStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
+
+/** A project as `project.list`, `project.create` and `project.join` answer it */
+export interface MeshProjectSummary {
+  project: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  /** This person's role now; null once removed */
+  role: MeshProjectRole | null;
+  remote: string | null;
+  ops: number;
+  /** The projection's hash: equal on two devices exactly when they show the same */
+  hash: string;
+}
+
+/** Who wrote an op: a person through one of their devices, and the chat when an agent did */
+export interface MeshProjectAuthor {
+  person: string;
+  device: string;
+  chat: string | null;
+}
+
+/** A comment, a post of the channel */
+export interface MeshProjectPost {
+  op: string;
+  by: MeshProjectAuthor;
+  atMs: number;
+  text: string;
+}
+
+export interface MeshProjectMessage extends MeshProjectPost {
+  to: string;
+  toChat: string | null;
+}
+
+/** An active claim; `expiresMs` is shown, not applied: a reader past it treats the claim as gone */
+export interface MeshProjectClaim {
+  device: string;
+  chat: string | null;
+  branch: string | null;
+  atMs: number;
+  expiresMs: number;
+  op: string;
+}
+
+/** Another device's write of a field within about 2 s of the winner's, with another value */
+export interface MeshProjectConflict {
+  field: string;
+  value: unknown;
+  by: MeshProjectAuthor;
+  atMs: number;
+  op: string;
+}
+
+export interface MeshProjectItem {
+  /** The id of the `item.create` op */
+  id: string;
+  rank: string;
+  /** Each field's winning value (last writer wins on the hybrid clock, ties by device id) */
+  fields: Record<string, unknown>;
+  createdBy: MeshProjectAuthor;
+  createdMs: number;
+  updatedMs: number;
+  conflicts: MeshProjectConflict[];
+  comments: MeshProjectPost[];
+  claims: MeshProjectClaim[];
+}
+
+export interface MeshProjectHead {
+  seq: number;
+  op: string;
+}
+
+/** `project.state`: the projection, the same on every device that holds the same ops */
+export interface MeshProjectState {
+  project: string;
+  name: string;
+  owner: string;
+  role: MeshProjectRole | null;
+  /** The head of the membership chain */
+  members: string;
+  heads: Record<string, MeshProjectHead>;
+  hash: string;
+  /** In board order: rank, then id */
+  items: MeshProjectItem[];
+  channel: MeshProjectPost[];
+  messages: MeshProjectMessage[];
+  counts: { ops: number; effective: number; excluded: number; waiting: number; pending: number };
+}
+
+export interface MeshProjectMember {
+  person: string;
+  name: string;
+  /** Null once removed */
+  role: MeshProjectRole | null;
+  addedMs: number;
+  removedMs: number | null;
+  devices: { device: string; name: string; seq: number }[];
+}
+
+/** One entry of the membership chain, signed by the owner */
+export interface MeshProjectEntry {
+  entry: string;
+  type: 'genesis' | 'member.add' | 'member.remove' | 'member.role';
+  prev: string | null;
+  atMs: number;
+  person?: string;
+  name?: string;
+  role?: MeshProjectGivenRole;
+  ownerName?: string;
+  heads?: { device: string; seq: number }[];
+}
+
+export interface MeshProjectMembers {
+  project: string;
+  owner: string;
+  head: string;
+  members: MeshProjectMember[];
+  /** The canonical chain, genesis first */
+  entries: MeshProjectEntry[];
+  /** Entries held off the canonical chain: the losers of forks */
+  offChain: number;
+}
+
+export type MeshProjectOpType = 'device' | 'item.create' | 'item.set' | 'item.move' | 'item.comment' | 'claim' | 'release' | 'post' | 'message';
+
+/** One op of `project.log`, with its verdict: an excluded op is kept, and never counts */
+export interface MeshProjectOp {
+  op: string;
+  type: MeshProjectOpType;
+  person: string;
+  device: string;
+  seq: number;
+  prev: string | null;
+  atMs: number;
+  c: number;
+  /** The membership entry its writer knew */
+  members: string;
+  chat: string | null;
+  status: 'effective' | 'excluded' | 'waiting';
+  /** Why it does not count: `not-a-member`, `after-removal`, `viewer`, `done-by-a-chat`, `unknown-members-entry` */
+  reason: string | null;
+  item?: string;
+  field?: string;
+  value?: unknown;
+  fields?: Record<string, unknown>;
+  rank?: string;
+  after?: string | null;
+  text?: string;
+  branch?: string | null;
+  ttlMs?: number;
+  to?: string;
+  toChat?: string | null;
+}
+
+export interface MeshProjectHistoryEntry {
+  op: string;
+  field: string;
+  value: unknown;
+  by: MeshProjectAuthor;
+  atMs: number;
+}
+
+export interface MeshProjectLog {
+  project: string;
+  ops: MeshProjectOp[];
+  /** More ops matched than `limit` */
+  more: boolean;
+  heads: Record<string, MeshProjectHead>;
+  /** Every write of the item, oldest first, when the call named one */
+  history: MeshProjectHistoryEntry[] | null;
+}
+
+/** What one round of a project's git refs did (`project.sync`) */
+export interface MeshProjectSyncReport {
+  project: string;
+  /** Other devices' refs that moved and were read */
+  refs: number;
+  batches: number;
+  /** Batches not sealed to this device: written before it was known, or after its person left */
+  unreadable: number;
+  /** Batches that did not open or decode */
+  bad: number;
+  /** Ops and membership entries new here */
+  ops: number;
+  entries: number;
+  refused: number;
+  /** This device's ref got a new batch */
+  pushed: boolean;
+  /** The ref was started over, its whole log sealed to a larger audience */
+  rerooted: boolean;
+  /** The devices this device's batches are sealed to */
+  sealedTo: number;
+  tip: string | null;
+  hash: string;
+}
+
+/** A live session with a member's device (`project.syncStatus`) */
+export interface MeshProjectPeer {
+  device: string;
+  person: string;
+  name: string;
+  sinceMs: number;
+  dialledUs: boolean;
+}
+
+export interface MeshProjectSyncStatus {
+  project: string;
+  remote: string | null;
+  live: MeshProjectPeer[];
+  git: {
+    tip: string | null;
+    sealedTo: number;
+    /** Devices of members this device has heard of */
+    known: number;
+    /** The last round since the daemon started: its report when `ok`, else `{reason, message}` */
+    last: { atMs: number; ok: boolean; report: unknown } | null;
+  };
+}
+
+/** One request of `project.append`; `member.*` need the owner's person key and no chat */
+export type MeshProjectAppend =
+  | { type: 'item.create'; fields?: Record<string, unknown> }
+  | { type: 'item.set'; item: string; field: string; value: unknown }
+  | { type: 'item.move'; item: string; after?: string | null; status?: MeshProjectStatus }
+  | { type: 'item.comment'; item: string; text: string }
+  | { type: 'claim'; item: string; branch?: string; ttlMs?: number }
+  | { type: 'release'; item: string }
+  | { type: 'post'; text: string }
+  | { type: 'message'; to: string; toChat?: string; text: string }
+  | { type: 'member.remove'; person: string }
+  | { type: 'member.role'; person: string; role: MeshProjectGivenRole };
+
+/** What one request became: an op (and the item it is about) or a membership entry */
+export interface MeshProjectAppended {
+  type: MeshProjectAppend['type'];
+  op?: string;
+  item?: string;
+  entry?: string;
+}
+
 /** Every method: its params and its result, as the daemon takes and answers them */
 export interface MeshMethods {
   'identity.status': { params: Record<string, never>; result: MeshIdentityStatus };
@@ -208,6 +458,25 @@ export interface MeshMethods {
    * connection as a `forward.incoming {id}` notification, taken with `forward.accept` (forward.ts)
    */
   'forward.serve': { params: { apiVersion: MeshApiRange }; result: Record<string, never> };
+  /** Reads answer while the device is locked; writes need it enrolled */
+  'project.list': { params: Record<string, never>; result: { projects: MeshProjectSummary[] } };
+  /** Needs the person key: the owner signs the membership chain */
+  'project.create': { params: { name: string; remote?: string }; result: MeshProjectSummary };
+  /** The owner adds the person to the chain and signs a ticket for them only */
+  'project.invite': {
+    params: { project: string; person: string; name: string; role?: MeshProjectGivenRole; ttlMs?: number };
+    result: { ticket: string; expiresMs: number; entry: string | null };
+  };
+  /** Any device of the invited person; `remote` when its clone reaches the git remote by another URL */
+  'project.join': { params: { ticket: string; remote?: string }; result: MeshProjectSummary };
+  /** `chat` tags every op as an agent's: it never sets Done or writes membership */
+  'project.append': { params: { project: string; ops: MeshProjectAppend[]; chat?: string }; result: { ops: MeshProjectAppended[]; hash: string } };
+  'project.state': { params: { project: string }; result: MeshProjectState };
+  'project.members': { params: { project: string }; result: MeshProjectMembers };
+  'project.log': { params: { project: string; device?: string; item?: string; afterSeq?: number; limit?: number }; result: MeshProjectLog };
+  /** One round of the project's git refs now: fetch, read, then push this device's new batch */
+  'project.sync': { params: { project: string }; result: MeshProjectSyncReport };
+  'project.syncStatus': { params: { project: string }; result: MeshProjectSyncStatus };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -229,6 +498,8 @@ export interface MeshEvents {
   'events.lagged': { missed: number };
   /** Operations from another device changed these items here */
   'profile.changed': { items: string[]; from: string };
+  /** A project's projection or membership changed here; `rebuilt` when a membership change re-read every op */
+  'project.changed': { project: string; hash: string; items: string[]; rebuilt: boolean };
 }
 
 export type MeshEventName = keyof MeshEvents;
@@ -253,6 +524,18 @@ export type MeshErrorReason =
   | 'enrol-failed'
   | 'bind-failed'
   | 'no-profile-key'
+  // Shared projects
+  | 'no-such-project'
+  | 'no-such-item'
+  | 'not-owner'
+  | 'not-a-member'
+  | 'forbidden'
+  | 'bad-ticket'
+  | 'ticket-expired'
+  | 'not-invitee'
+  | 'no-remote'
+  | 'bad-remote'
+  | 'git-failed'
   // Forwarding (forward.ts): before the request leaves, or as the answer's error frame
   | 'device-revoked'
   | 'bad-path'
@@ -436,6 +719,138 @@ const isProfileWriteResult = shape<MeshProfileWriteResult>({
   refused: arrayOf(shape<{ item: string; reason: string }>({ item: isString, reason: isString })),
 });
 
+const isUnknownMap: MeshGuard<Record<string, unknown>> = (value): value is Record<string, unknown> => isRecord(value);
+const isProjectRole = oneOf<MeshProjectRole>('owner', 'member', 'viewer');
+
+const isProjectSummary = shape<MeshProjectSummary>({
+  project: isString,
+  name: isString,
+  owner: isString,
+  ownerName: isString,
+  role: nullable(isProjectRole),
+  remote: nullable(isString),
+  ops: isNumber,
+  hash: isString,
+});
+
+const isProjectAuthor = shape<MeshProjectAuthor>({ person: isString, device: isString, chat: nullable(isString) });
+const isProjectPost = shape<MeshProjectPost>({ op: isString, by: isProjectAuthor, atMs: isNumber, text: isString });
+const isProjectHeads: MeshGuard<Record<string, MeshProjectHead>> = (value): value is Record<string, MeshProjectHead> =>
+  isRecord(value) && Object.values(value).every(shape<MeshProjectHead>({ seq: isNumber, op: isString }));
+
+const isProjectItem = shape<MeshProjectItem>({
+  id: isString,
+  rank: isString,
+  fields: isUnknownMap,
+  createdBy: isProjectAuthor,
+  createdMs: isNumber,
+  updatedMs: isNumber,
+  conflicts: arrayOf(shape<MeshProjectConflict>({ field: isString, value: isUnknown, by: isProjectAuthor, atMs: isNumber, op: isString })),
+  comments: arrayOf(isProjectPost),
+  claims: arrayOf(
+    shape<MeshProjectClaim>({ device: isString, chat: nullable(isString), branch: nullable(isString), atMs: isNumber, expiresMs: isNumber, op: isString }),
+  ),
+});
+
+const isProjectState = shape<MeshProjectState>({
+  project: isString,
+  name: isString,
+  owner: isString,
+  role: nullable(isProjectRole),
+  members: isString,
+  heads: isProjectHeads,
+  hash: isString,
+  items: arrayOf(isProjectItem),
+  channel: arrayOf(isProjectPost),
+  messages: arrayOf(
+    shape<MeshProjectMessage>({ op: isString, by: isProjectAuthor, atMs: isNumber, text: isString, to: isString, toChat: nullable(isString) }),
+  ),
+  counts: shape<MeshProjectState['counts']>({ ops: isNumber, effective: isNumber, excluded: isNumber, waiting: isNumber, pending: isNumber }),
+});
+
+const isProjectMembers = shape<MeshProjectMembers>({
+  project: isString,
+  owner: isString,
+  head: isString,
+  members: arrayOf(
+    shape<MeshProjectMember>({
+      person: isString,
+      name: isString,
+      role: nullable(isProjectRole),
+      addedMs: isNumber,
+      removedMs: nullable(isNumber),
+      devices: arrayOf(shape<MeshProjectMember['devices'][number]>({ device: isString, name: isString, seq: isNumber })),
+    }),
+  ),
+  entries: arrayOf(
+    shape<Pick<MeshProjectEntry, 'entry' | 'type' | 'prev' | 'atMs'>>({
+      entry: isString,
+      type: oneOf('genesis', 'member.add', 'member.remove', 'member.role'),
+      prev: nullable(isString),
+      atMs: isNumber,
+    }),
+  ),
+  offChain: isNumber,
+});
+
+const isProjectOp = shape<Pick<MeshProjectOp, 'op' | 'type' | 'person' | 'device' | 'seq' | 'prev' | 'atMs' | 'c' | 'members' | 'chat' | 'status' | 'reason'>>({
+  op: isString,
+  type: oneOf('device', 'item.create', 'item.set', 'item.move', 'item.comment', 'claim', 'release', 'post', 'message'),
+  person: isString,
+  device: isString,
+  seq: isNumber,
+  prev: nullable(isString),
+  atMs: isNumber,
+  c: isNumber,
+  members: isString,
+  chat: nullable(isString),
+  status: oneOf('effective', 'excluded', 'waiting'),
+  reason: nullable(isString),
+});
+
+const isProjectLog = shape<MeshProjectLog>({
+  project: isString,
+  ops: arrayOf(isProjectOp),
+  more: isBoolean,
+  heads: isProjectHeads,
+  history: nullable(arrayOf(shape<MeshProjectHistoryEntry>({ op: isString, field: isString, value: isUnknown, by: isProjectAuthor, atMs: isNumber }))),
+});
+
+const isProjectSyncReport = shape<MeshProjectSyncReport>({
+  project: isString,
+  refs: isNumber,
+  batches: isNumber,
+  unreadable: isNumber,
+  bad: isNumber,
+  ops: isNumber,
+  entries: isNumber,
+  refused: isNumber,
+  pushed: isBoolean,
+  rerooted: isBoolean,
+  sealedTo: isNumber,
+  tip: nullable(isString),
+  hash: isString,
+});
+
+const isProjectSyncStatus = shape<MeshProjectSyncStatus>({
+  project: isString,
+  remote: nullable(isString),
+  live: arrayOf(shape<MeshProjectPeer>({ device: isString, person: isString, name: isString, sinceMs: isNumber, dialledUs: isBoolean })),
+  git: shape<MeshProjectSyncStatus['git']>({
+    tip: nullable(isString),
+    sealedTo: isNumber,
+    known: isNumber,
+    last: nullable(shape<{ atMs: number; ok: boolean; report: unknown }>({ atMs: isNumber, ok: isBoolean, report: isUnknown })),
+  }),
+});
+
+const isProjectAppended = shape<MeshProjectAppended>({
+  type: oneOf('item.create', 'item.set', 'item.move', 'item.comment', 'claim', 'release', 'post', 'message', 'member.remove', 'member.role'),
+  op: optional(isString),
+  item: optional(isString),
+  entry: optional(isString),
+});
+
 /** What each method's answer must look like */
 export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['result']> } = {
   'identity.status': isIdentityStatus,
@@ -462,6 +877,16 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'profile.confirm': isProfileSwitches,
   'capacity.report': isObject,
   'forward.serve': isObject,
+  'project.list': shape<{ projects: MeshProjectSummary[] }>({ projects: arrayOf(isProjectSummary) }),
+  'project.create': isProjectSummary,
+  'project.invite': shape<MeshMethods['project.invite']['result']>({ ticket: isString, expiresMs: isNumber, entry: nullable(isString) }),
+  'project.join': isProjectSummary,
+  'project.append': shape<MeshMethods['project.append']['result']>({ ops: arrayOf(isProjectAppended), hash: isString }),
+  'project.state': isProjectState,
+  'project.members': isProjectMembers,
+  'project.log': isProjectLog,
+  'project.sync': isProjectSyncReport,
+  'project.syncStatus': isProjectSyncStatus,
 };
 
 /**
@@ -492,6 +917,8 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
       return shape<MeshEvents['presence.refused']>({ device: isString, reason: isString })(params) ? { event: name, params } : null;
     case 'profile.changed':
       return shape<MeshEvents['profile.changed']>({ items: arrayOf(isString), from: isString })(params) ? { event: name, params } : null;
+    case 'project.changed':
+      return shape<MeshEvents['project.changed']>({ project: isString, hash: isString, items: arrayOf(isString), rebuilt: isBoolean })(params) ? { event: name, params } : null;
     case 'events.lagged':
       return shape<MeshEvents['events.lagged']>({ missed: isNumber })(params) ? { event: name, params } : null;
     default:

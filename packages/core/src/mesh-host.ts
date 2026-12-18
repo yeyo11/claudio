@@ -218,6 +218,9 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
     // The profile host says it as `mesh.profile`, once it knows the profile runs here
     case 'profile.changed':
       return null;
+    // Shared projects are not wired into the core yet (docs/mesh-projects.md)
+    case 'project.changed':
+      return null;
     case 'enrol.request':
       return enrol({ kind: 'requested', ...event.params }, `${event.params.name} asks to join your devices`);
     case 'enrol.resolved':

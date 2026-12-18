@@ -17,6 +17,7 @@ const USAGE: &str = "usage: claudio-mesh --socket <path> --data-dir <dir>
   [--heartbeat-ms <ms>]       default 1000
   [--offline-ms <ms>]         default 3000
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
+  [--git-sync-ms <ms>|off]    how often shared projects' git refs sync (default 60000)
   [--exit-with-stdin]         stop when stdin closes (the parent is gone)
   [--version]";
 
@@ -36,6 +37,7 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     let mut offline = None;
     let mut exit_with_stdin = false;
     let mut forward_max_body = None;
+    let mut git_sync = None;
     let mut i = 1;
     while i < args.len() {
         let flag = args[i].as_str();
@@ -71,6 +73,12 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
             "--forward-max-body" => {
                 forward_max_body = Some(value()?.parse::<u64>().context("--forward-max-body")?)
             }
+            "--git-sync-ms" => {
+                git_sync = Some(match value()?.as_str() {
+                    "off" => None,
+                    ms => Some(Duration::from_millis(ms.parse().context("--git-sync-ms")?)),
+                })
+            }
             "--offline-ms" => {
                 offline = Some(Duration::from_millis(value()?.parse().context("--offline-ms")?))
             }
@@ -92,6 +100,9 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     }
     if let Some(m) = forward_max_body {
         cfg.forward_max_body = m;
+    }
+    if let Some(g) = git_sync {
+        cfg.git_sync = g;
     }
     if cfg.offline_after <= cfg.heartbeat {
         bail!("--offline-ms must be longer than the heartbeat");
