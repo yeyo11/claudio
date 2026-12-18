@@ -30,6 +30,14 @@ export interface DaemonTransportDeps {
   onEvent(listener: (event: MeshServiceEvent) => void): () => void;
   /** Whether a chat lives on this device: a message to another of the person's devices' chats is theirs */
   ownsChat(chatId: string): boolean;
+  /**
+   * Whether the chat works in the local project the shared project is mapped onto. A message reaches
+   * only those: a member's message to a chat of another project, or of none, would get past the wake
+   * policy the person set for that other project
+   */
+  chatInProject(chatId: string, meshProject: string): boolean;
+  /** Whether `person` writes in the shared project now (owner or member), by its last read membership */
+  writes(meshProject: string, person: string): boolean;
   log?(message: string): void;
 }
 
@@ -147,6 +155,11 @@ export class DaemonTransport implements MeshTransport {
         this.seen.add(m.op);
         continue;
       }
+      if (!this.deps.chatInProject(m.toChat, project)) {
+        this.seen.add(m.op);
+        this.deps.log?.(`mesh coordination: a message to chat ${m.toChat}, which does not work in shared project ${project}, was dropped`);
+        continue;
+      }
       const member = members.members.find((p) => p.person === m.by.person);
       const signer: MeshSigner = {
         person: m.by.person,
@@ -213,6 +226,8 @@ export class DaemonTransport implements MeshTransport {
     const message: CoordinationMessage | null = parseSignal(payload);
     // A signal speaks for the project it came through only
     if (!message || message.target.project !== project) return;
+    // A viewer, or a person the owner removed, holds no claim and refuses none
+    if (!this.deps.writes(project, person)) return;
     // A refusal comes from the device that holds the winning claim; any other member could otherwise
     // make a chat give up its claim
     if (message.type === 'claim-refused' && (message.holder.device !== device || message.holder.person !== person)) return;

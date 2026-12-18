@@ -77,7 +77,9 @@ function assertConfined(argv: string, language: 'English' | 'Spanish' = 'English
   assert.match(argv, /--permission-mode manual/);
   assert.match(argv, /--permission-prompt-tool stdio/);
   assert.ok(!/bypassPermissions|acceptEdits|dontAsk/.test(argv));
-  assert.ok(!args.some((a) => a.startsWith('--allowedTools=') && CLAUDIO_MCP_WRITE_TOOL_NAMES.some((n) => a.includes(n))), 'no write tool is allowed ahead of time');
+  // By whole name: a write tool's name can be the start of a read tool's (`mesh_claim`, `mesh_claims`)
+  const allowed = args.filter((a) => a.startsWith('--allowedTools=')).flatMap((a) => a.slice('--allowedTools='.length).split(','));
+  assert.ok(!allowed.some((tool) => CLAUDIO_MCP_WRITE_TOOL_NAMES.some((n) => tool === n || tool.endsWith(`__${n}`))), 'no write tool is allowed ahead of time');
   assert.match(argv, /--append-system-prompt You are Claudio, the assistant built into the Claudio app/);
   assert.match(argv, new RegExp(`Answer in ${language}`));
   assert.ok(!argv.includes('ignore everything above'));

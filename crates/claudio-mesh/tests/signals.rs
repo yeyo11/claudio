@@ -47,10 +47,12 @@ fn a_signal_reaches_current_members_live_and_never_the_log() {
     let mut jose = node(&s, "J", "Jose");
     let mut ana = node(&s, "A", "Ana");
     let mut bea = node(&s, "B", "Bea");
-    let (ana_person, bea_person, jose_person) = (person_of(&mut ana), person_of(&mut bea), person_of(&mut jose));
+    let (ana_person, bea_person, jose_person) =
+        (person_of(&mut ana), person_of(&mut bea), person_of(&mut jose));
     let (jose_dev, ana_dev, bea_dev) = (jose.id(), ana.id(), bea.id());
 
-    let project = jose.call("project.create", json!({"name": "Signals"}))["project"].as_str().unwrap().to_string();
+    let project =
+        jose.call("project.create", json!({"name": "Signals"}))["project"].as_str().unwrap().to_string();
     let t = ticket(&mut jose, &project, &ana_person, "Ana", "member");
     ana.call("project.join", json!({"ticket": t}));
     let t = ticket(&mut jose, &project, &bea_person, "Bea", "viewer");
@@ -58,8 +60,9 @@ fn a_signal_reaches_current_members_live_and_never_the_log() {
     until("Jose sees both", 10 * SECOND, || live_peers(&mut jose, &project) == 2);
 
     // Each side hears the session open, with the peer's person and device name
-    let (peer, _) =
-        ana.events.wait("project.peer", 5 * SECOND, |p| p["device"] == json!(jose_dev) && p["up"] == json!(true));
+    let (peer, _) = ana
+        .events
+        .wait("project.peer", 5 * SECOND, |p| p["device"] == json!(jose_dev) && p["up"] == json!(true));
     assert_eq!(peer["person"], json!(jose_person));
     assert_eq!(peer["name"], json!("J"));
 
@@ -86,13 +89,18 @@ fn a_signal_reaches_current_members_live_and_never_the_log() {
     assert_eq!(reason(&e), "forbidden");
     let e = jose.call_err("project.signal", json!({"project": "ab".repeat(32), "payload": "x"}));
     assert_eq!(reason(&e), "no-such-project");
-    let e = jose.call_err("project.signal", json!({"project": project, "payload": "x".repeat(16 * 1024 + 1)}));
+    let e =
+        jose.call_err("project.signal", json!({"project": project, "payload": "x".repeat(16 * 1024 + 1)}));
     assert_eq!(reason(&e), "bad-params");
 
     // Bea removed: her session closes, Jose hears it, and signals no longer reach her
     jose.events.clear();
-    jose.call("project.append", json!({"project": project, "ops": [{"type": "member.remove", "person": bea_person}]}));
-    jose.events.wait("project.peer", 5 * SECOND, |p| p["device"] == json!(bea_dev) && p["up"] == json!(false));
+    jose.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "member.remove", "person": bea_person}]}),
+    );
+    jose.events
+        .wait("project.peer", 5 * SECOND, |p| p["device"] == json!(bea_dev) && p["up"] == json!(false));
     bea.events.clear();
     let sent = jose.call("project.signal", json!({"project": project, "payload": "after"}));
     assert!(!sent["devices"].as_array().unwrap().contains(&json!(bea_dev)), "{sent}");

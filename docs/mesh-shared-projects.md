@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-18T23:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -196,6 +196,72 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   through the work item routes and the two boards converge (one title, Ana's priority and move,
   Jose's comment, one hash), Ana's new item with her as assignee reaches Jose, Ana leaves and keeps
   her items, and Jose removes her.
+
+## Security review
+
+An independent, adversarial review of shared projects in Core and phase 4's transport over them
+(everything this round added to `alpha/people-mesh`) found two medium and four low issues, fixed on
+2026-12-18. Each fix has a test that fails without it: the core's were checked by reverting the
+fixes and running the core's tests (`mesh-coordination.test.ts` failed its three tests, nothing
+else changed); the daemon's limiter has its unit test.
+
+| # | Finding | Fix | Test |
+| --- | --- | --- | --- |
+| 1 | Medium. A member's `message` op reached any chat of the recipient on this device by its id, whatever project the chat worked in. The wake policy applied was the shared project's, so a member of a project whose policy wakes (`members`) could start a turn, with their text, in a chat of another project, or of none (the assistant's), that the person never opened to them. Chat ids reach members through claims and op tags. | `DaemonTransport` hands a message on only when its `toChat` works in the local project the shared project is mapped onto (`chatInProject`); any other is dropped, logged, and never reaches the inbox. | `mesh-coordination.test.ts`: "a member's message reaches only a chat of the shared project it came through" |
+| 2 | Medium. Resource exhaustion by a member. Signals had no rate: any member's device could send `project.signal` frames as fast as the link carries them, each one an event to the core, and each claim on a made-up branch or item id (any string up to 256 characters) a new entry of the core's claim table for up to 15 minutes, with no bound on entries or on the remembered lapsed holders. | The daemon takes at most 256 signals at once and 16 a second per session (`SignalBudget`), dropping the rest unread. The core's table holds at most 256 live claims per person (`MAX_CLAIMS_PER_PERSON`: 128 working chats) and remembers at most 4,096 lapsed holders, the oldest forgotten first. | `project::live::tests::a_session_takes_a_burst_of_signals_then_a_bounded_rate`; "one member's flood of claims stops at the bound, and the others still claim" |
+| 3 | Low. A viewer's claims were heard. `project.signal` refuses a viewer on the sending side only; a viewer's modified daemon could send `Signal` frames, and every receiver took them, so a viewer could hold branches and refuse others' claims. | The receiving daemon hears a signal only from a member who writes; the core drops one whose sender does not write by the last read membership (`writes`). | "a viewer's claim is not heard, and a removed member's claims go at the next read" |
+| 4 | Low. A removed member's claims outlived the removal. Their session closes and no new signal of theirs is heard, but what the core's table held stayed until each claim lapsed, up to 15 minutes. | Each read of the projection keeps only the claims of people who write in the project now (`ClaimTable.retain`). | the same test |
+| 5 | Low. The `/chats/:id/mesh/*` routes refused a chat's token acting for another chat with `chat-forbidden`, the guard's code for a person route, so the route access test read four work routes as refused by the guard, and a client could not tell "not your class" from "not your chat". | The route's own refusal is `403 chat-not-own`. | `shared-projects.test.ts` (api): "a chat's token acts in the mesh for its own chat only, with a code of its own"; `route-access.test.ts` |
+| 6 | Low, the tests' own. The assistant's confinement test looked for write tool names as substrings of `--allowedTools`, and the read tool `mesh_claims` contains the write tool `mesh_claim`: the test failed on a confined chat. | Whole names are compared. | `claudio-assistant-chat.test.ts` |
+
+What held, checked and left as it is:
+
+- **Forged claims and refusals.** Who sent a signal is the daemon's (the session's handshake and the
+  device certificate), never the payload's: the claim keeper takes a claim only from the device it
+  names as holder, and the transport a refusal only from the device holding the winning claim.
+  Message ops are signed by their device, and their sender in the inbox is the op's author.
+- **Replay.** A message's id end to end is derived from its op id, and the inbox keeps one row per id,
+  so a resent or re-read op reaches the agent once. A claim's HLC is held to the skew bound.
+- **Removed members and revoked devices.** The daemon closes a removed member's sessions and hears no
+  frame of theirs; their later ops never count; the wake policy rejects a queued message whose
+  sender is no member at decision time, and one from a revoked device of the person's own.
+- **Prompt injection.** The only path that hands another member's words to the CLI as a message is
+  the wake envelope (`meshEnvelope`): a header in Claudio's voice, the text as JSON in a fence
+  longer than any run of backticks in it, and every `@` in the text and in the names written `@`
+  (docs/decisions/escape-at-mentions.md). Other members' titles, descriptions, checklists and
+  comments become rows and reach prompts through the paths that already frame and escape them.
+  Notices (a claim lost or refused) go to the page, never to the CLI. `mesh_inbox` returns the text
+  as a tool result, which the CLI does not read for mentions, under a description that calls it
+  third-party content.
+- **Invites.** The core refuses a ticket that is someone else's or expired before the daemon stores
+  anything, and the daemon checks the invitee against its own person again. A ticket joins once per
+  device (`already-joined`); joining again after leaving, while the owner has not removed the person,
+  is by design.
+- **Which checkout.** A join maps only onto a project with a remote that names the same repository
+  (same host and path, or the same local path); several are refused until one is named. The ticket's
+  remote reaches `ssh -G` only after `--`, and never when it starts with `-`. The joiner's own URL,
+  credentials included, stays in their daemon.
+- **Path traversal.** Every shared project id is checked as 64 hexadecimal digits: by the daemon
+  (`id_param`) before any path is built, and by the core when it reads `shared-projects.json`. Local
+  project ids are looked up, never joined into a path.
+- **Done.** The work item guard refuses Done to an agent or to Claudio itself on every path that
+  writes a status (create and move), and the daemon refuses a chat-tagged op that sets it, on the
+  sender's side and in every projection.
+
+Left for later, low:
+
+- **An ancient `since`.** A member's core chooses its claims' `since`, and the earlier claim wins a
+  race. A modified core could win every race for a branch (an item's claim is per person, so only
+  branches matter). Claims are advisory; a bound needs the claim's first sighting recorded.
+- **Joining shares the joiner's items.** By design (above), but the owner chooses the remote, and so
+  which of the joiner's projects is matched. The screen that accepts an invite must show the
+  checkout and how many of its items will be shared before the person joins.
+- **Another member's comments and moves read as the person's.** Comments from other members' agents
+  are `agent` comments, so the flow's last-rejection lookup may quote one of them (framed and escaped,
+  as any comment); another member's move counts as a person's for `personMovedSince`. Both carry
+  `person`, for a filter once the flow knows shared projects.
+- **Messages to the person** (`mesh_send` without `toChat`) and posts are kept by the log as any op:
+  their volume is bounded by what the owner tolerates before removing the member.
 
 ## Related
 

@@ -16,6 +16,14 @@ export const CLAIM_RENEW_MS = 60_000;
 export const CLAIM_TTL_MS = 180_000;
 /** What delivery may take on top of the TTL before an observer lets the claim go */
 export const CLAIM_GRACE_MS = 15_000;
+/**
+ * The most live claims one person holds in this device's table: a chat holds an item and its
+ * branch, so this is 128 working chats. A member's flood of claims on made-up targets stops here
+ * instead of growing the table for as long as each one's TTL.
+ */
+export const MAX_CLAIMS_PER_PERSON = 256;
+/** The most lapsed holders remembered, the oldest forgotten first */
+export const MAX_LAPSED = 4096;
 
 /**
  * The key a claim is exclusive under. An item is exclusive per person, so the person is part of
@@ -79,8 +87,20 @@ export class ClaimTable {
     if (!entry) return null;
     if (this.expiresInMs(entry, at) > 0) return entry;
     this.entries.delete(key);
+    this.lapsed.delete(key);
     this.lapsed.set(key, entry.holder);
+    for (const oldest of this.lapsed.keys()) {
+      if (this.lapsed.size <= MAX_LAPSED) break;
+      this.lapsed.delete(oldest);
+    }
     return null;
+  }
+
+  /** How many live claims `person` holds here, the lapsed ones dropped on the way */
+  private heldBy(person: string, at: number): number {
+    let n = 0;
+    for (const [key, entry] of this.entries) if (entry.holder.person === person && this.live(key, at)) n += 1;
+    return n;
   }
 
   /** Applies a claim message whose signature and clock the caller already checked */
@@ -95,6 +115,7 @@ export class ClaimTable {
     }
     const incoming: ClaimEntry = { target: message.target, holder: message.holder, since: message.since, ttlMs: message.ttlMs, receivedAt: at };
     if (!current) {
+      if (this.heldBy(message.holder.person, at) >= MAX_CLAIMS_PER_PERSON) return { kind: 'ignored' };
       this.entries.set(key, incoming);
       // The lapsed holder came back before anyone took it: nothing is left to remember. Someone else
       // taking it keeps the memory, for when the lapsed holder's renewal arrives
@@ -145,6 +166,14 @@ export class ClaimTable {
       const entry = this.live(key, at);
       return entry ? [entry] : [];
     });
+  }
+
+  /**
+   * Keeps only the claims `keep` accepts: a person the owner removed, or made a viewer, holds nothing
+   * from the next read of the membership on, rather than until their claims lapse
+   */
+  retain(keep: (entry: ClaimEntry) => boolean): void {
+    for (const [key, entry] of this.entries) if (!keep(entry)) this.entries.delete(key);
   }
 
   /** Forgets a claim this device holds itself and gave up, without waiting for its own release to come back */

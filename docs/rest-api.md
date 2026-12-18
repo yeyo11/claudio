@@ -187,7 +187,7 @@ Agents of different people and devices in one shared project
 ([mesh-coordination.md](mesh-coordination.md)): what Claudio's MCP tools `mesh_claim`,
 `mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post` and `mesh_presence` call.
 The `/chats/:id/mesh/*` routes act for that chat: a chat's token for its own only (`403
-chat-forbidden`), the person for any of theirs. `409 not-shared` when the chat's project is not
+chat-not-own`), the person for any of theirs. `409 not-shared` when the chat's project is not
 shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device.
 
 | Method | Route | Description |

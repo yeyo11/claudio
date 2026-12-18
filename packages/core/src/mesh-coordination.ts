@@ -365,6 +365,11 @@ export class MeshCoordination {
       call: (method, params) => service().project(method, params),
       onEvent: (listener) => this.opts.mesh.onEvent(listener),
       ownsChat: (chatId) => this.opts.chats.exists(chatId),
+      chatInProject: (chatId, meshProject) => {
+        const projectId = this.opts.chats.projectOf(chatId);
+        return projectId !== null && this.opts.shared.meshProjectOf(projectId) === meshProject;
+      },
+      writes: (meshProject, who) => this.writes(meshProject, who),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     const clock = new HybridClock(self.device);
@@ -450,7 +455,16 @@ export class MeshCoordination {
   }
 
   private projection(read: SharedProjectRead): void {
-    this.running?.transport.messages(read.meshProject, read.state.messages, read.members);
+    const running = this.running;
+    if (!running) return;
+    // A person removed, or made a viewer, holds nothing from now on, rather than until their claims lapse
+    running.keeper.table.retain((e) => e.target.project !== read.meshProject || this.writes(read.meshProject, e.holder.person));
+    running.transport.messages(read.meshProject, read.state.messages, read.members);
+  }
+
+  /** Whether `who` writes in the shared project (its owner or a member), by its last read membership chain */
+  private writes(meshProject: string, who: string): boolean {
+    return this.opts.shared.lastRead(meshProject)?.members.members.some((m) => m.person === who && (m.role === 'owner' || m.role === 'member')) ?? false;
   }
 
   /** The claim targets of a chat: each shared item it works on, and the item's branch */

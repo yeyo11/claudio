@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-17T21:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - mesh
     - agents
@@ -15,8 +15,11 @@ on an item or a branch, and **messages** from one agent to another wait in the r
 until its **wake policy** lets one start a turn. This is the core side of phase 4 of
 [plans/people-projects-mesh.md](plans/people-projects-mesh.md) (§5.2–§5.6, §11), built on the
 findings of spike S4, local ([reports/mesh-s4-local.md](reports/mesh-s4-local.md)) and over the LAN.
-It runs without any transport: `MeshTransport` is the seam the `claudio-mesh` daemon
-([mesh-daemon.md](mesh-daemon.md)) implements later, and the tests drive it with an in-memory fake.
+`MeshTransport` is the seam: `DaemonTransport` (`coordination/daemon-transport.ts`) implements it over
+the `claudio-mesh` daemon's shared projects (claims as live `project.signal`s, messages as ops of
+the log), `MeshCoordination` (`packages/core/src/mesh-coordination.ts`) wires it into the core, and
+the tests also drive it with an in-memory fake. Its security review is in
+[mesh-shared-projects.md](mesh-shared-projects.md#security-review).
 
 Code: `packages/core/src/coordination/`.
 

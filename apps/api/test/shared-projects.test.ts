@@ -121,6 +121,33 @@ test("a chat's token is refused on every shared project route, reads included", 
   }
 });
 
+test("a chat's token acts in the mesh for its own chat only, with a code of its own", async () => {
+  const created = await app.inject({ method: 'POST', url: '/api/security/token', payload: '{}', headers: { 'content-type': 'application/json' } });
+  const { token } = created.json<{ token: string }>();
+  assert.equal((await inject('PUT', '/api/security/auth', { mode: 'token' })).statusCode, 200);
+  try {
+    const chat = core.security.chatTokens.mint('chat-7');
+    const as = { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` };
+    for (const [method, path, body] of [
+      ['GET', 'mesh/claims', undefined],
+      ['POST', 'mesh/claims', { branch: 'feat/x' }],
+      ['POST', 'mesh/claims/release', {}],
+      ['GET', 'mesh/inbox', undefined],
+      ['POST', 'mesh/messages', { to: PERSON, text: 'hi' }],
+      ['POST', 'mesh/posts', { text: 'hi' }],
+    ] as const) {
+      const sibling = await inject(method, `/api/chats/chat-8/${path}`, body, as);
+      assert.equal(sibling.statusCode, 403, `${method} ${path}`);
+      // Not the guard's `chat-forbidden`: the route is a chat's work, the chat is someone else's
+      assert.equal(sibling.json<{ code: string }>().code, 'chat-not-own', `${method} ${path}`);
+      const own = await inject(method, `/api/chats/chat-7/${path}`, body, as);
+      assert.notEqual(own.statusCode, 403, `${method} ${path} on its own chat`);
+    }
+  } finally {
+    await inject('PUT', '/api/security/auth', { mode: 'none' }, { authorization: `Bearer ${token}` });
+  }
+});
+
 test("the shared project event reaches the owner's stream and no other", () => {
   const event: ClaudioEvent = { id: 1, at: '', title: 'Shared Board', type: 'mesh.project', projectId: withRemote.id, meshProject: 'd'.repeat(64), change: 'shared' };
   assert.equal(forStream(event, true), event);

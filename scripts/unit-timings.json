@@ -174,6 +174,7 @@
     "test/mesh-binary.test.ts": 0.5,
     "test/mesh-claims.test.ts": 1.0,
     "test/mesh-client.test.ts": 1.0,
+    "test/mesh-coordination.test.ts": 1.0,
     "test/mesh-core.test.ts": 2.0,
     "test/mesh-daemon.test.ts": 20.0,
     "test/mesh-forward-daemon.test.ts": 12.0,
