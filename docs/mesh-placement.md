@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T20:00:00Z
-updated_at: 2026-12-18T20:00:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - mesh
     - orchestration
@@ -28,6 +28,15 @@ pinned to another device fails with `pinned to <device>: placement is off on thi
 
 `/me/placement` is under `/me`, so another device's forwarded request can neither read nor change
 it (`403 forward.device-forbidden`, [mesh-devices.md](mesh-devices.md#the-gateway-target-side)).
+
+Turning the setting off on a target refuses new tasks and probes (`409 placement.off`) at once. A
+task it already runs goes on to its end: its status, its delivery and its stop still answer.
+
+**Only the person places.** A graph launched by a chat's token, or by another device through the
+gateway (`POST /orchestrations`, a relaunch or a template's launch), is marked `noPlacement`: no task
+of it is placed automatically, and one that pins a `device` is refused (`403 placement.not-allowed`).
+A graph another device placed here (`placedFrom`) is never placed again either, so a task moves one
+hop at most.
 
 ## Capacity
 
@@ -61,6 +70,11 @@ whether it accepts tasks.
 - **Who is asked.** `worthAsking` picks, before any request, the devices that could beat this one
   (or whose capacity was not reported yet), best first, at most three (`MAX_PROBES`). An idle entry
   asks nobody.
+- **Public projects.** A project whose `origin` anyone can read without signing in is never placed
+  unpinned: the base and the result are pushed there (below). Whether it is public is one anonymous
+  `git ls-remote` over https with no credential helper, remembered for an hour; a local path, a
+  `file:` URL or any failure reads as not public. A pin is the person's explicit choice and still
+  places it.
 - **Pinned.** A task's `device` (a new optional field of `OrchestrationTaskSpec`, the device's id or
   its name) goes to that device whatever its room: a full device takes it and it waits there for a
   place, as it would here. A pin that names this device runs here. A pin that cannot run there fails
@@ -97,18 +111,28 @@ entry: prepare the worktree (dependencies merged) ── push HEAD → origin re
    the base into it and checks it is the commit named. It then runs the task as an orchestration of
    its own (`Orchestrator.createPlaced`): one task, a worktree from that base, the entry graph's
    model, effort, permission mode, allowed tools and attempts, the task's limits, and a prompt made
-   of the dependencies' results and the task's own. The orchestration carries `placedFrom` (the
-   entry device, its graph and task), shows in the target's list, and delivers its branch instead of
+   of the dependencies' results and the task's own. The request is held to a launch's own checks:
+   limits are finite numbers above zero (`normalizeLimits`), the task goes through `cleanTask`, and
+   the daily spend cap refuses it as it would a launch (`409 spend-cap`). The graph's guard override
+   travels, but the target keeps only what tightens its own settings (`tighteningOnly`: a rule or
+   the guard switched on, never off), so the task runs under the stricter of the two. The
+   orchestration carries `placedFrom` (the entry device, named as the target's own device list names
+   it, never as the request says), shows in the target's list, and delivers its branch instead of
    integrating one. The target chooses the directory, never the caller. A retried request with the
-   same id answers the task already taken (`200`), and two at once make one graph.
+   same id answers the task already taken (`200`), and two at once make one graph; another device
+   asking for that id is answered `404`.
+   - **Bounds.** One device has at most 8 placed graphs running or waiting on a target and 200 kept
+     there (`429 placement.too-many`); a target fetches two bases at once with 16 waiting, and
+     answers `503 placement.busy` past that.
 3. **Following it.** The entry reads `GET /placement/tasks/<id>` every 3 s and keeps the task's
    `placement` up to date: the device, why it was chosen, the remote orchestration and chat ids
    (open them through `/api/forward/<device>/api/…`: the chat's transcript is the task's log), its
    status there and when it last answered. The task's cost there counts in the graph's total here;
    the spend ledger is the target's.
 4. **The result.** When the task completed there, the entry asks `POST …/deliver`. The target pushes
-   the task's branch head (the base when the worker changed nothing) to
-   `refs/claudio/placement/<id>/result`. The entry fetches it, checks it is the commit the target
+   the task's branch head to `refs/claudio/placement/<id>/result`; a worker that changed nothing
+   left no branch, and the target answers `409 placement.no-result`, after which the task completes
+   here at its base. The entry fetches it, checks it is the commit the target
    named, fast-forwards the task's branch in its own worktree, and drops both refs here and on the
    remote. From there the task is completed like a local one: its dependants merge its branch and
    the integration takes it in.
@@ -117,7 +141,15 @@ entry: prepare the worktree (dependencies merged) ── push HEAD → origin re
    retry here places it again. One stopped on the target is stopped here.
 
 **Stopping** the graph here stops the task there (`POST …/stop`). A graph stopped while the target
-was taking the task stops it as soon as the answer arrives.
+was taking the task stops it as soon as the answer arrives. The stop is owed (`stopOwed`) until the
+target acknowledges it: it is sent again every 30 s, including after a restart and while the device
+is off, and given up only when the device no longer knows the task or is no longer the person's.
+
+**The refs end with the task.** Every way a placement ends deletes both refs here and on the remote,
+retried every 30 s until the remote has neither (`refsCleared`): delivered, failed or stopped there,
+stopped here, lost, a start that failed after the push, and a task that came back to run here. A
+later placement of the same task keeps the earlier one's debts (`previousPlacements`) until paid. The
+target deletes its copy of the base once it delivered, stopped, or failed to take the task.
 
 **A device that goes off mid-task.** The daemon's `device-offline`, `device-revoked`,
 `no-such-device` or `not-enrolled`, a `404` from the target, or ten reads in a row with no answer
@@ -127,8 +159,14 @@ dependants are blocked and the graph waits for a person. `POST /orchestrations/:
 runs it here, in its worktree, from the base.
 
 **A restart of the entry** keeps a task running there as running, and `recover()` follows it again.
-One that was being handed over when the restart came is `lost`, since whether the target took it is
-not known.
+One that was being handed over when the restart came is `lost` and owes the target a stop, since
+whether the target took it is not known; `recover()` also finishes every stop and ref deletion still
+owed.
+
+**What is audited.** On the entry, every decision that moves a task or names a device, every push of
+a base and every deletion of refs on the remote is a row of the audit with actor `claudio`. On the
+target every `/placement/*` write is audited as `device:<id>` by the API, and so is every read of a
+task (`GET /placement/tasks/:id` is a sensitive read).
 
 ## The routes
 
@@ -148,12 +186,24 @@ task another device placed reads as `404 placement.not-found`. The codes are in
 
 ## Threat model
 
-- Nothing new reaches a device: a device actor could already create an orchestration on another
-  device through the gateway (`POST /orchestrations`). Placement narrows that path: the target picks
-  its own clone and a worktree in it, the entry names neither, and the target's own setting must be
-  on.
-- The remote sees two refs per task for as long as the task runs. Whoever can read the repository
-  can read them, as a branch; they hold the same code the task's branch would.
+- **One hop.** A placed graph is never placed again, and a graph a chat's token or another device
+  launched neither pins nor is placed. Without this, a device could reach a third through the second
+  (A has B place a task on C, which the gateway's own one-hop rule refuses), and a chat could reach
+  another device, which the gateway refuses to a chat's token.
+- **Guards.** A placed task runs under the target's own guard settings plus whatever the graph's
+  override tightens. A graph's loosening never travels: the person loosens a device's guards on that
+  device.
+- **Nothing else new reaches a device**: the person through a device could already create an
+  orchestration on another through the gateway. Placement narrows that path: the target picks its
+  own clone and a worktree in it, the entry names neither, the target's own setting must be on, and
+  a device is bounded in what it may have running there.
+- **What is published.** The base (the task's starting point: the commit the graph started from, with
+  its dependencies' work merged in, which may hold commits never pushed anywhere) and the result (the
+  task's work) are pushed to the project's `origin`. Whoever can read that repository can fetch them
+  while the refs exist. **Deleting a ref does not withdraw what it pointed at**: a host keeps the
+  objects, and GitHub, for one, serves a commit by its id long after no ref names it, until it
+  collects garbage, which no one controls from here. So an unpinned task is never placed when
+  `origin` is public, and pinning a task of a public project publishes its work.
 - What the threat model of [mesh-devices.md](mesh-devices.md#threat-model) says of a compromised
   device holds unchanged.
 
@@ -161,18 +211,29 @@ task another device placed reads as `404 placement.not-found`. The codes are in
 
 - `packages/core/test/placement-policy.test.ts`: the policy (staying while there is room, the device
   with most room, every way a device is not a candidate, the fallback, pins by name and id and every
-  refusal, who is asked, headroom), the setting's file, and the target's refusals (only devices, off,
-  a request checked field by field, no clone, another device's task unknown).
+  refusal, who is asked, headroom), the setting's file, and the target's refusals (only devices, off
+  with 409, a request checked field by field, limits held to a launch's checks, no clone, another
+  device's task unknown, the bounds per device, no result instead of the base); only tightening
+  guards travel; a remote status checked against the task asked about; a placed task's read
+  audited; a public project not placed unpinned, and every decision audited.
+- `packages/core/test/placement-orchestrator.test.ts`: against a placer that records its calls, a
+  placed graph and one a chat or another device launched are never placed and pin nothing; a device
+  that could not take a task leaves it here, told to stop, its refs deleted; a hand-over a restart
+  cut is told to stop, again after the device was off, and its refs deleted.
 - `packages/core/test/placement-devices.test.ts`: two whole cores behind fake daemons that forward to
   each other, a local bare repository as the remote and a clone per device. A pinned task runs on B
   and its dependant on A builds on it, the integration holds both, the refs are gone from the remote;
-  a stop on A stops B's graph; with placement off a task runs here and a pinned one fails saying so;
-  an unknown device; B shut down mid-task leaves the task interrupted naming B, and a retry runs it
-  on A.
+  a stop on A stops B's graph and leaves no ref on the remote nor in B's clone; a graph's tightening
+  guards reach B and its loosening does not; B names A from its own list, and another device asking
+  for a task A's is being taken learns nothing; with placement off a task runs here and a pinned one fails saying so;
+  an unknown device; B shut down mid-task leaves the task interrupted naming B, A deletes its refs,
+  and a retry runs it on A.
 - `apps/api/test/mesh-placement.test.ts`: the same through the routes and the gateway, both wrappers
   asking for the owner's token: the setting's routes, the owner's own token refused on
   `/placement/*`, a probe through the gateway and `/me/placement` refused to it, and a pinned task
-  run on B whose audit names A for every write, its chat opened from A.
+  run on B whose audit names A for every write, its chat opened from A; a graph launched through
+  the gateway, and one launched with a chat's token, refused a pin (`403 placement.not-allowed`)
+  and never placed.
 
 ## Not done yet
 
