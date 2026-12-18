@@ -1,9 +1,9 @@
 //! The daemon: one iroh endpoint, the person's identity, sessions with their other devices,
-//! presence, enrolment and the person's profile. The RPC layer ([`crate::rpc`]) calls
-//! [`Daemon::call`].
+//! presence, enrolment, the person's profile and the shared projects' logs. The RPC layer
+//! ([`crate::rpc`]) calls [`Daemon::call`].
 //!
-//! Locks are `std::sync::Mutex` and are never held across an `.await`. `profile` is a leaf: no other
-//! lock is taken while it is held.
+//! Locks are `std::sync::Mutex` and are never held across an `.await`. `profile` and `projects` are
+//! leaves: no other lock is taken while one is held.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -25,6 +25,7 @@ use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, en
 use crate::forward::{self, FORWARD_ALPN, Forwarding};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
 use crate::profile::{self, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item};
+use crate::project::{self, Projects, members::TicketPeer, op::H};
 use crate::recovery::{self, Kdf};
 use crate::state::{KnownAddrs, StateFile, Store};
 use crate::wire::{
@@ -255,6 +256,8 @@ pub struct Daemon {
     ping_n: AtomicU64,
     last_seen: Mutex<HashMap<String, u64>>,
     profile: Mutex<Profile>,
+    /// Shared projects: membership chains, op logs and projections. A leaf lock, like `profile`
+    projects: Mutex<Projects>,
     /// Forwarding between my devices, and the status (capacity, API range) they exchange
     pub(crate) fwd: Forwarding,
 }
@@ -268,6 +271,7 @@ impl Daemon {
             None => None,
         };
         let profile = Profile::from_file(store.load_json::<ProfileFile>(PROFILE_FILE)?);
+        let projects = Projects::open(&cfg.data_dir);
         let (events, _) = broadcast::channel(1024);
         let id = Identity {
             device_sk: None,
@@ -297,6 +301,7 @@ impl Daemon {
             ping_n: AtomicU64::new(0),
             last_seen: Mutex::new(HashMap::new()),
             profile: Mutex::new(profile),
+            projects: Mutex::new(projects),
         }))
     }
 
@@ -356,6 +361,7 @@ impl Daemon {
             "profile.setSwitches" => self.profile_set_switches(params(p)?),
             "profile.confirm" => self.profile_confirm(params(p)?),
             "capacity.report" => self.capacity_report(params(p)?),
+            m if m.starts_with("project.") => self.project_call(m, p),
             "forward.open" | "forward.accept" => Err(RpcError::app(
                 "bad-params",
                 format!("{method} is the first request of a connection of its own"),
@@ -1838,6 +1844,82 @@ impl Daemon {
         for p in peers.values() {
             p.send(Out::Frame(frame_for()));
         }
+    }
+
+    // ---- shared projects --------------------------------------------------------------------
+
+    /// What the project methods need of the identity, taken apart from the projects' lock.
+    fn project_me(&self) -> Result<project::Me, RpcError> {
+        let id = self.id.lock().unwrap();
+        let sk = id
+            .device_sk
+            .clone()
+            .ok_or_else(|| RpcError::app("locked", "load this device's key first (identity.load)"))?;
+        let (cert, list) = match (&id.cert, &id.list) {
+            (Some(cert), Some(list)) if !id.revoked() => (cert.clone(), list),
+            _ => return Err(RpcError::app("not-enrolled", "this device is not enrolled")),
+        };
+        let device = pk_hex(&sk.public());
+        let view = list.view();
+        // An invite names this person's devices, this one first, where they were last reachable
+        let mine = self.my_addrs();
+        let mut peers =
+            vec![TicketPeer { device: H::new(device.clone()), addrs: mine.addrs, relay: mine.relay }];
+        for d in view.devices.values().filter(|d| d.revoked.is_none() && d.device != device) {
+            let k = id.known.get(&d.device).cloned().unwrap_or_default();
+            peers.push(TicketPeer { device: H::new(d.device.clone()), addrs: k.addrs, relay: k.relay });
+        }
+        Ok(project::Me {
+            device_sk: sk,
+            device,
+            cert,
+            person: list.person().to_string(),
+            person_name: view.person_name.clone(),
+            person_sk: id.person_sk.clone(),
+            peers,
+        })
+    }
+
+    fn project_call(&self, method: &str, p: Value) -> RpcResult {
+        let me = self.project_me();
+        let (answer, changed) =
+            self.projects.lock().unwrap().call(method, p, me.as_ref().map_err(Clone::clone), now_ms())?;
+        if let Some(c) = changed {
+            self.project_changed(&c);
+        }
+        Ok(answer)
+    }
+
+    /// `project.changed`: a project's projection or membership changed here (a local write, ops or
+    /// entries from elsewhere).
+    pub(crate) fn project_changed(&self, c: &project::Changed) {
+        self.emit("project.changed", c.json());
+    }
+
+    /// Ops and membership entries of a project from a peer, a git ref or anywhere else: checked,
+    /// stored and projected, and the change announced. `None` when the project is not held here.
+    pub fn project_ingest(
+        &self,
+        project: &str,
+        entries: Vec<project::members::Entry>,
+        ops: Vec<project::op::Op>,
+    ) -> Option<project::Ingest> {
+        let (rep, changed) = {
+            let mut all = self.projects.lock().unwrap();
+            let p = all.get_mut(project)?;
+            let mut rep = p.merge_entries(entries);
+            let more = p.ingest(ops);
+            rep.added.extend(more.added);
+            rep.refused.extend(more.refused);
+            rep.items.extend(more.items);
+            rep.fallback |= more.fallback;
+            let changed = project::Changed::of(p, &rep);
+            (rep, changed)
+        };
+        if let Some(c) = changed {
+            self.project_changed(&c);
+        }
+        Some(rep)
     }
 
     // ---- profile --------------------------------------------------------------------------

@@ -1,0 +1,360 @@
+//! The deterministic projection of a project's ops into items, the channel and messages (plan §7.2).
+//!
+//! It depends only on the set of ops held and the membership chain, never on the order they came
+//! in: every rule below commutes.
+//!
+//! - **Fields** are last-writer-wins on `(hlc, device id, op id)`; every write is kept as the item's
+//!   history. Two writes of one field by different devices within [`CONFLICT_WINDOW_MS`] with
+//!   different values are shown as a conflict beside the winner (plan §7.6c: clocks drift by up to a
+//!   second, so a silent winner that close would be a guess).
+//! - **Order** is the `rank` field, set by `item.create` and `item.move`; ties break by item id.
+//! - **Comments, posts and messages** are append-only, ordered by clock.
+//! - **Claims** are last-writer-wins per item, device and chat between `claim` and `release`; their
+//!   expiry is shown, not applied, so the projection does not depend on the time it is read.
+//! - **Validation when applied** ([`verdict`]): an op counts only if its person was a member at the
+//!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done. An
+//!   authentic op that fails is kept in the log and left out here.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use super::hlc::Hlc;
+use super::members::Chain;
+use super::op::{Body, Op};
+
+/// Two writes of one field this close are a conflict the person sees
+pub const CONFLICT_WINDOW_MS: u64 = 2_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Effective,
+    /// Kept in the log, left out of the projection for good (unless the chain itself changes)
+    Excluded(&'static str),
+    /// Kept in the log, left out until the membership entry it names arrives
+    Waiting(&'static str),
+}
+
+impl Verdict {
+    pub fn json(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Verdict::Effective => ("effective", None),
+            Verdict::Excluded(r) => ("excluded", Some(r)),
+            Verdict::Waiting(r) => ("waiting", Some(r)),
+        }
+    }
+}
+
+/// Whether an authentic op counts, against the membership chain at the point it names.
+pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
+    if matches!(op.body, Body::Device { .. }) {
+        return Verdict::Effective;
+    }
+    let Some(pos) = chain.position_of(&op.members.0) else {
+        return Verdict::Waiting("unknown-members-entry");
+    };
+    let st = chain.standing(&op.person.0, pos);
+    let Some(role) = st.role else { return Verdict::Excluded("not-a-member") };
+    if let Some(rm) = st.removal_after {
+        let seen = rm.heads.get(&op.device.0).is_some_and(|s| op.seq <= *s);
+        if !seen && op.at >= rm.at {
+            return Verdict::Excluded("after-removal");
+        }
+    }
+    if !role.writes() {
+        return Verdict::Excluded("viewer");
+    }
+    if op.chat.is_some() && op.sets_done() {
+        return Verdict::Excluded("done-by-a-chat");
+    }
+    Verdict::Effective
+}
+
+/// The order of last-writer-wins and of every list: clock, then device, then op id.
+type Key = (Hlc, String, String);
+
+#[derive(Clone, Debug)]
+struct Author {
+    person: String,
+    device: String,
+    chat: Option<String>,
+}
+
+impl Author {
+    fn of(op: &Op) -> Self {
+        Author { person: op.person.0.clone(), device: op.device.0.clone(), chat: op.chat.clone() }
+    }
+
+    fn json(&self) -> Value {
+        json!({"person": self.person, "device": self.device, "chat": self.chat})
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Write {
+    value: String,
+    author: Author,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ItemAcc {
+    created: Option<(Key, Author)>,
+    /// Every write of every field, `rank` included, by key
+    fields: BTreeMap<String, BTreeMap<Key, Write>>,
+    comments: BTreeMap<Key, (Author, String)>,
+}
+
+#[derive(Clone, Debug)]
+struct ClaimReg {
+    key: Key,
+    claim: Option<(Option<String>, u64)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Projection {
+    items: BTreeMap<String, ItemAcc>,
+    channel: BTreeMap<Key, (Author, String)>,
+    messages: BTreeMap<Key, (Author, String, Option<String>, String)>,
+    claims: BTreeMap<(String, String, Option<String>), ClaimReg>,
+    pub effective: usize,
+    pub excluded: usize,
+    pub waiting: usize,
+}
+
+fn parse(v: &str) -> Value {
+    serde_json::from_str(v).unwrap_or(Value::Null)
+}
+
+impl Projection {
+    /// Counts an op under its verdict, and applies it when it is effective. Returns the item it
+    /// changed, if any.
+    pub fn apply(&mut self, op: &Op, id: &str, v: Verdict) -> Option<String> {
+        match v {
+            Verdict::Effective => self.effective += 1,
+            Verdict::Excluded(_) => {
+                self.excluded += 1;
+                return None;
+            }
+            Verdict::Waiting(_) => {
+                self.waiting += 1;
+                return None;
+            }
+        }
+        let key: Key = (op.at, op.device.0.clone(), id.to_string());
+        let author = Author::of(op);
+        let write = |acc: &mut ItemAcc, field: &str, value: String| {
+            acc.fields
+                .entry(field.to_string())
+                .or_default()
+                .insert(key.clone(), Write { value, author: author.clone() });
+        };
+        match &op.body {
+            Body::Device { .. } => None,
+            Body::ItemCreate { fields, rank } => {
+                let acc = self.items.entry(id.to_string()).or_default();
+                acc.created = Some((key.clone(), author.clone()));
+                for (f, v) in fields {
+                    write(acc, f, v.clone());
+                }
+                write(acc, "rank", json!(rank).to_string());
+                Some(id.to_string())
+            }
+            Body::ItemSet { item, field, value } => {
+                write(self.items.entry(item.0.clone()).or_default(), field, value.clone());
+                Some(item.0.clone())
+            }
+            Body::ItemMove { item, rank, status, .. } => {
+                let acc = self.items.entry(item.0.clone()).or_default();
+                write(acc, "rank", json!(rank).to_string());
+                if let Some(s) = status {
+                    write(acc, "status", json!(s).to_string());
+                }
+                Some(item.0.clone())
+            }
+            Body::ItemComment { item, text } => {
+                self.items.entry(item.0.clone()).or_default().comments.insert(key, (author, text.clone()));
+                Some(item.0.clone())
+            }
+            Body::Claim { item, branch, ttl_ms } => {
+                self.claim(item.0.clone(), &author, key, Some((branch.clone(), *ttl_ms)));
+                Some(item.0.clone())
+            }
+            Body::Release { item } => {
+                self.claim(item.0.clone(), &author, key, None);
+                Some(item.0.clone())
+            }
+            Body::Post { text } => {
+                self.channel.insert(key, (author, text.clone()));
+                None
+            }
+            Body::Message { to, to_chat, text } => {
+                self.messages.insert(key, (author, to.0.clone(), to_chat.clone(), text.clone()));
+                None
+            }
+        }
+    }
+
+    fn claim(&mut self, item: String, author: &Author, key: Key, claim: Option<(Option<String>, u64)>) {
+        let slot = (item, author.device.clone(), author.chat.clone());
+        match self.claims.get(&slot) {
+            Some(old) if old.key >= key => {}
+            _ => {
+                self.claims.insert(slot, ClaimReg { key, claim });
+            }
+        }
+    }
+
+    /// Whether an item was created by an op that counts.
+    pub fn has_item(&self, item: &str) -> bool {
+        self.items.get(item).is_some_and(|a| a.created.is_some())
+    }
+
+    fn winner<'a>(acc: &'a ItemAcc, field: &str) -> Option<(&'a Key, &'a Write)> {
+        acc.fields.get(field).and_then(|w| w.iter().next_back())
+    }
+
+    /// The item's value of one field, as JSON.
+    pub fn field(&self, item: &str, field: &str) -> Option<Value> {
+        let acc = self.items.get(item)?;
+        Self::winner(acc, field).map(|(_, w)| parse(&w.value))
+    }
+
+    /// The items of one status column in order, `(rank, id)`: what a move works its rank out from.
+    pub fn column(&self, status: Option<&str>) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .items
+            .iter()
+            .filter(|(_, a)| a.created.is_some())
+            .filter(|(_, a)| {
+                status.is_none_or(|s| {
+                    Self::winner(a, "status").map(|(_, w)| parse(&w.value)) == Some(Value::String(s.into()))
+                })
+            })
+            .filter_map(|(id, a)| {
+                let rank = Self::winner(a, "rank")
+                    .and_then(|(_, w)| parse(&w.value).as_str().map(str::to_string))?;
+                Some((rank, id.clone()))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn conflicts(acc: &ItemAcc) -> Vec<Value> {
+        let mut out = Vec::new();
+        for (field, writes) in &acc.fields {
+            let Some((wk, w)) = writes.iter().next_back() else { continue };
+            let rival = writes
+                .iter()
+                .rev()
+                .skip(1)
+                .take_while(|(k, _)| wk.0.at_ms - k.0.at_ms <= CONFLICT_WINDOW_MS)
+                .find(|(_, x)| x.author.device != w.author.device && x.value != w.value);
+            if let Some((k, x)) = rival {
+                out.push(json!({
+                    "field": field,
+                    "value": parse(&x.value),
+                    "by": x.author.json(),
+                    "atMs": k.0.at_ms,
+                    "op": k.2,
+                }));
+            }
+        }
+        out
+    }
+
+    /// Every write of one item, oldest first: its history.
+    pub fn history(&self, item: &str) -> Vec<Value> {
+        let Some(acc) = self.items.get(item) else { return Vec::new() };
+        let mut all: Vec<(&Key, &str, &Write)> =
+            acc.fields.iter().flat_map(|(f, ws)| ws.iter().map(move |(k, w)| (k, f.as_str(), w))).collect();
+        all.sort_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(b.1)));
+        all.into_iter()
+            .map(|(k, f, w)| {
+                json!({"op": k.2, "field": f, "value": parse(&w.value), "by": w.author.json(), "atMs": k.0.at_ms})
+            })
+            .collect()
+    }
+
+    /// The projection as JSON, the same on every device that holds the same ops and chain.
+    pub fn to_json(&self) -> Value {
+        let mut items: Vec<(String, String, Value)> = Vec::new();
+        for (id, acc) in &self.items {
+            let Some((ck, cauthor)) = &acc.created else { continue };
+            let mut fields = serde_json::Map::new();
+            let mut updated = ck.0.at_ms;
+            for (f, ws) in &acc.fields {
+                if let Some((k, w)) = ws.iter().next_back() {
+                    updated = updated.max(k.0.at_ms);
+                    if f != "rank" {
+                        fields.insert(f.clone(), parse(&w.value));
+                    }
+                }
+            }
+            let rank = Self::winner(acc, "rank")
+                .and_then(|(_, w)| parse(&w.value).as_str().map(str::to_string))
+                .unwrap_or_default();
+            let comments: Vec<Value> = acc
+                .comments
+                .iter()
+                .map(|(k, (a, t))| json!({"op": k.2, "by": a.json(), "atMs": k.0.at_ms, "text": t}))
+                .collect();
+            let claims: Vec<Value> = self
+                .claims
+                .range((id.clone(), String::new(), None)..)
+                .take_while(|((i, _, _), _)| i == id)
+                .filter_map(|((_, device, chat), reg)| {
+                    let (branch, ttl) = reg.claim.as_ref()?;
+                    Some(json!({
+                        "device": device,
+                        "chat": chat,
+                        "branch": branch,
+                        "atMs": reg.key.0.at_ms,
+                        "expiresMs": reg.key.0.at_ms.saturating_add(*ttl),
+                        "op": reg.key.2,
+                    }))
+                })
+                .collect();
+            let item = json!({
+                "id": id,
+                "rank": rank,
+                "fields": fields,
+                "createdBy": cauthor.json(),
+                "createdMs": ck.0.at_ms,
+                "updatedMs": updated,
+                "conflicts": Self::conflicts(acc),
+                "comments": comments,
+                "claims": claims,
+            });
+            items.push((rank, id.clone(), item));
+        }
+        items.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        let channel: Vec<Value> = self
+            .channel
+            .iter()
+            .map(|(k, (a, t))| json!({"op": k.2, "by": a.json(), "atMs": k.0.at_ms, "text": t}))
+            .collect();
+        let messages: Vec<Value> = self
+            .messages
+            .iter()
+            .map(|(k, (a, to, to_chat, t))| {
+                json!({"op": k.2, "by": a.json(), "to": to, "toChat": to_chat, "atMs": k.0.at_ms, "text": t})
+            })
+            .collect();
+        json!({
+            "items": items.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>(),
+            "channel": channel,
+            "messages": messages,
+        })
+    }
+
+    /// The BLAKE3 hash of [`Projection::to_json`]: equal on two devices exactly when they show the same.
+    pub fn hash(&self) -> String {
+        blake3::hash(&serde_json::to_vec(&self.to_json()).expect("JSON encodes")).to_hex().to_string()
+    }
+
+    /// The items an op set may have touched, for the change event.
+    pub fn items_of(ops: &[(Op, String)]) -> BTreeSet<String> {
+        ops.iter().filter_map(|(op, id)| op.item(id)).collect()
+    }
+}
