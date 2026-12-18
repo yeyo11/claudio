@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -245,7 +245,10 @@ test('reapStrays ends the tree a previous server left, and leaves a pid the syst
   const reused = spawn('sleep', ['1005'], { stdio: 'ignore' });
   spawned.push(stray, reused);
   await until('both started', () => alive(stray.pid as number) && alive(reused.pid as number));
-  const dead = 4_000_000;
+  // A server pid nothing holds now: a fixed high one was alive on a busy host (pid_max 4194304)
+  // and owned the rows, so nothing was reaped
+  let dead = 4_000_000;
+  while (existsSync(`/proc/${String(dead)}`)) dead++;
   const row = (id: string, pid: number, started: number, serverPid: number) => {
     ctx.store.startSession({ id, scope: { kind: 'project', projectId: 'p1', worktree: null }, cwd: '/', shell: '/bin/sh', actor: 'local', client: 'local', serverPid, startedAt: new Date().toISOString() });
     ctx.store.setProcess(id, pid, started);

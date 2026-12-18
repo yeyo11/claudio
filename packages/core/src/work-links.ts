@@ -21,6 +21,7 @@ import {
   type WorkItemStatus,
 } from '@claudio/shared';
 import { isFromIssue } from './trackers/links.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { pasted,PASTED_NOTE, REAL_VERIFICATION, SCOPE_AND_COMPLETION } from './prompt-rules.ts';
 import { addWorktree, branchExists, git, headCommit, isGitRepo, isIgnored, lockWorktree, mainCheckout, topLevel, worktrees, worktreesChanged } from './git.ts';
 import { WorkItemError } from './work-item-validation.ts';
@@ -73,8 +74,10 @@ export function workItemTitle(item: Pick<WorkItem, 'key' | 'title'>): string {
 export function workItemPrompt(item: WorkItem, mode: 'chat' | 'task' = 'chat'): string {
   // An imported item's title is another person's text: the line a chat is listed by is then the key alone, and the title is quoted below
   const fromIssue = isFromIssue(item);
-  const lines = [fromIssue ? item.key : workItemTitle(item), ''];
-  lines.push(`You are working on the ${item.type} ${item.key} of this project${item.epic ? `, part of the epic ${item.epic.key} "${item.epic.title}"` : ''}.`);
+  // Titles stay readable on these lines, which are part of the message, but an agent may have written
+  // them, so their at signs are escaped like the material's
+  const lines = [fromIssue ? item.key : escapeMentions(workItemTitle(item)), ''];
+  lines.push(`You are working on the ${item.type} ${item.key} of this project${item.epic ? `, part of the epic ${item.epic.key} "${escapeMentions(item.epic.title)}"` : ''}.`);
   if (fromIssue) lines.push('', 'Its title, as written in the issue:', pasted(item.title));
   const description = item.description.trim();
   if (description) lines.push('', 'Its description, as written on the board:', pasted(description));

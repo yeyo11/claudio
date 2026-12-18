@@ -182,10 +182,12 @@ import { projectScope, userScope, type ConfigScope } from './config/scope.ts';
 import { Plugins } from './plugins.ts';
 import { UploadStore } from './uploads.ts';
 export { UPLOAD_LIMITS } from './uploads.ts';
+export { escapeMentions, jsonForPrompt, unescapeMentions } from './prompt-data.ts';
 import { MemoryStore } from './memory.ts';
 import { JournalService } from './journal.ts';
 import { listParam, MemoryIndex, MemorySearchError, type MemorySearchQuery } from './memory-search/index.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { PASTED_NOTE } from './prompt-rules.ts';
 import { LessonService } from './lessons/service.ts';
 import { LessonStore } from './lessons/store.ts';
@@ -2947,7 +2949,9 @@ export class Core {
     const record = this.requireProject(projectId);
     const doc = this.projectDocs.find(projectId, docId);
     if (!existsSync(record.path)) throw new ProjectDocsError(`the project's directory ${record.path} is missing`, 409);
-    const lead = language === 'es' ? `Hablemos del documento «${doc.title}»` : `Let's talk about the document "${doc.title}"`;
+    // The title is the document's, which anyone it is shared with may have written
+    const title = escapeMentions(doc.title);
+    const lead = language === 'es' ? `Hablemos del documento «${title}»` : `Let's talk about the document "${title}"`;
     const prompt = [
       lead,
       `The document lives in Claude Docs: ${doc.url}`,
