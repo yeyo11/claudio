@@ -355,6 +355,53 @@ export interface MeshProjectLog {
   history: MeshProjectHistoryEntry[] | null;
 }
 
+/** What one round of a project's git refs did (`project.sync`) */
+export interface MeshProjectSyncReport {
+  project: string;
+  /** Other devices' refs that moved and were read */
+  refs: number;
+  batches: number;
+  /** Batches not sealed to this device: written before it was known, or after its person left */
+  unreadable: number;
+  /** Batches that did not open or decode */
+  bad: number;
+  /** Ops and membership entries new here */
+  ops: number;
+  entries: number;
+  refused: number;
+  /** This device's ref got a new batch */
+  pushed: boolean;
+  /** The ref was started over, its whole log sealed to a larger audience */
+  rerooted: boolean;
+  /** The devices this device's batches are sealed to */
+  sealedTo: number;
+  tip: string | null;
+  hash: string;
+}
+
+/** A live session with a member's device (`project.syncStatus`) */
+export interface MeshProjectPeer {
+  device: string;
+  person: string;
+  name: string;
+  sinceMs: number;
+  dialledUs: boolean;
+}
+
+export interface MeshProjectSyncStatus {
+  project: string;
+  remote: string | null;
+  live: MeshProjectPeer[];
+  git: {
+    tip: string | null;
+    sealedTo: number;
+    /** Devices of members this device has heard of */
+    known: number;
+    /** The last round since the daemon started: its report when `ok`, else `{reason, message}` */
+    last: { atMs: number; ok: boolean; report: unknown } | null;
+  };
+}
+
 /** One request of `project.append`; `member.*` need the owner's person key and no chat */
 export type MeshProjectAppend =
   | { type: 'item.create'; fields?: Record<string, unknown> }
@@ -427,6 +474,9 @@ export interface MeshMethods {
   'project.state': { params: { project: string }; result: MeshProjectState };
   'project.members': { params: { project: string }; result: MeshProjectMembers };
   'project.log': { params: { project: string; device?: string; item?: string; afterSeq?: number; limit?: number }; result: MeshProjectLog };
+  /** One round of the project's git refs now: fetch, read, then push this device's new batch */
+  'project.sync': { params: { project: string }; result: MeshProjectSyncReport };
+  'project.syncStatus': { params: { project: string }; result: MeshProjectSyncStatus };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -483,6 +533,9 @@ export type MeshErrorReason =
   | 'bad-ticket'
   | 'ticket-expired'
   | 'not-invitee'
+  | 'no-remote'
+  | 'bad-remote'
+  | 'git-failed'
   // Forwarding (forward.ts): before the request leaves, or as the answer's error frame
   | 'device-revoked'
   | 'bad-path'
@@ -763,6 +816,34 @@ const isProjectLog = shape<MeshProjectLog>({
   history: nullable(arrayOf(shape<MeshProjectHistoryEntry>({ op: isString, field: isString, value: isUnknown, by: isProjectAuthor, atMs: isNumber }))),
 });
 
+const isProjectSyncReport = shape<MeshProjectSyncReport>({
+  project: isString,
+  refs: isNumber,
+  batches: isNumber,
+  unreadable: isNumber,
+  bad: isNumber,
+  ops: isNumber,
+  entries: isNumber,
+  refused: isNumber,
+  pushed: isBoolean,
+  rerooted: isBoolean,
+  sealedTo: isNumber,
+  tip: nullable(isString),
+  hash: isString,
+});
+
+const isProjectSyncStatus = shape<MeshProjectSyncStatus>({
+  project: isString,
+  remote: nullable(isString),
+  live: arrayOf(shape<MeshProjectPeer>({ device: isString, person: isString, name: isString, sinceMs: isNumber, dialledUs: isBoolean })),
+  git: shape<MeshProjectSyncStatus['git']>({
+    tip: nullable(isString),
+    sealedTo: isNumber,
+    known: isNumber,
+    last: nullable(shape<{ atMs: number; ok: boolean; report: unknown }>({ atMs: isNumber, ok: isBoolean, report: isUnknown })),
+  }),
+});
+
 const isProjectAppended = shape<MeshProjectAppended>({
   type: oneOf('item.create', 'item.set', 'item.move', 'item.comment', 'claim', 'release', 'post', 'message', 'member.remove', 'member.role'),
   op: optional(isString),
@@ -804,6 +885,8 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'project.state': isProjectState,
   'project.members': isProjectMembers,
   'project.log': isProjectLog,
+  'project.sync': isProjectSyncReport,
+  'project.syncStatus': isProjectSyncStatus,
 };
 
 /**
