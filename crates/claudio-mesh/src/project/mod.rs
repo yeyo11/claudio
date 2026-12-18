@@ -5,12 +5,17 @@
 //! This module holds the data and its checks; moving ops between devices (iroh, git refs) builds on
 //! [`Project::ingest`], [`Project::merge_entries`], [`Project::heads`] and [`Project::missing_for`].
 
+pub mod git;
 pub mod hlc;
+pub mod live;
 pub mod members;
 pub mod op;
 pub mod projection;
 pub mod rank;
+pub mod refs;
+pub mod seal;
 pub mod store;
+pub mod sync;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -212,6 +217,28 @@ impl Project {
     /// Every membership entry held, parents first.
     pub fn entries(&self) -> Vec<Entry> {
         self.chain.entries()
+    }
+
+    /// Every device with a log here: its id, its person, and the certificate its first op carries.
+    pub fn devices(&self) -> Vec<(String, String, Option<DeviceCert>)> {
+        self.logs
+            .iter()
+            .map(|(d, l)| {
+                let cert = match l.ops.first().map(|o| &o.body) {
+                    Some(Body::Device { cert }) => Some(cert.clone()),
+                    _ => None,
+                };
+                (d.clone(), l.person.clone(), cert)
+            })
+            .collect()
+    }
+
+    /// One device's ops after `after_seq`, in seq order.
+    pub fn ops_of(&self, device: &str, after_seq: u64) -> Vec<Op> {
+        self.logs
+            .get(device)
+            .map(|l| l.ops.iter().skip(after_seq as usize).cloned().collect())
+            .unwrap_or_default()
     }
 
     /// Takes ops from anywhere (a peer, a ref, the disk): new, well-formed ops of this project whose
@@ -922,6 +949,9 @@ pub struct Changed {
     pub hash: String,
     pub items: Vec<String>,
     pub rebuilt: bool,
+    /// What was new here, for the sync layer to pass on (not in the event)
+    pub ops: Vec<Op>,
+    pub entries: Vec<Entry>,
 }
 
 impl Changed {
@@ -934,6 +964,8 @@ impl Changed {
             hash: p.hash(),
             items: rep.items.iter().cloned().collect(),
             rebuilt: rep.rebuilt,
+            ops: rep.added.clone(),
+            entries: rep.entries.clone(),
         })
     }
 
@@ -1047,7 +1079,14 @@ impl Projects {
         let proj = Project::new(chain, meta, Some(disk));
         proj.persist_meta();
         let answer = proj.summary_json(Some(&me.person));
-        let changed = Changed { project: id.clone(), hash: proj.hash(), items: Vec::new(), rebuilt: false };
+        let changed = Changed {
+            project: id.clone(),
+            hash: proj.hash(),
+            items: Vec::new(),
+            rebuilt: false,
+            ops: Vec::new(),
+            entries: Vec::new(),
+        };
         self.map.insert(id, proj);
         Ok((answer, Some(changed)))
     }
@@ -1135,7 +1174,14 @@ impl Projects {
         let proj = Project::new(opened.chain, meta, Some(disk));
         proj.persist_meta();
         let answer = proj.summary_json(Some(&me.person));
-        let changed = Changed { project: id.clone(), hash: proj.hash(), items: Vec::new(), rebuilt: false };
+        let changed = Changed {
+            project: id.clone(),
+            hash: proj.hash(),
+            items: Vec::new(),
+            rebuilt: false,
+            ops: Vec::new(),
+            entries: Vec::new(),
+        };
         self.map.insert(id, proj);
         Ok((answer, Some(changed)))
     }
