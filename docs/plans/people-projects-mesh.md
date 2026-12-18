@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-18T23:00:00Z
 tags:
     - plan
     - people
@@ -799,9 +799,11 @@ tests:
 - **Checks**: everything through Sluice's `verify`; before every push of a pull request, the whole
   e2e suite once (`gates: ["e2e"]`, no `extra_args`); CI watched with fail-fast and red checks fixed
   at their cause, never rerun until green.
-- **Merging**: a pull request into `alpha/people-mesh` is merged (squash) when its CI is green **and
-  the owner has approved that pull request** (owner, 2026-12-17: green CI alone is not enough). Never
-  a push to `main` or to `alpha/people-mesh`, and never a merge-train approval.
+- **Merging**: a pull request into `alpha/people-mesh` is merged (squash) by the coordinator once its
+  CI is green (owner, 2026-12-17 afternoon: asking for each one was a bottleneck); only the final
+  alpha→`main` pull request waits for the owner. A pull request that merges `main` into alpha uses a
+  merge commit, so the next one does not replay the same conflicts. Never a push to `main` or to
+  `alpha/people-mesh`, and never a merge-train approval.
 - **The owner is asked** before anything that touches the network of their machines (PC-Yeyo,
   PC-Rati), before any decision this plan leaves to them, and whenever a spike's numbers contradict
   this plan.
@@ -931,6 +933,69 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     force-push or deletion, and admins can bypass.
   - **The S2 scratch repositories still wait for the owner to create them**: the permission
     prompt times out before the owner sees it.
+- **2026-12-17, afternoon.** The owner lets the coordinator merge into `alpha/people-mesh` without
+  asking for each pull request (only alpha→main goes to the owner), and asks that no machine and
+  nobody stays idle: a package Rubén has not started is taken by whoever is free, and he gets
+  another.
+  - **Merged into alpha:** #265 (Collaborators removed), #271 (the daemon; its real-daemon test is
+    skipped in CI until S3 feeds it a binary), #272 (this Outcome), #276 (`main` merged in, with the
+    CI-speed work of 0.21.0, so the CI freeze is over) and #277 (the runner's own tests skip ports
+    another program holds). Worktrees and branches of each were removed on both machines.
+  - **#267 taken by the coordinator** (Rubén had not accepted the invitation yet) and built on
+    PC-Yeyo: PR #281, the core wiring and the person's routes. Rubén's first issue is #278 (the
+    runner's `CLAUDIO_COLLAB_*` leftovers); the *Me* page (#268) follows its design round.
+  - **Running on PC-Rati:** S3 packaging (orchestration `a483ee6a`, Sonnet) and the person's
+    profile of §7.6 (`c4cb0712`, Opus).
+  - **S4 over the LAN done** ([reports/mesh-s4-lan.md](../reports/mesh-s4-lan.md)): sub-millisecond
+    delivery, no loss once an outbox keeps messages until acked, claims freed at TTL + grace after a
+    cut. With Claudio's envelope, 14 of 14 injection samples with tools on did nothing. One finding
+    outside the mesh: the CLI expands `@path` in text written to a chat's stdin, envelope or not,
+    attaching files without a tool call. Since agent messages and other third-party text reach
+    chats today, the fix went to `main` first (#284: every `@` in text that is not the person's own
+    is written as `\u0040`, [decisions/escape-at-mentions.md](../decisions/escape-at-mentions.md)),
+    released as 0.21.2 before this report was published (owner's choice).
+  - **Also merged:** #281 (the core wiring and the person's routes, #267), #283 (the person's
+    profile), #282 (S3: the daemon built, tested and shipped in CI and every package; the real-daemon
+    tests run in CI through `CLAUDIO_MESH_TEST_BIN`, which only they read).
+  - **Running:** the profile wired into Core with its routes (PC-Rati), forwarding between my devices
+    over iroh, phase 2's backend (PC-Rati), and phase 4's core side: claims, the wake policy and the
+    inbox (PC-Yeyo).
+- **2026-12-18.**
+  - **Forwarding (`feat/mesh-forwarding`) and the profile in Core (`feat/mesh-profile-core`) pass
+    every gate and the whole e2e suite on PC-Rati**, after three fixes: the forwarding test's fake
+    daemons left sockets open, so the file never exited (it hung for 240 s); the profile's two new
+    write routes lacked their audit strings, and the module graph and strings snapshot were stale.
+    Both branches are pushed. Their pull requests open after the `main` sync below, so their CI
+    runs with the second CI-speed round.
+  - **`main` (0.21.2) into alpha**, branch `chore/sync-main-into-alpha`: alpha forked before the
+    second CI-speed round, so its pull requests took 8–12 min against 7–8 on `main` (`static` 10 min
+    against 6.5, each e2e shard 7–8 against 4–5), and it lacked the `@` escaping of #284.
+  - **Phase 3's data layer launched on PC-Rati**: orchestration `28771bdd`
+    (`claudio-mesh-phase3-oplog`, Opus, effort high), branch `feat/mesh-oplog` stacked on
+    forwarding. Three tasks in a row: the signed op log, projection and membership chain; git refs
+    with age and live sync over iroh; an independent security review and the gates. It owns
+    `crates/claudio-mesh/**`, the new method types in `packages/core/src/mesh/protocol.ts` and
+    `docs/mesh-projects.md`.
+  - **Merged into alpha:**
+    - #286, `main` 0.21.2 merged in with a merge commit (the next sync replays nothing).
+    - #287, the image and its smoke test moved out of `static`, whose build of the mesh daemon had
+      made it the run's critical path: `static` fell from 9.8 to 6 minutes, and no job now runs
+      past about 6.
+    - #289, forwarding. While it was in CI, a race in enrolment showed up: a refusal from the other
+      device (no window open, rate limited) could beat the request being written and surface as an
+      error of `devices.enrolStart` instead of `enrol.failed`, failing two crate tests about once
+      in three. It now always arrives as `enrol.failed`.
+    - #291, the profile wired into Core with its routes.
+    - #290, phase 4's core side: claims, the wake policy, and the inbox and outbox with no
+      transport yet (docs/mesh-coordination.md).
+    - The worktrees and branches of each were removed on both machines. `feat/mesh-forwarding`
+      stays on the remote until phase 3 merges, since phase 3 is stacked on it.
+  - **Phase 3's data layer (`28771bdd`) finished.**
+    - Merging alpha into it, the crate's own checks found three things no Sluice gate runs: a
+      formatting diff, a clippy error, and a test that read git's English message on a machine
+      whose git speaks Spanish. All three are fixed, and git now runs in the C locale.
+    - Its review task left hardening commits but no record of the review, so an independent review
+      (`1116f4a1`, Opus) runs on PC-Rati before the pull request.
 
 ## Related
 
