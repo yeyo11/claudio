@@ -262,7 +262,7 @@ test('every tracker route is documented with a summary and a tag', async () => {
   const spec = (await app.inject('/openapi.json')).json<{ paths: Record<string, Record<string, { summary?: string; tags?: string[] }>> }>();
   const wanted = (path: string) => path.startsWith('/api/trackers') || path.includes('/tracker') || path.includes('/issues');
   const routes = Object.entries(spec.paths).filter(([path]) => wanted(path));
-  assert.equal(routes.reduce((n, [, methods]) => n + Object.keys(methods).length, 0), 15);
+  assert.equal(routes.reduce((n, [, methods]) => n + Object.keys(methods).length, 0), 17);
   for (const [path, methods] of routes) {
     for (const [method, op] of Object.entries(methods)) {
       assert.ok(op.summary, `${method} ${path} has no summary`);

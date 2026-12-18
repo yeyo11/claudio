@@ -103,7 +103,7 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
         }
         Body::ItemCreate { .. } => {
             let policy = chain.policy_for(pos, &writer);
-            if !policy.agents && op.chat.is_some() {
+            if !policy.agents && super::op::by_agent(op.chat.as_deref()) {
                 return Verdict::Excluded("intake-agents");
             }
             if !policy.may_create(&op.person.0, chain.owner()) {

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T23:59:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -93,7 +93,7 @@ is looked up the same way.
 | --- | --- | --- |
 | `create` | `members` (whoever writes), `owner`, `people` (the owner and `creators`) | `members` |
 | `creators` | person ids, 1 to 256, each once; only with `create: people` | `[]` |
-| `agents` | whether an op tagged with a chat may create an item | `true` |
+| `agents` | whether an op tagged with a chat may create an item; a `tracker:<id>` tag is an issue import, its person's create, and does not count as an agent's | `true` |
 | `arrival` | `nobody`, `creator` (the item's author), `people` (`arrivalPeople`) | `nobody` |
 | `arrivalPeople` | person ids, 1 to 32, each once; only with `arrival: people` | `[]` |
 

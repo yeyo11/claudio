@@ -1177,6 +1177,19 @@ fn the_owners_policy_excludes_item_creates_on_every_replica() {
     let owner_agent =
         raw(&mut w.replicas[OWNER_A], owner, Some("chat-o"), new_item("no agents", &[]), 13_005);
     let owner_self = raw(&mut w.replicas[OWNER_A], owner, None, new_item("the owner", &[]), 13_006);
+    // A tracker import is its person's create: past `agents: false`, but not past who creates
+    w.replicas[2]
+        .append_local(
+            ana,
+            vec![AppendReq::ItemCreate { fields: fields(json!({"title": "x"})) }],
+            Some("tracker:github".into()),
+            13_007,
+        )
+        .unwrap();
+    let her_import =
+        raw(&mut w.replicas[2], ana, Some("tracker:github"), new_item("Ana's import", &[]), 13_008);
+    let carls_import =
+        raw(&mut w.replicas[CARL], carl, Some("tracker:github"), new_item("Carl's import", &[]), 13_009);
 
     for p in [delivered_twice(&w, &mut rng), delivered_twice(&w, &mut rng)] {
         assert_eq!(p.verdict_of(&before), Verdict::Effective);
@@ -1188,6 +1201,8 @@ fn the_owners_policy_excludes_item_creates_on_every_replica() {
         assert_eq!(p.verdict_of(&carls), Verdict::Excluded("intake-closed"));
         assert_eq!(p.verdict_of(&owner_agent), Verdict::Excluded("intake-agents"));
         assert_eq!(p.verdict_of(&owner_self), Verdict::Effective);
+        assert_eq!(p.verdict_of(&her_import), Verdict::Effective);
+        assert_eq!(p.verdict_of(&carls_import), Verdict::Excluded("intake-closed"));
         let state = p.state_json(None);
         let titles: BTreeSet<&str> = state["items"]
             .as_array()
@@ -1197,7 +1212,14 @@ fn the_owners_policy_excludes_item_creates_on_every_replica() {
             .collect();
         assert_eq!(
             titles,
-            BTreeSet::from(["before the policy", "by the owner's agent", "Ana is named", "the owner"])
+            BTreeSet::from([
+                "before the policy",
+                "by the owner's agent",
+                "Ana is named",
+                "the owner",
+                "x",
+                "Ana's import"
+            ])
         );
         assert_eq!(
             state["policy"],

@@ -745,7 +745,7 @@ impl Project {
                         ));
                     }
                     if matches!(other, AppendReq::ItemCreate { .. }) {
-                        self.may_create(&me.person, chat.is_some())?;
+                        self.may_create(&me.person, op::by_agent(chat.as_deref()))?;
                     }
                     if chat.is_some()
                         && matches!(other, AppendReq::EntryCreate { .. } | AppendReq::EntryApprove { .. })

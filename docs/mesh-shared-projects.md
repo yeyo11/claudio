@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-18T23:59:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -144,7 +144,9 @@ decision. Two settings, both in the log, so every replica agrees:
   (`project.policy`), which every member's daemon applies to every op when it is applied:
   - `create`: who may create items: `members` (every member who writes, the default), `owner`, or
     `people` (the owner and the `creators` named); and `agents`: whether an agent (a chat-tagged
-    op) of someone allowed may create one too. An `item.create` the policy leaves out does not count
+    op) of someone allowed may create one too. An issue import ([mesh-trackers.md](mesh-trackers.md))
+    is tagged `tracker:<id>` but is a person's request, so it is the person's create for `agents`
+    and goes through `create` and `arrival` like any other. An `item.create` the policy leaves out does not count
     on any device; the core refuses it first with `403` (`SharedItemsPolicy.create`), so nothing is
     written that the log would drop.
   - `arrival`: who an item created with nobody assigned is assigned to: `nobody` (the default), its

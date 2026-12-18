@@ -81,7 +81,15 @@ async function rig(opts: { work?: ChatWork | null } = {}) {
     p2,
     held: `FAKE-WAIT-FOR ${join(config.dataDir, 'release-turn')}`,
     release: () => writeFileSync(join(config.dataDir, 'release-turn'), ''),
-    spawns: (): Spawn[] => (existsSync(spawns) ? readFileSync(spawns, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Spawn) : []),
+    // The fake CLI appends a line per start: the file can be read between its creation and its first
+    // whole line, so only complete lines count
+    spawns: (): Spawn[] =>
+      existsSync(spawns)
+        ? readFileSync(spawns, 'utf8')
+            .split('\n')
+            .slice(0, -1)
+            .map((l) => JSON.parse(l) as Spawn)
+        : [],
     close: () => {
       rotation.close();
       chats.stopAll();

@@ -208,6 +208,9 @@ export interface SharedMilestoneSnapshot {
   state: MilestoneState;
 }
 
+/** Issues one item links at most (docs/mesh-trackers.md: the same bound as a shared item's issue fields) */
+export const ISSUES_PER_ITEM_MAX = 20;
+
 const TRIAGE_ITEMS_MAX = 60;
 const TRIAGE_TEXT_MAX = 500;
 
@@ -930,6 +933,9 @@ export class WorkItemService {
       .prepare('SELECT item_id FROM work_item_issues WHERE project_id = ? AND tracker = ? AND scope = ? AND key = ?')
       .get(projectId, issue.tracker, issue.scope, issue.key) as { item_id: string } | undefined;
     if (taken) throw new WorkItemError(`issue ${issue.key} is already imported in this project`, 409);
+    // Each link is a field of a shared item that every member's device reads: an item carries a bounded number
+    const count = (this.sql.prepare('SELECT COUNT(*) AS n FROM work_item_issues WHERE item_id = ?').get(itemId) as { n: number }).n;
+    if (count >= ISSUES_PER_ITEM_MAX) throw new WorkItemError(`an item links at most ${String(ISSUES_PER_ITEM_MAX)} issues`, 409);
     this.sql
       .prepare(
         `INSERT INTO work_item_issues (id, project_id, item_id, tracker, scope, key, external_id, title, state, url, imported_at)

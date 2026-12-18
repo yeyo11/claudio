@@ -169,6 +169,7 @@ import { CodeHostsSettingsStore } from './hosts/settings.ts';
 import { TrackersSettingsStore } from './trackers/settings.ts';
 import { TrackerError, TrackerImportService, type TrackerAccess } from './trackers/import.ts';
 import { TrackerSyncService } from './trackers/sync.ts';
+import { MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from './trackers/mesh-bridge.ts';
 import { TrackerDetector } from './trackers/detector.ts';
 import { YoutrackCredentialStore } from './trackers/youtrack/credentials.ts';
 import { runHostCall } from './hosts/exec.ts';
@@ -391,6 +392,8 @@ export { SharedMemory, type SharedMemoryOptions } from './shared-memory.ts';
 export { DEFAULT_APPROVAL_RULE, DEFAULT_INTAKE_POLICY, SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
 export { IntakeService, isAssigned, type IntakeArrival, type IntakeOutcome, type IntakeServiceOptions } from './intake.ts';
 export { FOR_YOU_PAGE, FOR_YOU_PAGE_MAX, forYou, type ForYouOptions } from './for-you.ts';
+export { MeshTrackerSync, type MeshTrackersOptions } from './trackers/mesh-bridge.ts';
+export { isTrackerSyncPost, OWNER_RENEW_MS, OWNER_STALE_MS, TRACKER_SYNC_MARK } from './trackers/mesh-sync.ts';
 export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
 export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
@@ -577,6 +580,13 @@ export class Core {
   readonly sharedMemory: SharedMemory;
   /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
   readonly meshCoordination: MeshCoordination;
+  /** A shared project's trackers: who syncs them, and their issues as fields of the shared items (docs/mesh-trackers.md) */
+  get meshTrackers(): MeshTrackerSync {
+    if (!this.meshTrackerSync) throw new Error('the tracker sync of shared projects is not built yet');
+    return this.meshTrackerSync;
+  }
+  /** Built after the shared projects, which it reads; the trackers' services ask it from before */
+  private meshTrackerSync: MeshTrackerSync | null = null;
   /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
   readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
@@ -1540,6 +1550,7 @@ export class Core {
       onChecksFailing: (notice) => this.checksFix?.onChecksFailing(notice),
       verdicts: (itemId) => this.flow.verdicts(itemId),
       // A tracker that is off gets no closing word in a change request's body either
+      sharedProject: (id) => this.sharedProjects.meshProjectOf(id) !== null,
       projectTracker: (id) => {
         const tracker = this.projectSettingsStore.stored(id, this.projectStore.get(id)?.name)?.tracker ?? null;
         return tracker && this.trackerEnabled(tracker.id) ? tracker : null;
@@ -1558,7 +1569,11 @@ export class Core {
       },
       access: (path, tracker) => this.trackerAccess(path, tracker),
       triage: new IssueTriage({ decisions: this.decisions, db: this.db }),
+      importer: async (projectId, tracker) => {
+        await this.meshTrackerSync?.importer(projectId, tracker);
+      },
     });
+    const sharedAtStart = sharedProjectIdsOnDisk(config.dataDir);
     this.trackerSync = new TrackerSyncService({
       items: this.workItems,
       project: (id) => {
@@ -1566,6 +1581,9 @@ export class Core {
         return record ? { path: record.path, tracker: this.projectSettingsStore.stored(id, record.name)?.tracker ?? null } : null;
       },
       access: (path, tracker) => this.trackerAccess(path, tracker),
+      // Until the bridge runs, a project shared on this device writes nothing to its tracker from here:
+      // syncing it as a local project could write what its sync owner writes too
+      shared: (projectId) => (this.meshTrackerSync ? this.meshTrackerSync.route(projectId) : sharedAtStart.has(projectId) ? NOT_READY_ROUTE : null),
     });
     this.events.observe((event) => this.trackerSync.observe(event));
     // Links made before they recorded their repository read it from their project's tracker, once
@@ -1962,6 +1980,9 @@ export class Core {
       observe: (listener) => this.events.observe(listener),
       emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
+      tagOf: (event) => this.meshTrackerSync?.tagOf(event),
+      trackerAuthor: (meshProject, author) => this.meshTrackerSync?.trackerAuthor(meshProject, author) ?? false,
+      beforeLeave: (projectId, meshProject) => this.meshTrackerSync?.beforeLeave(projectId, meshProject) ?? Promise.resolve(),
     });
     this.sharedProjects.start();
     this.intake = new IntakeService({
@@ -1985,6 +2006,27 @@ export class Core {
       log: (message) => console.warn(message),
     });
     this.sharedMemory.start();
+    this.meshTrackerSync = new MeshTrackerSync({
+      shared: this.sharedProjects,
+      mesh: this.mesh,
+      items: this.workItems,
+      projects: () => this.projectStore.list().map((record) => record.id),
+      tracker: (projectId) => {
+        const tracker = this.projectSettingsStore.stored(projectId, this.projectStore.get(projectId)?.name)?.tracker ?? null;
+        return tracker && this.trackerEnabled(tracker.id) ? tracker : null;
+      },
+      origin: async (projectId, tracker) => {
+        if (tracker === 'youtrack') return this.youtrackCredentials.get()?.host ?? null;
+        const path = this.projectStore.get(projectId)?.path;
+        return path ? `https://${(await this.pullRequests.hostAccess(path)).hostname}` : null;
+      },
+      mergeOnHost: (projectId, number) => this.pullRequests.mergeOnHost(projectId, number),
+      sync: () => this.trackerSync,
+      observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+    });
+    this.meshTrackerSync.start();
     this.meshCoordination = new MeshCoordination({
       dataDir: config.dataDir,
       db: this.db,
@@ -4501,6 +4543,7 @@ export class Core {
       .stop()
       .then(() => this.intake.stop())
       .then(() => this.sharedMemory.stop())
+      .then(() => this.meshTrackerSync?.stop())
       .then(() => this.sharedProjects.stop())
       .then(() => this.mesh.stop());
     this.workspaces.close();

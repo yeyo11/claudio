@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-18T23:59:00Z
+updated_at: 2026-12-19T01:00:00Z
 tags:
     - rest-api
     - api
@@ -199,6 +199,19 @@ core's own a plain `code`.
 | GET | `/projects/:id/sharing/approval` | `{ projectId, rule, mayApprove, proposed }`: the owner's approval rule for the project's memory (who approves a decision or a memory entry, and how many approvals bind one), whether this person approves, and how many entries wait ([mesh-shared-memory.md](mesh-shared-memory.md)) |
 | PUT | `/projects/:id/sharing/approval` | `{ approvers, people?, required? }`: the owner replaces the approval rule, a signed entry every member's daemon applies. `403 mesh-not-owner` |
 | GET | `/for-you` | `?limit&cursor`: across every project, shared or not, what is assigned to the person, waits for their decision or review, or mentions them, each item with its `reasons`, newest first, a page at a time |
+
+## Shared trackers
+
+An external tracker synced against a shared project's items ([mesh-trackers.md](mesh-trackers.md)).
+One device per tracker, the sync owner, imports from it and writes to it; the issue routes of
+[Trackers](#code-hosts) keep working on every device and route what they write through the owner.
+Both routes are the person's (a chat's token gets `403 chat-forbidden`); `404 not-shared` for a
+project that is not shared.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/projects/:id/sharing/trackers` | Who syncs each tracker of the shared project ([mesh-trackers.md](mesh-trackers.md)): device, person, `me`, `since`, `stale`, and this device's own `tracker` |
+| POST | `/projects/:id/sharing/trackers/owner` | This device takes the sync of its tracker for the project: for the same scope and instance, or anywhere for the shared project's owner. `409 no-tracker`, `409 sync-held` |
 
 ## Mesh coordination
 
@@ -485,7 +498,7 @@ The hosts Claudio opens pull and merge requests on, GitHub through `gh` and GitL
 | GET | `/projects/:id/tracker` | The project's tracker (`id`, `scope`, `query`, `statusMap`), or null |
 | PUT | `/projects/:id/tracker` | Replace the tracker, validated, leaving the rest of the settings; a null body clears it. Not open to a chat's token |
 | GET | `/projects/:id/tracker/issues` | `?query=&page=` — a page of the tracker's own query, each issue marked with the item it was imported as |
-| POST | `/projects/:id/tracker/import` | `{ keys }` — one work item per issue, its body a quoted source block; `{ imported, skipped }`. Needs the Board module. Not open to a chat's token |
+| POST | `/projects/:id/tracker/import` | `{ keys }` — one work item per issue, its body a quoted source block; `{ imported, skipped }`. Needs the Board module. In a shared project only the tracker's sync owner imports (`409 not-sync-owner` elsewhere). Not open to a chat's token |
 | POST | `/work-items/:itemId/issues` | `{ key }` — link an issue of the project's tracker to the item. Not open to a chat's token |
 | DELETE | `/work-items/:itemId/issues/:key` | Unlink it (`?tracker=` and `?scope=` when a key is linked under two trackers or two repositories). Not open to a chat's token |
 | POST | `/work-items/:itemId/issues/:key/sync` | One more write to the tracker for the item's column, never retried; the result is on the issue's `syncState`. Not open to a chat's token |

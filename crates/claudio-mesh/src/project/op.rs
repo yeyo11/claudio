@@ -36,6 +36,14 @@ pub const MAX_FIELDS: usize = 32;
 pub const MAX_CREATE: usize = 512 * 1024;
 /// A chat id, a branch name
 pub const MAX_TAG: usize = 256;
+
+/// Whether an op's tag makes it an agent's for the owner's intake policy (`agents`). A `tracker:<id>`
+/// tag is the core's mark of an issue import (docs/mesh-trackers.md): a person's act, since only a
+/// person's request imports, tagged so readers show the sync owner's writes as Claudio's. The import
+/// goes through the rest of the policy as the person's own create: who creates, and the arrival.
+pub fn by_agent(chat: Option<&str>) -> bool {
+    chat.is_some_and(|c| !c.starts_with("tracker:"))
+}
 /// People on one item
 pub const MAX_ASSIGNEES: usize = 32;
 /// Items one item blocks

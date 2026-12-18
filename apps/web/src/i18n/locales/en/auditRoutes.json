@@ -224,6 +224,7 @@
   "POST /projects/:id/review-roles/:role": "Write a reviewer's default role file",
   "POST /projects/:id/sharing": "Share a project",
   "POST /projects/:id/sharing/invites": "Invite a person to a shared project",
+  "POST /projects/:id/sharing/trackers/owner": "Sync a shared project's tracker from this device",
   "POST /projects/:id/team/from-template": "Add the template's team",
   "POST /projects/:id/tracker/import": "Import issues as work items",
   "POST /projects/:id/webhooks": "Register the repository's webhook",
