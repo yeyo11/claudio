@@ -996,6 +996,38 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
       whose git speaks Spanish. All three are fixed, and git now runs in the C locale.
     - Its review task left hardening commits but no record of the review, so an independent review
       (`1116f4a1`, Opus) runs on PC-Rati before the pull request.
+- **2026-12-18, afternoon.**
+  - **Merged into alpha:**
+    - #292, spike S4's report and this Outcome.
+    - #293, phase 3's data layer in the daemon. An independent review (`1116f4a1`) fixed one high
+      finding (a removed member could keep writing with a clock set back) and five medium ones.
+    - #294, phase 2's device gateway, the views across my devices and Update all my devices
+      (docs/mesh-devices.md). Its review found three high findings. Two are fixed: with
+      authentication off, any local process became an owner of the other devices; and a device
+      actor could mint credentials that outlived its revocation. The third waits for the owner and
+      is documented in the doc's "Threat model": code a device runs on another reaches that
+      device's daemon, and so the person key.
+    - #296, placement of orchestration tasks on my devices, off by default
+      (docs/mesh-placement.md). Its review found two high findings, both fixed: a placed task could
+      be placed again, and a chat could reach another device without the graph's guards.
+  - **Running on PC-Rati:** `d42f9f91`, shared projects in Core and phase 4's transport over them,
+    then its own security review.
+  - **Waiting on the owner:**
+    - the person key's threat model (recommended: the daemon decrypts it only to sign, with
+      confirmation on that device);
+    - the design rounds for every screen: the Me page, the device switcher, the aggregated lists,
+      the placement switch, the board, For you, members and the agent message card;
+    - the S2 scratch repositories;
+    - leaving the LAN for S1 and S1b;
+    - the final alpha→`main` pull request.
+  - **Outside this plan:** PR #288 to `main`, account rotation at a limit, waits on one owner
+    decision (whether graph steps that wait for a limit are relaunched after a restart). The
+    chat running this plan saw the bug #288 fixes several times: after an account switch or a
+    restart, the person's last message was sent again instead of a plain continue.
+  - **Intermittent tests seen:**
+    - `parked.test.ts` (a CLI's scope; the watchdog under load);
+    - an OpenAI slot-eviction test;
+    - the `unreachable` e2e spec.
 
 ## Related
 
