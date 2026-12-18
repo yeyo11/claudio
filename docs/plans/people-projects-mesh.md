@@ -976,6 +976,26 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     with age and live sync over iroh; an independent security review and the gates. It owns
     `crates/claudio-mesh/**`, the new method types in `packages/core/src/mesh/protocol.ts` and
     `docs/mesh-projects.md`.
+  - **Merged into alpha:**
+    - #286, `main` 0.21.2 merged in with a merge commit (the next sync replays nothing).
+    - #287, the image and its smoke test moved out of `static`, whose build of the mesh daemon had
+      made it the run's critical path: `static` fell from 9.8 to 6 minutes, and no job now runs
+      past about 6.
+    - #289, forwarding. While it was in CI, a race in enrolment showed up: a refusal from the other
+      device (no window open, rate limited) could beat the request being written and surface as an
+      error of `devices.enrolStart` instead of `enrol.failed`, failing two crate tests about once
+      in three. It now always arrives as `enrol.failed`.
+    - #291, the profile wired into Core with its routes.
+    - #290, phase 4's core side: claims, the wake policy, and the inbox and outbox with no
+      transport yet (docs/mesh-coordination.md).
+    - The worktrees and branches of each were removed on both machines. `feat/mesh-forwarding`
+      stays on the remote until phase 3 merges, since phase 3 is stacked on it.
+  - **Phase 3's data layer (`28771bdd`) finished.**
+    - Merging alpha into it, the crate's own checks found three things no Sluice gate runs: a
+      formatting diff, a clippy error, and a test that read git's English message on a machine
+      whose git speaks Spanish. All three are fixed, and git now runs in the C locale.
+    - Its review task left hardening commits but no record of the review, so an independent review
+      (`1116f4a1`, Opus) runs on PC-Rati before the pull request.
 
 ## Related
 
