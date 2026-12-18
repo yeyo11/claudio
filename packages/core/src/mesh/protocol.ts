@@ -63,6 +63,30 @@ export interface MeshEnrolRequest {
   expiresMs: number;
 }
 
+/** The API versions a core answers correctly: `API_VERSION_MIN..=API_VERSION` (docs/servers.md) */
+export interface MeshApiRange {
+  current: number;
+  min: number;
+}
+
+/** What a core reports of its machine (`capacity.report`); the daemon stamps it and sends it to the person's other devices */
+export interface MeshCapacityReading {
+  cpus: number;
+  /** The one-minute load average */
+  load1: number;
+  memTotalBytes: number;
+  memAvailableBytes: number;
+  /** How many runs the core lets run at once, and how many run now */
+  runSlots: number;
+  runsActive: number;
+}
+
+export interface MeshCapacity extends MeshCapacityReading {
+  runSlotsFree: number;
+  /** When the device took it, on its own clock */
+  atMs: number;
+}
+
 export interface MeshPresence {
   device: string;
   name: string;
@@ -71,6 +95,10 @@ export interface MeshPresence {
   lastSeenMs: number | null;
   rttMs: number | null;
   addrs: string[];
+  /** The range the device's core serves forwarded requests with; null while it does not (or the device is off) */
+  apiVersion?: MeshApiRange | null;
+  /** The device's latest capacity reading, while it is on */
+  capacity?: MeshCapacity | null;
 }
 
 // ---------- The person's profile (plan §7.6) ----------
@@ -173,6 +201,13 @@ export interface MeshMethods {
   'profile.setSwitches': { params: MeshProfileSwitchesPatch; result: MeshProfileSwitches };
   /** The person confirmed a guard's value (`op`) on this device; null withdraws it */
   'profile.confirm': { params: { item: string; op: string | null }; result: MeshProfileSwitches };
+  /** This device's capacity, for the person's other devices; sent with the next heartbeat */
+  'capacity.report': { params: MeshCapacityReading; result: Record<string, never> };
+  /**
+   * The core serves requests forwarded from the person's other devices: each arrives on this
+   * connection as a `forward.incoming {id}` notification, taken with `forward.accept` (forward.ts)
+   */
+  'forward.serve': { params: { apiVersion: MeshApiRange }; result: Record<string, never> };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -218,6 +253,19 @@ export type MeshErrorReason =
   | 'enrol-failed'
   | 'bind-failed'
   | 'no-profile-key'
+  // Forwarding (forward.ts): before the request leaves, or as the answer's error frame
+  | 'device-revoked'
+  | 'bad-path'
+  | 'version-mismatch'
+  | 'not-serving'
+  | 'too-large'
+  | 'busy'
+  | 'refused'
+  | 'bad-frame'
+  | 'forward-failed'
+  | 'target-failed'
+  | 'not-upgraded'
+  | 'aborted'
   // The client's: the connection dropped or never came up, the answer took too long, or its shape
   // is not the protocol's
   | 'disconnected'
@@ -319,6 +367,19 @@ const isDevice = shape<MeshDevice>({
 
 const isEnrolRequest = shape<MeshEnrolRequest>({ device: isString, name: isString, address: nullable(isString), atMs: isNumber, expiresMs: isNumber });
 
+const isApiRange = shape<MeshApiRange>({ current: isNumber, min: isNumber });
+
+const isCapacity = shape<MeshCapacity>({
+  cpus: isNumber,
+  load1: isNumber,
+  memTotalBytes: isNumber,
+  memAvailableBytes: isNumber,
+  runSlots: isNumber,
+  runsActive: isNumber,
+  runSlotsFree: isNumber,
+  atMs: isNumber,
+});
+
 const isPresence = shape<MeshPresence>({
   device: isString,
   name: isString,
@@ -327,6 +388,8 @@ const isPresence = shape<MeshPresence>({
   lastSeenMs: nullable(isNumber),
   rttMs: nullable(isNumber),
   addrs: arrayOf(isString),
+  apiVersion: optional(nullable(isApiRange)),
+  capacity: optional(nullable(isCapacity)),
 });
 
 const isUnknown: MeshGuard<unknown> = (_value): _value is unknown => true;
@@ -397,6 +460,8 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'profile.switches': isProfileSwitches,
   'profile.setSwitches': isProfileSwitches,
   'profile.confirm': isProfileSwitches,
+  'capacity.report': isObject,
+  'forward.serve': isObject,
 };
 
 /**

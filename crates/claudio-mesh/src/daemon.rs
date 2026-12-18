@@ -19,8 +19,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot};
 
+use crate::capacity::ReportParams;
 use crate::devlist::{Change, DeviceList, Entry, View};
 use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, enrol_code};
+use crate::forward::{self, FORWARD_ALPN, Forwarding};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
 use crate::profile::{self, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item};
 use crate::recovery::{self, Kdf};
@@ -64,6 +66,8 @@ pub struct Config {
     pub redial_max: Duration,
     pub enrol: EnrolLimits,
     pub kdf: Kdf,
+    /// The largest request body forwarded to or from one of my devices
+    pub forward_max_body: u64,
 }
 
 impl Config {
@@ -79,6 +83,7 @@ impl Config {
             redial_max: Duration::from_secs(8),
             enrol: EnrolLimits::default(),
             kdf: recovery::DEFAULT_KDF,
+            forward_max_body: forward::DEFAULT_MAX_BODY,
         }
     }
 }
@@ -250,6 +255,8 @@ pub struct Daemon {
     ping_n: AtomicU64,
     last_seen: Mutex<HashMap<String, u64>>,
     profile: Mutex<Profile>,
+    /// Forwarding between my devices, and the status (capacity, API range) they exchange
+    pub(crate) fwd: Forwarding,
 }
 
 impl Daemon {
@@ -272,7 +279,9 @@ impl Daemon {
             port: state.port,
             stored_device: state.device.clone(),
         };
+        let fwd = Forwarding::new(cfg.forward_max_body);
         Ok(Arc::new(Daemon {
+            fwd,
             cfg,
             store,
             id: Mutex::new(id),
@@ -346,6 +355,11 @@ impl Daemon {
             "profile.switches" => Ok(self.profile_switches()),
             "profile.setSwitches" => self.profile_set_switches(params(p)?),
             "profile.confirm" => self.profile_confirm(params(p)?),
+            "capacity.report" => self.capacity_report(params(p)?),
+            "forward.open" | "forward.accept" => Err(RpcError::app(
+                "bad-params",
+                format!("{method} is the first request of a connection of its own"),
+            )),
             _ => Err(RpcError::not_found(method)),
         }
     }
@@ -732,10 +746,12 @@ impl Daemon {
             for dev in all {
                 self.drop_peer(&dev, close::REVOKED, "this device was revoked");
             }
+            self.fwd.all_revoked();
             self.emit("identity.revoked", json!({}));
         } else {
             for dev in &revoked {
                 self.drop_peer(dev, close::REVOKED, "revoked");
+                self.fwd.device_revoked(dev);
             }
         }
         self.emit("devices.changed", json!({}));
@@ -761,6 +777,7 @@ impl Daemon {
     }
 
     fn went_offline(&self, device: &str, name: &str, reason: &str) {
+        self.fwd.device_offline(device);
         let at = now_ms();
         self.last_seen.lock().unwrap().insert(device.to_string(), at);
         {
@@ -1106,12 +1123,34 @@ impl Daemon {
             Ok::<_, anyhow::Error>((send, recv))
         }
         .await;
-        let (send, recv) = opened.map_err(|e| RpcError::app("enrol-unreachable", e.to_string()))?;
+        let target_id = target.id.clone();
+        let (send, recv) = match opened {
+            Ok(streams) => streams,
+            // The other device refuses (no window open, too many requests) by closing the
+            // connection, which can beat the request being written. That refusal is reported
+            // like one that arrives a moment later, through `enrol.failed` after this answer, so
+            // a caller sees one shape whatever the timing
+            Err(e) => match conn.close_reason() {
+                Some(r) => {
+                    let reason = format!("the other device closed the request: {r}");
+                    log!("enrolment failed: {reason}");
+                    *self.enrolling.lock().unwrap() = Enrolling::Failed { reason: reason.clone() };
+                    let d = self.clone();
+                    tokio::spawn(async move { d.emit("enrol.failed", json!({"reason": reason})) });
+                    let mut out =
+                        json!({"code": code, "deviceId": pk_hex(&device_sk.public()), "target": target_id});
+                    if generated {
+                        out["keys"] = Self::keys_json(&self.id.lock().unwrap());
+                    }
+                    return Ok(out);
+                }
+                None => return Err(RpcError::app("enrol-unreachable", e.to_string())),
+            },
+        };
         *self.enrolling.lock().unwrap() =
             Enrolling::Waiting { code: code.clone(), target: target.id.clone() };
         let d = self.clone();
         let ttl = self.cfg.enrol.ttl;
-        let target_id = target.id.clone();
         tokio::spawn(async move {
             let result = d.clone().enrol_wait(conn.clone(), send, recv, target, ttl).await;
             match result {
@@ -1227,7 +1266,11 @@ impl Daemon {
             .map(|d| {
                 let p = peers.get(&d.device);
                 let k = known.get(&d.device);
+                // What the device's core reported with the heartbeat, while the device is on
+                let st = p.map(|_| self.fwd.peer_status(&d.device)).unwrap_or_default();
                 json!({
+                    "apiVersion": st.api,
+                    "capacity": st.capacity.as_ref().map(|c| c.to_json()),
                     "device": d.device,
                     "name": d.name,
                     "online": p.is_some(),
@@ -1311,7 +1354,7 @@ impl Daemon {
         };
         let mut b = Endpoint::builder(presets::Minimal)
             .secret_key(sk)
-            .alpns(vec![DEVICE_ALPN.to_vec(), ENROL_ALPN.to_vec()])
+            .alpns(vec![DEVICE_ALPN.to_vec(), ENROL_ALPN.to_vec(), FORWARD_ALPN.to_vec()])
             .transport_config(transport)
             .relay_mode(relay)
             .clear_ip_transports();
@@ -1351,14 +1394,83 @@ impl Daemon {
                 match conn.alpn() {
                     a if a == DEVICE_ALPN => d.accept_device(conn, permit).await,
                     a if a == ENROL_ALPN => d.accept_enrol(conn, addr, permit).await,
+                    a if a == FORWARD_ALPN => forward::accept(d, conn, permit).await,
                     _ => conn.close(close::REFUSED.into(), b"refused"),
                 }
             });
         }
     }
 
+    // ---- what forwarding needs ------------------------------------------------------------
+
+    pub(crate) fn endpoint(&self) -> Option<Endpoint> {
+        self.endpoint.get().cloned()
+    }
+
+    pub(crate) fn my_cert(&self) -> Option<DeviceCert> {
+        let id = self.id.lock().unwrap();
+        if id.revoked() { None } else { id.cert.clone() }
+    }
+
+    pub(crate) fn known(&self, device: &str) -> KnownAddrs {
+        self.id.lock().unwrap().known.get(device).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn is_revoked(&self, device: &str) -> bool {
+        let id = self.id.lock().unwrap();
+        id.revoked() || id.list.as_ref().is_none_or(|l| l.is_revoked(device))
+    }
+
+    /// The name of one of my other devices a request may be forwarded to now; at once an error
+    /// when it is not one, or is off.
+    pub(crate) fn forward_target(&self, device: &str) -> Result<String, RpcError> {
+        let name = {
+            let id = self.id.lock().unwrap();
+            let list = match (&id.cert, &id.list) {
+                (Some(_), Some(l)) if !id.revoked() => l,
+                _ => return Err(RpcError::app("not-enrolled", "this device is not enrolled")),
+            };
+            if id.me().as_deref() == Some(device) {
+                return Err(RpcError::app("bad-params", "a request to this device is not forwarded"));
+            }
+            if list.is_revoked(device) {
+                return Err(RpcError::app("device-revoked", "the device was revoked"));
+            }
+            list.view()
+                .devices
+                .get(device)
+                .map(|d| d.name.clone())
+                .ok_or_else(|| RpcError::app("no-such-device", "no such device"))?
+        };
+        if !self.peers.lock().unwrap().contains_key(device) {
+            return Err(RpcError::app("device-offline", "the device is not connected"));
+        }
+        Ok(name)
+    }
+
+    /// Who a request from `device` comes from, as the target's core is told; none once revoked.
+    pub(crate) fn forward_claim(&self, device: &str) -> Option<forward::Claim> {
+        let id = self.id.lock().unwrap();
+        let list = id.list.as_ref()?;
+        if id.revoked() || list.is_revoked(device) {
+            return None;
+        }
+        let name = list.view().devices.get(device)?.name.clone();
+        Some(forward::Claim {
+            person: list.person().to_string(),
+            device: device.to_string(),
+            device_name: name,
+        })
+    }
+
+    fn capacity_report(&self, p: ReportParams) -> RpcResult {
+        let c = p.into_capacity().map_err(RpcError::params)?;
+        self.fwd.report_capacity(c);
+        Ok(json!({}))
+    }
+
     /// Admission: a certificate of my own person, for the key the handshake proved, not revoked.
-    fn admit(&self, remote: &str, cert: &DeviceCert) -> Result<String> {
+    pub(crate) fn admit(&self, remote: &str, cert: &DeviceCert) -> Result<String> {
         let id = self.id.lock().unwrap();
         let mine = id.cert.as_ref().ok_or_else(|| anyhow!("this device is not enrolled"))?;
         if id.revoked() {
@@ -1585,6 +1697,10 @@ impl Daemon {
         let _ = tx.try_send(Out::Frame(Ctl::Entries { entries }));
         let _ = tx.try_send(Out::Frame(self.addrs_frame()));
         let _ = tx.try_send(Out::Frame(self.profile_summary_frame()));
+        // This device's status (capacity, API range) rides the heartbeat: sent now, then on each
+        // tick after it changed
+        let mut status_sent = self.fwd.seq();
+        let _ = tx.try_send(Out::Frame(self.fwd.status_frame()));
         let wconn = conn.clone();
         let writer = tokio::spawn(async move {
             while let Some(out) = rx.recv().await {
@@ -1631,6 +1747,11 @@ impl Daemon {
                     p.inflight.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(10));
                     p.inflight.insert(n, (Instant::now(), None));
                     p.send(Out::Frame(Ctl::Ping { n }));
+                    let seq = self.fwd.seq();
+                    if seq != status_sent {
+                        status_sent = seq;
+                        p.send(Out::Frame(self.fwd.status_frame()));
+                    }
                 }
                 f = frx.recv() => match f {
                     Some(Ok(f)) => {
@@ -1722,6 +1843,7 @@ impl Daemon {
             Ctl::ProfileSummary { authors, has_key } => self.on_profile_summary(device, authors, has_key),
             Ctl::ProfileOps { ops } => self.on_profile_ops(device, ops),
             Ctl::ProfileKey { key } => self.on_profile_key(device, key),
+            Ctl::Status { api, capacity } => self.fwd.set_peer_status(device, api, capacity),
             Ctl::Hello { .. } => {}
         }
     }
@@ -1939,7 +2061,7 @@ impl Daemon {
     }
 }
 
-fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr {
+pub(crate) fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr {
     let mut addr = EndpointAddr::new(*pk);
     for a in &hints.addrs {
         addr = addr.with_ip_addr(*a);
