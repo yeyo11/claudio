@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - mcp
     - assistant
@@ -13,8 +13,8 @@ tags:
 Claudio ships a small MCP server, named **`claudio`**, so a chat can look things up in the wrapper that
 runs it: "how is AGN-12 going?", "why did the verification of orchestration 7 fail?". The CLI starts it
 from a config file Claudio hands over with `--mcp-config`, and it calls the REST API at
-`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 28 read tools (CW-6, `memory_search` and `memory_get` of [memory-search.md](memory-search.md), `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, and `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md)), thirty-two
-write tools (CW-17, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), and twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)). What they answer, how a large
+`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 31 read tools (CW-6, `memory_search` and `memory_get` of [memory-search.md](memory-search.md), `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md), and the three coordination reads of [mesh-coordination.md](mesh-coordination.md)), thirty-seven
+write tools (CW-17, the four coordination writes, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), and twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)). What they answer, how a large
 answer is cut and which routes they may call were set by
 [plans/regression-fixes-2026-10-29.md](plans/regression-fixes-2026-10-29.md) (D7, C5, C6). The spec is [plans/claudio-mcp-server.md](plans/claudio-mcp-server.md) (CW-6, epic
 [plans/claudio-assistant.md](plans/claudio-assistant.md)).
@@ -69,6 +69,9 @@ sent: encoded or not, a URL resolves them, and the call would reach a route the 
 | `get_schedule_runs` | one schedule's history, newest first, 25 unless `limit` (at most 50) says otherwise, from `GET /schedules/:id/runs` |
 | `preview_schedule` | what a cron expression will do (in words, its zone, its next fires, or the field that is wrong) from `GET /schedules/preview`; nothing is saved |
 | `run_query` | what a short read-only program returns, after it read any of the routes above ([below](#run_query)) |
+| `mesh_claims` | the live claims of the chat's shared project, from `GET /chats/:id/mesh/claims` ([mesh-coordination.md](mesh-coordination.md)) |
+| `mesh_inbox` | the messages other agents sent the chat, with their state, from `GET /chats/:id/mesh/inbox` |
+| `mesh_presence` | the members of the chat's shared project and which of their devices are online, from `GET /chats/:id/mesh/presence` |
 
 The names live in `packages/mcp/src/names.ts` (`CLAUDIO_MCP_SERVER`, `CLAUDIO_MCP_READ_TOOLS`); a test
 keeps the catalogue in `tools.ts` equal to that list, and the allow list is built from it.
@@ -203,6 +206,9 @@ defaults.
 | `update_schedule` | `PATCH /schedules/:id` with the fields given (`enabled` switches it on or off, so there is no separate enable or disable); refuses a call with nothing to change |
 | `run_schedule` | `POST /schedules/:id/run` (no body): runs the target now, whatever the timetable says; spend-gated like any call that starts work |
 | `delete_schedule` | `DELETE /schedules/:id`: removes the schedule and its history; what it already started is not touched |
+| `mesh_claim`, `mesh_release` | `POST /chats/:id/mesh/claims` and `/claims/release` with only `{ item, branch }`, for the chat the server runs in (`CLAUDIO_CHAT_ID`), never one the arguments name ([mesh-coordination.md](mesh-coordination.md)) |
+| `mesh_send` | `POST /chats/:id/mesh/messages` with `{ to, toChat, text }`: a message to a member of the shared project or one of their chats, which their wake policy may let start a turn |
+| `mesh_post` | `POST /chats/:id/mesh/posts` with `{ text }`: a post to the shared project's channel |
 
 **The schedule routes are `work`.** `POST /schedules`, `PATCH /schedules/:id`, `DELETE /schedules/:id`,
 `POST /schedules/:id/enable`, `/disable` and `/run` are open to a chat's own token (owner's decision,

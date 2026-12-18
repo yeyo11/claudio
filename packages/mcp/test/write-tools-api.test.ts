@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES } from '../src/names.ts';
 import { OWNER_TOOLS, WRITE_TOOLS } from '../src/write-tools.ts';
+import { createClient } from '../src/client.ts';
+import { createServer } from '../src/server.ts';
 import { FAKE_CLI, injectFetch, routeOf, seed, type SeenRequest, type Seeded } from './fixture.ts';
 
 /*
@@ -289,6 +291,33 @@ test('the check catches a tool that calls a route the API does not have', async 
   // A handler's own 404 is a route that exists
   await injectFetch(s.app, seen)('http://wrapper.test/api/orchestrations/nope', { method: 'GET', headers: {}, signal: AbortSignal.timeout(5_000) });
   assert.deepEqual([seen[1]?.status, seen[1]?.routed], [404, true]);
+});
+
+test('the coordination writes reach their routes for the chat the server runs in', async () => {
+  // A chat this wrapper does not hold: each route is reached, and its handler answers 404
+  const server = createServer({ api: createClient({ baseUrl: 'http://wrapper.test/api', fetch: injectFetch(s.app, s.seen), chatId: 'no-such-chat' }), version: 'test' });
+  let n = 0;
+  for (const [name, args] of [
+    ['mesh_claim', { branch: 'task/AGN-1' }],
+    ['mesh_release', {}],
+    ['mesh_send', { to: 'a'.repeat(64), text: 'hello' }],
+    ['mesh_post', { text: 'hello' }],
+  ] as const) {
+    const from = s.seen.length;
+    const line = await server.handleLine(JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args } }));
+    const result = (JSON.parse(line ?? 'null') as { result: { isError: boolean; content: Array<{ text: string }> } }).result;
+    assert.match(result.content[0]?.text ?? '', /failed: 404/, name);
+    const tool = WRITE_TOOLS.find((t) => t.name === name);
+    const made = s.seen.slice(from);
+    assert.equal(made.length, 1, name);
+    for (const request of made) {
+      assert.equal(request.routed, true, `${name}: ${request.url} reached no route`);
+      const route = routeOf(request.method, request.url);
+      assert.ok(route && tool?.routes.includes(route), `${name}: ${request.method} ${request.url} is not a route it declares`);
+      assert.match(request.url, /\/chats\/no-such-chat\/mesh\//, name);
+    }
+    covered.add(name);
+  }
 });
 
 test('every write tool was driven against the real API', () => {

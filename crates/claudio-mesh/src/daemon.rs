@@ -1958,10 +1958,7 @@ impl Daemon {
         let me = self.project_me()?;
         let id = p.project.trim().to_ascii_lowercase();
         if p.payload.len() > project::live::MAX_SIGNAL {
-            return Err(RpcError::params(format!(
-                "payload: at most {} bytes",
-                project::live::MAX_SIGNAL
-            )));
+            return Err(RpcError::params(format!("payload: at most {} bytes", project::live::MAX_SIGNAL)));
         }
         let to = p.to.map(|t| t.trim().to_ascii_lowercase());
         if let Some(t) = &to
@@ -1983,7 +1980,14 @@ impl Daemon {
 
     /// A signal from a live peer whose person is a member of the project now: handed to the core
     /// with who sent it, as the session's handshake and certificate established it.
-    pub(crate) fn project_signal_in(&self, project: &str, person: &str, device: &str, device_name: &str, payload: String) {
+    pub(crate) fn project_signal_in(
+        &self,
+        project: &str,
+        person: &str,
+        device: &str,
+        device_name: &str,
+        payload: String,
+    ) {
         let person_name = self.with_projects(|ps| {
             let p = ps.get(project)?;
             p.chain()

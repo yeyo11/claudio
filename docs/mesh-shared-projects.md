@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-18T23:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -173,7 +173,9 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
 - **Relations, milestones and the single assignee** are not shared.
 - **History of a write made on another device** names the member who wrote the newest of the fields
   that changed, once per read, not one author per field.
-- Phase 4 (claims, the channel, messages, wake) uses the transport, which is its own task.
+- Phase 4's coordination (claims, messages, the channel, wake) runs over these projects:
+  [mesh-coordination.md](mesh-coordination.md). It reads each projection through
+  `SharedProjects.onRead`, and maps items with `sharedItemOf` and `localItemOfShared`.
 
 ## Tests
 

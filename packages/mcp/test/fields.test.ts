@@ -32,6 +32,8 @@ test('no read tool indents its answer: compact JSON is one line', async () => {
   for (const name of CLAUDIO_MCP_READ_TOOL_NAMES) {
     // Each needs a record the seed does not have: a chat, a planner's draft, a schedule, a template
     if (name === 'get_chat' || name === 'get_orchestration_plan' || name === 'get_schedule_runs' || name === 'get_orchestration_template' || name === 'memory_get') continue;
+    // The coordination reads act for the chat the server runs in, which this one has none of
+    if (name.startsWith('mesh_')) continue;
     const { isError, text } = await s.call(name, args[name] ?? {});
     assert.equal(isError, false, name);
     assert.ok(!text.includes('\n'), `${name} is not on one line`);

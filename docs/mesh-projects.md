@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T23:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -255,6 +255,7 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 | `project.log` | `project`, `device?`, `item?`, `afterSeq?`, `limit?` (500, at most 10,000) | `{project, ops: [op with status and reason], more, heads, history}`; `history` is the item's writes when `item` is named |
 | `project.sync` | `project` | one round of the git refs now, after any round running: `{project, refs, batches, unreadable, bad, ops, entries, refused, pushed, rerooted, sealedTo, tip, hash}`; `no-remote`, `bad-remote`, `git-failed` |
 | `project.syncStatus` | `project` | `{project, remote, live: [{device, person, name, sinceMs, dialledUs}], git: {tip, sealedTo, known, last}}`; `last` is the last round since the daemon started, `{atMs, ok, report}` |
+| `project.signal` | `project`, `payload` (at most 16 KiB), `to?` (a person) | `{devices}`: an ephemeral message of the core's (phase 4's claims) to the live sessions of the project's current members, or of one person's; never logged, never relayed. `forbidden` for a viewer, `not-a-member` once removed ([mesh-coordination.md](mesh-coordination.md)) |
 
 **`project.append` requests:**
 
@@ -272,6 +273,11 @@ Every request is checked before any is signed, so a batch with one bad request w
 checks: the shapes, that the items named exist (`no-such-item`), that the person is a member
 (`not-a-member`), that a viewer writes nothing, and that a chat never sets Done nor writes membership
 (`forbidden`). A device's first op in a project is its `device` op, added by itself.
+
+**Events of phase 4:** `project.signal {project, person, personName, device, deviceName, payload}`, a
+member's signal with its sender as the live session established it, and `project.peer {device,
+person, name, up}` when a session with a member's device opens or closes
+([mesh-coordination.md](mesh-coordination.md)).
 
 **Event:** `project.changed {project, hash, items, rebuilt}`. It fires when a local write, or ops or
 entries taken from elsewhere, changed a project. `rebuilt` is set when a membership change re-read
@@ -636,7 +642,8 @@ a test that fails without its fix: checked by putting each fix back as it was an
 - **A device that restarts from an old backup** would sign a second op at a seq already held. Peers
   keep the first one they saw and refuse the other, so such a device must not write until it caught
   up.
-- *For you*, the All projects board and intake policies; the claims' ephemeral renewals (phase 4).
+- *For you*, the All projects board and intake policies. The claims' ephemeral renewals travel as
+  `project.signal` ([mesh-coordination.md](mesh-coordination.md)).
   The core's wiring and routes are [mesh-shared-projects.md](mesh-shared-projects.md).
 
 ## Related

@@ -14,7 +14,7 @@ import { meshErrors } from './me.ts';
 function ownChat(req: FastifyRequest<{ Params: { id: string } }>): void {
   const actor = req.actor;
   if (typeof actor === 'string' && actor.startsWith('chat:') && actor !== chatActor(req.params.id)) {
-    throw Object.assign(new Error("a chat's token acts for its own chat only: use this chat's id"), { statusCode: 403, reason: 'chat-forbidden' });
+    throw Object.assign(new Error("a chat's token acts for its own chat only: use this chat's id"), { statusCode: 403, reason: 'other-chat' });
   }
 }
 
