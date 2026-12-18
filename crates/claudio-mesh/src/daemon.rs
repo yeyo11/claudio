@@ -1,9 +1,9 @@
 //! The daemon: one iroh endpoint, the person's identity, sessions with their other devices,
-//! presence, enrolment and the person's profile. The RPC layer ([`crate::rpc`]) calls
-//! [`Daemon::call`].
+//! presence, enrolment, the person's profile and the shared projects' logs. The RPC layer
+//! ([`crate::rpc`]) calls [`Daemon::call`].
 //!
-//! Locks are `std::sync::Mutex` and are never held across an `.await`. `profile` is a leaf: no other
-//! lock is taken while it is held.
+//! Locks are `std::sync::Mutex` and are never held across an `.await`. `profile` and `projects` are
+//! leaves: no other lock is taken while one is held.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -25,6 +25,7 @@ use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, en
 use crate::forward::{self, FORWARD_ALPN, Forwarding};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
 use crate::profile::{self, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item};
+use crate::project::{self, Projects, live::PROJECT_ALPN, members::TicketPeer, op::H, sync::Sync};
 use crate::recovery::{self, Kdf};
 use crate::state::{KnownAddrs, StateFile, Store};
 use crate::wire::{
@@ -68,6 +69,10 @@ pub struct Config {
     pub kdf: Kdf,
     /// The largest request body forwarded to or from one of my devices
     pub forward_max_body: u64,
+    /// How often each shared project's git refs are fetched and pushed (`None`: only on `project.sync`)
+    pub git_sync: Option<Duration>,
+    /// How long after a local write its batch is pushed
+    pub git_debounce: Duration,
 }
 
 impl Config {
@@ -84,6 +89,8 @@ impl Config {
             enrol: EnrolLimits::default(),
             kdf: recovery::DEFAULT_KDF,
             forward_max_body: forward::DEFAULT_MAX_BODY,
+            git_sync: Some(Duration::from_secs(60)),
+            git_debounce: Duration::from_secs(2),
         }
     }
 }
@@ -255,8 +262,12 @@ pub struct Daemon {
     ping_n: AtomicU64,
     last_seen: Mutex<HashMap<String, u64>>,
     profile: Mutex<Profile>,
+    /// Shared projects: membership chains, op logs and projections. A leaf lock, like `profile`
+    projects: Mutex<Projects>,
     /// Forwarding between my devices, and the status (capacity, API range) they exchange
     pub(crate) fwd: Forwarding,
+    /// Shared projects' sync: git refs and live sessions with members' devices
+    pub(crate) sync: Sync,
 }
 
 impl Daemon {
@@ -268,6 +279,7 @@ impl Daemon {
             None => None,
         };
         let profile = Profile::from_file(store.load_json::<ProfileFile>(PROFILE_FILE)?);
+        let projects = Projects::open(&cfg.data_dir);
         let (events, _) = broadcast::channel(1024);
         let id = Identity {
             device_sk: None,
@@ -280,8 +292,10 @@ impl Daemon {
             stored_device: state.device.clone(),
         };
         let fwd = Forwarding::new(cfg.forward_max_body);
+        let sync = Sync::new(cfg.data_dir.clone(), cfg.git_sync, cfg.git_debounce);
         Ok(Arc::new(Daemon {
             fwd,
+            sync,
             cfg,
             store,
             id: Mutex::new(id),
@@ -297,6 +311,7 @@ impl Daemon {
             ping_n: AtomicU64::new(0),
             last_seen: Mutex::new(HashMap::new()),
             profile: Mutex::new(profile),
+            projects: Mutex::new(projects),
         }))
     }
 
@@ -356,6 +371,12 @@ impl Daemon {
             "profile.setSwitches" => self.profile_set_switches(params(p)?),
             "profile.confirm" => self.profile_confirm(params(p)?),
             "capacity.report" => self.capacity_report(params(p)?),
+            "project.sync" => {
+                let p: project::ProjectParams = params(p)?;
+                project::refs::round(self, &p.project).await
+            }
+            "project.syncStatus" => self.project_sync_status(params(p)?),
+            m if m.starts_with("project.") => self.project_call(m, p),
             "forward.open" | "forward.accept" => Err(RpcError::app(
                 "bad-params",
                 format!("{method} is the first request of a connection of its own"),
@@ -382,7 +403,7 @@ impl Daemon {
         }
     }
 
-    fn my_addrs(&self) -> KnownAddrs {
+    pub(crate) fn my_addrs(&self) -> KnownAddrs {
         let Some(ep) = self.endpoint.get() else { return KnownAddrs::default() };
         let addr = ep.addr();
         let mut addrs: Vec<SocketAddr> = addr.ip_addrs().copied().collect();
@@ -752,6 +773,9 @@ impl Daemon {
             for dev in &revoked {
                 self.drop_peer(dev, close::REVOKED, "revoked");
                 self.fwd.device_revoked(dev);
+            }
+            if !revoked.is_empty() {
+                self.sync.live.recheck(self);
             }
         }
         self.emit("devices.changed", json!({}));
@@ -1322,6 +1346,8 @@ impl Daemon {
         let _ = self.endpoint.set(ep.clone());
         tokio::spawn(self.clone().accept_loop(ep));
         tokio::spawn(self.clone().redial_loop());
+        tokio::spawn(project::live::dial_loop(self.clone()));
+        tokio::spawn(Sync::git_loop(self.clone()));
         Ok(())
     }
 
@@ -1354,7 +1380,12 @@ impl Daemon {
         };
         let mut b = Endpoint::builder(presets::Minimal)
             .secret_key(sk)
-            .alpns(vec![DEVICE_ALPN.to_vec(), ENROL_ALPN.to_vec(), FORWARD_ALPN.to_vec()])
+            .alpns(vec![
+                DEVICE_ALPN.to_vec(),
+                ENROL_ALPN.to_vec(),
+                FORWARD_ALPN.to_vec(),
+                PROJECT_ALPN.to_vec(),
+            ])
             .transport_config(transport)
             .relay_mode(relay)
             .clear_ip_transports();
@@ -1395,6 +1426,7 @@ impl Daemon {
                     a if a == DEVICE_ALPN => d.accept_device(conn, permit).await,
                     a if a == ENROL_ALPN => d.accept_enrol(conn, addr, permit).await,
                     a if a == FORWARD_ALPN => forward::accept(d, conn, permit).await,
+                    a if a == PROJECT_ALPN => project::live::accept(d, conn, permit).await,
                     _ => conn.close(close::REFUSED.into(), b"refused"),
                 }
             });
@@ -1862,6 +1894,139 @@ impl Daemon {
         }
     }
 
+    // ---- shared projects --------------------------------------------------------------------
+
+    /// What the project methods need of the identity, taken apart from the projects' lock.
+    pub(crate) fn project_me(&self) -> Result<project::Me, RpcError> {
+        let id = self.id.lock().unwrap();
+        let sk = id
+            .device_sk
+            .clone()
+            .ok_or_else(|| RpcError::app("locked", "load this device's key first (identity.load)"))?;
+        let (cert, list) = match (&id.cert, &id.list) {
+            (Some(cert), Some(list)) if !id.revoked() => (cert.clone(), list),
+            _ => return Err(RpcError::app("not-enrolled", "this device is not enrolled")),
+        };
+        let device = pk_hex(&sk.public());
+        let view = list.view();
+        // An invite names this person's devices, this one first, where they were last reachable
+        let mine = self.my_addrs();
+        let mut peers =
+            vec![TicketPeer { device: H::new(device.clone()), addrs: mine.addrs, relay: mine.relay }];
+        for d in view.devices.values().filter(|d| d.revoked.is_none() && d.device != device) {
+            let k = id.known.get(&d.device).cloned().unwrap_or_default();
+            peers.push(TicketPeer { device: H::new(d.device.clone()), addrs: k.addrs, relay: k.relay });
+        }
+        Ok(project::Me {
+            device_sk: sk,
+            device,
+            cert,
+            person: list.person().to_string(),
+            person_name: view.person_name.clone(),
+            person_sk: id.person_sk.clone(),
+            peers,
+        })
+    }
+
+    fn project_call(&self, method: &str, p: Value) -> RpcResult {
+        let me = self.project_me();
+        let (answer, changed) =
+            self.projects.lock().unwrap().call(method, p, me.as_ref().map_err(Clone::clone), now_ms())?;
+        if let Some(c) = changed {
+            self.project_changed(&c);
+            self.sync.local_change(self, &c);
+        }
+        Ok(answer)
+    }
+
+    /// `project.syncStatus`: live peers and the git refs' last round.
+    fn project_sync_status(&self, p: project::ProjectParams) -> RpcResult {
+        let id = p.project.trim().to_ascii_lowercase();
+        let remote = self
+            .with_projects(|ps| ps.get(&id).map(|p| p.meta.remote.clone()))
+            .ok_or_else(|| RpcError::app("no-such-project", "no such project"))?;
+        Ok(self.sync.status_json(self, &id, remote))
+    }
+
+    /// The shared projects, under their lock (a leaf: take no other lock inside).
+    pub(crate) fn with_projects<R>(&self, f: impl FnOnce(&mut Projects) -> R) -> R {
+        f(&mut self.projects.lock().unwrap())
+    }
+
+    pub(crate) fn device_id(&self) -> Option<String> {
+        self.me()
+    }
+
+    /// This device's person, once enrolled.
+    pub(crate) fn my_person(&self) -> Option<String> {
+        let id = self.id.lock().unwrap();
+        if id.cert.is_none() || id.revoked() {
+            return None;
+        }
+        id.list.as_ref().map(|l| l.person().to_string())
+    }
+
+    /// This person's devices that are not revoked, and the revoked ones.
+    pub(crate) fn my_device_sets(&self) -> (Vec<String>, HashSet<String>) {
+        let id = self.id.lock().unwrap();
+        let Some(list) = &id.list else { return (Vec::new(), HashSet::new()) };
+        let view = list.view();
+        let live = view.devices.values().filter(|d| d.revoked.is_none()).map(|d| d.device.clone()).collect();
+        (live, view.revoked.iter().cloned().collect())
+    }
+
+    /// `project.changed`: a project's projection or membership changed here (a local write, ops or
+    /// entries from elsewhere).
+    pub(crate) fn project_changed(&self, c: &project::Changed) {
+        self.emit("project.changed", c.json());
+    }
+
+    /// Ops and membership entries of a project from a peer, a git ref or anywhere else: checked,
+    /// stored and projected, and the change announced. `None` when the project is not held here.
+    pub fn project_ingest(
+        &self,
+        project: &str,
+        entries: Vec<project::members::Entry>,
+        ops: Vec<project::op::Op>,
+    ) -> Option<project::Ingest> {
+        self.project_ingest_from(project, vec![entries], ops)
+    }
+
+    /// [`Self::project_ingest`] with the entries of several senders (a refs round's refs), each
+    /// merged apart from the others, before every op.
+    pub fn project_ingest_from(
+        &self,
+        project: &str,
+        senders: Vec<Vec<project::members::Entry>>,
+        ops: Vec<project::op::Op>,
+    ) -> Option<project::Ingest> {
+        let (rep, changed) = {
+            let mut all = self.projects.lock().unwrap();
+            let p = all.get_mut(project)?;
+            let mut rep = project::Ingest::default();
+            for entries in senders {
+                let r = p.merge_entries(entries);
+                rep.entries.extend(r.entries);
+                rep.added.extend(r.added);
+                rep.refused.extend(r.refused);
+                rep.items.extend(r.items);
+                rep.rebuilt |= r.rebuilt;
+                rep.fallback |= r.fallback;
+            }
+            let more = p.ingest(ops);
+            rep.added.extend(more.added);
+            rep.refused.extend(more.refused);
+            rep.items.extend(more.items);
+            rep.fallback |= more.fallback;
+            let changed = project::Changed::of(p, &rep);
+            (rep, changed)
+        };
+        if let Some(c) = changed {
+            self.project_changed(&c);
+        }
+        Some(rep)
+    }
+
     // ---- profile --------------------------------------------------------------------------
 
     fn save_profile(&self, p: &Profile) {
@@ -2053,6 +2218,7 @@ impl Daemon {
         let pending: Vec<oneshot::Sender<Decision>> =
             self.enrolments.lock().unwrap().requests.values_mut().filter_map(|p| p.decide.take()).collect();
         drop(pending);
+        self.sync.live.close_all();
         if let Some(ep) = self.endpoint.get() {
             let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
         }

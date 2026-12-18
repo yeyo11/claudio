@@ -1,0 +1,813 @@
+//! A shared project's membership chain (plan §3, §7.2, §7.6b) and its invites.
+//!
+//! - **One signer.** Every entry is signed by the owner's person key; the owner's devices that hold
+//!   it write the chain. The genesis entry names the project and its owner, and the project's id is
+//!   the genesis entry's id, so no one can claim another owner's project.
+//! - **A chain, settled by hash.** Each entry names the entry before it. If two of the owner's devices
+//!   append at once, the chain forks; at each fork the child with the lower entry id wins, and the
+//!   ops that named an entry of the losing branch are validated at that branch's last canonical
+//!   ancestor. Entries of a losing branch are kept, so every device holds the same set.
+//! - **Entries.** `add {person, name, role}`, `remove {person, heads}` and `role {person, role}`. A
+//!   removal records the heads of the removed person's devices that the owner had seen: an op of
+//!   theirs past those heads counts only with a clock before the removal's (that window trusts the
+//!   member's clock, plan §7.6b).
+//! - **Invites** are tickets signed by the owner's person key: the chain so far (where the invitee's
+//!   `add` already is), the invitee, the role, an expiry, the project's git remote and the owner's
+//!   devices to reach. A ticket names its invitee, so a ticket that leaks admits no one else.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::net::SocketAddr;
+
+use anyhow::{Result, anyhow, bail};
+use iroh::SecretKey;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::hlc::Hlc;
+use super::op::H;
+use crate::keys::{
+    FORMAT_VERSION, check_name, hexb, pk_from_hex, pk_hex, random_bytes, sign, signed_msg, verify,
+};
+
+const ENTRY_DOMAIN: &str = "claudio-mesh/project-member";
+const ENTRY_ID_DOMAIN: &str = "claudio-mesh/project-member-id";
+const TICKET_DOMAIN: &str = "claudio-mesh/project-invite";
+pub const TICKET_PREFIX: &str = "claudio-invite:1:";
+/// Entries one project's chain holds; far past any team's history of joins and leaves
+pub const MAX_ENTRIES: usize = 4096;
+/// Entries waiting for the entry before them
+const MAX_WAITING: usize = 1024;
+/// Entries one merge refuses before it stops looking at the rest of them
+pub const MAX_BAD_ENTRIES: usize = 16;
+/// A ticket's text, hex of its encoding
+pub const MAX_TICKET: usize = 512 * 1024;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    Owner,
+    /// Reads and writes items, comments, posts and messages
+    Member,
+    /// Reads only
+    Viewer,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Owner => "owner",
+            Role::Member => "member",
+            Role::Viewer => "viewer",
+        }
+    }
+
+    /// The roles an entry may give: there is one owner, the genesis's
+    pub fn parse_given(s: &str) -> Result<Role> {
+        match s {
+            "member" => Ok(Role::Member),
+            "viewer" => Ok(Role::Viewer),
+            _ => bail!("a role is member or viewer"),
+        }
+    }
+
+    pub fn writes(self) -> bool {
+        matches!(self, Role::Owner | Role::Member)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum MemberBody {
+    /// `nonce` makes two projects of one owner with one name two projects
+    Genesis {
+        name: String,
+        owner_name: String,
+        nonce: H,
+    },
+    Add {
+        person: H,
+        name: String,
+        role: Role,
+    },
+    /// `heads`: the removed person's devices and the last seq of each the owner had seen
+    Remove {
+        person: H,
+        heads: Vec<(H, u64)>,
+    },
+    Role {
+        person: H,
+        role: Role,
+    },
+}
+
+impl MemberBody {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            MemberBody::Genesis { .. } => "genesis",
+            MemberBody::Add { .. } => "member.add",
+            MemberBody::Remove { .. } => "member.remove",
+            MemberBody::Role { .. } => "member.role",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub v: u32,
+    /// The owner's person key, the only signer
+    pub owner: H,
+    pub prev: Option<H>,
+    pub at: Hlc,
+    pub body: MemberBody,
+    #[serde(with = "hexb")]
+    pub sig: String,
+}
+
+impl Entry {
+    pub fn signed(owner: &SecretKey, prev: Option<String>, at: Hlc, body: MemberBody) -> Entry {
+        let mut e = Entry {
+            v: FORMAT_VERSION,
+            owner: H::new(pk_hex(&owner.public())),
+            prev: prev.map(H),
+            at,
+            body,
+            sig: String::new(),
+        };
+        e.sig = sign(owner, ENTRY_DOMAIN, &e);
+        e
+    }
+
+    pub fn genesis(owner: &SecretKey, name: &str, owner_name: &str, at: Hlc) -> Entry {
+        let nonce = H::new(hex::encode(random_bytes::<32>()));
+        let body = MemberBody::Genesis { name: name.to_string(), owner_name: owner_name.to_string(), nonce };
+        Entry::signed(owner, None, at, body)
+    }
+
+    pub fn id(&self) -> String {
+        blake3::hash(&signed_msg(ENTRY_ID_DOMAIN, self)).to_hex().to_string()
+    }
+
+    /// Shape and the owner's signature.
+    pub fn check(&self) -> Result<()> {
+        if self.v != FORMAT_VERSION {
+            bail!("membership entry of version {}", self.v);
+        }
+        match (&self.prev, &self.body) {
+            (None, MemberBody::Genesis { name, owner_name, nonce }) => {
+                check_name(name)?;
+                check_name(owner_name)?;
+                nonce.check("nonce")?;
+            }
+            (None, _) => bail!("only the genesis entry has no prev"),
+            (Some(_), MemberBody::Genesis { .. }) => bail!("a genesis entry has no prev"),
+            (Some(p), body) => {
+                p.check("prev")?;
+                match body {
+                    MemberBody::Add { person, name, role } => {
+                        pk_from_hex(&person.0)?;
+                        check_name(name)?;
+                        if *role == Role::Owner {
+                            bail!("a project has one owner");
+                        }
+                    }
+                    MemberBody::Remove { person, heads } => {
+                        pk_from_hex(&person.0)?;
+                        if heads.len() > 256 {
+                            bail!("at most 256 devices' heads");
+                        }
+                        for (d, _) in heads {
+                            pk_from_hex(&d.0)?;
+                        }
+                    }
+                    MemberBody::Role { person, role } => {
+                        pk_from_hex(&person.0)?;
+                        if *role == Role::Owner {
+                            bail!("a project has one owner");
+                        }
+                    }
+                    MemberBody::Genesis { .. } => unreachable!(),
+                }
+                if let MemberBody::Add { person, .. }
+                | MemberBody::Remove { person, .. }
+                | MemberBody::Role { person, .. } = body
+                    && person == &self.owner
+                {
+                    bail!("the owner's own membership does not change");
+                }
+            }
+        }
+        verify(&self.owner.0, ENTRY_DOMAIN, &Entry { sig: String::new(), ..self.clone() }, &self.sig)
+    }
+
+    pub fn to_json(&self, id: &str) -> Value {
+        let mut out = json!({
+            "entry": id,
+            "type": self.body.kind(),
+            "prev": self.prev.as_ref().map(|p| p.0.clone()),
+            "atMs": self.at.at_ms,
+        });
+        let body = match &self.body {
+            MemberBody::Genesis { name, owner_name, .. } => json!({"name": name, "ownerName": owner_name}),
+            MemberBody::Add { person, name, role } => {
+                json!({"person": person.0, "name": name, "role": role.as_str()})
+            }
+            MemberBody::Remove { person, heads } => json!({
+                "person": person.0,
+                "heads": heads.iter().map(|(d, s)| json!({"device": d.0, "seq": s})).collect::<Vec<_>>(),
+            }),
+            MemberBody::Role { person, role } => json!({"person": person.0, "role": role.as_str()}),
+        };
+        if let (Some(o), Value::Object(b)) = (out.as_object_mut(), body) {
+            o.extend(b);
+        }
+        out
+    }
+}
+
+/// What happened to one person along the canonical chain.
+#[derive(Clone, Debug)]
+enum Event {
+    Add { pos: usize, name: String, role: Role, at: Hlc },
+    Role { pos: usize, role: Role },
+    Remove { pos: usize, removal: Removal },
+}
+
+impl Event {
+    fn pos(&self) -> usize {
+        match self {
+            Event::Add { pos, .. } | Event::Role { pos, .. } | Event::Remove { pos, .. } => *pos,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Removal {
+    pub at: Hlc,
+    pub heads: HashMap<String, u64>,
+}
+
+/// A person's standing at one point of the chain.
+#[derive(Debug, Default)]
+pub struct Standing<'a> {
+    /// `None`: not a member there
+    pub role: Option<Role>,
+    /// The first removal after that point, if any
+    pub removal_after: Option<&'a Removal>,
+}
+
+#[derive(Debug, Default)]
+pub struct ChainMerge {
+    pub added: Vec<Entry>,
+    pub refused: Vec<String>,
+    /// The canonical chain is another one now: the projection is rebuilt
+    pub changed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Chain {
+    project: String,
+    owner: String,
+    genesis: Entry,
+    entries: HashMap<String, Entry>,
+    children: HashMap<String, BTreeSet<String>>,
+    canonical: Vec<String>,
+    pos: HashMap<String, usize>,
+    people: BTreeMap<String, Vec<Event>>,
+    /// Everyone an `add` entry names, canonical or not: whose devices' ops are taken into the log
+    named: HashSet<String>,
+    waiting: HashMap<String, Vec<Entry>>,
+    waiting_n: usize,
+}
+
+impl Chain {
+    pub fn from_genesis(genesis: Entry) -> Result<Chain> {
+        genesis.check()?;
+        if !matches!(genesis.body, MemberBody::Genesis { .. }) {
+            bail!("a chain starts with its genesis entry");
+        }
+        let id = genesis.id();
+        let owner = genesis.owner.0.clone();
+        let mut c = Chain {
+            project: id.clone(),
+            owner: owner.clone(),
+            genesis: genesis.clone(),
+            entries: HashMap::from([(id.clone(), genesis)]),
+            children: HashMap::new(),
+            canonical: Vec::new(),
+            pos: HashMap::new(),
+            people: BTreeMap::new(),
+            named: HashSet::from([owner]),
+            waiting: HashMap::new(),
+            waiting_n: 0,
+        };
+        c.settle();
+        Ok(c)
+    }
+
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    pub fn name(&self) -> &str {
+        match &self.genesis.body {
+            MemberBody::Genesis { name, .. } => name,
+            _ => "",
+        }
+    }
+
+    pub fn owner_name(&self) -> &str {
+        match &self.genesis.body {
+            MemberBody::Genesis { owner_name, .. } => owner_name,
+            _ => "",
+        }
+    }
+
+    pub fn head(&self) -> &str {
+        self.canonical.last().map(String::as_str).unwrap_or(&self.project)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.entries.contains_key(id)
+    }
+
+    /// Whether some `add` entry held here names this person (or they own the project).
+    pub fn named(&self, person: &str) -> bool {
+        self.named.contains(person)
+    }
+
+    /// Every entry held, parents before children: what is stored and what a peer is sent.
+    pub fn entries(&self) -> Vec<Entry> {
+        let mut out = Vec::with_capacity(self.entries.len());
+        let mut stack = vec![self.project.clone()];
+        while let Some(id) = stack.pop() {
+            if let Some(e) = self.entries.get(&id) {
+                out.push(e.clone());
+            }
+            if let Some(kids) = self.children.get(&id) {
+                stack.extend(kids.iter().rev().cloned());
+            }
+        }
+        out
+    }
+
+    /// The canonical chain, genesis first: what an invite carries.
+    pub fn canonical_entries(&self) -> Vec<Entry> {
+        self.canonical.iter().filter_map(|id| self.entries.get(id).cloned()).collect()
+    }
+
+    /// Takes new entries signed by the owner whose parents are known (or arrive in the same call);
+    /// the others wait for their parent.
+    pub fn merge(&mut self, incoming: impl IntoIterator<Item = Entry>) -> ChainMerge {
+        let mut report = ChainMerge::default();
+        let before = self.canonical.clone();
+        let mut incoming = incoming.into_iter();
+        while let Some(e) = incoming.next() {
+            let id = e.id();
+            if self.entries.contains_key(&id) {
+                continue;
+            }
+            let short = id[..8].to_string();
+            // One sender's entries come in one call: past a few forgeries, the rest of what it sent
+            // is not worth a signature check each (a frame holds over 20,000 entries)
+            if report.refused.len() >= MAX_BAD_ENTRIES {
+                report.refused.push(format!("{short}: and {} more, not checked", incoming.count()));
+                break;
+            }
+            if e.owner.0 != self.owner {
+                report.refused.push(format!("{short}: not signed by the project's owner"));
+                continue;
+            }
+            if let Err(err) = e.check() {
+                report.refused.push(format!("{short}: {err:#}"));
+                continue;
+            }
+            let Some(prev) = e.prev.as_ref().map(|p| p.0.clone()) else {
+                report.refused.push(format!("{short}: a second genesis"));
+                continue;
+            };
+            if !self.entries.contains_key(&prev) {
+                if self.waiting_n < MAX_WAITING
+                    && !self.waiting.get(&prev).is_some_and(|w| w.iter().any(|x| x.id() == id))
+                {
+                    self.waiting.entry(prev).or_default().push(e);
+                    self.waiting_n += 1;
+                }
+                continue;
+            }
+            self.insert(e, id, &mut report);
+        }
+        self.settle();
+        report.changed = self.canonical != before;
+        report
+    }
+
+    fn insert(&mut self, e: Entry, id: String, report: &mut ChainMerge) {
+        let mut queue = vec![(e, id)];
+        while let Some((e, id)) = queue.pop() {
+            if self.entries.contains_key(&id) {
+                continue;
+            }
+            if self.entries.len() >= MAX_ENTRIES {
+                report.refused.push(format!("{}: the chain holds {MAX_ENTRIES} entries", &id[..8]));
+                continue;
+            }
+            let prev = e.prev.as_ref().map(|p| p.0.clone()).unwrap_or_default();
+            self.children.entry(prev).or_default().insert(id.clone());
+            if let MemberBody::Add { person, .. } = &e.body {
+                self.named.insert(person.0.clone());
+            }
+            if let Some(kids) = self.waiting.remove(&id) {
+                self.waiting_n -= kids.len();
+                queue.extend(kids.into_iter().map(|k| {
+                    let kid = k.id();
+                    (k, kid)
+                }));
+            }
+            report.added.push(e.clone());
+            self.entries.insert(id, e);
+        }
+    }
+
+    /// Works the canonical chain out again: from the genesis, the child with the lower id at each fork.
+    fn settle(&mut self) {
+        let mut chain = vec![self.project.clone()];
+        while let Some(next) = self.children.get(chain.last().expect("never empty")).and_then(|k| k.first()) {
+            chain.push(next.clone());
+        }
+        self.pos = chain.iter().enumerate().map(|(i, id)| (id.clone(), i)).collect();
+        self.people.clear();
+        for (pos, id) in chain.iter().enumerate() {
+            let Some(e) = self.entries.get(id) else { continue };
+            let (person, ev) = match &e.body {
+                MemberBody::Genesis { .. } => continue,
+                MemberBody::Add { person, name, role } => {
+                    (person, Event::Add { pos, name: name.clone(), role: *role, at: e.at })
+                }
+                MemberBody::Role { person, role } => (person, Event::Role { pos, role: *role }),
+                MemberBody::Remove { person, heads } => (
+                    person,
+                    Event::Remove {
+                        pos,
+                        removal: Removal {
+                            at: e.at,
+                            heads: heads.iter().map(|(d, s)| (d.0.clone(), *s)).collect(),
+                        },
+                    },
+                ),
+            };
+            self.people.entry(person.0.clone()).or_default().push(ev);
+        }
+        self.canonical = chain;
+    }
+
+    /// Where an entry stands on the canonical chain: its own place, or, for an entry of a losing
+    /// branch, its last canonical ancestor's. `None` for an entry not held.
+    pub fn position_of(&self, id: &str) -> Option<usize> {
+        let mut cur = id;
+        loop {
+            if let Some(p) = self.pos.get(cur) {
+                return Some(*p);
+            }
+            cur = self.entries.get(cur)?.prev.as_ref().map(|p| p.0.as_str())?;
+        }
+    }
+
+    pub fn standing(&self, person: &str, pos: usize) -> Standing<'_> {
+        if person == self.owner {
+            return Standing { role: Some(Role::Owner), removal_after: None };
+        }
+        let mut st = Standing::default();
+        for ev in self.people.get(person).into_iter().flatten() {
+            if ev.pos() <= pos {
+                match ev {
+                    Event::Add { role, .. } => st.role = Some(*role),
+                    Event::Role { role, .. } if st.role.is_some() => st.role = Some(*role),
+                    Event::Role { .. } => {}
+                    Event::Remove { .. } => st.role = None,
+                }
+            } else if let Event::Remove { removal, .. } = ev
+                && st.removal_after.is_none()
+            {
+                st.removal_after = Some(removal);
+            }
+        }
+        st
+    }
+
+    /// The person's role at the head; `None` when not a member now.
+    pub fn role_now(&self, person: &str) -> Option<Role> {
+        self.standing(person, self.canonical.len().saturating_sub(1)).role
+    }
+
+    /// Everyone who is or was a member along the canonical chain, as `project.members` shows them.
+    pub fn members_json(&self) -> Vec<Value> {
+        let mut out = vec![json!({
+            "person": self.owner,
+            "name": self.owner_name(),
+            "role": "owner",
+            "addedMs": self.genesis.at.at_ms,
+            "removedMs": null,
+        })];
+        let head = self.canonical.len().saturating_sub(1);
+        for (person, events) in &self.people {
+            let mut name = String::new();
+            let mut added = None;
+            let mut removed = None;
+            for ev in events {
+                match ev {
+                    Event::Add { name: n, at, .. } => {
+                        name = n.clone();
+                        added = Some(at.at_ms);
+                        removed = None;
+                    }
+                    Event::Remove { removal, .. } => removed = Some(removal.at.at_ms),
+                    Event::Role { .. } => {}
+                }
+            }
+            let Some(added) = added else { continue };
+            let role = self.standing(person, head).role;
+            out.push(json!({
+                "person": person,
+                "name": name,
+                "role": role.map(Role::as_str),
+                "addedMs": added,
+                "removedMs": removed,
+            }));
+        }
+        out
+    }
+
+    /// Entries held off the canonical chain (the losers of forks).
+    pub fn off_chain(&self) -> usize {
+        self.entries.len() - self.canonical.len()
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TicketPeer {
+    pub device: H,
+    pub addrs: Vec<SocketAddr>,
+    pub relay: Option<String>,
+}
+
+/// An invite: signed by the owner's person key, for one person.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Ticket {
+    pub v: u32,
+    /// The canonical chain when it was made, genesis first; the invitee's `add` is in it
+    pub chain: Vec<Entry>,
+    pub invitee: H,
+    pub role: Role,
+    /// The project's git remote, where the refs of the members' logs live
+    pub remote: Option<String>,
+    /// Devices of the owner to reach for the log
+    pub peers: Vec<TicketPeer>,
+    pub issued_ms: u64,
+    pub expires_ms: u64,
+    #[serde(with = "hexb")]
+    pub sig: String,
+}
+
+/// What a ticket that checked out says.
+#[derive(Debug)]
+pub struct Opened {
+    pub ticket: Ticket,
+    pub chain: Chain,
+}
+
+impl Ticket {
+    pub fn sign(mut self, owner: &SecretKey) -> Ticket {
+        self.sig = String::new();
+        self.sig = sign(owner, TICKET_DOMAIN, &self);
+        self
+    }
+
+    pub fn encode(&self) -> String {
+        TICKET_PREFIX.to_string()
+            + &hex::encode(postcard::to_allocvec(self).expect("postcard encodes a ticket"))
+    }
+
+    /// Decodes and checks a ticket: the owner's signature, the chain it carries, and that the
+    /// invitee is a member with the ticket's role at that chain's head. The expiry and who reads it
+    /// are the caller's to check.
+    pub fn open(text: &str) -> Result<Opened> {
+        let text = text.trim();
+        let hex_part =
+            text.strip_prefix(TICKET_PREFIX).ok_or_else(|| anyhow!("not an invite of this version"))?;
+        if hex_part.len() > MAX_TICKET {
+            bail!("an invite of over {MAX_TICKET} characters");
+        }
+        let bytes = hex::decode(hex_part).map_err(|_| anyhow!("an invite is hex after its prefix"))?;
+        let ticket: Ticket = postcard::from_bytes(&bytes).map_err(|e| anyhow!("not an invite: {e}"))?;
+        if ticket.v != FORMAT_VERSION {
+            bail!("an invite of version {}", ticket.v);
+        }
+        let genesis = ticket.chain.first().cloned().ok_or_else(|| anyhow!("an invite carries its chain"))?;
+        let mut chain = Chain::from_genesis(genesis)?;
+        verify(chain.owner(), TICKET_DOMAIN, &Ticket { sig: String::new(), ..ticket.clone() }, &ticket.sig)
+            .map_err(|_| anyhow!("the invite is not signed by the project's owner"))?;
+        let m = chain.merge(ticket.chain[1..].iter().cloned());
+        if let Some(r) = m.refused.first() {
+            bail!("the invite's chain has a bad entry: {r}");
+        }
+        if chain.len() != ticket.chain.len() {
+            bail!("the invite's chain is not whole");
+        }
+        pk_from_hex(&ticket.invitee.0)?;
+        if chain.role_now(&ticket.invitee.0) != Some(ticket.role) {
+            bail!("the invite's chain does not make its invitee a {}", ticket.role.as_str());
+        }
+        Ok(Opened { ticket, chain })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn h(sk: &SecretKey) -> H {
+        H::new(pk_hex(&sk.public()))
+    }
+
+    #[test]
+    fn the_chain_follows_adds_roles_and_removals() {
+        let owner = SecretKey::generate();
+        let (ana, bea) = (SecretKey::generate(), SecretKey::generate());
+        let g = Entry::genesis(&owner, "Board", "Jose", Hlc::new(1, 0));
+        let mut c = Chain::from_genesis(g.clone()).unwrap();
+        assert_eq!(c.project(), g.id());
+        let add_ana = Entry::signed(
+            &owner,
+            Some(c.head().into()),
+            Hlc::new(2, 0),
+            MemberBody::Add { person: h(&ana), name: "Ana".into(), role: Role::Member },
+        );
+        let add_bea = Entry::signed(
+            &owner,
+            Some(add_ana.id()),
+            Hlc::new(3, 0),
+            MemberBody::Add { person: h(&bea), name: "Bea".into(), role: Role::Viewer },
+        );
+        let rm_ana = Entry::signed(
+            &owner,
+            Some(add_bea.id()),
+            Hlc::new(4, 0),
+            MemberBody::Remove { person: h(&ana), heads: vec![] },
+        );
+        // Children before parents: they wait, then join
+        let m = c.merge([rm_ana.clone(), add_bea.clone(), add_ana.clone()]);
+        assert!(m.refused.is_empty(), "{:?}", m.refused);
+        assert!(m.changed);
+        assert_eq!(c.head(), rm_ana.id());
+        assert_eq!(c.standing(&h(&ana).0, 1).role, Some(Role::Member));
+        assert!(c.standing(&h(&ana).0, 1).removal_after.is_some());
+        assert_eq!(c.role_now(&h(&ana).0), None);
+        assert_eq!(c.role_now(&h(&bea).0), Some(Role::Viewer));
+        assert_eq!(c.role_now(&pk_hex(&owner.public())), Some(Role::Owner));
+        assert!(c.named(&h(&ana).0));
+
+        // Another person's key, a second genesis, and an owner entry about the owner are refused
+        let stranger = SecretKey::generate();
+        let forged = Entry::signed(
+            &stranger,
+            Some(c.head().into()),
+            Hlc::new(5, 0),
+            MemberBody::Add { person: h(&stranger), name: "X".into(), role: Role::Member },
+        );
+        let self_remove = Entry::signed(
+            &owner,
+            Some(c.head().into()),
+            Hlc::new(5, 0),
+            MemberBody::Remove { person: h(&owner), heads: vec![] },
+        );
+        let m = c.merge([forged, Entry::genesis(&owner, "Other", "Jose", Hlc::new(5, 0)), self_remove]);
+        assert_eq!(m.refused.len(), 3, "{:?}", m.refused);
+    }
+
+    #[test]
+    fn a_fork_is_settled_by_the_lower_entry_id_whatever_the_order() {
+        let owner = SecretKey::generate();
+        let g = Entry::genesis(&owner, "Board", "Jose", Hlc::new(1, 0));
+        let people: Vec<SecretKey> = (0..4).map(|_| SecretKey::generate()).collect();
+        let a = Entry::signed(
+            &owner,
+            Some(g.id()),
+            Hlc::new(2, 0),
+            MemberBody::Add { person: h(&people[0]), name: "A".into(), role: Role::Member },
+        );
+        let b = Entry::signed(
+            &owner,
+            Some(g.id()),
+            Hlc::new(2, 1),
+            MemberBody::Add { person: h(&people[1]), name: "B".into(), role: Role::Member },
+        );
+        let b2 = Entry::signed(
+            &owner,
+            Some(b.id()),
+            Hlc::new(3, 0),
+            MemberBody::Add { person: h(&people[2]), name: "C".into(), role: Role::Member },
+        );
+        let winner = if a.id() < b.id() { a.id() } else { b.id() };
+        let mut x = Chain::from_genesis(g.clone()).unwrap();
+        x.merge([a.clone(), b.clone(), b2.clone()]);
+        let mut y = Chain::from_genesis(g.clone()).unwrap();
+        y.merge([b2.clone()]);
+        y.merge([b.clone()]);
+        y.merge([a.clone()]);
+        assert_eq!(x.head(), y.head());
+        assert_eq!(x.canonical_entries()[1].id(), winner);
+        assert_eq!(x.entries().len(), 4);
+        assert_eq!(x.off_chain(), if winner == a.id() { 2 } else { 1 });
+        // An entry of the losing branch stands at its last canonical ancestor
+        if winner == a.id() {
+            assert_eq!(x.position_of(&b2.id()), Some(0));
+            assert!(!x.named(&h(&people[3]).0));
+            assert!(x.named(&h(&people[2]).0));
+        }
+    }
+
+    #[test]
+    fn a_flood_of_forged_entries_costs_a_few_signature_checks() {
+        let owner = SecretKey::generate();
+        let forger = SecretKey::generate();
+        let g = Entry::genesis(&owner, "Board", "Jose", Hlc::new(1, 0));
+        let mut c = Chain::from_genesis(g.clone()).unwrap();
+        // Entries that claim the owner and carry another key's signature: each costs a check
+        let forged: Vec<Entry> = (0..2_000)
+            .map(|i| {
+                let mut e = Entry::signed(
+                    &forger,
+                    Some(g.id()),
+                    Hlc::new(2 + i, 0),
+                    MemberBody::Add { person: h(&forger), name: "Eve".into(), role: Role::Member },
+                );
+                e.owner = h(&owner);
+                e
+            })
+            .collect();
+        let t = std::time::Instant::now();
+        let m = c.merge(forged);
+        let took = t.elapsed();
+        assert!(m.added.is_empty());
+        assert_eq!(m.refused.len(), MAX_BAD_ENTRIES + 1, "{:?}", m.refused.last());
+        assert!(m.refused.last().unwrap().contains("not checked"), "{:?}", m.refused.last());
+        assert_eq!(c.len(), 1);
+        // A real entry in a call of its own still goes in
+        let add = Entry::signed(
+            &owner,
+            Some(g.id()),
+            Hlc::new(3, 0),
+            MemberBody::Add { person: h(&forger), name: "Eve".into(), role: Role::Member },
+        );
+        assert!(c.merge([add]).refused.is_empty());
+        assert_eq!(c.len(), 2);
+        eprintln!("TIMING forged-entries-2000 {:.1}", took.as_secs_f64() * 1000.0);
+    }
+
+    #[test]
+    fn a_ticket_opens_only_whole_and_signed_by_the_owner() {
+        let owner = SecretKey::generate();
+        let guest = SecretKey::generate();
+        let g = Entry::genesis(&owner, "Board", "Jose", Hlc::new(1, 0));
+        let add = Entry::signed(
+            &owner,
+            Some(g.id()),
+            Hlc::new(2, 0),
+            MemberBody::Add { person: h(&guest), name: "Guest".into(), role: Role::Member },
+        );
+        let t = Ticket {
+            v: FORMAT_VERSION,
+            chain: vec![g.clone(), add.clone()],
+            invitee: h(&guest),
+            role: Role::Member,
+            remote: Some("file:///tmp/x.git".into()),
+            peers: vec![],
+            issued_ms: 1,
+            expires_ms: 2,
+            sig: String::new(),
+        }
+        .sign(&owner);
+        let opened = Ticket::open(&t.encode()).unwrap();
+        assert_eq!(opened.chain.head(), add.id());
+        // Signed by someone else
+        let forged = t.clone().sign(&guest);
+        assert!(Ticket::open(&forged.encode()).is_err());
+        // A role the chain does not give
+        let viewer = Ticket { role: Role::Viewer, ..t.clone() }.sign(&owner);
+        assert!(Ticket::open(&viewer.encode()).is_err());
+        // The chain cut short of the invitee's add
+        let short = Ticket { chain: vec![g], ..t.clone() }.sign(&owner);
+        assert!(Ticket::open(&short.encode()).is_err());
+        assert!(Ticket::open("claudio-invite:1:zz").is_err());
+    }
+}

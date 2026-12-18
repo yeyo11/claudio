@@ -1,0 +1,630 @@
+//! Live sync over iroh (plan §7.3, §7.6c): the online devices of a project's members exchange new
+//! ops and membership entries as they are written, on the daemon's one endpoint, under their own
+//! ALPN.
+//!
+//! - **Admission before disclosure.** The dialler shows its certificate first; the acceptor answers
+//!   with its own only once the certificate checks out for the key the handshake proved and its
+//!   person is a current member of a project both hold (for one of this person's own devices: not
+//!   revoked). A refused peer gets a close and no application byte. The dialler checks the acceptor
+//!   the same way.
+//! - **Catching up.** At the start of a session each side sends, per project they share, a summary
+//!   (its heads and its membership chain's head and size) and a roster of the members' devices it
+//!   knows; the other answers with the ops and entries the summary lacks.
+//! - **Live.** A local write, and whatever new arrives from a peer or a ref, goes to every session
+//!   whose person is a current member of the project, except the one it came from. Every op is
+//!   checked where it lands ([`crate::daemon::Daemon::project_ingest`]), so a peer relays, never
+//!   vouches.
+//! - **Membership changes re-check admission.** Any new membership entry re-checks every session:
+//!   a person no longer a member of any project shared with them is closed (code `REVOKED`), and the
+//!   projects they left stop being sent to them at once.
+//! - **One connection per pair**, the one dialled by the lower device id, as for a person's devices.
+//! - **Rate limit.** A peer whose ops make this device check a run op by op (a chain that breaks, a
+//!   head signature that fails) more than [`STRIKES`] times in [`STRIKE_WINDOW`] is closed
+//!   (`RATE_LIMITED`) and neither dialled nor admitted for [`BAN`].
+//! - Liveness is QUIC's: the endpoint's keep-alive and idle timeout (the heartbeat settings) close a
+//!   session whose peer went away.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, anyhow, bail};
+use iroh::endpoint::{Connection, RecvStream, SendStream};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::{OwnedSemaphorePermit, mpsc};
+
+use super::members::Entry;
+use super::op::{H, Op};
+use super::sync::RosterEntry;
+use crate::daemon::{Daemon, endpoint_addr};
+use crate::keys::{DeviceCert, now_ms, pk_from_hex, pk_hex};
+use crate::state::KnownAddrs;
+use crate::wire::{MAX_UNADMITTED_FRAME, close, read_frame, read_frame_max, write_frame};
+
+pub const PROJECT_ALPN: &[u8] = b"claudio-mesh/project/1";
+/// Frames queued towards one peer; a peer that does not read is closed, not buffered for
+const QUEUE: usize = 256;
+/// Ops per frame are cut at about this many encoded bytes (a frame holds at most 4 MiB)
+const CHUNK_BYTES: usize = 1 << 20;
+pub const STRIKES: u32 = 3;
+pub const STRIKE_WINDOW: Duration = Duration::from_secs(60);
+pub const BAN: Duration = Duration::from_secs(60);
+const DIAL_TICK: Duration = Duration::from_secs(1);
+const REDIAL_MIN: Duration = Duration::from_millis(500);
+const REDIAL_MAX: Duration = Duration::from_secs(8);
+
+#[derive(Serialize, Deserialize, Debug)]
+pub enum Frame {
+    /// The dialler's certificate first; the acceptor's only once the dialler is admitted
+    Hello {
+        cert: DeviceCert,
+    },
+    /// What the sender holds of a project: the last seq of each device, and its membership chain
+    Summary {
+        project: H,
+        members: H,
+        entries: u32,
+        heads: Vec<(H, u64)>,
+    },
+    Entries {
+        project: H,
+        entries: Vec<Entry>,
+    },
+    Ops {
+        project: H,
+        ops: Vec<Op>,
+    },
+    /// Members' devices the sender knows, with their certificates and addresses
+    Roster {
+        project: H,
+        devices: Vec<RosterEntry>,
+    },
+}
+
+enum Out {
+    Frame(Frame),
+    Close(u32, &'static [u8]),
+}
+
+struct Session {
+    person: String,
+    name: String,
+    conn: Connection,
+    dialler: String,
+    since_ms: u64,
+    tx: mpsc::Sender<Out>,
+}
+
+impl Session {
+    fn send(&self, f: Frame) {
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(Out::Frame(f)) {
+            self.conn.close(close::OVERLOADED.into(), b"overloaded");
+        }
+    }
+}
+
+#[derive(Default)]
+struct Strikes {
+    since: Option<Instant>,
+    n: u32,
+    banned_until: Option<Instant>,
+}
+
+/// The live sessions with members' devices. Its locks are leaves.
+#[derive(Default)]
+pub struct Live {
+    sessions: Mutex<HashMap<String, Session>>,
+    /// `None`: a dial in flight; else when the next may start, and the delay after that
+    dialing: Mutex<HashMap<String, Option<(Instant, Duration)>>>,
+    strikes: Mutex<HashMap<String, Strikes>>,
+}
+
+/// The projects held here that both this device's person and `person` are current members of;
+/// none for a revoked device of this person.
+fn shared(d: &Daemon, device: &str, person: &str) -> Vec<String> {
+    let Some(me) = d.my_person() else { return Vec::new() };
+    if person == me && d.is_revoked(device) {
+        return Vec::new();
+    }
+    d.with_projects(|ps| {
+        ps.ids()
+            .into_iter()
+            .filter(|id| {
+                ps.get(id).is_some_and(|p| {
+                    p.chain().role_now(person).is_some() && p.chain().role_now(&me).is_some()
+                })
+            })
+            .collect()
+    })
+}
+
+fn is_member(d: &Daemon, project: &str, person: &str) -> bool {
+    d.with_projects(|ps| ps.get(project).is_some_and(|p| p.chain().role_now(person).is_some()))
+}
+
+/// Admission: an enrolled, unrevoked device here; a certificate for the key the handshake proved;
+/// its person a member of a project both hold. Returns the person and the device's name.
+fn admit(d: &Daemon, remote: &str, cert: &DeviceCert) -> Result<(String, String)> {
+    if d.my_cert().is_none() {
+        bail!("this device is not enrolled");
+    }
+    if cert.device != remote {
+        bail!("the certificate is for another key");
+    }
+    cert.verify()?;
+    if shared(d, remote, &cert.person).is_empty() {
+        bail!("not a member of a project held here");
+    }
+    Ok((cert.person.clone(), cert.device_name.clone()))
+}
+
+/// Ops cut into frames of about [`CHUNK_BYTES`].
+fn chunks(ops: &[Op]) -> Vec<Vec<Op>> {
+    let mut out = Vec::new();
+    let mut cur = Vec::new();
+    let mut size = 0;
+    for op in ops {
+        let n = postcard::to_allocvec(op).map(|b| b.len()).unwrap_or(0);
+        if !cur.is_empty() && size + n > CHUNK_BYTES {
+            out.push(std::mem::take(&mut cur));
+            size = 0;
+        }
+        size += n;
+        cur.push(op.clone());
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+impl Live {
+    fn send_to(&self, device: &str, frames: Vec<Frame>) {
+        let sessions = self.sessions.lock().unwrap();
+        if let Some(s) = sessions.get(device) {
+            for f in frames {
+                s.send(f);
+            }
+        }
+    }
+
+    /// New entries and ops of a project to every session whose person is a member, but `except`.
+    pub fn broadcast(&self, d: &Daemon, project: &str, entries: &[Entry], ops: &[Op], except: Option<&str>) {
+        if entries.is_empty() && ops.is_empty() {
+            return;
+        }
+        let targets: Vec<(String, String)> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(dev, _)| Some(dev.as_str()) != except)
+            .map(|(dev, s)| (dev.clone(), s.person.clone()))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let members: Vec<String> = d.with_projects(|ps| {
+            let Some(p) = ps.get(project) else { return Vec::new() };
+            targets
+                .iter()
+                .filter(|(_, person)| p.chain().role_now(person).is_some())
+                .map(|(dev, _)| dev.clone())
+                .collect()
+        });
+        let pid = H::new(project);
+        let op_chunks = chunks(ops);
+        for dev in members {
+            let mut frames = Vec::new();
+            if !entries.is_empty() {
+                frames.push(Frame::Entries { project: pid.clone(), entries: entries.to_vec() });
+            }
+            for c in &op_chunks {
+                frames.push(Frame::Ops { project: pid.clone(), ops: c.clone() });
+            }
+            self.send_to(&dev, frames);
+        }
+    }
+
+    /// Admission again, after a membership change or a revocation: whoever shares no project with
+    /// this device any more is closed.
+    pub fn recheck(&self, d: &Daemon) {
+        let all: Vec<(String, String)> =
+            self.sessions.lock().unwrap().iter().map(|(dev, s)| (dev.clone(), s.person.clone())).collect();
+        for (dev, person) in all {
+            if shared(d, &dev, &person).is_empty() {
+                eprintln!("claudio-mesh: closing {}: no longer a member of a shared project", &dev[..8]);
+                self.close(&dev, close::REVOKED, b"removed");
+            }
+        }
+    }
+
+    fn close(&self, device: &str, code: u32, reason: &'static [u8]) {
+        if let Some(s) = self.sessions.lock().unwrap().remove(device)
+            && s.tx.try_send(Out::Close(code, reason)).is_err()
+        {
+            s.conn.close(code.into(), reason);
+        }
+    }
+
+    pub fn close_all(&self) {
+        let all: Vec<String> = self.sessions.lock().unwrap().keys().cloned().collect();
+        for dev in all {
+            self.close(&dev, close::SHUTDOWN, b"shutdown");
+        }
+    }
+
+    fn banned(&self, device: &str) -> bool {
+        self.strikes
+            .lock()
+            .unwrap()
+            .get(device)
+            .and_then(|s| s.banned_until)
+            .is_some_and(|t| Instant::now() < t)
+    }
+
+    /// One more run checked op by op because of this peer; true once it is past the limit.
+    fn strike(&self, device: &str) -> bool {
+        let mut all = self.strikes.lock().unwrap();
+        let s = all.entry(device.to_string()).or_default();
+        let now = Instant::now();
+        if s.since.is_none_or(|t| now.duration_since(t) > STRIKE_WINDOW) {
+            s.since = Some(now);
+            s.n = 0;
+        }
+        s.n += 1;
+        if s.n > STRIKES {
+            s.banned_until = Some(now + BAN);
+            return true;
+        }
+        false
+    }
+
+    /// The sessions of a project's members, for `project.syncStatus`.
+    pub fn peers_json(&self, d: &Daemon, project: &str) -> Vec<Value> {
+        let all: Vec<(String, String, String, u64, bool)> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(dev, s)| (dev.clone(), s.person.clone(), s.name.clone(), s.since_ms, s.dialler == *dev))
+            .collect();
+        all.into_iter()
+            .filter(|(_, person, ..)| is_member(d, project, person))
+            .map(|(dev, person, name, since, they_dialled)| {
+                json!({"device": dev, "person": person, "name": name, "sinceMs": since, "dialledUs": they_dialled})
+            })
+            .collect()
+    }
+
+    /// One connection per pair: the one dialled by the lower device id wins, and a newer one from
+    /// the same dialler replaces the old.
+    fn register(&self, device: &str, s: Session) -> bool {
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(old) = sessions.get(device)
+            && old.conn.close_reason().is_none()
+        {
+            if s.dialler > old.dialler {
+                s.conn.close(close::DUPLICATE.into(), b"duplicate");
+                return false;
+            }
+            old.conn.close(close::DUPLICATE.into(), b"duplicate");
+        }
+        sessions.insert(device.to_string(), s);
+        true
+    }
+}
+
+/// The accepting side of the project ALPN.
+pub async fn accept(d: Arc<Daemon>, conn: Connection, permit: OwnedSemaphorePermit) {
+    let remote = pk_hex(&conn.remote_id());
+    if d.sync.live.banned(&remote) {
+        conn.close(close::RATE_LIMITED.into(), b"rate limited");
+        return;
+    }
+    let r = async {
+        let (send, mut recv) = tokio::time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
+        let hello: Frame =
+            tokio::time::timeout(Duration::from_secs(5), read_frame_max(&mut recv, MAX_UNADMITTED_FRAME))
+                .await??;
+        let Frame::Hello { cert } = hello else { bail!("expected a hello") };
+        let (person, name) = admit(&d, &remote, &cert)?;
+        Ok::<_, anyhow::Error>((send, recv, person, name))
+    }
+    .await;
+    drop(permit);
+    let (mut send, recv, person, name) = match r {
+        Ok(x) => x,
+        Err(e) => {
+            // Nothing was sent: a refused dialler gets a close and no application byte
+            conn.close(close::REFUSED.into(), b"refused");
+            eprintln!("claudio-mesh: project peer {} refused: {e:#}", &remote[..8]);
+            return;
+        }
+    };
+    let Some(mine) = d.my_cert() else { return };
+    if write_frame(&mut send, &Frame::Hello { cert: mine }).await.is_err() {
+        return;
+    }
+    session(d, conn, send, recv, remote.clone(), person, name, remote).await;
+}
+
+async fn dial(d: &Arc<Daemon>, device: &str, hints: KnownAddrs) -> Result<()> {
+    let ep = d.endpoint().ok_or_else(|| anyhow!("no endpoint"))?;
+    let pk = pk_from_hex(device)?;
+    let me = d.device_id().ok_or_else(|| anyhow!("no device key"))?;
+    let mine = d.my_cert().ok_or_else(|| anyhow!("not enrolled"))?;
+    let conn =
+        tokio::time::timeout(Duration::from_secs(3), ep.connect(endpoint_addr(&pk, &hints), PROJECT_ALPN))
+            .await
+            .map_err(|_| anyhow!("connect timed out"))??;
+    let (mut send, mut recv) = conn.open_bi().await?;
+    write_frame(&mut send, &Frame::Hello { cert: mine }).await?;
+    let reply = tokio::time::timeout(
+        Duration::from_secs(5),
+        read_frame_max::<Frame, _>(&mut recv, MAX_UNADMITTED_FRAME),
+    )
+    .await;
+    let cert = match reply {
+        Ok(Ok(Frame::Hello { cert })) => cert,
+        Ok(Ok(_)) => bail!("expected a hello"),
+        Ok(Err(e)) => bail!("refused: {e:#} ({:?})", conn.close_reason()),
+        Err(_) => bail!("no hello"),
+    };
+    let (person, name) = match admit(d, device, &cert) {
+        Ok(x) => x,
+        Err(e) => {
+            conn.close(close::REFUSED.into(), b"refused");
+            return Err(e);
+        }
+    };
+    let d = d.clone();
+    let device = device.to_string();
+    tokio::spawn(async move { session(d, conn, send, recv, device, person, name, me).await });
+    Ok(())
+}
+
+/// Dials the known devices of the members of every project this device's person is a member of,
+/// unless a session, a dial or a ban exists.
+pub async fn dial_loop(d: Arc<Daemon>) {
+    let mut tick = tokio::time::interval(DIAL_TICK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let (Some(me), Some(_)) = (d.device_id(), d.my_cert()) else { continue };
+        let Some(my_person) = d.my_person() else { continue };
+        let mut targets: BTreeMap<String, KnownAddrs> = BTreeMap::new();
+        for project in d.with_projects(|ps| ps.ids()) {
+            let known = d.sync.with_state(&project, |s| s.known.clone());
+            let found: Vec<(String, KnownAddrs)> = d.with_projects(|ps| {
+                let Some(p) = ps.get(&project) else { return Vec::new() };
+                let chain = p.chain();
+                if chain.role_now(&my_person).is_none() {
+                    return Vec::new();
+                }
+                let mut out: Vec<(String, KnownAddrs)> = known
+                    .iter()
+                    .filter(|(_, k)| chain.role_now(&k.person).is_some())
+                    .map(|(dev, k)| {
+                        (
+                            dev.clone(),
+                            KnownAddrs { addrs: k.addrs.clone(), relay: k.relay.clone(), last_seen_ms: None },
+                        )
+                    })
+                    .collect();
+                for peer in &p.meta.peers {
+                    out.push((
+                        peer.device.0.clone(),
+                        KnownAddrs {
+                            addrs: peer.addrs.clone(),
+                            relay: peer.relay.clone(),
+                            last_seen_ms: None,
+                        },
+                    ));
+                }
+                out
+            });
+            for (dev, k) in found {
+                if dev == me || (k.addrs.is_empty() && k.relay.is_none()) {
+                    continue;
+                }
+                targets.entry(dev).or_insert(k);
+            }
+        }
+        for (dev, hints) in targets {
+            try_dial(&d, dev, hints);
+        }
+    }
+}
+
+fn try_dial(d: &Arc<Daemon>, dev: String, hints: KnownAddrs) {
+    let live = &d.sync.live;
+    if live.sessions.lock().unwrap().contains_key(&dev) || live.banned(&dev) {
+        return;
+    }
+    let prev = {
+        let mut dialing = live.dialing.lock().unwrap();
+        match dialing.get(&dev) {
+            Some(None) => return,
+            Some(Some((next, _))) if *next > Instant::now() => return,
+            _ => {}
+        }
+        let prev = dialing.get(&dev).copied().flatten().map(|(_, delay)| delay);
+        dialing.insert(dev.clone(), None);
+        prev
+    };
+    let d = d.clone();
+    tokio::spawn(async move {
+        let r = dial(&d, &dev, hints).await;
+        let mut dialing = d.sync.live.dialing.lock().unwrap();
+        match r {
+            Ok(()) => {
+                dialing.remove(&dev);
+            }
+            Err(_) => {
+                let delay = prev.map(|p| (p * 2).min(REDIAL_MAX)).unwrap_or(REDIAL_MIN);
+                dialing.insert(dev, Some((Instant::now() + delay, delay)));
+            }
+        }
+    });
+}
+
+/// The frames that open a session for one project: a summary and a roster.
+fn opening(d: &Daemon, project: &str) -> Vec<Frame> {
+    let summary = d.with_projects(|ps| {
+        let p = ps.get(project)?;
+        Some(Frame::Summary {
+            project: H::new(project),
+            members: H::new(p.chain().head()),
+            entries: p.chain().len() as u32,
+            heads: p.heads().into_iter().map(|(dev, (seq, _))| (H::new(dev), seq)).collect(),
+        })
+    });
+    let mut out: Vec<Frame> = summary.into_iter().collect();
+    if let Some(aud) = d.sync.audience(d, project) {
+        out.push(Frame::Roster { project: H::new(project), devices: aud.roster });
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn session(
+    d: Arc<Daemon>,
+    conn: Connection,
+    mut send: SendStream,
+    mut recv: RecvStream,
+    device: String,
+    person: String,
+    name: String,
+    dialler: String,
+) {
+    let (tx, mut rx) = mpsc::channel::<Out>(QUEUE);
+    let s = Session {
+        person: person.clone(),
+        name: name.clone(),
+        conn: conn.clone(),
+        dialler,
+        since_ms: now_ms(),
+        tx: tx.clone(),
+    };
+    if !d.sync.live.register(&device, s) {
+        return;
+    }
+    eprintln!("claudio-mesh: project peer {} ({name}) connected", &device[..8]);
+    for project in shared(&d, &device, &person) {
+        for f in opening(&d, &project) {
+            let _ = tx.try_send(Out::Frame(f));
+        }
+    }
+    let wconn = conn.clone();
+    let writer = tokio::spawn(async move {
+        while let Some(out) = rx.recv().await {
+            match out {
+                Out::Frame(f) => {
+                    if write_frame(&mut send, &f).await.is_err() {
+                        break;
+                    }
+                }
+                Out::Close(code, reason) => {
+                    let _ = send.finish();
+                    let _ = tokio::time::timeout(Duration::from_millis(250), send.stopped()).await;
+                    wconn.close(code.into(), reason);
+                    break;
+                }
+            }
+        }
+    });
+    let reason = loop {
+        match read_frame::<Frame, _>(&mut recv).await {
+            Ok(f) => on_frame(&d, &device, &person, f),
+            Err(e) => {
+                break match conn.close_reason() {
+                    Some(r) => format!("closed: {r}"),
+                    None => format!("{e:#}"),
+                };
+            }
+        }
+    };
+    {
+        let mut sessions = d.sync.live.sessions.lock().unwrap();
+        if sessions.get(&device).is_some_and(|s| s.conn.stable_id() == conn.stable_id()) {
+            sessions.remove(&device);
+        }
+    }
+    eprintln!("claudio-mesh: project peer {} gone: {reason}", &device[..8]);
+    drop(tx);
+    let _ = tokio::time::timeout(Duration::from_millis(300), writer).await;
+}
+
+fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
+    let project = match &f {
+        Frame::Hello { .. } => return,
+        Frame::Summary { project, .. }
+        | Frame::Entries { project, .. }
+        | Frame::Ops { project, .. }
+        | Frame::Roster { project, .. } => project.0.clone(),
+    };
+    // Only a current member's frames, and only for a project held here
+    if !is_member(d, &project, person) {
+        return;
+    }
+    match f {
+        Frame::Hello { .. } => {}
+        Frame::Summary { members, entries, heads, .. } => {
+            let theirs: BTreeMap<String, u64> = heads.into_iter().map(|(dev, seq)| (dev.0, seq)).collect();
+            let answer = d.with_projects(|ps| {
+                let p = ps.get(&project)?;
+                let ops = p.missing_for(&theirs);
+                let all = if p.chain().head() != members.0 || p.chain().len() != entries as usize {
+                    p.entries()
+                } else {
+                    Vec::new()
+                };
+                Some((all, ops))
+            });
+            let Some((all, ops)) = answer else { return };
+            let pid = H::new(project.clone());
+            let mut frames = Vec::new();
+            if !all.is_empty() {
+                frames.push(Frame::Entries { project: pid.clone(), entries: all });
+            }
+            for c in chunks(&ops) {
+                frames.push(Frame::Ops { project: pid.clone(), ops: c });
+            }
+            d.sync.live.send_to(device, frames);
+        }
+        Frame::Entries { entries, .. } => ingest(d, device, &project, entries, Vec::new()),
+        Frame::Ops { ops, .. } => ingest(d, device, &project, Vec::new(), ops),
+        Frame::Roster { devices, .. } => d.sync.absorb_roster(d, &project, devices),
+    }
+}
+
+/// A peer's entries or ops, taken; a peer whose frames cost checks that fail (a run checked op by
+/// op, a forged certificate or membership entry) gets a strike.
+fn ingest(d: &Arc<Daemon>, device: &str, project: &str, entries: Vec<Entry>, ops: Vec<Op>) {
+    let Some(rep) = d.project_ingest(project, entries, ops) else { return };
+    let fallback = rep.fallback;
+    d.sync.after_ingest(d, project, &rep, Some(device));
+    if fallback && d.sync.live.strike(device) {
+        eprintln!("claudio-mesh: project peer {} rate-limited: its frames keep failing", &device[..8]);
+        d.sync.live.close(device, close::RATE_LIMITED, b"rate limited");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_peer_is_banned_past_its_strikes() {
+        let live = Live::default();
+        let dev = "ab".repeat(32);
+        for _ in 0..STRIKES {
+            assert!(!live.strike(&dev));
+        }
+        assert!(!live.banned(&dev));
+        assert!(live.strike(&dev));
+        assert!(live.banned(&dev));
+    }
+}
