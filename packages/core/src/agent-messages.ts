@@ -63,7 +63,7 @@ export interface AgentMessage {
   deliveredAt: string | null;
 }
 
-const SOURCES: readonly ChatMessageSource[] = ['person', 'supervisor', 'claudio'];
+const SOURCES: readonly ChatMessageSource[] = ['person', 'supervisor', 'claudio', 'agent'];
 const CODES: readonly MessageUndeliveredReason[] = ['cancelled', 'not-read', 'bridge-unavailable', 'agent-stopped'];
 
 function messageOf(r: Row): AgentMessage {

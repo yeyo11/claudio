@@ -1,7 +1,7 @@
 import { ArrowRight, Bot, CircleX, Info } from 'lucide-react';
 import { createContext, lazy, memo, Suspense, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
-import type { SystemMessage } from '@claudio/shared';
+import type { RemoteAgentEnd, SystemMessage } from '@claudio/shared';
 import { useTranslation } from 'react-i18next';
 import { Collapsible } from '@claudio/ui/components/controls/Collapsible';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
@@ -34,8 +34,11 @@ const DirectoryContext = createContext<AgentDirectory | null>(null);
 export const AgentDirectoryScope = DirectoryContext.Provider;
 export const useAgentDirectory = (): AgentDirectory | null => useContext(DirectoryContext);
 
-/** One end of a message: the lead, the person, a subagent by id, or a name the line gave. */
-export type AgentEnd = { kind: 'lead' } | { kind: 'you' } | { kind: 'self' } | { kind: 'agent'; id: string; fallback?: string | null } | { kind: 'named'; name: string };
+/**
+ * One end of a message: the lead, the person, a subagent by id, a name the line gave, or an agent of
+ * another device or person as Claudio recorded it (`remote`, docs/mesh-coordination.md).
+ */
+export type AgentEnd = { kind: 'lead' } | { kind: 'you' } | { kind: 'self' } | { kind: 'agent'; id: string; fallback?: string | null } | { kind: 'named'; name: string } | RemoteAgentEnd;
 
 /** The end a `to` or `from` address names, as seen from the transcript it is drawn in. */
 export function endOf(address: string, directory: AgentDirectory | null, fallback?: string | null): AgentEnd {
@@ -59,6 +62,9 @@ export function endName(end: AgentEnd, directory: AgentDirectory | null, t: T): 
       return directory?.name(end.id) ?? end.fallback ?? end.id;
     case 'named':
       return end.name;
+    // Its marks (person, device) are the card's to draw, in phase 4's design round; the name is the agent's or the person's
+    case 'remote':
+      return end.agent ?? end.person.name;
   }
 }
 

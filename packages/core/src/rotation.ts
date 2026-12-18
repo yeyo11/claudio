@@ -181,7 +181,7 @@ export function probeTargets(run: Pick<ChatRuntime, 'account' | 'accountPinned'>
   return candidates.filter((a) => !a.limits || Date.parse(a.limits.observedAt) <= since).map((a) => a.id);
 }
 
-const SOURCES = new Set<string>(['person', 'supervisor', 'claudio']);
+const SOURCES = new Set<string>(['person', 'supervisor', 'claudio', 'agent']);
 
 /** The turn a row kept, if it is one: a row is data, and an older or damaged one replays with the nudge rather than throw */
 function turnOf(json: string | null): LimitTurnMessage[] | undefined {
