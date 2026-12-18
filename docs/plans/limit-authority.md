@@ -180,7 +180,9 @@ invariants the authority keeps for every path, each guarded by a test.
 No existing test changed. The "before" column was checked, not inferred: with the new tests run
 against `origin/main`'s source, M1, M1b, M2 and M3 fail. M2 fails with the owner's reason word for
 word: the wait ends `failed`, "its turn could not be resumed: session … is still running in process
-…, which this chat does not track".
+…, which this chat does not track". The same check was made for the second round: run against the
+source of the first round, O1, O3 and O4 fail (no `limit-hit`; `limitReached` false; the eval run
+`ended` at the stop).
 
 ## 5. What this change builds
 
