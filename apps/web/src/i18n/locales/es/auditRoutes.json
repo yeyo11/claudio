@@ -315,6 +315,8 @@
   "PUT /projects/:id/documents/file": "Escribir un documento",
   "PUT /projects/:id/evals/:name": "Escribir un archivo de evaluación",
   "PUT /projects/:id/settings": "Sustituir los ajustes de un proyecto",
+  "PUT /projects/:id/sharing/intake/mine": "Cambiar qué pasa con una tarea que te asignan en un proyecto compartido",
+  "PUT /projects/:id/sharing/intake/policy": "Cambiar quién crea tareas en un proyecto compartido y a quién se asignan al llegar",
   "PUT /projects/:id/sharing/wake": "Cambiar quién puede despertar a tus agentes en un proyecto compartido",
   "PUT /projects/:id/team/:agent": "Crear o sustituir un miembro del equipo",
   "PUT /projects/:id/tracker": "Elegir el tracker de incidencias de un proyecto",

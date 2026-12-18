@@ -10,7 +10,12 @@ import {
   type ClaudioEvent,
   type InviteToSharedProjectRequest,
   type JoinSharedProjectResult,
+  type Milestone,
+  type PersonIntake,
+  type PersonIntakeMode,
   type SharedProject,
+  type SharedProjectIntake,
+  type SharedProjectIntakePolicy,
   type SharedProjectCheckout,
   type SharedProjectGivenRole,
   type SharedProjectInvite,
@@ -28,10 +33,29 @@ import type { Db } from './db.ts';
 import type { ClaudioEventInput } from './events.ts';
 import { git } from './git.ts';
 import type { SshExec } from './hosts/remote.ts';
-import { MeshError, type MeshProjectAppend, type MeshProjectAuthor, type MeshProjectItem, type MeshProjectMembers, type MeshProjectState, type MeshService, type MeshServiceEvent } from './mesh/index.ts';
+import {
+  MeshError,
+  type MeshProjectAppend,
+  type MeshProjectAuthor,
+  type MeshProjectItem,
+  type MeshProjectMembers,
+  type MeshProjectMilestone,
+  type MeshProjectPolicy,
+  type MeshProjectState,
+  type MeshService,
+  type MeshServiceEvent,
+} from './mesh/index.ts';
 import { listRemotes, preferredRemote, remoteShareKey } from './share-key.ts';
-import { CRITERIA_MAX, CRITERION_MAX, DESCRIPTION_MAX, labels as checkLabels, title as checkTitle } from './work-item-validation.ts';
-import type { SharedItemSnapshot, SharedItemsPolicy, WorkItemService } from './work-items.ts';
+import {
+  CRITERIA_MAX,
+  CRITERION_MAX,
+  DESCRIPTION_MAX,
+  MILESTONE_DESCRIPTION_MAX,
+  labels as checkLabels,
+  milestoneName as checkMilestoneName,
+  title as checkTitle,
+} from './work-item-validation.ts';
+import type { SharedItemSnapshot, SharedItemsPolicy, SharedMilestoneSnapshot, WorkItemService } from './work-items.ts';
 
 /*
  * Shared projects in the core (docs/mesh-shared-projects.md, plan §3, §7.2): a Claudio project
@@ -63,6 +87,12 @@ const MAX_NAME = 64;
 const PERSON = /^[0-9a-f]{64}$/;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_TICKET = 64 * 1024;
+/** The daemon's bound on the items one item blocks (`MAX_RELATIONS`) */
+const MAX_BLOCKS = 256;
+const MAX_AGENT = 256;
+
+/** The policy a shared project has before its owner sets one: every member creates, nobody is assigned on arrival */
+export const DEFAULT_INTAKE_POLICY: SharedProjectIntakePolicy = { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] };
 
 /** An op's field for each change the board can make to an item; `status` and order travel as moves */
 const FIELD_OF: Partial<Record<WorkItemChange, string>> = {
@@ -73,6 +103,8 @@ const FIELD_OF: Partial<Record<WorkItemChange, string>> = {
   labels: 'labels',
   assignees: 'assignees',
   epic: 'epic',
+  milestone: 'milestone',
+  relation: 'blocks',
   criterion: 'criteria',
 };
 
@@ -113,7 +145,7 @@ export interface SharedProjectsPlace {
 export interface SharedProjectsMesh {
   onEvent(listener: (event: MeshServiceEvent) => void): () => void;
   projectService(): Pick<MeshService, 'project'>;
-  readonly status: { availability: string; identity: { state: string; person: string | null } | null };
+  readonly status: { availability: string; identity: { state: string; person: string | null; deviceId?: string | null } | null };
 }
 
 export interface SharedProjectsOptions {
@@ -152,6 +184,8 @@ export class SharedProjects {
   /** While the queue writes the projection into the rows: the events that causes are not sent back */
   private applying = 0;
   private offs: Array<() => void> = [];
+  /** Projects being shared or joined here, until their first read is in the rows: what was on the board before */
+  private readonly linking = new Set<string>();
   /** Who hears every read of a projection: the coordination, for the messages and the members */
   private readonly readers = new Set<(read: SharedProjectRead) => void>();
 
@@ -203,13 +237,44 @@ export class SharedProjects {
     if (!this.links[projectId]) return null;
     const known = this.known.get(projectId);
     const members = new Set((known?.members.members ?? []).filter((m) => m.role !== null).map((m) => m.person));
+    const me = this.me();
+    const base = { members, me, create: known ? createRefusals(known.state, me) : { person: null, agent: null } };
     if (this.opts.mesh.status.availability !== 'running') {
-      return { refusal: { message: "the mesh is not running, so this shared project's board cannot be written now", statusCode: 503 }, members };
+      return { ...base, refusal: { message: "the mesh is not running, so this shared project's board cannot be written now", statusCode: 503 } };
     }
-    if (!known) return { refusal: { message: 'this shared project is still being read; try again in a moment', statusCode: 503 }, members };
-    if (known.state.role === null) return { refusal: { message: "the owner removed you from this shared project: its board is read only", statusCode: 403 }, members };
-    if (known.state.role === 'viewer') return { refusal: { message: "a viewer reads this shared project's board and writes nothing", statusCode: 403 }, members };
-    return { refusal: null, members };
+    if (!known) return { ...base, refusal: { message: 'this shared project is still being read; try again in a moment', statusCode: 503 } };
+    if (known.state.role === null) return { ...base, refusal: { message: "the owner removed you from this shared project: its board is read only", statusCode: 403 } };
+    if (known.state.role === 'viewer') return { ...base, refusal: { message: "a viewer reads this shared project's board and writes nothing", statusCode: 403 } };
+    return { ...base, refusal: null };
+  }
+
+  /** The shared ids of the items that have one: what `WorkItem.sharedId` serves */
+  sharedIds(itemIds: readonly string[]): Map<string, string> {
+    if (!itemIds.length || !Object.keys(this.links).length) return new Map();
+    const rows = this.sql
+      .prepare('SELECT item_id, mesh_item FROM shared_items WHERE item_id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(itemIds)) as Array<{ item_id: string; mesh_item: string }>;
+    return new Map(rows.map((r) => [r.item_id, r.mesh_item]));
+  }
+
+  /** Whether a local project is shared here */
+  isShared(projectId: string): boolean {
+    return Boolean(this.links[projectId]);
+  }
+
+  /**
+   * Whether the project is being shared or joined on this device now: the items its first read writes
+   * were on the board before, so an intake does not take them as arriving
+   */
+  isLinking(projectId: string): boolean {
+    return this.linking.has(projectId);
+  }
+
+  /** A person's intake in a shared project, by its last read; `manual` until they set one */
+  intakeOf(projectId: string, person: string): PersonIntake {
+    const set = this.known.get(projectId)?.state.intake[person];
+    const device = set?.device ?? null;
+    return { mode: set?.mode ?? 'manual', agent: set?.agent ?? null, device, here: device !== null && device === this.device() };
   }
 
   /** The shared project a local project is, if any */
@@ -286,11 +351,16 @@ export class SharedProjects {
     const url = git(place.path, ['remote', 'get-url', name], 10_000);
     const service = this.opts.mesh.projectService();
     const summary = await service.project('project.create', { name: place.name.slice(0, MAX_NAME) || 'Project', remote: url });
-    await this.link(projectId, summary.project);
-    await this.queue(projectId, async () => {
-      await this.sendAll(projectId);
-    });
-    await this.readNow(projectId);
+    this.linking.add(projectId);
+    try {
+      await this.link(projectId, summary.project);
+      await this.queue(projectId, async () => {
+        await this.sendAll(projectId);
+      });
+      await this.readNow(projectId);
+    } finally {
+      this.linking.delete(projectId);
+    }
     this.announce(projectId, 'shared');
     return this.view(projectId);
   }
@@ -350,12 +420,17 @@ export class SharedProjects {
     if (target.shared) throw new SharedProjectError(`${target.name} is shared already, with another shared project`, 409, 'already-shared');
     const summary = await service.project('project.join', { ticket, remote: target.url });
     const projectId = target.projectId;
-    await this.link(projectId, summary.project);
     let sent = 0;
-    await this.queue(projectId, async () => {
-      sent = await this.sendAll(projectId);
-    });
-    await this.readNow(projectId);
+    this.linking.add(projectId);
+    try {
+      await this.link(projectId, summary.project);
+      await this.queue(projectId, async () => {
+        sent = await this.sendAll(projectId);
+      });
+      await this.readNow(projectId);
+    } finally {
+      this.linking.delete(projectId);
+    }
     this.announce(projectId, 'joined');
     return { shared: await this.view(projectId), itemsShared: sent };
   }
@@ -423,10 +498,78 @@ export class SharedProjects {
     return this.view(projectId);
   }
 
+  // ---------- Intake (plan §3.1) ----------
+
+  /** The owner's intake policy and this person's own intake */
+  async intake(projectId: string): Promise<SharedProjectIntake> {
+    this.mustLink(projectId);
+    const known = await this.knownOf(projectId);
+    const me = this.me();
+    const refusal = createRefusals(known.state, me).person;
+    const writes = known.state.role === 'owner' || known.state.role === 'member';
+    return { projectId, policy: policyOf(known.state.policy), mine: me ? this.intakeOf(projectId, me) : { mode: 'manual', agent: null, device: null, here: false }, mayCreate: writes && !refusal };
+  }
+
+  /** The owner replaces the project's intake policy: an entry of the membership chain, signed by their person key */
+  async setPolicy(projectId: string, raw: unknown): Promise<SharedProjectIntake> {
+    const link = this.mustLink(projectId);
+    const request = obj(raw);
+    for (const key of Object.keys(request)) if (!['create', 'creators', 'agents', 'arrival', 'arrivalPeople'].includes(key)) bad(`unknown field '${key}'`);
+    const create = oneOfOr(request.create, ['members', 'owner', 'people'] as const, null as never) ?? bad('create must be members, owner or people');
+    const arrival = request.arrival === undefined ? 'nobody' : (oneOfOr(request.arrival, ['nobody', 'creator', 'people'] as const, null as never) ?? bad('arrival must be nobody, creator or people'));
+    if (request.agents !== undefined && typeof request.agents !== 'boolean') bad('agents must be true or false');
+    const creators = request.creators === undefined ? [] : people(request.creators, 'creators', 256);
+    const arrivalPeople = request.arrivalPeople === undefined ? [] : people(request.arrivalPeople, 'arrivalPeople', 32);
+    if (create === 'people' && !creators.length) bad("create 'people' names at least one person in creators");
+    if (create !== 'people' && creators.length) bad("creators go with create 'people' only");
+    if (arrival === 'people' && !arrivalPeople.length) bad("arrival 'people' names at least one person in arrivalPeople");
+    if (arrival !== 'people' && arrivalPeople.length) bad("arrivalPeople go with arrival 'people' only");
+    const policy: MeshProjectAppend = {
+      type: 'project.policy',
+      create,
+      agents: request.agents !== false,
+      arrival,
+      ...(creators.length ? { creators } : {}),
+      ...(arrivalPeople.length ? { arrivalPeople } : {}),
+    };
+    await this.opts.mesh.projectService().project('project.append', { project: link.meshProject, ops: [policy] });
+    await this.readNow(projectId);
+    return this.intake(projectId);
+  }
+
+  /** This person sets their own intake, which every member's daemon keeps and only they may write */
+  async setMyIntake(projectId: string, raw: unknown): Promise<SharedProjectIntake> {
+    const link = this.mustLink(projectId);
+    const request = obj(raw);
+    for (const key of Object.keys(request)) if (!['mode', 'agent', 'device'].includes(key)) bad(`unknown field '${key}'`);
+    const mode: PersonIntakeMode = oneOfOr(request.mode, ['manual', 'flow', 'agent'] as const, null as never) ?? bad('mode must be manual, flow or agent');
+    const agent = request.agent === undefined || request.agent === null ? null : oneLine(request.agent, 'agent', MAX_AGENT);
+    if (mode === 'agent' && !agent) bad("mode 'agent' names the agent a chat starts as");
+    if (mode !== 'agent' && agent) bad("agent goes with mode 'agent' only");
+    let device: string | null = null;
+    if (request.device !== undefined && request.device !== null) {
+      device = personId(request.device, 'device');
+      const known = await this.knownOf(projectId);
+      const mine = new Set([this.device(), ...(known.members.members.find((m) => m.person === this.me())?.devices.map((d) => d.device) ?? [])]);
+      if (!mine.has(device)) bad('device must be one of your devices this shared project knows');
+    }
+    const op: MeshProjectAppend = { type: 'intake', mode, ...(agent ? { agent } : {}), ...(device ? { device } : {}) };
+    await this.opts.mesh.projectService().project('project.append', { project: link.meshProject, ops: [op] });
+    await this.readNow(projectId);
+    return this.intake(projectId);
+  }
+
   // ---------- Out: local writes as ops ----------
 
   private observe(event: ClaudioEvent): void {
     if (this.applying > 0) return;
+    if (event.type === 'milestone.changed') {
+      const projectId = event.projectId;
+      if (!this.links[projectId] || event.action === 'deleted') return;
+      const milestoneId = event.milestoneId;
+      this.queue(projectId, () => this.sendMilestone(projectId, milestoneId)).catch((error: unknown) => this.failed(projectId, error));
+      return;
+    }
     if (event.type !== 'workitem.created' && event.type !== 'workitem.updated' && event.type !== 'workitem.moved') return;
     const projectId = event.projectId;
     if (!this.links[projectId]) return;
@@ -452,7 +595,7 @@ export class SharedProjects {
     // Taken now: a read of the projection queued ahead of the send must not change what is sent
     const item = this.opts.items.find(itemId);
     if (!item) return;
-    const values = pick(fieldsOf(item), fields);
+    const values = pick(fieldsOf(item, this.me()), fields);
     this.queue(projectId, () => this.sendSet(projectId, itemId, values, comments, chat)).catch((error: unknown) => this.failed(projectId, error));
   }
 
@@ -461,11 +604,39 @@ export class SharedProjects {
     if (!link || this.meshItemOf(link.meshProject, itemId)) return;
     const item = this.opts.items.find(itemId);
     if (!item) return;
-    const fields = this.withEpic(link.meshProject, fieldsOf(item));
+    if (item.milestoneId) await this.sendMilestone(projectId, item.milestoneId);
+    const fields = this.withRefs(link.meshProject, fieldsOf(item, this.me()));
+    // An item it blocks that the log does not hold yet is sent with its own create, which names nothing back
     const answer = await this.append(link.meshProject, [{ type: 'item.create', fields }], chat);
     const meshItem = answer[0]?.item;
     if (meshItem) this.mapItem(link.meshProject, meshItem, itemId);
     await this.sendComments(link.meshProject, itemId);
+  }
+
+  /** A milestone of a shared project as ops: created once, then the fields the log holds otherwise */
+  private async sendMilestone(projectId: string, milestoneId: string): Promise<void> {
+    const link = this.links[projectId];
+    if (!link) return;
+    let milestone: Milestone;
+    try {
+      milestone = this.opts.items.milestone(milestoneId);
+    } catch {
+      return;
+    }
+    if (milestone.projectId !== projectId) return;
+    const fields = { name: milestone.name, description: milestone.description, state: milestone.state };
+    const mapped = this.meshMilestoneOf(link.meshProject, milestoneId);
+    if (!mapped) {
+      const answer = await this.append(link.meshProject, [{ type: 'milestone.create', fields }], undefined);
+      const meshMilestone = answer[0]?.milestone;
+      if (meshMilestone) this.mapMilestone(link.meshProject, meshMilestone, milestoneId);
+      return;
+    }
+    const current = this.known.get(projectId)?.state.milestones.find((m) => m.id === mapped)?.fields ?? {};
+    const ops: MeshProjectAppend[] = Object.entries(fields)
+      .filter(([field, value]) => JSON.stringify(current[field] ?? null) !== JSON.stringify(value))
+      .map(([field, value]) => ({ type: 'milestone.set', milestone: mapped, field, value }));
+    if (ops.length) await this.append(link.meshProject, ops, undefined);
   }
 
   private async sendSet(projectId: string, itemId: string, values: Fields, comments: boolean, chat: string | undefined): Promise<void> {
@@ -476,10 +647,11 @@ export class SharedProjects {
       await this.sendCreated(projectId, itemId, chat);
       return;
     }
+    if (typeof values.milestone === 'string') await this.sendMilestone(projectId, values.milestone);
     const current = this.known.get(projectId)?.state.items.find((i) => i.id === meshItem)?.fields ?? {};
     const ops: MeshProjectAppend[] = [];
-    for (const [field, value] of Object.entries(this.withEpic(link.meshProject, values))) {
-      if (JSON.stringify(current[field] ?? null) === JSON.stringify(value)) continue;
+    for (const [field, value] of Object.entries(this.withRefs(link.meshProject, values))) {
+      if (sameValue(current[field], value)) continue;
       ops.push({ type: 'item.set', item: meshItem, field, value });
     }
     if (ops.length) await this.append(link.meshProject, ops, chat);
@@ -519,11 +691,13 @@ export class SharedProjects {
    */
   private async sendAll(projectId: string): Promise<number> {
     const link = this.mustLink(projectId);
+    for (const milestone of this.opts.items.milestones(projectId)) await this.sendMilestone(projectId, milestone.id);
     const items = this.opts.items.list({ projectId }).filter((item) => !this.meshItemOf(link.meshProject, item.id));
-    for (const batch of batches(items.map((item) => ({ item, fields: fieldsOf(this.opts.items.find(item.id) ?? item) })))) {
+    const me = this.me();
+    for (const batch of batches(items.map((item) => ({ item, fields: fieldsOf(this.opts.items.find(item.id) ?? item, me) })))) {
       const answer = await this.append(
         link.meshProject,
-        batch.map(({ fields }) => ({ type: 'item.create', fields: omit(fields, 'epic') })),
+        batch.map(({ fields }) => ({ type: 'item.create', fields: this.withRefs(link.meshProject, omit(omit(fields, 'epic'), 'blocks')) })),
         undefined,
       );
       batch.forEach(({ item }, i) => {
@@ -531,18 +705,22 @@ export class SharedProjects {
         if (meshItem) this.mapItem(link.meshProject, meshItem, item.id);
       });
     }
+    // Then what names other items: the epic, and the items each one blocks
     const epics: MeshProjectAppend[] = [];
     for (const item of items) {
-      const epic = item.epicId ? this.meshItemOf(link.meshProject, item.epicId) : null;
       const meshItem = this.meshItemOf(link.meshProject, item.id);
-      if (epic && meshItem) epics.push({ type: 'item.set', item: meshItem, field: 'epic', value: epic });
+      if (!meshItem) continue;
+      const epic = item.epicId ? this.meshItemOf(link.meshProject, item.epicId) : null;
+      if (epic) epics.push({ type: 'item.set', item: meshItem, field: 'epic', value: epic });
+      const blocks = this.withRefs(link.meshProject, { blocks: blockedBy(item) }).blocks;
+      if (Array.isArray(blocks) && blocks.length) epics.push({ type: 'item.set', item: meshItem, field: 'blocks', value: blocks });
     }
     for (let i = 0; i < epics.length; i += APPEND_MAX) await this.append(link.meshProject, epics.slice(i, i + APPEND_MAX), undefined);
     for (const item of items) await this.sendComments(link.meshProject, item.id);
     return items.length;
   }
 
-  private async append(meshProject: string, ops: MeshProjectAppend[], chat: string | undefined): Promise<Array<{ op?: string; item?: string }>> {
+  private async append(meshProject: string, ops: MeshProjectAppend[], chat: string | undefined): Promise<Array<{ op?: string; item?: string; milestone?: string }>> {
     const answer = await this.opts.mesh.projectService().project('project.append', { project: meshProject, ops, ...(chat ? { chat } : {}) });
     return answer.ops;
   }
@@ -594,6 +772,7 @@ export class SharedProjects {
       }
     }
     const me = this.me();
+    this.applyMilestones(projectId, link.meshProject, state.milestones);
     const byMesh = new Map(
       (this.sql.prepare('SELECT mesh_item, item_id FROM shared_items WHERE mesh_project = ?').all(link.meshProject) as Array<{ mesh_item: string; item_id: string }>).map((r) => [
         r.mesh_item,
@@ -606,7 +785,7 @@ export class SharedProjects {
     for (const item of ordered) {
       const local = byMesh.get(item.id);
       const row = local ? this.opts.items.find(local) : null;
-      if (!row || sameSnapshot(snapshotOfItem(row), this.snapshot(link.meshProject, item))) continue;
+      if (!row || (sameSnapshot(snapshotOfItem(row, me), this.snapshot(link.meshProject, item)) && sameBlocks(row, this.blocksOf(link.meshProject, item)))) continue;
       writers.set(item.id, await this.lastWriter(link.meshProject, item));
     }
     if (this.links[projectId] !== link) return;
@@ -632,7 +811,7 @@ export class SharedProjects {
         } else {
           const row = this.opts.items.find(local);
           // An epic made earlier in this pass changes what an item's snapshot says, so it is compared again
-          if (row && !sameSnapshot(snapshotOfItem(row), snap)) {
+          if (row && !sameSnapshot(snapshotOfItem(row, me), snap)) {
             this.opts.items.applyShared(projectId, local, snap, actorOf(writers.get(item.id) ?? item.createdBy, me));
             changed = true;
           }
@@ -643,6 +822,16 @@ export class SharedProjects {
           this.sql.prepare('INSERT OR IGNORE INTO shared_comments (mesh_project, op, comment_id) VALUES (?, ?, ?)').run(link.meshProject, comment.op, added.id);
           changed = true;
         }
+      }
+      // What items block, once every item of the pass has its row
+      for (const item of ordered) {
+        const local = byMesh.get(item.id);
+        const row = local ? this.opts.items.find(local) : null;
+        if (!local || !row) continue;
+        const blocks = this.blocksOf(link.meshProject, item);
+        if (sameBlocks(row, blocks)) continue;
+        this.opts.items.applySharedRelations(local, blocks, actorOf(writers.get(item.id) ?? item.createdBy, me));
+        changed = true;
       }
       // An item whose create no longer counts (its author was removed before writing it) leaves the board
       const present = new Set(state.items.map((i) => i.id));
@@ -674,6 +863,7 @@ export class SharedProjects {
   private snapshot(meshProject: string, item: MeshProjectItem): SharedItemSnapshot {
     const f = item.fields;
     const epic = typeof f.epic === 'string' ? this.localItemOf(meshProject, f.epic) : null;
+    const milestone = typeof f.milestone === 'string' ? this.localMilestoneOf(meshProject, f.milestone) : null;
     return {
       type: oneOfOr(f.type, WORK_ITEM_TYPES, 'task'),
       title: checked(() => checkTitle(f.title), 'Untitled'),
@@ -688,8 +878,44 @@ export class SharedProjects {
             .slice(0, CRITERIA_MAX)
         : [],
       epicId: epic,
+      milestoneId: milestone,
       rank: item.rank,
     };
+  }
+
+  /** The local items a shared item blocks, those that are here */
+  private blocksOf(meshProject: string, item: MeshProjectItem): string[] {
+    const list = Array.isArray(item.fields.blocks) ? item.fields.blocks.slice(0, MAX_BLOCKS) : [];
+    return [...new Set(list.flatMap((id) => (typeof id === 'string' ? (this.localItemOf(meshProject, id) ?? []) : [])))];
+  }
+
+  /** Every shared milestone into the local milestones, created once and kept equal */
+  private applyMilestones(projectId: string, meshProject: string, milestones: readonly MeshProjectMilestone[]): void {
+    this.applying += 1;
+    try {
+      for (const m of milestones) {
+        const snap = milestoneSnapshot(m);
+        let local = this.localMilestoneOf(meshProject, m.id);
+        if (local) {
+          let current: Milestone | null = null;
+          try {
+            current = this.opts.items.milestone(local);
+          } catch {
+            this.sql.prepare('DELETE FROM shared_milestones WHERE mesh_project = ? AND mesh_milestone = ?').run(meshProject, m.id);
+            local = null;
+          }
+          if (current && (current.name !== snap.name || current.description !== snap.description || current.state !== snap.state)) {
+            this.opts.items.applySharedMilestone(projectId, local, snap);
+          }
+        }
+        if (!local) {
+          const created = this.opts.items.applySharedMilestone(projectId, null, snap);
+          this.mapMilestone(meshProject, m.id, created.id);
+        }
+      }
+    } finally {
+      this.applying -= 1;
+    }
   }
 
   // ---------- Views ----------
@@ -767,6 +993,39 @@ export class SharedProjects {
     return this.opts.mesh.status.identity?.person ?? null;
   }
 
+  private device(): string | null {
+    return this.opts.mesh.status.identity?.deviceId ?? null;
+  }
+
+  /** The last read of a linked project, reading it first when there is none */
+  private async knownOf(projectId: string): Promise<Known> {
+    let known = this.known.get(projectId);
+    if (!known) {
+      await this.readNow(projectId);
+      known = this.known.get(projectId);
+    }
+    if (!known) throw new SharedProjectError('the shared project could not be read', 503, 'unread');
+    return known;
+  }
+
+  private meshMilestoneOf(meshProject: string, milestoneId: string): string | null {
+    const row = this.sql.prepare('SELECT mesh_milestone FROM shared_milestones WHERE mesh_project = ? AND milestone_id = ?').get(meshProject, milestoneId) as
+      | { mesh_milestone: string }
+      | undefined;
+    return row?.mesh_milestone ?? null;
+  }
+
+  private localMilestoneOf(meshProject: string, meshMilestone: string): string | null {
+    const row = this.sql.prepare('SELECT milestone_id FROM shared_milestones WHERE mesh_project = ? AND mesh_milestone = ?').get(meshProject, meshMilestone) as
+      | { milestone_id: string }
+      | undefined;
+    return row?.milestone_id ?? null;
+  }
+
+  private mapMilestone(meshProject: string, meshMilestone: string, milestoneId: string): void {
+    this.sql.prepare('INSERT OR IGNORE INTO shared_milestones (mesh_project, mesh_milestone, milestone_id) VALUES (?, ?, ?)').run(meshProject, meshMilestone, milestoneId);
+  }
+
   private place(projectId: string): SharedProjectsPlace {
     const place = this.opts.project(projectId);
     if (!place) throw new SharedProjectError('project not found', 404, 'no-such-project');
@@ -797,11 +1056,18 @@ export class SharedProjects {
     this.sql.prepare('INSERT OR IGNORE INTO shared_items (mesh_project, mesh_item, item_id) VALUES (?, ?, ?)').run(meshProject, meshItem, itemId);
   }
 
-  /** `epic` as the log names it: the shared item, or nothing when the epic is not shared */
-  private withEpic(meshProject: string, fields: Fields): Fields {
-    if (!('epic' in fields)) return fields;
-    const local = fields.epic;
-    return { ...fields, epic: typeof local === 'string' ? this.meshItemOf(meshProject, local) : null };
+  /**
+   * What names other things as the log names them: `epic` and `blocks` by their shared items, and
+   * `milestone` by its shared milestone; what the log does not hold yet is left out
+   */
+  private withRefs(meshProject: string, fields: Fields): Fields {
+    const out = { ...fields };
+    if ('epic' in out) out.epic = typeof out.epic === 'string' ? this.meshItemOf(meshProject, out.epic) : null;
+    if ('milestone' in out) out.milestone = typeof out.milestone === 'string' ? this.meshMilestoneOf(meshProject, out.milestone) : null;
+    if (Array.isArray(out.blocks)) {
+      out.blocks = out.blocks.flatMap((id) => (typeof id === 'string' ? (this.meshItemOf(meshProject, id) ?? []) : [])).slice(0, MAX_BLOCKS);
+    }
+    return out;
   }
 
   private async link(projectId: string, meshProject: string): Promise<void> {
@@ -815,6 +1081,7 @@ export class SharedProjects {
     this.known.delete(projectId);
     this.sql.prepare('DELETE FROM shared_items WHERE mesh_project = ?').run(meshProject);
     this.sql.prepare('DELETE FROM shared_comments WHERE mesh_project = ?').run(meshProject);
+    this.sql.prepare('DELETE FROM shared_milestones WHERE mesh_project = ?').run(meshProject);
   }
 
   private queue(projectId: string, job: () => Promise<void>): Promise<void> {
@@ -924,8 +1191,12 @@ function localPath(url: string): string | null {
   }
 }
 
-/** An item's values by the op's field names; `epic` is the local item id until it is sent */
-function fieldsOf(item: WorkItem): Fields {
+/**
+ * An item's values by the op's field names. `epic`, `blocks` and `milestone` are local ids until they
+ * are sent; `assignees` are the members, by person id (an entry without one is this device's person),
+ * and roles stay on the device.
+ */
+function fieldsOf(item: WorkItem, me: string | null): Fields {
   return {
     type: item.type,
     title: item.title,
@@ -933,13 +1204,28 @@ function fieldsOf(item: WorkItem): Fields {
     status: item.status,
     priority: item.priority,
     labels: item.labels,
-    assignees: item.assignees ?? [],
+    assignees: peopleOf(item, me),
     criteria: item.acceptanceCriteria.map((c) => ({ text: c.text, checked: c.checked })),
     epic: item.epicId,
+    milestone: item.milestoneId,
+    blocks: blockedBy(item),
   };
 }
 
-function snapshotOfItem(item: WorkItem): SharedItemSnapshot {
+function peopleOf(item: WorkItem, me: string | null): string[] {
+  return [...new Set(item.assignees.flatMap((a) => (a.kind === 'person' ? (a.person ?? me ?? []) : [])))];
+}
+
+/** The items an item blocks, by local id */
+function blockedBy(item: WorkItem): string[] {
+  return item.relations.filter((r) => r.type === 'blocks').map((r) => r.item.id);
+}
+
+function sameBlocks(item: WorkItem, blocks: readonly string[]): boolean {
+  return JSON.stringify([...blockedBy(item)].sort()) === JSON.stringify([...blocks].sort());
+}
+
+function snapshotOfItem(item: WorkItem, me: string | null): SharedItemSnapshot {
   return {
     type: item.type,
     title: item.title,
@@ -947,15 +1233,58 @@ function snapshotOfItem(item: WorkItem): SharedItemSnapshot {
     status: item.status,
     priority: item.priority,
     labels: item.labels,
-    assignees: item.assignees ?? [],
+    assignees: peopleOf(item, me),
     criteria: item.acceptanceCriteria.map((c) => ({ text: c.text, checked: c.checked })),
     epicId: item.epicId,
+    milestoneId: item.milestoneId,
     rank: item.rank,
   };
 }
 
+/** A shared milestone as the rows hold one: every value checked, since another member wrote it */
+function milestoneSnapshot(m: MeshProjectMilestone): SharedMilestoneSnapshot {
+  const f = m.fields;
+  return {
+    name: checked(() => checkMilestoneName(f.name), 'Milestone'),
+    description: typeof f.description === 'string' ? f.description.slice(0, MILESTONE_DESCRIPTION_MAX) : '',
+    state: f.state === 'closed' ? 'closed' : 'open',
+  };
+}
+
+function policyOf(p: MeshProjectPolicy | undefined): SharedProjectIntakePolicy {
+  if (!p) return { ...DEFAULT_INTAKE_POLICY };
+  return { create: p.create, creators: [...p.creators], agents: p.agents, arrival: p.arrival, arrivalPeople: [...p.arrivalPeople] };
+}
+
+/**
+ * Why the owner's intake policy refuses this person a new item, and an agent of theirs: the same rule
+ * every member's daemon applies to the op, checked first so nothing is written that the log refuses.
+ */
+function createRefusals(state: MeshProjectState, me: string | null): { person: string | null; agent: string | null } {
+  const p = policyOf(state.policy);
+  const owner = me !== null && me === state.owner;
+  let person: string | null = null;
+  if (!owner && p.create === 'owner') person = "this shared project's owner is the only one who creates items in it";
+  if (!owner && p.create === 'people' && !(me !== null && p.creators.includes(me))) person = "this shared project's owner lets only some members create items, and you are not one of them";
+  const agent = person ?? (p.agents ? null : "this shared project's owner lets people create items, not agents");
+  return { person, agent };
+}
+
+function people(value: unknown, field: string, max: number): string[] {
+  if (!Array.isArray(value)) bad(`${field} must be a list of person ids`);
+  if (value.length > max) bad(`${field} holds at most ${String(max)} people`);
+  return [...new Set(value.map((v) => personId(v, field)))];
+}
+
 function sameSnapshot(a: SharedItemSnapshot, b: SharedItemSnapshot): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A field's value equals the projection's; an empty list or null is the same as a field never written */
+function sameValue(current: unknown, next: unknown): boolean {
+  const empty = (v: unknown): boolean => v === undefined || v === null || (Array.isArray(v) && v.length === 0);
+  if (empty(current) && empty(next)) return true;
+  return JSON.stringify(current ?? null) === JSON.stringify(next);
 }
 
 function pick(fields: Fields, names: readonly string[]): Fields {

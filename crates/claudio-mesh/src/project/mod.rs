@@ -25,8 +25,11 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use self::hlc::Hlc;
-use self::members::{Chain, Entry, MemberBody, Role, Ticket, TicketPeer};
-use self::op::{Body, H, Op, RunCheck, check_field, check_status, check_value, verify_run};
+use self::members::{Arrival, Chain, CreateRule, Entry, MemberBody, Policy, Role, Ticket, TicketPeer};
+use self::op::{
+    Body, H, Op, RunCheck, check_field, check_intake, check_milestone_value, check_status, check_value,
+    verify_run,
+};
 use self::projection::{Projection, Verdict, verdict};
 use self::store::{Disk, Meta};
 use crate::daemon::RpcError;
@@ -458,7 +461,7 @@ impl Project {
         }
         for (op, id) in &new_ops {
             let v = verdict(op, &self.chain);
-            if let Some(item) = self.proj.apply(op, id, v) {
+            if let Some(item) = self.proj.apply(op, id, v, &self.chain) {
                 rep.items.insert(item);
             }
         }
@@ -504,7 +507,7 @@ impl Project {
         let mut proj = Projection::default();
         for l in self.logs.values() {
             for (op, id) in l.ops.iter().zip(&l.ids) {
-                proj.apply(op, id, verdict(op, &self.chain));
+                proj.apply(op, id, verdict(op, &self.chain), &self.chain);
             }
         }
         self.proj = proj;
@@ -542,6 +545,54 @@ impl Project {
         Ok(id)
     }
 
+    fn milestone_param(&self, s: &str) -> Result<String, RpcError> {
+        let id = id_param(s, "milestone")?;
+        if !self.proj.has_milestone(&id) {
+            return Err(RpcError::app("no-such-milestone", format!("no milestone {}", &id[..8])));
+        }
+        Ok(id)
+    }
+
+    /// A person named by a policy: a valid key of someone who is a member now.
+    fn policy_person(&self, s: &str, what: &str) -> Result<H, RpcError> {
+        let person = id_param(s, what)?;
+        pk_from_hex(&person).map_err(|e| RpcError::params(format!("{what}: {e}")))?;
+        if self.chain.role_now(&person).is_none() {
+            return Err(RpcError::app("not-a-member", format!("{what}: that person is not a member")));
+        }
+        Ok(H::new(person))
+    }
+
+    /// The policy a `project.policy` request asks for, checked.
+    fn policy_of(&self, req: &PolicyReq) -> Result<Policy, RpcError> {
+        // An empty list where none belongs is taken as no list: what a form with nothing picked sends
+        let given = |l: &Option<Vec<String>>| l.as_ref().is_some_and(|l| !l.is_empty());
+        let people = |l: &Option<Vec<String>>, what: &str| -> Result<Vec<H>, RpcError> {
+            l.iter().flatten().map(|p| self.policy_person(p, what)).collect()
+        };
+        let create = match req.create.as_str() {
+            "members" | "owner" if given(&req.creators) => {
+                return Err(RpcError::params("creators: only when create is people"));
+            }
+            "members" => CreateRule::Members,
+            "owner" => CreateRule::Owner,
+            "people" => CreateRule::People(people(&req.creators, "creators")?),
+            _ => return Err(RpcError::params("create: members, owner or people")),
+        };
+        let arrival = match req.arrival.as_deref().unwrap_or("nobody") {
+            "nobody" | "creator" if given(&req.arrival_people) => {
+                return Err(RpcError::params("arrivalPeople: only when arrival is people"));
+            }
+            "nobody" => Arrival::Nobody,
+            "creator" => Arrival::Creator,
+            "people" => Arrival::People(people(&req.arrival_people, "arrivalPeople")?),
+            _ => return Err(RpcError::params("arrival: nobody, creator or people")),
+        };
+        let policy = Policy { create, agents: req.agents.unwrap_or(true), arrival };
+        policy.check().map_err(|e| RpcError::params(format!("{e:#}")))?;
+        Ok(policy)
+    }
+
     /// The rank of an item dropped after `after` (`None`: at the top) in a status column.
     fn rank_after(
         &self,
@@ -567,8 +618,8 @@ impl Project {
             .map_err(|e| RpcError::app("refused", format!("{e:#}")))
     }
 
-    /// `project.append`: signs each request as an op of this device (or, for `member.*`, an entry
-    /// signed by the owner's person key) and takes it in. Every request is checked before any is
+    /// `project.append`: signs each request as an op of this device (or, for `member.*` and
+    /// `project.policy`, an entry signed by the owner's person key) and takes it in. Every request is checked before any is
     /// signed.
     pub fn append_local(
         &mut self,
@@ -592,6 +643,18 @@ impl Project {
         // Check everything first: a refused request signs nothing
         for r in &reqs {
             match r {
+                AppendReq::ProjectPolicy(req) => {
+                    if chat.is_some() {
+                        return Err(RpcError::app("forbidden", "an agent does not set the project's policy"));
+                    }
+                    if me.person != self.chain.owner() || me.person_sk.is_none() {
+                        return Err(RpcError::app(
+                            "not-owner",
+                            "only the owner's person key sets the project's policy",
+                        ));
+                    }
+                    self.policy_of(req)?;
+                }
                 AppendReq::MemberRemove { person } | AppendReq::MemberRole { person, .. } => {
                     if chat.is_some() {
                         return Err(RpcError::app("forbidden", "an agent does not change membership"));
@@ -623,6 +686,15 @@ impl Project {
                             "forbidden",
                             "only a person sets an item Done, never an agent",
                         ));
+                    }
+                    if chat.is_some() && matches!(other, AppendReq::Intake { .. }) {
+                        return Err(RpcError::app(
+                            "forbidden",
+                            "only the person sets their intake, never an agent",
+                        ));
+                    }
+                    if matches!(other, AppendReq::ItemCreate { .. }) {
+                        self.may_create(&me.person, chat.is_some())?;
                     }
                 }
             }
@@ -666,6 +738,13 @@ impl Project {
                     out.push(json!({"type": kind, "entry": id}));
                     continue;
                 }
+                AppendReq::ProjectPolicy(req) => {
+                    let Policy { create, agents, arrival } = self.policy_of(&req)?;
+                    let id =
+                        self.owner_entry(me, MemberBody::Policy { create, agents, arrival }, now, &mut rep);
+                    out.push(json!({"type": kind, "entry": id}));
+                    continue;
+                }
                 AppendReq::ItemCreate { fields } => {
                     let status = fields.get("status").and_then(Value::as_str).map(str::to_string);
                     let rank = match self.proj.column(status.as_deref()).last() {
@@ -704,19 +783,63 @@ impl Project {
                 AppendReq::Message { to, to_chat, text } => {
                     Body::Message { to: H::new(id_param(&to, "to")?), to_chat, text }
                 }
+                AppendReq::MilestoneCreate { fields } => Body::MilestoneCreate {
+                    fields: fields.into_iter().map(|(f, v)| (f, v.to_string())).collect(),
+                },
+                AppendReq::MilestoneSet { milestone, field, value } => Body::MilestoneSet {
+                    milestone: H::new(self.milestone_param(&milestone)?),
+                    field,
+                    value: value.to_string(),
+                },
+                AppendReq::Intake { mode, agent, device } => Body::Intake {
+                    mode,
+                    agent,
+                    device: Some(H::new(match device {
+                        Some(d) => id_param(&d, "device")?,
+                        None => me.device.clone(),
+                    })),
+                },
             };
             let (op, id) = self.sign_op(me, chat.clone(), body, now);
             op.check_shape().map_err(|e| RpcError::params(format!("{e:#}")))?;
             let item = op.item(&id);
+            let milestone = match &op.body {
+                Body::MilestoneCreate { .. } => Some(id.clone()),
+                Body::MilestoneSet { milestone, .. } => Some(milestone.0.clone()),
+                _ => None,
+            };
             self.take_own(op, &mut rep)?;
             let mut v = json!({"type": kind, "op": id});
             if let Some(item) = item {
                 v["item"] = json!(item);
             }
+            if let Some(m) = milestone {
+                v["milestone"] = json!(m);
+            }
             out.push(v);
         }
         self.persist_meta();
         Ok((out, rep))
+    }
+
+    /// Whether the policy at the head lets this person (or their agent) create an item: what an
+    /// `item.create` would be excluded for wherever it arrives.
+    fn may_create(&self, person: &str, by_agent: bool) -> Result<(), RpcError> {
+        let policy = self.chain.policy_now();
+        if by_agent && !policy.agents {
+            return Err(RpcError::app(
+                "forbidden",
+                "the project's policy lets no agent create items: a person creates them",
+            ));
+        }
+        if !policy.may_create(person, self.chain.owner()) {
+            let who = match &policy.create {
+                CreateRule::People(_) => "only the owner and the people the owner named create items",
+                _ => "only the owner creates items",
+            };
+            return Err(RpcError::app("forbidden", format!("the project's policy: {who}")));
+        }
+        Ok(())
     }
 
     fn owner_entry(&mut self, me: &Me, body: MemberBody, now: u64, rep: &mut Ingest) -> String {
@@ -756,6 +879,7 @@ impl Project {
         o.insert("owner".into(), json!(self.chain.owner()));
         o.insert("role".into(), json!(me.and_then(|p| self.chain.role_now(p)).map(Role::as_str)));
         o.insert("members".into(), json!(self.chain.head()));
+        o.insert("policy".into(), self.chain.policy_now().to_json());
         o.insert("heads".into(), self.heads_json());
         o.insert("hash".into(), json!(self.hash()));
         o.insert(
@@ -882,6 +1006,38 @@ pub enum AppendReq {
     MemberRemove { person: String },
     #[serde(rename = "member.role")]
     MemberRole { person: String, role: String },
+    #[serde(rename = "milestone.create")]
+    MilestoneCreate {
+        #[serde(default)]
+        fields: Map<String, Value>,
+    },
+    #[serde(rename = "milestone.set")]
+    MilestoneSet { milestone: String, field: String, value: Value },
+    #[serde(rename = "intake")]
+    Intake {
+        mode: String,
+        #[serde(default)]
+        agent: Option<String>,
+        #[serde(default)]
+        device: Option<String>,
+    },
+    #[serde(rename = "project.policy")]
+    ProjectPolicy(PolicyReq),
+}
+
+/// `project.policy`, as the core sends it.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyReq {
+    pub create: String,
+    #[serde(default)]
+    pub creators: Option<Vec<String>>,
+    #[serde(default)]
+    pub agents: Option<bool>,
+    #[serde(default)]
+    pub arrival: Option<String>,
+    #[serde(default)]
+    pub arrival_people: Option<Vec<String>>,
 }
 
 impl AppendReq {
@@ -897,11 +1053,19 @@ impl AppendReq {
             AppendReq::Message { .. } => "message",
             AppendReq::MemberRemove { .. } => "member.remove",
             AppendReq::MemberRole { .. } => "member.role",
+            AppendReq::MilestoneCreate { .. } => "milestone.create",
+            AppendReq::MilestoneSet { .. } => "milestone.set",
+            AppendReq::Intake { .. } => "intake",
+            AppendReq::ProjectPolicy(_) => "project.policy",
         }
     }
 
+    /// Signed by the owner's person key as a membership entry, not as an op of this device
     fn is_member_op(&self) -> bool {
-        matches!(self, AppendReq::MemberRemove { .. } | AppendReq::MemberRole { .. })
+        matches!(
+            self,
+            AppendReq::MemberRemove { .. } | AppendReq::MemberRole { .. } | AppendReq::ProjectPolicy(_)
+        )
     }
 
     fn sets_done(&self) -> bool {
@@ -918,22 +1082,17 @@ impl AppendReq {
     fn check(&self, p: &Project) -> Result<(), RpcError> {
         let bad = |e: anyhow::Error| RpcError::params(format!("{e:#}"));
         match self {
-            AppendReq::ItemCreate { fields } => {
-                if fields.len() > op::MAX_FIELDS {
-                    return Err(RpcError::params(format!("fields: at most {}", op::MAX_FIELDS)));
-                }
-                let mut total = 0;
-                for (f, v) in fields {
-                    check_field(f).map_err(bad)?;
-                    let text = v.to_string();
-                    check_value(f, &text).map_err(bad)?;
-                    total += f.len() + text.len();
-                }
-                if total > op::MAX_CREATE {
-                    return Err(RpcError::params(format!(
-                        "fields: at most {} bytes together",
-                        op::MAX_CREATE
-                    )));
+            AppendReq::ItemCreate { fields } => check_create(fields, check_value)?,
+            AppendReq::MilestoneCreate { fields } => check_create(fields, check_milestone_value)?,
+            AppendReq::MilestoneSet { milestone, field, value } => {
+                p.milestone_param(milestone)?;
+                check_field(field).map_err(bad)?;
+                check_milestone_value(field, &value.to_string()).map_err(bad)?;
+            }
+            AppendReq::Intake { mode, agent, device } => {
+                check_intake(mode, agent.as_deref()).map_err(bad)?;
+                if let Some(d) = device {
+                    pk_from_hex(&id_param(d, "device")?).map_err(bad)?;
                 }
             }
             AppendReq::ItemSet { item, field, value } => {
@@ -978,10 +1137,32 @@ impl AppendReq {
                 }
                 check_len(text)?;
             }
-            AppendReq::MemberRemove { .. } | AppendReq::MemberRole { .. } => {}
+            AppendReq::MemberRemove { .. } | AppendReq::MemberRole { .. } | AppendReq::ProjectPolicy(_) => {}
         }
         Ok(())
     }
+}
+
+/// The fields of an `item.create` or a `milestone.create`, as an op's shape will check them.
+fn check_create(
+    fields: &Map<String, Value>,
+    value: fn(&str, &str) -> anyhow::Result<Value>,
+) -> Result<(), RpcError> {
+    let bad = |e: anyhow::Error| RpcError::params(format!("{e:#}"));
+    if fields.len() > op::MAX_FIELDS {
+        return Err(RpcError::params(format!("fields: at most {}", op::MAX_FIELDS)));
+    }
+    let mut total = 0;
+    for (f, v) in fields {
+        check_field(f).map_err(bad)?;
+        let text = v.to_string();
+        value(f, &text).map_err(bad)?;
+        total += f.len() + text.len();
+    }
+    if total > op::MAX_CREATE {
+        return Err(RpcError::params(format!("fields: at most {} bytes together", op::MAX_CREATE)));
+    }
+    Ok(())
 }
 
 fn check_len(text: &str) -> Result<(), RpcError> {

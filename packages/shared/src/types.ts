@@ -2479,10 +2479,14 @@ export type WorkItemStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 
 export type WorkItemPriority = 'low' | 'medium' | 'high' | 'urgent';
 
 /**
- * Who a work item is assigned to: the person, or a team role once the Team module exists. A
- * discriminated union, so a kind added later (a named member) leaves the existing ones as they are.
+ * One of the people or roles a work item is assigned to: a person, or a team role once the Team
+ * module exists. A discriminated union, so a kind added later leaves the existing ones as they are.
+ *
+ * A `person` without `person` is whoever uses this Claudio; in a shared project a person is always a
+ * member, by their person id (64 hexadecimal characters), and an entry without one is read as this
+ * device's person. Roles are this device's own: a shared project shares its people, never its roles.
  */
-export type WorkItemAssignee = { kind: 'person' } | { kind: 'role'; role: string };
+export type WorkItemAssignee = { kind: 'person'; person?: string } | { kind: 'role'; role: string };
 
 /** `system` is Claudio itself acting on a chat's or a node's behalf; the cause beside it says which. */
 export type WorkItemActorKind = 'person' | 'agent' | 'system';
@@ -2629,6 +2633,8 @@ export type WorkItemHistoryValue =
   | string[]
   | WorkItemHistoryPullRequest
   | WorkItemAssignee
+  /** `assignees`: the whole list (entries written before the single assignee joined it are person ids) */
+  | WorkItemAssignee[]
   | WorkItemHistoryRef
   | WorkItemHistoryCriterion
   | WorkItemRelation
@@ -2862,12 +2868,19 @@ export interface WorkItem {
   priority: WorkItemPriority;
   /** Free text, in the order they were given */
   labels: string[];
-  assignee: WorkItemAssignee | null;
   /**
-   * The people it is assigned to, in a shared project: members, as person ids. Absent reads as none,
-   * and an item of a project that is not shared has none.
+   * @deprecated The first of {@link WorkItem.assignees}, or null: what clients that knew one assignee
+   * read. Kept until the board's design round moves every client to the list.
    */
-  assignees?: string[];
+  assignee: WorkItemAssignee | null;
+  /** Everyone it is assigned to, in the order they were given; empty when nobody is */
+  assignees: WorkItemAssignee[];
+  /**
+   * In a shared project, the item's id in the shared log (the id of its `item.create` op): the same on
+   * every member's device, where `key` is not. Absent for an item of a project that is not shared, or
+   * one the log does not hold yet.
+   */
+  sharedId?: string;
   /** Always null for an epic: there is one level of hierarchy */
   epicId: string | null;
   /** The epic, filled in when read, so a card can show its label */
@@ -2952,9 +2965,13 @@ export interface CreateWorkItemRequest {
   /** Default `medium` */
   priority?: WorkItemPriority;
   labels?: string[];
+  /** @deprecated One assignee, the list's only entry; ignored when `assignees` is given */
   assignee?: WorkItemAssignee | null;
-  /** Members of a shared project (person ids); refused on a project that is not shared */
-  assignees?: string[];
+  /**
+   * Everyone it is assigned to. A string is read as a member's person id. A person with an id is
+   * refused on a project that is not shared, and must be a current member of one that is.
+   */
+  assignees?: Array<WorkItemAssignee | string>;
   /** Must name an epic of the same project; not allowed on an epic */
   epicId?: string | null;
   milestoneId?: string | null;
@@ -2978,9 +2995,10 @@ export interface UpdateWorkItemRequest {
   description?: string;
   priority?: WorkItemPriority;
   labels?: string[];
+  /** @deprecated Replaces the whole list with this one assignee (null: nobody); ignored when `assignees` is given */
   assignee?: WorkItemAssignee | null;
-  /** Members of a shared project (person ids), replacing the list; refused on a project that is not shared */
-  assignees?: string[];
+  /** Replaces the list; the same rules as {@link CreateWorkItemRequest.assignees} */
+  assignees?: Array<WorkItemAssignee | string>;
   epicId?: string | null;
   milestoneId?: string | null;
   /** Replaces the whole checklist, in this order */
@@ -3045,7 +3063,10 @@ export interface WorkItemFilter {
   priority?: WorkItemPriority[];
   /** Items carrying any of these labels */
   labels?: string[];
-  /** `person`, `none`, or `role:<role>` */
+  /**
+   * `person` (whoever uses this Claudio: an entry without an id, or with this device's person id),
+   * `person:<person id>`, `role:<role>`, or `none`
+   */
   assignee?: string[];
   epicId?: string;
   milestoneId?: string;
@@ -8869,6 +8890,11 @@ export interface WorkItemCreatedEvent extends ClaudioEventBase, WorkItemEventRef
   status: WorkItemStatus;
   /** Set when a chat created it, from one of its messages */
   source: WorkItemSource | null;
+  /**
+   * Who made it, when that is not this device's person: another member of a shared project (with
+   * `person`) or their agent. Absent for every item made here.
+   */
+  actor?: WorkItemActor;
 }
 
 /** An item's fields, criteria, relations, links or comments changed; its column and place did not. */
@@ -9878,6 +9904,116 @@ export interface JoinSharedProjectResult {
   shared: SharedProject;
   /** Items the local project had, now shared on the board as well */
   itemsShared: number;
+}
+
+// ---------- Intake: who creates items in a shared project, and where an assigned item goes ----------
+
+/** Who may create items in a shared project: every member who writes, the owner only, or the people named */
+export type SharedIntakeCreate = 'members' | 'owner' | 'people';
+
+/** Who an item created with nobody assigned is assigned to on arrival: nobody, its creator, or the people named */
+export type SharedIntakeArrival = 'nobody' | 'creator' | 'people';
+
+/**
+ * The owner's intake policy of a shared project (plan §3.1), an entry of the owner's signed membership
+ * chain: every member's daemon applies it to every op, so every replica agrees on which items count
+ * and who they arrive assigned to.
+ */
+export interface SharedProjectIntakePolicy {
+  create: SharedIntakeCreate;
+  /** With `create: 'people'`: who besides the owner may create items; empty otherwise */
+  creators: string[];
+  /** Whether an agent (a chat of a member allowed to create) may create items too */
+  agents: boolean;
+  arrival: SharedIntakeArrival;
+  /** With `arrival: 'people'`: the members an item created with nobody assigned is assigned to; empty otherwise */
+  arrivalPeople: string[];
+}
+
+/** `PUT /projects/:id/sharing/intake/policy`: the owner replaces the policy; absent fields take their defaults */
+export interface UpdateSharedIntakePolicyRequest {
+  create: SharedIntakeCreate;
+  creators?: string[];
+  /** Default true */
+  agents?: boolean;
+  /** Default `nobody` */
+  arrival?: SharedIntakeArrival;
+  arrivalPeople?: string[];
+}
+
+/**
+ * What a person's Claudio does with an item assigned to them (plan §3.1): `manual` shows it in *For
+ * you* and waits for them; `flow` hands it to the project's flow by column; `agent` starts a chat as
+ * the named agent definition on it.
+ */
+export type PersonIntakeMode = 'manual' | 'flow' | 'agent';
+
+/** A person's intake in one shared project, set by that person only, on every one of their devices */
+export interface PersonIntake {
+  mode: PersonIntakeMode;
+  /** The agent a chat starts as, with `mode: 'agent'`; null otherwise */
+  agent: string | null;
+  /** The device of theirs that acts on it, so two of their devices never both start a run; null when never set */
+  device: string | null;
+  /** Whether that device is this one */
+  here: boolean;
+}
+
+/** `PUT /projects/:id/sharing/intake/mine`: this person's intake; `device` defaults to this device */
+export interface UpdatePersonIntakeRequest {
+  mode: PersonIntakeMode;
+  agent?: string;
+  device?: string;
+}
+
+/** `GET /projects/:id/sharing/intake`: the project's policy and this person's own intake */
+export interface SharedProjectIntake {
+  projectId: string;
+  policy: SharedProjectIntakePolicy;
+  mine: PersonIntake;
+  /** Whether this person may create items there now, by the policy */
+  mayCreate: boolean;
+}
+
+// ---------- For you ----------
+
+/**
+ * Why an item is in *For you*:
+ * - `assigned`: the person is one of its assignees and it is not done;
+ * - `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);
+ * - `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;
+ * - `mention`: a comment someone else (or an agent) wrote names them with `@`.
+ */
+export type ForYouReason =
+  | { kind: 'assigned'; at: string }
+  | { kind: 'decision'; waiting: WorkItemWaitReason; at: string }
+  | { kind: 'review'; at: string }
+  | { kind: 'mention'; commentId: string; by: WorkItemActor; at: string };
+
+export interface ForYouEntry {
+  item: WorkItem;
+  projectName: string;
+  /** Whether the item's project is shared */
+  shared: boolean;
+  /** Newest first; at least one */
+  reasons: ForYouReason[];
+  /** The newest reason's time: what the list is ordered by, newest first */
+  at: string;
+}
+
+/** `GET /for-you`: what waits for the person across every project, shared or not, a page at a time */
+export interface ForYouPage {
+  entries: ForYouEntry[];
+  /** Every entry across the pages */
+  total: number;
+  /** Opaque: pass as `cursor` for the next page; null on the last */
+  nextCursor: string | null;
+}
+
+export interface ForYouQuery {
+  /** Default 50, at most 200 */
+  limit?: number;
+  cursor?: string;
 }
 
 /**

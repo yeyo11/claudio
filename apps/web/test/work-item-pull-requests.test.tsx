@@ -41,6 +41,7 @@ const item = (status: WorkItemStatus, extra: Partial<WorkItem> = {}): WorkItem =
   priority: 'medium',
   labels: [],
   assignee: null,
+  assignees: [],
   epicId: null,
   milestoneId: null,
   acceptanceCriteria: [],

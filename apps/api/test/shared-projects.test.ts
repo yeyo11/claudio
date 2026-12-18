@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig, MESH_SETTINGS_FILE } from '@claudio/core';
-import type { ClaudioEvent, Project, SharedProjectView, WorkItem } from '@claudio/shared';
+import type { ClaudioEvent, ForYouPage, Project, SharedProjectView, WorkItem } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
 import { ROUTE_DOCS } from '../src/openapi/routes.ts';
 import { forStream } from '../src/routes/events.ts';
@@ -68,7 +68,13 @@ const calls = (): Array<[string, string, unknown]> => [
   ['POST', `/api/projects/${withRemote.id}/sharing/invites`, { person: PERSON, name: 'Ana' }],
   ['PATCH', `/api/projects/${withRemote.id}/sharing/members/${PERSON}`, { role: 'viewer' }],
   ['DELETE', `/api/projects/${withRemote.id}/sharing/members/${PERSON}`, undefined],
+  ['GET', `/api/projects/${withRemote.id}/sharing/intake`, undefined],
+  ['PUT', `/api/projects/${withRemote.id}/sharing/intake/policy`, { create: 'owner' }],
+  ['PUT', `/api/projects/${withRemote.id}/sharing/intake/mine`, { mode: 'manual' }],
 ];
+
+/** The person's own routes of this tag that need no shared project */
+const personal = (): Array<[string, string, unknown]> => [['GET', '/api/for-you', undefined]];
 
 test('a project that is not shared reads so without the daemon, and its items keep their rules', async () => {
   const view = await inject('GET', `/api/projects/${withRemote.id}/sharing`, undefined);
@@ -79,9 +85,25 @@ test('a project that is not shared reads so without the daemon, and its items ke
 
   const created = await inject('POST', `/api/projects/${withRemote.id}/work-items`, { title: 'Local item' });
   assert.equal(created.statusCode, 201);
-  assert.equal(created.json<WorkItem>().assignees, undefined, 'an item of a project that is not shared has no assignees');
+  assert.deepEqual(created.json<WorkItem>().assignees, []);
+  assert.equal(created.json<WorkItem>().sharedId, undefined, 'only an item of a shared project has a shared id');
   const assigned = await inject('PATCH', `/api/work-items/${created.json<WorkItem>().id}`, { assignees: [PERSON] });
-  assert.equal(assigned.statusCode, 400);
+  assert.equal(assigned.statusCode, 400, "a member's id on a project that is not shared");
+  const mine = await inject('PATCH', `/api/work-items/${created.json<WorkItem>().id}`, { assignees: [{ kind: 'person' }, { kind: 'role', role: 'qa' }] });
+  assert.deepEqual(mine.json<WorkItem>().assignees, [{ kind: 'person' }, { kind: 'role', role: 'qa' }]);
+  assert.deepEqual(mine.json<WorkItem>().assignee, { kind: 'person' });
+
+  // For you needs no mesh: the item assigned to the person, with its reason and its project
+  const forYou = await inject('GET', '/api/for-you?limit=10', undefined);
+  assert.equal(forYou.statusCode, 200);
+  const page = forYou.json<ForYouPage>();
+  assert.deepEqual(
+    page.entries.map((e) => [e.item.title, e.projectName, e.shared, e.reasons.map((r) => r.kind)]),
+    [['Local item', 'Board', false, ['assigned']]],
+  );
+  assert.equal(page.nextCursor, null);
+  assert.equal((await inject('GET', '/api/for-you?limit=0', undefined)).statusCode, 400);
+  assert.equal((await inject('GET', '/api/for-you?cursor=nope', undefined)).statusCode, 400);
   const removed = await inject('DELETE', `/api/work-items/${created.json<WorkItem>().id}`, undefined);
   assert.equal(removed.statusCode, 200);
 });
@@ -111,7 +133,7 @@ test("a chat's token is refused on every shared project route, reads included", 
   assert.equal((await inject('PUT', '/api/security/auth', { mode: 'token' })).statusCode, 200);
   try {
     const chat = core.security.chatTokens.mint('chat-7');
-    for (const [method, url, body] of calls()) {
+    for (const [method, url, body] of [...calls(), ...personal()]) {
       const res = await inject(method, url, body, { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` });
       assert.equal(res.statusCode, 403, `${method} ${url}`);
       assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', `${method} ${url}`);
@@ -156,6 +178,6 @@ test("the shared project event reaches the owner's stream and no other", () => {
 
 test('every shared project route is documented with its tag and the person access class', () => {
   const routes = Object.entries(ROUTE_DOCS).filter(([, doc]) => doc.tags[0] === 'Shared projects');
-  assert.deepEqual(routes.map(([route]) => route).sort(), calls().map(([method, url]) => `${method} ${url.replace('/api', '').replace(withRemote.id, ':id').replace(PERSON, ':person')}`).sort());
+  assert.deepEqual(routes.map(([route]) => route).sort(), [...calls(), ...personal()].map(([method, url]) => `${method} ${url.replace('/api', '').replace(withRemote.id, ':id').replace(PERSON, ':person')}`).sort());
   for (const [route, doc] of routes) assert.equal(doc.access, 'person', route);
 });

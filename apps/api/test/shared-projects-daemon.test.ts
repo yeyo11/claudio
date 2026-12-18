@@ -8,7 +8,21 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/core';
-import type { ClaudioEvent, JoinSharedProjectResult, MeshStatus, Project, SharedProject, SharedProjectInvite, SharedProjectTicket, SharedProjectView, WorkItem, WorkItemDetail } from '@claudio/shared';
+import type {
+  ClaudioEvent,
+  ForYouPage,
+  JoinSharedProjectResult,
+  MeshStatus,
+  Milestone,
+  Project,
+  SharedProject,
+  SharedProjectIntake,
+  SharedProjectInvite,
+  SharedProjectTicket,
+  SharedProjectView,
+  WorkItem,
+  WorkItemDetail,
+} from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
 
 /*
@@ -186,13 +200,52 @@ test('two cores share a project, edit the same item at once and converge', { tim
   const anas = await ana.send('POST', `/api/projects/${anasProject.id}/work-items`, { title: "Ana's follow-up", assignees: [anaPerson] });
   assert.equal(anas.status, 201, anas.text);
   const onJose = await until("Ana's item on Jose's board", async () => (await jose.get<WorkItem[]>(`/api/projects/${josesProject.id}/work-items`)).find((i) => i.title === "Ana's follow-up"));
-  assert.deepEqual(onJose.assignees, [anaPerson]);
+  assert.deepEqual(onJose.assignees, [{ kind: 'person', person: anaPerson }]);
+  assert.ok(onJose.sharedId, 'the shared id is served');
+  assert.equal(onJose.sharedId, (anas.body as WorkItem).sharedId ?? (await ana.get<WorkItem>(`/api/work-items/${(anas.body as WorkItem).id}`)).sharedId, 'the same on both devices, where the key is not');
+
+  // ---- A milestone and a relation travel: Jose's milestone and "blocks" reach Ana's rows
+  const v1 = await jose.send('POST', `/api/projects/${josesProject.id}/milestones`, { name: 'v1' });
+  assert.equal(v1.status, 201, v1.text);
+  assert.equal((await jose.send('PATCH', `/api/work-items/${first.id}`, { milestoneId: (v1.body as Milestone).id })).status, 200);
+  const related = await jose.send('POST', `/api/work-items/${first.id}/relations`, { type: 'blocks', itemId: onJose.id });
+  assert.ok(related.status === 200 || related.status === 201, related.text);
+  const anasFollowUp = (anas.body as WorkItem).id;
+  await until('the milestone and the relation on Ana\'s board', async () => {
+    const milestones = await ana.get<Milestone[]>(`/api/projects/${anasProject.id}/milestones`);
+    const mine = await ana.get<WorkItemDetail>(`/api/work-items/${anasFollowUp}`);
+    const shipped = await ana.get<WorkItemDetail>(`/api/work-items/${onAna.id}`);
+    const local = milestones.find((m) => m.name === 'v1');
+    return local && shipped.milestoneId === local.id && mine.relations.some((r) => r.type === 'blocked_by' && r.item.id === onAna.id);
+  });
+
+  // ---- The owner's intake policy: only the owner creates items, and they arrive assigned to Ana
+  const policy = await jose.send('PUT', `/api/projects/${josesProject.id}/sharing/intake/policy`, { create: 'owner', arrival: 'people', arrivalPeople: [anaPerson] });
+  assert.equal(policy.status, 200, policy.text);
+  assert.equal(code((await ana.send('PUT', `/api/projects/${anasProject.id}/sharing/intake/policy`, { create: 'members' })).body), 'mesh-not-owner');
+  await until('the policy on Ana\'s side', async () => !(await ana.get<SharedProjectIntake>(`/api/projects/${anasProject.id}/sharing/intake`)).mayCreate);
+  const refused = await ana.send('POST', `/api/projects/${anasProject.id}/work-items`, { title: 'Not hers to make' });
+  assert.equal(refused.status, 403, refused.text);
+  const mine = await ana.send('PUT', `/api/projects/${anasProject.id}/sharing/intake/mine`, { mode: 'flow' });
+  assert.equal(mine.status, 200, mine.text);
+  assert.deepEqual({ ...(mine.body as SharedProjectIntake).mine, device: null }, { mode: 'flow', agent: null, device: null, here: true });
+  const triage = await jose.send('POST', `/api/projects/${josesProject.id}/work-items`, { title: 'Triage me', status: 'backlog' });
+  assert.equal(triage.status, 201, triage.text);
+  const arrived = await until('the new item assigned to Ana on both sides', async () => {
+    const onJoseSide = await jose.get<WorkItem>(`/api/work-items/${(triage.body as WorkItem).id}`);
+    const onAnaSide = (await ana.get<WorkItem[]>(`/api/projects/${anasProject.id}/work-items`)).find((i) => i.title === 'Triage me');
+    const assigned = (i: WorkItem | undefined) => JSON.stringify(i?.assignees) === JSON.stringify([{ kind: 'person', person: anaPerson }]);
+    return assigned(onJoseSide) && assigned(onAnaSide) ? onAnaSide : null;
+  });
+  assert.equal(jose.core.sharedProjects.intakeOf(josesProject.id, anaPerson).mode, 'flow', "Ana's intake reached Jose's replica");
+  const forYou = await ana.get<ForYouPage>('/api/for-you');
+  assert.ok(forYou.entries.some((e) => e.item.id === arrived?.id && e.shared && e.reasons.some((r) => r.kind === 'assigned')), JSON.stringify(forYou.entries.map((e) => e.item.title)));
 
   // ---- Ana leaves on her device and keeps her items; Jose removes her
   const left = await ana.send('DELETE', `/api/projects/${anasProject.id}/sharing`);
   assert.equal(left.status, 200, left.text);
   assert.equal((left.body as SharedProjectView).shared, null);
-  assert.equal((await ana.get<WorkItem[]>(`/api/projects/${anasProject.id}/work-items`)).length, 2);
+  assert.equal((await ana.get<WorkItem[]>(`/api/projects/${anasProject.id}/work-items`)).length, 3, "her follow-up, the item she joined to and the one that arrived assigned to her");
   assert.equal(code((await jose.send('DELETE', `/api/projects/${josesProject.id}/sharing`)).body), 'owner');
   const removed = await jose.send('DELETE', `/api/projects/${josesProject.id}/sharing/members/${anaPerson}`);
   assert.equal(removed.status, 200, removed.text);

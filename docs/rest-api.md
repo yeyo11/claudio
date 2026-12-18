@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-18T23:00:00Z
+updated_at: 2026-12-18T23:59:00Z
 tags:
     - rest-api
     - api
@@ -193,6 +193,10 @@ core's own a plain `code`.
 | POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only |
 | PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |
 | DELETE | `/projects/:id/sharing/members/:person` | The owner removes a member; their later operations no longer count |
+| GET | `/projects/:id/sharing/intake` | `{ projectId, policy, mine, mayCreate }`: the owner's intake policy (who creates items, who they arrive assigned to) and this person's own intake (`manual`, `flow` or `agent`, and the device that acts) |
+| PUT | `/projects/:id/sharing/intake/policy` | `{ create, creators?, agents?, arrival?, arrivalPeople? }`: the owner replaces the intake policy, a signed entry every member's daemon applies. `403 mesh-not-owner` |
+| PUT | `/projects/:id/sharing/intake/mine` | `{ mode, agent?, device? }`: this person's intake, an op only they write |
+| GET | `/for-you` | `?limit&cursor`: across every project, shared or not, what is assigned to the person, waits for their decision or review, or mentions them, each item with its `reasons`, newest first, a page at a time |
 
 ## Mesh coordination
 

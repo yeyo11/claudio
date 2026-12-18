@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T23:30:00Z
+updated_at: 2026-12-18T23:59:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -17,7 +17,10 @@ Phase 3 of the [people, machines and shared projects plan](plans/people-projects
 
 - a **membership chain** signed by the owner;
 - one **signed op log per device and project**;
-- the **deterministic projection** of both into items, the channel and messages;
+- the **deterministic projection** of both into items, milestones, the channel, messages and
+  each person's intake;
+- the owner's **intake policy** (plan §3.1): who creates items and whom a new item is assigned to,
+  enforced where ops are applied;
 - **invites** as signed tickets;
 - the JSON-RPC methods the core calls, and an event when a projection changes;
 - **sync**: durable through one git ref per device, sealed with age to the members' devices, and
@@ -52,6 +55,7 @@ The core uses it for shared projects and their boards ([mesh-shared-projects.md]
 | `member.add` | `person`, `name`, `role` (`member` or `viewer`) | the owner (`project.invite`) |
 | `member.remove` | `person`, `heads`: each of the person's devices and the last seq of it the owner had seen | the owner (`project.append`) |
 | `member.role` | `person`, `role` | the owner (`project.append`, or an invite with another role) |
+| `project.policy` | `create`, `creators`, `agents`, `arrival`, `arrivalPeople`: the [intake policy](#the-intake-policy) | the owner (`project.append`) |
 
 - **One signer.** Every entry is signed by the owner's **person key**. Only a device holding it
   writes the chain, and never an op tagged with a chat. The owner's own membership never changes, and
@@ -68,6 +72,35 @@ The core uses it for shared projects and their boards ([mesh-shared-projects.md]
   - `owner` and `member` write items, comments, claims, posts and messages.
   - `viewer` reads only.
 
+### The intake policy
+
+Plan §3.1. The owner decides who creates items in the project and whom a new item is assigned to; the
+policy is an entry of the chain, so every replica judges an op by the policy at the entry the op
+names, as it judges membership there.
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `create` | `members` (whoever writes), `owner`, `people` (the owner and `creators`) | `members` |
+| `creators` | person ids, 1 to 256, each once; only with `create: people` | `[]` |
+| `agents` | whether an op tagged with a chat may create an item | `true` |
+| `arrival` | `nobody`, `creator` (the item's author), `people` (`arrivalPeople`) | `nobody` |
+| `arrivalPeople` | person ids, 1 to 32, each once; only with `arrival: people` | `[]` |
+
+- **A project without a policy entry** has the default, which is what every project did before.
+- **Enforced when applied.** An `item.create` that the policy at its entry refuses is kept and
+  excluded on every replica: `intake-agents` (a chat's op while `agents` is false) or
+  `intake-closed` (its person may not create). `project.append` refuses it before signing
+  (`forbidden`, with who may create items), but an op signed anyway, by an old or hostile daemon, is
+  excluded all the same.
+- **Assignment on arrival.** An effective `item.create` with no `assignees` field, or `[]`, is given
+  the assignees the policy at its entry names: `[creator]`, or those of `arrivalPeople` who are
+  members there (any role), in the policy's order. The projection writes them as a write of the
+  create itself, with its clock and its author, so an item is assigned alike everywhere and shows
+  the assignment in its history; a later `item.set assignees` wins over it as over any write. A
+  person named in a policy and removed later is not given the items created after the removal.
+- **Only the owner's person key** writes it, never with a chat (`not-owner`, `forbidden`), and every
+  person it names must be a member when it is set (`not-a-member`).
+
 ## An op
 
 `{v, project, person, device, seq, prev, at: {atMs, c}, members, chat, body, sig}`, postcard behind a
@@ -83,6 +116,9 @@ version byte and a domain (`claudio-mesh/project-op`), JSON only on the RPC.
 | `claim {item, branch?, ttlMs}`, `release {item}` | Who works on an item, per device and chat |
 | `post {text}` | The channel |
 | `message {to, toChat?, text}` | To a person, or to one of their agents |
+| `milestone.create {fields}` | A new milestone; its id is this op's id |
+| `milestone.set {milestone, field, value}` | One field of a milestone |
+| `intake {mode, agent?, device?}` | The writer's own intake (plan §3.1): `manual`, `flow` or `agent`, the agent definition when `agent`, and the device it runs on |
 
 - **`seq` and `prev`.** Each device numbers its ops 1, 2, 3… and `prev` is the id of its op before,
   so a device's log is a hash chain.
@@ -90,10 +126,32 @@ version byte and a domain (`claudio-mesh/project-op`), JSON only on the RPC.
   everything but itself, `prev` included.
 - **`members`** is the head of the membership chain the writer knew.
 - **`chat`** tags an op an agent made: it acts for its person with an agent's rights.
+- **Bodies are numbered by their place** in the encoding, so a new one goes after the last.
+  `an_op_encoded_before_the_new_bodies_decodes_with_the_same_id` and
+  `an_entry_encoded_before_policies_decodes_with_the_same_id` decode bytes written before the
+  milestone, intake and policy bodies were added, and find the same ids.
 - **`at`** is a hybrid logical clock. It never goes back, and it moves past every clock seen. A peer's
   clock more than 60 s ahead of ours is not taken on, but its op still is.
 - **Limits:** a value of 256 KiB, a text of 64 KiB, 32 fields in one create, 32 assignees, a chat id
   or branch of 256 bytes, a claim of 24 h.
+
+**Fields the daemon checks.** Every other field is any JSON value.
+
+| Of | Field | Value |
+| --- | --- | --- |
+| an item | `status` | a `WorkItemStatus` |
+| an item | `assignees` | person ids, at most 32 |
+| an item | `blocks` | the ids of the items it blocks, 64 lower-case hex digits each, at most 256 |
+| an item | `milestone` | a milestone id, or `null` |
+| a milestone | `name` | a string of 1 to 200 characters, no control characters |
+| a milestone | `state` | `open` or `closed` |
+| a milestone | `description` | a string |
+
+The daemon checks the ids' shape, not that the items or milestones exist: an op may name one whose
+create has not arrived yet.
+
+An `intake`'s `agent` has 1 to 256 bytes without control characters, and is given exactly when the
+mode is `agent`; its `device` is a device id.
 
 ### Verification: one hash chain and one signature per run
 
@@ -145,16 +203,23 @@ they came in.
     or, on a device those heads name, at most 1,024 ops past its head with a clock before the
     removal's (plan §7.6b: this last window trusts the member's clock, so it is bounded; a device
     the owner had not seen gets none, see the [security review](#security-review));
-  - if it carries a chat, it does not set Done: `item.set status done`, an `item.move` to `done`, or
-    an `item.create` with that status.
+  - if it carries a chat, it does not set Done (`item.set status done`, an `item.move` to `done`, or
+    an `item.create` with that status) nor an intake;
+  - an `item.create` is allowed by the [intake policy](#the-intake-policy) at that entry.
 - **Kept and excluded, never dropped.** An authentic op that fails is kept in the log and in the
   heads, and left out of the projection (`excluded`, with a reason: `not-a-member`,
-  `after-removal`, `viewer`, `done-by-a-chat`). An op that names a membership entry not held yet is
+  `after-removal`, `viewer`, `done-by-a-chat`, `intake-by-a-chat`, `intake-agents`,
+  `intake-closed`). An op that names a membership entry not held yet is
   `waiting` until it arrives. Any new membership entry rebuilds the projection from every op.
 - **Fields** are last-writer-wins on `(at, device id, op id)`, and every write is kept as the item's
   history.
 - **Conflicts.** Two writes of one field by different devices within **2 s** with different values
   show the loser beside the winner (`conflicts`, plan §7.6c: clocks drifted by up to 0.9 s).
+- **Milestones** are last-writer-wins per field on the same key as items; one shows once its
+  `milestone.create` counts.
+- **Intakes** are last-writer-wins per person, on the same key: the last one any of the person's
+  devices set.
+- **Assignment on arrival** follows the [intake policy](#the-intake-policy).
 - **Order** is the `rank` field; ties break by item id. Ranks follow
   `packages/core/src/work-item-rank.ts`, ported to Rust with its tests' values.
 - **Comments, posts and messages** are append-only, ordered by clock.
@@ -173,7 +238,10 @@ they came in.
 - 120 random writes, each device on its own replica, with pairs of devices meeting now and then;
 - on even seeds, the owner's second device changes a role without having heard of the removal, which
   forks the chain;
-- an agent's op that sets Done, signed past the local check.
+- milestones created and set, and intakes, among the random writes;
+- a policy that assigns new items to Carl and Ana, set before Carl's removal, so items created after
+  it drop him;
+- an agent's op that sets Done, and one that sets its person's intake, signed past the local check.
 
 Every op and entry is then delivered to fresh replicas in random orders, in random batches, with
 duplicates, ops before the entries they need as often as after. Every replica ends with the same
@@ -250,12 +318,21 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 | `project.ticket` | `ticket` | `{project, name, owner, ownerName, invitee, inviteeName, role, remote, issuedMs, expiresMs, expired, forMe, joined}`: checked as `project.join` checks it, nothing stored; `bad-ticket` |
 | `project.leave` | `project` | `{project}`: this device forgets the project (its files, its refs' repository, its sync state) after any round of it, and every live session is checked again; `forbidden` for the owner |
 | `project.append` | `project`, `ops: [{type, …}]`, `chat?` | `{ops: [{type, op?, item?, entry?}], hash}` |
-| `project.state` | `project` | `{project, name, owner, role, members, heads, hash, items, channel, messages, counts}` |
+| `project.state` | `project` | `{project, name, owner, role, members, policy, heads, hash, items, channel, messages, milestones, intake, counts}`, below |
 | `project.members` | `project` | `{project, owner, head, members: [{person, name, role, addedMs, removedMs, devices}], entries, offChain}` |
 | `project.log` | `project`, `device?`, `item?`, `afterSeq?`, `limit?` (500, at most 10,000) | `{project, ops: [op with status and reason], more, heads, history}`; `history` is the item's writes when `item` is named |
 | `project.sync` | `project` | one round of the git refs now, after any round running: `{project, refs, batches, unreadable, bad, ops, entries, refused, pushed, rerooted, sealedTo, tip, hash}`; `no-remote`, `bad-remote`, `git-failed` |
 | `project.syncStatus` | `project` | `{project, remote, live: [{device, person, name, sinceMs, dialledUs}], git: {tip, sealedTo, known, last}}`; `last` is the last round since the daemon started, `{atMs, ok, report}` |
 | `project.signal` | `project`, `payload` (at most 16 KiB), `to?` (a person) | `{devices}`: an ephemeral message of the core's (phase 4's claims) to the live sessions of the project's current members, or of one person's; never logged, never relayed. `forbidden` for a viewer, `not-a-member` once removed ([mesh-coordination.md](mesh-coordination.md)) |
+
+**`project.state`'s additions:**
+
+- `policy`: the [intake policy](#the-intake-policy) at the head, the default when the owner set
+  none: `{create, creators, agents, arrival, arrivalPeople}`.
+- `milestones`: `[{id, fields, createdBy: {person, device, chat}, createdMs, updatedMs}]`, the
+  milestones whose create counts, in the order they were created.
+- `intake`: `{<person id>: {mode, agent, device, atMs, op}}`, each person's last intake, sorted by
+  person.
 
 **`project.append` requests:**
 
@@ -267,12 +344,22 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 - `release {item}`;
 - `post {text}`;
 - `message {to, toChat?, text}`;
-- `member.remove {person}` and `member.role {person, role}`: the owner's person key, no chat.
+- `member.remove {person}` and `member.role {person, role}`: the owner's person key, no chat;
+- `milestone.create {fields}`: answers `{type, op, milestone}`, the milestone's id being the op's;
+- `milestone.set {milestone, field, value}`: `no-such-milestone` for a milestone not created here;
+  answers `{type, op, milestone}`;
+- `intake {mode, agent?, device?}`: the person's own, never with a chat (`forbidden`); `device`
+  is this device when not given. Answers `{type, op}`;
+- `project.policy {create, creators?, agents?, arrival?, arrivalPeople?}`: `agents` is `true` and
+  `arrival` `nobody` when not given. The owner's person key, no chat; each person named a member now
+  (`not-a-member`); `creators` only with `create: people` and `arrivalPeople` only with
+  `arrival: people` (`bad-params`; an empty list counts as none). Answers `{type, entry}`.
 
 Every request is checked before any is signed, so a batch with one bad request writes nothing. The
 checks: the shapes, that the items named exist (`no-such-item`), that the person is a member
-(`not-a-member`), that a viewer writes nothing, and that a chat never sets Done nor writes membership
-(`forbidden`). A device's first op in a project is its `device` op, added by itself.
+(`not-a-member`), that a viewer writes nothing, that a chat never sets Done, an intake, the policy nor
+membership (`forbidden`), and that the policy at the head lets this person, or their agent, create
+items (`forbidden`). A device's first op in a project is its `device` op, added by itself.
 
 **Events of phase 4:** `project.signal {project, person, personName, device, deviceName, payload}`, a
 member's signal with its sender as the live session established it, and `project.peer {device,
@@ -524,20 +611,32 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   - convergence under any delivery order;
   - the removal's heads and clock rule;
   - local writes checked before signing, and Done refused to an agent by every route;
+  - milestones last-writer-wins per field in any delivery order, and an intake per person, an
+    agent's left out;
+  - the policy excluding `item.create` on every replica (owner only, named people, no agents), with
+    ops signed past the local check;
+  - assignment on arrival by creator and by named people, the same in any order, dropping a removed
+    person, and not applied when the create named assignees;
+  - the policy, intake and milestone requests refused before signing;
+  - a policy along the chain, its checks, and an invite that carries it;
+  - an op and an entry encoded before the new bodies, decoded with the same ids;
   - moves and close-edit conflicts with history;
   - strangers and forged certificates kept out;
   - disk load, torn tail and forged op;
   - an invite joined only by its person, converging both ways;
   - 10,000 ops checked by their head;
   - the [security review](#security-review)'s tests, below.
-- **`tests/projects.rs`**, two tests through the real daemons' sockets:
+- **`tests/projects.rs`**, through the real daemons' sockets:
   - create, invite, a join refused to another person and to a bad ticket, then joined;
   - appends with the change event, and an agent refused Done;
   - claims, state and log;
   - the files' modes and no secret in them;
   - Ana's log file carried to the owner the way a ref would, then the owner restarted: both show
     the same hash and heads;
-  - a removal, and the errors.
+  - a removal, and the errors;
+  - over a live session, the owner's policy (only the owner creates, new items are the owner's): the
+    member's create refused, the owner's item assigned on both sides with one hash, the member's
+    intake and milestone shown to the owner, and the owner's change to it shown to the member.
 - Measured on PC-Yeyo through the socket (debug build): `project.create` 0.6 ms, a two-op
   `project.append` 1.2 ms.
 
@@ -642,8 +741,10 @@ a test that fails without its fix: checked by putting each fix back as it was an
 - **A device that restarts from an old backup** would sign a second op at a seq already held. Peers
   keep the first one they saw and refuse the other, so such a device must not write until it caught
   up.
-- *For you*, the All projects board and intake policies. The claims' ephemeral renewals travel as
+- *For you* and the All projects board are the core's. The claims' ephemeral renewals travel as
   `project.signal` ([mesh-coordination.md](mesh-coordination.md)).
+- **Acting on an intake** (routing an assigned item to the flow, or starting the named agent) is the
+  assignee's own Claudio's, in the core; the daemon only carries the intake.
   The core's wiring and routes are [mesh-shared-projects.md](mesh-shared-projects.md).
 
 ## Related
