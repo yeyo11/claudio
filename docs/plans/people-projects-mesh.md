@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-17T23:00:00Z
+updated_at: 2026-12-18T23:00:00Z
 tags:
     - plan
     - people
@@ -799,9 +799,11 @@ tests:
 - **Checks**: everything through Sluice's `verify`; before every push of a pull request, the whole
   e2e suite once (`gates: ["e2e"]`, no `extra_args`); CI watched with fail-fast and red checks fixed
   at their cause, never rerun until green.
-- **Merging**: a pull request into `alpha/people-mesh` is merged (squash) when its CI is green **and
-  the owner has approved that pull request** (owner, 2026-12-17: green CI alone is not enough). Never
-  a push to `main` or to `alpha/people-mesh`, and never a merge-train approval.
+- **Merging**: a pull request into `alpha/people-mesh` is merged (squash) by the coordinator once its
+  CI is green (owner, 2026-12-17 afternoon: asking for each one was a bottleneck); only the final
+  alpha→`main` pull request waits for the owner. A pull request that merges `main` into alpha uses a
+  merge commit, so the next one does not replay the same conflicts. Never a push to `main` or to
+  `alpha/people-mesh`, and never a merge-train approval.
 - **The owner is asked** before anything that touches the network of their machines (PC-Yeyo,
   PC-Rati), before any decision this plan leaves to them, and whenever a spike's numbers contradict
   this plan.
@@ -958,6 +960,22 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - **Running:** the profile wired into Core with its routes (PC-Rati), forwarding between my devices
     over iroh, phase 2's backend (PC-Rati), and phase 4's core side: claims, the wake policy and the
     inbox (PC-Yeyo).
+- **2026-12-18.**
+  - **Forwarding (`feat/mesh-forwarding`) and the profile in Core (`feat/mesh-profile-core`) pass
+    every gate and the whole e2e suite on PC-Rati**, after three fixes: the forwarding test's fake
+    daemons left sockets open, so the file never exited (it hung for 240 s); the profile's two new
+    write routes lacked their audit strings, and the module graph and strings snapshot were stale.
+    Both branches are pushed. Their pull requests open after the `main` sync below, so their CI
+    runs with the second CI-speed round.
+  - **`main` (0.21.2) into alpha**, branch `chore/sync-main-into-alpha`: alpha forked before the
+    second CI-speed round, so its pull requests took 8–12 min against 7–8 on `main` (`static` 10 min
+    against 6.5, each e2e shard 7–8 against 4–5), and it lacked the `@` escaping of #284.
+  - **Phase 3's data layer launched on PC-Rati**: orchestration `28771bdd`
+    (`claudio-mesh-phase3-oplog`, Opus, effort high), branch `feat/mesh-oplog` stacked on
+    forwarding. Three tasks in a row: the signed op log, projection and membership chain; git refs
+    with age and live sync over iroh; an independent security review and the gates. It owns
+    `crates/claudio-mesh/**`, the new method types in `packages/core/src/mesh/protocol.ts` and
+    `docs/mesh-projects.md`.
 
 ## Related
 
