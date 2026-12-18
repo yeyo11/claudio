@@ -604,6 +604,9 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
         await page.eval(`localStorage.setItem('claudio-theme', '${theme}'); return true`);
         await page.goto(`/tasks/${labItem.key}`, 1500);
         await page.waitFor(reviewBlockRead, { label: `[${theme}] the review block on a merge request` });
+        // The approval is a query of its own (GitLab only), answered after the threads that end
+        // "Reading the review": on a loaded runner the block was read before it (CI, 2026-12-17)
+        await page.waitFor(`return /your approval/i.test(document.querySelector('.rv')?.innerText ?? '')`, { label: `[${theme}] the person's approval on a merge request` });
         const text = await page.text('.rv');
         check(/your approval/i.test(text) && !/github/i.test(text), `[${theme}] a merge request shows the person's approval and never GitHub's words (${text.replace(/\s+/g, " ").slice(0, 600)})`);
         await axeCheck(page, check, `[${theme}] axe finds nothing on a merge request's review`);

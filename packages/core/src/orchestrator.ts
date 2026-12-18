@@ -120,6 +120,7 @@ import { callsOfTurn, commitCountSince, continuationEffect, continuationState, h
 import type { DecisionOutcome } from './decisions/engine.ts';
 import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisions/points.ts';
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
+import { escapeMentions } from './prompt-data.ts';
 import { DELEGATION, designSources, frontend, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
 import { MAX_CONTINUATIONS, type DecisionBaseline, type LimitWait, type ProviderMove, type RunEvent } from '@claudio/shared';
 import { rulesFor } from './tool-policy.ts';
@@ -1437,7 +1438,8 @@ export class Orchestrator {
     const parts: string[] = [];
     // A chat is listed by its first line: a node working on a task of the board opens with its name,
     // `KEY · title` in a draft, rather than with the same English sentence as every other node
-    if (task.workItemId && task.name.trim()) parts.push(task.name.trim());
+    // The title in it may be an issue's words, so its at signs are escaped as the material's are
+    if (task.workItemId && task.name.trim()) parts.push(escapeMentions(task.name.trim()));
     parts.push(this.workerHead(orch, task));
     const deps = orch.tasks.filter((t) => task.dependsOn?.includes(t.id));
     if (deps.length > 0) {
@@ -4105,7 +4107,8 @@ ${quoted}
     if (!words) throw new Error('text is required');
     if (!task.runId || this.relaunching.has(`${orch.id}:${task.id}`)) throw new Error('the worker is between two executions: try again in a moment');
     const prefix = source === 'person' ? ORCHESTRATION_HINT_PREFIX : SUPERVISOR_HINT_PREFIX;
-    this.runs.send(task.runId, `${prefix}\n\n${words}`, [], messageId, { source, words });
+    // Only a person's own hint keeps its mentions (docs/decisions/escape-at-mentions.md)
+    this.runs.send(task.runId, `${prefix}\n\n${source === 'person' ? words : escapeMentions(words)}`, [], messageId, { source, words });
     return orch;
   }
 
@@ -4119,7 +4122,8 @@ ${quoted}
     const words = text?.trim();
     if (!words) throw new Error('text is required');
     if (!task.runId || this.relaunching.has(`${orch.id}:${task.id}`)) throw new Error('the worker is between two executions: try again in a moment');
-    this.runs.send(task.runId, relayToSubagent(source, target, words), [], messageId, { source, words });
+    const framed = relayToSubagent(source, { ...target, name: escapeMentions(target.name) }, source === 'person' ? words : escapeMentions(words));
+    this.runs.send(task.runId, framed, [], messageId, { source, words });
     return orch;
   }
 

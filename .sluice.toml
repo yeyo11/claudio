@@ -29,9 +29,12 @@ agent_hook_policy = "fail-fast"   # fail-fast | wait | run-unqueued
 human_hook_policy = "wait"        # wait | run-unqueued
 tail_lines = 40
 
+# Every weight below is the CPU its gate was measured to use on a quiet machine (Sluice's cpu_ms over
+# wall time, 2026-12-17): lint 1.1-1.3, typecheck 3.2-3.8. Only daemons from Sluice 0.13 on measure
+# a gate that goes through pnpm (josegarridodigio/sluice#12), so older records read about 0 for them.
 [gates.lint]
 cmd = "pnpm run lint"
-weight = 2
+weight = 1
 timeout = "10m"
 hooks = ["pre-commit"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -40,7 +43,7 @@ key_env = ["NODE_OPTIONS", "NODE_ENV"]
 
 [gates.typecheck]
 cmd = "pnpm run typecheck"
-weight = 2
+weight = 4
 timeout = "10m"
 hooks = ["pre-commit"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -50,16 +53,19 @@ key_env = ["NODE_OPTIONS", "NODE_ENV"]
 # The unit tests, cut by scripts/unit-tests.mjs (the script CI's unit jobs run) into one gate per
 # package or part, so a change to one package reruns only the gates that test it, and the gates run
 # side by side instead of one package after another (`pnpm test` took about 390-450 s in series).
-# `--concurrency` fixes how many test files a gate runs at once, and its weight is that number, so
+# `--concurrency` fixes how many test files a gate runs at once, and its weight is the CPU that
+# concurrency was measured to use on a quiet machine (Sluice's cpu_ms over wall time, 2026-12-17), so
 # the budget holds what the gates really use: four packages at once, each running a file per core,
-# once pushed the load past 30 on 12 threads and failed timing tests that pass alone.
+# once pushed the load past 30 on 12 threads and failed timing tests that pass alone. A file is about
+# 0.7-0.9 of a CPU (core, web), an api file 1.1-1.4 (each boots the server under tsx); the
+# medians of a busy day read lower only because the gates were starved.
 # CI=1 keeps what the old `test` gate set: scripts/test-tmp.mjs fails a run that leaks a temp dir.
 
 # The core, split in two by recorded file time (scripts/unit-timings.json), as CI splits it.
 # Its tests read apps/web/public/sw.js and apps/web/src/i18n, and spawn e2e/fake-cli: those stay in.
 [gates.test-core-1]
-cmd = "node scripts/unit-tests.mjs core 1/2 --concurrency 4"
-weight = 4
+cmd = "node scripts/unit-tests.mjs core 1/2 --concurrency 8"
+weight = 6
 timeout = "15m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -74,8 +80,8 @@ paths_ignore = [
 ]
 
 [gates.test-core-2]
-cmd = "node scripts/unit-tests.mjs core 2/2 --concurrency 4"
-weight = 4
+cmd = "node scripts/unit-tests.mjs core 2/2 --concurrency 8"
+weight = 6
 timeout = "15m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -93,7 +99,7 @@ paths_ignore = [
 # (packaging tests), so only the docs that no test reads are left out.
 [gates.test-api]
 cmd = "node scripts/unit-tests.mjs api --concurrency 6"
-weight = 6
+weight = 7
 timeout = "15m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -144,7 +150,7 @@ paths_ignore = [
 # The web app with the packages only it uses (ui, chat-ui) and shared. Its tests read core's sources
 # and fixtures, so packages/core stays in.
 [gates.test-web]
-cmd = "node scripts/unit-tests.mjs web --concurrency 4"
+cmd = "node scripts/unit-tests.mjs web --concurrency 6"
 weight = 4
 timeout = "15m"
 hooks = ["pre-push"]
@@ -161,7 +167,7 @@ paths_ignore = [
 # tail: the fake CLI's tests and scripts/ci-stats.test.mjs. The desktop reads docs/design-system/.
 [gates.test-others]
 cmd = "node scripts/unit-tests.mjs others --concurrency 2"
-weight = 2
+weight = 1
 timeout = "15m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -174,14 +180,17 @@ paths_ignore = [
 ]
 
 # The e2e runner's own tests (shards, timings and the harness, which runs the real runner against
-# probe specs, about five minutes), after a build they serve. They run only when what they exercise
-# changes: the runner, the build-and-check script, the fake it wires in, and the root's manifests.
+# probe specs), after a build they serve. The harness's tests run one after another inside their file,
+# about 360-400 s here and the longest pre-push gate by far, so `--jobs 4` splits them by name over
+# four processes, each booting one server and one Chrome at a time (scripts/runner-tests.mjs): about
+# 90-140 s, at 4.4-5.5 CPUs. They run only when what they exercise changes: the runner, the scripts
+# that run it, the fake it wires in, and the root's manifests.
 # The trade-off the owner accepted (docs/plans/ci-speed.md, L3): the harness boots the real server
 # from apps/api and packages/core, and a change there no longer reruns it here. CI's `static` job
 # still does on every pull request, and so does any e2e spec.
 [gates.e2e-runner]
-cmd = "pnpm build && node scripts/ci-checks.mjs --only runner-tests"
-weight = 2
+cmd = "pnpm build && node scripts/runner-tests.mjs --jobs 4"
+weight = 5
 timeout = "20m"
 hooks = ["pre-push"]
 key_inputs = ["node --version", "pnpm --version"]
@@ -189,6 +198,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 paths = [
   "e2e", "scripts/ci-checks.mjs", "packages/core/test/fixtures/fake-tailscale.mjs",
+  "scripts/runner-tests.mjs", "scripts/test-names.mjs", "scripts/runner-test-timings.json",
   "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json",
   "packages/core/package.json", "packages/core/tsconfig.json",
 ]
