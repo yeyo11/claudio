@@ -78,3 +78,37 @@ export function splitSpecs(entries, timings, count) {
 export function defaultShardCount(parallelism, groups) {
   return Math.max(1, Math.min(4, Math.floor(parallelism / 2), groups));
 }
+
+/** The seconds a set of spec files should take, by the table; a file missing from it weighs the median. */
+export function predictSeconds(files, timings = {}) {
+  const fallback = median(Object.values(timings));
+  return files.reduce((sum, file) => sum + (timings[file] ?? fallback), 0);
+}
+
+/** Whole seconds, rounded up, in ms: limits print as `took longer than 49s`, never as 48.903s */
+const upToSecond = (ms) => Math.ceil(ms / 1000) * 1000;
+
+/**
+ * A spec's limit in ms. `declaredMs` is what the spec exports as `timeout` (or E2E_SPEC_TIMEOUT). A
+ * hang used to run to that declared limit, up to 600 s for merge and ui-overlays, which no recorded
+ * run comes near; so a spec with a recorded time gets `factor` times it, at least `minMs`, and never
+ * more than it declared. `factor` 0 keeps the declared limit (a live spec, a `fixedTimeout` one, or
+ * E2E_SPEC_TIMEOUT_FACTOR=0). Returns `{ ms, derived }`.
+ */
+export function specLimit({ declaredMs, recordedSeconds, factor, minMs }) {
+  if (!(factor > 0) || !(recordedSeconds > 0)) return { ms: declaredMs, derived: false };
+  const ms = Math.min(declaredMs, upToSecond(Math.max(minMs, factor * recordedSeconds * 1000)));
+  return { ms, derived: ms < declaredMs };
+}
+
+/**
+ * The run's limit in ms: `capMs` (E2E_TIMEOUT), or, with a `factor` (E2E_TIMEOUT_FACTOR), the
+ * shard's predicted seconds times it plus `marginMs` for the server's boot, Chrome's launch and the
+ * fakeCli restart, when that is lower. CI uses it so a hang anywhere ends within a bound that follows
+ * the shard's size rather than a fixed 16 minutes. Returns `{ ms, derived }`.
+ */
+export function runLimit({ capMs, predictedSeconds, factor, marginMs }) {
+  if (!(factor > 0)) return { ms: capMs, derived: false };
+  const ms = Math.min(capMs, upToSecond(factor * predictedSeconds * 1000 + marginMs));
+  return { ms, derived: ms < capMs };
+}

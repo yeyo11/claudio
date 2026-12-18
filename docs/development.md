@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-17T12:30:00Z
 tags:
     - development
     - e2e
@@ -25,13 +25,18 @@ pnpm test         # unit tests (shared, core, mcp, web, ui, chat-ui, desktop) + 
 sluice run e2e -v -- [specs]  # browser suite here, through Sluice's queue (see below); agents use `verify`
 pnpm build && E2E_ALLOW_LOCAL=1 pnpm e2e <spec>  # outside the queue, only for a person watching one spec
                          # E2E_SPEC_TIMEOUT (180000 ms) and E2E_TIMEOUT (1500000 ms) bound a spec and the run
+                         # a spec timed in e2e/timings.json gets E2E_SPEC_TIMEOUT_FACTOR (3) times it, at least
+                         # E2E_SPEC_TIMEOUT_MIN (60000 ms), never above its own; 0 or `fixedTimeout` keeps its own
+                         # E2E_TIMEOUT_FACTOR (off; CI 1.5) lowers the run's limit to that times its predicted
+                         # seconds plus E2E_TIMEOUT_MARGIN (90000 ms) for the boots
                          # E2E_SERVER_START_TIMEOUT (120000 ms) bounds the wait for the API's /api/health
                          # a watchdog process stops a phase past its limit, an event loop stalled for
                          # E2E_STALL_TIMEOUT (120000 ms) or memory under E2E_MIN_FREE_MEMORY (0.05)
                          # for 20 s, by name (e2e/watchdog.mjs); E2E_WATCHDOG=off runs unwatched
                          # E2E_SHARDS=N runs N isolated shards side by side (default: cores/2, at most 4);
-                         # E2E_SHARD=k/N runs only shard k, as each CI job does (split: e2e/timings.json)
-                         # E2E_TIMINGS=<file> writes each passed spec's seconds there (one file per shard)
+                         # E2E_SHARD=k/N runs only shard k, as each CI job does (split: e2e/timings.json);
+                         # with E2E_SHARDS=M beside it, shard k runs as M parts side by side (CI: 2)
+                         # E2E_TIMINGS=<file> writes each passed spec's seconds there (the parts' folded in)
 E2E_ALLOW_LOCAL=1 E2E_LIVE=1 pnpm e2e chat # specs that talk to Claude (logged-in CLI, costs a few tokens)
 pnpm media        # re-record docs/media (needs pnpm build first)
 ```
@@ -93,7 +98,9 @@ holds a real conversation with Claude (streamed reply, follow-up turn, stop) usi
 ### Keeping the shard timings fresh
 
 CI cuts the suite into six shards, longest spec first into the lightest shard, by the seconds in
-`e2e/timings.json` (`e2e/shards.mjs`). The split is only as good as that table. By 2026-12-16 it had
+`e2e/timings.json` (`e2e/shards.mjs`), and each job cuts its shard again into two parts that run side
+by side, each with its own sandbox, server and Chrome
+([decisions/e2e-two-parts-per-shard.md](decisions/e2e-two-parts-per-shard.md)). The split is only as good as that table. By 2026-12-16 it had
 gone five weeks without a refresh: thirteen specs were missing and one was `0.0`, so each weighed the
 median (13.6 s), and one shard ran about four minutes longer than the others. Three things keep it true
 now:
@@ -160,15 +167,15 @@ hooks in `.githooks/` run the gates: commit light, push complete.
 | | `test-api`, `test-accounts`, `test-mcp` | one package each |
 | | `test-web` | web, ui, chat-ui and shared |
 | | `test-others` | every other package of `pnpm test` (the desktop today), then its tail: the fake CLI's tests and the root scripts' tests |
-| | `e2e-runner` | `pnpm build`, then the e2e runner's own tests (`ci-checks.mjs --only runner-tests`) |
+| | `e2e-runner` | `pnpm build`, then the e2e runner's own tests, the harness's split by name over four processes (`scripts/runner-tests.mjs --jobs 4`) |
 | | `ci-checks` | `scripts/ci-checks.mjs --only fast`: the OpenAPI drift, the `docs/status.md` counts, the unit split and its coverage of these gates, the e2e timings table, the build |
 | on demand | `e2e` | the browser suite ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)) |
 
 The `test-*` gates run `scripts/unit-tests.mjs`, the script CI's unit jobs call, with a fixed number of
-test files at once that matches each gate's weight. Each skips a tree whose change only touches files
+test files at once; each gate's weight is the CPU that many files were measured to use. Each skips a tree whose change only touches files
 its tests never read: documentation, `.github`, `.claude`, and the packages it neither imports nor
 reads. A docs-only commit is a cache hit for every test gate. `e2e-runner` runs only when `e2e/`,
-`scripts/ci-checks.mjs` or the root's manifests change. CI still runs everything on every pull request
+the scripts that run it or the root's manifests change. CI still runs everything on every pull request
 ([decisions/local-verify-gates.md](decisions/local-verify-gates.md)). `pnpm test` stays the whole
 suite in one command.
 

@@ -12,13 +12,14 @@ import {
   type MeshEnrolWindow,
   type MeshIdentity,
   type MeshPresence,
+  type MeshProfileView,
   type MeshSettings,
   type MeshSettingsView,
   type MeshStatus,
 } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
 import type { ClaudioEventInput } from './events.ts';
-import { MESH_BIN_ENV, MeshError, MeshService, meshBinary, type MeshServiceEvent } from './mesh/index.ts';
+import { isGuard, MESH_BIN_ENV, MeshError, MeshService, meshBinary, parseItem, ProfileHost, type MeshProfileSwitchesPatch, type MeshServiceEvent, type MeshServiceStatus, type ProfileWiring } from './mesh/index.ts';
 import type { SecretVault } from './secret-vault.ts';
 
 /*
@@ -33,6 +34,8 @@ import type { SecretVault } from './secret-vault.ts';
 export const MESH_SETTINGS_FILE = 'mesh.json';
 /** The daemon's `--data-dir`, under Claudio's data directory */
 export const MESH_DATA_DIR = 'mesh';
+/** What this device last knew it held of each profile item (hashes only), kept between runs */
+export const PROFILE_LEDGER_FILE = 'mesh-profile-ledger.json';
 
 export const DEFAULT_MESH_SETTINGS: MeshSettings = { binPath: null, relay: null, bind: [] };
 
@@ -49,6 +52,11 @@ const MAX_RELAYS = 8;
 const DEVICE_ID = /^[0-9a-f]{64}$/;
 const CODE = /^\d{6}$/;
 const BIND = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}$/;
+const OP = /^[0-9a-f]{64}$/;
+/** The daemon's own bound on an item's name, and a bound on how many switches one request changes */
+const MAX_ITEM = 600;
+const MAX_SWITCHES = 256;
+const KIND_SWITCHES = ['plugins', 'mcpServers', 'userFiles', 'settings', 'claudioSettings'] as const;
 /** The longest enrolment window the daemon takes, 10 minutes */
 const MAX_ENROL_TTL_MS = 10 * 60_000;
 const MIN_ENROL_TTL_MS = 10_000;
@@ -131,6 +139,43 @@ function parseBinPath(value: unknown): string | null {
   return path;
 }
 
+/** `PUT /me/profile/switches`: the kinds' switches, the secrets one by one, and guard confirmations */
+export function parseProfileSwitches(raw: unknown): { patch: MeshProfileSwitchesPatch; confirmed: Record<string, string | null> } {
+  const request = body(raw);
+  const patch: MeshProfileSwitchesPatch = {};
+  const confirmed: Record<string, string | null> = {};
+  const entries = (value: unknown, field: string): [string, unknown][] => {
+    if (!isRecord(value)) bad(`${field} must be an object of item keys`);
+    const list = Object.entries(value);
+    if (list.length > MAX_SWITCHES) bad(`${field} names more than ${MAX_SWITCHES} items`);
+    for (const [item] of list) if (item.length > MAX_ITEM) bad(`${field}: an item key is longer than ${MAX_ITEM} characters`);
+    return list;
+  };
+  for (const [key, value] of Object.entries(request)) {
+    const kind = KIND_SWITCHES.find((k) => k === key);
+    if (kind) {
+      if (typeof value !== 'boolean') bad(`${key} must be true or false`);
+      patch[kind] = value;
+    } else if (key === 'secrets') {
+      const secrets: Record<string, boolean> = {};
+      for (const [item, on] of entries(value, 'secrets')) {
+        const parsed = parseItem(item);
+        if (parsed?.kind !== 'signin' && parsed?.kind !== 'secret') bad(`secrets: ${item} is not a signin: or secret: item`);
+        if (typeof on !== 'boolean') bad(`secrets: ${item} must be true or false`);
+        secrets[item] = on;
+      }
+      patch.secrets = secrets;
+    } else if (key === 'confirmed') {
+      for (const [item, op] of entries(value, 'confirmed')) {
+        if (!isGuard(item)) bad(`confirmed: ${item} is not a setting that needs confirming`);
+        if (op !== null && (typeof op !== 'string' || !OP.test(op.toLowerCase()))) bad(`confirmed: ${item} takes the version's op (64 hexadecimal characters) or null`);
+        confirmed[item] = op === null ? null : op.toLowerCase();
+      }
+    } else bad(`unknown switch '${key}'`);
+  }
+  return { patch, confirmed };
+}
+
 /** What a stored document is worth: a key a `PUT` would refuse falls back to its default */
 function sanitize(raw: unknown): MeshSettings {
   const settings = { ...DEFAULT_MESH_SETTINGS };
@@ -169,7 +214,7 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
       return { type: 'mesh.presence', title: `${event.params.name} is online`, device: event.params.device, name: event.params.name, online: true, reason: null };
     case 'presence.offline':
       return { type: 'mesh.presence', title: `${event.params.name} is offline`, device: event.params.device, name: event.params.name, online: false, reason: event.params.reason };
-    // The profile's own application reads it again; the stream has no event for it yet
+    // The profile host says it as `mesh.profile`, once it knows the profile runs here
     case 'profile.changed':
       return null;
     // Shared projects are not wired into the core yet (docs/mesh-projects.md)
@@ -198,6 +243,10 @@ export interface MeshHostOptions {
   env?: NodeJS.ProcessEnv;
   /** The name a device gives itself when the vault's keys rebuild a lost state; the host name by default */
   deviceName?: string;
+  /** What applying the person's profile needs of the core; without it the profile does not run here */
+  profile?: ProfileWiring;
+  /** How long the default account's files stay quiet before a pass; 1 s by default */
+  profileDebounceMs?: number;
   log?(message: string): void;
 }
 
@@ -209,9 +258,20 @@ export class MeshHost {
   private lastStatus = '';
   /** Settings changes, one at a time: each stops the daemon the previous one started */
   private changing: Promise<unknown> = Promise.resolve();
+  /** The person's profile on this device (docs/mesh-profile.md); null when the core supplied no wiring */
+  private readonly profile: ProfileHost | null;
 
   constructor(private readonly opts: MeshHostOptions) {
     this.current = this.read();
+    this.profile = opts.profile
+      ? new ProfileHost({
+          wiring: opts.profile,
+          ledgerFile: join(opts.dataDir, PROFILE_LEDGER_FILE),
+          emit: opts.emit,
+          ...(opts.profileDebounceMs !== undefined ? { debounceMs: opts.profileDebounceMs } : {}),
+          ...(opts.log ? { log: opts.log } : {}),
+        })
+      : null;
     this.service = this.build();
   }
 
@@ -248,6 +308,8 @@ export class MeshHost {
   async stop(): Promise<void> {
     this.started = false;
     await this.changing.catch(() => undefined);
+    // The watcher first, so nothing is sent to a daemon on its way out
+    await this.profile?.detach();
     await this.service.stop();
   }
 
@@ -280,6 +342,7 @@ export class MeshHost {
       await writeAtomic(join(this.opts.dataDir, MESH_SETTINGS_FILE), `${JSON.stringify(next, null, 2)}\n`);
       this.current = next;
       const wasStarted = this.started;
+      await this.profile?.detach();
       await this.service.stop();
       this.off();
       this.service = this.build();
@@ -386,7 +449,62 @@ export class MeshHost {
     return this.running().presence();
   }
 
+  // ---------- The person's profile ----------
+
+  /** `GET /me/profile` */
+  async profileView(): Promise<MeshProfileView> {
+    return this.profileReady().view();
+  }
+
+  /** `PUT /me/profile/switches`: changes them, applies, and answers the profile */
+  async updateProfileSwitches(raw: unknown): Promise<MeshProfileView> {
+    const profile = this.profileReady();
+    const { patch, confirmed } = parseProfileSwitches(raw);
+    await profile.setSwitches(patch, confirmed);
+    return profile.view();
+  }
+
+  /** `POST /me/profile/apply`: applies the profile now and answers it, with what was not applied */
+  async applyProfile(): Promise<MeshProfileView> {
+    const profile = this.profileReady();
+    await profile.apply();
+    return profile.view();
+  }
+
   // ---------- Inside ----------
+
+  /** The profile host, once this device is enrolled and holds the profile key; the refusal the person reads otherwise */
+  private profileReady(): ProfileHost {
+    const service = this.running();
+    const identity = service.status.identity;
+    if (!this.profile) throw new MeshError('unavailable', 'the profile is not wired on this server');
+    if (identity?.state !== 'enrolled') throw new MeshError('not-enrolled', 'this device is not enrolled');
+    if (!identity.holdsProfileKey) throw new MeshError('no-profile-key', "this device has not received the person's profile key yet");
+    this.syncProfile(service, service.status);
+    return this.profile;
+  }
+
+  /** Runs the profile while the daemon runs, this device is enrolled and it holds the profile key; stops it otherwise */
+  private syncProfile(service: MeshService, status: MeshServiceStatus): void {
+    if (!this.profile) return;
+    const identity = status.identity;
+    if (status.availability === 'running' && identity?.state === 'enrolled' && identity.holdsProfileKey && identity.deviceId) {
+      this.profile.attach(service, identity.deviceId);
+    } else {
+      void this.profile.detach();
+    }
+  }
+
+  /** `profile.changed`: applied when the profile runs; else the key may just have arrived, so the identity is read again */
+  private profileChanged(service: MeshService, items: string[], from: string): void {
+    if (!this.profile) return;
+    if (this.profile.running) {
+      this.profile.received(items, from);
+      return;
+    }
+    const status = service.status;
+    if (status.availability === 'running' && status.identity?.state === 'enrolled') void service.identity().catch(() => undefined);
+  }
 
   /** The service, when its daemon runs and holds its keys; `unavailable` otherwise, and the daemon is not asked */
   private running(): MeshService {
@@ -418,8 +536,10 @@ export class MeshHost {
     this.off = service.on((event) => {
       if (event.event === 'status') {
         this.publish(event.params);
+        this.syncProfile(service, event.params);
         return;
       }
+      if (event.event === 'profile.changed') this.profileChanged(service, event.params.items, event.params.from);
       const forwarded = meshEventFor(event);
       if (forwarded) this.opts.emit(forwarded);
       else if (event.event === 'presence.refused') this.opts.log?.(`mesh: refused ${event.params.device}: ${event.params.reason}`);

@@ -1022,3 +1022,34 @@ test('premiseHolds matches the occurrence, and a hung command and its stall run 
   assert.equal(premiseHolds(row, [hungCall('toolu_2')]), false);
   assert.equal(premiseHolds(row, [{ kind: 'repeat-stall', level: 'bad', reason: 'r', toolUseId: 'toolu_1' }]), true);
 });
+
+// ---------- at signs (docs/decisions/escape-at-mentions.md) ----------
+
+test("the Supervisor's hint and the subagent's name reach the CLI with their at signs escaped, however they go", async () => {
+  const said = 'Compare with @secrets/deploy.env first.';
+  const escaped = 'Compare with \\u0040secrets/deploy.env first.';
+  const named = { ...addressable, description: 'Audit @secrets' };
+
+  // To the lead, as a hint
+  const lead = harness(() => ({ structured: { stuck: true, hint: said }, costUsd: 0.01, isError: false }));
+  await lead.enable('active');
+  lead.cancel.refuse = true;
+  const proposal = await lead.supervisor.wake(chatOf('c1'), null, [hung]);
+  assert.equal(proposal?.hint, said, 'stored as the Supervisor wrote it, for the page');
+  assert.deepEqual(lead.hints.map((p) => p.hint), [escaped]);
+
+  // Straight to the subagent
+  const direct = harness(() => ({ structured: { stuck: true, hint: said }, costUsd: 0.01, isError: false }));
+  await direct.enable('active');
+  direct.cancel.refuse = true;
+  await direct.supervisor.wake(chatOf('c1'), null, [{ ...aboutSubagent, agent: named }]);
+  assert.deepEqual(direct.direct.sent.map((m) => m.words), [escaped]);
+
+  // Through the lead, when the subagent refused it
+  const relayed = harness(() => ({ structured: { stuck: true, hint: said }, costUsd: 0.01, isError: false }));
+  await relayed.enable('active');
+  relayed.cancel.refuse = true;
+  relayed.direct.mode = 'refused';
+  await relayed.supervisor.wake(chatOf('c1'), null, [{ ...aboutSubagent, agent: named }]);
+  assert.deepEqual(relayed.relays.map((r) => [r.target.name, r.words]), [['Audit \\u0040secrets', escaped]]);
+});

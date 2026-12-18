@@ -3,6 +3,7 @@
 // it never reads the real history.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { eventually } from './eventually.mjs';
 
 const line = (o) => JSON.stringify(o);
 
@@ -45,8 +46,15 @@ export default async ({ page, api, check }) => {
   seedChat(configDir, '-work-alpha', 'aaaa-1111', { cwd: '/work/alpha', title: 'Fix the login bug', at: '2026-01-01T10:00:00Z', inputTokens: 150000 });
   seedChat(configDir, '-work-alpha', 'aaaa-2222', { cwd: '/work/alpha', title: 'Add dark mode', at: '2026-01-02T10:00:00Z', inputTokens: 1200 });
   seedChat(configDir, '-tmp-scratch', 'bbbb-1111', { cwd: '/tmp/scratch', title: 'Throwaway experiment', at: '2026-01-03T10:00:00Z', inputTokens: 300 });
-  const served = (await api.get('/chats?origin=external')).body;
-  check(['aaaa-1111', 'aaaa-2222', 'bbbb-1111'].every((id) => served.some((c) => c.id === id)), 'the three seeded chats are served');
+  // The listing trusts the transcripts watcher (packages/core/src/sessions.ts): a file written a moment
+  // ago is listed once the watcher reports it, which on a loaded runner came after this read (CI,
+  // 2026-12-17, with two parts of a shard side by side)
+  const seeded = (list) => ['aaaa-1111', 'aaaa-2222', 'bbbb-1111'].every((id) => list.some((c) => c.id === id));
+  const served = await eventually(async () => {
+    const list = (await api.get('/chats?origin=external')).body;
+    return seeded(list) ? list : null;
+  }, { timeout: 10_000 }) ?? (await api.get('/chats?origin=external')).body;
+  check(seeded(served), 'the three seeded chats are served');
   check(served.length === 3, `only the seeded chats exist (${served.length})`);
 
   await page.goto('/chats', 1500);

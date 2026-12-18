@@ -158,8 +158,13 @@ test('the wait after a refusal doubles up to its cap, and a success starts it ov
     await until(() => server.count('/api/overview') >= 6, 'six reads of the overview');
     const at = server.hits.filter((h) => h.path === '/api/overview').map((h) => h.at);
     const gaps = at.slice(1).map((t, i) => t - (at[i] ?? 0));
-    const [first = 0, second = 0, third = 0, fourth = 0, fifth = 0] = gaps;
-    assert.ok(first >= 90, `gaps ${gaps.join(', ')}`);
+    const [, second = 0, third = 0, fourth = 0, fifth = 0] = gaps;
+    // The feed and the overview start together, and the first refusal of either opens the spell: the
+    // overview's first read can reach the server after the feed's refusal began it (a gap of 88 ms on
+    // CI, 2026-12-17). So the first spell is counted from the first request of the two
+    const firstHit = Math.min(...server.hits.map((h) => h.at));
+    const first = (at[1] ?? 0) - firstHit;
+    assert.ok(first >= 90, `first spell ${String(first)}, gaps ${gaps.join(', ')}`);
     assert.ok(second >= 190 && third >= 380, `the wait doubles: gaps ${gaps.join(', ')}`);
     // Uncapped these would be 800 and 1600. A spell can go to the feed's attempt instead of the
     // overview's when both wake together, so one gap may be two spells long, never more
