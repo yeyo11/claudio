@@ -14999,8 +14999,10 @@
           "joined",
           "left",
           "members",
-          "board"
-        ]
+          "board",
+          "trackers"
+        ],
+        "description": "`trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md)"
       }
     },
     "required": [

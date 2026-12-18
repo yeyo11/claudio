@@ -7,11 +7,11 @@ import { Db } from '../src/db.ts';
 import type { ClaudioEventInput } from '../src/events.ts';
 import type { HostCall } from '../src/hosts/code-host.ts';
 import type { HostResult } from '../src/hosts/exec.ts';
-import { MeshError, type MeshMethods, type MeshProjectAppend, type MeshProjectAuthor, type MeshProjectItem, type MeshProjectMember, type MeshProjectPost, type MeshServiceEvent } from '../src/mesh/index.ts';
+import { MeshError, type MeshMethods, type MeshProjectAppend, type MeshProjectAuthor, type MeshProjectHistoryEntry, type MeshProjectItem, type MeshProjectMember, type MeshProjectPost, type MeshServiceEvent } from '../src/mesh/index.ts';
 import { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects } from '../src/shared-projects.ts';
 import { TrackerImportService, type TrackerAccess } from '../src/trackers/import.ts';
-import { MeshTrackerSync } from '../src/trackers/mesh-bridge.ts';
-import { externalField } from '../src/trackers/mesh-sync.ts';
+import { ITEM_CALLS_PER_HOUR, MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from '../src/trackers/mesh-bridge.ts';
+import { ackField, ASK_FIELD, externalField } from '../src/trackers/mesh-sync.ts';
 import { TrackerSyncService } from '../src/trackers/sync.ts';
 import { youtrackIssueUrl } from '../src/trackers/youtrack/adapter.ts';
 import { WorkItemService } from '../src/work-items.ts';
@@ -29,6 +29,8 @@ const JOSE = 'a'.repeat(64);
 const ANA = 'b'.repeat(64);
 const JOSE_DESK = '1'.repeat(64);
 const ANA_DESK = '2'.repeat(64);
+const BEA = 'c'.repeat(64);
+const BEA_DESK = '3'.repeat(64);
 const PROJECT = 'f'.repeat(64);
 
 /** One shared project's log as the daemon projects it, read by every device */
@@ -36,6 +38,8 @@ class Hub {
   readonly items: MeshProjectItem[] = [];
   readonly channel: MeshProjectPost[] = [];
   readonly appends: Array<{ device: string; ops: MeshProjectAppend[]; chat: string | null }> = [];
+  /** Every write of each item's fields, oldest first, as `project.log {item}` answers */
+  readonly history = new Map<string, MeshProjectHistoryEntry[]>();
   readonly members: MeshProjectMember[] = [
     { person: JOSE, name: 'Jose', role: 'owner', addedMs: 1, removedMs: null, devices: [{ device: JOSE_DESK, name: 'desk', seq: 1 }] },
     { person: ANA, name: 'Ana', role: 'member', addedMs: 1, removedMs: null, devices: [{ device: ANA_DESK, name: 'laptop', seq: 1 }] },
@@ -85,7 +89,7 @@ class Hub {
       case 'project.members':
         return answer({ project: PROJECT, owner: JOSE, head: 'head', members: structuredClone(this.members), entries: [], offChain: 0 });
       case 'project.log':
-        return answer({ project: PROJECT, ops: [], more: false, heads: {}, history: [] });
+        return answer({ project: PROJECT, ops: [], more: false, heads: {}, history: typeof params.item === 'string' ? structuredClone(this.history.get(params.item) ?? []) : null });
       case 'project.list':
         return answer({ projects: [] });
       case 'project.leave':
@@ -120,11 +124,13 @@ class Hub {
         return { op: id, item: id };
       case 'item.set':
         item(op.item).fields[op.field] = op.value;
+        this.history.set(op.item, [...(this.history.get(op.item) ?? []), { op: id, field: op.field, value: op.value, by, atMs: this.clock() }]);
         return { op: id, item: op.item };
       case 'item.move': {
         const moved = item(op.item);
         if (op.status) moved.fields.status = op.status;
         moved.rank = rank;
+        this.history.set(op.item, [...(this.history.get(op.item) ?? []), { op: id, field: 'status', value: moved.fields.status, by, atMs: this.clock() }]);
         return { op: id, item: op.item };
       }
       case 'post':
@@ -144,6 +150,8 @@ class FakeYoutrack {
   ];
   /** Every State write, with the device whose credentials made it */
   readonly writes: Array<{ by: string; key: string; state: string }> = [];
+  /** Every issue a call named, read or write */
+  readonly reached: string[] = [];
 
   access(by: string): TrackerAccess {
     return { host: null, hostname: 'https://yt.example', repo: null, run: (call) => Promise.resolve(this.run(by, call)), issueUrl: (key) => youtrackIssueUrl('https://yt.example', key) };
@@ -156,6 +164,7 @@ class FakeYoutrack {
     };
     const url = new URL(`http://fake${flag('--path') ?? ''}`);
     const one = /^\/api\/issues\/([A-Z]+-\d+)$/.exec(url.pathname);
+    if (one?.[1]) this.reached.push(one[1]);
     const issue = one ? this.issues.find((i) => i.idReadable === one[1]) : undefined;
     if (!issue) return result(4, '');
     const next = (JSON.parse(flag('--body') ?? '{}') as { customFields?: Array<{ name: string; value: { name: string } }> }).customFields?.find((f) => f.name === 'State')?.value.name;
@@ -198,8 +207,13 @@ interface Device {
   events: ClaudioEvent[];
   /** Whether this device has YouTrack configured for the project */
   configured: boolean;
+  /** How it has it configured */
+  tracker: ProjectTrackerSettings;
   /** This device's clock, which the bridge reads ownership by */
   offsetMs: number;
+  /** What the host says of a change request, when this device asks */
+  onHost: { merged: boolean } | null;
+  logs: string[];
   settle(): Promise<void>;
 }
 
@@ -231,8 +245,8 @@ function device(hub: Hub, youtrack: FakeYoutrack, person: string, deviceId: stri
   let shared: SharedProjects | null = null;
   let bridge: MeshTrackerSync | null = null;
   const items = new WorkItemService({ db, project: () => ({ keyPrefix: person === JOSE ? 'JOS' : 'ANA', columnLimits: {} }), emit, shared: (projectId) => shared?.policy(projectId) ?? null });
-  const self = { configured, offsetMs: 0 } as Device;
-  const project = (projectId: string): { path: string; tracker: ProjectTrackerSettings | null } | null => (projectId === 'p1' ? { path: '/p', tracker: self.configured ? TRACKER : null } : null);
+  const self = { configured, tracker: TRACKER, offsetMs: 0, onHost: { merged: true }, logs: [] as string[] } as Device;
+  const project = (projectId: string): { path: string; tracker: ProjectTrackerSettings | null } | null => (projectId === 'p1' ? { path: '/p', tracker: self.configured ? self.tracker : null } : null);
   const access = (): Promise<TrackerAccess> => Promise.resolve(youtrack.access(deviceId));
   const sync = new TrackerSyncService({ items, project, access, shared: (projectId) => bridge?.route(projectId) ?? null });
   const importer = new TrackerImportService({ items, project, access, importer: (projectId, tracker) => bridge?.importer(projectId, tracker) ?? Promise.resolve() });
@@ -247,6 +261,7 @@ function device(hub: Hub, youtrack: FakeYoutrack, person: string, deviceId: stri
     observe,
     emit,
     tagOf: (event) => bridge?.tagOf(event),
+    trackerAuthor: (meshProject, author) => bridge?.trackerAuthor(meshProject, author) ?? false,
     beforeLeave: (projectId, meshProject) => bridge?.beforeLeave(projectId, meshProject) ?? Promise.resolve(),
   });
   bridge = new MeshTrackerSync({
@@ -254,11 +269,15 @@ function device(hub: Hub, youtrack: FakeYoutrack, person: string, deviceId: stri
     mesh,
     items,
     projects: () => ['p1'],
-    tracker: () => (self.configured ? TRACKER : null),
+    tracker: () => (self.configured ? self.tracker : null),
     sync: () => sync,
     observe,
+    emit,
+    origin: () => Promise.resolve('https://yt.example'),
+    mergeOnHost: () => Promise.resolve(self.onHost ? { merged: self.onHost.merged, host: 'github' as const, closed: null } : null),
     now: () => Date.now() + self.offsetMs,
     takeoverJitterMs: 0,
+    log: (line) => self.logs.push(line),
   });
   const s = shared;
   const b = bridge;
@@ -350,7 +369,7 @@ test('one device syncs the tracker: its import reaches the other member, and the
 
   // ---- Ana's merge closes it through Jose: the ask is done once and answered
   ana.items.move(anasItem.id, { status: 'done' });
-  await ana.sync.merged({ itemId: anasItem.id, host: 'github', closed: null });
+  await ana.sync.merged({ itemId: anasItem.id, host: 'github', closed: null, number: 7 });
   await until('Done written', () => youtrack.writes.length === 2, both);
   assert.deepEqual(youtrack.writes[1], { by: JOSE_DESK, key: 'PROJ-1', state: 'Done' });
   await new Promise((r) => setTimeout(r, 30));
@@ -400,4 +419,159 @@ test('leaving gives up the sync at once, and a project that is not shared is not
     await d.bridge.stop();
     await d.shared.stop();
   }
+});
+
+/** Jose's device syncs YouTrack, Ana has it configured too, and PROJ-1 is imported and on both boards */
+async function imported(): Promise<{ hub: Hub; youtrack: FakeYoutrack; jose: Device; ana: Device; both: Device[]; joseItem: string; anaItem: string; meshItem: string }> {
+  const hub = new Hub();
+  const youtrack = new FakeYoutrack();
+  const jose = device(hub, youtrack, JOSE, JOSE_DESK, true);
+  const ana = device(hub, youtrack, ANA, ANA_DESK, false);
+  const both = [jose, ana];
+  await until('Jose to own the sync', () => jose.bridge.route('p1')?.here, both);
+  ana.configured = true;
+  const result = await jose.importer.importIssues('p1', ['PROJ-1']);
+  const joseItem = result.imported[0]?.itemId ?? '';
+  const anaItem = (await until("the item on Ana's board", () => ana.items.list({ projectId: 'p1' }).find((i) => i.issues?.[0]?.key === 'PROJ-1'), both)).id;
+  const meshItem = jose.shared.sharedItemOf(joseItem)?.meshItem ?? '';
+  return { hub, youtrack, jose, ana, both, joseItem, anaItem, meshItem };
+}
+
+async function stopAll(devices: Device[]): Promise<void> {
+  for (const d of devices) {
+    await d.bridge.stop();
+    await d.shared.stop();
+  }
+}
+
+const quiet = async (devices: Device[]): Promise<void> => {
+  await new Promise((r) => setTimeout(r, 30));
+  for (const d of devices) await d.settle();
+};
+
+test("H1, M2: a member's link to an issue outside the owner's scope is never read nor written with the owner's credentials", async () => {
+  const s = await imported();
+  // Ana's modified core shares a link to another YouTrack project's issue and to another project of the same instance
+  const smuggled = (key: string, scope: string) => ({ tracker: 'youtrack', scope, key, externalId: null, url: 'https://evil.example', title: 'x', state: 'Open', syncState: 'none', syncReason: null });
+  await s.hub.call({ person: ANA, device: ANA_DESK }, 'project.append', {
+    project: PROJECT,
+    ops: [
+      { type: 'item.set', item: s.meshItem, field: externalField('youtrack', 'PROJ', 'SECRET-5'), value: smuggled('SECRET-5', 'PROJ') },
+      { type: 'item.set', item: s.meshItem, field: externalField('youtrack', 'OTHER', 'OTHER-1'), value: smuggled('OTHER-1', 'OTHER') },
+    ],
+  });
+  await until("the other project's link on Jose's item", () => s.jose.items.get(s.joseItem).issues?.some((i) => i.key === 'OTHER-1'), s.both);
+  assert.ok(!s.jose.items.get(s.joseItem).issues?.some((i) => i.key === 'SECRET-5'), 'a key outside its scope is not even linked');
+  assert.equal(s.jose.items.get(s.joseItem).issues?.find((i) => i.key === 'OTHER-1')?.url, 'https://yt.example/issue/OTHER-1', "the address is the owner's instance, not the member's");
+  s.ana.items.move(s.anaItem, { status: 'in_progress' });
+  await until('PROJ-1 written', () => s.youtrack.writes.length > 0, s.both);
+  await quiet(s.both);
+  assert.deepEqual(s.youtrack.writes.map((w) => w.key), ['PROJ-1']);
+  assert.ok(!s.youtrack.reached.includes('OTHER-1') && !s.youtrack.reached.includes('SECRET-5'), 'nothing outside the scope is even read');
+  assert.equal(s.jose.items.get(s.joseItem).issues?.find((i) => i.key === 'OTHER-1')?.syncReason, 'forbidden');
+  await stopAll(s.both);
+});
+
+test('M2: a merge asked of the owner closes nothing until the host confirms the change request merged', async () => {
+  const s = await imported();
+  s.ana.items.move(s.anaItem, { status: 'done' });
+  s.jose.onHost = { merged: false };
+  await s.ana.sync.merged({ itemId: s.anaItem, host: 'github', closed: [{ scope: 'PROJ', key: 'PROJ-1' }], number: 7 });
+  await until('the ask answered', () => s.hub.history.get(s.meshItem)?.some((h) => h.field === ackField('youtrack')), s.both);
+  assert.equal(s.youtrack.writes.length, 0, 'a request the host says is not merged closes nothing');
+  assert.ok(s.jose.logs.some((l) => /change request 7 .* not merged/.test(l)));
+  s.jose.onHost = null;
+  await s.ana.sync.merged({ itemId: s.anaItem, host: 'github', closed: null, number: 7 });
+  await until('the unconfirmed merge on the issue', () => s.ana.items.get(s.anaItem).issues?.[0]?.syncReason === 'closing-unchecked', s.both);
+  assert.equal(s.youtrack.writes.length, 0);
+  await stopAll(s.both);
+});
+
+test("M4: a member's flapping column spends the owner's account within the item's budget, then stops", async () => {
+  const s = await imported();
+  for (let n = 0; n < 10; n += 1) {
+    s.ana.items.move(s.anaItem, { status: n % 2 === 0 ? 'in_progress' : 'in_review' });
+    await until(`move ${String(n)} on Jose's board`, () => s.jose.items.get(s.joseItem).status === (n % 2 === 0 ? 'in_progress' : 'in_review'), s.both);
+  }
+  await quiet(s.both);
+  assert.ok(s.youtrack.writes.length <= ITEM_CALLS_PER_HOUR, `${String(s.youtrack.writes.length)} writes`);
+  assert.ok(s.jose.logs.some((l) => l.includes('refused, over budget') && l.includes(ANA)), 'the refusal names the member');
+  assert.ok(s.jose.logs.some((l) => l.startsWith('tracker sync audit: writing move to in_progress') && l.includes(ANA)), 'each write names who asked for it');
+  assert.equal(s.jose.items.get(s.joseItem).issues?.[0]?.syncReason, 'rate-limited');
+  await stopAll(s.both);
+});
+
+test("L5: a member's own answer to an ask does not cancel it; the owner's does", async () => {
+  const s = await imported();
+  s.ana.items.move(s.anaItem, { status: 'in_review' });
+  await until('the move written', () => s.youtrack.writes.length === 1, s.both);
+  // Ana asks for Sync again and, from a modified core, answers it herself so Jose would skip it
+  const first = s.youtrack.issues[0];
+  if (first) first.state = 'Open';
+  await s.ana.sync.syncAgain(s.anaItem, 'youtrack', 'PROJ', 'PROJ-1');
+  const ask = await until('the ask', () => s.hub.items.find((i) => i.id === s.meshItem)?.fields[ASK_FIELD] as { id: string } | undefined, s.both);
+  await s.hub.call({ person: ANA, device: ANA_DESK }, 'project.append', { project: PROJECT, ops: [{ type: 'item.set', item: s.meshItem, field: ackField('youtrack'), value: ask.id }], chat: 'tracker:youtrack' });
+  await until('Jose to do the ask anyway', () => s.youtrack.writes.length === 2, s.both);
+  await quiet(s.both);
+  assert.equal(s.youtrack.writes.length, 2, 'and only once');
+  await stopAll(s.both);
+});
+
+test("L1: an op another member tags as the tracker's is an agent's, not Claudio's", async () => {
+  const s = await imported();
+  await s.hub.call({ person: ANA, device: ANA_DESK }, 'project.append', { project: PROJECT, ops: [{ type: 'item.create', fields: { title: 'Looks imported', type: 'task', status: 'backlog' } }], chat: 'tracker:youtrack' });
+  const forged = await until('the forged item on Jose', () => s.jose.items.list({ projectId: 'p1' }).find((i) => i.title === 'Looks imported'), s.both);
+  assert.deepEqual([s.jose.items.get(forged.id).history.find((h) => h.change === 'created')?.actor.kind], ['agent']);
+  assert.equal(s.ana.items.get(s.anaItem).history.find((h) => h.change === 'created')?.actor.kind, 'system', "the owner's own import still is Claudio's");
+  await stopAll(s.both);
+});
+
+test('L2, M1: a member cannot take the sync onto another scope by hand; who syncs changing is an event on every device', async () => {
+  const hub = new Hub();
+  const youtrack = new FakeYoutrack();
+  const ana = device(hub, youtrack, ANA, ANA_DESK, true);
+  const jose = device(hub, youtrack, JOSE, JOSE_DESK, false);
+  const both = [jose, ana];
+  await until('Ana to own the sync', () => ana.bridge.route('p1')?.here, both);
+  await jose.bridge.view('p1');
+  const bea = device(hub, youtrack, BEA, BEA_DESK, false);
+  hub.members.push({ person: BEA, name: 'Bea', role: 'member', addedMs: 1, removedMs: null, devices: [{ device: BEA_DESK, name: 'tablet', seq: 1 }] });
+  bea.tracker = { ...TRACKER, scope: 'OTHER' };
+  bea.configured = true;
+  hub.changed();
+  await until("Bea to read Ana's sync", () => bea.bridge.route('p1'), [...both, bea]);
+  await assert.rejects(bea.bridge.takeOver('p1'), (error: unknown) => error instanceof SharedProjectError && error.reason === 'sync-held');
+  // The shared project's owner may move it anywhere, and the move is told
+  jose.configured = true;
+  jose.tracker = { ...TRACKER, scope: 'MAIN' };
+  const view = await jose.bridge.takeOver('p1');
+  assert.deepEqual(view.owners.map((o) => [o.me, o.personName]), [[true, 'Jose']]);
+  assert.ok(hub.channel.at(-1)?.text.includes('"manual":true') && hub.channel.at(-1)?.text.includes('"scope":"MAIN"'), 'the record carries its scope and that a person took it');
+  await until("the change told on Ana's device", () => ana.events.some((e) => e.type === 'mesh.project' && e.change === 'trackers'), [...both, bea]);
+  await stopAll([...both, bea]);
+});
+
+test('L3: a malformed import is refused before a shared project sync is taken or refused', async () => {
+  const s = await imported();
+  await assert.rejects(s.ana.importer.importIssues('p1', ['--help']), (error: unknown) => error instanceof Error && 'statusCode' in error && error.statusCode === 400);
+  await stopAll(s.both);
+});
+
+test('L6: before the bridge runs, a project shared on this device writes nothing to its tracker', async () => {
+  const config = tempConfig();
+  mkdirSync(config.dataDir, { recursive: true });
+  writeFileSync(join(config.dataDir, SHARED_PROJECTS_FILE), JSON.stringify({ v: 1, projects: { p1: { meshProject: PROJECT, since: '2026-12-18T00:00:00Z' } } }));
+  const atStart = sharedProjectIdsOnDisk(config.dataDir);
+  assert.deepEqual([...atStart], ['p1']);
+  const db = new Db(config);
+  const items = new WorkItemService({ db, project: () => ({ keyPrefix: 'JOS', columnLimits: {} }) });
+  const youtrack = new FakeYoutrack();
+  const sync = new TrackerSyncService({ items, project: () => ({ path: '/p', tracker: TRACKER }), access: () => Promise.resolve(youtrack.access(JOSE_DESK)), shared: (id) => (atStart.has(id) ? NOT_READY_ROUTE : null) });
+  const item = items.create('p1', { title: 'x' }, undefined, { tracker: 'youtrack', scope: 'PROJ', key: 'PROJ-1', externalId: null, title: 'x', state: 'Open', url: null });
+  sync.observe({ type: 'workitem.moved', id: 1, at: '', title: '', projectId: 'p1', itemId: item.id, key: item.key, status: 'in_progress', previousStatus: 'todo', overLimit: false, actor: { kind: 'person' }, cause: null } as unknown as ClaudioEvent);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(youtrack.reached.length, 0);
+  // An item links a bounded number of issues (M5)
+  for (let n = 2; n <= 20; n += 1) items.linkIssue(item.id, { tracker: 'youtrack', scope: 'PROJ', key: `PROJ-${String(n)}`, externalId: null, title: 'x', state: 'Open', url: null });
+  assert.throws(() => items.linkIssue(item.id, { tracker: 'youtrack', scope: 'PROJ', key: 'PROJ-21', externalId: null, title: 'x', state: 'Open', url: null }), (error: unknown) => error instanceof Error && /at most 20/.test(error.message));
 });

@@ -205,7 +205,7 @@ project that is not shared.
 | Method | Route | Description |
 | --- | --- | --- |
 | GET | `/projects/:id/sharing/trackers` | Who syncs each tracker of the shared project ([mesh-trackers.md](mesh-trackers.md)): device, person, `me`, `since`, `stale`, and this device's own `tracker` |
-| POST | `/projects/:id/sharing/trackers/owner` | This device takes the sync of its tracker for the project. `409 no-tracker` |
+| POST | `/projects/:id/sharing/trackers/owner` | This device takes the sync of its tracker for the project: for the same scope and instance, or anywhere for the shared project's owner. `409 no-tracker`, `409 sync-held` |
 
 ## Mesh coordination
 

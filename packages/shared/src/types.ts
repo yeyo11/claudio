@@ -9916,7 +9916,8 @@ export interface MeshProjectEvent extends ClaudioEventBase {
   type: 'mesh.project';
   projectId: string;
   meshProject: string;
-  change: 'shared' | 'joined' | 'left' | 'members' | 'board';
+  /** `trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md) */
+  change: 'shared' | 'joined' | 'left' | 'members' | 'board' | 'trackers';
 }
 
 // ---------- Terminal: the person's own shell ----------

@@ -110,70 +110,161 @@ export function trackerOfTag(tag: string | null | undefined): TrackerId | null {
   return isTrackerId(id) ? id : null;
 }
 
-// ---------- Who syncs ----------
+// ---------- Scopes and keys ----------
 
-export type OwnerAction = 'own' | 'release';
+/** A GitHub repository: the owner (a user or an organisation) and the repository's name */
+const GITHUB_SCOPE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+/** A GitLab project path: a group, any subgroups, then the project */
+const GITLAB_SCOPE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){1,19}$/;
+/** A YouTrack project's short name */
+const YOUTRACK_SCOPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const NUMBER_KEY = /^[1-9]\d{0,9}$/;
+const YOUTRACK_KEY = /^([A-Za-z][A-Za-z0-9_]{0,63})-[1-9]\d{0,9}$/;
 
-/** The text of a post that takes (`own`) or gives up (`release`) the sync of a tracker */
-export function ownerPost(tracker: TrackerId, action: OwnerAction): string {
-  return `${TRACKER_SYNC_MARK}\n${JSON.stringify({ tracker, action })}`;
+/** Whether a scope is one the tracker could have: a repository for GitHub and GitLab, a short name for YouTrack */
+export function validScope(tracker: TrackerId, scope: string): boolean {
+  if (scope.length > SCOPE_MAX || scope.includes('..')) return false;
+  if (tracker === 'github-issues') return GITHUB_SCOPE.test(scope);
+  if (tracker === 'gitlab-issues') return GITLAB_SCOPE.test(scope);
+  return YOUTRACK_SCOPE.test(scope);
 }
 
-/** Whether a post of the channel is one of these records, which a screen of the channel leaves out */
-export const isTrackerSyncPost = (text: string): boolean => text.startsWith(`${TRACKER_SYNC_MARK}\n`);
+/**
+ * Whether a key names an issue inside the scope, as the tracker's adapter reaches it. GitHub and GitLab
+ * read `<scope>#<number>`, so any number is inside. YouTrack reads `/api/issues/<key>` whatever the
+ * scope says, so the key's own project short name must be the scope: otherwise the link would reach an
+ * issue of another YouTrack project.
+ */
+export function keyInScope(tracker: TrackerId, scope: string, key: string): boolean {
+  if (tracker !== 'youtrack') return NUMBER_KEY.test(key);
+  const match = YOUTRACK_KEY.exec(key);
+  return match?.[1] !== undefined && match[1].toUpperCase() === scope.toUpperCase();
+}
 
-/** A record's tracker and action; null for any other post, or one that does not parse */
-export function parseOwnerPost(text: string): { tracker: TrackerId; action: OwnerAction } | null {
-  if (!isTrackerSyncPost(text)) return null;
+/** An issue's address, from where it lives: never a member's word for it */
+export function issueUrl(tracker: TrackerId, scope: string, key: string, origin: string | null): string | null {
+  if (tracker === 'github-issues') return `${origin ?? 'https://github.com'}/${scope}/issues/${key}`;
+  if (origin === null) return null;
+  if (tracker === 'gitlab-issues') return `${origin}/${scope}/-/issues/${key}`;
+  return `${origin}/issue/${key}`;
+}
+
+/** An origin a record may name: an http or https address with no user, query or fragment, kept without a trailing slash */
+export function cleanOrigin(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > URL_MAX) return null;
   try {
-    const body: unknown = JSON.parse(text.slice(TRACKER_SYNC_MARK.length + 1));
-    if (!isRecord(body) || !isTrackerId(body.tracker) || (body.action !== 'own' && body.action !== 'release')) return null;
-    return { tracker: body.tracker, action: body.action };
+    const url = new URL(raw);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash) return null;
+    return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
   } catch {
     return null;
   }
 }
 
-/** The device that syncs one tracker, as the newest record that counts says */
+// ---------- Who syncs ----------
+
+export type OwnerAction = 'own' | 'release';
+
+/** One record of the channel: who takes or gives up a tracker, for which scope and instance */
+export interface OwnerRecord {
+  tracker: TrackerId;
+  action: OwnerAction;
+  /** The scope the owner syncs: the only one it writes to */
+  scope: string;
+  /** Where the tracker lives (YouTrack's address, the code host's origin); links' addresses are built on it */
+  host: string | null;
+  /** A person took it by hand */
+  manual: boolean;
+}
+
+/** The text of a post that takes (`own`) or gives up (`release`) the sync of a tracker */
+export function ownerPost(record: OwnerRecord): string {
+  return `${TRACKER_SYNC_MARK}\n${JSON.stringify(record)}`;
+}
+
+/** Whether a post of the channel is one of these records, which a screen of the channel leaves out */
+export const isTrackerSyncPost = (text: string): boolean => text.startsWith(`${TRACKER_SYNC_MARK}\n`);
+
+/** A record, checked; null for any other post, or one that does not hold together */
+export function parseOwnerPost(text: string): OwnerRecord | null {
+  if (!isTrackerSyncPost(text)) return null;
+  try {
+    const body: unknown = JSON.parse(text.slice(TRACKER_SYNC_MARK.length + 1));
+    if (!isRecord(body) || !isTrackerId(body.tracker) || (body.action !== 'own' && body.action !== 'release')) return null;
+    if (typeof body.scope !== 'string' || !validScope(body.tracker, body.scope)) return null;
+    const host = body.host === null || body.host === undefined ? null : cleanOrigin(body.host);
+    if (host === null && body.host !== null && body.host !== undefined) return null;
+    return { tracker: body.tracker, action: body.action, scope: body.scope, host, manual: body.manual === true };
+  } catch {
+    return null;
+  }
+}
+
+/** The device that syncs one tracker, as the records that count say */
 export interface SyncOwner {
   tracker: TrackerId;
   device: string;
   person: string;
+  scope: string;
+  host: string | null;
   /** When it last said so: its record, or its latest renewal */
   atMs: number;
-  /** Older than the threshold: it names nobody any more */
+  /** Older than the threshold, or it left an ask unanswered too long: it names nobody any more */
   stale: boolean;
+  manual: boolean;
+}
+
+export interface SyncOwnersOptions {
+  staleMs?: number;
+  revoked?: (device: string) => boolean;
+  /** The shared project's owner: their devices may take or give up any sync */
+  projectOwner?: string;
+  /** Whether the owner left an ask unanswered past `ASK_TIMEOUT_MS`: a forged owner that syncs nothing loses the sync */
+  unanswered?: (owner: SyncOwner) => boolean;
 }
 
 /**
  * Who syncs each tracker, from the channel in its order (the projection's, by clock). A record counts
- * only when a person made it (an agent's post is a chat's, never the device's own say), and only while
- * its person writes in the project: a member removed, or made a viewer, hands the sync over at once.
- * A `release` leaves the tracker with nobody. `revoked` names devices known to be revoked.
+ * only when a person made it (an agent's post is a chat's, never the device's own say), from a device
+ * not known revoked, while its person writes in the project.
+ *
+ * While a tracker is held (its last counted record is within the threshold of the next one):
+ * - an `own` counts from the holding device, from the shared project's owner, or for the same scope and
+ *   instance (a handover between devices that sync the same thing); another member cannot take it
+ *   away, nor point it at another scope;
+ * - a `release` counts only from the holding device or the shared project's owner.
+ *
+ * `everOwned` is every device a counted `own` named: an owner's answer to an ask is trusted from them.
  */
 export function syncOwners(
   channel: readonly MeshProjectPost[],
   members: readonly MeshProjectMember[],
   now: number,
-  opts: { staleMs?: number; revoked?: (device: string) => boolean } = {},
-): Map<TrackerId, SyncOwner> {
+  opts: SyncOwnersOptions = {},
+): Map<TrackerId, SyncOwner> & { everOwned: Map<TrackerId, Set<string>> } {
   const staleMs = opts.staleMs ?? OWNER_STALE_MS;
   const writers = new Set(members.filter((m) => m.role === 'owner' || m.role === 'member').map((m) => m.person));
-  const last = new Map<TrackerId, { post: MeshProjectPost; action: OwnerAction }>();
+  const current = new Map<TrackerId, SyncOwner>();
+  const everOwned = new Map<TrackerId, Set<string>>();
   for (const post of channel) {
-    if (post.by.chat !== null) continue;
+    if (post.by.chat !== null || !writers.has(post.by.person) || opts.revoked?.(post.by.device)) continue;
     const record = parseOwnerPost(post.text);
     if (!record) continue;
-    if (!writers.has(post.by.person)) continue;
-    last.set(record.tracker, { post, action: record.action });
+    const held = current.get(record.tracker);
+    const live = held !== undefined && post.atMs - held.atMs <= staleMs;
+    const authority = held?.device === post.by.device || (opts.projectOwner !== undefined && post.by.person === opts.projectOwner);
+    if (record.action === 'release') {
+      if (live && authority) current.delete(record.tracker);
+      continue;
+    }
+    if (live && !authority && !(held.scope === record.scope && held.host === record.host)) continue;
+    current.set(record.tracker, { tracker: record.tracker, device: post.by.device, person: post.by.person, scope: record.scope, host: record.host, atMs: post.atMs, stale: false, manual: record.manual });
+    const ever = everOwned.get(record.tracker) ?? new Set<string>();
+    ever.add(post.by.device);
+    everOwned.set(record.tracker, ever);
   }
-  const out = new Map<TrackerId, SyncOwner>();
-  for (const [tracker, { post, action }] of last) {
-    if (action !== 'own') continue;
-    if (opts.revoked?.(post.by.device)) continue;
-    out.set(tracker, { tracker, device: post.by.device, person: post.by.person, atMs: post.atMs, stale: now - post.atMs > staleMs });
-  }
-  return out;
+  for (const owner of current.values()) owner.stale = now - owner.atMs > staleMs || (opts.unanswered?.(owner) ?? false);
+  return Object.assign(current, { everOwned });
 }
 
 /** What this device does about one tracker of a shared project, given who syncs it now */
@@ -195,12 +286,16 @@ export function ownerStep(owner: SyncOwner | undefined, me: string, candidate: b
 
 // ---------- Linked issues as fields ----------
 
+/** Linked issues one item carries at most: what a member shares past it is not read */
+export const MAX_ISSUES_PER_ITEM = 20;
+
 /** A linked issue as a shared item carries it */
 export interface ExternalValue {
   tracker: TrackerId;
   scope: string;
   key: string;
   externalId: string | null;
+  /** The address: read, it is built from the tracker, scope and key on the owner's instance, never taken from the value */
   url: string | null;
   title: string;
   /** The state the tracker last reported, in its own words */
@@ -216,9 +311,9 @@ export function externalField(tracker: TrackerId, scope: string, key: string): s
 
 export const isExternalField = (field: string): boolean => EXTERNAL_FIELD.test(field);
 
-/** An issue linked here, as it travels; null for a link that never recorded its repository, which stays on this device */
+/** An issue linked here, as it travels; null for a link that never recorded its repository, or one no tracker could hold */
 export function externalOf(issue: IssueRef): { field: string; value: ExternalValue } | null {
-  if (issue.scope === null) return null;
+  if (issue.scope === null || !validScope(issue.tracker, issue.scope) || !keyInScope(issue.tracker, issue.scope, issue.key)) return null;
   return {
     field: externalField(issue.tracker, issue.scope, issue.key),
     value: {
@@ -235,97 +330,135 @@ export function externalOf(issue: IssueRef): { field: string; value: ExternalVal
   };
 }
 
-/** Two values say the same: the comparison that decides whether anything is sent or written */
+/** Two values say the same, address aside (each device builds it): the comparison that decides whether anything is sent or written */
 export function sameExternal(a: ExternalValue | null | undefined, b: ExternalValue | null | undefined): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const plain = (v: ExternalValue | null | undefined): string => JSON.stringify(v ? { ...v, url: null } : null);
+  return plain(a) === plain(b);
 }
 
 /**
  * The issues a shared item carries, checked, by field: a value is another member's, so anything that
- * does not hold together (a field named after another issue, an address that is not http or https, a
- * reason no sync gives) is left out. Null is an issue that was unlinked.
+ * does not hold together (a field named after another issue, a scope the tracker could not have, a
+ * YouTrack key of another project, a reason no sync gives) is left out, and the address is built from
+ * `origin` (the instance the tracker's owner records) rather than taken. Null is an issue that was
+ * unlinked. At most `MAX_ISSUES_PER_ITEM` issues are read, by field name.
  */
-export function readExternals(fields: Readonly<Record<string, unknown>>): Map<string, ExternalValue | null> {
+export function readExternals(fields: Readonly<Record<string, unknown>>, origin: (tracker: TrackerId) => string | null = () => null): Map<string, ExternalValue | null> {
   const out = new Map<string, ExternalValue | null>();
-  for (const [field, raw] of Object.entries(fields)) {
-    if (!isExternalField(field)) continue;
+  let linked = 0;
+  for (const field of Object.keys(fields).filter(isExternalField).sort()) {
+    const raw = fields[field];
     if (raw === null) {
       out.set(field, null);
       continue;
     }
     const value = externalValue(raw);
-    if (value && externalField(value.tracker, value.scope, value.key) === field) out.set(field, value);
+    if (!value || externalField(value.tracker, value.scope, value.key) !== field || linked >= MAX_ISSUES_PER_ITEM) continue;
+    linked += 1;
+    out.set(field, { ...value, url: issueUrl(value.tracker, value.scope, value.key, origin(value.tracker)) });
   }
   return out;
 }
 
 function externalValue(raw: unknown): ExternalValue | null {
   if (!isRecord(raw) || !isTrackerId(raw.tracker)) return null;
-  const { scope, key, externalId, url, title, state, syncState, syncReason } = raw;
-  if (typeof scope !== 'string' || !scope || scope.length > SCOPE_MAX || /[\u0000-\u001f\u007f]/.test(scope)) return null;
-  if (typeof key !== 'string' || !KEY.test(key)) return null;
+  const { scope, key, externalId, title, state, syncState, syncReason } = raw;
+  if (typeof scope !== 'string' || !validScope(raw.tracker, scope)) return null;
+  if (typeof key !== 'string' || !KEY.test(key) || !keyInScope(raw.tracker, scope, key)) return null;
   if (externalId !== null && (typeof externalId !== 'string' || externalId.length > EXTERNAL_ID_MAX)) return null;
-  if (url !== null && (typeof url !== 'string' || url.length > URL_MAX || !webAddress(url))) return null;
   if (typeof title !== 'string' || title.length > TITLE_MAX) return null;
   if (typeof state !== 'string' || state.length > STATE_MAX) return null;
   if (syncState !== 'none' && syncState !== 'synced' && syncState !== 'failed') return null;
   if (syncReason !== null && !isSyncReason(syncReason)) return null;
-  return { tracker: raw.tracker, scope, key, externalId, url, title, state, syncState, syncReason: syncState === 'failed' ? syncReason : null };
-}
-
-function webAddress(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+  return { tracker: raw.tracker, scope, key, externalId, url: null, title, state, syncState, syncReason: syncState === 'failed' ? syncReason : null };
 }
 
 // ---------- Asks ----------
+
+/** An ask the owner has not answered this long makes it stale: it syncs nothing */
+export const ASK_TIMEOUT_MS = 30 * 60_000;
 
 /** What a member on another device asks the sync owner to do once */
 export interface TrackerAsk {
   id: string;
   /** The column the tracker is told about */
   column: 'in_progress' | 'in_review' | 'done';
-  /** A merged change request: the host it lives on and what the host said it closed (null: not read) */
-  merge: { host: string; closed: Array<{ scope: string; key: string }> | null } | null;
+  /** A merged change request: the host it lives on and its number, which the owner reads back from the host */
+  merge: { host: string; number: number | null } | null;
   /** "Sync again" of one issue; null for every issue of the item (a merge) */
   issue: { tracker: TrackerId; scope: string; key: string } | null;
+  /** When it was asked, by the asker's clock */
+  atMs: number;
 }
 
 /** The field each tracker's owner answers asks in: the id of the last one it did */
 export const ackField = (tracker: TrackerId): string => `trackerack${tracker.replace(/[^a-z0-9]/g, '')}`;
-
-const MAX_CLOSED = 100;
 
 /** An ask another member wrote, checked; null for none or one that does not hold together */
 export function readAsk(raw: unknown): TrackerAsk | null {
   if (!isRecord(raw) || typeof raw.id !== 'string' || !ASK_ID.test(raw.id)) return null;
   const column = raw.column;
   if (column !== 'in_progress' && column !== 'in_review' && column !== 'done') return null;
+  if (typeof raw.atMs !== 'number' || !Number.isSafeInteger(raw.atMs) || raw.atMs < 0) return null;
   let merge: TrackerAsk['merge'] = null;
   if (raw.merge !== null && raw.merge !== undefined) {
-    if (!isRecord(raw.merge) || typeof raw.merge.host !== 'string' || raw.merge.host.length > 64) return null;
-    let closed: Array<{ scope: string; key: string }> | null = null;
-    if (raw.merge.closed !== null) {
-      if (!Array.isArray(raw.merge.closed) || raw.merge.closed.length > MAX_CLOSED) return null;
-      closed = [];
-      for (const c of raw.merge.closed as unknown[]) {
-        if (!isRecord(c) || typeof c.scope !== 'string' || c.scope.length > SCOPE_MAX || typeof c.key !== 'string' || !KEY.test(c.key)) return null;
-        closed.push({ scope: c.scope, key: c.key });
-      }
-    }
-    merge = { host: raw.merge.host, closed };
+    const m = raw.merge;
+    if (!isRecord(m) || (m.host !== 'github' && m.host !== 'gitlab')) return null;
+    if (m.number !== null && (typeof m.number !== 'number' || !Number.isSafeInteger(m.number) || m.number < 1)) return null;
+    merge = { host: m.host, number: m.number };
   }
   let issue: TrackerAsk['issue'] = null;
   if (raw.issue !== null && raw.issue !== undefined) {
     const i = raw.issue;
-    if (!isRecord(i) || !isTrackerId(i.tracker) || typeof i.scope !== 'string' || !i.scope || i.scope.length > SCOPE_MAX || typeof i.key !== 'string' || !KEY.test(i.key)) return null;
+    if (!isRecord(i) || !isTrackerId(i.tracker) || typeof i.scope !== 'string' || !validScope(i.tracker, i.scope) || typeof i.key !== 'string' || !KEY.test(i.key) || !keyInScope(i.tracker, i.scope, i.key)) return null;
     issue = { tracker: i.tracker, scope: i.scope, key: i.key };
   }
   if ((merge === null) === (issue === null)) return null;
   if (merge !== null && column !== 'done') return null;
-  return { id: raw.id, column, merge, issue };
+  return { id: raw.id, column, merge, issue, atMs: raw.atMs };
+}
+
+/**
+ * Whether an owner left an ask about its tracker unanswered past the timeout. An ask counts from the
+ * later of when it was asked and when the owner took the sync, so an old ask does not unseat a new owner.
+ */
+export function leftUnanswered(items: ReadonlyArray<{ fields: Readonly<Record<string, unknown>> }>, owner: SyncOwner, now: number, timeoutMs = ASK_TIMEOUT_MS): boolean {
+  const acked = ackField(owner.tracker);
+  return items.some((item) => {
+    const ask = readAsk(item.fields[ASK_FIELD]);
+    if (!ask || item.fields[acked] === ask.id) return false;
+    if (ask.issue && ask.issue.tracker !== owner.tracker) return false;
+    if (ask.merge && !Object.entries(item.fields).some(([f, v]) => isExternalField(f) && isRecord(v) && v.tracker === owner.tracker)) return false;
+    return now - Math.max(ask.atMs, owner.atMs) > timeoutMs;
+  });
+}
+
+// ---------- Budgets ----------
+
+/**
+ * At most `limit` takes per key in any `windowMs`: what other members may make the owner's account
+ * spend on their behalf. Forgets keys that went quiet.
+ */
+export class RateBudget {
+  private readonly taken = new Map<string, number[]>();
+
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+  ) {}
+
+  /** Takes one for `key` at `now`; false when its window is full */
+  take(key: string, now: number): boolean {
+    const recent = (this.taken.get(key) ?? []).filter((t) => now - t < this.windowMs);
+    if (recent.length >= this.limit) {
+      this.taken.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    this.taken.set(key, recent);
+    if (this.taken.size > 4096) {
+      for (const [k, times] of this.taken) if (!times.some((t) => now - t < this.windowMs)) this.taken.delete(k);
+    }
+    return true;
+  }
 }

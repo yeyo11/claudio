@@ -131,6 +131,8 @@ export interface SharedProjectsOptions {
   log?(message: string): void;
   /** The tag an item's create carries when something other than a chat made it (a tracker's import); undefined for the usual one */
   tagOf?(event: ClaudioEvent): string | undefined;
+  /** Whether an op tagged `tracker:` came from that tracker's sync owner, which alone writes as the tracker */
+  trackerAuthor?(meshProject: string, author: MeshProjectAuthor): boolean;
   /** Asked before this device leaves a shared project, while it still writes there; a failure does not stop the leave */
   beforeLeave?(projectId: string, meshProject: string): Promise<void>;
 }
@@ -603,6 +605,7 @@ export class SharedProjects {
       }
     }
     const me = this.me();
+    const fromTracker = (author: MeshProjectAuthor): boolean => this.opts.trackerAuthor?.(link.meshProject, author) ?? false;
     const byMesh = new Map(
       (this.sql.prepare('SELECT mesh_item, item_id FROM shared_items WHERE mesh_project = ?').all(link.meshProject) as Array<{ mesh_item: string; item_id: string }>).map((r) => [
         r.mesh_item,
@@ -633,7 +636,7 @@ export class SharedProjects {
         }
         const snap = this.snapshot(link.meshProject, item);
         if (!local) {
-          const created = this.opts.items.applyShared(projectId, null, snap, actorOf(item.createdBy, me));
+          const created = this.opts.items.applyShared(projectId, null, snap, actorOf(item.createdBy, me, fromTracker));
           this.mapItem(link.meshProject, item.id, created.id);
           byMesh.set(item.id, created.id);
           local = created.id;
@@ -642,13 +645,13 @@ export class SharedProjects {
           const row = this.opts.items.find(local);
           // An epic made earlier in this pass changes what an item's snapshot says, so it is compared again
           if (row && !sameSnapshot(snapshotOfItem(row), snap)) {
-            this.opts.items.applyShared(projectId, local, snap, actorOf(writers.get(item.id) ?? item.createdBy, me));
+            this.opts.items.applyShared(projectId, local, snap, actorOf(writers.get(item.id) ?? item.createdBy, me, fromTracker));
             changed = true;
           }
         }
         for (const comment of item.comments) {
           if (comments.has(comment.op)) continue;
-          const added = this.opts.items.addSharedComment(local, { body: comment.text, at: new Date(comment.atMs).toISOString(), actor: actorOf(comment.by, me) });
+          const added = this.opts.items.addSharedComment(local, { body: comment.text, at: new Date(comment.atMs).toISOString(), actor: actorOf(comment.by, me, fromTracker) });
           this.sql.prepare('INSERT OR IGNORE INTO shared_comments (mesh_project, op, comment_id) VALUES (?, ?, ?)').run(link.meshProject, comment.op, added.id);
           changed = true;
         }
@@ -1003,8 +1006,8 @@ function chatTag(actor: WorkItemActor | null, cause: WorkItemSource | null): str
 }
 
 /** Who an op's author is in the rows: an agent when a chat made it, and the member when it is not this person */
-function actorOf(author: MeshProjectAuthor, me: string | null): WorkItemActor {
-  // What a tracker's sync owner wrote from the tracker is Claudio's own act, not an agent's
-  const kind = author.chat?.startsWith('tracker:') ? 'system' : author.chat ? 'agent' : 'person';
+function actorOf(author: MeshProjectAuthor, me: string | null, fromTracker: (author: MeshProjectAuthor) => boolean): WorkItemActor {
+  // What a tracker's sync owner wrote from the tracker is Claudio's own act; anyone else's tag is an agent's
+  const kind = author.chat?.startsWith('tracker:') && fromTracker(author) ? 'system' : author.chat ? 'agent' : 'person';
   return { kind, role: null, ...(author.person !== me ? { person: author.person } : {}) };
 }

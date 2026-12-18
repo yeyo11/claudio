@@ -165,7 +165,7 @@ import { CodeHostsSettingsStore } from './hosts/settings.ts';
 import { TrackersSettingsStore } from './trackers/settings.ts';
 import { TrackerError, TrackerImportService, type TrackerAccess } from './trackers/import.ts';
 import { TrackerSyncService } from './trackers/sync.ts';
-import { MeshTrackerSync } from './trackers/mesh-bridge.ts';
+import { MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from './trackers/mesh-bridge.ts';
 import { TrackerDetector } from './trackers/detector.ts';
 import { YoutrackCredentialStore } from './trackers/youtrack/credentials.ts';
 import { runHostCall } from './hosts/exec.ts';
@@ -1528,6 +1528,7 @@ export class Core {
       onChecksFailing: (notice) => this.checksFix?.onChecksFailing(notice),
       verdicts: (itemId) => this.flow.verdicts(itemId),
       // A tracker that is off gets no closing word in a change request's body either
+      sharedProject: (id) => this.sharedProjects.meshProjectOf(id) !== null,
       projectTracker: (id) => {
         const tracker = this.projectSettingsStore.stored(id, this.projectStore.get(id)?.name)?.tracker ?? null;
         return tracker && this.trackerEnabled(tracker.id) ? tracker : null;
@@ -1550,6 +1551,7 @@ export class Core {
         await this.meshTrackerSync?.importer(projectId, tracker);
       },
     });
+    const sharedAtStart = sharedProjectIdsOnDisk(config.dataDir);
     this.trackerSync = new TrackerSyncService({
       items: this.workItems,
       project: (id) => {
@@ -1557,7 +1559,9 @@ export class Core {
         return record ? { path: record.path, tracker: this.projectSettingsStore.stored(id, record.name)?.tracker ?? null } : null;
       },
       access: (path, tracker) => this.trackerAccess(path, tracker),
-      shared: (projectId) => this.meshTrackerSync?.route(projectId) ?? null,
+      // Until the bridge runs, a project shared on this device writes nothing to its tracker from here:
+      // syncing it as a local project could write what its sync owner writes too
+      shared: (projectId) => (this.meshTrackerSync ? this.meshTrackerSync.route(projectId) : sharedAtStart.has(projectId) ? NOT_READY_ROUTE : null),
     });
     this.events.observe((event) => this.trackerSync.observe(event));
     // Links made before they recorded their repository read it from their project's tracker, once
@@ -1955,6 +1959,7 @@ export class Core {
       emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
       tagOf: (event) => this.meshTrackerSync?.tagOf(event),
+      trackerAuthor: (meshProject, author) => this.meshTrackerSync?.trackerAuthor(meshProject, author) ?? false,
       beforeLeave: (projectId, meshProject) => this.meshTrackerSync?.beforeLeave(projectId, meshProject) ?? Promise.resolve(),
     });
     this.sharedProjects.start();
@@ -1967,8 +1972,15 @@ export class Core {
         const tracker = this.projectSettingsStore.stored(projectId, this.projectStore.get(projectId)?.name)?.tracker ?? null;
         return tracker && this.trackerEnabled(tracker.id) ? tracker : null;
       },
+      origin: async (projectId, tracker) => {
+        if (tracker === 'youtrack') return this.youtrackCredentials.get()?.host ?? null;
+        const path = this.projectStore.get(projectId)?.path;
+        return path ? `https://${(await this.pullRequests.hostAccess(path)).hostname}` : null;
+      },
+      mergeOnHost: (projectId, number) => this.pullRequests.mergeOnHost(projectId, number),
       sync: () => this.trackerSync,
       observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
     });
     this.meshTrackerSync.start();

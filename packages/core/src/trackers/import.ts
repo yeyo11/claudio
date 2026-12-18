@@ -130,7 +130,6 @@ export class TrackerImportService {
    */
   async importIssues(projectId: string, keys: readonly string[]): Promise<TrackerImportResult> {
     const r = await this.resolve(projectId);
-    await this.deps.importer?.(projectId, r.tracker.id);
     const unique = [...new Set(keys.map((k) => k.trim()))];
     if (!unique.length) throw new TrackerError('keys must name at least one issue', 400);
     if (unique.length > IMPORT_MAX_KEYS) throw new TrackerError(`one import takes at most ${String(IMPORT_MAX_KEYS)} issues`, 400);
@@ -141,6 +140,8 @@ export class TrackerImportService {
         throw refusal(err);
       }
     });
+    // Only once the request holds together: a malformed one never takes a shared project's sync
+    await this.deps.importer?.(projectId, r.tracker.id);
     const result: TrackerImportResult = { imported: [], skipped: [] };
     for (const key of [...new Set(normal)]) {
       if (this.deps.items.findIssue(projectId, r.tracker.id, r.tracker.scope, key)) {
