@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:30:00Z
-updated_at: 2026-12-17T21:30:00Z
+updated_at: 2026-12-18T22:00:00Z
 tags:
     - report
     - spike
@@ -29,10 +29,10 @@ outruns: read the times as a floor for CI.
   run with `CLAUDIO_MESH_BIN`, so `packages/core/test/mesh-daemon.test.ts` runs in CI (it passes
   against the `dist` binary here, 0.75 s in the test, 3.0 s for the file). The `test` gate requires
   both jobs; the docs-only path skips them.
-- **Release** (`mesh.yml`, called by `desktop.yml`): the binary for linux x64 and linux arm64, each on a
-  native runner, attested and attached to the draft release as `claudio-mesh-<version>-linux-<arch>`
-  with a `.sha256`. The x64 one goes into the packages. macOS arm64 is not built: nothing in the
-  release workflow builds for macOS.
+- **Release** (`mesh.yml`, called by `desktop.yml`): the binary for linux x64, linux arm64 and macOS
+  arm64, each on a native runner (`macos-latest` for the last), attested and attached to the draft
+  release as `claudio-mesh-<version>-<os>-<arch>` with a `.sha256`. The linux x64 one goes into the
+  packages; the macOS one is a release asset only (not signed, not packaged).
 - **Packages**: `apps/api/scripts/bundle.mjs` stages `apps/api/dist/mesh/claudio-mesh`;
   `electron-builder.yml` ships it as `<resources>/mesh` (.deb and AppImage); the Dockerfile has a
   `mesh` stage and copies the binary to `/app/mesh` (not in the headless image) and into the build
@@ -97,7 +97,10 @@ what ships, it is 15 times smaller as an artifact and it builds in less time.
   native runner, so there is no cross toolchain to get wrong; the assumption is that the repository is
   public, where those runners are free. If it is private the arm64 matrix entry fails and needs a
   larger runner or a cross build.
-- **macOS arm64.** Nothing builds or packages for macOS, and there is no macOS machine here.
+- **macOS arm64.** `mesh.yml` now builds it on a hosted Apple-silicon runner, but it was never run: there
+  is no macOS machine here, and the `aarch64-apple-darwin` target is not installed, so `cargo check` for
+  it was not possible. The source was read for Linux-only code and none was found (the peer check is
+  tokio's `peer_cred`, portable). Nothing packages it.
 - **Any CI number.** The workflows were checked with `actionlint` and the composite actions parsed, but
   nothing ran on GitHub: nothing was pushed.
 - **The Rust toolchain pin, `1.100.1`**: it is what this machine runs and the `rust:1.100.1-bookworm`
@@ -124,8 +127,8 @@ what ships, it is 15 times smaller as an artifact and it builds in less time.
 5. The arm64 build on `ubuntu-24.04-arm`: whether the runner exists for this repository, its time and
    size. `ring` needs a C compiler on arm64; the runner image has one.
 6. `desktop.yml`'s check that both packages hold the daemon (`dpkg-deb -c` and the unpacked
-   resources), and the draft release's assets: `claudio-mesh-<v>-linux-x64`, `-arm64` and two
-   `.sha256`.
+   resources), and the draft release's assets: `claudio-mesh-<v>-linux-x64`, `-arm64`, `-darwin-arm64` and
+   three `.sha256`.
 7. The first release's `minImage`: the Dockerfile's runtime stage changed (a `COPY` of `/app/mesh`),
    and `imageInputs` hashes that stage, so the first bundle after this requires the new image. Expected,
    as with any change to that stage; named here so it is not a surprise on `System`.

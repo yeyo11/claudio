@@ -9,8 +9,19 @@ name: Mesh daemon
 # image and the server bundle compile their own copy in the Dockerfile's `mesh` stage. Linux arm64 is
 # built on a native arm64 runner, with no cross toolchain to keep in step, so a break on arm64 fails the
 # release here, before `publish`; nothing packages it yet, which is why it is a release asset only.
-# macOS arm64 is not built: no workflow of this repository packages for macOS.
+# macOS arm64 is built on a GitHub-hosted Apple-silicon runner for the same reason: a release asset, and
+# a break there fails the release before `publish`. It is not signed or notarised, and no workflow of this
+# repository packages for macOS.
 on:
+  # A pull request that changes the daemon, this workflow or its actions builds every architecture too, so
+  # a break on arm64 or macOS shows on that pull request rather than at the next release. Nothing is
+  # attached: the tag input is empty there.
+  pull_request:
+    paths:
+      - crates/claudio-mesh/**
+      - .github/workflows/mesh.yml
+      - .github/actions/mesh-binary/**
+      - .github/actions/mesh-rust/**
   workflow_call:
     inputs:
       tag:
@@ -28,7 +39,7 @@ on:
 
 jobs:
   build:
-    name: build (${{ matrix.arch }})
+    name: build (${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
     # Cold: dependencies and the crate with fat LTO took 1.4 minutes on 4 cores at home; a runner is slower.
     # About 5x that, rounded up. A warm one restores the binary from the cache in seconds
@@ -37,10 +48,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
+          - os: linux
+            arch: x64
+            label: x64
             runner: ubuntu-latest
-          - arch: arm64
+          - os: linux
+            arch: arm64
+            label: arm64
             runner: ubuntu-24.04-arm
+          - os: darwin
+            arch: arm64
+            label: darwin-arm64
+            runner: macos-latest
     permissions:
       contents: write
       id-token: write
@@ -62,24 +81,31 @@ jobs:
         run: |
           version="${TAG#v}"
           [ -n "$version" ] || version="$(git rev-parse --short HEAD)"
-          install -D -m 0755 mesh-out/claudio-mesh "out/claudio-mesh-${version}-linux-${{ matrix.arch }}"
-          (cd out && sha256sum "claudio-mesh-${version}-linux-${{ matrix.arch }}" > "claudio-mesh-${version}-linux-${{ matrix.arch }}.sha256")
+          name="claudio-mesh-${version}-${{ matrix.os }}-${{ matrix.arch }}"
+          mkdir -p out
+          install -m 0755 mesh-out/claudio-mesh "out/$name"
+          # macOS has no sha256sum; shasum prints the same "<hash>  <name>" line
+          if command -v sha256sum >/dev/null; then
+            (cd out && sha256sum "$name" > "$name.sha256")
+          else
+            (cd out && shasum -a 256 "$name" > "$name.sha256")
+          fi
           ls -l out
 
       # For people and auditors: nothing in the app reads them
       - uses: actions/attest-build-provenance@v4
         if: inputs.tag != ''
         with:
-          subject-path: out/claudio-mesh-*-linux-${{ matrix.arch }}
+          subject-path: out/claudio-mesh-*-${{ matrix.os }}-${{ matrix.arch }}
 
       # The binary the desktop job packs is this one, so it keeps its mode in a tarball: an artifact
       # upload drops the execute bit
-      - run: tar -C mesh-out -czf mesh-linux-${{ matrix.arch }}.tar.gz claudio-mesh
+      - run: tar -C mesh-out -czf mesh-${{ matrix.os }}-${{ matrix.arch }}.tar.gz claudio-mesh
 
       - uses: actions/upload-artifact@v7
         with:
-          name: claudio-mesh-linux-${{ matrix.arch }}
-          path: mesh-linux-${{ matrix.arch }}.tar.gz
+          name: claudio-mesh-${{ matrix.os }}-${{ matrix.arch }}
+          path: mesh-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
           retention-days: 7
 
