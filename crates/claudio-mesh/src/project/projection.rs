@@ -13,7 +13,9 @@
 //!   expiry is shown, not applied, so the projection does not depend on the time it is read.
 //! - **Validation when applied** ([`verdict`]): an op counts only if its person was a member at the
 //!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done. An
-//!   authentic op that fails is kept in the log and left out here.
+//!   authentic op that fails is kept in the log and left out here. After its person's removal, an op
+//!   counts within the heads the removal recorded, or at most [`MAX_PAST_HEADS`] past one of them
+//!   with a clock before the removal's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +27,11 @@ use super::op::{Body, Op};
 
 /// Two writes of one field this close are a conflict the person sees
 pub const CONFLICT_WINDOW_MS: u64 = 2_000;
+/// Ops of a removed person's device, past the head its removal recorded, that still count when their
+/// clock is before the removal's: writes in flight when the owner removed them (plan §7.6b). The
+/// clock is the writer's own, so without a bound a removed member who keeps theirs just before the
+/// removal would write on for ever, from as many new devices as their person key certifies.
+pub const MAX_PAST_HEADS: u64 = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -56,8 +63,12 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
     let st = chain.standing(&op.person.0, pos);
     let Some(role) = st.role else { return Verdict::Excluded("not-a-member") };
     if let Some(rm) = st.removal_after {
-        let seen = rm.heads.get(&op.device.0).is_some_and(|s| op.seq <= *s);
-        if !seen && op.at >= rm.at {
+        let head = rm.heads.get(&op.device.0).copied();
+        let seen = head.is_some_and(|h| op.seq <= h);
+        // Past the head: only on a device the owner had seen, a bounded number of ops, each with a
+        // clock before the removal's. A device the owner never saw gets no window at all.
+        let in_flight = head.is_some_and(|h| op.seq <= h.saturating_add(MAX_PAST_HEADS)) && op.at < rm.at;
+        if !seen && !in_flight {
             return Verdict::Excluded("after-removal");
         }
     }

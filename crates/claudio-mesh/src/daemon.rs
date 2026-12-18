@@ -1989,10 +1989,30 @@ impl Daemon {
         entries: Vec<project::members::Entry>,
         ops: Vec<project::op::Op>,
     ) -> Option<project::Ingest> {
+        self.project_ingest_from(project, vec![entries], ops)
+    }
+
+    /// [`Self::project_ingest`] with the entries of several senders (a refs round's refs), each
+    /// merged apart from the others, before every op.
+    pub fn project_ingest_from(
+        &self,
+        project: &str,
+        senders: Vec<Vec<project::members::Entry>>,
+        ops: Vec<project::op::Op>,
+    ) -> Option<project::Ingest> {
         let (rep, changed) = {
             let mut all = self.projects.lock().unwrap();
             let p = all.get_mut(project)?;
-            let mut rep = p.merge_entries(entries);
+            let mut rep = project::Ingest::default();
+            for entries in senders {
+                let r = p.merge_entries(entries);
+                rep.entries.extend(r.entries);
+                rep.added.extend(r.added);
+                rep.refused.extend(r.refused);
+                rep.items.extend(r.items);
+                rep.rebuilt |= r.rebuilt;
+                rep.fallback |= r.fallback;
+            }
             let more = p.ingest(ops);
             rep.added.extend(more.added);
             rep.refused.extend(more.refused);

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T18:00:00Z
+updated_at: 2026-12-18T22:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -62,6 +62,8 @@ The core, the routes and the screens do not use it yet.
   so every device holds the same set and the same canonical chain whatever order they arrived in. An
   op that names an entry of a losing branch is validated at that branch's last canonical ancestor.
 - An entry whose parent is not held yet waits (up to 1,024), and a chain holds at most 4,096 entries.
+- One merge (one peer's frame, one ref's batches) stops checking signatures after 16 refused
+  entries; the rest of what it was given is refused unchecked, and the sender gets a strike.
 - **Roles.**
   - `owner` and `member` write items, comments, claims, posts and messages.
   - `viewer` reads only.
@@ -100,9 +102,11 @@ Plan §7.6c measured 3.8 µs an op this way against 57 µs for a signature each.
 - A run (consecutive ops of one device) is accepted when each op's `prev` is the id of the op
   before it and **the run's last op's signature** verifies. That one signature covers the whole chain
   behind it.
-- When the chain breaks or the head's signature fails, the run **falls back to the ops one by one**.
-  It keeps the longest prefix that ends in an op whose own signature verifies, and refuses the op
-  after it. The ingest report says so (`fallback`), so the sync layer can rate-limit the peer.
+- When the chain breaks or the head's signature fails, the run **falls back to the ops one at a
+  time**. It keeps the longest prefix that ends in an op whose own signature verifies, and refuses
+  the op after it. The ops a device signed come first in a linked run and forgeries after, so a
+  binary search finds that prefix in about log2(n) checks (13 for a slice of 4,096 ops), not one
+  check per op. The ingest report says so (`fallback`), so the sync layer can rate-limit the peer.
 - A live op, alone, is a run of one: one signature.
 - Measured with `a_run_of_ten_thousand_ops_checks_by_its_head`: 10,000 ops of one device taken by a
   fresh in-memory replica (shape, ids, chain, head signature and projection) in **89 ms** in a
@@ -119,10 +123,16 @@ An op from anywhere (a peer, a ref, the disk) is taken when all of these hold:
 - **some `member.add` entry held names its person** (or the person owns the project);
 - its run checks out.
 
-Otherwise it **waits** (an earlier op or the person's `add` is missing, bounded at 8,192 ops) or is
-**refused** (bad shape, another project, a forged certificate, a signature or chain that fails, a
-second op at a seq already held). A stranger's ops therefore never enter the log, however many are
-sent.
+Otherwise it **waits** (an earlier op or the person's `add` is missing, bounded at 8,192 ops and
+64 MiB) or is **refused** (bad shape, another project, a forged certificate, a signature or chain
+that fails, a second op at a seq already held). A stranger's ops therefore never enter the log,
+however many are sent.
+
+- An op that extends its device's log in order (each delivery is sorted by device and seq first)
+  joins in the same call and takes no room in the waiting room. Ops that can never join (a gap
+  never filled, a stranger's) fill the room only for other ops that wait.
+- A stranger's first op waits without its certificate being checked; a forged certificate of a
+  person some `add` names is refused and counts as a `fallback`.
 
 ## The projection
 
@@ -132,7 +142,9 @@ they came in.
 - **Validation when applied** (`projection::verdict`). An op counts only if:
   - its person was a member at the membership entry it names, with a role that writes;
   - if a removal of that person follows that entry, the op is within the heads the removal recorded,
-    or its clock is before the removal's (plan §7.6b: this last window trusts the member's clock);
+    or, on a device those heads name, at most 1,024 ops past its head with a clock before the
+    removal's (plan §7.6b: this last window trusts the member's clock, so it is bounded; a device
+    the owner had not seen gets none, see the [security review](#security-review));
   - if it carries a chat, it does not set Done: `item.set status done`, an `item.move` to `done`, or
     an `item.create` with that status.
 - **Kept and excluded, never dropped.** An authentic op that fails is kept in the log and in the
@@ -206,7 +218,8 @@ replicas once every pair has met.
    carries:
    - the canonical chain, which holds the invitee's `add`;
    - the invitee and the role;
-   - the project's git remote;
+   - the project's git remote, without the user info of a URL (`https://<token>@host/…` is handed
+     on as `https://host/…`; an SSH URL keeps its user name): those credentials are the owner's;
    - the owner's devices with their last addresses, for the sync layer to dial;
    - when it was issued, and when it expires: 7 days by default, 30 at most.
 
@@ -349,11 +362,16 @@ holds nothing secret.
 1. Fetch `+refs/claudio/v1/<p>/*` into `refs/claudio-remote/v1/<p>/*` of the daemon's repository.
 2. For every ref that moved since it was read last, list the new commits (`rev-list old..new`). When
    the old tip is no longer an ancestor (its writer started the ref over), list all of them. Their
-   blobs come out of one `git cat-file --batch`, not one process per batch (plan §7.6b).
+   blobs come out of one `git cat-file --batch`, not one process per batch (plan §7.6b). A round
+   reads at most 512 MiB of blobs, a blob at most 256 MiB; refs that could not be settled last
+   round are read after the others.
 3. Open each blob with this device's identity. One not sealed to this device counts as
    `unreadable`; one that does not open or decode counts as `bad`.
-4. Take every ref's entries and ops in **one** `project_ingest`, entries first, so an op that needs
-   an entry from another ref waits for it inside the call. Learn the rosters.
+4. Take every ref's entries and ops in **one** `project_ingest`, entries first (each ref's entries
+   merged apart), so an op that needs an entry from another ref waits for it inside the call. Learn
+   the rosters. A ref counts as read once every op it carried is held; one whose ops still wait is
+   read again, at most three rounds in a row (`rereads` in `sync.json`), then counts as read: what
+   waits stays in memory, and the ref is read again when it moves.
 5. Write this device's batch, sealed to the audience, and push it:
    - **on top** of its last commit, with the ops since its last push, when the audience is the same
      or smaller;
@@ -416,8 +434,9 @@ only one daemon up at a time:
   - A failed dial backs off from 0.5 s to 8 s.
   - One connection per pair: the one dialled by the lower device id wins, as between a person's own
     devices.
-- **Rate limit.** A peer whose ops make this device check a run op by op (`fallback`) more than 3
-  times in a minute is closed (code 5), and is neither dialled nor admitted for a minute.
+- **Rate limit.** A peer whose frames cost checks that fail (`fallback`: a run checked op by op, a
+  forged certificate, a refused membership entry) more than 3 times in a minute is closed (code 5),
+  and is neither dialled nor admitted for a minute.
 - **Liveness** is QUIC's. The endpoint's keep-alive and idle timeout, which the heartbeat settings
   set (1 s and 3.5 s), close the session of a peer that went away.
 
@@ -451,7 +470,9 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
     - the next write reaches Ana only, and the owner's next batch is sealed to two devices, on top
       of his ref;
     - Bea's round fetches the new batches and opens none of them, and what she had stays;
-  - `the_background_round_pushes_a_local_write`, and `no-remote`.
+  - `the_background_round_pushes_a_local_write`, and `no-remote`;
+  - `a_ref_whose_ops_never_join_is_not_read_every_round`: a ref pushed by someone else, sealed to
+    the reader, of a stranger's ops, is read three rounds and then left alone.
 - The test daemons run git with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, so the
   machine's own git configuration stays out.
 
@@ -472,8 +493,9 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
 - **No compaction yet** (plan §7.6b). A ref keeps every batch, and the remote keeps what a removed
   member could read until compaction and the remote's gc run. A new root costs the device's whole
   log, once for each device that joins the audience.
-- **Ops that wait between rounds** (for an entry that no ref has yet) wait in memory. A restart
-  drops them, and their ref is not read again until it moves.
+- **Ops that wait between rounds** (for an entry that no ref has yet) wait in memory. Their ref is
+  read again for at most three rounds; after that, or after a restart that drops them, it is not
+  read again until it moves.
 - **A member without push rights** reads the refs, and its round then fails at the push
   (`git-failed`). Its own ops travel live only (plan §7.3).
 - **Another person's device revocations** are not replicated in the project yet. Their revoked
@@ -497,7 +519,8 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   - strangers and forged certificates kept out;
   - disk load, torn tail and forged op;
   - an invite joined only by its person, converging both ways;
-  - 10,000 ops checked by their head.
+  - 10,000 ops checked by their head;
+  - the [security review](#security-review)'s tests, below.
 - **`tests/projects.rs`**, two tests through the real daemons' sockets:
   - create, invite, a join refused to another person and to a bad ticket, then joined;
   - appends with the change event, and an agent refused Done;
@@ -508,6 +531,98 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   - a removal, and the errors.
 - Measured on PC-Yeyo through the socket (debug build): `project.create` 0.6 ms, a two-op
   `project.append` 1.2 ms.
+
+## Security review
+
+Two passes, on 2026-12-18, of the layer above (`src/project/**` and the `project.*` methods in
+`src/daemon.rs`).
+
+**The first pass** (commit `f6d09e83`, "Security review and gates") recorded nothing at the time.
+What it fixed:
+
+- **git transports.** `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh`: a `<helper>::` remote from an
+  invite (`fd::`, `ext::`) would have run a `git-remote-<helper>`. A remote starting with `-` or
+  `ext::` was already refused.
+- **Blobs read by size.** A `cat-file --batch-check` first; a blob over 256 MiB is skipped unread,
+  and a round reads at most 512 MiB in all. Before, one commit of a few GiB was read whole.
+- **age headers.** At most 4,096 recipient stanzas in 512 KiB, checked before age parses the
+  header; each stanza costs this device a Diffie-Hellman.
+- **The waiting room by bytes** (64 MiB as well as 8,192 ops), and a forged op that took a seq first
+  no longer keeps the real one out.
+- **Ops from the future.** An op more than 10 minutes ahead of this device's clock is not taken yet:
+  it would otherwise win every last-writer-wins field it touches, for good.
+- **`item.create` of at most 512 KiB** of fields together: 32 values of 256 KiB made an 8 MiB op,
+  past a live frame, which broke the session on every catch-up.
+- **A ref counts as read once its ops are held**, so an op that waited was not lost to the refs.
+
+**The second pass** is an independent, adversarial review of the whole layer. Each finding below has
+a test that fails without its fix: checked by putting each fix back as it was and running its test.
+
+| # | Finding | What an attacker gets | Fix | Test |
+| --- | --- | --- | --- | --- |
+| 1 | High. A removed member's ops past the removal's heads counted whenever their clock was before the removal's, with no other bound. The clock is the writer's own. | A removed member keeps writing for ever: the counter of a clock held 1 ms before the removal grows without end, and every new device their person key certifies starts fresh. Items, comments, posts, messages and claims all count, as theirs, after the owner removed them. | Past its head, an op counts only on a device the removal's heads name, at most 1,024 ops past that head (`MAX_PAST_HEADS`), and with a clock before the removal's. A device the owner had not seen gets no window. The verdict is still a function of the op and the chain, so every replica agrees. | `a_removed_member_cannot_write_on_with_a_clock_set_back` |
+| 2 | Medium. Every op went through the waiting room, and a full room refused every op, in order or not. Ops that never join (a gap never filled, a stranger's) stay there until a restart, and need no signature to get in. | Any member over iroh, or anyone who can push a ref sealed to a device (its id is enough), stops every new op from entering the project on that device, its own writes included, until the daemon restarts. | Each delivery is sorted by device and seq. An op that extends its device's log in order goes in whatever the room holds, since the same call drains it. The cap applies only to ops that really wait. | `ops_that_never_join_do_not_keep_the_others_out` |
+| 3 | Medium. A run whose head failed was checked from its end backwards, one signature per op until one verified. | Ops chained to a device's held head with signatures that fail cost no key (ids are public). 4,096 of them cost 4,096 checks under the projects' lock. Over the refs there is no strike, and the ref was read again every round. | The fallback is a binary search: a device's own ops come first in a linked run and forgeries after, so the longest authentic prefix is found in about log2(n) checks (`RunCheck::checked`). | `op::tests::a_run_of_forgeries_costs_a_few_signature_checks` (4,000 forgeries: 4,000 checks before, at most 14 now) |
+| 4 | Medium. Membership entries and device certificates that failed their signature cost a check each, with no strike. Every drain also checked the certificate of every stranger's device in the waiting room again. | One 4 MiB frame holds over 20,000 forged entries: about a second of signature checks under the projects' lock, per frame, without end. That stalls every `project.*` call and every other session. | A merge stops checking after 16 refused entries (`MAX_BAD_ENTRIES`), and a refs round merges each ref's entries apart, so one writer's forgeries cost no one else's entries. Refused entries and forged certificates set `fallback`, which strikes a live peer. A device whose person no `add` names waits without its certificate being checked. | `members::tests::a_flood_of_forged_entries_costs_a_few_signature_checks`; `ops_of_a_stranger_or_a_forged_certificate_never_enter_the_log` (the strike) |
+| 5 | Medium. A ref whose ops could not all be held was read again every round, for ever, and in name order within the round's 512 MiB budget. | Anyone who can push makes every member's daemon fetch, open, decode and check the same blobs every minute, without end, with a ref whose ops never join. Named to sort first, such refs take the round's budget, and the other refs are never read. | A ref is read again at most three rounds in a row (`MAX_REREADS`), then counts as read; what waits stays in memory. Refs that failed to settle are read after the others (`rereads` in `sync.json`). | `a_ref_whose_ops_never_join_is_not_read_every_round` |
+| 6 | Medium. `project.invite` put the owner's remote in the ticket as given. | A remote with a token in it (`https://<token>@github.com/…`, a common setup) handed the owner's credential to every invitee, and to anyone who saw the ticket, which travels in clear. | The ticket carries the remote without the URL's user info; an SSH URL keeps its user name. The owner's device keeps the remote as given. | `a_ticket_never_carries_the_credentials_of_the_owners_remote`, `a_remote_is_shared_without_its_user_info` |
+
+**Looked at and found sound:**
+
+- **Forged, replayed or reordered ops.** Every op is signed over its project, device, seq and
+  `prev`. A replay is a duplicate, a second op at a held seq is refused, and the chain fixes the
+  order. The fast path and its fallback keep exactly the prefix a valid signature covers.
+- **Forks of the membership chain** need the owner's person key; a non-owner's entry fails its
+  signature.
+- **Who may redeem a ticket.** The ticket is not what admits anyone. Admission, live and in the
+  audience, follows the chain, and the `add` is in the chain from the moment of the invite. A
+  stranger who redeems a leaked ticket with a modified daemon is still refused live and reads
+  nothing sealed.
+- **Path traversal.** Project and device ids are 64 lower-case hex digits wherever they reach a path
+  (`Disk::open`, `append_ops`, the RPC's `id_param`, `refs::round`). A live frame for a project not
+  held here is dropped before any state is looked up. Ref names from the remote are only git
+  arguments, under `refs/`.
+- **git arguments.** URLs are checked (not `-…`, not `ext::`), refspecs are built from opaque hex,
+  and commit ids come from git itself. Hooks, signing, prompts and automatic gc are off on every
+  call.
+- **Key material.** No key reaches the disk. The age identity is derived in memory from the device
+  key, in `Zeroizing` buffers. Errors and logs carry 8-character id prefixes, never a key.
+- **Re-keying.** A removed member's devices leave the audience at once. The next batch goes on top,
+  sealed without them, and a round fetches before it writes.
+
+**Low, accepted:**
+
+- **Another person's device revocations are not replicated** in the project (plan §7.6b; also under
+  [Not done yet](#not-done-yet)). A stolen device of another member keeps writing through the refs,
+  if it holds git credentials, and through relays, and stays in the audience until its person is
+  removed. This person's own revoked devices are refused live and left out of the audience. Fixing
+  it is the replicated revocations the plan describes: a format change, not a review fix.
+- **A removed member who keeps push rights on the remote** writes on to their ref. Their ops are
+  kept and excluded (plan §7.6c), so they cost disk until compaction. Revoking push rights on the
+  forge is part of removing someone.
+- **Within the bound of finding 1**, a removed member's device the owner had seen still gets up to
+  1,024 ops with a clock before the removal's: the window the plan keeps for writes in flight. An
+  honest member's writes on a device the owner never saw, made just before the removal, no longer
+  count: kept and excluded.
+- **A full waiting room** still turns away ops that really wait, such as one delivered before the
+  op it follows. They are offered again: by the next catch-up live, and by the refs, which read
+  their ref again.
+- **A ticket in clear** shows its chain (members' names and person ids), the remote and the owner's
+  devices with their addresses. It is meant to be sent privately, like a link. Its expiry only
+  gates `project.join`; the membership it grants is withdrawn with `member.remove`.
+- **A ticket's remote** may be a local path or `file://`, so the owner decides where the invitee's
+  daemon pushes. git's `safe.directory` refuses a repository another user owns, and the push writes
+  one opaque ref.
+- **A fetch is not bounded** by the daemon. Anyone with push rights can make every member's daemon
+  fetch what they push; the forge's own limits apply.
+- **A summary asks for the whole log.** A member can make a peer send everything it holds with each
+  `Summary` frame. The peer's queue closes a reader that does not keep up, and a member reads all of
+  it anyway.
+- **Rosters.** A member can fill the 1,024 devices `sync.json` learns from rosters with certificates
+  of their own. Devices with ops in the log are still in the audience, since that list is not
+  capped. The dial loop then sends handshakes to the addresses those rosters name, which are hints.
+- **git's errors** reach stderr and `project.syncStatus`, and may echo a remote URL with credentials
+  that the person put in it themselves. They stay on this machine.
 
 ## Not done yet
 

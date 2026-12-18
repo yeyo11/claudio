@@ -17,7 +17,7 @@ pub mod seal;
 pub mod store;
 pub mod sync;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use iroh::SecretKey;
@@ -282,7 +282,11 @@ impl Project {
         rep
     }
 
-    fn ingest_slice(&mut self, ops: Vec<Op>, now: Option<u64>, rep: &mut Ingest) {
+    fn ingest_slice(&mut self, mut ops: Vec<Op>, now: Option<u64>, rep: &mut Ingest) {
+        // Each device's ops in seq order, so a log that arrives whole joins in order (below)
+        ops.sort_by(|a, b| (&a.device, a.seq).cmp(&(&b.device, b.seq)));
+        // Per device, the seq that extends what is held and what waits without a gap
+        let mut next: HashMap<String, u64> = HashMap::new();
         for op in ops {
             let short = op.device.0.get(..8).unwrap_or("?").to_string();
             if op.project.0 != self.id {
@@ -318,24 +322,49 @@ impl Project {
                     rep.fallback = true;
                     if held.verify_sig().is_err() && op.verify_sig().is_ok() {
                         self.unpend(&slot);
-                        self.pend(op);
+                        self.pend(op, true);
                     } else {
                         rep.refused.push(format!("{short}#{}: another op waits in this seq", op.seq));
                     }
                 }
                 continue;
             }
-            if !self.pend(op) {
-                rep.refused.push(format!("{short}#{}: too many ops wait", slot.1));
+            let (dev, seq) = slot;
+            let expected = match next.get(&dev) {
+                Some(n) => *n,
+                None => self.next_seq(&dev, self.logs.get(&dev).map_or(0, |l| l.ops.len() as u64) + 1),
+            };
+            // An op that extends its device's log in order leaves the room in the `drain` below,
+            // so it needs none: whoever fills the room with ops that never join (a gap never
+            // filled, a stranger's) keeps out only other ops that wait, never a log sent in order
+            let in_order = seq == expected;
+            if !self.pend(op, in_order) {
+                rep.refused.push(format!("{short}#{seq}: too many ops wait"));
+            } else if in_order {
+                let n = self.next_seq(&dev, seq + 1);
+                next.insert(dev, n);
+            } else {
+                next.insert(dev, expected);
             }
         }
         self.drain(rep);
     }
 
-    /// An op into the waiting room, if it has room for it.
-    fn pend(&mut self, op: Op) -> bool {
+    /// The first seq from `from` on that is not waiting: what would extend a device's log.
+    fn next_seq(&self, device: &str, from: u64) -> u64 {
+        let mut n = from;
+        let mut key = (device.to_string(), n);
+        while self.pending.contains_key(&key) {
+            n += 1;
+            key.1 = n;
+        }
+        n
+    }
+
+    /// An op into the waiting room, if it has room for it or `anyway`.
+    fn pend(&mut self, op: Op, anyway: bool) -> bool {
         let w = op.weight();
-        if self.pending.len() >= MAX_PENDING || self.pending_bytes + w > MAX_PENDING_BYTES {
+        if !anyway && (self.pending.len() >= MAX_PENDING || self.pending_bytes + w > MAX_PENDING_BYTES) {
             return false;
         }
         self.pending_bytes += w;
@@ -367,7 +396,15 @@ impl Project {
                 Some(l) => l.person.clone(),
                 None => {
                     let Body::Device { cert } = &run[0].body else { unreachable!("checked by its shape") };
+                    // Whom no `add` names waits unchecked: a stranger's certificates would
+                    // otherwise cost a signature each on every drain, for as long as they wait
+                    if !self.chain.named(&cert.person) {
+                        self.put_back(run);
+                        continue;
+                    }
                     if let Err(e) = cert.verify() {
+                        // A forged certificate costs a check: the peer that sent it pays a strike
+                        rep.fallback = true;
                         rep.refused.push(format!("{short}#1: {e:#}"));
                         self.put_back(run.split_off(1));
                         continue;
@@ -389,7 +426,7 @@ impl Project {
             }
             let ids: Vec<String> = run.iter().map(Op::id).collect();
             let prev = self.logs.get(&dev).and_then(|l| l.ids.last()).cloned();
-            let RunCheck { ok, fallback } = verify_run(&run, &ids, prev.as_deref());
+            let RunCheck { ok, fallback, .. } = verify_run(&run, &ids, prev.as_deref());
             rep.fallback |= fallback;
             if ok < run.len() {
                 rep.refused
@@ -430,7 +467,7 @@ impl Project {
 
     fn put_back(&mut self, ops: Vec<Op>) {
         for op in ops {
-            self.pend(op);
+            self.pend(op, false);
         }
     }
 
@@ -438,7 +475,9 @@ impl Project {
     /// for their person's `add` are tried again.
     pub fn merge_entries(&mut self, entries: Vec<Entry>) -> Ingest {
         let m = self.chain.merge(entries);
-        let mut rep = Ingest { refused: m.refused, ..Default::default() };
+        // An entry refused is a forgery, or one past what a chain may hold: the peer that sent it
+        // pays a strike, as for a run that fails
+        let mut rep = Ingest { fallback: !m.refused.is_empty(), refused: m.refused, ..Default::default() };
         if let Some(d) = &self.disk
             && let Err(e) = d.append_entries(&m.added)
         {
@@ -1191,7 +1230,7 @@ impl Projects {
             chain: proj.chain.canonical_entries(),
             invitee: H::new(person),
             role,
-            remote: proj.meta.remote.clone(),
+            remote: proj.meta.remote.as_deref().map(shareable_remote),
             peers: me.peers.clone(),
             issued_ms: now,
             expires_ms,
@@ -1262,6 +1301,23 @@ fn check_remote(r: &str) -> Result<String, RpcError> {
         return Err(RpcError::params("remote: 1 to 2048 bytes, no control characters"));
     }
     Ok(r.to_string())
+}
+
+/// A remote as an invite hands it on: a URL without the password or token its user info may carry
+/// (`https://<token>@host/…`), which are this person's, never the invitee's; the invitee's own
+/// credential helper or keys answer for them. An SSH URL keeps its user name, which is not a secret
+/// (`ssh://git@host/…`); scp-like remotes and paths are left as they are.
+fn shareable_remote(r: &str) -> String {
+    let Some((scheme, rest)) = r.split_once("://") else { return r.to_string() };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(end);
+    let Some((user_info, host)) = authority.rsplit_once('@') else { return r.to_string() };
+    // `ssh://`, `git+ssh://`, `ssh+git://`
+    let ssh = scheme.to_ascii_lowercase().contains("ssh");
+    match user_info.split_once(':').map_or(user_info, |(user, _)| user) {
+        user if ssh && !user.is_empty() => format!("{scheme}://{user}@{host}{path}"),
+        _ => format!("{scheme}://{host}{path}"),
+    }
 }
 
 #[cfg(test)]

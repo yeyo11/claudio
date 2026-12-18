@@ -95,6 +95,8 @@ struct World {
     genesis: Entry,
     devices: Vec<Me>,
     replicas: Vec<Project>,
+    /// Carl's person key, which certifies as many devices of his as he likes
+    carl: SecretKey,
 }
 
 /// The owner (two devices with the person key), Ana (member, two devices), Bea (viewer) and Carl
@@ -122,7 +124,7 @@ fn world(rng: &mut Rng) -> World {
         assert!(p.merge_entries(entries).refused.is_empty());
         replicas.push(p);
     }
-    World { genesis, devices, replicas }
+    World { genesis, devices, replicas, carl }
 }
 
 const OWNER_A: usize = 0;
@@ -582,6 +584,13 @@ fn ops_of_a_stranger_or_a_forged_certificate_never_enter_the_log() {
     );
     let r = p.ingest(vec![op]);
     assert_eq!(r.refused.len(), 1, "{:?}", r.refused);
+    // The check it cost is the sender's strike (`fallback`), as is a forged membership entry's
+    assert!(r.fallback);
+    let mut entry = add(&stranger, p.chain().head(), &stranger, "Eve", Role::Member, 9);
+    entry.owner = H::new(p.chain().owner().to_string());
+    let r = p.merge_entries(vec![entry]);
+    assert_eq!(r.refused.len(), 1, "{:?}", r.refused);
+    assert!(r.fallback);
     // Another project's op
     let mut other = w.replicas[OWNER_A].clone();
     other.id = "cd".repeat(32);
@@ -764,4 +773,132 @@ fn a_run_of_ten_thousand_ops_checks_by_its_head() {
     assert!(r.fallback);
     assert_eq!(fresh.len(), 9_999);
     eprintln!("TIMING project-run-10000 {:.1}", run.as_secs_f64() * 1000.0);
+}
+
+#[test]
+fn a_removed_member_cannot_write_on_with_a_clock_set_back() {
+    let mut rng = Rng(13);
+    let w = world(&mut rng);
+    let carl = &w.devices[CARL];
+    let mut c = w.replicas[CARL].clone();
+    raw(&mut c, carl, None, Body::Post { text: "seen by the owner".into() }, 20_000);
+    let mut owner = w.replicas[OWNER_A].clone();
+    sync(&c, &mut owner);
+    owner
+        .append_local(
+            &w.devices[OWNER_A],
+            vec![AppendReq::MemberRemove { person: carl.person.clone() }],
+            None,
+            30_000,
+        )
+        .unwrap();
+    // Carl, out, keeps his clock just before the removal and writes on: the counter grows, the
+    // milliseconds stay
+    let late: Vec<Op> = (0..=projection::MAX_PAST_HEADS)
+        .map(|i| raw(&mut c, carl, None, Body::Post { text: format!("late {i}") }, 29_000))
+        .collect();
+    assert!(late.iter().all(|o| o.at < Hlc::new(30_000, 0)));
+    // And from a device his person key certifies now, which the owner never saw
+    let phone = me(&w.carl, "Carl's phone", false);
+    let from_phone = raw(&mut c, &phone, None, Body::Post { text: "from the phone".into() }, 29_000);
+    sync(&c, &mut owner);
+    // What was in flight counts, up to the bound; nothing past it, nothing from the new device
+    assert_eq!(owner.verdict_of(&late[0]), Verdict::Effective);
+    assert_eq!(owner.verdict_of(&late[late.len() - 2]), Verdict::Effective);
+    assert_eq!(owner.verdict_of(&late[late.len() - 1]), Verdict::Excluded("after-removal"));
+    assert_eq!(owner.verdict_of(&from_phone), Verdict::Excluded("after-removal"));
+    // Kept in the log all the same, so heads converge
+    assert_eq!(owner.heads()[&phone.device].1, from_phone.id());
+}
+
+/// Ops nobody can take: a device's log from seq 2 on, its seq 1 never sent. They wait in the room
+/// until it is full; none needs a signature to get there.
+fn ops_that_never_join(project: &str, members: &str, n: usize) -> Vec<Op> {
+    let stranger = SecretKey::generate();
+    let dev = me(&stranger, "Eve", false);
+    let template = Op::signed(
+        &dev.device_sk,
+        project,
+        &dev.person,
+        2,
+        Some("ab".repeat(32)),
+        Hlc::new(1, 0),
+        members,
+        None,
+        Body::Post { text: "x".into() },
+    );
+    (0..n).map(|i| Op { seq: i as u64 + 2, ..template.clone() }).collect()
+}
+
+#[test]
+fn ops_that_never_join_do_not_keep_the_others_out() {
+    let mut rng = Rng(17);
+    let w = world(&mut rng);
+    let mut p = w.replicas[OWNER_A].clone();
+    let junk = ops_that_never_join(p.id(), p.chain().head(), MAX_PENDING);
+    let r = p.ingest(junk);
+    assert!(r.refused.is_empty(), "{:?}", r.refused.first());
+    assert_eq!(p.pending.len(), MAX_PENDING);
+    // The room is full: one more that waits is turned away
+    let more = ops_that_never_join(p.id(), p.chain().head(), 1);
+    assert_eq!(p.ingest(more).refused.len(), 1);
+    // Ana's ops arrive in order, even backwards in one delivery: they join at once and need no room
+    let ana = &w.devices[2];
+    let mut a = w.replicas[2].clone();
+    let first = raw(&mut a, ana, None, Body::Post { text: "one".into() }, 5_000);
+    let second = raw(&mut a, ana, None, Body::Post { text: "two".into() }, 5_001);
+    let ops = a.missing_for(&BTreeMap::new());
+    assert_eq!(ops.len(), 3);
+    let r = p.ingest(ops.into_iter().rev().collect());
+    assert!(r.refused.is_empty(), "{:?}", r.refused);
+    assert_eq!(r.added.len(), 3);
+    assert!(p.holds_seq(&ana.device, 3));
+    assert_eq!(p.verdict_of(&first), Verdict::Effective);
+    assert_eq!(p.verdict_of(&second), Verdict::Effective);
+    // And the owner's own writes still go in
+    let owner = &w.devices[OWNER_A];
+    p.append_local(owner, vec![AppendReq::Post { text: "still here".into() }], None, 6_000).unwrap();
+    assert_eq!(p.pending.len(), MAX_PENDING);
+}
+
+#[test]
+fn a_ticket_never_carries_the_credentials_of_the_owners_remote() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-invite-remote-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (jose, ana) = (SecretKey::generate(), SecretKey::generate());
+    let (j, a) = (me(&jose, "Jose", true), me(&ana, "Ana", false));
+    let mut pj = Projects::open(&dir.join("j"));
+    let remote = "https://jose:ghp_s3cret@example.org/team/board.git";
+    let (v, _) =
+        pj.call("project.create", json!({"name": "Board", "remote": remote}), Ok(&j), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    // The owner's own device keeps the remote as given
+    assert_eq!(v["remote"], json!(remote));
+    let (inv, _) = pj
+        .call("project.invite", json!({"project": project, "person": a.person, "name": "Ana"}), Ok(&j), 2_000)
+        .unwrap();
+    let ticket = inv["ticket"].as_str().unwrap();
+    let bytes = hex::decode(ticket.strip_prefix(members::TICKET_PREFIX).unwrap()).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("s3cret"));
+    assert!(!String::from_utf8_lossy(&bytes).contains("jose:"));
+    let opened = Ticket::open(ticket).unwrap();
+    assert_eq!(opened.ticket.remote.as_deref(), Some("https://example.org/team/board.git"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_remote_is_shared_without_its_user_info() {
+    for (given, shared) in [
+        ("https://tok@example.org/b.git", "https://example.org/b.git"),
+        ("https://x-access-token:tok@example.org:8443/b.git", "https://example.org:8443/b.git"),
+        ("http://u:p@example.org/b.git", "http://example.org/b.git"),
+        ("ssh://git:pw@example.org/b.git", "ssh://git@example.org/b.git"),
+        ("ssh://git@example.org/b.git", "ssh://git@example.org/b.git"),
+        ("git@example.org:team/b.git", "git@example.org:team/b.git"),
+        ("/srv/git/b.git", "/srv/git/b.git"),
+        ("file:///srv/git/b.git", "file:///srv/git/b.git"),
+        ("https://example.org/a@b/c.git", "https://example.org/a@b/c.git"),
+    ] {
+        assert_eq!(shareable_remote(given), shared, "{given}");
+    }
 }

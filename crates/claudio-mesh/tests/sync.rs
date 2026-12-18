@@ -313,3 +313,93 @@ fn the_background_round_pushes_a_local_write() {
     let e = jose.call_err("project.sync", json!({"project": p2}));
     assert_eq!(reason(&e), "no-remote");
 }
+
+/// `git` with `input` on its standard input.
+fn git_in(dir: &Path, args: &[&str], input: &[u8]) -> String {
+    use std::io::Write as _;
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .envs([("GIT_AUTHOR_NAME", "x"), ("GIT_AUTHOR_EMAIL", "x@x.invalid")])
+        .envs([("GIT_COMMITTER_NAME", "x"), ("GIT_COMMITTER_EMAIL", "x@x.invalid")])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn a_ref_whose_ops_never_join_is_not_read_every_round() {
+    use claudio_mesh::keys::{DeviceCert, FORMAT_VERSION, pk_from_hex, pk_hex};
+    use claudio_mesh::project::hlc::Hlc;
+    use claudio_mesh::project::op::{Body, H, Op};
+    use claudio_mesh::project::refs::{Batch, MAX_REREADS, remote_dir};
+    use claudio_mesh::project::seal;
+
+    let s = Scratch::new("sync-hostile");
+    let remote = bare_remote(&s);
+    let mut jose = node(&s, "J", "Jose");
+    let jose_dev = jose.id();
+    let project = jose.call("project.create", json!({"name": "Board", "remote": remote}))["project"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    jose.call("project.append", json!({"project": project, "ops": [{"type": "post", "text": "hi"}]}));
+    sync(&mut jose, &project);
+
+    // Someone who can push to the remote writes a ref of ops sealed to Jose's device that can never
+    // be taken: a stranger's, whom no `add` names
+    let person = iroh::SecretKey::generate();
+    let device = iroh::SecretKey::generate();
+    let cert = DeviceCert::issue(&person, &device.public(), "Eve");
+    let (p, members) = (pk_hex(&person.public()), "ab".repeat(32));
+    let first =
+        Op::signed(&device, &project, &p, 1, None, Hlc::new(1, 0), &members, None, Body::Device { cert });
+    let post = Op::signed(
+        &device,
+        &project,
+        &p,
+        2,
+        Some(first.id()),
+        Hlc::new(2, 0),
+        &members,
+        None,
+        Body::Post { text: "let me in".into() },
+    );
+    let batch = Batch {
+        v: FORMAT_VERSION,
+        project: H::new(project.clone()),
+        device: H::new(pk_hex(&device.public())),
+        root: true,
+        after_seq: 0,
+        ops: vec![first, post],
+        entries: Vec::new(),
+        roster: Vec::new(),
+    };
+    let to = seal::recipient(&pk_from_hex(&jose_dev).unwrap()).unwrap();
+    let sealed = seal::seal(&[to], &batch.encode()).unwrap();
+    let blob = git_in(&s.0, &["--git-dir", &remote, "hash-object", "-w", "--stdin"], &sealed);
+    let tree =
+        git_in(&s.0, &["--git-dir", &remote, "mktree"], format!("100644 blob {blob}\tbatch\n").as_bytes());
+    let commit = git_in(&s.0, &["--git-dir", &remote, "commit-tree", tree.as_str(), "-m", "x"], b"");
+    let name = format!("{}/{}", remote_dir(&project), "0".repeat(32));
+    git(&s.0, &["--git-dir", &remote, "update-ref", &name, &commit]);
+
+    // Read a few rounds in a row, its ops waiting, then left alone until it moves
+    for round in 0..MAX_REREADS {
+        let r = sync(&mut jose, &project);
+        assert_eq!(r["refs"], json!(1), "round {round}: {r}");
+        assert_eq!(r["ops"], json!(0), "round {round}: {r}");
+    }
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["refs"], json!(0), "{r}");
+    assert_eq!(r["batches"], json!(0), "{r}");
+    let st = jose.call("project.state", json!({"project": project}));
+    assert_eq!(st["counts"]["pending"], json!(2), "{st}");
+}
