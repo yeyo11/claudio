@@ -129,9 +129,9 @@ jobs:
   static:
     needs: changes
     runs-on: ubuntu-latest
-    # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run, the image 1 minute and
-    # the runner's tests 3.7: 5.9 minutes. About 2.5x that, rounded up to 5 minutes, so a slow
-    # runner does not fail a run that was going to pass
+    # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run and the runner's tests
+    # 3.7 minutes (the image, 1 minute then, has its own job since). About 3x, so a slow runner does
+    # not fail a run that was going to pass
     timeout-minutes: 15
     env:
       MODE: ${{ needs.changes.outputs.mode }}
@@ -204,12 +204,29 @@ jobs:
             echo "This pull request changes no package.json and not the lockfile, so the advisories do not fail it. The daily run on main fails until they are fixed."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The split without a browser, then the real runner over probe specs, which serves the
+      # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
+      # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
+      - name: The e2e runner's own tests
+        if: env.MODE == 'full'
+        run: node scripts/ci-checks.mjs --only runner-tests
+
+  # The image and its smoke test, beside `static` rather than inside it: since the image compiles the
+  # mesh daemon (its `mesh` stage, cold in every run), its build took 194 s against 57, and `static`
+  # became the run's critical path at 9.8 minutes against e2e's 5. It needs no install of its own.
+  image:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full' && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    # The build took 3.2 minutes cold on PR #286's run; about 3x, rounded up
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+
       - name: Build the image
-        if: env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
         run: docker build -f docker/Dockerfile -t claudio:ci .
 
       - name: Container makes a first-run token and reports a detected CLI
-        if: env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
         run: |
           docker run -d --name claudio --init -p 8797:8797 claudio:ci
           for i in $(seq 1 30); do curl -fsS localhost:8797/api/health >/dev/null && break; sleep 1; done
@@ -225,18 +242,9 @@ jobs:
           docker exec claudio sh -c 'mkdir -p /data/cli/9.9.9/bin && printf "#!/bin/sh\necho overlay\n" > /data/cli/9.9.9/bin/claude && chmod +x /data/cli/9.9.9/bin/claude && ln -sfn 9.9.9 /data/cli/current'
           test "$(docker exec claudio bash -lc 'command -v claude')" = /data/cli/current/bin/claude
 
-      # The container has nothing left to prove, and the runner tests boot servers and Chromes on the
-      # same 4 vCPUs, the first of them cold after the build: they get the machine to themselves
       - name: Stop the smoke-test container
-        if: always() && env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
+        if: always()
         run: docker rm -f claudio || true
-
-      # The split without a browser, then the real runner over probe specs, which serves the
-      # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
-      # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
-      - name: The e2e runner's own tests
-        if: env.MODE == 'full'
-        run: node scripts/ci-checks.mjs --only runner-tests
 
   # The mesh daemon (crates/claudio-mesh, docs/mesh-daemon.md), checked and built beside the Node jobs.
   # Two jobs, so the unit-core parts wait on the build only: a cold `cargo test` outlasts it by minutes,
@@ -448,7 +456,7 @@ jobs:
   # and marking it ready starts a full run on the same commit that cancels any draft run still going;
   # the required `test` the merge button then reads is that run's.
   test:
-    needs: [changes, static, unit-core, unit-api, unit-rest, mesh, mesh-build, e2e]
+    needs: [changes, static, image, unit-core, unit-api, unit-rest, mesh, mesh-build, e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -457,6 +465,7 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
+          IMAGE: ${{ needs.image.result }}
           UNIT_CORE: ${{ needs.unit-core.result }}
           UNIT_API: ${{ needs.unit-api.result }}
           UNIT_REST: ${{ needs.unit-rest.result }}
@@ -467,7 +476,7 @@ jobs:
           WANTED: ${{ needs.changes.outputs.e2e }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
-          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, mesh: $MESH, mesh-build: $MESH_BUILD, e2e: $E2E"
+          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, image: $IMAGE, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, mesh: $MESH, mesh-build: $MESH_BUILD, e2e: $E2E"
           test "$CHANGES" = success
           test "$STATIC" = success
           case "$MODE" in
@@ -480,6 +489,8 @@ jobs:
           test "$UNIT_REST" = "$units"
           test "$MESH" = "$units"
           test "$MESH_BUILD" = "$units"
+          # The release-please pull request builds no image (its run changes only versions)
+          if [ "$GENERATED_RELEASE_PR" = true ]; then test "$IMAGE" = skipped; else test "$IMAGE" = "$units"; fi
           case "$WANTED" in
             true) test "$E2E" = success ;;
             false) test "$E2E" = skipped ;;
