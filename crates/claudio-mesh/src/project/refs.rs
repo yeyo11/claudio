@@ -161,15 +161,19 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut ops: Vec<Op> = Vec::new();
     let mut roster: Vec<RosterEntry> = Vec::new();
-    let mut moved: Vec<(String, String)> = Vec::new();
+    // Per ref read: the commit it was read up to, and the device and seq of every op it carried
+    let mut moved: Vec<(String, String, Vec<(String, u64)>)> = Vec::new();
+    let mut budget = git::MAX_ROUND_READ;
     for (name, tip) in git.refs(&tdir).await.map_err(git_err)? {
         if read.get(&name) == Some(&tip) {
             continue;
         }
         let (commits, _rerooted) =
             git.commits(&tip, read.get(&name).map(String::as_str)).await.map_err(git_err)?;
-        let blobs = git.batches(&commits).await.map_err(git_err)?;
+        let blobs = git.batches(&commits, &mut budget).await.map_err(git_err)?;
+        let Some(upto) = blobs.len().checked_sub(1).map(|i| commits[i].clone()) else { continue };
         rep.refs += 1;
+        let mut carried = Vec::new();
         for blob in blobs {
             rep.batches += 1;
             let plain = match seal::open(&identity, &blob) {
@@ -186,13 +190,16 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
             match Batch::decode(&plain) {
                 Ok(b) if b.project.0 == project => {
                     entries.extend(b.entries);
+                    carried.extend(
+                        b.ops.iter().filter(|o| o.project.0 == project && o.check_shape().is_ok()).map(|o| (o.device.0.clone(), o.seq)),
+                    );
                     ops.extend(b.ops);
                     roster.extend(b.roster);
                 }
                 _ => rep.bad += 1,
             }
         }
-        moved.push((name, tip));
+        moved.push((name, upto, carried));
     }
     // Every ref's ops at once, entries first: an op that needs an entry another ref carries waits
     // for it inside one ingest, never across rounds
@@ -207,9 +214,20 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         }
     }
     d.sync.absorb_roster(d, project, roster);
+    // A ref counts as read only once every op it carried is held: one that waits (for an entry, an
+    // earlier op, its time) or was turned away for room is read again next round, rather than lost
+    // to this device's refs for good. Taking an op twice is a no-op.
+    let settled: Vec<(String, String)> = d.with_projects(|ps| {
+        let Some(p) = ps.get(project) else { return Vec::new() };
+        moved
+            .into_iter()
+            .filter(|(_, _, carried)| carried.iter().all(|(dev, seq)| p.holds_seq(dev, *seq)))
+            .map(|(name, upto, _)| (name, upto))
+            .collect()
+    });
     d.sync.with_state_saved(project, |s| {
-        for (name, tip) in moved {
-            s.read.insert(name, tip);
+        for (name, upto) in settled {
+            s.read.insert(name, upto);
         }
     });
 

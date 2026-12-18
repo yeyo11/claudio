@@ -30,6 +30,10 @@ pub const MAX_VALUE: usize = 256 * 1024;
 pub const MAX_TEXT: usize = 64 * 1024;
 /// Fields set by one `item.create`
 pub const MAX_FIELDS: usize = 32;
+/// The names and values of one `item.create`'s fields together. Without it, 32 values of
+/// [`MAX_VALUE`] make an 8 MiB op: past a live frame (4 MiB), so the session that carries it breaks
+/// on every catch-up, and past what the waiting room should hold of one peer's ops
+pub const MAX_CREATE: usize = 512 * 1024;
 /// A chat id, a branch name
 pub const MAX_TAG: usize = 256;
 /// People on one item
@@ -283,6 +287,9 @@ impl Op {
                 if fields.len() > MAX_FIELDS {
                     bail!("at most {MAX_FIELDS} fields");
                 }
+                if fields.iter().map(|(f, v)| f.len() + v.len()).sum::<usize>() > MAX_CREATE {
+                    bail!("an item's fields of over {MAX_CREATE} bytes together");
+                }
                 let mut seen = std::collections::BTreeSet::new();
                 for (f, v) in fields {
                     check_field(f)?;
@@ -332,6 +339,24 @@ impl Op {
             }
         }
         Ok(())
+    }
+
+    /// About the bytes the op takes in memory: what the waiting room counts against its budget.
+    pub fn weight(&self) -> usize {
+        let body = match &self.body {
+            Body::Device { cert } => cert.device_name.len(),
+            Body::ItemCreate { fields, rank } => {
+                fields.iter().map(|(f, v)| f.len() + v.len() + 48).sum::<usize>() + rank.len()
+            }
+            Body::ItemSet { field, value, .. } => field.len() + value.len(),
+            Body::ItemMove { rank, status, .. } => rank.len() + status.as_ref().map_or(0, String::len),
+            Body::ItemComment { text, .. } | Body::Post { text } => text.len(),
+            Body::Claim { branch, .. } => branch.as_ref().map_or(0, String::len),
+            Body::Release { .. } => 0,
+            Body::Message { to_chat, text, .. } => to_chat.as_ref().map_or(0, String::len) + text.len(),
+        };
+        // The fixed fields (ids, keys, the signature) as hex strings, and the containers around them
+        1024 + self.chat.as_ref().map_or(0, String::len) + body
     }
 
     /// Whether the op writes the Done status, which only a person may do.
