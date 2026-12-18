@@ -18,15 +18,19 @@ import { itemKey, PLUGIN_SETTINGS, withholdEnv, withholdServer, type ProfileValu
 export const MAX_ITEM_BYTES = 1 << 20;
 
 /**
- * Claudio's own JSON documents that travel (plan §7.6, "Claudio's own settings"), named by the
- * wiring that supplies `ClaudioDocuments`. Where each lives in the data dir today:
- * - `accounts`: the account list of `accounts.json` without any credential (names, labels, rotation rules);
+ * Claudio's own JSON documents that travel (plan §7.6, "Claudio's own settings": rotation rules,
+ * presets, guards, decision points), supplied by the wiring (`profile-documents.ts`) through the
+ * stores that already write them in the data dir:
+ * - `accounts`: the rotation rules of `accounts.json` that name no account (`rotateOnLimit`,
+ *   `threshold`, `hysteresis`, `cooldownSeconds`, `strategy`, `newAccountConfig`); never a credential;
  * - `tool-presets`: `tool-presets.json`;
  * - `guards`: `guards.json`;
- * - `decisions`: `decisions.json` (decision points; never `decision-credentials.json`);
- * - `app-settings`: the person's preferences of `app-settings.json`.
+ * - `decisions`: `decisions.json` (decision points; never `decision-credentials.json`, never consent).
+ *
+ * `app-settings.json` stays on each device: its hosts, concurrency and default permission mode are
+ * the machine's, and a permission mode that loosened on one device must not spread to the others.
  */
-export const CLAUDIO_DOCUMENTS = ['accounts', 'tool-presets', 'guards', 'decisions', 'app-settings'] as const;
+export const CLAUDIO_DOCUMENTS = ['accounts', 'tool-presets', 'guards', 'decisions'] as const;
 
 /** Claudio's own documents, supplied by the wiring; a null value is a document removed */
 export interface ClaudioDocuments {
