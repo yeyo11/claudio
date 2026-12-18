@@ -16,23 +16,28 @@ until its **wake policy** lets one start a turn. This is the core side of phase 
 [plans/people-projects-mesh.md](plans/people-projects-mesh.md) (§5.2–§5.6, §11), built on the
 findings of spike S4, local ([reports/mesh-s4-local.md](reports/mesh-s4-local.md)) and over the LAN.
 `MeshTransport` is the seam: `DaemonTransport` (`coordination/daemon-transport.ts`) implements it over
-the `claudio-mesh` daemon's shared projects (claims as live `project.signal`s, messages as ops of
-the log), `MeshCoordination` (`packages/core/src/mesh-coordination.ts`) wires it into the core, and
-the tests also drive it with an in-memory fake. Its security review is in
-[mesh-shared-projects.md](mesh-shared-projects.md#security-review).
+the `claudio-mesh` daemon's shared projects ([mesh-projects.md](mesh-projects.md),
+[mesh-shared-projects.md](mesh-shared-projects.md)): claims as live `project.signal`s, messages as
+ops of the log. `MeshCoordination` (`packages/core/src/mesh-coordination.ts`) wires the claims and
+the wake service into `Core`, and the unit tests also drive the seam with an in-memory fake. Its
+security review is in [mesh-shared-projects.md](mesh-shared-projects.md#security-review).
 
-Code: `packages/core/src/coordination/`.
+Code: `packages/core/src/coordination/` (the keeper, the wake service, the inbox, the daemon's
+transport), `packages/core/src/mesh-coordination.ts` (the wiring),
+`apps/api/src/routes/mesh-coordination.ts` (the routes) and `packages/mcp/src/mesh-tools.ts` with
+the reads in `packages/mcp/src/tools.ts` (the MCP tools).
 
 ## The transport seam
 
-`MeshTransport` (`transport.ts`) sends and receives **signed ephemeral messages**. None goes into the
-project's operation log: a chat renewing two claims sends about 3,000 messages a day.
+`MeshTransport` (`transport.ts`) sends and receives the coordination's messages, with the sender as
+the mesh established it.
 
 - `publish(project, message)`: a claim message to every reachable device of the project's members,
   fire and forget. A lost renewal is what the TTL and the grace are for.
-- `send({ person }, message)`: a wake message to one person's devices. It resolves once the
-  recipient's core has it in its inbox (the receiving handler returned) and rejects when none of
-  their devices took it now.
+- `send({ person }, message)`: a wake message to one person's devices. It resolves once the message
+  cannot be lost any more (the recipient's inbox has it, or the project's signed log holds it) and
+  rejects when neither happened now. A transport that names the message itself resolves to that id,
+  which is the message's id end to end from then on.
 - `onMessage(handler)`: every message, its signature verified. The handler gets the **signer**
   (person, device and their names) as the transport established it, never as the message claims.
 - `onSession(handler)`: a session with another device opened, the first contact or a reconnection.
@@ -172,20 +177,144 @@ chat's model and the CLI retried on another, possibly for the session): the chat
 `data: { reason: 'model-fallback', fallback }` (`ModelRefusalFallback`), and `ChatManager` emits
 `chat-model-fallback`, where the wake budget can count it against the sender.
 
-## What waits for the transport
+## The daemon's transport
 
-- The daemon's implementation of `MeshTransport`: signing and verifying, the signer's names, sessions,
-  and acking a wake message when the handler returns.
-- Wiring in `Core`: a `ClaimKeeper` and a `WakeService` once a device is enrolled and a project is
-  shared; claiming on **Work on it**, the flow and orchestration nodes with `assertNoSecondChat`
-  first; `released` on `chat-process-exited`; `reclaim` on reattach after a restart; `idle` on
-  `chat-result`; the policy from the person's settings; membership and revocation from the chain.
-- The MCP tools (`mesh_claim`, `mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`), their
-  REST routes, and the card's UI.
+`DaemonTransport` (`coordination/daemon-transport.ts`), plan §5.6, §7.2 and §7.3.
+
+| What | How it travels |
+| --- | --- |
+| A claim, its renewals, its release, a refusal | `project.signal`, the daemon's new method: the message as JSON to the live sessions of the project's current members, never logged and never relayed |
+| Taking and releasing an **item's** claim | also a `claim {item, ttlMs}` or `release {item}` op of the shared log, tagged with the chat: the durable record of who started work on what, which the projection shows. A renewal is never an op |
+| A message to another agent or person | a `message {to, toChat, text}` op of the shared log, tagged with the sending chat |
+| A session that opens | the daemon's `project.peer` event (`up`), on which the keeper renews every claim at once and the outbox sends again |
+
+- **Who sent it.** A signal reaches the core as the daemon's `project.signal` event with the person
+  and device of the session it came through: the iroh handshake proved the device's key, and its
+  certificate, checked at admission, names the person. The daemon passes on only the signal of a
+  current member who writes (not a viewer's), for a project both hold, and takes at most 256 at once
+  and 16 a second per session. An op is signed by its device and validated by the projection.
+  Neither trusts what the payload says.
+- **Checks on a signal.** The core takes a signal only for the project it came through, only of a
+  known shape and version, with a TTL of at most 15 minutes (`MAX_PEER_TTL_MS`); a wake never
+  travels as one. A `claim-refused` is taken only from the device that holds the winning claim, so
+  a third member cannot make a chat give its claim up. A signal from a person who does not write in
+  the project by its last read membership (a viewer, or someone removed) is dropped, and each read of
+  the projection drops the claims of such a person. The keeper already ignores a claim whose signer
+  is not its holder, and its table holds at most 256 live claims per person
+  (`MAX_CLAIMS_PER_PERSON`) and 4,096 lapsed holders.
+- **Messages are the log's.** The log is their outbox: signed, carried live or through the git refs
+  until the recipient's device has it, and an op whose author was no member never reaches the
+  projection. `send` resolves once the daemon appended the op, and the outbox row is acked then; a
+  daemon that does not answer leaves the row, which is sent again at the next session or start.
+- **Receiving.** Every read of the projection (`SharedProjects.onRead`, after each
+  `project.changed`) hands the transport the project's messages. Each one to this person, to a chat
+  of this device that works in the local project the shared project is mapped onto
+  (`chatInProject`), not handed over yet, becomes a wake message; one to any other chat is dropped
+  and logged. A wake message's id is a UUID (version 8) derived from the op id (`messageIdOf`), the same on both sides and the stdin uuid the CLI keeps; its
+  signer the op's person and device, with their names from the membership chain; its clock the
+  op's time. One that a handler failed to take is handed again at the next read; the inbox dedupes
+  by the id, so a restart handing every message again changes nothing.
+- **The daemon's additions** (`crates/claudio-mesh`): `project.signal {project, payload, to?}`
+  answers the devices it was queued to (`forbidden` for a viewer, payloads of at most 16 KiB); the
+  `project.signal` and `project.peer {device, person, name, up}` events; a `Signal` frame on the
+  project ALPN. `tests/signals.rs` covers them with three daemons on loopback: a signal reaches the
+  members live and never the log, only the addressed person when `to` is given, not a viewer's,
+  and not a removed member's, whose session closing is a `project.peer` down.
+
+## In the core
+
+`MeshCoordination` (`packages/core/src/mesh-coordination.ts`), built by `Core` beside
+`SharedProjects`. It starts once the mesh runs on an enrolled device and keeps one keeper and one
+wake service for that device; when the daemon comes back it renews every claim and sends the
+outbox again.
+
+- **Claims are taken by Claudio** when a chat starts on a shared item: **Work on it** (in the start
+  callback, after the link), a flow stage (when its chat is linked), and an orchestration node (on
+  `orchestration.task` running, once its chat is linked). The targets are each shared item the
+  chat's `work`, `refine` or `verify` links name, and the item's branch when it has one. A start of
+  a turn (`run.created` or `run.updated` busy) claims again what the chat does not hold yet.
+- **`assertNoSecondChat` first**: Work on it and a graph's launch refuse an item this person's claim
+  holds for another of their chats, here or on another of their devices (`409
+  item-claimed-by-you`).
+- **Released** on `chat-process-exited`; **reclaimed** at start for every chat whose process lives
+  (an adopted one after a restart); **idle** on `chat-result`; and every claim released on a
+  graceful shutdown, before the daemon stops.
+- **A refused claim** (a branch someone else holds) becomes a notice in the chat with
+  `data.reason: 'claim-refused'`.
+- **The wake policy** is per shared project, the person's: `mesh-wake.json` in the data directory
+  (a settings document), `off` until they change it. A change asks the waiting messages again.
+- **Membership** is the last read of the membership chain (`SharedProjects.isMember`);
+  **revocation** is this person's device list, read at start and on `devices.changed`.
+
+## Routes and MCP tools
+
+[rest-api.md](rest-api.md#mesh-coordination) lists the routes. The `/chats/:id/mesh/*` routes act
+for that chat: a chat's token for its own chat only (`403 chat-not-own`), the person for any of
+theirs; their writes are `work`, with `workFields`. The wake policy routes are the person's.
+
+| Tool | Route |
+| --- | --- |
+| `mesh_claims` (read) | `GET /chats/:id/mesh/claims` |
+| `mesh_inbox` (read) | `GET /chats/:id/mesh/inbox` |
+| `mesh_presence` (read) | `GET /chats/:id/mesh/presence` |
+| `mesh_claim` | `POST /chats/:id/mesh/claims` |
+| `mesh_release` | `POST /chats/:id/mesh/claims/release` |
+| `mesh_send` | `POST /chats/:id/mesh/messages` |
+| `mesh_post` | `POST /chats/:id/mesh/posts` |
+
+The tools act for `CLAUDIO_CHAT_ID`, never a chat named in the arguments, and answer nothing outside
+a chat Claudio started. Like every write, the four writes are never allowed ahead of time.
+
+## Tests
+
+- `packages/core/test/mesh-daemon-transport.test.ts`: a claim as a signal and an item's claim and
+  release as ops, a renewal never; the checks on a signal (its project, its shape, the TTL bound, a
+  refusal from the winner's device only); sessions; a message as an op tagged with the chat and its
+  UUID; messages taken from the projection once, only those for this person's chats here that work
+  in the shared project's local project, and a viewer's signals dropped; two
+  keepers over the transport, the second person refused the branch.
+- `apps/api/test/mesh-coordination.test.ts`: without the daemon, the refusals and the policy's parsing.
+- `apps/api/test/mesh-coordination-daemon.test.ts`: two cores, two real daemons on loopback, the
+  fake CLI behind the chats. Jose's Work on it claims the item, his chat claims a branch; Ana's
+  chat sees both live and is refused the branch, while her own claim on the item is taken (per
+  person); Jose's message waits in her inbox under the default policy (`policy-off`), is refused
+  when the policy lists nobody (`not-listed`), and the next one wakes her chat once members may;
+  Jose's chat stopped, its claims are gone on Ana's device at once.
+- `crates/claudio-mesh/tests/signals.rs` (above).
+
+## Decisions taken in this round
+
+- **Claims as signals, an item's claim and release also as ops.** The plan's §7.2 lists `claim` and
+  `release` among the ops and §5.6 keeps renewals out of the log. The live table answers who holds
+  a claim now; the log records when work started and ended. A branch's claim is live only.
+- **Messages as ops, with the log as the outbox.** Rather than an ephemeral send acked by the
+  recipient's core: a message then reaches a recipient who is offline, through the git refs too,
+  and the membership chain decides whether it counts.
+- **The message id is derived from the op id**, so both sides agree on it without the op carrying
+  one; the op's encoding did not change.
+- **No signature of its own on a signal**: it is never relayed, and the session it comes through is
+  authenticated by the device's key.
+- **The wake policy per shared project**, in a JSON file of the core's, not in the daemon.
+
+## Known gaps
+
+- **The sending agent's name** is not carried: a `message` op has no field for it, so
+  `RemoteAgentEnd.agent` is null for messages over the log. Adding one changes the op's encoding.
+- **A lost answer of `project.append`** (the daemon took the message, the answer never came) sends it
+  again from the outbox as a second op with another id.
+- **A message to a person without a chat** waits in the log and wakes nothing; no route lists them
+  yet, and none lists the channel's posts.
+- **Claims across a core shutdown**: a graceful shutdown releases them, and a process that survives
+  the restart takes them again, so someone may take one in between.
+- **The board's claims** (the projection's `claims`) show when work started; their expiry is the
+  log's TTL, not the live renewals, so the live table is the one to ask.
 - Counting a safeguard fallback against the sender's wake budget.
 - The daily cap across the recipient's devices: today each device counts its own wakes.
+- The card's UI and the screens for the wake policy, claims and presence wait for phase 4's design
+  round.
 
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[reports/mesh-s4-local.md]] · [[mesh-daemon.md]] ·
+[[mesh-projects.md]] · [[mesh-shared-projects.md]] · [[claudio-mcp-server.md]] · [[rest-api.md]] ·
 [[chat-delivery.md]] · [[agent-messages.md]] · [[accounts.md]]
