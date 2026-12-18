@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-18T23:00:00Z
+updated_at: 2026-12-18T23:30:00Z
 tags:
     - plan
     - people
@@ -243,16 +243,24 @@ refines §5.2–§5.4 and §11 as follows; the parts over iroh stay open (§10).
 - **The CLI's own memory files go to user memory.** What Claude Code writes in its per-project
   auto-memory directory on one device is taken into the person's user memory (scoped to the project
   by its share key), so the same project on another of their devices starts with it. Claude Code's
-  multi-account setup (one `CLAUDE_CONFIG_DIR` per account, [accounts.md](../accounts.md)) splits
-  that directory per account today; user memory is one for the person whatever account runs.
+  multi-account setup (one `CLAUDE_CONFIG_DIR` per account, [accounts.md](../accounts.md)) keeps
+  that directory under each config dir, but the accounts Claudio makes link `projects` to the
+  default's, so on one device they already share it (S5); user memory is one for the person whatever
+  account runs.
 - **Promotion goes upwards by proposal**: machine → user → project, each step approved by a person;
   nothing moves down or sideways by itself, and project memory never flows into another person's
   user memory.
 - **Delivery to the CLI goes through its documented files**: the user-level `CLAUDE.md` and rules,
-  the auto-memory directory (whose exact path and loading, `MEMORY.md` and its first lines, spike S5
-  checks against the [memory docs](https://code.claude.com/docs/en/memory)), the project's
-  `CLAUDE.md`, and `--append-system-prompt` for what a run is handed. Claudio is the source of truth
-  and renders those files on each device; the two devices never edit one file against each other.
+  the auto-memory directory, the project's `CLAUDE.md`, and `--append-system-prompt` for what a run
+  is handed. Claudio is the source of truth and renders those files on each device; the two devices
+  never edit one file against each other. Measured by S5 on CLI 2.1.352
+  ([reports/mesh-s5-memory.md](../reports/mesh-s5-memory.md) §4): the auto-memory directory is
+  `<CLAUDE_CONFIG_DIR>/projects/<repository key>/memory/` (a worktree reads its repository's key); only
+  the first 200 lines of its `MEMORY.md` load, topic files do not; with `CLAUDE_CONFIG_DIR` set,
+  `~/.claude/CLAUDE.md` does not load, so user-level files are written into the config dir. **A user
+  memory entry is rendered as a topic file plus its pointer in a Claudio-owned block at the top of
+  `MEMORY.md`**, fenced by HTML comments (which the CLI strips and does not count); the rest of the
+  file stays the person's and the CLI's, and the block is kept short.
 - **Search covers all three levels** with the level as a filter and as part of the answer, so an
   agent knows whether a fact is the project's decision or the person's habit.
 
@@ -299,9 +307,13 @@ refines §5.2–§5.4 and §11 as follows; the parts over iroh stay open (§10).
   tools; the index is derived data, never synced, so it lives where it is read.
 - **Stemming**: FTS5's only stemmer is Porter (English); `decided` does not match `decision` without
   it. Technical memory is English by the repository's rule, so Porter over `unicode61` covers the
-  agents' writing; a person's own Spanish words stay unstemmed. If spike S5 shows that is not good
-  enough, the fallback is Tantivy in the daemon (BM25, Spanish and other stemmers, per-field
-  weights), at the cost of a second index.
+  agents' writing; a person's own Spanish words stay unstemmed. The fallback would be Tantivy in the
+  daemon (BM25, Spanish and other stemmers, per-field weights), at the cost of a second index.
+  **Decided by S5: keep `porter unicode61 remove_diacritics 2`, no Tantivy.** Over 339 real entries
+  (docs, journal, work items, auto-memory) Porter and plain `unicode61` tie at 22/30 recall@5, and a
+  Spanish Snowball stemmer gains 2 questions, within noise; Spanish questions over Spanish entries
+  were found by every engine ([reports/mesh-s5-memory.md](../reports/mesh-s5-memory.md)). Re-measure
+  when Spanish-written entries become common.
 - **Ranking**: BM25, then a small boost for recency and for links to the item at hand, and a
   penalty for superseded entries. Embeddings are not in v1: for a project's own vocabulary (keys,
   file names, proper nouns) keyword search is the stronger baseline, and a vector index can be added
@@ -671,6 +683,11 @@ Each phase is an orchestration with its own design round for the screens
   Choose the tokenizer from the numbers.
   Also check, against the CLI in use, where its auto memory lives per account and what it loads, and
   render a user memory entry from one device into the other's memory files.
+  Done ([reports/mesh-s5-memory.md](../reports/mesh-s5-memory.md), after
+  [memory-search-s5.md](../reports/memory-search-s5.md)): the tokenizer stays (§6.3), and the CLI's
+  paths, loading and a rendering between two config dirs are measured (§6.0). Tantivy itself was not
+  run (a network install); its Spanish stemmer was. Still open: rendering across two devices, which
+  is the mesh's copy (§7.6).
 
 ## 11. Risks, from prior art
 
