@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T09:00:00Z
-updated_at: 2026-12-18T09:00:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - plan
     - study
@@ -82,7 +82,7 @@ or a rejection) takes an account out; the threshold (95 for the owner) only rank
 |---|---|---|---|---|
 | (a) A person's chat | `ProviderRotation.onLimitHit`: move if `rotateOnLimit`, else banner | `provider_moves` row (`chat`) | Sweeper (30 s, `next_look_at`), any account change, probes, the reset + 5 s | Yes: `recover()` takes rows over; **now also** opens the wait of a chat left at its limit with no decision |
 | (b) Background work after the answer | Credits stop only; no move, no wait | — | The next message chooses again | Nothing to resume |
-| (c) Orchestration tasks, graph steps | `onLimitHit` (automated: always) | Row (`task`); steps via `awaitReviewRun` | As (a) | Tasks yes; a step ends at a restart by design, and its wait with it (O2, the owner's decision) |
+| (c) Orchestration tasks, graph steps | `onLimitHit` (automated: always) | Row (`task`); steps via `awaitReviewRun` | As (a) | Tasks yes; a step that only waited is started again at start-up and waits there (O2) |
 | (d) Flow runs | `onLimitHit` | Row (`flow_run`); the run stays `running` | As (a) | Yes (`flow.recover` skips held runs) |
 | (e) Workflows | `onLimitHit`; resumes from the run's cache | Row (`task` `<orch>:lead`) | As (a) | Yes; a journal refusal after a restart is a limit too (O3) |
 | (f) Schedules | Before start: skip if no allowed account has room; after: as (a) | As (a) | As (a) | As (a) |
@@ -175,7 +175,7 @@ invariants the authority keeps for every path, each guarded by a test.
 | O1 | A turn continued after a restart dies at its limit: it is announced, and goes on with the nudge, never with the first prompt | `restart-resume.test.ts` "a turn continued after a restart that dies at its limit is announced…" | Fails: no `limit-hit` |
 | O3 | A workflow's journal refusal for a turn none of our messages opened is a limit | `restart-resume.test.ts` "a refusal a workflow's journal reports for a turn that continues after a restart…" | Fails: `limitReached` answers false |
 | O4 | An eval run waiting for a reset outlives a graceful restart and completes after the reset | `instruction-runner.test.ts` "a run waiting for a reset outlives a restart…" | Fails: the run ends `interrupted` at the stop |
-| O2 | A graph step's wait at a restart | none: the owner's decision (section 6) | — |
+| O2 | An integrator waiting at a limit when the server stops is started again by the next start, and goes on (waiting again while the account is still out) | `orchestration-limit-steps.test.ts` "a step waiting at a limit when the server stops is started again…" | Fails: the integration stays `failed`, "interrupted by a restart" |
 
 No existing test changed. The "before" column was checked, not inferred: with the new tests run
 against `origin/main`'s source, M1, M1b, M2 and M3 fail. M2 fails with the owner's reason word for
@@ -202,8 +202,8 @@ source of the first round, O1, O3 and O4 fail (no `limit-hit`; `limitReached` fa
 
 ## 6. The second round: O1 to O5
 
-The first round of this change left five items open. Four are closed in the same pull request. The
-fifth is a product question and is the owner's.
+The first round of this change left five items open. All five are closed in the same pull request;
+O2 after the owner's decision of 2026-12-19.
 
 - **O1. A limit in an adopted parked process, or in a turn continued after a restart, is announced.**
   - Cause: `maybeLimit` needed `lastUserTurn`, which only a message this server wrote sets.
@@ -219,22 +219,26 @@ fifth is a product question and is the owner's.
   - `limitTurnOf` keeps no turn for such a wait. A chat restored at its limit with no turn kept at all
     goes on with the nudge on the chosen account too. Before, a move had nothing to send and fell back
     to a wait.
-- **O2. A graph step's wait at a restart: the owner's decision.**
-  - Why it cannot be closed here: the wait cannot outlive its step, and the step does not survive a
-    restart by design. `load` ends a running integration, verification, review gate or synthesis
-    (`interrupted by a restart; integrate again` / `verify again`), and the person starts it again.
-    Re-arming the wait alone would replay a turn nobody awaits, which is why `closeStepWaits` cancels
-    it.
-  - What closing it would take: making those steps resume by themselves after a restart. That changes
-    what a person sees after every restart of an orchestration that was integrating or verifying, so
-    it is product behaviour.
-  - The options:
+- **O2. A graph step that was only waiting at a limit starts again after a restart.** Decided by
+  the owner on 2026-12-19: option (a).
+  - A step does not survive a restart by design. `load` ends a running integration, verification,
+    review gate or synthesis, and the person starts it again. Its old wait cannot be re-armed: it
+    would replay a turn nobody awaits.
+  - The options were:
     - **(a)** a step held at a limit when the server stopped is started again at start-up, and waits
       or moves like a task;
-    - **(b)** today's behaviour: the step ends, says why, and the person starts it again.
+    - **(b)** today's behaviour.
 
-    Recommended: **(a)**, only for a step whose chat had an open wait. That is the case where nobody
-    stopped anything and the step was only waiting.
+    The owner chose (a).
+  - Built:
+    - `closeStepWaits` still closes the old wait, now answering which step each wait was.
+    - `recover` starts that step again through the person's own entry, `relaunchWaitingStep`:
+      `retryIntegration`, `verify` for the verification and its fixer, `retryReview` for the review
+      gate, and the synthesis again.
+    - The new step chat meets the limit like any step: it moves to an account with room, or waits
+      until one has room.
+    - A step that was working, or that a person stopped, keeps today's end and its button. So does a
+      relaunch that the graph's state refuses; the log says why.
 - **O3. A workflow's journal refusal after a restart is a limit.** Same cause and fix as O1. The
   orchestrator's call to `limitReached` for a lead on a turn none of our messages opened (an adopted
   lead) used to return false. It now marks the chat at its limit, and the rotation decides as for any

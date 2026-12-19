@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T09:00:00Z
-updated_at: 2026-12-18T09:00:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - decision
     - accounts
@@ -10,9 +10,10 @@ tags:
 ---
 # Decision: a refusal that passes by itself never ends a wait, and a process ends with its CLI
 
-Taken on 2026-12-18 after [the incident of 2026-12-17](../reports/limit-no-rotation-2026-12-17.md),
-as part of [the limit authority plan](../plans/limit-authority.md). These are engineering decisions;
-no product behaviour the owner chose changes.
+Taken on 2026-12-18, with decision 7 by the owner on 2026-12-19, after [the incident of 2026-12-17](../reports/limit-no-rotation-2026-12-17.md),
+as part of [the limit authority plan](../plans/limit-authority.md). Decisions 1 to 6 are engineering
+decisions that change no product behaviour the owner chose. Decision 7 changes what a person sees
+after a restart, and is the owner's.
 
 ## Context
 
@@ -59,6 +60,14 @@ and it did not go on later. The cause was a chain:
    - A run `waiting` with nothing in flight is not ended by a graceful stop.
    - The next start takes it over, with the checks a resume makes and the ceiling the person
      confirmed.
+
+7. **A graph step that was only waiting at a limit starts again after a restart.** Decided by the
+   owner on 2026-12-19.
+   - Which steps: an integration, a verification or its fixer, a review gate, or a synthesis whose
+     chat had an open wait when the server stopped.
+   - What happens at start-up: the step is started again through the person's own entry, and it
+     waits or moves at the limit like any step.
+   - Every other step a restart cut keeps today's end and its button.
 
 ## Alternatives rejected
 

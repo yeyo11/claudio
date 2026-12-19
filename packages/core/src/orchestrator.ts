@@ -847,7 +847,7 @@ export class Orchestrator {
    * a new conversation instead of continuing its own.
    */
   recover(): void {
-    this.closeStepWaits();
+    const waited = this.closeStepWaits();
     for (const orch of this.items.values()) {
       // A workflow kept running through the restart waits for its limit: watched again, so it is never left
       // unwatched. Only one with no watcher: recovery runs once the chats are restored, and a graph launched
@@ -884,6 +884,34 @@ export class Orchestrator {
       else this.resumeCutWorkflow(orch);
     }
     this.cutWorkflows.clear();
+    for (const [orchId, taskId] of waited) this.relaunchWaitingStep(orchId, taskId);
+    this.persist();
+  }
+
+  /**
+   * Starts again a step that was only waiting at a usage limit when the server stopped (the owner's
+   * decision of 2026-12-19, O2 of docs/plans/limit-authority.md): nobody stopped it, so it goes on as
+   * the person's own button would start it, and waits or moves at the limit like any step. A step that
+   * was working, or that a person stopped, keeps today's end and its button. A relaunch the graph's
+   * state refuses (moved on, stopped meanwhile) is left at that end, with why in the log.
+   */
+  private relaunchWaitingStep(orchId: string, taskId: string): void {
+    const orch = this.items.get(orchId);
+    if (!orch || orch.engine !== 'graph') return;
+    try {
+      if (taskId === '__integration__') this.retryIntegration(orchId);
+      else if (taskId === '__verification__' || taskId === '__checks-fix__') this.verify(orchId);
+      else if (taskId === REVIEW_CHAT_ROLE) this.retryReview(orchId);
+      else if (taskId === '__synthesis__') void this.synthesizeAgain(orch);
+    } catch (error) {
+      console.warn(`restart: the ${STEP_ROLES.get(taskId) ?? taskId} step of orchestration ${orchId} waited at a limit and could not be started again: ${errorMessage(error)}`);
+    }
+  }
+
+  /** The synthesis again, on a graph whose report a restart cut while it waited at a limit. */
+  private async synthesizeAgain(orch: Orchestration): Promise<void> {
+    if (orch.status === 'running' || !orch.synthesize || !orch.tasks.some((t) => t.status === 'completed')) return;
+    await this.synthesize(orch);
     this.persist();
   }
 
@@ -2173,22 +2201,28 @@ ${quoted}
 
   /**
    * A step does not survive a restart (`load` ends it), so the wait of its chat would replay a turn
-   * that nobody awaits. Closed before the rotation re-arms what is open.
+   * that nobody awaits. Closed before the rotation re-arms what is open; the steps whose waits these
+   * were are answered, to be started again (`relaunchWaitingStep`).
    */
-  private closeStepWaits(): void {
+  private closeStepWaits(): Array<[orchestrationId: string, taskId: string]> {
     let open: ProviderMove[];
     try {
       open = this.db.openProviderMoves(FAR_FUTURE);
     } catch {
-      return;
+      return [];
     }
+    const waited = new Map<string, string>();
     for (const move of open) {
       if (move.subjectKind !== 'task') continue;
       const cut = move.subjectId.lastIndexOf(':');
       const taskId = move.subjectId.slice(cut + 1);
-      if (cut < 0 || !STEP_ROLES.has(taskId) || !this.items.has(move.subjectId.slice(0, cut))) continue;
-      this.db.closeProviderMove(move.id, 'cancelled', now(), { reason: 'its step ended with a restart' });
+      const orchId = move.subjectId.slice(0, cut);
+      if (cut < 0 || !STEP_ROLES.has(taskId) || !this.items.has(orchId)) continue;
+      this.db.closeProviderMove(move.id, 'cancelled', now(), { reason: 'its step ended with a restart, and starts again' });
+      // One step per graph runs at a time; the later of two rows names the step that was on
+      waited.set(orchId, taskId);
     }
+    return [...waited];
   }
 
   /** What a step's chat is awaited through: the review gate's host, whose hold at a limit knows how to end. */
