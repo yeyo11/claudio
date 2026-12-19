@@ -14,7 +14,7 @@ import { DeviceMark, MARK_HUES, markHue, MemberWord, PersonMark } from '@claudio
 import { SignatureWords } from '../src/components/SignatureHost';
 import i18n from '../src/i18n';
 import { meKeys } from '../src/lib/api/me';
-import { cleanDigits, fitOf, keyHolders, meshOff, mePhase, presenceOf, profileCut, sortProfile, splitDevices, takesByDefault } from '../src/lib/me-model';
+import { cleanDigits, fitOf, keyHolders, kindOf, meshOff, mePhase, presenceOf, profileCut, sortProfile, splitDevices, takesByDefault, takesOf } from '../src/lib/me-model';
 import { SERVER_COLORS } from '../src/lib/servers-model';
 import { MeView } from '../src/pages/Me';
 import { AdvancedFields } from '../src/pages/me/AdvancedFold';
@@ -150,11 +150,32 @@ test('a device without the person key offers no linking and says which devices h
 });
 
 test('presence and the version gap come from /me/devices, never guessed: on with its round trip, off with when it was seen', () => {
-  const mine: MyDevice[] = [{ device: LAPTOP, name: 'Portátil', self: false, online: false, sinceMs: null, lastSeenMs: 5, rttMs: null, apiVersion: null, serves: false, fit: 'device-too-old' }];
+  const mine: MyDevice[] = [{ device: LAPTOP, name: 'Portátil', self: false, online: false, sinceMs: null, lastSeenMs: 5, rttMs: null, apiVersion: null, serves: false, fit: 'device-too-old', kind: 'laptop' }];
   assert.deepEqual(presenceOf(DEVICES[0] as MeshDevice, mine), { kind: 'offline', lastSeenMs: 5 });
   assert.deepEqual(presenceOf(DEVICES[1] as MeshDevice, mine), { kind: 'self' });
   assert.equal(fitOf(DEVICES[0] as MeshDevice, mine), 'device-too-old');
   assert.equal(fitOf(DEVICES[0] as MeshDevice, undefined), null);
+});
+
+test('every device is drawn by the kind it said in /me/devices, this one included; one that never said is the generic screen', () => {
+  const at = (device: string, kind: MyDevice['kind'], self = false): MyDevice => ({ device, name: '', self, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: false, fit: 'unknown', kind });
+  const mine = [at(SELF, 'server', true), at(LAPTOP, 'laptop')];
+  assert.equal(kindOf(device(SELF, 'PC-Yeyo', { self: true }), mine), 'server');
+  assert.equal(kindOf(device(LAPTOP, 'Portátil'), mine), 'laptop');
+  assert.equal(kindOf(device(LAPTOP, 'Portátil'), [at(LAPTOP, null)]), 'unknown');
+  assert.equal(kindOf(device(LAPTOP, 'Portátil'), undefined), 'unknown');
+  const html = wrap(<MeView status={status()} />, (client) => {
+    client.setQueryData(meKeys.devices, { person: PERSON, personName: 'Yeyo', devices: [device(SELF, 'PC-Yeyo', { self: true }), device(LAPTOP, 'Portátil')] });
+    client.setQueryData(meKeys.myDevices, mine);
+  });
+  assert.match(html, /lucide-server/, 'this device as the server it said it is');
+  assert.match(html, /lucide-laptop/, 'the other as the laptop it said it is');
+});
+
+test('step 2 of approving hands over the two switches as the five kinds the new device takes', () => {
+  assert.deepEqual(takesOf({ tools: true, settings: true }), { plugins: true, mcpServers: true, userFiles: true, settings: true, claudioSettings: true });
+  assert.deepEqual(takesOf({ tools: false, settings: true }), { plugins: false, mcpServers: false, userFiles: true, settings: true, claudioSettings: true });
+  assert.deepEqual(takesOf({ tools: true, settings: false }), { plugins: true, mcpServers: true, userFiles: false, settings: false, claudioSettings: false });
 });
 
 test('what follows the person lists each item with its outcome, what needs them first, and folds a long list', () => {

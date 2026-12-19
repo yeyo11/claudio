@@ -178,6 +178,7 @@
     "test/mesh-core.test.ts": 2.0,
     "test/mesh-daemon-transport.test.ts": 1.0,
     "test/mesh-daemon.test.ts": 20.0,
+    "test/mesh-device-kind.test.ts": 2.0,
     "test/mesh-device-views.test.ts": 1.6,
     "test/mesh-forward-daemon.test.ts": 12.0,
     "test/mesh-forget-device.test.ts": 2.0,

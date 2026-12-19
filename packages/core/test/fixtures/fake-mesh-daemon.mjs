@@ -7,10 +7,12 @@
 //   devices.list, devices.enrolOpen, devices.enrolClose, devices.enrolPending, devices.enrolApprove,
 //   devices.enrolDeny, devices.revoke, devices.rename
 //   signing.list, signing.confirm
-//   presence.list, capacity.report, forward.serve, events.subscribe
+//   presence.list, presence.setKind, capacity.report, forward.serve, events.subscribe
 //
 // It starts with no person. Opening the enrolment window makes one new device ask to join 400 ms
-// later, as a laptop would after reading the QR: "Portátil", showing the code 481207. Every call
+// later, as a laptop would after reading the QR: "Portátil", showing the code 481207. Once linked it
+// says it is a laptop (`kind` in `presence.list`), and keeps what the approval chose it takes
+// (`takes`); this device's own kind is kept as `kind` in the state file. Every call
 // that signs with the person key (approving an enrolment, revoking or renaming a device, the
 // recovery file) waits as the real daemon's do, listed by `signing.list` and announced by
 // `signing.pending`, until `signing.confirm` approves or denies it, or 90 s pass. Three wrong codes
@@ -106,7 +108,7 @@ function deviceList() {
 function presence() {
   return state.devices
     .filter((d) => d.device !== selfId && !d.revoked)
-    .map((d) => ({ device: d.device, name: d.name, online: d.online, sinceMs: d.online ? d.sinceMs : null, lastSeenMs: d.lastSeenMs, rttMs: d.online ? 12 : null, addrs: [], apiVersion: null }));
+    .map((d) => ({ device: d.device, name: d.name, online: d.online, sinceMs: d.online ? d.sinceMs : null, lastSeenMs: d.lastSeenMs, rttMs: d.online ? 12 : null, addrs: [], apiVersion: null, kind: d.kind ?? null }));
 }
 
 function needsPersonKey() {
@@ -233,11 +235,11 @@ const methods = {
     return waitForSignature(
       'enrol',
       summary,
-      { device: r.device, name: r.name, withPersonKey, replaces: p.replaces ?? null, replacesName: null },
+      { device: r.device, name: r.name, withPersonKey, replaces: p.replaces ?? null, replacesName: null, takes: p.takes ?? null },
       () => {
         requests.delete(r.device);
         const now = Date.now();
-        state.devices.push({ device: r.device, name: r.name, enrolledMs: now, holdsPersonKey: withPersonKey, revoked: null, online: true, sinceMs: now, lastSeenMs: now });
+        state.devices.push({ device: r.device, name: r.name, enrolledMs: now, holdsPersonKey: withPersonKey, revoked: null, online: true, sinceMs: now, lastSeenMs: now, kind: 'laptop', takes: p.takes ?? null });
         save();
         emit('enrol.resolved', { device: r.device, name: r.name, outcome: 'approved' });
         emit('devices.changed', {});
@@ -281,6 +283,12 @@ const methods = {
     return {};
   },
   'presence.list': () => ({ devices: presence() }),
+  'presence.setKind': (p) => {
+    if (!['desktop', 'laptop', 'server'].includes(p.kind)) refuse('bad-params', 'kind: desktop, laptop or server');
+    state.kind = p.kind;
+    save();
+    return {};
+  },
   'capacity.report': () => ({}),
   'forward.serve': () => ({}),
 };

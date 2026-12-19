@@ -5,12 +5,14 @@ import {
   errorMessage,
   isRecord,
   type ApproveEnrolRequest,
+  type EnrolTakes,
   type CreatePersonRequest,
   type MeshDeviceList,
   type MeshEnrolChange,
   type MeshEnrolRequest,
   type MeshEnrolStarted,
   type MeshEnrolWindow,
+  type MeshDeviceKind,
   type MeshIdentity,
   type MeshPresence,
   type MeshProfileView,
@@ -172,6 +174,23 @@ function parseBinPath(value: unknown): string | null {
   return path;
 }
 
+const TAKES_KEYS = ['plugins', 'mcpServers', 'userFiles', 'settings', 'claudioSettings'] as const satisfies readonly (keyof EnrolTakes)[];
+
+/**
+ * `takes` of `POST /devices/enrol/approve`: what the new device takes, the five kinds' switches. A
+ * kind left out is taken, as it is on any new device, so the daemon always hands over all five
+ */
+export function parseTakes(raw: unknown): EnrolTakes {
+  if (!isRecord(raw)) bad('takes must be an object of switches');
+  const takes: EnrolTakes = { plugins: true, mcpServers: true, userFiles: true, settings: true, claudioSettings: true };
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(TAKES_KEYS as readonly string[]).includes(key)) bad(`takes: unknown switch '${key}'`);
+    if (typeof value !== 'boolean') bad(`takes.${key} must be true or false`);
+    takes[key as keyof EnrolTakes] = value;
+  }
+  return takes;
+}
+
 /** `PUT /me/profile/switches`: the kinds' switches, the secrets one by one, and guard confirmations */
 export function parseProfileSwitches(raw: unknown): { patch: MeshProfileSwitchesPatch; confirmed: Record<string, string | null> } {
   const request = body(raw);
@@ -314,6 +333,11 @@ export interface MeshHostOptions {
    */
   runSlots?: () => RunSlots;
   /**
+   * What kind of machine this is (`detectDeviceKind`): said to the daemon while it runs enrolled, so
+   * the person's other devices draw its mark. Without it the device does not say, and others draw the generic one
+   */
+  deviceKind?: MeshDeviceKind;
+  /**
    * The core's database: the revoked devices the person deleted here (`mesh_forgotten_devices`).
    * Without it a deleted device is kept in memory only, for a test.
    */
@@ -339,6 +363,8 @@ export class MeshHost {
   private forwardServer: ForwardServer | null = null;
   /** Reporting this device's capacity, on the daemon that runs now */
   private capacity: CapacityReporter | null = null;
+  /** Whether this device's kind was said to the daemon that runs now; said again after a restart of it */
+  private kindSaid = false;
 
   constructor(private readonly opts: MeshHostOptions) {
     this.current = this.read();
@@ -426,7 +452,7 @@ export class MeshHost {
   async myDevices(): Promise<MyDevice[]> {
     const service = this.enrolled();
     const presence = await service.presence();
-    return myDevices(service.status.identity, presence, this.servingForwarded);
+    return myDevices(service.status.identity, presence, this.servingForwarded, this.opts.deviceKind ?? null);
   }
 
   // ---------- Settings ----------
@@ -608,9 +634,10 @@ export class MeshHost {
     if (!CODE.test(code)) bad('code must be the six digits the new device shows');
     const withPersonKey = request.withPersonKey;
     if (withPersonKey !== undefined && typeof withPersonKey !== 'boolean') bad('withPersonKey must be true or false');
-    const options: Pick<ApproveEnrolRequest, 'withPersonKey' | 'replaces'> = {};
+    const options: Pick<ApproveEnrolRequest, 'withPersonKey' | 'replaces'> & { takes?: EnrolTakes } = {};
     if (withPersonKey !== undefined) options.withPersonKey = withPersonKey;
     if (request.replaces !== undefined) options.replaces = deviceId(request.replaces, 'replaces');
+    if (request.takes !== undefined) options.takes = parseTakes(request.takes);
     return service.enrolApprove(deviceId(request.device), code, options);
   }
 
@@ -752,6 +779,23 @@ export class MeshHost {
     this.capacity.start();
   }
 
+  /**
+   * Says this device's kind once the daemon runs enrolled, and again each time it comes back: the
+   * daemon keeps it in memory only. A daemon of before the method answers that it does not know it,
+   * which is logged and left: its devices draw the generic mark.
+   */
+  private syncKind(service: MeshService, status: MeshServiceStatus): void {
+    const kind = this.opts.deviceKind;
+    const wanted = kind !== undefined && status.availability === 'running' && status.identity?.state === 'enrolled';
+    if (!wanted) {
+      this.kindSaid = false;
+      return;
+    }
+    if (this.kindSaid) return;
+    this.kindSaid = true;
+    service.setKind(kind).catch((error: unknown) => this.opts.log?.(`mesh: this device's kind was not said: ${errorMessage(error)}`));
+  }
+
   /** The service, when its daemon runs and holds its keys; `unavailable` otherwise, and the daemon is not asked */
   private running(): MeshService {
     const status = this.service.status;
@@ -797,6 +841,7 @@ export class MeshHost {
         this.syncProfile(service, event.params);
         this.syncForwarding(event.params);
         this.syncCapacity(event.params);
+        this.syncKind(service, event.params);
         return;
       }
       if (event.event === 'profile.changed') this.profileChanged(service, event.params.items, event.params.from);

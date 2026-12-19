@@ -122,9 +122,8 @@
     "settings": "Ajustes de Claude Code y de Claudio",
     "secrets": "Secretos",
     "secretsHint": "Se activan uno a uno en {{name}}; los valores viajan cifrados.",
-    "takes": "Se los lleva",
     "notTakes": "Todavía no",
-    "changeLater": "Es lo que se lleva un dispositivo nuevo; lo cambias en la página «Tú» de {{name}}.",
+    "changeLater": "{{name}} empieza con lo que elijas aquí; luego lo cambias en su página «Tú».",
     "done": "{{name}} ya es uno de tus dispositivos",
     "failed": "No se ha podido aprobar el dispositivo"
   },

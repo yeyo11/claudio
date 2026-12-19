@@ -122,9 +122,8 @@
     "settings": "Claude Code's and Claudio's settings",
     "secrets": "Secrets",
     "secretsHint": "Switched on one by one on {{name}}; values travel encrypted.",
-    "takes": "Takes them",
     "notTakes": "Not yet",
-    "changeLater": "This is what a new device takes; you change it on {{name}}'s “You” page.",
+    "changeLater": "{{name}} starts with what you choose here; you change it later on its “You” page.",
     "done": "{{name}} is now one of your devices",
     "failed": "The device could not be approved"
   },
