@@ -63,6 +63,7 @@ const ROOT_TYPES = [
   // Trackers of shared projects (docs/mesh-trackers.md)
   'SharedTrackerSync', 'TrackerSyncOwner',
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
+  'DeviceAutoUpdateSettings', 'UpdateDeviceAutoUpdateRequest', 'DeviceAutoUpdateRun', 'DeviceAutoUpdateView',
   'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',

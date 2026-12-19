@@ -128,7 +128,7 @@ import { IntakeService } from './intake.ts';
 import { forYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
-import { claudioDocuments, cliExec, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { claudioDocuments, cliExec, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
@@ -293,6 +293,16 @@ export * from './placement/index.ts';
 export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
 export {
   DeviceRefused,
+  AUTO_UPDATE_FIRST_DELAY_MS,
+  AUTO_UPDATE_INTERVAL_MS,
+  AUTO_UPDATE_KEEP_RUNS,
+  AUTO_UPDATE_VIEW_RUNS,
+  DEFAULT_DEVICE_AUTO_UPDATE_SETTINGS,
+  DEVICE_AUTO_UPDATE_FILE,
+  DeviceAutoUpdateError,
+  DeviceAutoUpdater,
+  DeviceAutoUpdateRuns,
+  DeviceAutoUpdateStore,
   PER_DEVICE_CONCURRENCY,
   VIEW_BUDGET_BYTES,
   readJsonAnswer,
@@ -321,7 +331,9 @@ export {
   updateDevices,
   type DeviceAnswer,
   type DeviceCall,
+  type DeviceAutoUpdaterOptions,
   type DeviceCaller,
+  type UpdateRules,
   type ForwardClient,
   type ForwardFailure,
   type ForwardInboundHandler,
@@ -588,6 +600,8 @@ export class Core {
   /** Built after the shared projects, which it reads; the trackers' services ask it from before */
   private meshTrackerSync: MeshTrackerSync | null = null;
   /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
+  /** The setting of Update all my devices on a schedule and its recorded runs; the API starts the scheduler (docs/mesh-devices.md) */
+  readonly deviceAutoUpdate: { settings: DeviceAutoUpdateStore; runs: DeviceAutoUpdateRuns };
   readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
   readonly identity: ServerIdentity;
@@ -2056,6 +2070,7 @@ export class Core {
       if (!this.closed) this.meshCoordination.chatIdle(chatId);
     });
     this.meshCoordination.start();
+    this.deviceAutoUpdate = { settings: new DeviceAutoUpdateStore(config.dataDir), runs: new DeviceAutoUpdateRuns(this.db.connection) };
     const placementSettings = new PlacementSettingsStore(config.dataDir);
     this.placement = {
       settings: placementSettings,

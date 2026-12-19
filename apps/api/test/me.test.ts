@@ -199,6 +199,6 @@ test("the mesh events reach the owner's stream and no other", () => {
 
 test('every person route is documented with the People tag and the person access class', () => {
   const people = Object.entries(ROUTE_DOCS).filter(([, doc]) => doc.tags[0] === 'People');
-  assert.equal(people.length, 40);
+  assert.equal(people.length, 43);
   for (const [route, doc] of people) assert.equal(doc.access, 'person', route);
 });

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-19T18:00:00Z
+updated_at: 2026-12-19T23:00:00Z
 tags:
     - mesh
     - remote-access
@@ -19,8 +19,7 @@ person sees the chats, orchestrations and waiting requests of every device at on
 all with one call. No address, pairing code, token or certificate is set up on either side: the
 device list and the daemons' admission are the whole trust.
 
-This page is the API and the core. The device switcher and its screens wait for their design round
-with the owner.
+This page is the API and the core; the screens are [devices-ui.md](devices-ui.md).
 
 ## The routes
 
@@ -31,7 +30,9 @@ with the owner.
 | `GET /me/devices/chats` | The chats of every device that is on |
 | `GET /me/devices/orchestrations` | Their orchestrations |
 | `GET /me/devices/notifications` | What waits for the person on each: waiting chats and their requests |
+| `GET /me/devices/update` | What Update all my devices would do, without doing it |
 | `POST /me/devices/update` | Update all my devices |
+| `GET PUT /me/devices/auto-update` | Keep my devices up to date: the setting, the next run and the last runs |
 
 Every route is `person`: a chat's token is refused (`403 chat-forbidden`). The full list of codes is
 in [rest-api.md](rest-api.md#people). While the mesh is not running they answer
@@ -214,6 +215,45 @@ whose auth mode is `none`, `update.busy`…), so nothing is refused silently. De
 of range `version-mismatch`, unreachable `error`. The answer is `{ version, devices }`, `version`
 being the one `newer` is judged against.
 
+`GET /me/devices/update` is the same walk as a **plan**: every read is made exactly as the update
+makes it, and each device's outcome is the one its `POST` would have produced (`applying`, `started`
+with `via`, `version`, `target` and `message`), but nothing is posted. The web lists it in the
+confirmation before the person starts the update. It predicts what the device's own routes would
+accept; a device that then refuses the `POST` (`update.busy`…) still shows as `refused` in the real
+run. Same refusals as the update (`403 forward.needs-auth`, `403 forward.one-hop`, the mesh errors).
+In the code it is `updateDevices(..., { dryRun: true })`.
+
+## Automatic updates
+
+"Mantener mis dispositivos al día": `PUT /me/devices/auto-update` with `{ enabled }`, kept in
+`device-auto-update.json` in the data directory (a setting, so a JSON file), off by default.
+`GET` answers `{ settings, nextRunMs, runs }`. Both are person only, and a device actor is refused
+both, the `GET` included, because `/api/me/*` is the person's own identity and keys
+(`deviceForbidden`): a forwarded request cannot turn another device's updates on.
+
+While it is on, this device runs Update all my devices on its own (`DeviceAutoUpdater`, started by
+the API with the device routes and stopped on the app's close, so no timer outlives it):
+
+- **Schedule.** A run every hour (`AUTO_UPDATE_INTERVAL_MS`), the first 10 minutes after the start
+  or after switching it on (`AUTO_UPDATE_FIRST_DELAY_MS`), so the mesh has connected and the person
+  can undo the switch. Hourly because a run that downloads a release (`started`) cannot apply it:
+  the next run finds it ready and applies it. Turning it off cancels the timer, and `nextRunMs` is
+  the timer's due time, null while off.
+- **Never downgrades.** The run asks `updateDevices` with `noDowngrade`: whenever a target version is
+  known and is not newer than the version the device runs, the device is left `up-to-date`; an
+  equal or older release is never applied or downloaded.
+- **Applies when idle.** Applying is always `whenIdle: true`, so a device restarts only when nothing
+  runs there.
+- **Who asks.** This device is asked in-process as `device:<this device's id>`, the person through
+  this device, which the owner check accepts and the audit records; the others through the
+  gateway, as the `POST` does.
+- **Skipped.** A run that asks no device is recorded with `skipped` set: `mesh-unavailable` (the mesh
+  is not running), `mesh-not-enrolled`, or `forward.needs-auth` (auth mode `none`, the gateway's
+  rule), and `error` for anything else.
+- **Records.** Each run is a row of `device_auto_update_runs` (`atMs`, `version`, `skipped`, the
+  per-device answers as JSON), the newest 50 kept, trimmed on insert; the view lists the newest 20.
+  A run also logs one summary line.
+
 ## Threat model
 
 The owner's decision of 2026-12-19
@@ -315,13 +355,20 @@ another device through the gateway.
   the audited reads; the per-device mount origin; an untyped Servers answer; this device's part of a
   view capped and aborted; and, under auth `none`, the gateway and the views refused.
   `packages/core/test/security.test.ts` refuses an OIDC subject spelled like an actor.
+- `packages/core/test/mesh-device-views.test.ts` also covers the dry run (it posts nothing and
+  predicts each outcome the real run gives) and the no-downgrade rule.
+- `packages/core/test/mesh-auto-update.test.ts`: the setting's file and its validation, a run on
+  schedule while enabled, no timer when off or stopped, each skip reason recorded, the rows trimmed
+  to 50.
+- `apps/api/test/mesh-devices.test.ts` also covers the plan route (equal to what the `POST` then
+  does), the setting routes (off by default, validation, the view's shape, on arms the first run, off
+  cancels it), a chat's token refused on all three, and a device actor refused on all three.
 
 ## Not done yet
 
-- **The screens**: the device switcher (each device with its presence and fit, the other device's
-  pages served through this one's gateway under a scope like Servers' `/s/<id>`), the aggregated
-  lists and Update all my devices wait for their design round with the owner. The web client needs a
-  scope for `/api/forward/<device>/api`, as `createApi(base)` has for Servers.
+- **The screens** are built: the device switcher, another device's pages under `/d/<id>/…` through
+  the gateway, the lists across devices, the bell's other devices and Update all with its automatic
+  runs ([devices-ui.md](devices-ui.md)).
 - **Placement** of graph tasks on these devices is built on this gateway:
   [mesh-placement.md](mesh-placement.md).
 - **Tuning**: the gateway is measured only on loopback through the fake and the real daemons'
@@ -331,5 +378,5 @@ another device through the gateway.
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
+[[plans/people-projects-mesh.md]] · [[devices-ui.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
 [[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]] · [[decisions/mesh-person-key-sealed.md]]

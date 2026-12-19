@@ -8,4 +8,5 @@ export { MESH_VAULT_TOOL, MeshService, type MeshAvailability, type MeshProjectMe
 export { MESH_BIN_ENV, MeshSupervisor, meshBinary, meshSocketPath, type MeshSupervisorListener, type MeshSupervisorOptions, type MeshUnavailable, type MeshUnavailableReason } from './supervisor.ts';
 export * from './gateway.ts';
 export { myDevices } from './my-devices.ts';
-export { DeviceRefused, PER_DEVICE_CONCURRENCY, VIEW_BUDGET_BYTES, VIEW_TIMEOUT_MS, UPDATE_TIMEOUT_MS, answerTooLarge, readJsonAnswer, devicesChats, devicesNotifications, devicesOrchestrations, updateDevices, type DeviceAnswer, type DeviceCall, type DeviceCaller, type ViewOptions } from './device-views.ts';
+export { DeviceRefused, PER_DEVICE_CONCURRENCY, VIEW_BUDGET_BYTES, VIEW_TIMEOUT_MS, UPDATE_TIMEOUT_MS, answerTooLarge, readJsonAnswer, devicesChats, devicesNotifications, devicesOrchestrations, updateDevices, type DeviceAnswer, type DeviceCall, type DeviceCaller, type UpdateRules, type ViewOptions } from './device-views.ts';
+export * from './auto-update.ts';
