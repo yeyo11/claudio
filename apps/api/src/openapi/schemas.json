@@ -22911,6 +22911,27 @@
       "replaces": {
         "type": "string",
         "description": "A lost device this one replaces: it is revoked by the same approval"
+      },
+      "takes": {
+        "type": "object",
+        "properties": {
+          "plugins": {
+            "type": "boolean"
+          },
+          "mcpServers": {
+            "type": "boolean"
+          },
+          "userFiles": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "boolean"
+          },
+          "claudioSettings": {
+            "type": "boolean"
+          }
+        },
+        "description": "What the new device takes from the person's profile, chosen in step 2 (decision 1.8 A): its first switches. A kind left out is taken, as on any new device; secrets are switched on one by one on the new device"
       }
     },
     "required": [
@@ -25981,6 +26002,17 @@
       },
       "fit": {
         "$ref": "#/components/schemas/MyDeviceFit"
+      },
+      "kind": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MeshDeviceKind"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What kind of machine it is, as it said; null while it never said (an older Claudio)"
       }
     },
     "required": [
@@ -25993,7 +26025,8 @@
       "rttMs",
       "apiVersion",
       "serves",
-      "fit"
+      "fit",
+      "kind"
     ],
     "description": "`GET /me/devices`: one of the person's devices, this one included, as presence knows it"
   },
@@ -26006,6 +26039,15 @@
       "unknown"
     ],
     "description": "Whether this device's web can drive a device whose core answers `apiVersion`: `ok`, `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the device's core does not serve forwarded requests (it is off, or its core has not said)."
+  },
+  "MeshDeviceKind": {
+    "type": "string",
+    "enum": [
+      "desktop",
+      "laptop",
+      "server"
+    ],
+    "description": "What kind of machine a device is, as its own core detected it: `server` for the headless profile or a machine with no display, `laptop` where Linux sees a battery, `desktop` otherwise; `CLAUDIO_DEVICE_KIND` overrides it. It draws the device's mark"
   },
   "MyDevicesChats": {
     "type": "object",

@@ -1,4 +1,4 @@
-import { isRecord } from '@claudio/shared';
+import { isRecord, type EnrolTakes, type MeshDeviceKind } from '@claudio/shared';
 
 /*
  * The JSON-RPC surface of the `claudio-mesh` daemon (docs/mesh-daemon.md, "The JSON-RPC API"), as
@@ -127,6 +127,8 @@ export interface MeshPresence {
   capacity?: MeshCapacity | null;
   /** How the device is reached now, while it is on: through a relay it is slow (plan §7.6d) */
   via?: MeshVia | null;
+  /** What kind of machine it said it is, now or when it was last on; a kind of a later build is passed as written */
+  kind?: string | null;
 }
 
 /** How a device is reached: straight, or through a relay, which carries little and is paced */
@@ -589,12 +591,14 @@ export interface MeshMethods {
   'devices.enrolClose': { params: Record<string, never>; result: Record<string, never> };
   'devices.enrolPending': { params: Record<string, never>; result: { requests: MeshEnrolRequest[] } };
   /** `code` is what the person typed from the new device's screen; three wrong ones refuse the request */
-  'devices.enrolApprove': { params: { device: string; code: string; withPersonKey?: boolean; replaces?: string }; result: { device: string; name: string } };
+  'devices.enrolApprove': { params: { device: string; code: string; withPersonKey?: boolean; replaces?: string; takes?: EnrolTakes }; result: { device: string; name: string } };
   'devices.enrolDeny': { params: { device: string }; result: Record<string, never> };
   'devices.revoke': { params: { device: string; reason?: string }; result: Record<string, never> };
   'devices.rename': { params: { device: string; name: string }; result: Record<string, never> };
   'presence.list': { params: Record<string, never>; result: { devices: MeshPresence[] } };
   'presence.ping': { params: { device: string }; result: { rttMs: number } };
+  /** This device's kind, sent to the person's other devices with its status; an older daemon does not know the method */
+  'presence.setKind': { params: { kind: MeshDeviceKind }; result: Record<string, never> };
   'events.subscribe': { params: Record<string, never>; result: Record<string, never> };
   'profile.read': { params: Record<string, never>; result: MeshProfile };
   'profile.write': { params: { writes: MeshProfileWrite[] }; result: MeshProfileWriteResult };
@@ -859,6 +863,7 @@ const isPresence = shape<MeshPresence>({
   apiVersion: optional(nullable(isApiRange)),
   capacity: optional(nullable(isCapacity)),
   via: optional(nullable(oneOf('relay', 'direct'))),
+  kind: optional(nullable(isString)),
 });
 
 const isUnknown: MeshGuard<unknown> = (_value): _value is unknown => true;
@@ -1103,6 +1108,7 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'devices.rename': isObject,
   'presence.list': shape<{ devices: MeshPresence[] }>({ devices: arrayOf(isPresence) }),
   'presence.ping': shape<{ rttMs: number }>({ rttMs: isNumber }),
+  'presence.setKind': isObject,
   'events.subscribe': isObject,
   'profile.read': shape<MeshProfile>({ items: arrayOf(isProfileItem), switches: isProfileSwitches }),
   'profile.write': isProfileWriteResult,

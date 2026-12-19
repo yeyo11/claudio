@@ -25,7 +25,9 @@ use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, en
 use crate::forward::{self, FORWARD_ALPN, Forwarding};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
 use crate::personkey::{self, SealedPersonKey, WrapKey};
-use crate::profile::{self, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item};
+use crate::profile::{
+    self, InitialSwitches, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item,
+};
 use crate::project::{self, Projects, live::PROJECT_ALPN, members::TicketPeer, op::H, sync::Sync};
 use crate::recovery::{self, Kdf};
 use crate::signing::{self, Capability, Signing};
@@ -33,8 +35,8 @@ use crate::state::{KnownAddrs, StateFile, Store};
 use zeroize::Zeroizing;
 
 use crate::wire::{
-    Ctl, DEVICE_ALPN, ENROL_ALPN, Enrol, Id, MAX_UNADMITTED_FRAME, close, read_frame, read_frame_max,
-    write_frame,
+    Ctl, DEVICE_ALPN, DeviceKind, ENROL_ALPN, Enrol, Id, MAX_UNADMITTED_FRAME, close, read_frame,
+    read_frame_max, write_frame,
 };
 
 /// Connections that have not proved anything yet (in the handshake, before their hello or their
@@ -220,6 +222,8 @@ struct Identity {
     cert: Option<DeviceCert>,
     list: Option<DeviceList>,
     known: BTreeMap<String, KnownAddrs>,
+    /// The kind each of my other devices last said it is (`Ctl::Status`)
+    kinds: BTreeMap<String, DeviceKind>,
     port: Option<u16>,
     /// The device id the state file belongs to, known before the core hands the key over
     stored_device: Option<String>,
@@ -249,6 +253,7 @@ impl Identity {
             person: self.list.as_ref().map(|l| l.person().to_string()),
             entries: self.list.as_ref().map(|l| l.entries()).unwrap_or_default(),
             known: self.known.clone(),
+            kinds: self.kinds.clone(),
             port: self.port,
         }
     }
@@ -286,6 +291,7 @@ enum Decision {
         person: Box<SecretKey>,
         with_person_key: bool,
         replaces: Option<String>,
+        takes: Option<InitialSwitches>,
         reply: oneshot::Sender<RpcResult>,
     },
     Deny,
@@ -383,6 +389,7 @@ impl Daemon {
             cert: state.cert.clone(),
             list,
             known: state.known.clone(),
+            kinds: state.kinds.clone(),
             port: state.port,
             stored_device: state.device.clone(),
         };
@@ -513,6 +520,7 @@ impl Daemon {
             "devices.rename" => self.rename(params(p)?, caller).await,
             "presence.list" => Ok(self.presence_list()),
             "presence.ping" => self.ping(params(p)?).await,
+            "presence.setKind" => Ok(self.set_kind(params(p)?)),
             "profile.read" => self.profile_read(),
             "profile.write" => self.profile_write(params(p)?),
             "profile.switches" => Ok(self.profile_switches()),
@@ -1350,6 +1358,7 @@ impl Daemon {
             "withPersonKey": p.with_person_key,
             "replaces": p.replaces,
             "replacesName": replaces_name,
+            "takes": p.takes,
         });
         // The certificate waits for the person's confirmation; refused or expired, so is the request
         let c = match self.confirmation(caller, "enrol", summary, data, Some(expires_ms)).await {
@@ -1364,6 +1373,7 @@ impl Daemon {
             person: c.key.clone(),
             with_person_key: p.with_person_key,
             replaces: p.replaces,
+            takes: p.takes,
             reply,
         };
         let r = match decide.send(approve) {
@@ -1472,9 +1482,9 @@ impl Daemon {
             };
             self.enrolments.lock().unwrap().requests.remove(&remote);
             let outcome = match decision {
-                Some(Decision::Approve { person, with_person_key, replaces, reply }) => {
-                    match self.approve(&remote_pk, &name, addr, &person, with_person_key, replaces.as_deref())
-                    {
+                Some(Decision::Approve { person, with_person_key, replaces, takes, reply }) => {
+                    let how = Approval { with_person_key, replaces: replaces.as_deref(), takes };
+                    match self.approve(&remote_pk, &name, addr, &person, how) {
                         Ok(frame) => {
                             // Signed and in the list whether or not the hand-over below succeeds
                             let _ = reply.send(Ok(json!({"device": remote, "name": name})));
@@ -1528,9 +1538,9 @@ impl Daemon {
         name: &str,
         addr: Option<SocketAddr>,
         person: &SecretKey,
-        with_person_key: bool,
-        replaces: Option<&str>,
+        how: Approval<'_>,
     ) -> Result<Enrol, RpcError> {
+        let Approval { with_person_key, replaces, takes } = how;
         let dev = pk_hex(device);
         let (frame, new_entries) = {
             let mut id = self.id.lock().unwrap();
@@ -1573,6 +1583,7 @@ impl Daemon {
                 issuer,
                 entries,
                 person_key: with_person_key.then(|| sk_hex(person)),
+                takes,
             };
             (frame, added)
         };
@@ -1683,8 +1694,10 @@ impl Daemon {
                 },
                 Ok(Ok(r)) => r,
             };
-        let (cert, issuer, entries, person_key) = match reply {
-            Enrol::Approved { cert, issuer, entries, person_key } => (cert, issuer, entries, person_key),
+        let (cert, issuer, entries, person_key, takes) = match reply {
+            Enrol::Approved { cert, issuer, entries, person_key, takes } => {
+                (cert, issuer, entries, person_key, takes)
+            }
             Enrol::Denied { reason } => bail!("denied: {reason}"),
             Enrol::Request { .. } => bail!("unexpected request"),
         };
@@ -1727,6 +1740,13 @@ impl Daemon {
             });
             self.persist(&id);
         }
+        // What the person chose on the approving device becomes this device's first switches,
+        // before the core starts the profile here (decision 1.8 A)
+        if let Some(t) = &takes {
+            let mut prof = self.profile.lock().unwrap();
+            prof.switches.take(t);
+            self.save_profile(&prof);
+        }
         *self.enrolling.lock().unwrap() = Enrolling::Idle;
         if person_sk.is_some() {
             self.emit_keys();
@@ -1747,10 +1767,10 @@ impl Daemon {
 
     fn presence_list(&self) -> Value {
         // Read apart from `peers`: the lock order is `peers` then `id`
-        let (me, view, known) = {
+        let (me, view, known, kinds) = {
             let id = self.id.lock().unwrap();
             let Some(list) = &id.list else { return json!({"devices": []}) };
-            (id.me(), list.view(), id.known.clone())
+            (id.me(), list.view(), id.known.clone(), id.kinds.clone())
         };
         let peers = self.peers.lock().unwrap();
         let seen = self.last_seen.lock().unwrap();
@@ -1765,6 +1785,8 @@ impl Daemon {
                 let st = p.map(|_| self.fwd.peer_status(&d.device)).unwrap_or_default();
                 json!({
                     "apiVersion": st.api,
+                    // What it said it is, now or the last time it was on
+                    "kind": st.kind.or_else(|| kinds.get(&d.device).copied()),
                     "capacity": st.capacity.as_ref().map(|c| c.to_json()),
                     "device": d.device,
                     "name": d.name,
@@ -1779,6 +1801,12 @@ impl Daemon {
             })
             .collect();
         json!({"devices": devices})
+    }
+
+    /// `presence.setKind`: this device's kind, as its core detected it, for my other devices' marks.
+    fn set_kind(&self, p: SetKindParams) -> Value {
+        self.fwd.set_kind(p.kind);
+        json!({})
     }
 
     /// A round trip to one of my devices; one that is not connected is answered at once.
@@ -2376,7 +2404,16 @@ impl Daemon {
             Ctl::ProfileSummary { authors, has_key } => self.on_profile_summary(device, authors, has_key),
             Ctl::ProfileOps { ops } => self.on_profile_ops(device, ops),
             Ctl::ProfileKey { key } => self.on_profile_key(device, key),
-            Ctl::Status { api, capacity } => self.fwd.set_peer_status(device, api, capacity),
+            Ctl::Status { api, capacity, kind } => {
+                self.fwd.set_peer_status(device, forward::PeerStatus { api, capacity, kind });
+                if let Some(k) = kind {
+                    let mut id = self.id.lock().unwrap();
+                    if id.kinds.get(device) != Some(&k) {
+                        id.kinds.insert(device.to_string(), k);
+                        self.persist(&id);
+                    }
+                }
+            }
             Ctl::Hello { .. } => {}
         }
     }
@@ -2923,6 +2960,21 @@ struct ApproveParams {
     #[serde(default)]
     with_person_key: bool,
     replaces: Option<String>,
+    /// What the new device takes from the profile: its first switches; the defaults when absent
+    takes: Option<InitialSwitches>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetKindParams {
+    kind: DeviceKind,
+}
+
+/// How the person approved a new device, beyond the code: what it is handed and what it takes.
+struct Approval<'a> {
+    with_person_key: bool,
+    replaces: Option<&'a str>,
+    takes: Option<InitialSwitches>,
 }
 
 #[derive(Deserialize)]

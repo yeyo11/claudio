@@ -24,6 +24,7 @@ const device = (name: string, extra: Partial<MyDevice> = {}): MyDevice => ({
   apiVersion: { current: API_VERSION, min: API_VERSION },
   serves: true,
   fit: 'ok',
+  kind: null,
   ...extra,
 });
 

@@ -2,14 +2,14 @@
 
 use anyhow::{Result, bail};
 use iroh::endpoint::SendStream;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::capacity::Capacity;
 use crate::devlist::Entry;
 use crate::forward::ApiRange;
 use crate::keys::{DeviceCert, hexb};
-use crate::profile::Op;
+use crate::profile::{InitialSwitches, Op};
 use crate::state::KnownAddrs;
 
 /// Device to device: admission, the device list, address hints, the heartbeat and the profile.
@@ -78,7 +78,31 @@ pub enum Ctl {
     Status {
         api: Option<ApiRange>,
         capacity: Option<Capacity>,
+        /// What kind of machine the sender is, as its core detected it. Added after the first
+        /// release: a daemon of before reads the frame without it (postcard ignores what follows a
+        /// value), and a frame of before reads here as `None` ([`trailing`]).
+        #[serde(default, deserialize_with = "trailing")]
+        kind: Option<DeviceKind>,
     },
+}
+
+/// What kind of machine a device is: what its mark draws on the person's other devices. Its core
+/// detects it (`CLAUDIO_DEVICE_KIND`, the headless profile, a battery, the desktop app) and says it
+/// with `presence.setKind`; the daemon sends it with its status.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Desktop,
+    Laptop,
+    Server,
+}
+
+/// A field appended to the end of a frame after a release. postcard is not self-describing, so a
+/// frame of an older daemon simply ends before the field: reading it fails at the end of the input,
+/// and that reads as `None`. So does a value this build does not know (a kind added later), rather
+/// than refusing the whole frame and with it the session. Only for the last field of a frame.
+pub fn trailing<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(Option::<T>::deserialize(d).unwrap_or(None))
 }
 
 /// A device id, hex in memory and 32 raw bytes on the wire.
@@ -99,6 +123,11 @@ pub enum Enrol {
         entries: Vec<Entry>,
         /// The person key, hex, when the person chose to hand it to the new device
         person_key: Option<String>,
+        /// What the new device takes from the profile, as the person chose on the approving device
+        /// (its initial switches). Last, and read as [`trailing`]: a new device of before ignores
+        /// it, and an approval of before reads as `None` (the defaults).
+        #[serde(default, deserialize_with = "trailing")]
+        takes: Option<InitialSwitches>,
     },
     Denied {
         reason: String,
@@ -154,6 +183,85 @@ mod tests {
         let b = postcard::to_allocvec(&id).unwrap();
         assert_eq!(b.len(), 33);
         assert_eq!(postcard::from_bytes::<Id>(&b).unwrap(), id);
+    }
+
+    /// The frames as the first release wrote them, before the fields read as [`trailing`]
+    #[derive(Serialize, Deserialize, Debug)]
+    enum OldCtl {
+        Hello { cert: DeviceCert },
+        Entries { entries: Vec<Entry> },
+        Addrs { mine: KnownAddrs, book: Vec<(Id, KnownAddrs)> },
+        Ping { n: u64 },
+        Pong { n: u64 },
+        ProfileSummary { authors: Vec<(Id, u64, Id)>, has_key: bool },
+        ProfileOps { ops: Vec<Op> },
+        ProfileKey { key: Id },
+        Status { api: Option<ApiRange>, capacity: Option<Capacity> },
+    }
+
+    #[allow(clippy::large_enum_variant)]
+    #[derive(Serialize, Deserialize, Debug)]
+    enum OldEnrol {
+        Request { device_name: String },
+        Approved { cert: DeviceCert, issuer: DeviceCert, entries: Vec<Entry>, person_key: Option<String> },
+        Denied { reason: String },
+    }
+
+    #[test]
+    fn a_status_carries_the_kind_and_old_and_new_daemons_read_each_others() {
+        let api = Some(ApiRange { current: 3, min: 2 });
+        let new = postcard::to_allocvec(&Ctl::Status { api, capacity: None, kind: Some(DeviceKind::Laptop) })
+            .unwrap();
+        match postcard::from_bytes::<Ctl>(&new).unwrap() {
+            Ctl::Status { kind, api: a, .. } => assert_eq!((kind, a), (Some(DeviceKind::Laptop), api)),
+            f => panic!("{f:?}"),
+        }
+        // A daemon of before reads the new frame and leaves the kind
+        match postcard::from_bytes::<OldCtl>(&new).unwrap() {
+            OldCtl::Status { api: a, capacity } => assert_eq!((a, capacity), (api, None)),
+            f => panic!("{f:?}"),
+        }
+        // A frame of before reads here without a kind, and does not close the session
+        let old = postcard::to_allocvec(&OldCtl::Status { api, capacity: None }).unwrap();
+        match postcard::from_bytes::<Ctl>(&old).unwrap() {
+            Ctl::Status { kind, api: a, .. } => assert_eq!((kind, a), (None, api)),
+            f => panic!("{f:?}"),
+        }
+        // A kind added after this build reads as unknown, not as a broken frame
+        let mut later = old.clone();
+        later.extend_from_slice(&[1, 9]);
+        assert!(matches!(postcard::from_bytes::<Ctl>(&later).unwrap(), Ctl::Status { kind: None, .. }));
+        assert_eq!(serde_json::to_value(DeviceKind::Server).unwrap(), serde_json::json!("server"));
+    }
+
+    #[test]
+    fn an_approval_carries_what_the_new_device_takes_and_stays_readable_both_ways() {
+        let person = iroh::SecretKey::generate();
+        let cert = DeviceCert::issue(&person, &iroh::SecretKey::generate().public(), "new");
+        let issuer = DeviceCert::issue(&person, &iroh::SecretKey::generate().public(), "old");
+        let takes = InitialSwitches {
+            plugins: false,
+            mcp_servers: true,
+            user_files: true,
+            settings: false,
+            claudio_settings: true,
+        };
+        let new = postcard::to_allocvec(&Enrol::Approved {
+            cert: cert.clone(),
+            issuer: issuer.clone(),
+            entries: vec![],
+            person_key: None,
+            takes: Some(takes.clone()),
+        })
+        .unwrap();
+        assert!(
+            matches!(postcard::from_bytes::<Enrol>(&new).unwrap(), Enrol::Approved { takes: Some(t), .. } if t == takes)
+        );
+        assert!(matches!(postcard::from_bytes::<OldEnrol>(&new).unwrap(), OldEnrol::Approved { .. }));
+        let old =
+            postcard::to_allocvec(&OldEnrol::Approved { cert, issuer, entries: vec![], person_key: None })
+                .unwrap();
+        assert!(matches!(postcard::from_bytes::<Enrol>(&old).unwrap(), Enrol::Approved { takes: None, .. }));
     }
 
     #[tokio::test]
