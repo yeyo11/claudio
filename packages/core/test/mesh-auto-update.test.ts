@@ -32,7 +32,7 @@ const device = (name: string, extra: Partial<MyDevice> = {}): MyDevice => ({
   sinceMs: 1,
   lastSeenMs: 1,
   rttMs: 1,
-  apiVersion: { current: API_VERSION, min: API_VERSION },
+  kind: null, apiVersion: { current: API_VERSION, min: API_VERSION },
   serves: true,
   fit: 'ok',
   ...extra,
