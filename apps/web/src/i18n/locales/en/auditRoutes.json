@@ -35,6 +35,7 @@
   "DELETE /projects/:id/documents/file": "Delete a document",
   "DELETE /projects/:id/evals/:name": "Remove an eval file",
   "DELETE /projects/:id/sharing": "Leave a shared project",
+  "DELETE /projects/:id/sharing/invites/:person": "Revoke a pending invite",
   "DELETE /projects/:id/sharing/members/:person": "Remove a member from a shared project",
   "DELETE /projects/:id/state": "Purge everything Claude Code keeps about a project",
   "DELETE /projects/:id/team/:agent": "Take a member off the team",

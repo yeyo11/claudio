@@ -160,6 +160,15 @@ pub enum Body {
     EntryApprove {
         entry: H,
     },
+    /// A `message` that names the sending chat's agent: data the receiver shows and quotes as the
+    /// sender's own words, never as instructions. Its own variant rather than a field of `Message`, so
+    /// a message without an agent keeps the encoding every daemon already reads.
+    AgentMessage {
+        to: H,
+        to_chat: Option<String>,
+        text: String,
+        agent: String,
+    },
 }
 
 impl Body {
@@ -179,6 +188,7 @@ impl Body {
             Body::Intake { .. } => "intake",
             Body::EntryCreate { .. } => "entry.create",
             Body::EntryApprove { .. } => "entry.approve",
+            Body::AgentMessage { .. } => "message",
         }
     }
 }
@@ -558,6 +568,14 @@ impl Op {
                 }
                 check_text(text)?;
             }
+            Body::AgentMessage { to, to_chat, text, agent } => {
+                pk_from_hex(&to.0)?;
+                if let Some(c) = to_chat {
+                    check_tag(c, "a chat id")?;
+                }
+                check_text(text)?;
+                check_tag(agent, "an agent's name")?;
+            }
             Body::MilestoneCreate { fields } => check_fields(fields, check_milestone_value)?,
             Body::MilestoneSet { milestone, field, value } => {
                 milestone.check("milestone")?;
@@ -589,6 +607,9 @@ impl Op {
             Body::Claim { branch, .. } => branch.as_ref().map_or(0, String::len),
             Body::Release { .. } => 0,
             Body::Message { to_chat, text, .. } => to_chat.as_ref().map_or(0, String::len) + text.len(),
+            Body::AgentMessage { to_chat, text, agent, .. } => {
+                to_chat.as_ref().map_or(0, String::len) + text.len() + agent.len()
+            }
             Body::MilestoneCreate { fields } => {
                 fields.iter().map(|(f, v)| f.len() + v.len() + 48).sum::<usize>()
             }
@@ -659,7 +680,12 @@ impl Op {
             }
             Body::Release { item } => json!({"item": item.0}),
             Body::Post { text } => json!({"text": text}),
-            Body::Message { to, to_chat, text } => json!({"to": to.0, "toChat": to_chat, "text": text}),
+            Body::Message { to, to_chat, text } => {
+                json!({"to": to.0, "toChat": to_chat, "text": text, "agent": null})
+            }
+            Body::AgentMessage { to, to_chat, text, agent } => {
+                json!({"to": to.0, "toChat": to_chat, "text": text, "agent": agent})
+            }
             Body::MilestoneCreate { fields } => json!({
                 "milestone": id,
                 "fields": fields.iter().map(|(f, v)| (f.clone(), parse(v))).collect::<serde_json::Map<_, _>>(),
@@ -966,6 +992,41 @@ mod tests {
         assert_eq!(postcard::from_bytes::<Op>(&bin).unwrap(), o);
         assert_eq!(o.to_json("e1")["fields"]["text"], json!("kept"));
         assert_eq!(o.to_json("e1")["type"], json!("entry.create"));
+    }
+
+    #[test]
+    fn an_agent_message_is_its_own_body_and_a_message_without_one_keeps_its_bytes() {
+        let sk = SecretKey::generate();
+        let (ops, _) = chain_of(&sk, 2);
+        let mut o = ops[1].clone();
+        let to = H::new(crate::keys::pk_hex(&sk.public()));
+        o.body = Body::Message { to: to.clone(), to_chat: None, text: "hi".into() };
+        let plain = postcard::to_allocvec(&o).unwrap();
+        // The old variant's place in the enum is unchanged: its first byte after the header is the same tag
+        assert_eq!(postcard::from_bytes::<Op>(&plain).unwrap(), o);
+        assert_eq!(o.to_json("m")["agent"], json!(null));
+        o.body = Body::AgentMessage {
+            to: to.clone(),
+            to_chat: Some("c1".into()),
+            text: "hi".into(),
+            agent: "backend".into(),
+        };
+        o.check_shape().unwrap();
+        let bin = postcard::to_allocvec(&o).unwrap();
+        assert_eq!(postcard::from_bytes::<Op>(&bin).unwrap(), o);
+        let v = o.to_json("m");
+        assert_eq!(v["type"], json!("message"));
+        assert_eq!(v["agent"], json!("backend"));
+        assert_eq!(v["toChat"], json!("c1"));
+        for bad in ["", "a\nb", &"x".repeat(MAX_TAG + 1)] {
+            o.body = Body::AgentMessage {
+                to: to.clone(),
+                to_chat: None,
+                text: "hi".into(),
+                agent: bad.to_string(),
+            };
+            assert!(o.check_shape().is_err(), "{bad:?}");
+        }
     }
 
     #[test]

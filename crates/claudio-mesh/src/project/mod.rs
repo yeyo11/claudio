@@ -529,6 +529,16 @@ impl Project {
         (op, id)
     }
 
+    /// A device that joins writes its certificate at once, so the members (the owner's list of pending
+    /// invites first) see it joined before it writes anything else. Nothing for a device that has a log.
+    fn announce_device(&mut self, me: &Me, now: u64, rep: &mut Ingest) -> Result<(), RpcError> {
+        if self.logs.contains_key(&me.device) || self.chain.role_now(&me.person).is_none() {
+            return Ok(());
+        }
+        let (op, _) = self.sign_op(me, None, Body::Device { cert: me.cert.clone() }, now);
+        self.take_own(op, rep)
+    }
+
     fn take_own(&mut self, op: Op, rep: &mut Ingest) -> Result<(), RpcError> {
         let r = self.ingest(vec![op]);
         if let Some(e) = r.refused.first() {
@@ -862,8 +872,12 @@ impl Project {
                 },
                 AppendReq::Release { item } => Body::Release { item: H::new(self.item_param(&item)?) },
                 AppendReq::Post { text } => Body::Post { text },
-                AppendReq::Message { to, to_chat, text } => {
-                    Body::Message { to: H::new(id_param(&to, "to")?), to_chat, text }
+                AppendReq::Message { to, to_chat, text, agent } => {
+                    let to = H::new(id_param(&to, "to")?);
+                    match agent {
+                        Some(agent) => Body::AgentMessage { to, to_chat, text, agent },
+                        None => Body::Message { to, to_chat, text },
+                    }
                 }
                 AppendReq::MilestoneCreate { fields } => Body::MilestoneCreate {
                     fields: fields.into_iter().map(|(f, v)| (f, v.to_string())).collect(),
@@ -1105,6 +1119,9 @@ pub enum AppendReq {
         #[serde(default, rename = "toChat")]
         to_chat: Option<String>,
         text: String,
+        /// The sending chat's agent, as Claudio names it: an `AgentMessage` op; without it, a `Message`
+        #[serde(default)]
+        agent: Option<String>,
     },
     #[serde(rename = "member.remove")]
     MemberRemove { person: String },
@@ -1258,12 +1275,17 @@ impl AppendReq {
                 p.item_param(item)?;
             }
             AppendReq::Post { text } => check_len(text)?,
-            AppendReq::Message { to, to_chat, text } => {
+            AppendReq::Message { to, to_chat, text, agent } => {
                 pk_from_hex(&id_param(to, "to")?).map_err(bad)?;
                 if let Some(c) = to_chat
                     && (c.is_empty() || c.len() > op::MAX_TAG || c.chars().any(char::is_control))
                 {
                     return Err(RpcError::params("toChat: 1 to 256 bytes, no control characters"));
+                }
+                if let Some(a) = agent
+                    && (a.is_empty() || a.len() > op::MAX_TAG || a.chars().any(char::is_control))
+                {
+                    return Err(RpcError::params("agent: 1 to 256 bytes, no control characters"));
                 }
                 check_len(text)?;
             }
@@ -1660,7 +1682,8 @@ impl Projects {
         let entries = opened.chain.canonical_entries();
         if let Some(proj) = self.map.get_mut(&id) {
             // Joined already (another invite, or the owner's own device): take what the ticket adds
-            let rep = proj.merge_entries(entries);
+            let mut rep = proj.merge_entries(entries);
+            proj.announce_device(me, now, &mut rep)?;
             for peer in opened.ticket.peers {
                 if !proj.meta.peers.iter().any(|x| x.device == peer.device) {
                     proj.meta.peers.push(peer);
@@ -1680,7 +1703,9 @@ impl Projects {
             clock.observe(e.at, now);
         }
         let meta = Meta { v: 1, remote, peers: opened.ticket.peers.clone(), clock, joined_ms: now };
-        let proj = Project::new(opened.chain, meta, Some(disk));
+        let mut proj = Project::new(opened.chain, meta, Some(disk));
+        let mut rep = Ingest::default();
+        proj.announce_device(me, now, &mut rep)?;
         proj.persist_meta();
         let answer = proj.summary_json(Some(&me.person));
         let changed = Changed {
@@ -1688,7 +1713,7 @@ impl Projects {
             hash: proj.hash(),
             items: Vec::new(),
             rebuilt: false,
-            ops: Vec::new(),
+            ops: rep.added,
             entries: Vec::new(),
         };
         self.map.insert(id, proj);

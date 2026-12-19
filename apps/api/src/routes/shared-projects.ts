@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Core } from '@claudio/core';
-import type { ForYouPage, JoinSharedProjectResult, SharedProject, SharedProjectApproval, SharedProjectIntake, SharedProjectInvite, SharedProjectTicket, SharedProjectView } from '@claudio/shared';
+import type { ForYouPage, JoinSharedProjectResult, SharedProject, SharedProjectApproval, SharedProjectIntake, SharedProjectInvite, SharedProjectInvites, SharedProjectTicket, SharedProjectView } from '@claudio/shared';
 import { meshErrors } from './me.ts';
 
 /*
@@ -35,6 +35,14 @@ export const sharedProjectRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
     const invite: SharedProjectInvite = await shared.invite(req.params.id, req.body);
     return reply.status(201).send(invite);
   });
+
+  // The owner's invites nobody redeemed yet, issued on this device, and taking one back
+  app.get<{ Params: { id: string } }>('/projects/:id/sharing/invites', (req): Promise<SharedProjectInvites> => shared.invites(req.params.id));
+
+  app.delete<{ Params: { id: string; person: string } }>(
+    '/projects/:id/sharing/invites/:person',
+    (req): Promise<SharedProject> => shared.revokeInvite(req.params.id, req.params.person),
+  );
 
   app.patch<{ Params: { id: string; person: string }; Body: unknown }>(
     '/projects/:id/sharing/members/:person',

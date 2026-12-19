@@ -191,6 +191,8 @@ core's own a plain `code`.
 | POST | `/projects/:id/sharing` | `{ remote? }`: shares the project through a git remote of its repository and sends its items as the first ops; `201` with the shared project. `409 no-remote`, `already-shared`, `mesh-no-person-key` |
 | DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. `409 owner` for the owner |
 | POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only |
+| GET | `/projects/:id/sharing/invites` | The owner's invites issued on this device that nobody redeemed and that have not expired, one per person, soonest to expire first |
+| DELETE | `/projects/:id/sharing/invites/:person` | The owner revokes a pending invite: the invitee is removed from the membership chain, since a signed ticket cannot be voided; `409 invite-redeemed` once they joined |
 | PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |
 | DELETE | `/projects/:id/sharing/members/:person` | The owner removes a member; their later operations no longer count |
 | GET | `/projects/:id/sharing/intake` | `{ projectId, policy, mine, mayCreate }`: the owner's intake policy (who creates items, who they arrive assigned to) and this person's own intake (`manual`, `flow` or `agent`, and the device that acts) |
@@ -233,6 +235,9 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | POST | `/chats/:id/mesh/posts` | `{ text }`: a post to the channel; `201` with `{ op }` |
 | GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
 | PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
+| GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
+| GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&trackerSync=`: the channel's posts, newest first, with their authors; the tracker-sync posts only with `trackerSync=true` |
+| GET | `/projects/:id/sharing/messages` | `?limit=&cursor=`: the messages sent to this person, or by them, without a chat, newest first, with the sending agent's name |
 
 ## Servers
 
