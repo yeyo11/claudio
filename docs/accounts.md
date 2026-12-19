@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-18T09:00:00Z
 tags:
     - accounts
     - rotation
@@ -628,7 +628,17 @@ tell a refused credential from an unreachable network. The four raw answers are 
   turn its row kept, word for word (`ChatManager.replayLastTurn` with the stored turn); only a wait
   that kept none (opened by an older Claudio, or after the restart, when the chat no longer knows
   its turn) sends the nudge (`LIMIT_CONTINUE_TEXT`): the CLI's session has the person's last
-  message.
+  message. A chat a restart left at its limit with no wait or move recorded since its last execution
+  began (the process stopped between the two) gets its decision when the rotation recovers, without
+  announcing the limit again; one whose wait ended keeps that end
+  ([limit-authority](plans/limit-authority.md), I3).
+- **A refusal that passes by itself never ends a wait** ([decision](decisions/limit-refusals-that-pass.md)).
+  A full run slot, short memory, a place kept for a person and a session its last process is still
+  letting go of (`SessionHeldRefusal`, 409 `session-held`) keep the wait's claim as its back-off: it
+  says why once and looks again a claim (2 min) later, until `maxWaitHours` of refusals. A move at the
+  limit refused this way opens a wait that says another account has room but the turn cannot start
+  yet. Before 2026-12-18 the session refusal ended the wait `failed` and the chat sat at its limit
+  overnight with three accounts free ([incident](reports/limit-no-rotation-2026-12-17.md)).
 - **The replay count** (`MAX_LIMIT_REPLAYS`, one per execution) counts replays that landed on no new
   account, between two turns that went through. A turn that completes without error resets it, and a
   move to another account is never counted nor held back by it: `chooseNext` passes over every
@@ -1079,4 +1089,4 @@ routes, a chat's token refused).
 
 ## Related
 
-[[decisions/get-usage-control-request.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[pinned-chat-rotation.md]] · [[plans/claude-only-fork.md]] · [[plans/rotation-auth-fixes.md]] · [[plans/workflow-engine-limits.md]] · [[orchestrations.md]] · [[reports/accounts-a0.md]] · [[providers.md]] · [[claudio-mcp-server.md]] · [[desktop.md]] · [[deploy.md]]
+[[decisions/get-usage-control-request.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[pinned-chat-rotation.md]] · [[plans/claude-only-fork.md]] · [[plans/rotation-auth-fixes.md]] · [[plans/workflow-engine-limits.md]] · [[orchestrations.md]] · [[reports/accounts-a0.md]] · [[providers.md]] · [[claudio-mcp-server.md]] · [[desktop.md]] · [[deploy.md]] · [[plans/limit-authority.md]] · [[decisions/limit-refusals-that-pass.md]] · [[reports/limit-no-rotation-2026-12-17.md]]

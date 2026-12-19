@@ -32,6 +32,10 @@
 //
 // SIGINT ends an open turn with `error_during_execution` and keeps the process, and ends an idle
 // process with exit code 0, as the CLI does
+//
+// $FAKE_CLAUDE_TERM_LINGER_MS makes SIGTERM take that long to end the process, as the real CLI does
+// while it winds down its MCP servers and background work: a parked CLI outlived its killed wrapper
+// for that long, and a resume in between was refused as a second process on the session
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -75,6 +79,8 @@ process.on('SIGINT', () => {
   pending = null;
   out({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 1, ...figures() });
 });
+const termLinger = Number(process.env.FAKE_CLAUDE_TERM_LINGER_MS ?? 0);
+if (termLinger > 0) process.on('SIGTERM', () => setTimeout(() => process.exit(143), termLinger));
 // Like the CLI (2.1.278), `--session-id` names the session, a fork's copy included; a fork given no
 // id makes up its own, and a plain resume keeps the one it resumes
 const sessionId = flag('--session-id') ?? (args.includes('--fork-session') ? randomUUID() : (flag('--resume') ?? randomUUID()));

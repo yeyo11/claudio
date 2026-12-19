@@ -64,9 +64,31 @@ export class QueueYieldRefusal extends ChatRefusal {
 }
 
 /**
- * A refusal that clears by itself within moments: a run slot, the machine's memory, a place kept for
- * a person. A caller that can wait tries again; anything else is a failure to report.
+ * The chat's session is still driven by a CLI process the chat does not hold: most often its own last
+ * one, stopped a moment ago and still winding down its MCP servers and background work. A second
+ * process would carry the same conversation on beside it, so the start is refused; the process ends
+ * within seconds, so it passes like a full slot does (the incident of 2026-12-17 in
+ * docs/reports/limit-no-rotation-2026-12-17.md: taken as final, it ended a wait for good).
  */
-export function isTransientRefusal(err: unknown): err is RunSlotRefusal | MemoryRefusal | QueueYieldRefusal {
-  return err instanceof RunSlotRefusal || err instanceof MemoryRefusal || err instanceof QueueYieldRefusal;
+export class SessionHeldRefusal extends ChatRefusal {
+  readonly code = 'session-held';
+  constructor(
+    readonly sessionId: string,
+    readonly holders: readonly number[],
+  ) {
+    super(
+      `session ${sessionId} is still running in process ${holders.join(', ')}, which this chat does not track; ` +
+        'a second process would carry on the same conversation beside it. Wait for it to finish, or stop it first.',
+      409,
+    );
+  }
+}
+
+/**
+ * A refusal that clears by itself within moments: a run slot, the machine's memory, a place kept for
+ * a person, a session another process is still letting go of. A caller that can wait tries again;
+ * anything else is a failure to report.
+ */
+export function isTransientRefusal(err: unknown): err is RunSlotRefusal | MemoryRefusal | QueueYieldRefusal | SessionHeldRefusal {
+  return err instanceof RunSlotRefusal || err instanceof MemoryRefusal || err instanceof QueueYieldRefusal || err instanceof SessionHeldRefusal;
 }

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-15T14:00:00Z
-updated_at: 2026-12-05T23:09:11Z
+updated_at: 2026-12-18T09:00:00Z
 tags:
     - decision
     - spike
@@ -368,9 +368,17 @@ same call freed the prefix and the next 18 KB answer landed at the new end.
 - Scopes make the launcher restartable at will (S4); without a user manager the fallback gives up
   the cgroup guarantee.
 
+**The CLI's pid (2026-12-18).** The wrapper writes the CLI's pid just after starting it, so a single
+look at spawn time nearly always missed it, and a wrapper killed by a stop then closed the process
+while its CLI was still winding down: the chat read stopped and its replay at a usage limit was
+refused as a second process on the session ([incident](../reports/limit-no-rotation-2026-12-17.md)).
+The pid is now read again on each line the CLI writes until known, and a CLI orphaned by its wrapper
+is still accepted when it started after the wrapper, so `close` waits for the CLI
+([decision](limit-refusals-that-pass.md)).
+
 **Still open.** The stdout-to-transcript ratio, several simultaneous pending prompts, and the
 container's `setsid` path. S3 is closed (above).
 
 ## Related
 
-[[plans/survive-restarts.md]] · [[plans/process-isolation.md]] · [[cli-surfaces.md]] · [[providers.md]] · [[security-model.md]] · [[desktop.md]] · [[decisions/get-usage-control-request.md]]
+[[plans/survive-restarts.md]] · [[plans/process-isolation.md]] · [[cli-surfaces.md]] · [[providers.md]] · [[security-model.md]] · [[desktop.md]] · [[decisions/get-usage-control-request.md]] · [[decisions/limit-refusals-that-pass.md]] · [[reports/limit-no-rotation-2026-12-17.md]]

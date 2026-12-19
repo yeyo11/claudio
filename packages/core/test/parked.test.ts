@@ -15,7 +15,7 @@ import { ParkedProcess } from '../src/parked/process.ts';
 import { hasUserManager, ParkedProcesses } from '../src/parked/registry.ts';
 import { CliProcessStore } from '../src/parked/store.ts';
 import { PARKED_FILES, shellQuote } from '../src/parked/wrapper.ts';
-import { processEntry } from '../src/processes.ts';
+import { processEntry, processTable, terminateTree } from '../src/processes.ts';
 import { tempConfig } from './helpers.ts';
 
 // Layer 2 of docs/plans/survive-restarts.md (t3): a CLI started detached under the parked wrapper,
@@ -458,4 +458,67 @@ test('a start with parking switched off stops what a gone server left parked mid
   await before.stopAll(500);
   await after.stopAll(500);
   db.close();
+});
+
+// ---------- the incident of 2026-12-17 (docs/reports/limit-no-rotation-2026-12-17.md) ----------
+
+/** Runs `body` with the fake CLI taking `ms` to end on SIGTERM, as the real one does while it winds down */
+async function lingering<T>(ms: number, body: () => Promise<T>): Promise<T> {
+  const saved = process.env.FAKE_CLAUDE_TERM_LINGER_MS;
+  process.env.FAKE_CLAUDE_TERM_LINGER_MS = String(ms);
+  try {
+    return await body();
+  } finally {
+    if (saved === undefined) delete process.env.FAKE_CLAUDE_TERM_LINGER_MS;
+    else process.env.FAKE_CLAUDE_TERM_LINGER_MS = saved;
+  }
+}
+
+test("a parked process closes only once its CLI is gone, when its tree is stopped and nobody asked for the CLI's pid before", async () => {
+  await lingering(1500, async () => {
+    const r = rig();
+    const { parked, send, results } = launch(r.registry(), r.dataDir);
+    send('hello');
+    await until(results, (rs) => rs.length === 1, 'the turn');
+    // Read straight from the file: asking `parked.cli()` here would learn it for the process, which
+    // is what the server never did before the incident
+    const cliPid = Number(readFileSync(join(parked.dir, PARKED_FILES.pid), 'utf8').trim());
+    const closed = once(parked, 'close');
+    // What a chat's stop does: the tree, descendants first, then the wrapper, which dies at once
+    const table = processTable();
+    const root = table.find((p) => p.pid === parked.pid);
+    assert.ok(root, 'the wrapper is running');
+    terminateTree(root, table, 5000);
+    await closed;
+    assert.equal(processEntry(cliPid), null, 'the CLI was still running when its process said it closed');
+    assert.equal(r.store.get(parked.id), null);
+  });
+});
+
+test('a parked chat stopped while its CLI winds down can be written to again at once: no second process is refused on the session', async () => {
+  await lingering(1500, async () => {
+    const config = { ...tempConfig(), claudeBin: FAKE, parked: { handoverSeconds: 300, scopes: false } };
+    const db = new Db(config);
+    const runs = new ChatManager(config, db);
+    try {
+      const chat = runs.start({ prompt: 'first', cwd: config.workspaceDir });
+      const id = chat.id;
+      await until(() => runs.get(id)?.status, (s) => s === 'idle', 'the first turn');
+      runs.stop(id);
+      await until(() => runs.get(id)?.status, (s) => s === 'stopped', 'the stop');
+      // The limit path does this the moment the chat reads stopped: on 2026-12-17 it was refused,
+      // because the CLI of the stopped process was still on the session
+      assert.doesNotThrow(() => runs.sendMessage(id, 'second'));
+      await until(() => runs.get(id), (c) => c?.status === 'idle' && c.executions.length >= 2, 'the second turn');
+      // Stopped here, not left to `stopAll`, which lets a parked CLI run on for the next server
+      const second = runs.parked.held()[0];
+      assert.ok(second instanceof ParkedProcess);
+      const closed = once(second, 'close');
+      runs.stop(id);
+      await closed;
+    } finally {
+      await runs.stopAll(500);
+      db.close();
+    }
+  });
 });

@@ -242,3 +242,60 @@ test('the reset a limit failure recorded survives in the executions that name th
     { account: 'a', at: Date.parse('2026-11-12T15:25:50.000Z'), until: Date.parse('2026-11-12T17:00:00.000Z') },
   ]);
 });
+
+// ---------- docs/plans/limit-authority.md, case M2: a restart between a limit and its decision ----------
+
+test('a chat a restart left at its limit before anything decided about it opens its wait at start-up and goes on by itself', async () => {
+  const work: ChatWork = { subjectKind: 'flow_run', subjectId: 'run-missed' };
+  const first = boot({ work });
+  let id = '';
+  try {
+    // The process stops between the turn's death and its wait: nothing listens for the limit
+    await first.rotation.close();
+    id = await first.limited();
+    assert.equal(first.chats.atLimit(id), true);
+    assert.equal(first.db.providerMoves({ chatId: id }).length, 0, 'no decision was taken before the restart');
+  } finally {
+    first.close();
+  }
+
+  const second = boot({ config: first.config, work });
+  try {
+    await second.chats.restore(new SessionStore(first.config));
+    second.skip(2 * HOUR);
+    await second.rotation.recover();
+    await waitFor(() => second.db.providerMoves({ chatId: id }).some((m) => m.state === 'resumed'));
+    await waitFor(() => (second.chats.get(id)?.executions.length ?? 0) >= 2);
+  } finally {
+    second.close();
+  }
+});
+
+test('a chat a restart left at its limit after its wait ended is left as that wait decided', async () => {
+  const work: ChatWork = { subjectKind: 'flow_run', subjectId: 'run-decided' };
+  const first = boot({ work });
+  let id = '';
+  try {
+    id = await first.limited();
+    await waitFor(() => first.db.providerMoves({ chatId: id }).length > 0);
+    const [wait] = first.db.providerMoves({ chatId: id });
+    assert.ok(wait && first.rotation.cancel(wait.id), 'a person stopped waiting');
+  } finally {
+    first.close();
+  }
+
+  const second = boot({ config: first.config, work });
+  try {
+    await second.chats.restore(new SessionStore(first.config));
+    second.skip(2 * HOUR);
+    await second.rotation.recover();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(
+      second.db.providerMoves({ chatId: id }).map((m) => m.state),
+      ['cancelled'],
+      "no new wait over the person's decision",
+    );
+  } finally {
+    second.close();
+  }
+});
