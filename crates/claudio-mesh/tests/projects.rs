@@ -365,3 +365,55 @@ fn the_owners_intake_policy_holds_on_both_sides_and_intakes_and_milestones_trave
     );
     assert_eq!(reason(&e), "no-such-milestone");
 }
+
+/// Spike S2 measured `project.append` of 1,000 ops at 3.4–5.2 s inside the daemon (plan §7.6d): one
+/// write and sync to disk, one signature check and one pass of the projection per op. A call is now
+/// one write and one check of the run, so even a debug build stays well within the loose bound below.
+#[test]
+fn a_thousand_ops_append_fast() {
+    let s = Scratch::new("append-speed");
+    // The data on a real disk, where a sync to disk costs what it costs the person: the scratch
+    // directory may be a tmpfs, which makes one free. The socket stays in the scratch directory,
+    // whose path is short enough for one.
+    let disk = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(s.0.file_name().unwrap());
+    let _ = std::fs::remove_dir_all(&disk);
+    std::fs::create_dir_all(disk.join("data")).unwrap();
+    std::fs::create_dir_all(s.0.join("J")).unwrap();
+    std::os::unix::fs::symlink(disk.join("data"), s.0.join("J").join("data")).unwrap();
+    struct Gone(std::path::PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _gone = Gone(disk);
+    let mut jose = Node::start(&s, "J");
+    jose.create_person("Jose");
+    let project =
+        jose.call("project.create", json!({"name": "Bulk"}))["project"].as_str().unwrap().to_string();
+    let creates: Vec<Value> = (0..100)
+        .map(|i| json!({"type": "item.create", "fields": {"title": format!("item {i}"), "status": "todo"}}))
+        .collect();
+    let t = Instant::now();
+    let out = jose.call("project.append", json!({"project": project, "ops": creates}));
+    let first = t.elapsed();
+    let items: Vec<String> =
+        out["ops"].as_array().unwrap().iter().map(|o| o["item"].as_str().unwrap().to_string()).collect();
+    let sets: Vec<Value> = (0..900)
+        .map(|i| {
+            json!({"type": "item.set", "item": items[i % items.len()], "field": "note", "value": format!("note {i}")})
+        })
+        .collect();
+    let t = Instant::now();
+    jose.call("project.append", json!({"project": project, "ops": sets}));
+    let second = t.elapsed();
+    eprintln!("TIMING append-100-creates {:.1}", ms(first));
+    eprintln!("TIMING append-900-sets {:.1}", ms(second));
+    let st = jose.call("project.state", json!({"project": project}));
+    assert_eq!(st["items"].as_array().unwrap().len(), 100);
+    assert!(first + second < SECOND, "1,000 ops took {:?}", first + second);
+    // Back from disk after a restart: the one write per call kept every op
+    let hash = st["hash"].clone();
+    jose.restart();
+    assert_eq!(jose.call("project.state", json!({"project": project}))["hash"], hash);
+}

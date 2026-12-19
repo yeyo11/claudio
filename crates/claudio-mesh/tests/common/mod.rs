@@ -398,6 +398,13 @@ impl Node {
         r
     }
 
+    /// Sends a signal (`STOP`, `CONT`, …) to the daemon.
+    pub fn signal(&self, sig: &str) {
+        let pid = self.child.as_ref().expect("running").id();
+        let ok = Command::new("kill").arg(format!("-{sig}")).arg(pid.to_string()).status().unwrap();
+        assert!(ok.success(), "kill -{sig}");
+    }
+
     /// Kill -9: the peers learn it from the heartbeat.
     pub fn kill(&mut self) {
         // Under `sh` the kill reaches the shell; the daemon then stops when its stdin closes

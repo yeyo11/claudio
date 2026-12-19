@@ -19,6 +19,10 @@ const USAGE: &str = "usage: claudio-mesh --socket <path> --data-dir <dir>
   [--heartbeat-ms <ms>]       default 1000
   [--offline-ms <ms>]         default 3000
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
+  [--relay-forward-rate <bytes/s>] forwarded bodies on a relay path are paced to this, so
+                              presence still passes (default 65536; 0: not paced)
+  [--relay-max-body <bytes>]  the largest body forwarded on a relay path (default 4 MiB)
+  [--assume-relayed]          treat every path as a relay path (to try the relay rules on a LAN)
   [--git-sync-ms <ms>|off]    how often shared projects' git refs sync (default 60000)
   [--exit-with-stdin]         stop when stdin closes (the parent is gone)
   [--confirm-key-stdin]       read the confirmation capability, 64 hex characters, as stdin's
@@ -47,6 +51,9 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     let mut git_sync = None;
     let mut confirm_key_stdin = false;
     let mut signature_ttl = None;
+    let mut assume_relayed = false;
+    let mut relay_rate = None;
+    let mut relay_max_body = None;
     let mut i = 1;
     while i < args.len() {
         let flag = args[i].as_str();
@@ -70,6 +77,15 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
                 i += 1;
                 continue;
             }
+            "--assume-relayed" => {
+                assume_relayed = true;
+                i += 1;
+                continue;
+            }
+            "--relay-forward-rate" => {
+                relay_rate = Some(value()?.parse::<u64>().context("--relay-forward-rate")?)
+            }
+            "--relay-max-body" => relay_max_body = Some(value()?.parse::<u64>().context("--relay-max-body")?),
             "--signature-ttl-ms" => {
                 signature_ttl = Some(Duration::from_millis(value()?.parse().context("--signature-ttl-ms")?))
             }
@@ -117,6 +133,13 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     }
     if let Some(m) = forward_max_body {
         cfg.forward_max_body = m;
+    }
+    cfg.assume_relayed = assume_relayed;
+    if let Some(r) = relay_rate {
+        cfg.relay_forward_rate = r;
+    }
+    if let Some(m) = relay_max_body {
+        cfg.relay_max_body = m;
     }
     if let Some(g) = git_sync {
         cfg.git_sync = g;

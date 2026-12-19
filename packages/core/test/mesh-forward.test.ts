@@ -168,7 +168,13 @@ test('a request: refused before the device, answered with a body both ways, brok
       conn.line({ jsonrpc: '2.0', id: conn.first.id, error: { code: -32000, message: 'the device is not connected', data: { reason: 'device-offline' } } });
       return void conn.socket.end();
     }
-    conn.answer({ device: params.device, name: 'B' });
+    // Through a relay the daemon says so: the request is slow, and worth telling the person
+    conn.answer(params.path === '/api/relayed' ? { device: params.device, name: 'B', via: 'relay', slow: true } : { device: params.device, name: 'B' });
+    if (params.path === '/api/relayed') {
+      conn.json(FRAME.HEAD, { status: 200, headers: {} });
+      conn.send(FRAME.END);
+      return void conn.socket.end();
+    }
     if (params.path === '/api/not-serving') {
       conn.json(FRAME.ERROR, { reason: 'not-serving', message: 'no core' });
       return void conn.socket.end();
@@ -198,6 +204,10 @@ test('a request: refused before the device, answered with a body both ways, brok
   const res = await client.request('b'.repeat(64), { method: 'POST', path: '/api/echo', headers: { 'content-type': 'application/octet-stream' }, body: big });
   assert.equal(res.status, 201);
   assert.equal(res.deviceName, 'B');
+  assert.deepEqual([res.via, res.slow], [null, false], 'a daemon that does not say');
+  const relayed = await client.request('b'.repeat(64), { path: '/api/relayed' });
+  assert.deepEqual([relayed.via, relayed.slow], ['relay', true]);
+  await relayed.body.toArray();
   assert.equal(res.headers['content-type'], 'application/octet-stream');
   const back = Buffer.concat(await res.body.toArray());
   assert.ok(back.equals(big), 'the body came back whole');
