@@ -163,8 +163,10 @@ entrada, and "Tú". Strings are in the `me` namespace (`apps/web/src/i18n/locale
 
 ## Known gaps
 
-- **The advanced network settings** (binary path, relay, bind; question 1.9) are not decided and not
-  on the page; `PUT /me/settings` still sets them.
+- **Avanzado** (decision 1.9 A) is a fold at the end of the page with the relay and the access token
+  of the person's own relay ([mesh-daemon.md](mesh-daemon.md#the-persons-own-relay)). The token is
+  write-only: the field stays empty, says it is kept, and "Forget token" removes it. The binary path
+  and the bind addresses are not on the page; `PUT /me/settings` still sets them.
 - Whether a recovery file exists is not known (nothing keeps it), so the page never says "no recovery
   file yet".
 - Deleting a revoked device is local to the device it was deleted on.

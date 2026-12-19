@@ -9,18 +9,23 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use claudio_mesh::daemon::{Config, Daemon, RelayChoice};
+use claudio_mesh::relay::{self, RelayToken};
 use claudio_mesh::rpc;
 use claudio_mesh::signing::Capability;
 
 const USAGE: &str = "usage: claudio-mesh --socket <path> --data-dir <dir>
   [--bind <ip:port>]...       bind these addresses instead of every interface
   [--port <port>]             the UDP port on every interface (default: last one, else any)
-  [--relay n0|off|<url,...>]  relays for devices on other networks (default: n0)
+  [--relay n0|off|<url,...>]  relays for devices on other networks (default: n0, or the
+                              person's own relay with --relay-token-file)
+  [--relay-token-file <path>] the access token of the person's own relay, read once at start;
+                              sent only to relays named by URL, never logged
   [--heartbeat-ms <ms>]       default 1000
   [--offline-ms <ms>]         default 3000
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
   [--relay-forward-rate <bytes/s>] forwarded bodies on a relay path are paced to this, so
-                              presence still passes (default 65536; 0: not paced)
+                              presence still passes (default 65536 through n0's relays, 4194304
+                              through a relay named by URL; 0: not paced)
   [--relay-max-body <bytes>]  the largest body forwarded on a relay path (default 4 MiB)
   [--assume-relayed]          treat every path as a relay path (to try the relay rules on a LAN)
   [--git-sync-ms <ms>|off]    how often shared projects' git refs sync (default 60000)
@@ -43,7 +48,8 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     let mut data_dir = None;
     let mut binds: Vec<SocketAddr> = Vec::new();
     let mut port = None;
-    let mut relay = RelayChoice::N0;
+    let mut relay = None;
+    let mut relay_token = None;
     let mut heartbeat = None;
     let mut offline = None;
     let mut exit_with_stdin = false;
@@ -94,12 +100,14 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
             "--bind" => binds.push(value()?.parse().context("--bind")?),
             "--port" => port = Some(value()?.parse::<u16>().context("--port")?),
             "--relay" => {
-                relay = match value()?.as_str() {
+                relay = Some(match value()?.as_str() {
                     "n0" => RelayChoice::N0,
                     "off" => RelayChoice::Off,
                     urls => RelayChoice::Custom(urls.split(',').map(str::to_string).collect()),
-                }
+                })
             }
+            // Read at once, so a missing or unreadable file stops the start with its own error
+            "--relay-token-file" => relay_token = Some(RelayToken::read(std::path::Path::new(&value()?))?),
             "--heartbeat-ms" => {
                 heartbeat = Some(Duration::from_millis(value()?.parse().context("--heartbeat-ms")?))
             }
@@ -124,7 +132,10 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     let mut cfg = Config::new(data_dir);
     cfg.binds = binds;
     cfg.port = port;
-    cfg.relay = relay;
+    let relays = relay::setup(relay, relay_token, relay_rate)?;
+    cfg.relay = relays.relay;
+    cfg.relay_token = relays.token;
+    cfg.relay_forward_rate = relays.forward_rate;
     if let Some(h) = heartbeat {
         cfg.heartbeat = h;
     }
@@ -135,9 +146,6 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
         cfg.forward_max_body = m;
     }
     cfg.assume_relayed = assume_relayed;
-    if let Some(r) = relay_rate {
-        cfg.relay_forward_rate = r;
-    }
     if let Some(m) = relay_max_body {
         cfg.relay_max_body = m;
     }

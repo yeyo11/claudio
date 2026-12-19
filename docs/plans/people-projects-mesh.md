@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-19T21:00:00Z
+updated_at: 2026-12-19T22:00:00Z
 tags:
     - plan
     - people
@@ -650,8 +650,8 @@ and they force the following decisions. Where these disagree with earlier sectio
   - They carried about 120 KiB/s per device pair, both directions together, at 73 ms round trip.
     A 40 KiB page took 0.3 s, a 200 KiB page 1.7 s.
   - n0 documents them as rate-limited and for development only.
-  - Production uses a relay the owner chooses. The choice waits on the owner (§12): a self-hosted
-    `iroh-relay`, or n0's paid Shared Relays at 5 MB/s. `--relay <url,…>` already takes either.
+  - Production uses a relay the owner chooses. The owner chose a self-hosted `iroh-relay` gated by
+    an access token (§12 question 6, answered 2026-12-19).
 - **Presence on a relay path tolerates queueing.**
   - A forwarded transfer of 1 MiB or more starved the heartbeat for up to 9 s, so the 3 s window
     closed the session and cut the transfer.
@@ -670,7 +670,7 @@ and they force the following decisions. Where these disagree with earlier sectio
 a relay path, paced forwarding with `too-large-for-relay` and `via`/`slow` for the core, and one
 write per `project.append` ([mesh-projects.md](../mesh-projects.md#git-refs-73),
 [mesh-daemon.md](../mesh-daemon.md#transport-and-presence)). The relay's rate stays 64 KiB/s by
-default until §12 question 6 is answered.
+default through n0's relays; through the owner's own relay it is 4 MiB/s (§12 question 6).
 
 ## 8. Language
 
@@ -802,14 +802,19 @@ Answered on 2026-12-17 (owner):
    firewall or router change; an automatic shutdown is scheduled before each one starts.
 5. **S2 remote runs on both forges**: a private scratch repository on GitHub and one on GitLab.
 
-Open (2026-12-19, from [reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md)):
+Answered on 2026-12-19 (owner), from [reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md):
 
-6. **Which relay carries devices off the LAN?** n0's public relays measured about 120 KiB/s and are
-   for development only (§7.6d). The options:
-   - a self-hosted `iroh-relay` on a server of the owner's. It is open source and has no per-client
-     limit by default, but it is one more service to run;
-   - n0's Shared Relays, 19 USD a month with a 5 MB/s limit;
-   - public relays only, with forwarding limited to small requests.
+6. **Which relay carries devices off the LAN? A self-hosted `iroh-relay`**, at
+   `https://relay.josegarrido.dev` on the owner's server, limited to 8 MiB/s per client and gated by
+   a shared access token. n0's public relays (about 120 KiB/s, for development only, §7.6d) stay the
+   default for a device without a token; n0's Shared Relays (19 USD a month, 5 MB/s) were not
+   chosen.
+   - The daemon takes the token from `--relay-token-file`, never logs it, sends it only to relays
+     named by URL, and paces forwarding through them at 4 MiB/s (64 KiB/s through n0's).
+   - The person sets it on the *Me* page's *Advanced* fold (decision 1.9 A). It is sealed in the
+     vault, write-only through the API, and refused to chats and to other devices.
+   - Built on `feat/mesh-relay-token`
+     ([mesh-daemon.md](../mesh-daemon.md#the-persons-own-relay)).
 
 ## 13. Definition of done
 
