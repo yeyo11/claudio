@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-19T12:00:00Z
+updated_at: 2026-12-19T12:30:00Z
 tags:
     - plan
     - people
@@ -611,6 +611,60 @@ following, which overrides earlier sections where the two disagree.
 - Plan for 5.8 MB per architecture, 2.8 MB gzipped. The release build was byte-identical on the two
   machines.
 
+### 7.6d What the remote spikes changed (2026-12-19)
+
+These runs used the daemon itself, against GitHub and GitLab
+([reports/mesh-s2-remote.md](../reports/mesh-s2-remote.md)) and between the two PCs through n0's
+public relays ([reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md)). They confirm the design,
+and they force the following decisions. Where these disagree with earlier sections, these win.
+
+**Git refs (§7.3, §7.4)**
+
+- **A round costs two connection set-ups, not bytes.** Measured round times:
+
+  | Transport | Round with ops | No-op round |
+  | --- | --- | --- |
+  | HTTPS (GitHub, GitLab) | 2.4–2.6 s | 0.76–1.0 s |
+  | SSH to GitHub | 4.5 s | 2.0 s |
+
+  A batch of 1,000 ops costs what one op costs. The 60 s period and 2 s debounce stay.
+- **Neither host shows or protects these refs.**
+  - Branch lists, tags, activity and CI ignore `refs/claudio/*` and `refs/claudio/placement/*`:
+    0 runs and 0 pipelines from about 400 pushes.
+  - GitLab's protections do not reach these refs either. A protected `*` left them writable by any
+    member with push rights.
+  - So a device re-pushes its own ref when it finds it missing or behind on the remote, not only at
+    its next write.
+- **A sealed batch stays under 32 MiB, and a re-root is split into several commits.**
+  - Both hosts refuse a blob over 100 MiB, after the whole upload; GitHub also warns above 50 MB.
+  - A refused push (`pre-receive hook declined`) is reported as `push-refused`. It is never taken for
+    a non-fast-forward, which today re-roots and force-pushes again.
+- **Compaction removes nothing from a forge.**
+  - Both hosts serve an unreachable commit by id, even after every ref is deleted.
+  - The guarantee after a removal is the re-keying alone: a removed member cannot open what is sealed
+    after their removal.
+
+**Relays (§7.1, §7.5, §7.6c, §12 answer 1)**
+
+- **n0's public relays are a fallback, not the product's path.**
+  - They carried about 120 KiB/s per device pair, both directions together, at 73 ms round trip.
+    A 40 KiB page took 0.3 s, a 200 KiB page 1.7 s.
+  - n0 documents them as rate-limited and for development only.
+  - Production uses a relay the owner chooses. The choice waits on the owner (§12): a self-hosted
+    `iroh-relay`, or n0's paid Shared Relays at 5 MB/s. `--relay <url,…>` already takes either.
+- **Presence on a relay path tolerates queueing.**
+  - A forwarded transfer of 1 MiB or more starved the heartbeat for up to 9 s, so the 3 s window
+    closed the session and cut the transfer.
+  - On a relay path, any frame received from the device counts as a sign of life, and the offline
+    window is at least 15 s.
+- **Forwarding over a relay is paced.**
+  - Bodies stay below the path's rate, so control frames still pass.
+  - The person is told that the device is reached through a relay before a large answer.
+  - A body over a few MiB is refused or deferred.
+- **When a direct path exists, iroh takes it** within 160 ms of the connection coming up. Restarts
+  recover in about 0.3 s through the relay. A restarted entry daemon needs 1.4–2.4 s, because a
+  cold start waits about 3 s for its home relay.
+
 ## 8. Language
 
 | Option | For | Against |
@@ -651,10 +705,15 @@ Each phase is an orchestration with its own design round for the screens
   different networks: device certificates, the op log, 2 writers moving the same card offline then
   reconnecting; check convergence and that an invalid op is refused. Measure binary size, memory and
   time to sync 10,000 operations.
-  The LAN half is done ([reports/mesh-s1-lan.md](../reports/mesh-s1-lan.md)). Still open: two
-  networks, NAT traversal and relays, IPv6, more than two devices, and the log on disk with an index.
+  The LAN half is done ([reports/mesh-s1-lan.md](../reports/mesh-s1-lan.md)). The relay half is done
+  with the daemon ([reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md)): n0's public relays,
+  the upgrade to a direct path, restarts (§7.6d). Still open: hole punching across two real
+  networks, IPv6, more than two devices, a self-hosted relay, and the log on disk with an index.
 - **S2, git refs.** Per-device refs on a scratch repository on GitHub and GitLab: push/fetch cost,
   ref count growth, age encryption, a member without push rights.
+  Done: locally ([reports/mesh-s2-local.md](../reports/mesh-s2-local.md)) and with the daemon against
+  both hosts ([reports/mesh-s2-remote.md](../reports/mesh-s2-remote.md), §7.6d). Still open: a member
+  without push rights (a second account), and GitHub rulesets (they need GitHub Pro).
 - **S3, packaging.** Cross-compile for linux x64/arm64 and macOS arm64 in CI; ship in the .deb,
   AppImage, Docker image and Electron; measure CI time added.
 - **S1c, my configuration.** Enrol PC-Rati with the profile of PC-Yeyo: plugins, user MCP servers,
@@ -666,9 +725,10 @@ Each phase is an orchestration with its own design round for the screens
 - **S1b, my devices.** On PC-Yeyo and PC-Rati: enrol a device, forward a page and an event stream
   from one core to the other over iroh, PC-Rati off then on again; measure the added latency against
   today's HTTPS gateway.
-  The LAN half is done ([reports/mesh-s1b.md](../reports/mesh-s1b.md)). Still open: the
-  comparison against today's gateway with the owner's credential, request bodies and the terminal
-  socket, a restart of the target core, and runs across networks through a relay.
+  The LAN half is done ([reports/mesh-s1b.md](../reports/mesh-s1b.md)), and so are runs through a
+  relay, request bodies included ([reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md)). Still
+  open: the comparison against today's gateway with the owner's credential, the terminal socket, and
+  a restart of the target core.
 - **S4, wake and claims.** A claim renewed by the core, a message that wakes a chat through the CLI's
   documented input, with the policy refusing and allowing. The local part is done (§5.6). Still
   open:
@@ -734,6 +794,15 @@ Answered on 2026-12-17 (owner):
    owner's Claude configuration to PC-Rati through the reconcilers, never copying logins). No
    firewall or router change; an automatic shutdown is scheduled before each one starts.
 5. **S2 remote runs on both forges**: a private scratch repository on GitHub and one on GitLab.
+
+Open (2026-12-19, from [reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md)):
+
+6. **Which relay carries devices off the LAN?** n0's public relays measured about 120 KiB/s and are
+   for development only (§7.6d). The options:
+   - a self-hosted `iroh-relay` on a server of the owner's. It is open source and has no per-client
+     limit by default, but it is one more service to run;
+   - n0's Shared Relays, 19 USD a month with a 5 MB/s limit;
+   - public relays only, with forwarding limited to small requests.
 
 ## 13. Definition of done
 
@@ -1085,6 +1154,17 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     `GET /me/signatures` and `POST /me/signatures/:id/approve|deny`; existing devices sealed at their
     first start. Its security review, gates and e2e follow; the confirmation screen waits for the
     design round.
+- **2026-12-19, later.** The owner authorised S2 remote and leaving the LAN for S1 and S1b. Both ran
+  with the daemon on branch `spike/mesh-s2-s1-remote`:
+  - S2 ran against `yeyo11/claudio-mesh-scratch` on GitHub and GitLab;
+  - S1 ran between the two PCs through n0's public relays.
+
+  Reports: [reports/mesh-s2-remote.md](../reports/mesh-s2-remote.md) and
+  [reports/mesh-s1-remote.md](../reports/mesh-s1-remote.md), with their decisions in §7.6d and
+  question 6 in §12.
+  - The scratch repositories' claudio refs were deleted. Their `main` with the CI probes stays, for
+    the owner to delete.
+  - Both machines' automatic-shutdown timers were removed, and no spike process was left.
 
 ## Related
 
