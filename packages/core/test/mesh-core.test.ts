@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import type { ClaudioEventInput } from '../src/events.ts';
 import { Core } from '../src/index.ts';
-import { MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor } from '../src/mesh-host.ts';
+import { MESH_RELAY_VAULT_TOOL, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, OWN_RELAY_URL, meshArgs, meshEventFor, sendsRelayToken } from '../src/mesh-host.ts';
 import { MESH_BIN_ENV, MeshError } from '../src/mesh/index.ts';
-import { SecretVault } from '../src/secret-vault.ts';
+import { SecretVault, VAULT_FILE } from '../src/secret-vault.ts';
 import { tempConfig } from './helpers.ts';
 
 /*
@@ -20,13 +20,16 @@ import { tempConfig } from './helpers.ts';
 const scratch = mkdtempSync(join(tmpdir(), 'mesh-core-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-function host(name: string, opts: { sealed?: boolean; env?: NodeJS.ProcessEnv } = {}): { host: MeshHost; dataDir: string; events: ClaudioEventInput[] } {
+function host(name: string, opts: { sealed?: boolean; env?: NodeJS.ProcessEnv } = {}): { host: MeshHost; dataDir: string; events: ClaudioEventInput[]; vault: SecretVault } {
   const dataDir = join(scratch, name);
   mkdirSync(dataDir, { recursive: true });
   const vault = new SecretVault({ dataDir, ...(opts.sealed === false ? {} : { secretKey: randomBytes(32).toString('hex') }) });
   const events: ClaudioEventInput[] = [];
-  return { host: new MeshHost({ dataDir, vault, emit: (event) => events.push(event), env: opts.env ?? {} }), dataDir, events };
+  return { host: new MeshHost({ dataDir, vault, emit: (event) => events.push(event), env: opts.env ?? {} }), dataDir, events, vault };
 }
+
+/** What every view carries about the relay when no token is kept and no relay is set */
+const NO_TOKEN = { relayToken: false, effectiveRelay: 'n0', ownRelay: OWN_RELAY_URL };
 
 test('without a binary the mesh reads unavailable: no-binary, says so once on the stream, and refuses every call without a daemon', async () => {
   const { host: mesh, events } = host('no-binary');
@@ -69,12 +72,12 @@ test('the binary comes from binPath first and CLAUDIO_MESH_BIN after it, and a s
   writeFileSync(bin, '#!/bin/sh\nexit 1\n');
   chmodSync(bin, 0o755);
   const { host: mesh, dataDir } = host('settings', { env: { [MESH_BIN_ENV]: bin } });
-  assert.deepEqual(mesh.settingsView(), { settings: { binPath: null, relay: null, bind: [] }, binary: { path: bin, source: 'env' } });
+  assert.deepEqual(mesh.settingsView(), { settings: { binPath: null, relay: null, bind: [] }, binary: { path: bin, source: 'env' }, ...NO_TOKEN });
 
   const missing = await mesh.updateSettings({ binPath: join(scratch, 'not-there') });
   assert.equal(missing.binary, null, 'a setting is not overruled by the environment');
   const set = await mesh.updateSettings({ binPath: bin, relay: 'off', bind: ['127.0.0.1:0'] });
-  assert.deepEqual(set, { settings: { binPath: bin, relay: 'off', bind: ['127.0.0.1:0'] }, binary: { path: bin, source: 'setting' } });
+  assert.deepEqual(set, { settings: { binPath: bin, relay: 'off', bind: ['127.0.0.1:0'] }, binary: { path: bin, source: 'setting' }, ...NO_TOKEN, effectiveRelay: 'off' });
   assert.deepEqual(JSON.parse(readFileSync(join(dataDir, MESH_SETTINGS_FILE), 'utf8')), set.settings, 'kept in mesh.json');
   assert.deepEqual(meshArgs(set.settings), ['--bind', '127.0.0.1:0', '--relay', 'off']);
 
@@ -90,6 +93,60 @@ test('a setting of the wrong shape is refused with 400 and leaves mesh.json as i
     await assert.rejects(mesh.updateSettings(body), (error: unknown) => error instanceof MeshRequestError && error.statusCode === 400, JSON.stringify(body));
   }
   assert.equal(existsSync(join(dataDir, MESH_SETTINGS_FILE)), false);
+});
+
+const TOKEN = 'relay-token-6f2c9a-never-read-back';
+
+test("the relay's token is kept sealed in the vault, never in mesh.json, never read back, and makes the person's relay the default", async () => {
+  const { host: mesh, dataDir, vault } = host('relay-token');
+  const set = await mesh.updateSettings({ relayToken: `  ${TOKEN}\n` });
+  assert.equal(set.relayToken, true);
+  assert.equal(set.effectiveRelay, OWN_RELAY_URL);
+  assert.equal(set.settings.relay, null, 'the setting itself is unchanged');
+  assert.ok(!JSON.stringify(set).includes(TOKEN), 'the answer never carries the token');
+  assert.ok(!JSON.stringify(mesh.settingsView()).includes(TOKEN));
+  assert.deepEqual(vault.get(MESH_RELAY_VAULT_TOOL), { token: TOKEN }, 'trimmed, in the vault');
+  assert.ok(!readFileSync(join(dataDir, MESH_SETTINGS_FILE), 'utf8').includes(TOKEN), 'never in mesh.json');
+  assert.ok(!readFileSync(join(dataDir, VAULT_FILE), 'utf8').includes(TOKEN), 'sealed in secrets.json');
+  // The daemon is pointed at the person's relay; the token itself is never a flag
+  assert.deepEqual(meshArgs(set.settings, true), ['--relay', OWN_RELAY_URL]);
+  assert.deepEqual(meshArgs(set.settings, false), [], 'without a token nothing changes');
+  assert.equal(sendsRelayToken(set.settings, true), true);
+
+  // Another relay named by URL gets it too; n0's and relays off never do
+  const custom = await mesh.updateSettings({ relay: 'https://relay.example.org' });
+  assert.equal(custom.effectiveRelay, 'https://relay.example.org');
+  assert.equal(sendsRelayToken(custom.settings, true), true);
+  for (const relay of ['n0', 'off']) {
+    const view = await mesh.updateSettings({ relay });
+    assert.equal(view.effectiveRelay, relay);
+    assert.equal(sendsRelayToken(view.settings, true), false, relay);
+    assert.deepEqual(meshArgs(view.settings, true), ['--relay', relay]);
+  }
+
+  // Other settings leave the token alone; null forgets it
+  assert.equal((await mesh.updateSettings({ relay: null })).relayToken, true);
+  const forgotten = await mesh.updateSettings({ relayToken: null });
+  assert.equal(forgotten.relayToken, false);
+  assert.equal(forgotten.effectiveRelay, 'n0');
+  assert.deepEqual(vault.get(MESH_RELAY_VAULT_TOOL), {});
+  await mesh.stop();
+});
+
+test('a malformed relay token is refused with 400 without echoing it, and a vault without a key refuses any', async () => {
+  const { host: mesh, vault } = host('relay-token-bad');
+  for (const relayToken of ['', '   ', `${TOKEN} ${TOKEN}`, `${TOKEN}\u0000`, 'x'.repeat(4097), 42]) {
+    await assert.rejects(
+      mesh.updateSettings({ relayToken }),
+      (error: unknown) => error instanceof MeshRequestError && error.statusCode === 400 && !error.message.includes(TOKEN),
+      JSON.stringify(relayToken).slice(0, 40),
+    );
+  }
+  assert.deepEqual(vault.get(MESH_RELAY_VAULT_TOOL), {});
+  const { host: plain } = host('relay-token-plain', { sealed: false });
+  await assert.rejects(plain.updateSettings({ relayToken: TOKEN }), (error: unknown) => error instanceof MeshRequestError && /in clear/.test(error.message));
+  await mesh.stop();
+  await plain.stop();
 });
 
 test('a hand-edited mesh.json keeps its good keys and drops the bad ones', () => {

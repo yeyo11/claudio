@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::{BindOpts, Connection, QuicTransportConfig, RecvStream, SendStream, presets};
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMap, RelayMode, RelayUrl, SecretKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot};
@@ -30,6 +30,7 @@ use crate::profile::{
 };
 use crate::project::{self, Projects, live::PROJECT_ALPN, members::TicketPeer, op::H, sync::Sync};
 use crate::recovery::{self, Kdf};
+use crate::relay::RelayToken;
 use crate::signing::{self, Capability, Signing};
 use crate::state::{KnownAddrs, StateFile, Store};
 use zeroize::Zeroizing;
@@ -107,6 +108,9 @@ pub struct Config {
     /// The port for every interface; when unset, the one bound last time, else any free one
     pub port: Option<u16>,
     pub relay: RelayChoice,
+    /// The access token sent to the relays named by URL (a relay of the person's own, plan §12
+    /// question 6); its `Debug` never shows it
+    pub relay_token: Option<RelayToken>,
     pub heartbeat: Duration,
     pub offline_after: Duration,
     pub redial_min: Duration,
@@ -133,12 +137,31 @@ pub struct Config {
 }
 
 impl Config {
+    /// iroh's relay mode for these settings: the token, when there is one, goes to every relay named
+    /// by URL (`relay::setup` never pairs it with n0's or with relays off)
+    pub fn relay_mode(&self) -> Result<RelayMode> {
+        Ok(match &self.relay {
+            RelayChoice::Off => RelayMode::Disabled,
+            RelayChoice::N0 => RelayMode::Default,
+            RelayChoice::Custom(urls) => {
+                let urls: Vec<RelayUrl> =
+                    urls.iter().map(|u| u.parse()).collect::<Result<_, _>>().context("relay url")?;
+                let map = RelayMap::from_iter(urls);
+                RelayMode::Custom(match &self.relay_token {
+                    Some(t) => map.with_auth_token(t.expose()),
+                    None => map,
+                })
+            }
+        })
+    }
+
     pub fn new(data_dir: PathBuf) -> Self {
         Config {
             data_dir,
             binds: Vec::new(),
             port: None,
             relay: RelayChoice::N0,
+            relay_token: None,
             heartbeat: Duration::from_secs(1),
             offline_after: Duration::from_secs(3),
             redial_min: Duration::from_millis(500),
@@ -1896,15 +1919,7 @@ impl Daemon {
             .keep_alive_interval(self.cfg.heartbeat)
             .max_idle_timeout(Some((longest + Duration::from_millis(500)).try_into()?))
             .build();
-        let relay = match &self.cfg.relay {
-            RelayChoice::Off => RelayMode::Disabled,
-            RelayChoice::N0 => RelayMode::Default,
-            RelayChoice::Custom(urls) => {
-                let urls: Vec<RelayUrl> =
-                    urls.iter().map(|u| u.parse()).collect::<Result<_, _>>().context("relay url")?;
-                RelayMode::custom(urls)
-            }
-        };
+        let relay = self.cfg.relay_mode()?;
         let mut b = Endpoint::builder(presets::Minimal)
             .secret_key(sk)
             .alpns(vec![

@@ -7,6 +7,7 @@ import { ErrorBox, Skeleton } from '@claudio/ui/components/ui';
 import { PageHeader } from '../components/PageHeader';
 import { useEnrolPending, useMeshDevices, useMeshProfile, useMeshStatus, useMyDevices } from '../lib/api/me';
 import { keyHolders, meshOff, mePhase } from '../lib/me-model';
+import { AdvancedFold } from './me/AdvancedFold';
 import { DevicesCard, RenameDialog, RevokeDialog } from './me/DevicesCard';
 import { LinkDialog } from './me/LinkDialog';
 import { PersonCard, RecoveryCard, RecoveryDialog } from './me/Person';
@@ -100,6 +101,7 @@ export function MeView({ status }: { status: MeshStatus | undefined }) {
     <div className="stack me-page" data-testid="me-page" data-phase={phase}>
       {header}
       {body}
+      <AdvancedFold />
     </div>
   );
 }
@@ -158,6 +160,7 @@ function EnrolledView({ identity, recoveryAsked, onRecoveryDone }: { identity: M
           <RecoveryCard canExport={canManage} onCreate={() => setOpen({ kind: 'recovery' })} />
         </div>
       </div>
+      <AdvancedFold />
       {open?.kind === 'link' && <LinkDialog qr={identity.qr} thisDevice={thisDevice} profile={profile.data?.items} device={open.device ?? null} onClose={close} />}
       {open?.kind === 'rename' && <RenameDialog device={open.device} onClose={close} />}
       {open?.kind === 'revoke' && <RevokeDialog device={open.device} onClose={close} />}
