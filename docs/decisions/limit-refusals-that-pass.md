@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T09:00:00Z
-updated_at: 2026-12-19T09:00:00Z
+updated_at: 2026-12-19T19:00:00Z
 tags:
     - decision
     - accounts
@@ -10,10 +10,10 @@ tags:
 ---
 # Decision: a refusal that passes by itself never ends a wait, and a process ends with its CLI
 
-Taken on 2026-12-18, with decision 7 by the owner on 2026-12-19, after [the incident of 2026-12-17](../reports/limit-no-rotation-2026-12-17.md),
+Taken on 2026-12-18, with decisions 7 and 8 by the owner on 2026-12-19, after [the incident of 2026-12-17](../reports/limit-no-rotation-2026-12-17.md),
 as part of [the limit authority plan](../plans/limit-authority.md). Decisions 1 to 6 are engineering
 decisions that change no product behaviour the owner chose. Decision 7 changes what a person sees
-after a restart, and is the owner's.
+after a restart, and decision 8 what a chat is sent when it goes on: both are the owner's.
 
 ## Context
 
@@ -69,6 +69,30 @@ and it did not go on later. The cause was a chain:
      waits or moves at the limit like any step.
    - Every other step a restart cut keeps today's end and its button.
 
+8. **A message the session holds is never sent again after a limit.** Decided by the owner on
+   2026-12-19.
+   - The report: each time a chat out of quota went on, its last message was sent again. The chat
+     showed it twice, and the agent read it as a new request and answered it twice, about ten times
+     in one long chat.
+   - What goes instead: one short message of Claudio's, in English, that says what happened and what
+     to do. `LIMIT_MOVED_TEXT` is for another account, `LIMIT_RESET_TEXT` for a limit that has reset
+     and `SIGN_IN_CONTINUE_TEXT` for an expired sign-in, which the rotation handles as a limit. The
+     page draws it as Claudio's notice.
+   - Where: "Run now", the automatic resume, and the move at a limit, before and after a restart.
+   - The evidence that the session holds a message, either one:
+     - the CLI read it back (`isReplay`, under the id it was sent with);
+     - the session's transcript has it: a `user` line with that `uuid`, or a message read mid-turn
+       with that `source_uuid`. The transcript is looked at once the old process has closed.
+   - What the CLI records: with CLI 2.1.353 against a local server that answers only 429, a turn
+     refused at its first request has its `user` line written and is read back before the refusal. A
+     message queued behind it is then taken as the next turn, refused and recorded the same way. So
+     the text also asks for any message not answered yet.
+   - A message with no such evidence never reached the agent. It is sent as it was, once, under its
+     own id.
+   - What waited behind the cut turn goes after Claudio's message, once each and in order.
+   - What keeps its exact prompt: a turn held to a JSON schema, a workflow's lead (`replay`) and an
+     eval sample, which is run again from scratch.
+
 ## Alternatives rejected
 
 - **Make every unknown error transient.** A missing working directory or a model the CLI refuses
@@ -82,6 +106,11 @@ and it did not go on later. The cause was a chain:
 - **Reopen failed waits at start-up.** A failed wait may be the right end (the chat's folder is
   gone). Restarting is no reason to retry it. Decision 4 covers only limits that never had a
   decision.
+
+- **Send the message again with a note that it is a repeat.** The chat still shows it twice, and the
+  agent still has two copies of one request in its context.
+- **Decide by time whether the CLI took the message.** A slow start and a lost message look the same
+  to a clock.
 
 ## Consequences
 

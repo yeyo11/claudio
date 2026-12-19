@@ -260,7 +260,10 @@ export function foldEvent(host: ChatHost, chat: LiveChat, event: DriverEvent): v
         chat.turnOpen = true;
         if (opened) {
           // Nothing of ours is in it: what a limit would make go on is the session, not our last message
-          if (chat.turnOver) chat.unwrittenTurn = true;
+          if (chat.turnOver) {
+            chat.unwrittenTurn = true;
+            chat.turnMessages = [];
+          }
           host.persist(chat);
           // The CLI goes on with the account it was launched on, whose plan may be spent by now
           host.turnOpenedByAgent(chat);
@@ -365,6 +368,8 @@ function foldDelivered(host: ChatHost, chat: LiveChat, ids: string[]): void {
   chat.reportsDelivery = true;
   let taken = false;
   for (const id of ids) {
+    const ours = chat.turnMessages.find((m) => m.id === id);
+    if (ours) ours.read = true;
     const message = chat.pending.get(id);
     if (message?.state !== 'written') {
       // One given up on as not read, which the agent took after all

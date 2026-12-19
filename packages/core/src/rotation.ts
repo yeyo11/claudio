@@ -10,7 +10,7 @@ import type { ClaudioEventInput } from './events.ts';
 import { runRef } from './event-sources.ts';
 import { noRoomRuleOf, noRoomWords } from './project-activity.ts';
 import { defaultRotationSettings } from './providers/settings.ts';
-import { LIMIT_CONTINUE_TEXT, errorMessage } from '@claudio/shared';
+import { LIMIT_RESET_TEXT, errorMessage } from '@claudio/shared';
 
 /*
  * What happens when Claude Code reaches its usage limit. The chat manager announces `limit-hit` once
@@ -20,8 +20,9 @@ import { LIMIT_CONTINUE_TEXT, errorMessage } from '@claudio/shared';
  *   marks the account signed out, which keeps `choose` from picking it until it signs in again, and
  *   the rotation records `reason: 'auth'`. A wait then ends when an account can take the turn.
  * - With several accounts the limited account is marked out until its reset (the chat manager does
- *   it as the limit is read), the next one is chosen, and the turn is replayed in the same chat,
- *   resumed on it. Automated work always does; a person's chat does when `rotateOnLimit` is on.
+ *   it as the limit is read), the next one is chosen, and the turn goes on in the same chat,
+ *   resumed on it. A message the session already holds is never sent again: the chat gets a sentence
+ *   that says what happened (decision 8 of docs/decisions/limit-refusals-that-pass.md). Automated work always does; a person's chat does when `rotateOnLimit` is on.
  *   A pinned chat moves only within its policy.
  * - With no account left, a chat waits for the earliest reset on its own (plan decision 4 of
  *   docs/plans/claude-only-fork.md; docs/plans/limit-resume-and-credits.md D1): automated work always,
@@ -198,9 +199,9 @@ function turnOf(json: string | null): LimitTurnMessage[] | undefined {
     const turn: LimitTurnMessage[] = [];
     for (const m of parsed as unknown[]) {
       if (typeof m !== 'object' || m === null) return undefined;
-      const { text, attachments, source, words } = m as Record<string, unknown>;
+      const { id, read, text, attachments, source, words } = m as Record<string, unknown>;
       if (typeof text !== 'string' || !Array.isArray(attachments) || !attachments.every((a) => typeof a === 'string') || typeof source !== 'string' || !SOURCES.has(source)) return undefined;
-      turn.push({ text, attachments: attachments as string[], source: source as LimitTurnMessage['source'], ...(typeof words === 'string' ? { words } : {}) });
+      turn.push({ ...(typeof id === 'string' ? { id } : {}), ...(read === true ? { read } : {}), text, attachments: attachments as string[], source: source as LimitTurnMessage['source'], ...(typeof words === 'string' ? { words } : {}) });
     }
     return turn.length ? turn : undefined;
   } catch {
@@ -856,9 +857,9 @@ export class ProviderRotation {
       } else {
         // A restart emptied the chat's memory of the turn that died; the row kept it
         replayed = await this.deps.runtime.replayLastTurn(run.id, account, turnOf(this.deps.db.providerMoveTurn(row.id)));
-        // A row with no turn (opened by an older Claudio): the session resumes with a nudge instead
+        // A turn held to a schema whose replays on this account ran out: the session goes on with the nudge instead
         if (!replayed) {
-          this.deps.runtime.send(run.id, LIMIT_CONTINUE_TEXT);
+          this.deps.runtime.send(run.id, LIMIT_RESET_TEXT, [], undefined, { source: 'claudio' });
           replayed = true;
         }
       }

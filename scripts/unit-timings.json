@@ -173,6 +173,7 @@
     "test/lessons-signals.test.ts": 0.4,
     "test/lessons-store.test.ts": 3.2,
     "test/lessons-validate.test.ts": 0.2,
+    "test/limit-continue.test.ts": 5.6,
     "test/limit-holds.test.ts": 3.9,
     "test/limit-restart.test.ts": 1.8,
     "test/limited-tail.test.ts": 0.5,
