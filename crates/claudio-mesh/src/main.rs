@@ -4,11 +4,13 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use claudio_mesh::daemon::{Config, Daemon, RelayChoice};
 use claudio_mesh::rpc;
+use claudio_mesh::signing::Capability;
 
 const USAGE: &str = "usage: claudio-mesh --socket <path> --data-dir <dir>
   [--bind <ip:port>]...       bind these addresses instead of every interface
@@ -19,11 +21,16 @@ const USAGE: &str = "usage: claudio-mesh --socket <path> --data-dir <dir>
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
   [--git-sync-ms <ms>|off]    how often shared projects' git refs sync (default 60000)
   [--exit-with-stdin]         stop when stdin closes (the parent is gone)
+  [--confirm-key-stdin]       read the confirmation capability, 64 hex characters, as stdin's
+                              first line; only the parent process may then confirm signatures
+                              with the person key (without it, nothing is ever signed with it)
+  [--signature-ttl-ms <ms>]   how long a signature waits for confirmation (default 90000)
   [--version]";
 
 struct Args {
     socket: PathBuf,
     exit_with_stdin: bool,
+    confirm_key_stdin: bool,
     cfg: Config,
 }
 
@@ -38,6 +45,8 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     let mut exit_with_stdin = false;
     let mut forward_max_body = None;
     let mut git_sync = None;
+    let mut confirm_key_stdin = false;
+    let mut signature_ttl = None;
     let mut i = 1;
     while i < args.len() {
         let flag = args[i].as_str();
@@ -55,6 +64,14 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
                 exit_with_stdin = true;
                 i += 1;
                 continue;
+            }
+            "--confirm-key-stdin" => {
+                confirm_key_stdin = true;
+                i += 1;
+                continue;
+            }
+            "--signature-ttl-ms" => {
+                signature_ttl = Some(Duration::from_millis(value()?.parse().context("--signature-ttl-ms")?))
             }
             "--socket" => socket = Some(PathBuf::from(value()?)),
             "--data-dir" => data_dir = Some(PathBuf::from(value()?)),
@@ -104,10 +121,13 @@ fn parse_args(args: &[String]) -> Result<Option<Args>> {
     if let Some(g) = git_sync {
         cfg.git_sync = g;
     }
+    if let Some(t) = signature_ttl {
+        cfg.signature_ttl = t;
+    }
     if cfg.offline_after <= cfg.heartbeat {
         bail!("--offline-ms must be longer than the heartbeat");
     }
-    Ok(Some(Args { socket, exit_with_stdin, cfg }))
+    Ok(Some(Args { socket, exit_with_stdin, confirm_key_stdin, cfg }))
 }
 
 async fn run(a: Args) -> Result<()> {
@@ -141,9 +161,24 @@ async fn run(a: Args) -> Result<()> {
     Ok(())
 }
 
+/// The capability, from stdin's first line: a pipe only the parent holds, read before anything
+/// else, so the secret is never in an argument, the environment or a file. The parent is the core:
+/// a confirmation from any other process is refused, whatever proof it carries.
+fn read_capability() -> Result<Capability> {
+    let mut line = zeroize::Zeroizing::new(String::new());
+    std::io::stdin().read_line(&mut line).context("reading the capability from stdin")?;
+    let secret = Capability::parse_secret(&line).context("the capability on stdin")?;
+    // SAFETY: getppid has no preconditions and cannot fail
+    let parent = unsafe { libc::getppid() };
+    Ok(Capability::new(secret, u32::try_from(parent).ok()))
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let Some(a) = parse_args(&args)? else { return Ok(()) };
+    let Some(mut a) = parse_args(&args)? else { return Ok(()) };
+    if a.confirm_key_stdin {
+        a.cfg.capability = Some(Arc::new(read_capability()?));
+    }
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     rt.block_on(run(a))
 }

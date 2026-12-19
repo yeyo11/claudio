@@ -37,6 +37,15 @@ use self::store::{Disk, Meta};
 use crate::daemon::RpcError;
 use crate::keys::{DeviceCert, FORMAT_VERSION, check_name, now_ms, pk_from_hex};
 
+/// The reason a method answers when it passed every check and must now sign with the person key,
+/// which only a confirmation opens. It never leaves the daemon: the daemon turns it into a pending
+/// signature (`crate::signing`) and calls the method again with the key once the person confirmed.
+pub const NEEDS_PERSON_KEY: &str = "needs-person-key";
+
+fn needs_person_key() -> RpcError {
+    RpcError::app(NEEDS_PERSON_KEY, "signing this takes the person key, opened only by a confirmation")
+}
+
 /// Ops held back for an earlier op of their device, or for their person's `add` entry
 pub const MAX_PENDING: usize = 8192;
 /// What those ops may take in memory together ([`Op::weight`]): a peer that sends ops which can
@@ -63,6 +72,11 @@ pub struct Me {
     pub cert: DeviceCert,
     pub person: String,
     pub person_name: Option<String>,
+    /// Whether this device holds the person key, sealed: what the checks before signing ask
+    pub holds_person_key: bool,
+    /// The person key itself, opened only for a request the person confirmed on this device
+    /// (`crate::signing`); `None` otherwise, and a method that must sign with it answers
+    /// [`NEEDS_PERSON_KEY`] once every check passed, so the daemon asks for the confirmation
     pub person_sk: Option<SecretKey>,
     /// This person's devices and where they were last reachable, for an invite
     pub peers: Vec<TicketPeer>,
@@ -696,7 +710,7 @@ impl Project {
                     if chat.is_some() {
                         return Err(RpcError::app("forbidden", "an agent does not set the project's policy"));
                     }
-                    if me.person != self.chain.owner() || me.person_sk.is_none() {
+                    if me.person != self.chain.owner() || !me.holds_person_key {
                         return Err(RpcError::app(
                             "not-owner",
                             "only the owner's person key sets the project's policy",
@@ -708,7 +722,7 @@ impl Project {
                     if chat.is_some() {
                         return Err(RpcError::app("forbidden", "an agent does not set the approval rule"));
                     }
-                    if me.person != self.chain.owner() || me.person_sk.is_none() {
+                    if me.person != self.chain.owner() || !me.holds_person_key {
                         return Err(RpcError::app(
                             "not-owner",
                             "only the owner's person key sets the project's approval rule",
@@ -720,7 +734,7 @@ impl Project {
                     if chat.is_some() {
                         return Err(RpcError::app("forbidden", "an agent does not change membership"));
                     }
-                    if me.person != self.chain.owner() || me.person_sk.is_none() {
+                    if me.person != self.chain.owner() || !me.holds_person_key {
                         return Err(RpcError::app(
                             "not-owner",
                             "only the owner's person key changes membership",
@@ -775,6 +789,10 @@ impl Project {
                     }
                 }
             }
+        }
+        // Every check passed: what the owner's person key signs waits for the person's confirmation
+        if me.person_sk.is_none() && reqs.iter().any(AppendReq::is_member_op) {
+            return Err(needs_person_key());
         }
         let mut rep = Ingest::default();
         let mut out = Vec::new();
@@ -1542,12 +1560,12 @@ impl Projects {
     }
 
     fn create(&mut self, me: &Me, p: CreateParams, now: u64) -> Answer {
-        let person_sk = me
-            .person_sk
-            .as_ref()
-            .ok_or_else(|| RpcError::app("no-person-key", "creating a project takes the person key"))?;
+        if !me.holds_person_key {
+            return Err(RpcError::app("no-person-key", "creating a project takes the person key"));
+        }
         let name = check_name(&p.name).map_err(|e| RpcError::params(format!("name: {e}")))?;
         let remote = p.remote.map(|r| check_remote(&r)).transpose()?;
+        let person_sk = me.person_sk.as_ref().ok_or_else(needs_person_key)?;
         let owner_name = me.person_name.clone().unwrap_or_else(|| "Owner".into());
         let mut clock = Hlc::default();
         let genesis = Entry::genesis(person_sk, &name, &owner_name, clock.tick(now));
@@ -1573,10 +1591,9 @@ impl Projects {
 
     fn invite(&mut self, me: &Me, p: InviteParams, now: u64) -> Answer {
         let proj = self.project_mut(&p.project)?;
-        let owner = match &me.person_sk {
-            Some(sk) if me.person == proj.chain.owner() => sk.clone(),
-            _ => return Err(RpcError::app("not-owner", "only the owner's person key invites")),
-        };
+        if !me.holds_person_key || me.person != proj.chain.owner() {
+            return Err(RpcError::app("not-owner", "only the owner's person key invites"));
+        }
         let person = id_param(&p.person, "person")?;
         pk_from_hex(&person).map_err(|e| RpcError::params(format!("person: {e}")))?;
         if person == me.person {
@@ -1589,6 +1606,7 @@ impl Projects {
         if ttl == 0 || ttl > MAX_INVITE_TTL_MS {
             return Err(RpcError::params("ttlMs: 1 ms to 30 days"));
         }
+        let owner = me.person_sk.clone().ok_or_else(needs_person_key)?;
         let mut rep = Ingest::default();
         // Invited again with the same role: the same membership, a new ticket
         let body = match proj.chain.role_now(&person) {

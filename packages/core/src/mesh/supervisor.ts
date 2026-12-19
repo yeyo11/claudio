@@ -143,6 +143,8 @@ export class MeshSupervisor {
   readonly client: MeshRpcClient;
   readonly socketPath: string;
   private child: ChildProcess | null = null;
+  /** The capability handed to the daemon that runs now (see `capability`) */
+  private secret: Buffer = randomBytes(32);
   private running = false;
   private failure: MeshUnavailable | null = null;
   private readonly restarts: number[] = [];
@@ -176,6 +178,16 @@ export class MeshSupervisor {
   /** The daemon's pid, for a test that kills it */
   get pid(): number | null {
     return this.child?.pid ?? null;
+  }
+
+  /**
+   * The capability of the daemon running now: 32 random bytes made for each start and handed over
+   * on its stdin, a pipe only this process holds. With it, and from this process alone, the core
+   * confirms a signature with the person key and reads the keys (docs/decisions/mesh-person-key-sealed.md).
+   * Never in an argument, the environment, a file or a log.
+   */
+  get capability(): Buffer | null {
+    return this.child ? this.secret : null;
   }
 
   /**
@@ -243,7 +255,7 @@ export class MeshSupervisor {
 
   private spawn(bin: string): void {
     mkdirSync(this.opts.dataDir, { recursive: true, mode: 0o700 });
-    const args = ['--socket', this.socketPath, '--data-dir', this.opts.dataDir, '--exit-with-stdin', ...(this.opts.args ?? [])];
+    const args = ['--socket', this.socketPath, '--data-dir', this.opts.dataDir, '--exit-with-stdin', '--confirm-key-stdin', ...(this.opts.args ?? [])];
     // Nothing of the server's environment: the daemon holds no CLAUDIO_* secret but the keys it is handed
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, ...this.opts.env };
     delete env[MESH_BIN_ENV];
@@ -256,6 +268,9 @@ export class MeshSupervisor {
       return;
     }
     this.child = child;
+    this.secret = randomBytes(32);
+    // The first line of stdin, read before anything else; stdin then stays open and unread
+    child.stdin?.write(`${this.secret.toString('hex')}\n`);
     let release!: () => void;
     this.exited = new Promise((resolve) => (release = resolve));
     let tail = '';

@@ -85,6 +85,10 @@ test("a forwarded request never manages the person's identity, devices or keys, 
     ['PATCH', `/api/devices/${B}`],
     ['POST', '/api/devices/enrol/approve'],
     ['GET', '/api/devices/enrol/pending'],
+    // A signature with the person key is confirmed on the device itself, never through another
+    ['GET', '/api/me/signatures'],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`],
   ]) {
     assert.equal(deviceForbidden(method ?? '', path ?? '')?.code, 'forward.device-forbidden', `${method} ${path}`);
   }

@@ -64,6 +64,10 @@ const MESH_CALLS: Array<[string, string, unknown]> = [
   ['GET', '/api/me/profile', undefined],
   ['PUT', '/api/me/profile/switches', { plugins: false }],
   ['POST', '/api/me/profile/apply', undefined],
+  // Signatures with the person key: listing, confirming and refusing them are the person's, on this device
+  ['GET', '/api/me/signatures', undefined],
+  ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`, undefined],
+  ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`, undefined],
 ];
 
 const inject = (method: string, url: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -127,6 +131,7 @@ test("the mesh events reach the owner's stream and no other", () => {
     { id: 3, at: '', title: 'B is online', type: 'mesh.presence', device: DEVICE, name: 'B', online: true, reason: null },
     { id: 4, at: '', title: 'B asks', type: 'mesh.enrol', enrol: { kind: 'requested', device: DEVICE, name: 'B', address: null, expiresMs: 1 } },
     { id: 5, at: '', title: 'Your profile changed on another device', type: 'mesh.profile', change: 'changed', items: ['file:CLAUDE.md'], from: DEVICE, notApplied: 0 },
+    { id: 6, at: '', title: 'Revoke the device', type: 'mesh.signature', signature: { kind: 'pending', request: { id: 'a'.repeat(32), kind: 'revoke', summary: 'Revoke the device', data: { device: DEVICE }, atMs: 1, expiresMs: 2 } } },
   ];
   for (const event of events) {
     assert.equal(forStream(event, true), event);
@@ -136,6 +141,6 @@ test("the mesh events reach the owner's stream and no other", () => {
 
 test('every person route is documented with the People tag and the person access class', () => {
   const people = Object.entries(ROUTE_DOCS).filter(([, doc]) => doc.tags[0] === 'People');
-  assert.equal(people.length, 36);
+  assert.equal(people.length, 39);
   for (const [route, doc] of people) assert.equal(doc.access, 'person', route);
 });

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { hostname } from 'node:os';
 import { errorMessage } from '@claudio/shared';
 import type { SecretVault } from '../secret-vault.ts';
@@ -18,15 +19,18 @@ import {
   type MeshProfileSwitchesPatch,
   type MeshProfileWrite,
   type MeshProfileWriteResult,
+  type MeshSignatureRequest,
 } from './protocol.ts';
 import { MeshSupervisor, type MeshSupervisorOptions, type MeshUnavailable, type MeshUnavailableReason } from './supervisor.ts';
 
 /*
  * What the rest of the core sees of the mesh (plan §7.1): the person's identity, their devices,
- * enrolment and presence, over a daemon the service supervises. The daemon never writes a key; the
- * vault keeps them (sealed: an install whose vault writes plain values gets no mesh), they are handed
- * to the daemon at every start with `identity.load`, and they never leave this class: results and
- * events reach callers with the keys taken out.
+ * enrolment and presence, over a daemon the service supervises. The vault keeps the device and
+ * profile keys and the wrap key of the person key (sealed: an install whose vault writes plain
+ * values gets no mesh). The daemon keeps the person key sealed in its data directory and opens it
+ * only to sign what the person confirmed here: a signing request waits (`signing.pending`) until
+ * `approveSignature` sends the wrap key with a proof made with the capability this process handed
+ * the daemon at start (docs/decisions/mesh-person-key-sealed.md). Keys never leave this class.
  */
 
 /** The vault entry of the mesh's keys */
@@ -66,6 +70,12 @@ export interface MeshServiceOptions extends Omit<MeshSupervisorOptions, 'listene
 
 const IDENTITY_EVENTS: ReadonlySet<string> = new Set(['identity.revoked', 'enrol.completed', 'enrol.failed', 'devices.changed']);
 
+/**
+ * How long a call that may wait for the person's confirmation is given: the daemon's own wait
+ * (90 s by default) and some margin, so the daemon's refusal (`signature-expired`) arrives first.
+ */
+export const SIGNING_CALL_TIMEOUT_MS = 120_000;
+
 export class MeshService {
   private readonly supervisor: MeshSupervisor;
   private readonly listeners = new Set<(event: MeshServiceEvent) => void>();
@@ -73,6 +83,8 @@ export class MeshService {
   /** Bumped on every connection, so a slow preparation of an older one does not overwrite a newer one */
   private generation = 0;
   private savingKeys: Promise<void> = Promise.resolve();
+  /** `identity.readKeys` proofs are good once: each uses a number larger than the last */
+  private readSeq = 0;
 
   constructor(private readonly opts: MeshServiceOptions) {
     this.supervisor = new MeshSupervisor({
@@ -160,22 +172,45 @@ export class MeshService {
   }
 
   async createPerson(personName: string, deviceName: string): Promise<MeshIdentityStatus> {
-    const { keys, ...status } = await this.call('identity.createPerson', { personName, deviceName });
-    await this.saveKeys(keys);
+    const status = await this.call('identity.createPerson', { personName, deviceName });
+    await this.readKeys();
     this.setStatus({ identity: status, keysMissing: false, loadError: null });
     return status;
   }
 
-  /** The recovery file, a JSON document sealed with the passphrase, for the person to keep */
+  /** The recovery file, a JSON document sealed with the passphrase, for the person to keep; made once the person confirmed it */
   async exportRecoveryFile(passphrase: string): Promise<string> {
-    return (await this.call('identity.exportRecoveryFile', { passphrase })).file;
+    return (await this.signing('identity.exportRecoveryFile', { passphrase })).file;
   }
 
   async recoverFromFile(file: string, passphrase: string, deviceName: string): Promise<MeshIdentityStatus> {
-    const { keys, ...status } = await this.call('identity.recoverFromFile', { file, passphrase, deviceName });
-    await this.saveKeys(keys);
+    const status = await this.call('identity.recoverFromFile', { file, passphrase, deviceName });
+    await this.readKeys();
     this.setStatus({ identity: status, keysMissing: false, loadError: null });
     return status;
+  }
+
+  // ---------- Signatures with the person key ----------
+
+  /** What waits for the person's confirmation on this device */
+  async signatures(): Promise<MeshSignatureRequest[]> {
+    return (await this.call('signing.list', {})).requests;
+  }
+
+  /**
+   * The person confirmed it here: the wrap key the vault keeps goes to the daemon with the
+   * capability's proof, and the request is signed. Answers once it was, with the signing's error
+   * if it failed.
+   */
+  async approveSignature(id: string): Promise<void> {
+    const wrapKey = this.opts.vault.get(MESH_VAULT_TOOL).personWrapKey;
+    if (!wrapKey) throw new MeshError('wrong-wrap-key', 'the vault keeps no key that opens the person key here');
+    await this.call('signing.confirm', { id, decision: 'approve', proof: this.proof(`claudio-mesh/confirm\0${id}\0approve`), wrapKey }, { timeoutMs: SIGNING_CALL_TIMEOUT_MS });
+  }
+
+  /** The person refused it: the request that waited fails with `signature-denied` */
+  async denySignature(id: string): Promise<void> {
+    await this.call('signing.confirm', { id, decision: 'deny', proof: this.proof(`claudio-mesh/confirm\0${id}\0deny`) });
   }
 
   // ---------- Devices and enrolment ----------
@@ -186,8 +221,8 @@ export class MeshService {
 
   /** On the new device: dials the device whose QR payload was read; the code it answers is shown to the person */
   async enrolStart(qr: string, deviceName: string): Promise<{ code: string; deviceId: string; target: string }> {
-    const { keys, ...started } = await this.call('devices.enrolStart', { qr, deviceName });
-    if (keys) await this.saveKeys(keys);
+    const started = await this.call('devices.enrolStart', { qr, deviceName });
+    await this.readKeys();
     void this.identity().catch(() => undefined);
     return started;
   }
@@ -208,24 +243,26 @@ export class MeshService {
 
   /**
    * On the approving device: signs the certificate of the request from `device` once `code` is the
-   * one the new device shows. The UI asks the person to type it from the new device's screen; the
-   * daemon never shows it on this side. A wrong code fails with `wrong-code`, and the third one
-   * refuses the request.
+   * one the new device shows and the person confirmed the signature (`approveSignature`). The UI
+   * asks the person to type the code from the new device's screen; the daemon never shows it on
+   * this side. A wrong code fails with `wrong-code`, and the third one refuses the request.
    */
   enrolApprove(device: string, code: string, options: { withPersonKey?: boolean; replaces?: string } = {}): Promise<{ device: string; name: string }> {
-    return this.call('devices.enrolApprove', { device, code, ...options });
+    return this.signing('devices.enrolApprove', { device, code, ...options });
   }
 
   async enrolDeny(device: string): Promise<void> {
     await this.call('devices.enrolDeny', { device });
   }
 
+  /** Waits for the person's confirmation, as every signature with the person key does */
   async revoke(device: string, reason?: string): Promise<void> {
-    await this.call('devices.revoke', reason ? { device, reason } : { device });
+    await this.signing('devices.revoke', reason ? { device, reason } : { device });
   }
 
+  /** Waits for the person's confirmation, as every signature with the person key does */
   async rename(device: string, name: string): Promise<void> {
-    await this.call('devices.rename', { device, name });
+    await this.signing('devices.rename', { device, name });
   }
 
   // ---------- Presence ----------
@@ -271,18 +308,42 @@ export class MeshService {
 
   // ---------- Shared projects (docs/mesh-projects.md, docs/mesh-shared-projects.md) ----------
 
-  /** One of the daemon's `project.*` methods, for the core's shared projects */
+  /**
+   * One of the daemon's `project.*` methods, for the core's shared projects. What the owner's person
+   * key signs (creating a project, an invite, membership and the project's rules) waits for the
+   * person's confirmation, so those are given the signing wait.
+   */
   project<M extends MeshProjectMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
-    return this.call(method, params);
+    return this.call(method, params, { timeoutMs: SIGNING_CALL_TIMEOUT_MS });
   }
 
   // ---------- Inside ----------
 
-  private call<M extends MeshMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
+  private call<M extends MeshMethod>(method: M, params: MeshMethods[M]['params'], options: { timeoutMs?: number } = {}): Promise<MeshMethods[M]['result']> {
     if (this.current.availability === 'unavailable' || this.current.availability === 'stopped') {
       return Promise.reject(new MeshError('unavailable', this.current.unavailable?.message ?? 'the mesh is not running'));
     }
-    return this.supervisor.client.call(method, params);
+    return this.supervisor.client.call(method, params, options);
+  }
+
+  /** A call that signs with the person key: it answers once the person confirmed it here */
+  private signing<M extends MeshMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
+    return this.call(method, params, { timeoutMs: SIGNING_CALL_TIMEOUT_MS });
+  }
+
+  /** HMAC-SHA256 of `message` under the capability of the daemon running now, hex */
+  private proof(message: string): string {
+    const secret = this.supervisor.capability;
+    if (!secret) throw new MeshError('unavailable', 'the mesh is not running');
+    return createHmac('sha256', secret).update(message).digest('hex');
+  }
+
+  /** Reads the keys with the capability and keeps them: after `identity.keys`, and after a call that made some */
+  private async readKeys(client: MeshRpcClient = this.supervisor.client): Promise<void> {
+    this.readSeq += 1;
+    const seq = this.readSeq;
+    const keys = await client.call('identity.readKeys', { seq, proof: this.proof(`claudio-mesh/read-keys\0${seq}`) });
+    await this.saveKeys(keys);
   }
 
   /**
@@ -305,10 +366,13 @@ export class MeshService {
           try {
             identity = await client.call('identity.load', {
               deviceKey,
+              // A vault of before the sealing keeps the person key itself: the daemon seals it now,
+              // and the wrap key it answers replaces it here (saveKeys)
               ...(kept.personKey ? { personKey: kept.personKey } : {}),
               ...(kept.profileKey ? { profileKey: kept.profileKey } : {}),
               deviceName: this.opts.deviceName ?? hostname(),
             });
+            await this.readKeys(client);
           } catch (error) {
             loadError = errorMessage(error);
             keysMissing = identity.state === 'locked';
@@ -326,23 +390,34 @@ export class MeshService {
 
   private onEvent(event: MeshEvent): void {
     if (event.event === 'identity.keys') {
-      void this.saveKeys(event.params).catch((error: unknown) => this.opts.log?.(`mesh: could not keep the keys: ${errorMessage(error)}`));
+      void this.readKeys().catch((error: unknown) => this.opts.log?.(`mesh: could not keep the keys: ${errorMessage(error)}`));
       return;
     }
     if (IDENTITY_EVENTS.has(event.event) && this.current.availability === 'running') void this.identity().catch(() => undefined);
     this.emit(event);
   }
 
-  /** The daemon reports both keys whenever one changes, so its answer replaces the entry whole */
+  /**
+   * Keeps what `identity.readKeys` answered. The wrap key comes once, right after it was made, so
+   * one already kept stays while the daemon holds the person key. A person key in the clear (a vault
+   * of before the sealing) is dropped once a wrap key opens the sealed one, and kept otherwise, so
+   * the next start can still seal it.
+   */
   private saveKeys(keys: MeshKeys): Promise<void> {
     if (!keys.deviceKey) return this.savingKeys;
-    const values: Record<string, string> = { deviceKey: keys.deviceKey };
-    if (keys.personKey) values.personKey = keys.personKey;
-    if (keys.profileKey) values.profileKey = keys.profileKey;
-    // Compared inside the chain: the result and the `identity.keys` event of one call both land here
+    const deviceKey = keys.deviceKey;
+    // Compared inside the chain: two reads close together both land here
     const write = this.savingKeys.then(async () => {
       const kept = this.opts.vault.get(MESH_VAULT_TOOL);
-      if (kept.deviceKey === values.deviceKey && kept.personKey === values.personKey && kept.profileKey === values.profileKey) return;
+      const sameDevice = kept.deviceKey === deviceKey;
+      const values: Record<string, string> = { deviceKey };
+      const profileKey = keys.profileKey ?? (sameDevice ? kept.profileKey : undefined);
+      if (profileKey) values.profileKey = profileKey;
+      const wrapKey = keys.personWrapKey ?? (sameDevice && keys.holdsPersonKey ? kept.personWrapKey : undefined);
+      if (wrapKey) values.personWrapKey = wrapKey;
+      else if (sameDevice && kept.personKey) values.personKey = kept.personKey;
+      const fields = ['deviceKey', 'profileKey', 'personWrapKey', 'personKey'] as const;
+      if (fields.every((field) => kept[field] === values[field])) return;
       await this.opts.vault.set(MESH_VAULT_TOOL, values, { replace: true });
     });
     this.savingKeys = write.catch(() => undefined);

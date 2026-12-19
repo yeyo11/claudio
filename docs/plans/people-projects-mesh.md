@@ -1076,6 +1076,15 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
       selects the row by its prompt.
     - `unreachable` e2e: open.
     - `flow.test.ts` under load: open.
+  - **The person key's threat model, decided by the owner** (2026-12-19): the daemon never holds the
+    person key in the clear, opens it only to sign, and every signature needs the person's
+    confirmation on that device. Built on `feat/mesh-person-key-confirm`
+    ([decisions/mesh-person-key-sealed.md](../decisions/mesh-person-key-sealed.md)): the key sealed in
+    the daemon's data directory under a wrap key the vault keeps; pending signatures confirmed only
+    through a capability the core hands the daemon on stdin, from the core's own process;
+    `GET /me/signatures` and `POST /me/signatures/:id/approve|deny`; existing devices sealed at their
+    first start. Its security review, gates and e2e follow; the confirmation screen waits for the
+    design round.
 
 ## Related
 

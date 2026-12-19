@@ -12,6 +12,7 @@ import { MeshError } from '../src/mesh/protocol.ts';
 import { MeshService, type MeshServiceEvent } from '../src/mesh/service.ts';
 import { MESH_BIN_ENV } from '../src/mesh/supervisor.ts';
 import { SecretVault } from '../src/secret-vault.ts';
+import { confirmEverySignature } from './mesh-confirm.ts';
 
 /*
  * Forwarding through two real `claudio-mesh` daemons on loopback with relays off
@@ -80,6 +81,7 @@ function device(name: string, bin: string, secretKey = randomBytes(32).toString(
   const service = new MeshService({ dataDir: join(dataDir, 'mesh'), vault, binPath: bin, args: ['--bind', '127.0.0.1:0', '--relay', 'off'], deviceName: name });
   const events: MeshServiceEvent[] = [];
   service.on((event) => events.push(event));
+  confirmEverySignature((listener) => service.on(listener), (id) => service.approveSignature(id));
   services.push(service);
   return { service, vault, secretKey, events };
 }

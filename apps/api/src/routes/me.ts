@@ -1,6 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { MeshError, type Core } from '@claudio/core';
-import type { ApiError, MeshProfileView, MeshSettingsView, MeshStatus } from '@claudio/shared';
+import type { ApiError, MeshProfileView, MeshSettingsView, MeshSignatureRequest, MeshStatus } from '@claudio/shared';
 
 /**
  * The status and code each of the daemon's refusals answers with (docs/people.md, "Errors"). Every
@@ -27,6 +27,16 @@ const MESH_STATUS: Record<string, number> = {
   'device-offline': 409,
   'enrol-failed': 409,
   'enrol-unreachable': 502,
+  // Signatures with the person key (docs/decisions/mesh-person-key-sealed.md)
+  'no-such-signature': 404,
+  'wrong-wrap-key': 409,
+  'signature-denied': 409,
+  'signature-expired': 409,
+  'signature-failed': 409,
+  'too-many-pending': 429,
+  // The core and its daemon disagree on the capability: a fault, never the caller's
+  'no-capability': 502,
+  'not-the-core': 502,
   // Shared projects (docs/mesh-shared-projects.md)
   'no-such-project': 404,
   'no-such-item': 404,
@@ -93,6 +103,19 @@ export const meRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core }
   app.post<{ Body: unknown }>('/me/recover', async (req) => {
     await mesh.recover(req.body);
     return mesh.status satisfies MeshStatus;
+  });
+
+  // Signatures with the person key: what waits for the person's confirmation on this device, and
+  // the confirmation itself. The person's, here: a chat's token and another device's gateway
+  // (`device:*`, docs/mesh-devices.md) are refused, and only this core holds the daemon's capability
+  app.get('/me/signatures', (): Promise<MeshSignatureRequest[]> => mesh.signatures());
+  app.post<{ Params: { id: string } }>('/me/signatures/:id/approve', async (req) => {
+    await mesh.approveSignature(req.params.id);
+    return { ok: true } as const;
+  });
+  app.post<{ Params: { id: string } }>('/me/signatures/:id/deny', async (req) => {
+    await mesh.denySignature(req.params.id);
+    return { ok: true } as const;
   });
 
   app.get('/me/settings', (): MeshSettingsView => mesh.settingsView());

@@ -11,6 +11,7 @@ import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/cor
 import type { MeshClaimResult, MeshClaimsView, MeshInboxMessage, MeshPresenceView, MeshSendResult, MeshStatus, MeshWakePolicy, Project, SharedProjectInvite, WorkItem, WorkOnWorkItemResult } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
 import { signInDefault } from './helpers.ts';
+import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.ts';
 
 /*
  * Phase 4's coordination between two people over the real `claudio-mesh` daemon
@@ -86,6 +87,8 @@ async function wrapper(name: string, bin: string): Promise<Wrapper> {
   );
   const app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
   wrappers.push({ app, core });
+  // The person confirms what the person key signs as soon as it waits: these tests are about something else
+  confirmEverySignature((listener) => core.mesh.onEvent(listener), (id) => core.mesh.approveSignature(id));
   const send: Wrapper['send'] = async (method, url, body) => {
     const res = await app.inject({ method: method as 'GET', url, ...(body === undefined ? {} : { payload: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) });
     let parsed: unknown = null;

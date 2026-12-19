@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T20:00:00Z
+updated_at: 2026-12-19T12:00:00Z
 tags:
     - mesh
     - remote-access
@@ -145,6 +145,7 @@ request of its own:
     guards, or a reset of them), `/auth/credentials` and `/accounts/token` (Claude's credentials);
   - anything under `/me`, `/devices` and `/presence` but reading `GET /me`, `/me/profile`,
     `/me/settings`, `/devices` and `/presence`: creating or recovering the person, the recovery file,
+    the signatures waiting for the person's confirmation and the confirmation itself,
     the daemon's settings, the profile's switches and guard confirmations, enrolment, renaming and
     revoking devices, and the views and updates below, which would fan out again.
 
@@ -211,15 +212,32 @@ being the one `newer` is judged against.
 
 ## Threat model
 
-This is how it stands today, plan §7.5 and the daemon unchanged (whether the person key should leave
-a device's reach is a question for the owner):
+The owner's decision of 2026-12-19
+([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)): the person key is
+sealed at rest, and the daemon opens it only to sign what the person confirmed on that device.
 
-- **A compromised device is the person on every device it can reach; revocation is the defence.** A
-  device actor runs code on the target through what the person may do there: a chat in
-  `bypassPermissions`, an MCP server's command, a hook. That code runs as the same operating-system
-  user as the target's core, so it can reach the target's daemon socket, and through it the person
-  key wherever that device holds it. The deny list above closes the direct routes (credentials, auth,
-  exposure, mesh management), not this one.
+- **A compromised device is the person on every device it can reach, minus the person key;
+  revocation is the defence.** A device actor runs code on the target through what the person may do
+  there: a chat in `bypassPermissions`, an MCP server's command, a hook. That code runs as the same
+  operating-system user as the target's core and reaches the target's daemon socket. It can read the
+  device list and presence there, but it cannot sign with the person key:
+  - the daemon takes a request to sign only from the core's own process (its parent, checked by the
+    socket's peer pid), and signs only after `signing.confirm`, which needs the capability the core
+    handed the daemon on its stdin at start, and the wrap key the core's vault keeps;
+  - the keys leave the daemon only through `identity.readKeys`, under the same capability; the
+    `identity.keys` event any subscriber sees carries none;
+  - confirming is `POST /me/signatures/:id/approve`, a person route the gateway refuses to a device
+    actor (`forward.device-forbidden`) and the guard refuses to a chat's token (`chat-forbidden`).
+    No iroh frame confirms anything.
+- **What still reaches the key**: a process with ptrace rights over the core or the daemon (not a
+  chat under Yama's default `ptrace_scope` 1, which lets a process trace only its descendants), or
+  one that reads both the daemon's data directory and the vault with its key (the same user on a
+  server, where the vault's key sits beside it; the keyring on an unlocked desktop session). The
+  sealing protects copies and memory; the confirmation protects against whatever only reaches the
+  socket.
+- **The person still confirms.** A confirmation shows what would be signed in words and data (`GET
+  /me/signatures`, `mesh.signature`); until its screen exists (design round), signatures are
+  confirmed through the route.
 - Revoking a device (`DELETE /devices/:id` on a device that holds the person key) closes its
   forwarding connections on every device that learns it, and the target checks the list again on
   every request ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)).
@@ -269,4 +287,4 @@ a device's reach is a question for the owner):
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
-[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]]
+[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]] · [[decisions/mesh-person-key-sealed.md]]

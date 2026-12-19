@@ -24,10 +24,14 @@ use crate::devlist::{Change, DeviceList, Entry, View};
 use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, enrol_code};
 use crate::forward::{self, FORWARD_ALPN, Forwarding};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
+use crate::personkey::{self, SealedPersonKey, WrapKey};
 use crate::profile::{self, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item};
 use crate::project::{self, Projects, live::PROJECT_ALPN, members::TicketPeer, op::H, sync::Sync};
 use crate::recovery::{self, Kdf};
+use crate::signing::{self, Capability, Signing};
 use crate::state::{KnownAddrs, StateFile, Store};
+use zeroize::Zeroizing;
+
 use crate::wire::{
     Ctl, DEVICE_ALPN, ENROL_ALPN, Enrol, Id, MAX_UNADMITTED_FRAME, close, read_frame, read_frame_max,
     write_frame,
@@ -73,6 +77,11 @@ pub struct Config {
     pub git_sync: Option<Duration>,
     /// How long after a local write its batch is pushed
     pub git_debounce: Duration,
+    /// What confirms a signature with the person key: the secret the core handed over on stdin and
+    /// the core's pid. Without it nothing is ever signed with the person key
+    pub capability: Option<Arc<Capability>>,
+    /// How long a signature waits for the person's confirmation before it is refused
+    pub signature_ttl: Duration,
 }
 
 impl Config {
@@ -91,6 +100,8 @@ impl Config {
             forward_max_body: forward::DEFAULT_MAX_BODY,
             git_sync: Some(Duration::from_secs(60)),
             git_debounce: Duration::from_secs(2),
+            capability: None,
+            signature_ttl: Duration::from_secs(90),
         }
     }
 }
@@ -124,6 +135,25 @@ impl RpcError {
 
 type RpcResult = Result<Value, RpcError>;
 
+/// Who sent a request on the socket: the peer's pid, from `SO_PEERCRED` (`None` when unknown).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Caller {
+    pub pid: Option<u32>,
+}
+
+/// A request the person confirmed: the person key, opened for this one signature, and where to say
+/// how signing went. The key wipes itself when this is dropped.
+struct Confirmed {
+    key: Box<SecretKey>,
+    done: oneshot::Sender<Result<(), RpcError>>,
+}
+
+impl Confirmed {
+    fn finish(self, r: &RpcResult) {
+        let _ = self.done.send(r.as_ref().map(|_| ()).map_err(Clone::clone));
+    }
+}
+
 fn params<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T, RpcError> {
     let v = if v.is_null() { json!({}) } else { v };
     serde_json::from_value(v).map_err(|e| RpcError::params(e.to_string()))
@@ -132,7 +162,10 @@ fn params<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T, RpcError> {
 #[derive(Default)]
 struct Identity {
     device_sk: Option<SecretKey>,
-    person_sk: Option<SecretKey>,
+    /// The person key, sealed (`person-key.json`): never held here in the clear
+    sealed: Option<SealedPersonKey>,
+    /// A wrap key made since the core last read the keys (`identity.readKeys`), held only until then
+    unclaimed_wrap: Option<WrapKey>,
     /// Seals the profile's values; derived from the person key, or handed over by another device
     profile_key: Option<ProfileKey>,
     cert: Option<DeviceCert>,
@@ -146,6 +179,10 @@ struct Identity {
 impl Identity {
     fn me(&self) -> Option<String> {
         self.device_sk.as_ref().map(|sk| pk_hex(&sk.public()))
+    }
+
+    fn holds_person_key(&self) -> bool {
+        self.sealed.is_some()
     }
 
     fn revoked(&self) -> bool {
@@ -196,7 +233,12 @@ enum Out {
 }
 
 enum Decision {
-    Approve { with_person_key: bool, replaces: Option<String>, reply: oneshot::Sender<RpcResult> },
+    Approve {
+        person: Box<SecretKey>,
+        with_person_key: bool,
+        replaces: Option<String>,
+        reply: oneshot::Sender<RpcResult>,
+    },
     Deny,
 }
 
@@ -268,6 +310,8 @@ pub struct Daemon {
     pub(crate) fwd: Forwarding,
     /// Shared projects' sync: git refs and live sessions with members' devices
     pub(crate) sync: Sync,
+    /// Signatures with the person key waiting for the person's confirmation. A leaf lock
+    signing: Mutex<Signing>,
 }
 
 impl Daemon {
@@ -279,11 +323,13 @@ impl Daemon {
             None => None,
         };
         let profile = Profile::from_file(store.load_json::<ProfileFile>(PROFILE_FILE)?);
+        let sealed = store.load_opt::<SealedPersonKey>(personkey::FILE)?;
         let projects = Projects::open(&cfg.data_dir);
         let (events, _) = broadcast::channel(1024);
         let id = Identity {
             device_sk: None,
-            person_sk: None,
+            sealed,
+            unclaimed_wrap: None,
             profile_key: None,
             cert: state.cert.clone(),
             list,
@@ -312,6 +358,7 @@ impl Daemon {
             last_seen: Mutex::new(HashMap::new()),
             profile: Mutex::new(profile),
             projects: Mutex::new(projects),
+            signing: Mutex::new(Signing::default()),
         }))
     }
 
@@ -333,36 +380,87 @@ impl Daemon {
         self.id.lock().unwrap().me()
     }
 
-    /// The keys the core's vault must keep; sent whenever they change, never written by us.
+    /// The keys the core's vault must keep, for `identity.readKeys` only: the device key, the
+    /// profile key and, once after it was made, the wrap key of the sealed person key.
     fn keys_json(id: &Identity) -> Value {
         json!({
             "deviceKey": id.device_sk.as_ref().map(sk_hex),
-            "personKey": id.person_sk.as_ref().map(sk_hex),
+            "personWrapKey": id.unclaimed_wrap.as_ref().map(personkey::wrap_key_hex),
             "profileKey": id.profile_key.as_ref().map(profile::key_hex),
+            "holdsPersonKey": id.holds_person_key(),
         })
     }
 
+    /// Tells the core its keys changed. The event carries none: any process that reaches the
+    /// socket may subscribe, so the core reads them with `identity.readKeys` and the capability.
     fn emit_keys(&self) {
-        let keys = Self::keys_json(&self.id.lock().unwrap());
-        self.emit("identity.keys", keys);
+        self.emit("identity.keys", json!({}));
+    }
+
+    /// `identity.readKeys`: the keys, to the core alone, each proof good once.
+    fn read_keys(&self, p: ReadKeysParams, caller: &Caller) -> RpcResult {
+        let cap = self.capability()?;
+        cap.check(caller.pid, &signing::read_keys_msg(p.seq), &p.proof)?;
+        {
+            let mut s = self.signing.lock().unwrap();
+            if p.seq <= s.last_read_seq {
+                return Err(RpcError::app("no-capability", "this proof was used already"));
+            }
+            s.last_read_seq = p.seq;
+        }
+        let mut id = self.id.lock().unwrap();
+        let keys = Self::keys_json(&id);
+        // Handed over: the daemon keeps no way to open the person key
+        id.unclaimed_wrap = None;
+        Ok(keys)
+    }
+
+    fn capability(&self) -> Result<&Capability, RpcError> {
+        self.cfg.capability.as_deref().ok_or_else(|| {
+            RpcError::app("no-capability", "this daemon was started without the core's capability")
+        })
+    }
+
+    /// Seals the person key for this device under a new wrap key, writes it, and keeps the wrap
+    /// key only until the core reads it. The profile key follows from the person key.
+    fn seal_person_key(&self, id: &mut Identity, person: &SecretKey) -> Result<(), RpcError> {
+        let device = id.me().ok_or_else(|| RpcError::app("bad-state", "no device key"))?;
+        let wrap = personkey::new_wrap_key();
+        let sealed = SealedPersonKey::seal(person, &device, &wrap)
+            .map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
+        self.store
+            .save_json(personkey::FILE, &sealed)
+            .map_err(|e| RpcError::app("bad-state", format!("writing the sealed person key: {e:#}")))?;
+        id.sealed = Some(sealed);
+        id.unclaimed_wrap = Some(wrap);
+        id.profile_key = Some(profile::derive_key(person));
+        Ok(())
     }
 
     pub async fn call(self: &Arc<Self>, method: &str, p: Value) -> RpcResult {
+        self.call_as(method, p, &Caller::default()).await
+    }
+
+    /// A request from the socket, with who sent it: the signing methods need the caller's pid.
+    pub async fn call_as(self: &Arc<Self>, method: &str, p: Value, caller: &Caller) -> RpcResult {
         match method {
             "identity.status" => Ok(self.status()),
+            "identity.readKeys" => self.read_keys(params(p)?, caller),
+            "signing.list" => Ok(self.signing.lock().unwrap().list_json()),
+            "signing.confirm" => self.signing_confirm(params(p)?, caller).await,
             "identity.load" => self.load(params(p)?).await,
             "identity.createPerson" => self.create_person(params(p)?).await,
             "identity.recoverFromFile" => self.recover_from_file(params(p)?).await,
-            "identity.exportRecoveryFile" => self.export_recovery_file(params(p)?).await,
+            "identity.exportRecoveryFile" => self.export_recovery_file(params(p)?, caller).await,
             "devices.list" => Ok(self.devices_list()),
             "devices.enrolStart" => self.enrol_start(params(p)?).await,
             "devices.enrolOpen" => self.enrol_open(params(p)?),
             "devices.enrolClose" => Ok(self.enrol_close()),
             "devices.enrolPending" => Ok(self.enrol_pending()),
-            "devices.enrolApprove" => self.enrol_approve(params(p)?).await,
+            "devices.enrolApprove" => self.enrol_approve(params(p)?, caller).await,
             "devices.enrolDeny" => self.enrol_deny(params(p)?),
-            "devices.revoke" => self.revoke(params(p)?),
-            "devices.rename" => self.rename(params(p)?),
+            "devices.revoke" => self.revoke(params(p)?, caller).await,
+            "devices.rename" => self.rename(params(p)?, caller).await,
             "presence.list" => Ok(self.presence_list()),
             "presence.ping" => self.ping(params(p)?).await,
             "profile.read" => self.profile_read(),
@@ -378,7 +476,7 @@ impl Daemon {
             "project.syncStatus" => self.project_sync_status(params(p)?),
             "project.signal" => self.project_signal(params(p)?),
             "project.leave" => self.project_leave(params(p)?).await,
-            m if m.starts_with("project.") => self.project_call(m, p),
+            m if m.starts_with("project.") => self.project_call(m, p, caller).await,
             "forward.open" | "forward.accept" => Err(RpcError::app(
                 "bad-params",
                 format!("{method} is the first request of a connection of its own"),
@@ -440,7 +538,7 @@ impl Daemon {
             "deviceName": device_name,
             "person": id.list.as_ref().map(|l| l.person().to_string()),
             "personName": view.as_ref().and_then(|v| v.person_name.clone()),
-            "holdsPersonKey": id.person_sk.is_some(),
+            "holdsPersonKey": id.holds_person_key(),
             "holdsProfileKey": id.profile_key.is_some(),
             "addrs": mine.addrs,
             "relay": mine.relay,
@@ -467,8 +565,9 @@ impl Daemon {
             None => None,
         };
         let me = pk_hex(&device_sk.public());
-        // The vault lacked the profile key this device derives: it is handed back to be kept
-        let mut derived_new = false;
+        // A person key in the clear is what the vault kept before the key was sealed: it is sealed
+        // now, under a new wrap key the core reads and keeps instead (the migration)
+        let mut sealed_now = false;
         {
             let mut id = self.id.lock().unwrap();
             if let Some(cur) = id.me()
@@ -504,19 +603,27 @@ impl Daemon {
             {
                 return Err(RpcError::app("state-mismatch", "the stored certificate is for another key"));
             }
+            if let Some(sealed) = &id.sealed {
+                if sealed.device != me {
+                    return Err(RpcError::app(
+                        "state-mismatch",
+                        "the sealed person key belongs to another device key",
+                    ));
+                }
+                if id.list.as_ref().is_some_and(|l| l.person() != sealed.person)
+                    || person_sk.as_ref().is_some_and(|psk| pk_hex(&psk.public()) != sealed.person)
+                {
+                    return Err(RpcError::app("state-mismatch", "the sealed person key is another person's"));
+                }
+            }
             id.device_sk = Some(device_sk.clone());
             id.stored_device = Some(me.clone());
-            if person_sk.is_some() {
-                id.person_sk = person_sk.clone();
+            if let Some(given) = given_profile_key {
+                id.profile_key = Some(given);
             }
-            match (&id.person_sk, given_profile_key) {
-                (Some(psk), given) => {
-                    let k = profile::derive_key(psk);
-                    derived_new = given.as_ref().is_none_or(|g| **g != *k);
-                    id.profile_key = Some(k);
-                }
-                (None, Some(given)) => id.profile_key = Some(given),
-                (None, None) => {}
+            if let Some(psk) = &person_sk {
+                self.seal_person_key(&mut id, psk)?;
+                sealed_now = true;
             }
             // The state file was lost but the vault kept the person key: issue ourselves a new
             // certificate, as the first device did
@@ -535,7 +642,7 @@ impl Daemon {
             self.persist(&id);
         }
         self.start_endpoint(device_sk).await?;
-        if derived_new {
+        if sealed_now {
             self.emit_keys();
         }
         Ok(self.status())
@@ -556,8 +663,7 @@ impl Daemon {
                 .map_err(|e| RpcError::app("bad-state", e.to_string()))?;
             id.stored_device = Some(pk_hex(&device_sk.public()));
             id.device_sk = Some(device_sk.clone());
-            id.profile_key = Some(profile::derive_key(&person_sk));
-            id.person_sk = Some(person_sk);
+            self.seal_person_key(&mut id, &person_sk)?;
             id.cert = Some(cert);
             id.list = Some(list);
             self.persist(&id);
@@ -566,10 +672,7 @@ impl Daemon {
         self.start_endpoint(device_sk).await?;
         self.emit_keys();
         self.emit("devices.changed", json!({}));
-        let keys = Self::keys_json(&self.id.lock().unwrap());
-        let mut out = self.status();
-        out["keys"] = keys;
-        Ok(out)
+        Ok(self.status())
     }
 
     /// A device joins a person once: refuse when it already has a certificate or waits for one.
@@ -624,8 +727,7 @@ impl Daemon {
             }
             id.stored_device = Some(pk_hex(&device_sk.public()));
             id.device_sk = Some(device_sk.clone());
-            id.profile_key = Some(profile::derive_key(&rec.person_key));
-            id.person_sk = Some(rec.person_key);
+            self.seal_person_key(&mut id, &rec.person_key)?;
             id.cert = Some(cert);
             id.list = Some(list);
             self.persist(&id);
@@ -634,37 +736,262 @@ impl Daemon {
         self.start_endpoint(device_sk).await?;
         self.emit_keys();
         self.emit("devices.changed", json!({}));
-        let keys = Self::keys_json(&self.id.lock().unwrap());
-        let mut out = self.status();
-        out["keys"] = keys;
-        Ok(out)
+        Ok(self.status())
     }
 
-    async fn export_recovery_file(self: &Arc<Self>, p: ExportParams) -> RpcResult {
-        recovery::check_passphrase(&p.passphrase).map_err(|e| RpcError::params(e.to_string()))?;
+    /// The recovery file holds the person key: it is made only once the person confirmed it here.
+    async fn export_recovery_file(self: &Arc<Self>, p: ExportParams, caller: &Caller) -> RpcResult {
+        let passphrase = Zeroizing::new(p.passphrase);
+        recovery::check_passphrase(&passphrase).map_err(|e| RpcError::params(e.to_string()))?;
+        self.check_signer(caller)?;
+        if self.id.lock().unwrap().list.is_none() {
+            return Err(RpcError::app("not-enrolled", "no device list"));
+        }
+        let c = self
+            .confirmation(
+                caller,
+                "recovery-export",
+                "Export the person key in a recovery file sealed with a passphrase".into(),
+                json!({}),
+                None,
+            )
+            .await?;
         let mine = self.my_addrs();
-        let (person, name, entries, known) = {
+        let read = {
             let id = self.id.lock().unwrap();
-            let person = id
-                .person_sk
-                .clone()
-                .ok_or_else(|| RpcError::app("no-person-key", "this device does not hold the person key"))?;
-            let list = id.list.as_ref().ok_or_else(|| RpcError::app("not-enrolled", "no device list"))?;
-            let name = list.view().person_name.unwrap_or_default();
-            let mut known: Vec<(String, KnownAddrs)> = id.known.clone().into_iter().collect();
-            if let Some(me) = id.me() {
-                known.push((me, mine));
-            }
-            (person, name, list.entries(), known)
+            id.list.as_ref().map(|list| {
+                let name = list.view().person_name.unwrap_or_default();
+                let mut known: Vec<(String, KnownAddrs)> = id.known.clone().into_iter().collect();
+                if let Some(me) = id.me() {
+                    known.push((me, mine));
+                }
+                (name, list.entries(), known)
+            })
         };
-        let kdf = self.cfg.kdf;
-        let file = tokio::task::spawn_blocking(move || {
-            recovery::seal(&person, &name, entries, known, &p.passphrase, kdf)
-        })
-        .await
-        .map_err(|e| RpcError::app("bad-state", e.to_string()))?
-        .map_err(|e| RpcError::app("bad-state", e.to_string()))?;
-        Ok(json!({"file": file}))
+        let r = match read {
+            None => Err(RpcError::app("not-enrolled", "no device list")),
+            Some((name, entries, known)) => {
+                let person = c.key.clone();
+                let kdf = self.cfg.kdf;
+                tokio::task::spawn_blocking(move || {
+                    recovery::seal(&person, &name, entries, known, &passphrase, kdf)
+                })
+                .await
+                .map_err(|e| RpcError::app("bad-state", e.to_string()))
+                .and_then(|r| r.map_err(|e| RpcError::app("bad-state", e.to_string())))
+                .map(|file| json!({"file": file}))
+            }
+        };
+        c.finish(&r);
+        r
+    }
+
+    // ---- signatures with the person key -----------------------------------------------------
+
+    /// What every request to sign with the person key needs before it is even queued: the core's
+    /// capability, a request from the core's own process, and the person key sealed here.
+    fn check_signer(&self, caller: &Caller) -> Result<(), RpcError> {
+        if !self.capability()?.from_core(caller.pid) {
+            return Err(RpcError::app(
+                "not-the-core",
+                "only the core that started this daemon asks for a signature with the person key",
+            ));
+        }
+        if !self.id.lock().unwrap().holds_person_key() {
+            return Err(RpcError::app("no-person-key", "this device does not hold the person key"));
+        }
+        Ok(())
+    }
+
+    /// Queues a signature with the person key and waits for the person: the key opened for it once
+    /// they confirmed (`signing.confirm`), `signature-denied` or `signature-expired` otherwise.
+    /// `until_ms` ends the wait sooner (an enrolment request that expires first).
+    async fn confirmation(
+        &self,
+        caller: &Caller,
+        kind: &'static str,
+        summary: String,
+        data: Value,
+        until_ms: Option<u64>,
+    ) -> Result<Confirmed, RpcError> {
+        self.check_signer(caller)?;
+        let now = now_ms();
+        let mut expires_ms = now + self.cfg.signature_ttl.as_millis() as u64;
+        if let Some(u) = until_ms {
+            expires_ms = expires_ms.min(u);
+        }
+        let wait = Duration::from_millis(expires_ms.saturating_sub(now));
+        let id = hex::encode(crate::keys::random_bytes::<16>());
+        let (tx, rx) = oneshot::channel();
+        let pending = signing::Pending {
+            kind,
+            summary,
+            data,
+            at_ms: now,
+            expires_ms,
+            until: Instant::now() + wait,
+            decide: Some(tx),
+        };
+        let shown = pending.to_json(&id);
+        {
+            let mut s = self.signing.lock().unwrap();
+            if s.pending.len() >= signing::MAX_PENDING {
+                return Err(RpcError::app(
+                    "too-many-pending",
+                    "too many signatures wait for the person's confirmation",
+                ));
+            }
+            s.pending.insert(id.clone(), pending);
+        }
+        self.emit("signing.pending", shown);
+        let decision = tokio::select! {
+            d = rx => d.ok(),
+            _ = tokio::time::sleep(wait) => None,
+        };
+        self.signing.lock().unwrap().pending.remove(&id);
+        let (outcome, r) = match decision {
+            Some(signing::Decision::Approve { key, done }) => ("approved", Ok(Confirmed { key, done })),
+            Some(signing::Decision::Deny) => {
+                ("denied", Err(RpcError::app("signature-denied", "the person refused this signature")))
+            }
+            None => (
+                "expired",
+                Err(RpcError::app("signature-expired", "nobody confirmed this signature in time")),
+            ),
+        };
+        self.emit("signing.resolved", json!({"id": id, "kind": kind, "outcome": outcome}));
+        r
+    }
+
+    /// `signing.confirm`: the person's answer, from the core alone (its pid and the capability's
+    /// proof). Approving sends the wrap key the core keeps; the key it opens signs once and is
+    /// dropped. A wrong wrap key leaves the request waiting.
+    async fn signing_confirm(&self, p: ConfirmSignatureParams, caller: &Caller) -> RpcResult {
+        if p.decision != "approve" && p.decision != "deny" {
+            return Err(RpcError::params("decision: approve or deny"));
+        }
+        self.capability()?.check(caller.pid, &signing::confirm_msg(&p.id, &p.decision), &p.proof)?;
+        let gone = || RpcError::app("no-such-signature", "no signature with this id waits");
+        let waiting = |s: &Signing| {
+            s.pending.get(&p.id).is_some_and(|w| w.decide.is_some() && w.until > Instant::now())
+        };
+        if !waiting(&self.signing.lock().unwrap()) {
+            return Err(gone());
+        }
+        if p.decision == "deny" {
+            let decide = self.signing.lock().unwrap().pending.get_mut(&p.id).and_then(|w| w.decide.take());
+            let decide = decide.ok_or_else(gone)?;
+            let _ = decide.send(signing::Decision::Deny);
+            return Ok(json!({}));
+        }
+        let wrap = personkey::wrap_key_from_hex(p.wrap_key.as_deref().unwrap_or_default())
+            .map_err(|e| RpcError::params(format!("wrapKey: {e}")))?;
+        let (key, derived) = {
+            let mut id = self.id.lock().unwrap();
+            let me = id.me().ok_or_else(|| RpcError::app("locked", "no device key loaded"))?;
+            let sealed = id
+                .sealed
+                .as_ref()
+                .ok_or_else(|| RpcError::app("no-person-key", "this device does not hold the person key"))?;
+            let key = sealed
+                .open(&me, &wrap)
+                .map_err(|_| RpcError::app("wrong-wrap-key", "the wrap key does not open the person key"))?;
+            // A vault that lacked the profile key gets it back from the person key it opened
+            let derived = id.profile_key.is_none();
+            if derived {
+                id.profile_key = Some(profile::derive_key(&key));
+            }
+            (key, derived)
+        };
+        drop(wrap);
+        if derived {
+            self.emit_keys();
+        }
+        let decide = self.signing.lock().unwrap().pending.get_mut(&p.id).and_then(|w| w.decide.take());
+        let decide = decide.ok_or_else(gone)?;
+        let (done, outcome) = oneshot::channel();
+        if decide.send(signing::Decision::Approve { key: Box::new(key), done }).is_err() {
+            return Err(gone());
+        }
+        match outcome.await {
+            Ok(Ok(())) => Ok(json!({})),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(RpcError::app("signature-failed", "the request ended before it was signed")),
+        }
+    }
+
+    /// What a shared project's request would have the owner's person key sign, in words and data.
+    fn project_signature(&self, method: &str, p: &Value) -> (&'static str, String, Value) {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let project = text(&p["project"]).trim().to_ascii_lowercase();
+        let (project_name, members) = self
+            .with_projects(|ps| {
+                ps.get(&project).map(|x| (x.chain().name().to_string(), x.chain().members_json()))
+            })
+            .unwrap_or_default();
+        let member = |person: &str| {
+            members
+                .iter()
+                .find(|m| m["person"] == json!(person))
+                .and_then(|m| m["name"].as_str().map(str::to_string))
+                .unwrap_or_else(|| person.chars().take(8).collect())
+        };
+        match method {
+            "project.create" => {
+                let name = text(&p["name"]);
+                (
+                    "project-create",
+                    format!("Create the shared project \u{201c}{name}\u{201d}, owned by you"),
+                    json!({"name": name, "remote": p["remote"]}),
+                )
+            }
+            "project.invite" => {
+                let name = text(&p["name"]);
+                let role = p["role"].as_str().unwrap_or("member").to_string();
+                (
+                    "project-invite",
+                    format!("Invite {name} to \u{201c}{project_name}\u{201d} as {role}"),
+                    json!({"project": project, "projectName": project_name, "person": p["person"], "name": name, "role": role}),
+                )
+            }
+            _ => {
+                let ops: Vec<Value> = p["ops"]
+                    .as_array()
+                    .map(|ops| {
+                        ops.iter()
+                            .filter(|o| {
+                                matches!(
+                                    o["type"].as_str(),
+                                    Some(
+                                        "member.remove"
+                                            | "member.role"
+                                            | "project.policy"
+                                            | "project.approval"
+                                    )
+                                )
+                            })
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let words: Vec<String> = ops
+                    .iter()
+                    .map(|o| match o["type"].as_str() {
+                        Some("member.remove") => format!("remove {}", member(&text(&o["person"]))),
+                        Some("member.role") => {
+                            format!("make {} {}", member(&text(&o["person"])), text(&o["role"]))
+                        }
+                        Some("project.policy") => "change who creates items".to_string(),
+                        _ => "change the approval rule of shared memory".to_string(),
+                    })
+                    .collect();
+                (
+                    "project-owner",
+                    format!("In \u{201c}{project_name}\u{201d}: {}", words.join("; ")),
+                    json!({"project": project, "projectName": project_name, "ops": ops}),
+                )
+            }
+        }
     }
 
     // ---- devices --------------------------------------------------------------------------
@@ -692,49 +1019,79 @@ impl Daemon {
         json!({"person": person, "personName": view.person_name, "devices": devices})
     }
 
-    fn rename(self: &Arc<Self>, p: RenameParams) -> RpcResult {
-        let name = check_name(&p.name).map_err(|e| RpcError::params(format!("name: {e}")))?;
-        let entry = {
-            let mut id = self.id.lock().unwrap();
-            let person = id.person_sk.clone().ok_or_else(|| {
-                RpcError::app("no-person-key", "only a device holding the person key signs a rename")
-            })?;
-            let list = id.list.as_mut().ok_or_else(|| RpcError::app("not-enrolled", "no device list"))?;
-            if !list.view().devices.contains_key(&p.device) {
-                return Err(RpcError::app("no-such-device", "no such device"));
-            }
-            let e = list
-                .append(&person, Change::Rename { device: p.device.clone(), name })
-                .map_err(|e| RpcError::app("bad-state", e.to_string()))?;
-            self.persist(&id);
-            e
-        };
-        self.after_new_entries(vec![entry], None);
-        Ok(json!({}))
+    /// A device's name in my list, checked before a signature is asked for it.
+    fn device_name(&self, device: &str) -> Result<String, RpcError> {
+        let id = self.id.lock().unwrap();
+        let list = id.list.as_ref().ok_or_else(|| RpcError::app("not-enrolled", "no device list"))?;
+        list.view()
+            .devices
+            .get(device)
+            .map(|d| d.name.clone())
+            .ok_or_else(|| RpcError::app("no-such-device", "no such device"))
     }
 
-    fn revoke(self: &Arc<Self>, p: RevokeParams) -> RpcResult {
-        let entry = {
-            let mut id = self.id.lock().unwrap();
-            let person = id.person_sk.clone().ok_or_else(|| {
-                RpcError::app("no-person-key", "only a device holding the person key revokes")
-            })?;
+    async fn rename(self: &Arc<Self>, p: RenameParams, caller: &Caller) -> RpcResult {
+        let name = check_name(&p.name).map_err(|e| RpcError::params(format!("name: {e}")))?;
+        self.check_signer(caller)?;
+        let old = self.device_name(&p.device)?;
+        let c = self
+            .confirmation(
+                caller,
+                "rename",
+                format!("Rename the device \u{201c}{old}\u{201d} to \u{201c}{name}\u{201d}"),
+                json!({"device": p.device, "from": old, "to": name}),
+                None,
+            )
+            .await?;
+        let r = self.append_confirmed(&c.key, Change::Rename { device: p.device, name });
+        c.finish(&r);
+        r
+    }
+
+    async fn revoke(self: &Arc<Self>, p: RevokeParams, caller: &Caller) -> RpcResult {
+        self.check_signer(caller)?;
+        {
+            let id = self.id.lock().unwrap();
             if id.me().as_deref() == Some(p.device.as_str()) {
                 return Err(RpcError::app("bad-params", "a device does not revoke itself"));
             }
-            let list = id.list.as_mut().ok_or_else(|| RpcError::app("not-enrolled", "no device list"))?;
-            if list.is_revoked(&p.device) {
+            if id.list.as_ref().is_some_and(|l| l.is_revoked(&p.device)) {
                 return Ok(json!({}));
             }
-            if !list.view().devices.contains_key(&p.device) {
+        }
+        let name = self.device_name(&p.device)?;
+        let reason = p.reason.unwrap_or_default();
+        let c = self
+            .confirmation(
+                caller,
+                "revoke",
+                format!("Revoke the device \u{201c}{name}\u{201d}: none of your devices will admit it again"),
+                json!({"device": p.device, "name": name, "reason": reason}),
+                None,
+            )
+            .await?;
+        let r = self.append_confirmed(&c.key, Change::Revoke { device: p.device, reason });
+        c.finish(&r);
+        r
+    }
+
+    /// Appends a rename or a revocation the person confirmed, signed with the key the
+    /// confirmation opened, unless the list changed meanwhile so that it no longer applies.
+    fn append_confirmed(self: &Arc<Self>, person: &SecretKey, change: Change) -> RpcResult {
+        let entry = {
+            let mut id = self.id.lock().unwrap();
+            let list = id.list.as_mut().ok_or_else(|| RpcError::app("not-enrolled", "no device list"))?;
+            let device = match &change {
+                Change::Rename { device, .. } | Change::Revoke { device, .. } => device.clone(),
+                _ => return Err(RpcError::app("bad-state", "only a rename or a revocation")),
+            };
+            if !list.view().devices.contains_key(&device) {
                 return Err(RpcError::app("no-such-device", "no such device"));
             }
-            let e = list
-                .append(
-                    &person,
-                    Change::Revoke { device: p.device.clone(), reason: p.reason.unwrap_or_default() },
-                )
-                .map_err(|e| RpcError::app("bad-state", e.to_string()))?;
+            if matches!(change, Change::Revoke { .. }) && list.is_revoked(&device) {
+                return Ok(json!({}));
+            }
+            let e = list.append(person, change).map_err(|e| RpcError::app("bad-state", e.to_string()))?;
             self.persist(&id);
             e
         };
@@ -838,7 +1195,7 @@ impl Daemon {
         };
         {
             let id = self.id.lock().unwrap();
-            if id.person_sk.is_none() {
+            if !id.holds_person_key() {
                 return Err(RpcError::app("no-person-key", "this device does not hold the person key"));
             }
             if id.cert.is_none() || id.revoked() {
@@ -863,11 +1220,13 @@ impl Daemon {
         json!({})
     }
 
-    async fn enrol_approve(self: &Arc<Self>, p: ApproveParams) -> RpcResult {
-        if self.id.lock().unwrap().person_sk.is_none() {
-            return Err(RpcError::app("no-person-key", "this device does not hold the person key"));
+    async fn enrol_approve(self: &Arc<Self>, p: ApproveParams, caller: &Caller) -> RpcResult {
+        // Before the code: a request nobody here could confirm is not worth a wrong code
+        self.check_signer(caller)?;
+        if let Some(old) = &p.replaces {
+            self.device_name(old)?;
         }
-        let decide = {
+        let (decide, name, expires_ms) = {
             let mut e = self.enrolments.lock().unwrap();
             let max_wrong = self.cfg.enrol.max_wrong_codes;
             let r = e
@@ -889,14 +1248,48 @@ impl Daemon {
                 }
                 return Err(RpcError::app("wrong-code", "not the code the new device shows"));
             }
-            r.decide.take()
+            (r.decide.take(), r.name.clone(), r.expires_ms)
         };
         let decide = decide.ok_or_else(|| RpcError::app("no-such-request", "the request is gone"))?;
+        let replaces_name = p.replaces.as_deref().and_then(|old| self.device_name(old).ok());
+        let mut summary = format!("Enrol the device \u{201c}{name}\u{201d} as one of yours");
+        if p.with_person_key {
+            summary.push_str(", and hand it the person key");
+        }
+        if let Some(old) = &replaces_name {
+            summary.push_str(&format!(", replacing \u{201c}{old}\u{201d}, which is revoked"));
+        }
+        let data = json!({
+            "device": p.device,
+            "name": name,
+            "withPersonKey": p.with_person_key,
+            "replaces": p.replaces,
+            "replacesName": replaces_name,
+        });
+        // The certificate waits for the person's confirmation; refused or expired, so is the request
+        let c = match self.confirmation(caller, "enrol", summary, data, Some(expires_ms)).await {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = decide.send(Decision::Deny);
+                return Err(e);
+            }
+        };
         let (reply, rx) = oneshot::channel();
-        decide
-            .send(Decision::Approve { with_person_key: p.with_person_key, replaces: p.replaces, reply })
-            .map_err(|_| RpcError::app("no-such-request", "the request is gone"))?;
-        rx.await.map_err(|_| RpcError::app("enrol-failed", "the request ended before it was approved"))?
+        let approve = Decision::Approve {
+            person: c.key.clone(),
+            with_person_key: p.with_person_key,
+            replaces: p.replaces,
+            reply,
+        };
+        let r = match decide.send(approve) {
+            Err(_) => Err(RpcError::app("no-such-request", "the request is gone")),
+            Ok(()) => rx
+                .await
+                .map_err(|_| RpcError::app("enrol-failed", "the request ended before it was approved"))
+                .and_then(|r| r),
+        };
+        c.finish(&r);
+        r
     }
 
     fn enrol_deny(&self, p: DenyParams) -> RpcResult {
@@ -920,7 +1313,7 @@ impl Daemon {
         let (me_pk, can) = {
             let id = self.id.lock().unwrap();
             let me = id.device_sk.as_ref().map(|s| s.public());
-            (me, id.person_sk.is_some() && id.cert.is_some() && !id.revoked())
+            (me, id.holds_person_key() && id.cert.is_some() && !id.revoked())
         };
         // Answered only while the person is adding a device here: at any other time nobody waits
         // for a request, and its name never reaches a screen
@@ -994,8 +1387,9 @@ impl Daemon {
             };
             self.enrolments.lock().unwrap().requests.remove(&remote);
             let outcome = match decision {
-                Some(Decision::Approve { with_person_key, replaces, reply }) => {
-                    match self.approve(&remote_pk, &name, addr, with_person_key, replaces.as_deref()) {
+                Some(Decision::Approve { person, with_person_key, replaces, reply }) => {
+                    match self.approve(&remote_pk, &name, addr, &person, with_person_key, replaces.as_deref())
+                    {
                         Ok(frame) => {
                             // Signed and in the list whether or not the hand-over below succeeds
                             let _ = reply.send(Ok(json!({"device": remote, "name": name})));
@@ -1048,16 +1442,13 @@ impl Daemon {
         device: &PublicKey,
         name: &str,
         addr: Option<SocketAddr>,
+        person: &SecretKey,
         with_person_key: bool,
         replaces: Option<&str>,
     ) -> Result<Enrol, RpcError> {
         let dev = pk_hex(device);
         let (frame, new_entries) = {
             let mut id = self.id.lock().unwrap();
-            let person = id
-                .person_sk
-                .clone()
-                .ok_or_else(|| RpcError::app("no-person-key", "this device does not hold the person key"))?;
             let issuer = id
                 .cert
                 .clone()
@@ -1072,9 +1463,9 @@ impl Daemon {
                     "the device to replace is not another device of this person",
                 ));
             }
-            let cert = DeviceCert::issue(&person, device, name);
+            let cert = DeviceCert::issue(person, device, name);
             let mut added = vec![
-                list.append(&person, Change::Enrol { cert: cert.clone(), holds_person_key: with_person_key })
+                list.append(person, Change::Enrol { cert: cert.clone(), holds_person_key: with_person_key })
                     .map_err(|e| RpcError::app("bad-state", e.to_string()))?,
             ];
             if let Some(old) = replaces
@@ -1082,7 +1473,7 @@ impl Daemon {
             {
                 let reason = format!("replaced by {name}");
                 added.push(
-                    list.append(&person, Change::Revoke { device: old.to_string(), reason })
+                    list.append(person, Change::Revoke { device: old.to_string(), reason })
                         .map_err(|e| RpcError::app("bad-state", e.to_string()))?,
                 );
             }
@@ -1096,7 +1487,7 @@ impl Daemon {
                 cert,
                 issuer,
                 entries,
-                person_key: with_person_key.then(|| sk_hex(&person)),
+                person_key: with_person_key.then(|| sk_hex(person)),
             };
             (frame, added)
         };
@@ -1163,12 +1554,9 @@ impl Daemon {
                     *self.enrolling.lock().unwrap() = Enrolling::Failed { reason: reason.clone() };
                     let d = self.clone();
                     tokio::spawn(async move { d.emit("enrol.failed", json!({"reason": reason})) });
-                    let mut out =
-                        json!({"code": code, "deviceId": pk_hex(&device_sk.public()), "target": target_id});
-                    if generated {
-                        out["keys"] = Self::keys_json(&self.id.lock().unwrap());
-                    }
-                    return Ok(out);
+                    return Ok(
+                        json!({"code": code, "deviceId": pk_hex(&device_sk.public()), "target": target_id}),
+                    );
                 }
                 None => return Err(RpcError::app("enrol-unreachable", e.to_string())),
             },
@@ -1190,11 +1578,7 @@ impl Daemon {
                 }
             }
         });
-        let mut out = json!({"code": code, "deviceId": pk_hex(&device_sk.public()), "target": target_id});
-        if generated {
-            out["keys"] = Self::keys_json(&self.id.lock().unwrap());
-        }
-        Ok(out)
+        Ok(json!({"code": code, "deviceId": pk_hex(&device_sk.public()), "target": target_id}))
     }
 
     async fn enrol_wait(
@@ -1245,12 +1629,12 @@ impl Daemon {
             if id.cert.is_some() {
                 bail!("this device was enrolled meanwhile");
             }
+            // The person key handed over is sealed at once: this daemon never keeps it in the clear
+            if let Some(psk) = &person_sk {
+                self.seal_person_key(&mut id, psk).map_err(|e| anyhow!("{}", e.message))?;
+            }
             id.cert = Some(cert.clone());
             id.list = Some(list);
-            if let Some(psk) = &person_sk {
-                id.profile_key = Some(profile::derive_key(psk));
-                id.person_sk = person_sk.clone();
-            }
             id.known.entry(target.id.clone()).or_default().absorb(&KnownAddrs {
                 addrs: target.addrs.clone(),
                 relay: target.relay.clone(),
@@ -1925,15 +2309,35 @@ impl Daemon {
             cert,
             person: list.person().to_string(),
             person_name: view.person_name.clone(),
-            person_sk: id.person_sk.clone(),
+            holds_person_key: id.holds_person_key(),
+            person_sk: None,
             peers,
         })
     }
 
-    fn project_call(&self, method: &str, p: Value) -> RpcResult {
+    async fn project_call(self: &Arc<Self>, method: &str, p: Value, caller: &Caller) -> RpcResult {
         let me = self.project_me();
-        let (answer, changed) =
-            self.projects.lock().unwrap().call(method, p, me.as_ref().map_err(Clone::clone), now_ms())?;
+        let first = self.projects.lock().unwrap().call(
+            method,
+            p.clone(),
+            me.as_ref().map_err(Clone::clone),
+            now_ms(),
+        );
+        let (answer, changed) = match first {
+            // Checked, and owed the owner's person key: it waits for the person's confirmation, then
+            // runs again with the key, checked again against what changed meanwhile
+            Err(e) if e.reason == Some(project::NEEDS_PERSON_KEY) => {
+                let me = me?;
+                let (kind, summary, data) = self.project_signature(method, &p);
+                let c = self.confirmation(caller, kind, summary, data, None).await?;
+                let me = project::Me { person_sk: Some((*c.key).clone()), ..me };
+                let r = self.projects.lock().unwrap().call(method, p, Ok(&me), now_ms());
+                drop(me);
+                c.finish(&r.as_ref().map(|(a, _)| a.clone()).map_err(Clone::clone));
+                r?
+            }
+            other => other?,
+        };
         if let Some(c) = changed {
             self.project_changed(&c);
             self.sync.local_change(self, &c);
@@ -2296,6 +2700,8 @@ impl Daemon {
 
     /// A graceful stop: every peer sees the close at once instead of waiting for the heartbeat.
     pub async fn shutdown(&self) {
+        // Pending signatures end refused: their waiters see the confirmation will never come
+        self.signing.lock().unwrap().pending.clear();
         let pending: Vec<oneshot::Sender<Decision>> =
             self.enrolments.lock().unwrap().requests.values_mut().filter_map(|p| p.decide.take()).collect();
         drop(pending);
@@ -2337,6 +2743,25 @@ struct LoadParams {
     profile_key: Option<String>,
     /// Used only when the state file is gone and the device issues itself a new certificate
     device_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReadKeysParams {
+    /// Larger than every `seq` used before since the daemon started
+    seq: u64,
+    proof: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConfirmSignatureParams {
+    id: String,
+    /// `approve` or `deny`
+    decision: String,
+    proof: String,
+    /// The wrap key the core keeps, to open the person key; for `approve` only
+    wrap_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -2465,6 +2890,206 @@ mod tests {
         (conn, client, server)
     }
 
+    /// A daemon whose device A holds the person key, sealed, beside a device B; the core is pid 4242.
+    struct Signer {
+        d: Arc<Daemon>,
+        secret: [u8; 32],
+        wrap: WrapKey,
+        other: String,
+        dir: PathBuf,
+    }
+
+    const CORE: Caller = Caller { pid: Some(4242) };
+
+    fn signer(tag: &str, ttl: Duration) -> Signer {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secret = crate::keys::random_bytes::<32>();
+        let mut cfg = Config::new(dir.clone());
+        cfg.capability = Some(Arc::new(Capability::new(secret, CORE.pid)));
+        cfg.signature_ttl = ttl;
+        let d = Daemon::new(cfg).unwrap();
+        let person = SecretKey::generate();
+        let me = SecretKey::generate();
+        let other = SecretKey::generate();
+        let wrap = personkey::new_wrap_key();
+        {
+            let mut id = d.id.lock().unwrap();
+            let mine = DeviceCert::issue(&person, &me.public(), "A");
+            let mut list = DeviceList::genesis(&person, "Jose", mine.clone()).unwrap();
+            let theirs = DeviceCert::issue(&person, &other.public(), "B");
+            list.append(&person, Change::Enrol { cert: theirs, holds_person_key: false }).unwrap();
+            id.sealed = Some(SealedPersonKey::seal(&person, &pk_hex(&me.public()), &wrap).unwrap());
+            id.device_sk = Some(me.clone());
+            id.stored_device = Some(pk_hex(&me.public()));
+            id.cert = Some(mine);
+            id.list = Some(list);
+        }
+        Signer { d, secret, wrap, other: pk_hex(&other.public()), dir }
+    }
+
+    impl Signer {
+        fn confirm(&self, id: &str, decision: &str, secret: &[u8; 32], wrap: Option<&WrapKey>) -> Value {
+            let mut p = json!({"id": id, "decision": decision, "proof": signing::proof(secret, &signing::confirm_msg(id, decision))});
+            if let Some(w) = wrap {
+                p["wrapKey"] = json!(personkey::wrap_key_hex(w));
+            }
+            p
+        }
+
+        fn revoked(&self) -> bool {
+            self.d.id.lock().unwrap().list.as_ref().unwrap().is_revoked(&self.other)
+        }
+
+        async fn pending(&self) -> Value {
+            for _ in 0..500 {
+                let list = self.d.call("signing.list", json!({})).await.unwrap();
+                if let Some(first) = list["requests"].get(0) {
+                    return first.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("no signature became pending");
+        }
+    }
+
+    impl Drop for Signer {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// The owner's decision of 2026-12-19: nothing is signed with the person key until the person
+    /// confirms it, through the core's capability, from the core's process.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_is_signed_without_the_persons_confirmation() {
+        let t = signer("confirm", Duration::from_secs(30));
+        // A request from another process than the core's is refused before anything waits
+        let e = t.d.call_as("devices.revoke", json!({"device": t.other}), &Caller { pid: Some(1) }).await;
+        assert_eq!(e.unwrap_err().reason, Some("not-the-core"));
+        let e = t.d.call_as("devices.revoke", json!({"device": t.other}), &Caller { pid: None }).await;
+        assert_eq!(e.unwrap_err().reason, Some("not-the-core"));
+
+        let d = t.d.clone();
+        let other = t.other.clone();
+        let req =
+            tokio::spawn(async move { d.call_as("devices.revoke", json!({"device": other}), &CORE).await });
+        let pending = t.pending().await;
+        assert_eq!(pending["kind"], json!("revoke"));
+        assert_eq!(pending["data"]["name"], json!("B"));
+        assert!(pending["summary"].as_str().unwrap().contains("Revoke the device"), "{pending}");
+        let id = pending["id"].as_str().unwrap().to_string();
+        // Waiting: nothing was signed
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!t.revoked());
+        assert!(!req.is_finished());
+
+        // Without the capability: a wrong proof, another secret, another process
+        let mut forged = t.confirm(&id, "approve", &t.secret, Some(&t.wrap));
+        forged["proof"] = json!("00".repeat(32));
+        let e = t.d.call_as("signing.confirm", forged, &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        let other_secret = t.confirm(&id, "approve", &[9u8; 32], Some(&t.wrap));
+        let e = t.d.call_as("signing.confirm", other_secret, &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        let right = t.confirm(&id, "approve", &t.secret, Some(&t.wrap));
+        let e = t.d.call_as("signing.confirm", right.clone(), &Caller { pid: Some(4243) }).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        let e = t.d.call("signing.confirm", right.clone()).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        // A proof for a refusal does not approve
+        let mut swapped = t.confirm(&id, "deny", &t.secret, None);
+        swapped["decision"] = json!("approve");
+        swapped["wrapKey"] = json!(personkey::wrap_key_hex(&t.wrap));
+        let e = t.d.call_as("signing.confirm", swapped, &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        // The capability with a wrap key that does not open the person key: still waiting
+        let wrong_wrap = t.confirm(&id, "approve", &t.secret, Some(&personkey::new_wrap_key()));
+        let e = t.d.call_as("signing.confirm", wrong_wrap, &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("wrong-wrap-key"));
+        assert!(!t.revoked());
+        assert_eq!(t.pending().await["id"], json!(id));
+
+        // The core's confirmation signs it, once
+        t.d.call_as("signing.confirm", right.clone(), &CORE).await.unwrap();
+        req.await.unwrap().unwrap();
+        assert!(t.revoked());
+        let e = t.d.call_as("signing.confirm", right, &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-such-signature"));
+        let list = t.d.call("signing.list", json!({})).await.unwrap();
+        assert_eq!(list["requests"], json!([]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_denied_or_expired_signature_signs_nothing() {
+        let t = signer("expire", Duration::from_millis(300));
+        let mut events = t.d.subscribe();
+        // Refused by the person
+        let d = t.d.clone();
+        let other = t.other.clone();
+        let req = tokio::spawn(async move {
+            d.call_as("devices.rename", json!({"device": other, "name": "Stolen"}), &CORE).await
+        });
+        let id = t.pending().await["id"].as_str().unwrap().to_string();
+        t.d.call_as("signing.confirm", t.confirm(&id, "deny", &t.secret, None), &CORE).await.unwrap();
+        assert_eq!(req.await.unwrap().unwrap_err().reason, Some("signature-denied"));
+        // Nobody answers: it expires, and a late confirmation finds nothing
+        let started = Instant::now();
+        let e = t.d.call_as("devices.revoke", json!({"device": t.other}), &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("signature-expired"));
+        assert!(started.elapsed() >= Duration::from_millis(250), "{:?}", started.elapsed());
+        assert!(!t.revoked());
+        let view = t.d.id.lock().unwrap().list.as_ref().unwrap().view();
+        assert_eq!(view.devices[&t.other].name, "B");
+        let mut outcomes = Vec::new();
+        while let Ok((m, p)) = events.try_recv() {
+            if m == "signing.resolved" {
+                outcomes.push(p["outcome"].as_str().unwrap().to_string());
+            }
+        }
+        assert_eq!(outcomes, ["denied", "expired"]);
+        // Too many at once are refused rather than queued without end
+        let mut waiting = Vec::new();
+        for _ in 0..signing::MAX_PENDING {
+            let d = t.d.clone();
+            let other = t.other.clone();
+            waiting.push(tokio::spawn(async move {
+                d.call_as("devices.revoke", json!({"device": other}), &CORE).await
+            }));
+        }
+        for _ in 0..500 {
+            if t.d.signing.lock().unwrap().pending.len() == signing::MAX_PENDING {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let e = t.d.call_as("devices.revoke", json!({"device": t.other}), &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("too-many-pending"));
+        for w in waiting {
+            assert_eq!(w.await.unwrap().unwrap_err().reason, Some("signature-expired"));
+        }
+    }
+
+    /// The keys reach the core alone: the event says they changed, `identity.readKeys` hands
+    /// them over with the capability, each proof once, and the wrap key only once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_keys_are_read_only_with_the_capability() {
+        let t = signer("readkeys", Duration::from_secs(5));
+        t.d.id.lock().unwrap().unclaimed_wrap = Some(personkey::new_wrap_key());
+        let read = |seq: u64, secret: &[u8; 32]| json!({"seq": seq, "proof": signing::proof(secret, &signing::read_keys_msg(seq))});
+        let e = t.d.call_as("identity.readKeys", read(1, &[1u8; 32]), &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        let e = t.d.call_as("identity.readKeys", read(1, &t.secret), &Caller { pid: Some(7) }).await;
+        assert_eq!(e.unwrap_err().reason, Some("no-capability"));
+        let keys = t.d.call_as("identity.readKeys", read(1, &t.secret), &CORE).await.unwrap();
+        assert!(keys["personWrapKey"].is_string() && keys["deviceKey"].is_string(), "{keys}");
+        assert!(keys.get("personKey").is_none());
+        let e = t.d.call_as("identity.readKeys", read(1, &t.secret), &CORE).await.unwrap_err();
+        assert_eq!(e.reason, Some("no-capability"));
+        let again = t.d.call_as("identity.readKeys", read(2, &t.secret), &CORE).await.unwrap();
+        assert!(again["personWrapKey"].is_null(), "handed over once: {again}");
+    }
+
     /// Security review, finding 3: a device revoked between its admission and the registration of
     /// its session is refused there, instead of keeping a live session.
     #[tokio::test(flavor = "multi_thread")]
@@ -2483,7 +3108,6 @@ mod tests {
                 .unwrap();
             id.device_sk = Some(me.clone());
             id.stored_device = Some(pk_hex(&me.public()));
-            id.person_sk = Some(person.clone());
             id.cert = Some(mine);
             id.list = Some(list);
         }
@@ -2491,7 +3115,14 @@ mod tests {
         // Admitted while in good standing...
         let name = d.admit(&other_id, &other_cert).unwrap();
         // ...then revoked before its session registers
-        d.revoke(RevokeParams { device: other_id.clone(), reason: Some("lost".into()) }).unwrap();
+        let entry =
+            d.id.lock()
+                .unwrap()
+                .list
+                .as_mut()
+                .unwrap()
+                .append(&person, Change::Revoke { device: other_id.clone(), reason: "lost".into() });
+        d.after_new_entries(vec![entry.unwrap()], None);
         let (conn, client, server) = loopback(other, me).await;
         let (tx, _rx) = mpsc::channel(4);
         assert!(!d.register(&other_id, &name, &conn, &other_id, tx));

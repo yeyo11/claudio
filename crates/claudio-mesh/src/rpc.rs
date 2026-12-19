@@ -3,6 +3,10 @@
 //! else may write to, set to mode 0600, and every connection's peer credentials are checked, which
 //! also covers a client that connected in the instant between `bind` and `chmod`.
 //!
+//! Each connection's peer pid (`SO_PEERCRED`, `LOCAL_PEEREPID` on macOS) goes with its requests:
+//! confirming a signature with the person key and reading the keys are the core's alone
+//! ([`crate::signing`]).
+//!
 //! `events.subscribe` turns a connection into an event stream as well: the daemon then writes a
 //! notification (`{"jsonrpc":"2.0","method":"presence.online","params":{...}}`) for each event.
 
@@ -18,7 +22,7 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::daemon::{Daemon, RpcError};
+use crate::daemon::{Caller, Daemon, RpcError};
 use crate::forward;
 
 const MAX_LINE: u64 = 1 << 20;
@@ -64,7 +68,8 @@ pub async fn serve(d: Arc<Daemon>, listener: UnixListener) {
         match listener.accept().await {
             Ok((stream, _)) => match stream.peer_cred() {
                 Ok(cred) if cred.uid() == me => {
-                    tokio::spawn(handle(d.clone(), stream));
+                    let caller = Caller { pid: cred.pid().and_then(|p| u32::try_from(p).ok()) };
+                    tokio::spawn(handle(d.clone(), stream, caller));
                 }
                 other => {
                     let who = other.map(|c| c.uid().to_string()).unwrap_or_else(|e| e.to_string());
@@ -100,7 +105,7 @@ async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<Result<Vec<u
     }
 }
 
-async fn handle(d: Arc<Daemon>, stream: UnixStream) {
+async fn handle(d: Arc<Daemon>, stream: UnixStream, caller: Caller) {
     let conn = CONN.fetch_add(1, Ordering::Relaxed);
     let (r, mut w) = stream.into_split();
     let mut reader = BufReader::new(r);
@@ -196,7 +201,7 @@ async fn handle(d: Arc<Daemon>, stream: UnixStream) {
         let d = d.clone();
         let tx = tx.clone();
         tokio::spawn(async move {
-            let result = d.call(&method, params).await;
+            let result = d.call_as(&method, params, &caller).await;
             // A request without an id is a notification: run it, answer nothing
             let Some(id) = id else { return };
             let line = match result {

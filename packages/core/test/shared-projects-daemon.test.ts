@@ -16,6 +16,7 @@ import { SecretVault } from '../src/secret-vault.ts';
 import { SharedProjectError, SharedProjects } from '../src/shared-projects.ts';
 import { WorkItemError, WorkItemService } from '../src/work-items.ts';
 import { tempConfig } from './helpers.ts';
+import { confirmEverySignature } from './mesh-confirm.ts';
 
 /*
  * Shared projects in the core over the real `claudio-mesh` daemon, built with `cargo build` when
@@ -79,6 +80,7 @@ test('a project shared through the real daemon: its items as ops, edits sent, Do
   const vault = new SecretVault({ dataDir, secretKey: randomBytes(32).toString('hex') });
   const service = new MeshService({ dataDir: join(dataDir, 'mesh'), vault, binPath: found.bin, args: ['--bind', '127.0.0.1:0', '--relay', 'off'], deviceName: 'A' });
   stops.push(() => service.stop());
+  confirmEverySignature((listener) => service.on(listener), (id) => service.approveSignature(id));
   service.start();
   await service.ready();
   await service.createPerson('Jose', 'A');

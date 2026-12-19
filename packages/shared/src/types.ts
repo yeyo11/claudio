@@ -9456,6 +9456,42 @@ export interface MeshEnrolEvent extends ClaudioEventBase {
   enrol: MeshEnrolChange;
 }
 
+/**
+ * What a signature with the person key would sign (docs/decisions/mesh-person-key-sealed.md):
+ * `enrol` a new device, `revoke` or `rename` one, `recovery-export` the recovery file,
+ * `project-create` a shared project, `project-invite` someone to one, or `project-owner` membership
+ * and the project's rules.
+ */
+export type MeshSignatureKind = 'enrol' | 'revoke' | 'rename' | 'recovery-export' | 'project-create' | 'project-invite' | 'project-owner';
+
+/**
+ * `GET /me/signatures`: a signature with the person key waiting for the person's confirmation on
+ * this device. `summary` says it in English words; `data` holds what the screen shows in the
+ * person's language, by kind: `enrol` `{device, name, withPersonKey, replaces, replacesName}`,
+ * `revoke` `{device, name, reason}`, `rename` `{device, from, to}`, `recovery-export` `{}`,
+ * `project-create` `{name, remote}`, `project-invite` `{project, projectName, person, name, role}`,
+ * `project-owner` `{project, projectName, ops}`. Unconfirmed at `expiresMs` (epoch ms), it is refused.
+ */
+export interface MeshSignatureRequest {
+  id: string;
+  /** One of `MeshSignatureKind`; a daemon of a later version may add others */
+  kind: string;
+  summary: string;
+  data: Record<string, unknown>;
+  atMs: number;
+  expiresMs: number;
+}
+
+/** A signature began to wait for the person (`pending`), or was confirmed, refused or expired (`resolved`) */
+export type MeshSignatureChange =
+  | { kind: 'pending'; request: MeshSignatureRequest }
+  | { kind: 'resolved'; id: string; signature: string; outcome: 'approved' | 'denied' | 'expired' };
+
+export interface MeshSignatureEvent extends ClaudioEventBase {
+  type: 'mesh.signature';
+  signature: MeshSignatureChange;
+}
+
 // ---------- My devices: the gateway, aggregated views and updates (docs/mesh-devices.md) ----------
 
 /**
@@ -11254,6 +11290,7 @@ export type ClaudioEvent =
   | MeshDevicesChangedEvent
   | MeshPresenceEvent
   | MeshEnrolEvent
+  | MeshSignatureEvent
   | MeshProfileEvent
   | MeshProjectEvent
   | TerminalChangedEvent

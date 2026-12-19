@@ -5,11 +5,13 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use claudio_mesh::signing::{confirm_msg, proof, read_keys_msg};
 use serde_json::{Value, json};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -47,14 +49,21 @@ impl Client {
 
     /// One request, its answer: `Ok(result)` or `Err(error object)`.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+        self.try_call(method, params)
+    }
+
+    /// The same, for a caller that would rather see a closed socket as an error than panic.
+    pub fn try_call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
         let id = self.next;
         self.next += 1;
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
         self.stream.get_mut().write_all(format!("{line}\n").as_bytes()).unwrap();
         loop {
             let mut buf = String::new();
-            let n = self.stream.read_line(&mut buf).expect("an answer from the daemon");
-            assert!(n > 0, "the daemon closed the socket during {method}");
+            let n = self.stream.read_line(&mut buf).map_err(|e| json!({"message": e.to_string()}))?;
+            if n == 0 {
+                return Err(json!({"message": format!("the daemon closed the socket during {method}")}));
+            }
             let v: Value = serde_json::from_str(&buf).unwrap();
             if v["id"] != json!(id) {
                 continue;
@@ -151,6 +160,46 @@ impl Events {
     }
 }
 
+/// What a test holds of the core's part in signing: the capability it handed the daemon on stdin,
+/// and the wrap key its vault would keep.
+#[derive(Clone)]
+pub struct Signer {
+    pub secret: [u8; 32],
+    pub wrap_key: Arc<Mutex<Option<String>>>,
+    /// Confirm every pending signature at once, as a person who always says yes would
+    pub auto: Arc<AtomicBool>,
+}
+
+impl Signer {
+    pub fn confirm_params(&self, id: &str, decision: &str) -> Value {
+        let mut p =
+            json!({"id": id, "decision": decision, "proof": proof(&self.secret, &confirm_msg(id, decision))});
+        if decision == "approve"
+            && let Some(k) = self.wrap_key.lock().unwrap().clone()
+        {
+            p["wrapKey"] = json!(k);
+        }
+        p
+    }
+}
+
+/// Confirms each `signing.pending` while `auto` is on: from this process, the daemon's parent,
+/// with the capability, so the daemon takes it as the core's.
+fn auto_confirm(socket: PathBuf, signer: Signer) {
+    let events = Events::subscribe(&socket);
+    std::thread::spawn(move || {
+        let mut rpc = Client::connect(&socket);
+        while let Ok((v, _)) = events.rx.recv() {
+            if v["method"] != json!("signing.pending") || !signer.auto.load(Ordering::SeqCst) {
+                continue;
+            }
+            let id = v["params"]["id"].as_str().unwrap_or_default().to_string();
+            // A failed confirmation fails the request it was for, which the test sees
+            let _ = rpc.try_call("signing.confirm", signer.confirm_params(&id, "approve"));
+        }
+    });
+}
+
 /// One daemon process.
 pub struct Node {
     pub name: String,
@@ -164,6 +213,14 @@ pub struct Node {
     pub person_key: Option<String>,
     /// Kept like the other keys: a device without the person key gets it from another device
     pub profile_key: Option<String>,
+    /// The capability and the wrap key, as the core holds them
+    pub signer: Signer,
+    read_seq: u64,
+    /// The daemon's stdin, held open as the core holds it
+    stdin: Option<ChildStdin>,
+    /// Run the daemon under `sh` instead of as this process's child: its parent is then another
+    /// process, as for a daemon that some other program started
+    pub under_shell: bool,
     /// Network flags; loopback only unless a test asks otherwise
     pub net_args: Vec<String>,
 }
@@ -189,28 +246,64 @@ impl Node {
             device_key: None,
             person_key: None,
             profile_key: None,
+            signer: Signer {
+                secret: [0; 32],
+                wrap_key: Arc::new(Mutex::new(None)),
+                auto: Arc::new(AtomicBool::new(true)),
+            },
+            read_seq: 0,
+            stdin: None,
+            under_shell: false,
             net_args: net_args.iter().map(|a| a.to_string()).collect(),
         };
         n.spawn();
         n
     }
 
+    /// The same, but the daemon is started by `sh`, so this process is not its parent.
+    pub fn start_under_shell(scratch: &Scratch, name: &str) -> Node {
+        let mut n = Node::start(scratch, name);
+        n.stop();
+        n.under_shell = true;
+        n.spawn();
+        n
+    }
+
     fn spawn(&mut self) {
         let log = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("log")).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_claudio-mesh"))
+        let bin = env!("CARGO_BIN_EXE_claudio-mesh");
+        let mut cmd = if self.under_shell {
+            // Not `exec`: sh stays the daemon's parent
+            let mut c = Command::new("sh");
+            c.arg("-c").arg("\"$0\" \"$@\"; :").arg(bin);
+            c
+        } else {
+            Command::new(bin)
+        };
+        let mut child = cmd
             .arg("--socket")
             .arg(&self.socket)
             .arg("--data-dir")
             .arg(&self.data)
+            .arg("--confirm-key-stdin")
+            // As the core runs it: a daemon whose stdin closes stops, so none outlives its test
+            .arg("--exit-with-stdin")
             .args(&self.net_args)
             // Shared projects run git: the person's own configuration stays out of the tests
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(log)
             .spawn()
             .unwrap();
+        // A new capability at every start, as the core makes one for each daemon it starts
+        self.signer.secret = claudio_mesh::keys::random_bytes::<32>();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(format!("{}\n", hex::encode(self.signer.secret)).as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        self.stdin = Some(stdin);
+        self.read_seq = 0;
         self.child = Some(child);
         let deadline = Instant::now() + Duration::from_secs(10);
         while UnixStream::connect(&self.socket).is_err() {
@@ -219,8 +312,46 @@ impl Node {
         }
         self.rpc = Client::connect(&self.socket);
         self.events = Events::subscribe(&self.socket);
+        auto_confirm(self.socket.clone(), self.signer.clone());
         // The subscription is answered before any event we wait for is emitted
         self.rpc.call("identity.status", json!({})).unwrap();
+    }
+
+    /// `identity.readKeys` with the capability, as the core reads its keys after `identity.keys`.
+    pub fn read_keys(&mut self) -> Value {
+        self.read_seq += 1;
+        let seq = self.read_seq;
+        let keys = self.call(
+            "identity.readKeys",
+            json!({"seq": seq, "proof": proof(&self.signer.secret, &read_keys_msg(seq))}),
+        );
+        self.keep_keys(&keys);
+        keys
+    }
+
+    /// `signing.confirm` for one pending signature, with the capability and the kept wrap key.
+    pub fn confirm(&mut self, id: &str, decision: &str) -> Result<Value, Value> {
+        let p = self.signer.confirm_params(id, decision);
+        self.rpc.try_call("signing.confirm", p)
+    }
+
+    /// The wrap key this node's vault would keep.
+    pub fn wrap_key(&self) -> String {
+        self.signer.wrap_key.lock().unwrap().clone().expect("a wrap key")
+    }
+
+    /// The person key in hex, read the only way it leaves a daemon: a recovery file exported with
+    /// the person's confirmation, opened here with its passphrase.
+    pub fn person_key_from_recovery_file(&mut self) -> String {
+        let pass = "correct horse battery staple";
+        let file = self.call("identity.exportRecoveryFile", json!({"passphrase": pass}));
+        let rec = claudio_mesh::recovery::open(file["file"].as_str().unwrap(), pass).unwrap();
+        claudio_mesh::keys::sk_hex(&rec.person_key)
+    }
+
+    /// Whether pending signatures are confirmed at once (the default) or left to the test.
+    pub fn auto_confirm(&self, on: bool) {
+        self.signer.auto.store(on, Ordering::SeqCst);
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Value {
@@ -244,6 +375,9 @@ impl Node {
         if let Some(k) = keys["personKey"].as_str() {
             self.person_key = Some(k.into());
         }
+        if let Some(k) = keys["personWrapKey"].as_str() {
+            *self.signer.wrap_key.lock().unwrap() = Some(k.into());
+        }
         if let Some(k) = keys["profileKey"].as_str() {
             self.profile_key = Some(k.into());
         }
@@ -260,12 +394,14 @@ impl Node {
     pub fn create_person(&mut self, person: &str) -> Value {
         let name = self.name.clone();
         let r = self.call("identity.createPerson", json!({"personName": person, "deviceName": name}));
-        self.keep_keys(&r["keys"]);
+        self.read_keys();
         r
     }
 
     /// Kill -9: the peers learn it from the heartbeat.
     pub fn kill(&mut self) {
+        // Under `sh` the kill reaches the shell; the daemon then stops when its stdin closes
+        self.stdin = None;
         if let Some(mut c) = self.child.take() {
             let _ = c.kill();
             let _ = c.wait();
@@ -274,6 +410,7 @@ impl Node {
 
     /// SIGTERM: the daemon closes its connections.
     pub fn stop(&mut self) {
+        self.stdin = None;
         if let Some(mut c) = self.child.take() {
             let _ = Command::new("kill").arg("-TERM").arg(c.id().to_string()).status();
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -297,13 +434,12 @@ impl Node {
         self.spawn();
     }
 
-    /// Starts again from the same data directory and hands the keys over, as the core does.
+    /// Starts again from the same data directory and hands the keys over, as the core does: the
+    /// device and profile keys. The person key stays sealed; its wrap key comes only with a
+    /// confirmation.
     pub fn restart(&mut self) {
         self.restart_without_load();
         let mut p = json!({"deviceKey": self.device_key.clone().expect("a device key")});
-        if let Some(k) = &self.person_key {
-            p["personKey"] = json!(k);
-        }
         if let Some(k) = &self.profile_key {
             p["profileKey"] = json!(k);
         }
@@ -337,7 +473,7 @@ pub fn enrol(approver: &mut Node, new: &mut Node, approve: Value) -> Value {
     approver.call("devices.enrolOpen", json!({}));
     let name = new.name.clone();
     let start = new.call("devices.enrolStart", json!({"qr": qr, "deviceName": name}));
-    new.keep_keys(&start["keys"]);
+    new.read_keys();
     let code = start["code"].as_str().unwrap().to_string();
     let new_id = start["deviceId"].as_str().unwrap().to_string();
     let (req, _) =
@@ -351,9 +487,9 @@ pub fn enrol(approver: &mut Node, new: &mut Node, approve: Value) -> Value {
     assert_eq!(approved["device"], json!(new_id));
     let (done, _) = new.events.wait("enrol.completed", Duration::from_secs(10), |_| true);
     if done["holdsPersonKey"] == json!(true) {
-        let (keys, _) =
-            new.events.wait("identity.keys", Duration::from_secs(5), |k| k["personKey"].is_string());
-        new.keep_keys(&keys);
+        // Sealed before `enrol.completed`: the wrap key waits for the vault
+        let keys = new.read_keys();
+        assert!(keys["personWrapKey"].is_string(), "the person key was sealed for its vault: {keys}");
     }
     done
 }
