@@ -277,16 +277,18 @@ test('a turn that ended while no server was there is not interrupted by the watc
   const r = rig();
   const expired = r.registry({ now: () => Date.now() - HOUR, tickSeconds: 0.2 });
   const p = launch(expired, r.dataDir);
-  // The server marked the turn open and went away before the result: the result is in the file all the same
-  p.parked.turn(true);
   p.send('done at once');
   await until(p.results, (rs) => rs.length === 1, 'the turn');
   const cli = await cliOf(p.parked);
+  // The server marked the turn open and went away before the result: the result is in the file all the same.
+  // Marked once the result is there, from the byte the turn began at: marking it before the CLI answered
+  // let a tick on a loaded machine find an open turn with no result yet and SIGINT a CLI that had not
+  // read its message, which an idle CLI takes as the end of the process
+  writeFileSync(join(p.parked.dir, PARKED_FILES.turn), '0\n');
   // Several ticks later the CLI is still idle and up, and nothing was signalled
-  p.send('BASH sleep 600');
-  await until(() => p.lines, (ls) => ls.some((l) => l.type === 'assistant'), 'the second turn under way');
   await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.equal(existsSync(join(p.parked.dir, PARKED_FILES.watchdog)), false);
+  assert.equal(p.parked.exitCode, null);
   assert.equal(processEntry(cli.pid)?.started, cli.started);
   const closed = once(p.parked, 'close');
   p.parked.kill('SIGKILL');
@@ -369,7 +371,13 @@ test('with a user manager, each CLI runs in its own scope, which is gone once th
   const { parked } = launch(r.registry({ scopes: true }), r.dataDir);
   assert.ok(parked.scope?.startsWith('claudio-cli-'));
   const cli = await cliOf(parked);
-  assert.match(readFileSync(`/proc/${String(cli.pid)}/cgroup`, 'utf8'), new RegExp(`/${(parked.scope as string).replace(/\./g, '\\.')}$`, 'm'));
+  // A read made the moment the pid file shows up once saw the cgroup the server runs in (the Sluice job's
+  // scope) on a loaded machine: the move into the scope is systemd's, on its own clock. The placement is
+  // waited for, and what was read stays in the failure
+  const inScope = new RegExp(`/${(parked.scope as string).replace(/\./g, '\\.')}$`, 'm');
+  await until(() => readFileSync(`/proc/${String(cli.pid)}/cgroup`, 'utf8'), (cgroup) => inScope.test(cgroup), `the CLI in ${parked.scope as string}`, 10_000).catch((error: unknown) => {
+    throw new Error(`${(error as Error).message}; its cgroup is ${readFileSync(`/proc/${String(cli.pid)}/cgroup`, 'utf8').trim()}`);
+  });
   const closed = once(parked, 'close');
   const asked = Date.now();
   parked.stdin.end();
