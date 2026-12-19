@@ -21,10 +21,41 @@
 //
 // The state is kept in `<data-dir>/fake-mesh-state.json`, so a restarted core finds the same person.
 // Methods it does not know answer the protocol's error, as a daemon of another version would.
+//
+// Shared projects (docs/mesh-fake-daemon.md): `project.*` over a store several fakes share, the
+// directory FAKE_MESH_SHARED (else one of this device's own, so a person alone can still share). Two
+// e2e servers given the same directory are two persons in one shared project: what one appends the
+// other reads within a poll, with `project.changed`; a signal reaches the other's `project.signal`;
+// a member's device coming or going is `project.peer`. A spec plays a third person, a phantom, by
+// writing to the store itself (fake-mesh-shared.mjs). Creating a project, an invite and the owner's
+// entries wait for the person's signature, as the real daemon's do.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import {
+  appendOps,
+  claimPayload,
+  createProject,
+  ensureShared,
+  inviteToProject,
+  isOnline,
+  joinProject,
+  leaveProject,
+  logOf,
+  membersOf,
+  postSignal,
+  projectIds,
+  projection,
+  readDevice,
+  readPhantomClaims,
+  readProject,
+  readSignals,
+  readTicket,
+  signalCursorNow,
+  summaryOf,
+  writeDevice,
+} from './fake-mesh-shared.mjs';
 
 const arg = (name) => {
   const at = process.argv.indexOf(name);
@@ -33,6 +64,7 @@ const arg = (name) => {
 const socketPath = arg('--socket');
 const dataDir = arg('--data-dir') ?? '.';
 const stateFile = join(dataDir, 'fake-mesh-state.json');
+const sharedDir = ensureShared(process.env.FAKE_MESH_SHARED || join(dataDir, 'fake-mesh-shared'));
 
 const NEW_DEVICE_NAME = 'Portátil';
 const NEW_DEVICE_CODE = '481207';
@@ -78,6 +110,25 @@ const refuse = (reason, message) => {
 };
 
 const enrolled = () => state.person !== null;
+
+/** A shared project this device holds; a project it does not hold is no project of its */
+function held(id) {
+  const pr = typeof id === 'string' ? readProject(sharedDir, id) : null;
+  if (!pr || !pr.devices[selfId]) refuse('no-such-project', 'no such shared project on this device');
+  return pr;
+}
+
+/** The other devices of the project's current members that are online now: its live sessions */
+function livePeers(pr) {
+  const now = Date.now();
+  const current = new Set(membersOf(pr, sharedDir).filter((m) => m.role !== null).map((m) => m.person));
+  return Object.entries(pr.devices)
+    .filter(([device, d]) => device !== selfId && current.has(d.person))
+    .flatMap(([device, d]) => {
+      const seen = readDevice(sharedDir, device);
+      return isOnline(seen, now) ? [{ device, person: d.person, name: seen.name ?? d.name, sinceMs: seen.sinceMs ?? now, dialledUs: false }] : [];
+    });
+}
 const qrPayload = () => `claudio-mesh:v1:${Buffer.from(JSON.stringify({ device: selfId, addrs: ['127.0.0.1:7777'] })).toString('base64url')}`;
 
 function identity() {
@@ -291,6 +342,119 @@ const methods = {
   },
   'capacity.report': () => ({}),
   'forward.serve': () => ({}),
+
+  // ---------- Shared projects ----------
+  'project.list': () => ({
+    projects: projectIds(sharedDir)
+      .map((id) => readProject(sharedDir, id))
+      .filter((pr) => pr?.devices[selfId])
+      .map((pr) => summaryOf(pr, sharedDir, state.person)),
+  }),
+  'project.create': (p) => {
+    needsPersonKey();
+    const name = String(p.name ?? '').trim() || 'Project';
+    return waitForSignature('project-create', `Create the shared project \u201c${name}\u201d, owned by you`, { name, remote: p.remote ?? null }, () => {
+      const created = createProject(sharedDir, { name, remote: p.remote ?? null, person: state.person, personName: state.personName, device: selfId, deviceName: state.deviceName });
+      return summaryOf(created, sharedDir, state.person);
+    });
+  },
+  'project.invite': (p) => {
+    needsPersonKey();
+    const pr = held(p.project);
+    if (pr.owner !== state.person) refuse('not-owner', 'only the owner invites');
+    if (!/^[0-9a-f]{64}$/.test(String(p.person))) refuse('bad-params', 'person: 64 hexadecimal characters');
+    const role = p.role === 'viewer' ? 'viewer' : 'member';
+    const name = String(p.name ?? '');
+    return waitForSignature(
+      'project-invite',
+      `Invite ${name} (person ${String(p.person).slice(0, 12)}) to \u201c${pr.name}\u201d as ${role}`,
+      { project: pr.id, projectName: pr.name, person: p.person, name, role },
+      () => {
+        const out = inviteToProject(sharedDir, pr.id, { person: p.person, name, role, ttlMs: p.ttlMs });
+        changedNow(pr.id);
+        return out;
+      },
+    );
+  },
+  'project.ticket': (p) => {
+    const { t, p: pr } = readTicket(sharedDir, p.ticket);
+    return {
+      project: pr.id,
+      name: pr.name,
+      owner: pr.owner,
+      ownerName: pr.ownerName,
+      invitee: t.invitee,
+      inviteeName: t.inviteeName,
+      role: t.role,
+      remote: pr.remote,
+      issuedMs: t.issuedMs,
+      expiresMs: t.expiresMs,
+      expired: t.expiresMs <= Date.now(),
+      forMe: enrolled() ? t.invitee === state.person : null,
+      joined: Boolean(pr.devices[selfId]),
+    };
+  },
+  'project.join': (p) => {
+    if (!enrolled()) refuse('not-enrolled', 'this device is not enrolled');
+    const { t, p: pr } = readTicket(sharedDir, p.ticket);
+    if (t.invitee !== state.person) refuse('not-invitee', 'this invite is for another person');
+    if (t.expiresMs <= Date.now()) refuse('ticket-expired', 'this invite has expired');
+    const joined = joinProject(sharedDir, pr.id, { person: state.person, device: selfId, deviceName: state.deviceName, remote: p.remote ?? pr.remote });
+    changedNow(pr.id);
+    return summaryOf(joined, sharedDir, state.person);
+  },
+  'project.leave': (p) => {
+    const pr = held(p.project);
+    if (pr.owner === state.person) refuse('forbidden', 'the owner does not leave the shared project');
+    leaveProject(sharedDir, pr.id, selfId);
+    versions.delete(pr.id);
+    return { project: pr.id };
+  },
+  'project.append': (p) => {
+    if (!enrolled()) refuse('not-enrolled', 'this device is not enrolled');
+    const pr = held(p.project);
+    const ops = Array.isArray(p.ops) ? p.ops : refuse('bad-params', 'ops: an array');
+    const owners = ops.filter((o) => ['member.remove', 'member.role', 'project.policy', 'project.approval'].includes(o?.type));
+    const author = { person: state.person, device: selfId, chat: typeof p.chat === 'string' ? p.chat : null };
+    const write = () => {
+      const { p: after, out } = appendOps(sharedDir, pr.id, ops, author);
+      changedNow(pr.id);
+      return { ops: out, hash: projection(after, sharedDir, state.person).state.hash };
+    };
+    if (!owners.length) return write();
+    if (pr.owner !== state.person || author.chat) refuse('not-owner', "only the owner's person key writes the membership chain");
+    needsPersonKey();
+    return waitForSignature('project-owner', `In \u201c${pr.name}\u201d: ${owners.map((o) => o.type).join('; ')}`, { project: pr.id, projectName: pr.name, ops: owners }, write);
+  },
+  'project.state': (p) => projection(held(p.project), sharedDir, state.person).state,
+  'project.members': (p) => {
+    const pr = held(p.project);
+    return {
+      project: pr.id,
+      owner: pr.owner,
+      head: pr.chain.at(-1).entry,
+      members: membersOf(pr, sharedDir),
+      entries: pr.chain.map((e) => ({ entry: e.entry, type: e.type, prev: e.prev, atMs: e.atMs, ...(e.person ? { person: e.person } : {}), ...(e.name ? { name: e.name } : {}), ...(e.role ? { role: e.role } : {}) })),
+      offChain: 0,
+    };
+  },
+  'project.log': (p) => logOf(held(p.project), sharedDir, state.person, p),
+  'project.sync': (p) => {
+    const pr = held(p.project);
+    return { project: pr.id, refs: 0, batches: 0, unreadable: 0, bad: 0, ops: 0, entries: 0, refused: 0, pushed: false, rerooted: false, sealedTo: Object.keys(pr.devices).length, tip: null, hash: projection(pr, sharedDir, state.person).state.hash };
+  },
+  'project.syncStatus': (p) => {
+    const pr = held(p.project);
+    return { project: pr.id, remote: pr.devices[selfId]?.remote ?? pr.remote, live: livePeers(pr), git: { tip: null, sealedTo: Object.keys(pr.devices).length, known: Object.keys(pr.devices).length, last: null } };
+  },
+  'project.signal': (p) => {
+    const pr = held(p.project);
+    const role = membersOf(pr, sharedDir).find((m) => m.person === state.person)?.role ?? null;
+    if (role === null || role === 'viewer') refuse('forbidden', 'only a member who writes sends signals');
+    if (String(p.payload ?? '').length > 16_384) refuse('bad-params', 'a signal holds at most 16 KiB');
+    postSignal(sharedDir, { project: pr.id, payload: String(p.payload), to: p.to ?? null, from: { person: state.person, personName: state.personName ?? '', device: selfId, deviceName: state.deviceName ?? '' } });
+    return { devices: livePeers(pr).filter((l) => !p.to || l.person === p.to).map((l) => l.device) };
+  },
 };
 
 try {
@@ -331,6 +495,87 @@ const server = createServer((socket) => {
     }
   });
 });
+
+// ---------- The shared store, watched ----------
+
+/** The version of each held project's file this device last told its core about */
+const versions = new Map();
+/** The devices of other members seen online at the last look, and their person and name */
+const peersUp = new Map();
+let signalCursor = signalCursorNow();
+/** When each phantom claim was last renewed here */
+const phantomRenewed = new Map();
+const sinceMs = Date.now();
+
+function changedNow(projectId) {
+  const pr = readProject(sharedDir, projectId);
+  if (!pr) return;
+  versions.set(projectId, pr.version);
+  const hash = projection(pr, sharedDir, state.person).state.hash;
+  setImmediate(() => emit('project.changed', { project: projectId, hash, items: [], rebuilt: false }));
+}
+
+/** This device's heartbeat in the store, while it is enrolled: what makes it online to the others */
+let lastBeat = 0;
+function beat() {
+  if (!enrolled() || Date.now() - lastBeat < 1_000) return;
+  lastBeat = Date.now();
+  const before = readDevice(sharedDir, selfId);
+  writeDevice(sharedDir, { device: selfId, name: state.deviceName, person: state.person, personName: state.personName, kind: state.kind ?? null, phantom: false, beatMs: Date.now(), sinceMs: before?.sinceMs && isOnline(before) ? before.sinceMs : sinceMs });
+}
+
+function look() {
+  if (!enrolled()) return;
+  const held = projectIds(sharedDir)
+    .map((id) => readProject(sharedDir, id))
+    .filter((pr) => pr?.devices[selfId]);
+  // Another device's writes: the core reads the projection again
+  for (const pr of held) {
+    if (versions.get(pr.id) === pr.version) continue;
+    const first = !versions.has(pr.id);
+    versions.set(pr.id, pr.version);
+    if (!first) emit('project.changed', { project: pr.id, hash: projection(pr, sharedDir, state.person).state.hash, items: [], rebuilt: false });
+  }
+  // Sessions with the other members' devices, opened and closed
+  const up = new Map();
+  for (const pr of held) for (const l of livePeers(pr)) up.set(l.device, { person: l.person, name: l.name });
+  for (const [device, who] of up) if (!peersUp.has(device)) emit('project.peer', { device, person: who.person, name: who.name, up: true });
+  for (const [device, who] of peersUp) if (!up.has(device)) emit('project.peer', { device, person: who.person, name: who.name, up: false });
+  peersUp.clear();
+  for (const [device, who] of up) peersUp.set(device, who);
+  // Signals of the others, for a project this device holds, to everyone or to this person
+  const read = readSignals(sharedDir, signalCursor);
+  signalCursor = read.cursor;
+  const ids = new Set(held.map((pr) => pr.id));
+  for (const sig of read.signals) {
+    if (sig.from.device === selfId || !ids.has(sig.project) || (sig.to && sig.to !== state.person)) continue;
+    emit('project.signal', { project: sig.project, person: sig.from.person, personName: sig.from.personName, device: sig.from.device, deviceName: sig.from.deviceName, payload: sig.payload });
+  }
+  // A phantom's claims, renewed as its Claudio would every minute (here every 30 s)
+  const now = Date.now();
+  const claims = readPhantomClaims(sharedDir);
+  const live = new Set();
+  for (const c of claims) {
+    if (!ids.has(c.target.project)) continue;
+    const key = `${c.target.project}:${c.holder.chat}:${c.target.id ?? c.target.name}`;
+    live.add(key);
+    const last = phantomRenewed.get(key);
+    if (last !== undefined && now - last < 30_000) continue;
+    phantomRenewed.set(key, now);
+    const device = readDevice(sharedDir, c.holder.device);
+    emit('project.signal', { project: c.target.project, person: c.holder.person, personName: device?.personName ?? '', device: c.holder.device, deviceName: device?.name ?? '', payload: claimPayload(c, last === undefined ? 'claim' : 'renew') });
+  }
+  for (const key of [...phantomRenewed.keys()]) if (!live.has(key)) phantomRenewed.delete(key);
+}
+
+setInterval(() => {
+  try {
+    beat();
+    look();
+  } catch (error) {
+    process.stderr.write(`fake claudio-mesh: the shared store: ${error.message}\n`);
+  }
+}, 150).unref();
 
 server.listen(socketPath, () => process.stderr.write('fake claudio-mesh ready\n'));
 
