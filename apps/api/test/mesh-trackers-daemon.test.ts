@@ -217,6 +217,6 @@ test('one member imports through the device that syncs, the other sees the items
   // Written by the device that syncs, so Claudio's own act on Ana's device, and it waits for her
   const detail = await ana.get<WorkItemDetail>(`/api/work-items/${arrived.id}`);
   assert.equal(detail.history.find((h) => h.change === 'created')?.actor.kind, 'system');
-  const forAna = await until("the import in Ana's For you", async () => (await ana.get<ForYouPage>('/api/for-you')).entries.find((e) => e.item.id === arrived.id));
+  const forAna = await until("the import in Ana's For you", async () => (await ana.get<ForYouPage>('/api/for-you')).entries.find((e) => e.item?.id === arrived.id));
   assert.ok(forAna.reasons.some((r) => r.kind === 'assigned'));
 });

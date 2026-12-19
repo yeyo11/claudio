@@ -8,6 +8,7 @@ import { Field } from '@claudio/ui/components/ui';
 import { EffortField } from './EffortPicker';
 import { ModelCombobox } from './ui';
 import { useLinkedWorkItem, WorkItemKeyLink } from './WorkItemKeyLink';
+import { RunOnField } from './Placement';
 
 /**
  * One task of a graph, editable: the launch form, the relaunch panel and a template all edit the
@@ -20,8 +21,11 @@ export function TaskEditor({
   onRemove,
   engine,
   orchestrationModel,
+  pinnable = false,
 }: {
   engine?: OrchestrationEngine;
+  /** The graph engine with a worktree per task: the only graph whose tasks can be pinned to a device */
+  pinnable?: boolean;
   /** The model the graph runs on, which a task with none of its own inherits */
   orchestrationModel?: string;
   task: OrchestrationTaskSpec;
@@ -92,6 +96,7 @@ export function TaskEditor({
           />
         </Field>
       </div>
+      {(pinnable || task.device) && <RunOnField value={task.device} onChange={(device) => onChange({ device })} taskLabel={task.id || t('taskEditor.noId')} />}
       <div className="task-editor-foot">
         <div className="chips" role="group" aria-label={t('config:orchestration.dependsOn')}>
           <span className="field-label" aria-hidden>

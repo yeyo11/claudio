@@ -1,4 +1,4 @@
-import type { ForYouEntry, ForYouPage, ForYouReason, WorkItem } from '@claudio/shared';
+import type { ForYouEntry, ForYouPage, ForYouReason, ForYouSnooze, JournalEntry, WorkItem } from '@claudio/shared';
 import type { Db } from './db.ts';
 import { isAssigned } from './intake.ts';
 import { actorOf, inList } from './work-item-rows.ts';
@@ -8,8 +8,9 @@ import type { WorkItemService } from './work-items.ts';
 /*
  * *For you* (plan §3.1, docs/mesh-shared-projects.md "For you"): across every project, shared or
  * not, what waits for the person: what is assigned to them, what waits for their decision or review,
- * and what mentions them, each with its reasons, newest first, a page at a time. Read from the rows
- * every time: a shared project's rows are its projection, so nothing here needs the mesh.
+ * and what mentions them, and the proposed decisions they may approve, each with its reasons, newest
+ * first, a page at a time. Read from the rows every time: a shared project's rows are its projection,
+ * so nothing here needs the mesh. A person may snooze an entry until a time (their own rows, by person).
  */
 
 export const FOR_YOU_PAGE = 50;
@@ -17,6 +18,9 @@ export const FOR_YOU_PAGE_MAX = 200;
 /** Mentions older than this are not looked at: *For you* is about what waits now */
 const MENTION_DAYS = 90;
 const NAME_MIN = 2;
+/** How far ahead an entry may be snoozed */
+export const SNOOZE_DAYS_MAX = 90;
+const KEY = /^(item|entry):[\w-]{1,128}$/;
 
 export interface ForYouOptions {
   db: Db;
@@ -28,13 +32,17 @@ export interface ForYouOptions {
   person(): string | null;
   /** The names a comment mentions the person by, with `@`: their person's name, and its first word */
   names(): string[];
+  /** The proposed decisions and memory entries this person may approve now, across every project */
+  approvals(): JournalEntry[];
 }
 
 /** `GET /for-you` */
 export function forYou(opts: ForYouOptions, query: { limit?: unknown; cursor?: unknown } = {}): ForYouPage {
   const limit = limitOf(query.limit);
   const after = cursorOf(query.cursor);
-  const entries = allEntries(opts);
+  const all = allEntries(opts);
+  const hidden = snoozedKeys(opts);
+  const entries = all.filter((e) => !hidden.has(e.key));
   const start = after ? entries.findIndex((e) => before(e, after)) : 0;
   const from = start < 0 ? entries.length : start;
   const page = entries.slice(from, from + limit);
@@ -42,8 +50,42 @@ export function forYou(opts: ForYouOptions, query: { limit?: unknown; cursor?: u
   return {
     entries: page,
     total: entries.length,
-    nextCursor: last && from + limit < entries.length ? Buffer.from(JSON.stringify([last.at, last.item.id])).toString('base64url') : null,
+    nextCursor: last && from + limit < entries.length ? Buffer.from(JSON.stringify([last.at, last.key])).toString('base64url') : null,
+    snoozed: all.length - entries.length,
   };
+}
+
+/** `POST /for-you/snooze`: `created` tells a new snooze from one that moved a snooze already there */
+export function snoozeForYou(opts: Pick<ForYouOptions, 'db' | 'person'>, body: unknown, now = Date.now()): { snooze: ForYouSnooze; created: boolean } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new WorkItemError('the body must be an object with key and until', 400);
+  const { key, until } = body as { key?: unknown; until?: unknown };
+  if (typeof key !== 'string' || !KEY.test(key)) throw new WorkItemError('key must be item:<id> or entry:<id>, as an entry of For you names it', 400);
+  if (typeof until !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(until) || Number.isNaN(Date.parse(until))) throw new WorkItemError('until must be an ISO time', 400);
+  const at = Date.parse(until);
+  if (at <= now) throw new WorkItemError('until must be in the future', 400);
+  if (at > now + SNOOZE_DAYS_MAX * 24 * 60 * 60_000) throw new WorkItemError(`until must be within ${String(SNOOZE_DAYS_MAX)} days`, 400);
+  const person = opts.person() ?? '';
+  const sql = opts.db.connection;
+  const created = !sql.prepare('SELECT 1 FROM for_you_snoozes WHERE person = ? AND key = ?').get(person, key);
+  const iso = new Date(at).toISOString();
+  sql
+    .prepare('INSERT INTO for_you_snoozes (person, key, until, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (person, key) DO UPDATE SET until = excluded.until')
+    .run(person, key, iso, new Date(now).toISOString());
+  return { snooze: { key, until: iso }, created };
+}
+
+/** `DELETE /for-you/snooze/:key`: the undo. Nothing to undo is not an error: it is gone either way. */
+export function unsnoozeForYou(opts: Pick<ForYouOptions, 'db' | 'person'>, key: string): void {
+  opts.db.connection.prepare('DELETE FROM for_you_snoozes WHERE person = ? AND key = ?').run(opts.person() ?? '', key);
+}
+
+/** The keys this person has snoozed to a time still ahead; rows past it are dropped here */
+function snoozedKeys(opts: ForYouOptions): Set<string> {
+  const person = opts.person() ?? '';
+  const sql = opts.db.connection;
+  const now = new Date().toISOString();
+  sql.prepare('DELETE FROM for_you_snoozes WHERE until <= ?').run(now);
+  return new Set((sql.prepare('SELECT key FROM for_you_snoozes WHERE person = ? AND until > ?').all(person, now) as Array<{ key: string }>).map((r) => r.key));
 }
 
 function allEntries(opts: ForYouOptions): ForYouEntry[] {
@@ -71,9 +113,15 @@ function allEntries(opts: ForYouOptions): ForYouEntry[] {
     const item = byId.get(itemId);
     if (!item) continue;
     const sorted = [...list].sort((a, b) => b.at.localeCompare(a.at));
-    out.push({ item, projectName: opts.projectName(item.projectId) ?? '', shared: opts.isShared(item.projectId), reasons: sorted, at: sorted[0]?.at ?? item.updatedAt });
+    out.push({ key: `item:${item.id}`, item, entry: null, projectName: opts.projectName(item.projectId) ?? '', shared: opts.isShared(item.projectId), reasons: sorted, at: sorted[0]?.at ?? item.updatedAt });
   }
-  return out.sort((a, b) => b.at.localeCompare(a.at) || a.item.id.localeCompare(b.item.id));
+  // A proposed decision waits for this person's approval, in a project of Claudio that is still there
+  for (const entry of opts.approvals()) {
+    const projectName = opts.projectName(entry.projectId);
+    if (projectName === null) continue;
+    out.push({ key: `entry:${entry.id}`, item: null, entry, projectName, shared: opts.isShared(entry.projectId), reasons: [{ kind: 'approve', entryId: entry.id, at: entry.createdAt }], at: entry.createdAt });
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 /** The newest history entry of each item and change, keyed `<item>\0<change>` */
@@ -129,8 +177,8 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function before(entry: ForYouEntry, cursor: { at: string; id: string }): boolean {
-  return entry.at < cursor.at || (entry.at === cursor.at && entry.item.id > cursor.id);
+function before(entry: ForYouEntry, cursor: { at: string; key: string }): boolean {
+  return entry.at < cursor.at || (entry.at === cursor.at && entry.key > cursor.key);
 }
 
 function limitOf(value: unknown): number {
@@ -140,12 +188,12 @@ function limitOf(value: unknown): number {
   return n;
 }
 
-function cursorOf(value: unknown): { at: string; id: string } | null {
+function cursorOf(value: unknown): { at: string; key: string } | null {
   if (value === undefined || value === null || value === '') return null;
   try {
     if (typeof value !== 'string') throw new Error('not text');
     const parsed: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
-    if (Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') return { at: parsed[0], id: parsed[1] };
+    if (Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') return { at: parsed[0], key: parsed[1] };
   } catch {
     // answered below
   }

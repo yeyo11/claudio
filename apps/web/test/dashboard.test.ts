@@ -105,10 +105,11 @@ test('the default layouts: what the plan asks for, each widget in its scope, and
   const global = defaultLayout('global');
   assert.deepEqual(
     project.widgets.map((w) => w.type).sort(),
-    ['documents', 'export', 'flows', 'kpis', 'limits', 'machine', 'memory', 'now', 'pickUp', 'resources', 'schedules', 'today', 'worktrees'].sort(),
+    ['documents', 'export', 'flows', 'forYou', 'kpis', 'limits', 'machine', 'memory', 'now', 'pickUp', 'resources', 'schedules', 'today', 'worktrees'].sort(),
   );
-  // Orchestrations are part of "In progress": their own widget would show them twice
-  assert.deepEqual(global.widgets.map((w) => w.type).sort(), ['kpis', 'limits', 'machine', 'now', 'pickUp', 'projects', 'schedules', 'today'].sort());
+  // Orchestrations are part of "In progress": their own widget would show them twice. For you
+  // (decision 7.1 A) is on both, and draws nothing while nothing waits
+  assert.deepEqual(global.widgets.map((w) => w.type).sort(), ['forYou', 'kpis', 'limits', 'machine', 'now', 'pickUp', 'projects', 'schedules', 'today'].sort());
   for (const [scope, layout] of [['project', project], ['global', global]] as const) {
     assert.deepEqual(resolveLayout(layout, scope), layout, `${scope} survives its own validation`);
     const main = layout.widgets.filter((w) => widgetDefinition(w.type)?.area === 'main');

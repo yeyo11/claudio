@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-19T20:00:00Z
+updated_at: 2026-12-19T23:30:00Z
 tags:
     - design-system
     - web
@@ -2384,6 +2384,55 @@ restyles what exists. Classes: `.device-mark`, `.monogram-glyph`, `.person-mark`
   con tu clave personal": what will be signed in sentences (`.sign-words`, the names in the strong
   weight), the key line (`.sign-key`), the countdown, Rechazar and a confirm button named after the
   act (Revocar in the danger style).
+
+### Where a task runs, For you, and a shared project's decisions
+
+Decided in the mesh design round (decisions 5.x, 7.x and 9.x of
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the features are
+[mesh-placement.md](mesh-placement.md), [for-you-screen.md](for-you-screen.md) and
+[mesh-shared-memory.md](mesh-shared-memory.md). They restyle what exists; classes in `mesh-projects.css`
+and `claudio-ds.css`. Nothing here is an agent working: no `--live`, no loop, no energy border.
+
+- **Where a task runs** (5.2 A). A task that left this device carries `PlacementMark` on its row and
+  its graph node: the device's `DeviceMark` at 18 px and its name (`.placement-mark`), with a lock when
+  it is pinned. A task that runs here shows nothing new. Its "Por qué PC-Rati" (5.3 B) is a `.fold`
+  in the task's body listing the candidates (`.placement-candidate`): the chosen one first, in `ok`
+  with its icon and its room, the others with why they lost in words. A device that went off (5.5 A)
+  is the board's interrupted row (warn, `Zap`), "PC-Rati se apagó a mitad de la tarea." and
+  "Reintentar aquí" as a plain button: several lost tasks would otherwise put the gradient on each. A graph placed here says "desde PC-Yeyo" under its
+  name in the list (`.placement-from`, 5.6 A).
+- **The placement switch** (5.1 C) is a `Segmented` in the launch form, "Solo aquí · En mis
+  dispositivos", shown only for a graph with a worktree per task on a device with somewhere else to
+  go. The pin (5.4 A) is a `Select`, "Ejecutar en": Automático, Este dispositivo, then each device
+  with its mark, the ones that are off dimmed with "apagado".
+- **For you** (7.x) is a view of Tasks and a Home widget. A row (`.for-you-row`) is the item's key
+  (mono), title, project ("compartido" with its link icon when shared) and time; one reason by
+  priority as an idle badge (`.for-you-reason`: Aprobar decisión › Decidir › Revisar › Te menciona ›
+  Asignada) and "+n" for the others (7.3 A); then the reason's action and "Posponer" (a `Menu`, a
+  `Sheet` on a phone). Groups (`.for-you-group-label`) are named by the action owed, by project, or
+  none (by time). The view carries its count as a `.segment-count`. Below 560 px of the list the actions
+  go under the row and Posponer keeps only its icon. The widget draws nothing while nothing waits.
+- **A decision** (9.1 C) is `DecisionCard` (`.decision-card`). On the journal's timeline it is compact
+  (`.is-compact`): kind badge, time and author (as the journal's other entries mark them; "· miembro"
+  after another person), the title, its status, and one fold "Ver lo decidido y el porqué" with
+  Decidido, Contexto and the options rejected. The phone's journal is the same timeline, a rail with a
+  dot per entry (`.journal-cards.is-timeline`). Under "Para aprobar" the card shows "Decidido" open, and
+  its fold is "Ver el contexto y las descartadas". The status is a word with an icon: Aprobada (ok, with who
+  and when), "Falta 1 aprobación" (idle badge, `.decision-missing`) with "1 de 2 · Ana la propuso hace
+  1 h", or Retirada (neutral). Proposals stand apart above the timeline under "Para aprobar"
+  (`.journal-to-approve`, 9.2 C). A replaced decision folds under its replacement ("Sustituye a 1
+  decisión anterior", `.decision-replaced`, dimmed, never struck through, 9.3 B). On a phone the card
+  is the journal card itself, with no second frame. Aprobar is a plain button, never the gradient: a
+  list of proposals would otherwise carry several.
+- **Writing a decision** (9.4) is the journal's dialog, anchored at the top so it grows downwards:
+  free text, and "Añadir estructura" (which hands the focus to the title) turns it into
+  Título, Contexto, Decidido and "Opciones descartadas" (an option and why per line, "Añadir otra").
+  Its button says "Proponer" in a shared project. A chat's draft for the journal offers "Proponer como
+  decisión", which opens the same form on it.
+- **The approval rule** (9.5 C) is `ApprovalRule` (`.approval-rule`), mounted on the Personas tab: a
+  `Segmented` (Los miembros · Solo yo · Algunas personas), chips for the people, a `NumberInput` for
+  "Aprobaciones necesarias" with how many can approve, and a warn line when the rule cannot be met.
+  A member who is not the owner reads it as one sentence.
 
 ## 3. Live states and motion
 

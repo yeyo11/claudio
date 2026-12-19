@@ -91,6 +91,10 @@
     "widgetFailed": "The {{title}} widget could not be shown"
   },
   "widgets": {
+    "forYou": {
+      "title": "For you",
+      "about": "What waits for you across every project: decisions, reviews, mentions and what is assigned to you."
+    },
     "kpis": {
       "title": "Figures",
       "about": "The day in figures: agents working, answers waiting and what today has cost."

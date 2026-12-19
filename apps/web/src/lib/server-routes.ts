@@ -21,6 +21,7 @@ const SHARED_PAGES: ReadonlySet<string> = new Set([
   '/projects/new',
   '/tasks',
   '/tasks/milestones',
+  '/tasks/for-you',
   '/orchestration',
   '/accounts',
   '/schedules',

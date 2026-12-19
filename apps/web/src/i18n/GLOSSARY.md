@@ -310,6 +310,12 @@ One word each; never a second translation.
 | Member (another person, where their text reaches a transcript) | Miembro, the quiet word "· miembro" after their name |
 | What follows you (the person's profile) | Lo que te sigue |
 | Unavailable (the mesh off on this device) | No disponible |
+| Placement (a graph's tasks on the person's other devices) | "Dónde se ejecutan las tareas": "Solo aquí" · "En mis dispositivos"; a pin is "Ejecutar en"; "Reintentar aquí" |
+| For you (what waits for the person) | Para ti |
+| Snooze (a row of For you) | Posponer: "Hasta mañana", "Hasta el lunes", "Una semana" |
+| Propose / approve / withdraw (a decision of a shared project) | Proponer / Aprobar / Retirar; never "rechazar" for withdrawing |
+| Supersede (a decision replacing another) | Sustituir: "Sustituye a 1 decisión anterior", "Sustituida el 19 dic" |
+| Approval rule | Regla de aprobación: "Aprobación de decisiones", "Aprobaciones necesarias" |
 
 ## Status names
 

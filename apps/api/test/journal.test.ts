@@ -222,6 +222,11 @@ test('a decision is written with its structure, binds at once outside a shared p
   assert.equal(approve.statusCode, 409, approve.body);
   assert.equal(approve.json<{ code: string }>().code, 'not-shared');
   assert.equal((await app.inject({ method: 'POST', url: '/api/journal/nope/approve' })).statusCode, 404);
+  // Nor to withdraw
+  const withdraw = await app.inject({ method: 'POST', url: `/api/journal/${decision.id}/withdraw` });
+  assert.equal(withdraw.statusCode, 409, withdraw.body);
+  assert.equal(withdraw.json<{ code: string }>().code, 'not-shared');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/journal/nope/withdraw' })).statusCode, 404);
   assert.equal((await app.inject({ method: 'POST', url, ...json({ kind: 'note', text: 'x', title: 'No' }) })).statusCode, 400);
   assert.equal((await app.inject({ method: 'POST', url, ...json({ kind: 'decision', title: 'Nothing decided' }) })).statusCode, 400);
 

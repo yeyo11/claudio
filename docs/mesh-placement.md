@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T20:00:00Z
-updated_at: 2026-12-19T18:00:00Z
+updated_at: 2026-12-19T23:30:00Z
 tags:
     - mesh
     - orchestration
@@ -13,8 +13,8 @@ tags:
 Plan §7.5 of [people, machines and shared projects](plans/people-projects-mesh.md), "Resources",
 phase 2: a graph started on one of the person's devices may run a task on another of them, through
 that device's core over the [device gateway](mesh-devices.md), never a raw port. The branch travels
-through the project's own git remote. This page is the core and the API; the screens wait for their
-design round with the owner.
+through the project's own git remote. This page is the core, the API and the screens the owner chose
+in the mesh design round (decisions 5.1–5.6, [below](#the-screens)).
 
 ## Off by default
 
@@ -37,6 +37,13 @@ gateway (`POST /orchestrations`, a relaunch or a template's launch), is marked `
 of it is placed automatically, and one that pins a `device` is refused (`403 placement.not-allowed`).
 A graph another device placed here (`placedFrom`) is never placed again either, so a task moves one
 hop at most.
+
+**Per graph** (decision 5.1 C). `OrchestrationSpec.placement` is the launch form's switch: `here`
+runs every unpinned task of the graph on this device whatever the setting; `devices` places them even
+with the setting off here (`PlaceQuery.wanted`). Absent, the setting decides, as before. A pinned task
+goes to its device either way. The choice is kept on the orchestration (`Orchestration.placement`), so
+a relaunch, a template and a resume keep it; any other value is `400`. The setting stays what decides
+whether this device *takes* other devices' tasks.
 
 ## Capacity
 
@@ -247,12 +254,40 @@ task another device placed reads as `404 placement.not-found`. The codes are in
   the gateway, and one launched with a chat's token, refused a pin (`403 placement.not-allowed`)
   and never placed.
 
+## The screens
+
+Decided in the mesh design round (decisions 5.x of
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the look is in
+[design-system.md](design-system.md), "Where a task runs, For you, and a shared project's decisions".
+Code: `apps/web/src/components/Placement.tsx`, `OrchestrationBoard.tsx`, `TaskEditor.tsx`,
+`pages/Orchestration.tsx`.
+
+- **5.1 C, the switch in the launch form**: "Where the tasks run", Only here · On my devices, for a
+  graph with a worktree per task, shown only on an enrolled device with another device; it starts
+  from `GET /me/placement` and sends `placement` only when the person changes it.
+- **5.2 A, the device only on tasks that left**: `PlacementMark` on the task's row and graph node
+  while `placement` is set and not `returned`; a pinned one carries a lock.
+- **5.3 B, the why**: a fold "Why PC-Rati" in the task's body, with the placement's state in a line
+  and each candidate's outcome in words, from its code (`no-clone` "no clone of the repository",
+  `outscored` "less room", with the room as a percentage); the server's English `reason` lines are not
+  shown.
+- **5.4 A, the pin**: "Run on" in the graph editor (launch form and relaunch panel): Automatic, This
+  device, then each device with its mark; an off device is dimmed with "off" and cannot be picked,
+  unless it is the pin already there.
+- **5.5 A, a device that went off**: the interrupted row says "PC-Rati went off in the middle of the
+  task." and its primary button is "Retry here" (`POST /orchestrations/:id/tasks/:taskId/retry`).
+- **5.6 A, on the target**: the graph is in the normal list with "from PC-Yeyo" under its name.
+
+There is no row for the device setting on Tú or in Settings: the owner chose the launch form's switch
+(5.1 C) over both (5.1 A and B), so for now the setting that lets a device *take* tasks is changed
+through `PUT /me/placement`. Tests: `apps/web/test/placement-board.test.tsx` (the board's states),
+`packages/core/test/placement-orchestrator.test.ts` (the switch), e2e `mesh-placement.spec.mjs`.
+
 ## Not done yet
 
-- **The screens**: the setting's switch, where a task runs and why on the graph (the candidates are
-  recorded for a fuller why), a link to the
-  task's chat on the other device through the gateway, the pin in the graph editor, and the lost
-  state with its retry. They wait for the design round with the owner.
+- **A link to the task's chat on the other device**: the gateway serves it, but the web has no route
+  for another device's pages yet (decision 2.3, `/d/<id>/…`, is another branch's work).
+- **A place for the device's own setting** in the interface (see above).
 - **Events**: the entry reads the target every 3 s; following the target's event stream through the
   gateway would cut the delay and the requests.
 - **Measured only on loopback**, with a local bare repository. A host's acceptance of

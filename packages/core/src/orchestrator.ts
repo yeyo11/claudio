@@ -1137,6 +1137,7 @@ export class Orchestrator {
     validateTasks(spec.tasks);
     validateSpecSettings(spec);
     validatePinned(spec);
+    if (spec.placement !== undefined && spec.placement !== 'here' && spec.placement !== 'devices') throw Object.assign(new Error("placement must be 'here' or 'devices'"), { statusCode: 400 });
     // One hop, and the person's own choice: a graph launched by a chat or by another device pins nothing
     if ((origin.noPlacement || origin.placed) && spec.tasks.some((t) => t.device !== undefined)) {
       throw Object.assign(new Error(origin.placed ? 'a placed task is not placed again' : 'only the person places a task on another device: a chat or another device cannot pin one'), { statusCode: 403, reason: 'placement.not-allowed' });
@@ -1188,6 +1189,7 @@ export class Orchestrator {
       baseCommit: spec.worktree === true ? (origin.placed?.baseCommit ?? baseOf(root)) : null,
       ...(origin.placed ? { placedFrom: origin.placed.from } : {}),
       ...(origin.noPlacement ? { noPlacement: true } : {}),
+      ...(spec.placement === 'here' || spec.placement === 'devices' ? { placement: spec.placement } : {}),
       integration: null,
       synthesisRunId: null,
       engine,
@@ -1771,12 +1773,15 @@ export class Orchestrator {
     if (orch.placedFrom || orch.noPlacement) return false;
     const pinned = task.device ?? null;
     const placer = this.placer;
-    if (!pinned && !placer?.enabled()) return false;
+    // The launch's switch decides for its own tasks; absent, this device's setting does
+    if (!pinned && orch.placement === 'here') return false;
+    const wanted = orch.placement === 'devices' ? true : undefined;
+    if (!pinned && !(wanted ?? placer?.enabled())) return false;
     if (!placer) {
       this.failPlacement(orch, task, `pinned to ${String(pinned)}, and this server places no tasks`);
       return true;
     }
-    const decision = await placer.decide({ cwd: orch.cwd, pinned, mergePending: prepared.pendingMerge !== null });
+    const decision = await placer.decide({ cwd: orch.cwd, pinned, mergePending: prepared.pendingMerge !== null, ...(wanted !== undefined ? { wanted } : {}) });
     if (!this.attemptCurrent(orch, task, stamp)) return true;
     if (decision.kind === 'here') return false;
     if (decision.kind === 'refused') {

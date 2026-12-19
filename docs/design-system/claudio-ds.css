@@ -3175,3 +3175,23 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .sign-words { display: flex; flex-direction: column; gap: 6px; }
 .sign-name { font-weight: var(--fw-strong); }
 .sign-key { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: var(--fs-small); }
+
+/* ---------- Where a task runs, For you, a shared project's decisions (decisions 5.x, 7.x, 9.x): restyling the board, lists and the journal ---------- */
+/* A task that left this device: its device's mark and name; nothing on a task that runs here */
+.placement-mark { display: inline-flex; align-items: center; gap: 6px; max-width: 14em; color: var(--fg-2); font-size: var(--fs-small); }
+.placement-candidate { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); }
+.placement-from { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-3); font-size: var(--fs-small); }
+/* For you: one reason by priority as an idle badge, "+n" for the others, the action and Snooze at the end */
+.for-you-row { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); }
+.for-you-open { display: flex; flex: 1 1 auto; gap: 12px; min-width: 0; min-height: 44px; padding: 12px 0 12px 16px; }
+.for-you-title { font-weight: var(--fw-strong); color: var(--fg); }
+.for-you-reason { color: var(--idle); background: var(--idle-soft); }
+.for-you-shared { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); font-size: var(--fs-small); }
+/* A decision: title, Decidido, a fold, its status in words; proposals above the timeline, a replaced one folded and dimmed */
+.decision-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); }
+.decision-card.is-proposed { border-color: var(--idle-soft); }
+.decision-card-title { font-size: var(--fs-section); font-weight: var(--fw-strong); }
+.decision-card-label { color: var(--fg-2); font-size: var(--fs-small); font-weight: var(--fw-strong); }
+.decision-missing { color: var(--idle); background: var(--idle-soft); }
+.decision-replaced-title { color: var(--fg-3); }
+.approval-rule { display: flex; flex-direction: column; gap: 10px; }

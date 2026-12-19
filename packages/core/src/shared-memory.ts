@@ -126,6 +126,32 @@ export class SharedMemory implements JournalSharing {
     return after;
   }
 
+  /**
+   * This person withdraws a proposal of a shared project: an `entry.withdraw` op. Any member with write
+   * access may, not only an approver; the daemon refuses a viewer, a chat and an entry that already binds,
+   * and the projection counts it only if the approvals before it did not reach the rule's number.
+   */
+  async withdraw(entryId: string): Promise<JournalEntry> {
+    const entry = this.opts.journal.find(entryId);
+    if (!entry) throw new SharedProjectError('journal entry not found', 404, 'not-found');
+    const meshProject = this.opts.shared.meshProjectOf(entry.projectId);
+    if (!meshProject) throw new SharedProjectError('an entry of a project that is not shared binds when it is written: there is nothing to withdraw', 409, 'not-shared');
+    if (entry.kind !== 'decision' && entry.kind !== 'memory') throw new SharedProjectError('only a decision or a memory entry is withdrawn', 400, 'bad-request');
+    if (entry.status !== 'proposed') throw new SharedProjectError(`the entry is ${entry.status} already`, 409, 'not-proposed');
+    const policy = this.memoryPolicy(entry.projectId);
+    if (policy?.refusal) throw new SharedProjectError(policy.refusal.message, policy.refusal.statusCode, policy.refusal.statusCode === 503 ? 'unavailable' : 'forbidden');
+    await this.opts.shared.settled(entry.projectId);
+    const meshEntry = this.sharedEntryIds([entryId]).get(entryId);
+    if (!meshEntry) throw new SharedProjectError('this entry has not reached the shared log yet: try again once the mesh runs', 409, 'not-sent');
+    await this.opts.shared.run(entry.projectId, async () => {
+      await this.opts.shared.appendOps(entry.projectId, [{ type: 'entry.withdraw', entry: meshEntry }]);
+    });
+    await this.opts.shared.refresh(entry.projectId);
+    const after = this.opts.journal.find(entryId);
+    if (!after) throw new SharedProjectError('journal entry not found', 404, 'not-found');
+    return after;
+  }
+
   // ---------- Out: entries written here as ops ----------
 
   private observe(event: ClaudioEvent): void {
@@ -285,6 +311,10 @@ export class SharedMemory implements JournalSharing {
         .filter((a) => PERSON.test(a.person))
         .map((a): JournalApproval => ({ by: { kind: 'person', role: null, ...(a.person !== me ? { person: a.person } : {}) }, at: new Date(a.atMs).toISOString() })),
       approvalsNeeded: kind === 'note' ? 0 : Math.max(0, Math.min(e.required, 16)),
+      withdrawal:
+        e.status === 'withdrawn' && e.withdrawal && PERSON.test(e.withdrawal.person)
+          ? { by: { kind: 'person', role: null, ...(e.withdrawal.person !== me ? { person: e.withdrawal.person } : {}) }, at: new Date(e.withdrawal.atMs).toISOString() }
+          : null,
     };
   }
 

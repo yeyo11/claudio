@@ -94,6 +94,7 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
         // agent's proposal stays on its device, and the person who approves it writes the entry
         Body::EntryCreate { .. } if op.chat.is_some() => Verdict::Excluded("memory-by-a-chat"),
         Body::EntryApprove { .. } if op.chat.is_some() => Verdict::Excluded("approval-by-a-chat"),
+        Body::EntryWithdraw { .. } if op.chat.is_some() => Verdict::Excluded("withdrawal-by-a-chat"),
         Body::EntryApprove { .. } => {
             if chain.approval_for(pos, &writer).may_approve(&op.person.0, chain.owner()) {
                 Verdict::Effective
@@ -202,6 +203,8 @@ struct EntryAcc {
     created: Option<EntryMade>,
     /// Each approver's first approval
     approvals: BTreeMap<String, (Key, Author)>,
+    /// The earliest withdrawal; whether it counts is worked out when read (see [`EntryAcc::withdrawal`])
+    withdrawal: Option<(Key, Author)>,
 }
 
 impl EntryAcc {
@@ -214,11 +217,18 @@ impl EntryAcc {
         self.field("kind").and_then(|v| v.as_str().map(str::to_string))
     }
 
-    /// Who approved it, oldest first: its author when they approve, then every other approver
+    /// Who approved it, oldest first: its author when they approve, then every other approver.
+    /// Approvals after an effective withdrawal do not count.
     fn approvers(&self) -> Vec<(&Key, &Author)> {
+        self.approvers_before(self.withdrawal().map(|(k, _)| k))
+    }
+
+    /// The approvers whose approval is before `until` (all of them when it is `None`)
+    fn approvers_before(&self, until: Option<&Key>) -> Vec<(&Key, &Author)> {
         let Some(made) = &self.created else { return Vec::new() };
+        let before = |k: &Key| until.is_none_or(|u| k < u);
         let mut out: Vec<(&Key, &Author)> = Vec::new();
-        if made.approves {
+        if made.approves && before(&made.key) {
             out.push((&made.key, &made.author));
         }
         let mut rest: Vec<(&Key, &Author)> = self
@@ -226,16 +236,31 @@ impl EntryAcc {
             .iter()
             .filter(|(person, _)| !(made.approves && **person == made.author.person))
             .map(|(_, (k, a))| (k, a))
+            .filter(|(k, _)| before(k))
             .collect();
         rest.sort_by(|a, b| a.0.cmp(b.0));
         out.extend(rest);
         out
     }
 
+    /// The withdrawal that took effect. Only the earliest one can: it counts when the approvals
+    /// before it did not reach `required`, and a later one has at least as many approvals before it, so
+    /// if the earliest does not count, none does. That depends on the ops held and their clocks,
+    /// never on the order they arrived in. A note is never withdrawn.
+    fn withdrawal(&self) -> Option<(&Key, &Author)> {
+        let made = self.created.as_ref()?;
+        if self.kind().as_deref() == Some("note") {
+            return None;
+        }
+        let (key, author) = self.withdrawal.as_ref()?;
+        (self.approvers_before(Some(key)).len() < usize::from(made.required)).then_some((key, author))
+    }
+
     fn approved(&self) -> bool {
         match &self.created {
             None => false,
             Some(_) if self.kind().as_deref() == Some("note") => true,
+            Some(_) if self.withdrawal().is_some() => false,
             Some(made) => self.approvers().len() >= usize::from(made.required),
         }
     }
@@ -407,6 +432,14 @@ impl Projection {
                 }
                 None
             }
+            Body::EntryWithdraw { entry } => {
+                let acc = self.entries.entry(entry.0.clone()).or_default();
+                match &acc.withdrawal {
+                    Some((old, _)) if *old <= key => {}
+                    _ => acc.withdrawal = Some((key, author)),
+                }
+                None
+            }
             Body::Intake { mode, agent, device } => {
                 let reg = IntakeReg {
                     key,
@@ -444,6 +477,20 @@ impl Projection {
         self.entries.get(entry).and_then(EntryAcc::kind)
     }
 
+    /// Why a memory entry can no longer be withdrawn, when it cannot: it already binds, or it was
+    /// withdrawn. Judged on what this device holds, so a withdrawal that races an approval is settled
+    /// by the projection, not here.
+    pub fn entry_unwithdrawable(&self, entry: &str) -> Option<&'static str> {
+        let acc = self.entries.get(entry)?;
+        if acc.withdrawal().is_some() {
+            Some("the entry was already withdrawn")
+        } else if acc.approved() {
+            Some("the entry is approved, it can no longer be withdrawn")
+        } else {
+            None
+        }
+    }
+
     /// The project's memory entries as JSON, in the order they were written, each with its status.
     fn entries_json(&self) -> Vec<Value> {
         // An approved decision supersedes the decision it names
@@ -472,10 +519,12 @@ impl Projection {
                     l.sort();
                     l.into_iter().map(|(_, i)| i.to_string()).collect::<Vec<_>>()
                 });
-                let status = match (&by, acc.approved()) {
-                    (Some(_), _) => "superseded",
-                    (None, true) => "approved",
-                    (None, false) => "proposed",
+                let withdrawal = acc.withdrawal();
+                let status = match (&by, acc.approved(), &withdrawal) {
+                    (_, _, Some(_)) => "withdrawn",
+                    (Some(_), _, _) => "superseded",
+                    (None, true, _) => "approved",
+                    (None, false, _) => "proposed",
                 };
                 let approvals: Vec<Value> = if note {
                     Vec::new()
@@ -500,6 +549,9 @@ impl Projection {
                         "required": if note { 0 } else { made.required },
                         "approvals": approvals,
                         "supersededBy": by.unwrap_or_default(),
+                        "withdrawal": withdrawal.map(|(k, a)| json!({
+                            "person": a.person, "device": a.device, "atMs": k.0.at_ms, "op": k.2,
+                        })),
                     }),
                 ))
             })

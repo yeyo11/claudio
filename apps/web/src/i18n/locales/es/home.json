@@ -91,6 +91,10 @@
     "widgetFailed": "No se ha podido mostrar el widget {{title}}"
   },
   "widgets": {
+    "forYou": {
+      "title": "Para ti",
+      "about": "Lo que te espera en todos los proyectos: decisiones, revisiones, menciones y lo que tienes asignado."
+    },
     "kpis": {
       "title": "Cifras",
       "about": "El día en cifras: agentes trabajando, respuestas pendientes y lo que ha costado hoy."

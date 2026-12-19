@@ -54,6 +54,7 @@ import { Spinner } from '@claudio/ui/components/Spinner';
 import { useToast } from '@claudio/ui/components/Toast';
 import { RichText } from '@claudio/chat-ui/components/Transcript';
 import { ErrorBox, Field, statusText } from '@claudio/ui/components/ui';
+import { PlacementMark, PlacementWhy, placedElsewhere } from './Placement';
 
 /**
  * A status is always its icon and its word, never a colour alone. `held` is the synthesis waiting on
@@ -183,6 +184,7 @@ function WaitWayOut({ orchId, moveId, quiet }: { orchId: string; moveId: string;
  */
 function useTaskActions(orch: Orchestration, task: OrchestrationTaskState): { buttons: ReactNode; panel: ReactNode } {
   const { t } = useTranslation('orchestration');
+  const { t: tm } = useTranslation('mesh');
   const { t: tv } = useTranslation('orchestrationV2');
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -205,6 +207,8 @@ function useTaskActions(orch: Orchestration, task: OrchestrationTaskState): { bu
     onSuccess: (next) => queryClient.setQueryData(keys.orchestration(orch.id), next),
   });
   const name = task.name || task.id;
+  // Its device went off mid-task (5.5 A): the way back is to run it here, from its base
+  const lost = task.status === 'interrupted' && task.placement?.state === 'lost';
   const behind = orch.tasks.filter((t) => t.status === 'blocked').length;
   // The task itself is not counted among what depends on it
   const dependants = dependantsOf(orch.tasks, task.id).length - 1;
@@ -272,6 +276,11 @@ function useTaskActions(orch: Orchestration, task: OrchestrationTaskState): { bu
           }
         >
           <RefreshCcw {...ICON_SM} /> {tv('rerun.button')}
+        </button>
+      )}
+      {lost && !decisions.retry && (
+        <button type="button" className="btn btn-small placement-retry-here" disabled={decide.isPending} onClick={() => decide.mutate('retry')}>
+          <RotateCcw {...ICON_SM} /> {tm('placement.retryHere')}
         </button>
       )}
       {decisions.retry && (
@@ -380,7 +389,7 @@ function TaskWaitLine({ wait }: { wait: LimitWait }) {
  * command, in mono), how a finished one ended, what a blocked one waits for.
  */
 function TaskStatusBox({ orch, task }: { orch: Orchestration; task: OrchestrationTaskState }) {
-  const { t } = useTranslation(['orchestration', 'primitives', 'components']);
+  const { t } = useTranslation(['orchestration', 'primitives', 'components', 'mesh']);
   const attempt = attemptLabel(orch, task);
   const behind = task.status === 'blocked' ? blockedBy(orch, task) : [];
   const providerLabel = useProviderLabel();
@@ -445,7 +454,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
       return (
         <div className="task-box is-warn">
           {task.status === 'stopped' ? <Square {...ICON_SM} /> : <Zap {...ICON_SM} />}
-          <span>{t(`board.box.${task.status}`)}</span>
+          <span>{task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lost', { name: task.placement.deviceName }) : t(`board.box.${task.status}`)}</span>
         </div>
       );
     case 'pending':
@@ -488,6 +497,7 @@ function TaskBody({ orch, task, inspected, onInspect }: { orch: Orchestration; t
           <div className="alert-body">{task.error}</div>
         </div>
       )}
+      {placedElsewhere(task) && <PlacementWhy placement={task.placement} />}
       <Collapsible className="fold" title={t('board.prompt')}>
         <div className="prose small">{task.prompt}</div>
       </Collapsible>
@@ -572,6 +582,7 @@ export function TaskCard({
       <span className="board-task-fill" aria-hidden />
       <div className="board-task-head">
         <TaskStatusBadge task={task} />
+        {placedElsewhere(task) && <PlacementMark placement={task.placement} />}
         <span className="muted small tnum board-task-facts">
           <TaskDuration task={task} />
           {task.costUsd > 0 && (
@@ -593,7 +604,7 @@ export function TaskCard({
  * else how it ended or what it waits for, in its status colour and always in words.
  */
 function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: OrchestrationTaskState }) {
-  const { t } = useTranslation(['orchestration', 'primitives', 'components']);
+  const { t } = useTranslation(['orchestration', 'primitives', 'components', 'mesh']);
   const attempt = attemptLabel(orch, task);
   const providerLabel = useProviderLabel();
   if (task.status === 'running' && task.waiting) return <span className="task-row-summary is-warn">{t('components:limitWait.title', { name: providerLabel(task.waiting.provider) })}</span>;
@@ -624,7 +635,7 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
     case 'stopped':
     case 'interrupted':
       tone = 'warn';
-      text = t(`board.box.${task.status}`);
+      text = task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lost', { name: task.placement.deviceName }) : t(`board.box.${task.status}`);
       break;
   }
   return <span className={`task-row-summary is-${tone}`}>{text}</span>;
@@ -685,6 +696,7 @@ export function TaskRow({
             <TaskName task={task} id={titleId} className="task-row-name" level="h3" />
           )}
           <DecisionMark subjectKind="task" subjectId={task.id} />
+          {placedElsewhere(task) && <PlacementMark placement={task.placement} />}
           {facts}
           {summary && (
             <button

@@ -107,6 +107,7 @@ export function RelaunchPanel({ orch, onCancel }: { orch: Orchestration; onCance
               onRemove={() => setTasks((prev) => removeTaskAt(prev, i))}
               engine={orch.engine ?? 'graph'}
               orchestrationModel={model || orch.model || undefined}
+              pinnable={(orch.engine ?? 'graph') === 'graph' && orch.worktree && !orch.placedFrom && !orch.noPlacement}
             />
           ))}
         </div>

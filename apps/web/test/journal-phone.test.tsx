@@ -33,6 +33,8 @@ const entry = (id: string, over: Partial<JournalEntry>): JournalEntry => ({
   approvals: [],
   approvalsNeeded: 0,
   mayApprove: false,
+  mayWithdraw: false,
+  withdrawal: null,
   sharedId: null,
   ...over,
 });
@@ -64,6 +66,8 @@ test('a phone journal names the person "Tú" beside their mark, and a role by it
   );
   const lines = [...html.matchAll(/<div class="journal-card-by">(.*?)<\/div>/g)].map((m) => (m[1] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
   // The closed item and the note are the person's, named "Tú"; "written by you" would say it twice.
-  // The architect's decision carries its avatar and its role's name
-  assert.deepEqual([...lines].sort(), ['AR Arquitecto', 'T Tú', 'T Tú · aprobaste el paso a Hecho']);
+  // The architect's decision is a decision card (decision 9.1 C), with its avatar and its role's name
+  assert.deepEqual([...lines].sort(), ['T Tú', 'T Tú · aprobaste el paso a Hecho']);
+  const author = [...html.matchAll(/<span class="decision-author">(.*?)<\/span><\/div>/g)].map((m) => (m[1] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+  assert.deepEqual(author, ['AR Arquitecto']);
 });
