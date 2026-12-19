@@ -56,7 +56,8 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     // Home: the open wait, with a link to the chat (All projects, whatever an earlier spec selected)
     await page.eval(`localStorage.removeItem('claudio:project'); return true`);
     await page.goto('/', 1200);
-    await page.waitFor(`return !!document.querySelector('.wait-list .inbox-row a[href="/chats/${id}"]')`, { label: 'the open wait on Home' });
+    // The row and its link are drawn while its chat still loads: its words are there once it has
+    await page.waitFor(`return /Waiting for/.test(document.querySelector('.wait-list .inbox-row:has(a[href="/chats/${id}"])')?.innerText ?? '')`, { label: 'the open wait on Home' });
     const row = await page.eval(`const el = [...document.querySelectorAll('.wait-list .inbox-row')].find((r) => r.querySelector('a')?.getAttribute('href') === ${JSON.stringify(`/chats/${id}`)}); return { text: el.innerText.replace(/\\s+/g, ' '), href: el.querySelector('a')?.getAttribute('href') }`);
     check(/Waiting for Claude Code/.test(row.text) && /since/.test(row.text), `Home says what waits and since when (${row.text})`);
     // One wait, one story: the chat and Home give the same hour (or both say it is not known)
