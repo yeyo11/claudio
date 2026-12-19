@@ -385,3 +385,36 @@ test('the guard program is bundled on its own, small, imports only node: built-i
   assert.match(blocked.stderr, /claudio-guard\/1 block/);
   assert.equal((await run('ls')).code, 0);
 });
+
+test('the mesh daemon is in every artifact, where the core looks for it (docs/mesh-daemon.md, Packaging and CI)', () => {
+  const repo = resolve(here, '../../..');
+  const text = (path: string): string => readFileSync(join(repo, path), 'utf8');
+  const bundle = text('apps/api/scripts/bundle.mjs');
+  const builder = text('apps/desktop/electron-builder.yml');
+  const desktop = text('.github/workflows/desktop.yml');
+  const rust = text('.github/actions/mesh-rust/action.yml');
+
+  // The bundle step stages it as dist/mesh/claudio-mesh with the execute bit: every artifact copies from there
+  assert.match(bundle, /copyFileSync\(meshBin, join\(meshStaged, 'claudio-mesh'\)\)/);
+  assert.match(bundle, /chmodSync\(join\(meshStaged, 'claudio-mesh'\), 0o755\)/);
+
+  // The image: compiled in its own stage, copied after the bundle step (which clears dist/mesh), shipped as /app/mesh
+  assert.match(dockerfile, /AS mesh\n/);
+  assert.match(dockerfile, /cargo build --locked --profile dist [^\n]*\\\n[^\n]*\/out\/mesh\/claudio-mesh/);
+  const copyIn = dockerfile.indexOf('COPY --from=mesh /out/mesh /app/apps/api/dist/mesh');
+  assert.ok(copyIn > dockerfile.indexOf('pnpm --filter @claudio/api bundle'), 'the daemon is copied after the bundle step');
+  assert.match(dockerfile, /\/app\/apps\/api\/dist\/mesh \/app\/mesh\n/);
+  // The image and CI compile with the same Rust
+  const pin = /RUST_VERSION: '([\d.]+)'/.exec(rust)?.[1];
+  assert.ok(pin, 'the action names the toolchain');
+  assert.ok(dockerfile.includes(`rust:${pin}-`), `the Dockerfile's mesh stage uses Rust ${pin}`);
+
+  // The desktop app: <resources>/mesh, which is where the supervisor looks beside <resources>/server
+  assert.match(builder, /- from: \.\.\/api\/dist\/mesh\n\s+to: mesh\n/);
+  assert.match(desktop, /CLAUDIO_MESH_BIN: \$\{\{ github\.workspace \}\}\/mesh-artifact\/claudio-mesh/);
+  assert.match(desktop, /test -x apps\/desktop\/release\/linux-unpacked\/resources\/mesh\/claudio-mesh/);
+  assert.match(desktop, /dpkg-deb -c apps\/desktop\/release\/\*\.deb \| grep -E '[^']*resources\/mesh\/claudio-mesh\$'/);
+
+  // The server bundle is cut from apps/api/dist, so the daemon rides in it (to `<version>/mesh` once unpacked)
+  assert.match(text('apps/api/scripts/server-bundle.mjs'), /IMAGE_ONLY = new Set\(\['guard\.mjs', 'launcher\.mjs'\]\)/);
+});
