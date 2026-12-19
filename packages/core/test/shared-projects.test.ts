@@ -206,6 +206,12 @@ class FakeDaemon {
         if (!by.chat && approves(p, by.person) && !e.approvals.some((a) => a.person === by.person)) e.approvals.push({ person: by.person, device: by.device, atMs: p.seq, op: id });
         return { op: id, entry: op.entry };
       }
+      case 'member.remove': {
+        const member = p.members.find((m) => m.person === op.person);
+        if (member) Object.assign(member, { role: null, removedMs: p.seq });
+        p.head = this.nextId();
+        return { op: id };
+      }
       case 'intake':
         if (by.chat) return { op: id };
         (p.intake ??= {})[by.person] = { mode: op.mode, agent: op.agent ?? null, device: op.device ?? by.device, atMs: p.seq, op: id };
@@ -326,6 +332,19 @@ class FakeDaemon {
         });
         this.changed(p);
         return answer({ ops: out, hash: this.hash(p) });
+      }
+      case 'project.invite': {
+        // The daemon signs a ticket for that person only and adds them to the chain, with no device yet
+        const p = this.must(String(params.project));
+        if (p.owner !== ME) throw new MeshError('not-owner', 'only the owner invites');
+        const person = String(params.person);
+        const role = params.role === 'viewer' ? 'viewer' : 'member';
+        const member = p.members.find((m) => m.person === person);
+        if (member) member.role = role;
+        else p.members.push({ person, name: String(params.name), role, addedMs: p.seq, removedMs: null, devices: [] });
+        p.head = this.nextId();
+        const ticket = `ticket-secret-${this.nextId()}`;
+        return answer({ ticket, expiresMs: Date.now() + Number(params.ttlMs ?? 7 * 86_400_000), entry: p.head });
       }
       case 'project.leave': {
         const p = this.must(String(params.project));
@@ -657,6 +676,52 @@ test('the owner does not leave, and only the owner changes membership', async ()
   await assert.rejects(shared.setRole('p1', ANA, { role: 'admin' }), sharedRefusal('bad-request'));
   await assert.rejects(shared.invite('p2', { person: ANA, name: 'Ana' }), sharedRefusal('not-shared'));
   assert.equal(daemon.projects.size, 1, 'the owner still holds the shared project');
+});
+
+test("the owner's pending invites never hold the ticket, and a revoked invite removes the invitee from the chain", async () => {
+  const { db, shared, daemon, place, settle } = setup();
+  const CARL = 'c'.repeat(64);
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const meshProject = shared.meshProjectOf('p1') ?? '';
+  const project = daemon.projects.get(meshProject);
+  assert.ok(project);
+  const { ticket } = await shared.invite('p1', { person: ANA, name: 'Ana' });
+  await shared.invite('p1', { person: CARL, name: 'Carl', role: 'viewer' });
+  assert.match(ticket, /^ticket-secret-/);
+
+  // A ticket is a credential: it is answered once, to the invite, and kept nowhere after it
+  const pending = await shared.invites('p1');
+  assert.deepEqual(pending.invites.map((i) => [i.person, i.name, i.role]).sort(), [[ANA, 'Ana', 'member'], [CARL, 'Carl', 'viewer']]);
+  for (const invite of pending.invites) assert.deepEqual(Object.keys(invite).sort(), ['expiresAt', 'issuedAt', 'name', 'person', 'role']);
+  assert.ok(!JSON.stringify(pending).includes('ticket-secret-'), 'no ticket in the list');
+  const rows = db.connection.prepare('SELECT * FROM mesh_invites').all();
+  assert.equal(rows.length, 2);
+  assert.ok(!JSON.stringify(rows).includes('ticket-secret-'), 'no ticket in the rows');
+
+  // Once a device of Ana's joined, hers is no invite to take back: removing the member is
+  const ana = project.members.find((m) => m.person === ANA);
+  ana?.devices.push({ device: ANA_DEVICE, name: 'PC-Ana', seq: 1 });
+  project.head = daemon.nextId();
+  await shared.refresh('p1');
+  assert.deepEqual((await shared.invites('p1')).invites.map((i) => i.person), [CARL]);
+  await assert.rejects(shared.revokeInvite('p1', ANA), sharedRefusal('invite-redeemed'));
+
+  // Revoking Carl's removes him from the chain; a second revoke, or one nobody was invited for, finds none
+  await shared.revokeInvite('p1', CARL);
+  assert.deepEqual(daemon.appends.at(-1)?.ops, [{ type: 'member.remove', person: CARL }]);
+  assert.equal(project.members.find((m) => m.person === CARL)?.role, null);
+  assert.deepEqual((await shared.invites('p1')).invites, []);
+  await assert.rejects(shared.revokeInvite('p1', CARL), sharedRefusal('no-pending-invite'));
+  await assert.rejects(shared.revokeInvite('p1', 'f'.repeat(64)), sharedRefusal('no-pending-invite'));
+  await assert.rejects(shared.revokeInvite('p1', 'nope'), sharedRefusal('bad-request'));
+
+  // Only the owner lists or takes back invites
+  daemon.setRole(meshProject, ME, 'member');
+  await settle();
+  await assert.rejects(shared.invites('p1'), sharedRefusal('mesh-not-owner'));
+  await assert.rejects(shared.revokeInvite('p1', ANA), sharedRefusal('mesh-not-owner'));
 });
 
 test('relations and milestones are shared both ways, and the shared id is served on the item', async () => {

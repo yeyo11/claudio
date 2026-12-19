@@ -719,6 +719,75 @@ fn a_project_on_disk_loads_back_and_a_torn_or_forged_tail_is_cut() {
 }
 
 #[test]
+fn a_viewer_joins_with_its_device_written_and_a_revoked_invitee_writes_nothing_that_counts() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-revoked-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (jose, bea, carl) = (SecretKey::generate(), SecretKey::generate(), SecretKey::generate());
+    let (j, b, c) = (me(&jose, "Jose", true), me(&bea, "Bea", false), me(&carl, "Carl", false));
+    let mut pj = Projects::open(&dir.join("j"));
+    let mut pb = Projects::open(&dir.join("b"));
+    let mut pc = Projects::open(&dir.join("c"));
+    let (v, _) = pj.call("project.create", json!({"name": "Board"}), Ok(&j), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    let invite = |pj: &mut Projects, who: &Me, role: &str| {
+        let (inv, _) = pj
+            .call(
+                "project.invite",
+                json!({"project": project, "person": who.person, "name": "x", "role": role}),
+                Ok(&j),
+                2_000,
+            )
+            .unwrap();
+        inv["ticket"].as_str().unwrap().to_string()
+    };
+    let (tb, tc) = (invite(&mut pj, &b, "viewer"), invite(&mut pj, &c, "member"));
+    // A viewer writes nothing, but joining writes its device's certificate, which every role may
+    let (joined, changed) = pb.call("project.join", json!({"ticket": tb}), Ok(&b), 3_000).unwrap();
+    assert_eq!(joined["role"], json!("viewer"));
+    assert_eq!(changed.unwrap().ops.len(), 1);
+    let (members, _) = pb.call("project.members", json!({"project": project}), Ok(&b), 3_000).unwrap();
+    let row = members["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["person"] == json!(b.person))
+        .unwrap()
+        .clone();
+    assert_eq!(row["devices"][0]["device"], json!(b.device));
+    // The owner takes back Carl's invite before he joins: the ticket still opens the project on his
+    // device, which believes the chain it carries, but nothing he writes counts at the owner's
+    pj.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "member.remove", "person": c.person}]}),
+        Ok(&j),
+        3_500,
+    )
+    .unwrap();
+    pc.call("project.join", json!({"ticket": tc}), Ok(&c), 4_000).unwrap();
+    pc.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "post", "text": "after the revoke"}]}),
+        Ok(&c),
+        4_100,
+    )
+    .unwrap();
+    let carls = pc.get(&project).unwrap().clone();
+    pj.get_mut(&project).unwrap().ingest(carls.missing_for(&BTreeMap::new()));
+    let (state, _) = pj.call("project.state", json!({"project": project}), Ok(&j), 5_000).unwrap();
+    assert_eq!(state["channel"], json!([]));
+    let (members, _) = pj.call("project.members", json!({"project": project}), Ok(&j), 5_000).unwrap();
+    let row = members["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["person"] == json!(c.person))
+        .unwrap()
+        .clone();
+    assert_eq!(row["role"], json!(null));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_invite_is_joined_by_its_person_only_and_both_sides_converge() {
     let dir = std::env::temp_dir().join(format!("claudio-mesh-invite-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
