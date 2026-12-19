@@ -262,3 +262,73 @@ fn a_device_not_enrolled_has_no_profile() {
     let r = write(&mut a, json!([{"item": "settings:x"}, {"item": "../etc:x", "value": 1}]));
     assert_eq!(r["refused"].as_array().unwrap().len(), 2, "{r}");
 }
+
+/// Decision 1.8 A: what the person chose in step 2 of approving a device becomes the new device's
+/// first switches; a device approved without a choice starts with the defaults.
+#[test]
+fn the_approvers_choice_becomes_the_new_devices_switches() {
+    let s = Scratch::new("profile-takes");
+    let mut a = Node::start_with(&s, "A", &["--bind", "127.0.0.1:0", "--relay", "off"]);
+    a.create_person("Jose");
+    let mut b = Node::start_with(&s, "B", &["--bind", "127.0.0.1:0", "--relay", "off"]);
+    let takes = json!({"plugins": false, "mcpServers": true, "userFiles": false, "settings": true, "claudioSettings": false});
+    enrol(&mut a, &mut b, json!({"takes": takes}));
+    let sw = b.call("profile.switches", json!({}));
+    assert_eq!(
+        (&sw["plugins"], &sw["mcpServers"], &sw["userFiles"], &sw["settings"], &sw["claudioSettings"]),
+        (&json!(false), &json!(true), &json!(false), &json!(true), &json!(false)),
+        "{sw}"
+    );
+    assert_eq!(sw["secrets"], json!({}), "secrets stay off, one by one on the device");
+    // Kept across a restart: they are the device's own switches now
+    b.restart();
+    assert_eq!(b.call("profile.switches", json!({}))["plugins"], json!(false));
+    // The approver's own switches are untouched
+    assert_eq!(a.call("profile.switches", json!({}))["plugins"], json!(true));
+
+    let mut c = Node::start_with(&s, "C", &["--bind", "127.0.0.1:0", "--relay", "off"]);
+    enrol(&mut a, &mut c, json!({}));
+    let sw = c.call("profile.switches", json!({}));
+    assert_eq!((&sw["plugins"], &sw["claudioSettings"]), (&json!(true), &json!(true)), "{sw}");
+
+    // A choice of the wrong shape is refused before any code is checked
+    let mut d = Node::start_with(&s, "D", &["--bind", "127.0.0.1:0", "--relay", "off"]);
+    let qr = a.qr();
+    a.call("devices.enrolOpen", json!({}));
+    let start = d.call("devices.enrolStart", json!({"qr": qr, "deviceName": "D"}));
+    let bad = a.call_err(
+        "devices.enrolApprove",
+        json!({"device": start["deviceId"], "code": start["code"], "takes": {"plugins": false}}),
+    );
+    assert_eq!(reason(&bad), "bad-params");
+}
+
+/// A device's kind, as its core said it, reaches the person's other devices with its status, and
+/// stays known while the device is off.
+#[test]
+fn a_devices_kind_reaches_the_others_and_outlives_its_session() {
+    let s = Scratch::new("presence-kind");
+    let (mut a, mut b, a_id, b_id) = pair(&s);
+    let kind_of = |n: &mut Node, device: &str| -> Value {
+        let list = n.call("presence.list", json!({}));
+        list["devices"].as_array().unwrap().iter().find(|d| d["device"] == json!(device)).unwrap()["kind"]
+            .clone()
+    };
+    assert!(kind_of(&mut b, &a_id).is_null(), "A has not said");
+    let bad = a.call_err("presence.setKind", json!({"kind": "toaster"}));
+    assert_eq!(reason(&bad), "bad-params");
+    a.call("presence.setKind", json!({"kind": "laptop"}));
+    let deadline = Instant::now() + 10 * SECOND;
+    while kind_of(&mut b, &a_id) != json!("laptop") {
+        assert!(Instant::now() < deadline, "A's kind never reached B");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // B never said: A shows none
+    assert!(kind_of(&mut a, &b_id).is_null());
+    // A goes off; B still draws it as a laptop, across B's own restart too
+    a.stop();
+    b.events.wait("presence.offline", 10 * SECOND, |p| p["device"] == json!(a_id));
+    assert_eq!(kind_of(&mut b, &a_id), json!("laptop"));
+    b.restart();
+    assert_eq!(kind_of(&mut b, &a_id), json!("laptop"));
+}

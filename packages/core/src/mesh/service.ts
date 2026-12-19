@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { hostname } from 'node:os';
-import { errorMessage } from '@claudio/shared';
+import { errorMessage, type EnrolTakes, type MeshDeviceKind } from '@claudio/shared';
 import type { SecretVault } from '../secret-vault.ts';
 import type { MeshRpcClient } from './client.ts';
 import {
@@ -247,7 +247,7 @@ export class MeshService {
    * asks the person to type the code from the new device's screen; the daemon never shows it on
    * this side. A wrong code fails with `wrong-code`, and the third one refuses the request.
    */
-  enrolApprove(device: string, code: string, options: { withPersonKey?: boolean; replaces?: string } = {}): Promise<{ device: string; name: string }> {
+  enrolApprove(device: string, code: string, options: { withPersonKey?: boolean; replaces?: string; takes?: EnrolTakes } = {}): Promise<{ device: string; name: string }> {
     return this.signing('devices.enrolApprove', { device, code, ...options });
   }
 
@@ -274,6 +274,11 @@ export class MeshService {
   /** The round trip to a device; `device-offline` at once when there is no session with it */
   async ping(device: string): Promise<number> {
     return (await this.call('presence.ping', { device })).rttMs;
+  }
+
+  /** This device's kind, for the person's other devices' marks */
+  async setKind(kind: MeshDeviceKind): Promise<void> {
+    await this.call('presence.setKind', { kind });
   }
 
   /** This device's capacity, for the person's other devices (capacity.ts) */

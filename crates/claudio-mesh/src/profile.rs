@@ -327,7 +327,29 @@ impl Default for Switches {
     }
 }
 
+/// What a new device takes from the profile, as the person chose in step 2 of approving it on
+/// another device (decision 1.8 A): the five kinds' switches. Secrets are not among them: they are
+/// switched on one by one on the device that will hold them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InitialSwitches {
+    pub plugins: bool,
+    pub mcp_servers: bool,
+    pub user_files: bool,
+    pub settings: bool,
+    pub claudio_settings: bool,
+}
+
 impl Switches {
+    /// The new device's first switches: the kinds as chosen, the secrets and confirmations untouched.
+    pub fn take(&mut self, t: &InitialSwitches) {
+        self.plugins = t.plugins;
+        self.mcp_servers = t.mcp_servers;
+        self.user_files = t.user_files;
+        self.settings = t.settings;
+        self.claudio_settings = t.claudio_settings;
+    }
+
     pub fn on(&self, item: &str) -> bool {
         match check_item(item) {
             Ok(Kind::Plugin | Kind::Marketplace) => self.plugins,
