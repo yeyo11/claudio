@@ -36,7 +36,7 @@ export default a11ySpec(async ({ page, problems, scan, fx }) => {
   const tabs = await page.eval(`return [...document.querySelectorAll('.tabbar a')].map((a) => a.getAttribute('href'))`);
   for (const href of ['/', '/chats', '/orchestration']) if (!tabs.includes(href)) problems.push(`[420px] the tab bar has no ${href} tab`);
   // The project scope lives in the top bar on every page and screen: one selector, never two
-  const scopes = await page.eval(`return [...document.querySelectorAll('.project-selector')].map((s) => s.closest('.topbar') ? 'topbar' : s.closest('main .page-header') ? 'header' : 'elsewhere')`);
+  const scopes = await page.eval(`return [...document.querySelectorAll('.project-selector:not(.device-switcher)')].map((s) => s.closest('.topbar') ? 'topbar' : s.closest('main .page-header') ? 'header' : 'elsewhere')`);
   if (scopes.join() !== 'topbar') problems.push(`[420px] /chats should have one project selector, in the top bar (found: ${scopes.join(', ') || 'none'})`);
   // New chat is the FAB on a phone: an icon on the list, so its name has to be said, and a real button
   const fab = await page.eval(`const f = document.querySelector('.fab'); return f ? { tag: f.tagName, name: f.getAttribute('aria-label'), size: Math.min(f.offsetWidth, f.offsetHeight) } : null`);
@@ -79,7 +79,7 @@ export default a11ySpec(async ({ page, problems, scan, fx }) => {
   await page.viewport(1440, 900);
   // A desktop keeps the scope in the top bar, on Chats too
   await settle(page, '/chats');
-  const desktopScopes = await page.eval(`return [...document.querySelectorAll('.project-selector')].map((s) => s.closest('.topbar') ? 'topbar' : 'page')`);
+  const desktopScopes = await page.eval(`return [...document.querySelectorAll('.project-selector:not(.device-switcher)')].map((s) => s.closest('.topbar') ? 'topbar' : 'page')`);
   if (desktopScopes.join() !== 'topbar') problems.push(`[1440px] /chats should have one project selector, in the top bar (found: ${desktopScopes.join(', ') || 'none'})`);
 
   // ---------- axe: what opens over the pages ----------
@@ -91,7 +91,7 @@ export default a11ySpec(async ({ page, problems, scan, fx }) => {
   await page.key('Escape');
   await page.waitFor(`return !document.querySelector('.palette')`, { label: 'palette closed' });
 
-  await page.click('.project-selector', undefined, 400);
+  await page.click('.project-selector:not(.device-switcher)', undefined, 400);
   await page.waitFor(`return !!document.querySelector('[role=listbox]')`, { label: 'project menu open' });
   // An open Select hides the whole page from assistive technology, so the page-level rules have nothing to find
   await scan(page, 'project selector', { rules: { ...OVERLAY_RULES, 'landmark-one-main': { enabled: false }, 'page-has-heading-one': { enabled: false } } });
@@ -173,7 +173,7 @@ export default a11ySpec(async ({ page, problems, scan, fx }) => {
   for (const button of ['New chat', 'More options for New chat']) {
     if (!stops.some((s) => s.name === button)) problems.push(`[keyboard] "${button}" is not reachable with Tab: it would exist only in the command palette`);
   }
-  if (!stops.some((s) => s.cls?.includes('project-selector'))) problems.push('[keyboard] the project selector is not reachable with Tab');
+  if (!stops.some((s) => s.cls?.includes('project-selector') && !s.cls.includes('device-switcher'))) problems.push('[keyboard] the project selector is not reachable with Tab');
 
   // Enter on a focused link follows it, and the page is where focus ends up
   await page.focus('#sidebar a[href="/chats"]');

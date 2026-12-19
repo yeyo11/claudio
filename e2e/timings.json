@@ -29,6 +29,8 @@
   "create-ai-stream.spec.mjs": 3.1,
   "decisions.spec.mjs": 28.9,
   "detail.spec.mjs": 6.1,
+  "devices-lists.spec.mjs": 40.2,
+  "devices-switcher.spec.mjs": 28.4,
   "documents-item.spec.mjs": 13.4,
   "documents.spec.mjs": 20.8,
   "evals-phase2.spec.mjs": 10.5,

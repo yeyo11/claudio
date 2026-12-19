@@ -172,6 +172,7 @@
     "test/memory-search.test.ts": 1.4,
     "test/memory.test.ts": 0.6,
     "test/mention-escape.test.ts": 1.5,
+    "test/mesh-auto-update.test.ts": 0.8,
     "test/mesh-binary.test.ts": 0.5,
     "test/mesh-claims.test.ts": 1.0,
     "test/mesh-client.test.ts": 1.0,

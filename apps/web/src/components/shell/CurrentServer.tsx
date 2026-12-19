@@ -1,7 +1,7 @@
 import type { ClaudioServer } from '@claudio/shared';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { activeServerId, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
+import { activeServerId, deviceOfScope, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
 import { useServers } from '../../lib/api/servers';
 import { addressOnServer } from '../../lib/server-routes';
 import { serverStatus } from '../../lib/servers-model';
@@ -16,7 +16,8 @@ import { ServerMark, ServerStatusWord } from '../ServerMark';
 export function useCurrentServer(): ClaudioServer | null {
   // The scope is the address and never changes under a mounted page, so no context is needed
   const serverId = activeServerId();
-  const remote = serverId !== LOCAL_SERVER_ID;
+  // Another of the person's devices is not a Servers remote: components/devices/CurrentDevice.tsx names it
+  const remote = serverId !== LOCAL_SERVER_ID && deviceOfScope(serverId) === null;
   const servers = useServers({ enabled: remote, poll: true });
   return remote ? (servers.data?.find((server) => server.id === serverId) ?? null) : null;
 }

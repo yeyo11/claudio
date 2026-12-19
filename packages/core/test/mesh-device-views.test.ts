@@ -129,6 +129,68 @@ test('update all my devices takes each through its own update route, leaves a ne
   ]);
 });
 
+/** A device whose update routes answer `bundle`, with a record of every POST it got */
+function updating(bundles: Record<string, { version: string; bundle: unknown; desktop?: unknown }>, posts: string[]): DeviceCaller {
+  return async (d, call) => {
+    const s = bundles[d.name];
+    if (!s) throw new Error(d.name);
+    if (call.method === 'POST') {
+      posts.push(`${d.name} ${call.path}`);
+      return { status: 202, bytes: 2, body: {} };
+    }
+    if (call.path === '/api/meta') return { status: 200, bytes: 20, body: { version: s.version } };
+    if (call.path === '/api/system/server-update') return { status: 200, bytes: 200, body: s.bundle };
+    return { status: 200, bytes: 100, body: s.desktop ?? { state: 'unavailable', restartNeeded: false, installed: s.version } };
+  };
+}
+
+const idleBundle = (running: string, offer: unknown, extra: Record<string, unknown> = {}) => ({ state: 'idle', unsupportedReason: null, running, target: null, offer, ...extra });
+
+test('a dry run posts nothing and predicts each outcome the real run gives', async () => {
+  const bundles = {
+    Download: { version: '1.0.0', bundle: idleBundle('1.0.0', { version: '1.1.0', installable: true, blocked: null }) },
+    Ready: { version: '1.0.0', bundle: idleBundle('1.0.0', null, { state: 'ready', target: '1.1.0' }) },
+    Shell: { version: '1.0.0', bundle: idleBundle('1.0.0', { version: '1.1.0', installable: false, blocked: 'needs-shell' }), desktop: { state: 'idle', restartNeeded: false, installed: '1.0.0' } },
+    Current: { version: '1.1.0', bundle: idleBundle('1.1.0', null) },
+    Newer: { version: '2.0.0', bundle: {} },
+  };
+  const devices = [...Object.keys(bundles).map((name) => device(name)), device('Off', { online: false, serves: false, apiVersion: null, fit: 'unknown' })];
+  const realPosts: string[] = [];
+  const real = await updateDevices(devices, updating(bundles, realPosts), { version: '1.1.0' });
+  const dryPosts: string[] = [];
+  const plan = await updateDevices(devices, updating(bundles, dryPosts), { version: '1.1.0', dryRun: true });
+  assert.deepEqual(dryPosts, [], 'a plan changes nothing');
+  assert.equal(realPosts.length, 3, 'the real run did post, so the comparison means something');
+  assert.deepEqual(plan, real);
+});
+
+test('a run that never downgrades leaves a device whose target is not newer than what it runs as up to date', async () => {
+  const bundles = {
+    // A ready download that is older than what runs: applying it would be a downgrade
+    OlderReady: { version: '1.2.0', bundle: idleBundle('1.2.0', null, { state: 'ready', target: '1.1.0' }) },
+    SameOffer: { version: '1.1.0', bundle: idleBundle('1.1.0', { version: '1.1.0', installable: true, blocked: null }) },
+    OlderOffer: { version: '1.2.0', bundle: idleBundle('1.2.0', { version: '1.1.0', installable: true, blocked: null }) },
+    NewerOffer: { version: '1.0.0', bundle: idleBundle('1.0.0', { version: '1.1.0', installable: true, blocked: null }) },
+    InstalledSame: { version: '1.1.0', bundle: idleBundle('1.1.0', { version: '1.2.0', installable: false, blocked: 'needs-shell' }), desktop: { state: 'idle', restartNeeded: true, installed: '1.1.0' } },
+  };
+  const devices = Object.keys(bundles).map((name) => device(name));
+  const posts: string[] = [];
+  const guarded = await updateDevices(devices, updating(bundles, posts), { version: '1.2.0', noDowngrade: true });
+  assert.deepEqual(
+    guarded.map((r) => [r.name, r.outcome]),
+    [
+      ['OlderReady', 'up-to-date'],
+      ['SameOffer', 'up-to-date'],
+      ['OlderOffer', 'up-to-date'],
+      ['NewerOffer', 'started'],
+      ['InstalledSame', 'up-to-date'],
+    ],
+  );
+  assert.deepEqual(posts, ['NewerOffer /api/system/server-update/download']);
+  const plain = await updateDevices(devices, updating(bundles, []), { version: '1.2.0' });
+  assert.equal(plain.find((r) => r.name === 'OlderReady')?.outcome, 'applying', 'without the rule an older ready download is applied');
+});
+
 test("a view's answers share one budget across devices, a device holds at most four requests at once, and each read is capped", async () => {
   // Every device answers a chat list as large as a whole view may read: the first fills it, the others pass it
   const big: DeviceCaller = async (d, call) => ({ status: 200, bytes: VIEW_BUDGET_BYTES / 2 + 1, body: [{ id: `${d.name}-${call.maxBytes}` }] });

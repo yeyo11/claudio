@@ -3156,6 +3156,27 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .nav-item.is-unavailable { color: var(--fg-3); }
 .nav-off { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); font-size: var(--fs-small); }
 
+/* ---------- Devices across the shell (devices-ui.md; decisions 2.1–4.4) ---------- */
+/* The switcher is the project selector's button, the device's mark inside; off devices stay listed, greyed */
+.device-switcher-value, .device-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.device-item.is-off { color: var(--fg-3); }
+.device-item.is-off .device-mark { opacity: 0.55; }
+.device-state { display: inline-flex; align-items: center; gap: 5px; }
+.device-switcher.is-unavailable { color: var(--fg-3); }
+/* Lists across devices: one card of rows mixed by time, the device on each row, a line per device missing */
+.drow-link { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 160px) 88px; column-gap: 16px; align-items: center; min-height: 44px; padding: 12px 18px; }
+.drow + .drow { border-top: 1px solid var(--border); }
+.drow-device { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); font-size: var(--fs-small); }
+.drow-missing-line { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 18px; font-size: var(--fs-small); border-top: 1px solid var(--border); }
+.drow-missing-name { color: var(--fg); font-weight: var(--fw-strong); }
+/* The bell's other devices: each request with its device, in the warn band */
+.notif-device-item { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; border-radius: var(--radius-sm); box-shadow: inset var(--rail-w) 0 0 var(--warn); }
+/* Update all: one row per device, what it will do or did in its tone; the result stays until Close */
+.update-device { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; }
+.update-device + .update-device { border-top: 1px solid var(--border); }
+.update-device-word { display: inline-flex; align-items: flex-start; gap: 6px; font-size: var(--fs-small); }
+.update-auto { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+
 /* ---------- The Me page, "Tú": two columns (devices and what follows you; who you are and recovery) that become one, person first ---------- */
 .me-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
 .me-device { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; border-top: 1px solid var(--border); }

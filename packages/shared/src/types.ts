@@ -9676,11 +9676,41 @@ export interface MyDeviceUpdate {
   message: string | null;
 }
 
-/** `POST /me/devices/update` */
+/** `POST /me/devices/update`, and `GET /me/devices/update`: the same answer, as a plan that asked nothing to change */
 export interface MyDevicesUpdate {
   /** The version this device runs, against which `newer` is judged */
   version: string;
   devices: MyDeviceUpdate[];
+}
+
+/** `GET /me/devices/auto-update` → settings; kept in `device-auto-update.json`, off by default */
+export interface DeviceAutoUpdateSettings {
+  /** This device runs Update all my devices on its own, on a schedule; it never downgrades and applies only when nothing runs */
+  enabled: boolean;
+}
+
+/** `PUT /me/devices/auto-update`: what is sent is changed */
+export type UpdateDeviceAutoUpdateRequest = Partial<DeviceAutoUpdateSettings>;
+
+/** One scheduled run of Update all my devices, as recorded */
+export interface DeviceAutoUpdateRun {
+  id: number;
+  /** When it ran, epoch ms */
+  atMs: number;
+  /** The version this device ran then */
+  version: string;
+  /** Why the run asked no device, as a code (`forward.needs-auth`, `mesh-unavailable`, `mesh-not-enrolled`…); null when it ran */
+  skipped: string | null;
+  devices: MyDeviceUpdate[];
+}
+
+/** `GET /me/devices/auto-update` and the answer of `PUT` */
+export interface DeviceAutoUpdateView {
+  settings: DeviceAutoUpdateSettings;
+  /** When the next run is due, epoch ms; null while it is off */
+  nextRunMs: number | null;
+  /** The last runs, newest first, 20 at most */
+  runs: DeviceAutoUpdateRun[];
 }
 
 // ---------- Placing orchestration tasks on my devices (docs/mesh-placement.md) ----------

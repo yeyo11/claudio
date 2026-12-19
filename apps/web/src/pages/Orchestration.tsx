@@ -13,7 +13,7 @@ import type {
   WorkItemOrchestrationDraft,
 } from '@claudio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -44,6 +44,8 @@ import { ALL_PROJECTS, inProject, useProjectScope } from '../lib/project-scope';
 import { layerTasks, liveTask, orchestrationProgress } from '../lib/orchestration-steps';
 import { canResume } from '../lib/orchestration-board';
 import { cleanTask, draftOfVerification, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { AllDevicesOrchestrations, DevicesChoice } from '../components/devices/DevicesLists';
+import { useDevicesChoice } from '../lib/devices-choice';
 
 type Mode = 'auto' | 'manual';
 
@@ -685,7 +687,28 @@ function OrchestrationCard({ orch, energy }: { orch: OrchestrationRecord; energy
   );
 }
 
+/**
+ * Orchestrations, of this device or of all the person's devices (decision 3.1 A, docs/devices-ui.md)
+ */
 export function Orchestration() {
+  const choice = useDevicesChoice();
+  return choice.all ? <AllOrchestrations onChoice={choice.set} /> : <ThisDeviceOrchestrations choice={choice.offered ? <DevicesChoice all={false} onChange={choice.set} /> : null} />;
+}
+
+function AllOrchestrations({ onChoice }: { onChoice: (all: boolean) => void }) {
+  const { t } = useTranslation('orchestration');
+  return (
+    <>
+      <PageHeader title={t('list.title')} />
+      <div className="stack">
+        <DevicesChoice all onChange={onChoice} />
+        <AllDevicesOrchestrations />
+      </div>
+    </>
+  );
+}
+
+function ThisDeviceOrchestrations({ choice }: { choice: ReactNode }) {
   const { t } = useTranslation(['orchestration', 'config']);
   const { data, error, isLoading: loadingList } = useOrchestrations();
   const { project, projectId, settled } = useProjectScope();
@@ -800,6 +823,7 @@ export function Orchestration() {
           </section>
         ) : (
           <>
+            {choice}
             <ListToolbar<StatusTab>
               tabs={{
                 value: status,

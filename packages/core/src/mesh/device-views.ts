@@ -311,13 +311,17 @@ const outcome = (o: Partial<Outcome> & Pick<Outcome, 'outcome'>): Outcome => ({ 
  * cannot (it needs a newer desktop app, or the server does not update itself) and the package's
  * unit is there. Every step that does not go ahead says why; nothing is refused silently.
  */
-async function updateOne(caller: DeviceCaller, device: MyDevice, ownVersion: string, signal: AbortSignal): Promise<Outcome> {
+async function updateOne(caller: DeviceCaller, device: MyDevice, ownVersion: string, signal: AbortSignal, rules: UpdateRules = {}): Promise<Outcome> {
   const meta = await ask(caller, device, { method: 'GET', path: '/api/meta', signal, maxBytes: STATUS_ANSWER_BYTES });
   const version = isMeta(meta) ? meta.version : null;
   if (version !== null && !device.self && compareVersions(version, ownVersion) > 0) {
     return outcome({ outcome: 'newer', version, message: `${device.name} runs Claudio ${version}, newer than this device's ${ownVersion}` });
   }
+  // A target that is not newer than what runs is never applied or downloaded: a scheduled run must not downgrade
+  const notNewer = (target: string | null, running: string | null): boolean => rules.noDowngrade === true && target !== null && running !== null && compareVersions(target, running) <= 0;
   const post = async (path: string, body: unknown, via: Outcome['via'], done: Partial<Outcome> & Pick<Outcome, 'outcome'>): Promise<Outcome> => {
+    // A dry run reads exactly what a real one reads and answers what the POST would have produced
+    if (rules.dryRun === true) return outcome({ via, version, ...done });
     const answer = await caller(device, { method: 'POST', path, body, signal, maxBytes: STATUS_ANSWER_BYTES });
     if (answer.status >= 200 && answer.status < 300) return outcome({ via, version, ...done });
     const refused = refusedBy(answer);
@@ -329,6 +333,7 @@ async function updateOne(caller: DeviceCaller, device: MyDevice, ownVersion: str
   let unsupported: { code: string; message: string } | null = null;
   if (bundle.unsupportedReason === null) {
     const target = bundle.target ?? bundle.offer?.version ?? null;
+    if (notNewer(target, version ?? bundle.running)) return outcome({ outcome: 'up-to-date', via: 'server-bundle', version: version ?? bundle.running });
     if (bundle.state === 'ready' || bundle.state === 'scheduled') return post('/api/system/server-update/apply', { whenIdle: true }, 'server-bundle', { outcome: 'applying', target, message: 'restarts onto the update once nothing is running' });
     if (bundle.state === 'downloading' || bundle.state === 'verifying' || bundle.state === 'restarting') return outcome({ outcome: 'in-progress', via: 'server-bundle', version, target, message: `its update is ${bundle.state}` });
     if (bundle.offer === null) return outcome({ outcome: 'up-to-date', via: 'server-bundle', version: bundle.running });
@@ -346,12 +351,21 @@ async function updateOne(caller: DeviceCaller, device: MyDevice, ownVersion: str
   if (!isDesktopUpdate(desktop) || desktop.state === 'unavailable') return outcome({ outcome: 'unsupported', version, ...unsupported });
   if (desktop.state === 'needs-login') return outcome({ outcome: 'refused', via: 'desktop-package', version, code: 'update.needs-login', message: 'the system refused the update unit: the claudio-update group applies at the next sign-in there' });
   if (desktop.state === 'installing') return outcome({ outcome: 'in-progress', via: 'desktop-package', version, message: 'its package update is installing' });
+  if (desktop.restartNeeded && notNewer(desktop.installed, version)) return outcome({ outcome: 'up-to-date', via: 'desktop-package', version });
   if (desktop.restartNeeded) return outcome({ outcome: 'restart-needed', via: 'desktop-package', version, target: desktop.installed, message: `Claudio ${desktop.installed} is installed there and starts when the app restarts` });
   return post('/api/system/desktop-update', undefined, 'desktop-package', { outcome: 'started', message: 'its package update started' });
 }
 
+/** How an update run differs from the person's own click */
+export interface UpdateRules {
+  /** Reads everything, posts nothing: each outcome is what the POST would have produced (`GET /me/devices/update`) */
+  dryRun?: boolean;
+  /** A target equal to or older than the running version leaves the device `up-to-date` (the scheduled run) */
+  noDowngrade?: boolean;
+}
+
 /** `POST /me/devices/update`: every device that is on, in parallel, each with its own deadline */
-export async function updateDevices(devices: MyDevice[], caller: DeviceCaller, options: { version: string; timeoutMs?: number }): Promise<MyDeviceUpdate[]> {
+export async function updateDevices(devices: MyDevice[], caller: DeviceCaller, options: { version: string; timeoutMs?: number } & UpdateRules): Promise<MyDeviceUpdate[]> {
   return Promise.all(
     devices.map(async (device): Promise<MyDeviceUpdate> => {
       const base = { device: device.device, name: device.name, self: device.self };
@@ -360,7 +374,7 @@ export async function updateDevices(devices: MyDevice[], caller: DeviceCaller, o
       if (unreachable?.status === 'version-mismatch') return { ...base, ...outcome({ outcome: 'version-mismatch', update: unreachable.update, code: 'forward.version-mismatch', message: unreachable.error?.message ?? null }) };
       if (unreachable) return { ...base, ...outcome({ outcome: 'error', code: unreachable.error?.code ?? null, message: unreachable.error?.message ?? null }) };
       try {
-        return { ...base, ...(await bounded(options.timeoutMs ?? UPDATE_TIMEOUT_MS, (signal) => updateOne(caller, device, options.version, signal))) };
+        return { ...base, ...(await bounded(options.timeoutMs ?? UPDATE_TIMEOUT_MS, (signal) => updateOne(caller, device, options.version, signal, { dryRun: options.dryRun === true, noDowngrade: options.noDowngrade === true }))) };
       } catch (error) {
         const status = errorStatus(device, error);
         if (status.status === 'off') return { ...base, ...outcome({ outcome: 'off' }) };
