@@ -51,9 +51,18 @@ fn pair_with(s: &Scratch, binds: [String; 2]) -> (Node, Node, String, String) {
     let (a_id, b_id) = (a.id(), b.id());
     wait_online(&mut a, &b_id);
     wait_online(&mut b, &a_id);
-    let (keys, _) = b.events.wait("identity.keys", 10 * SECOND, |k| k["profileKey"].is_string());
-    assert!(keys["personKey"].is_null(), "B was enrolled without the person key: {keys}");
-    b.keep_keys(&keys);
+    // `identity.keys` says the keys changed; the core reads them with its capability
+    let deadline = std::time::Instant::now() + 10 * SECOND;
+    let keys = loop {
+        b.events.wait("identity.keys", 10 * SECOND, |_| true);
+        let keys = b.read_keys();
+        if keys["profileKey"].is_string() || std::time::Instant::now() > deadline {
+            break keys;
+        }
+    };
+    assert!(keys["profileKey"].is_string(), "{keys}");
+    assert!(keys["personWrapKey"].is_null(), "B was enrolled without the person key: {keys}");
+    assert_eq!(keys["holdsPersonKey"], json!(false));
     assert_eq!(b.call("identity.status", json!({}))["holdsProfileKey"], json!(true));
     (a, b, a_id, b_id)
 }

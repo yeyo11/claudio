@@ -120,6 +120,18 @@ test("the daemon's events become mesh.* events, and what is not a person's to se
   });
   assert.equal(meshEventFor({ event: 'enrol.failed', params: { reason: 'denied' } })?.type, 'mesh.enrol');
   assert.equal(meshEventFor({ event: 'presence.refused', params: { device, reason: 'revoked' } }), null);
+  // What waits for the person's confirmation, and how it ended
+  const request = { id: 'a'.repeat(32), kind: 'revoke', summary: 'Revoke the device “B”', data: { device }, atMs: 1, expiresMs: 2 };
+  assert.deepEqual(meshEventFor({ event: 'signing.pending', params: request }), { type: 'mesh.signature', title: request.summary, signature: { kind: 'pending', request } });
+  assert.deepEqual(meshEventFor({ event: 'signing.resolved', params: { id: request.id, kind: 'revoke', outcome: 'expired' } })?.type, 'mesh.signature');
+});
+
+test('a signature is confirmed or refused only by its id, and only while the mesh runs', async () => {
+  const { host: mesh } = host('signatures');
+  await assert.rejects(mesh.approveSignature('not-an-id'), MeshRequestError);
+  await assert.rejects(mesh.denySignature('../../x'), MeshRequestError);
+  await assert.rejects(mesh.approveSignature('a'.repeat(32)), (error: unknown) => error instanceof MeshError && error.reason === 'unavailable');
+  await assert.rejects(mesh.signatures(), (error: unknown) => error instanceof MeshError && error.reason === 'unavailable');
 });
 
 test('the core runs the mesh, reads unavailable without a binary, and stops it with the shutdown', async () => {

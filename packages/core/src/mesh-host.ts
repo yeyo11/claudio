@@ -13,6 +13,7 @@ import {
   type MeshIdentity,
   type MeshPresence,
   type MeshProfileView,
+  type MeshSignatureRequest,
   type MeshSettings,
   type MeshSettingsView,
   type MeshStatus,
@@ -51,6 +52,8 @@ const MAX_QR = 4096;
 const MAX_BIND = 8;
 const MAX_RELAYS = 8;
 const DEVICE_ID = /^[0-9a-f]{64}$/;
+/** A pending signature's id: 16 random bytes in hex */
+const SIGNATURE_ID = /^[0-9a-f]{32}$/;
 const CODE = /^\d{6}$/;
 const BIND = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}$/;
 const OP = /^[0-9a-f]{64}$/;
@@ -100,6 +103,12 @@ function passphrase(value: unknown): string {
 function deviceId(value: unknown, field = 'device'): string {
   const id = text(value, field, 64).toLowerCase();
   if (!DEVICE_ID.test(id)) bad(`${field} must be a device id: 64 hexadecimal characters`);
+  return id;
+}
+
+function signatureId(value: unknown): string {
+  const id = text(value, 'id', 32).toLowerCase();
+  if (!SIGNATURE_ID.test(id)) bad('id must be a pending signature id: 32 hexadecimal characters');
   return id;
 }
 
@@ -233,6 +242,15 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
       return enrol({ kind: 'completed', ...event.params }, 'This device joined your devices');
     case 'enrol.failed':
       return enrol({ kind: 'failed', ...event.params }, 'Joining your devices failed');
+    // What waits for the person's confirmation here, and how it ended
+    case 'signing.pending':
+      return { type: 'mesh.signature', title: event.params.summary, signature: { kind: 'pending', request: event.params } };
+    case 'signing.resolved':
+      return {
+        type: 'mesh.signature',
+        title: `Signature ${event.params.outcome}`,
+        signature: { kind: 'resolved', id: event.params.id, signature: event.params.kind, outcome: event.params.outcome },
+      };
     // A device the daemon would not admit: the log's, not a person's
     case 'presence.refused':
       return null;
@@ -434,6 +452,25 @@ export class MeshHost {
     const secret = text(request.passphrase, 'passphrase', MAX_PASSPHRASE);
     if (!secret) bad('passphrase cannot be empty');
     return service.recoverFromFile(file, secret, name(request.deviceName, 'deviceName'));
+  }
+
+  // ---------- Signatures with the person key ----------
+
+  /** What waits for the person's confirmation on this device */
+  async signatures(): Promise<MeshSignatureRequest[]> {
+    return this.running().signatures();
+  }
+
+  /** The person confirmed it on this device: it is signed, and the request that waited answers */
+  async approveSignature(id: string): Promise<void> {
+    const checked = signatureId(id);
+    return this.running().approveSignature(checked);
+  }
+
+  /** The person refused it: nothing is signed, and the request that waited fails */
+  async denySignature(id: string): Promise<void> {
+    const checked = signatureId(id);
+    return this.running().denySignature(checked);
   }
 
   // ---------- Devices ----------

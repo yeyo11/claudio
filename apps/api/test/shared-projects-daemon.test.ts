@@ -28,6 +28,7 @@ import type {
   WorkItemDetail,
 } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
+import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.ts';
 
 /*
  * Two cores sharing a project over the real `claudio-mesh` daemon (crates/claudio-mesh), built with
@@ -96,6 +97,8 @@ async function wrapper(name: string, bin: string): Promise<Wrapper> {
   );
   const app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
   wrappers.push({ app, core });
+  // The person confirms what the person key signs as soon as it waits: these tests are about something else
+  confirmEverySignature((listener) => core.mesh.onEvent(listener), (id) => core.mesh.approveSignature(id));
   const events: ClaudioEvent[] = [];
   core.events.subscribe((event) => events.push(event));
   const send: Wrapper['send'] = async (method, url, body) => {

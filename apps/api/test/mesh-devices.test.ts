@@ -152,6 +152,10 @@ test("routes that manage the person's identity, devices or keys are refused to a
     ['GET', '/api/devices/enrol/pending', undefined],
     ['GET', '/api/me/devices', undefined],
     ['POST', '/api/me/devices/update', undefined],
+    // The person confirms a signature with the person key on that device, never from another one
+    ['GET', '/api/me/signatures', undefined],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`, undefined],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`, undefined],
   ] as const) {
     const res = await a.call(method, `/api/forward/${B.device}${path}`, body);
     assert.equal(res.status, 403, `${method} ${path}: ${res.payload}`);

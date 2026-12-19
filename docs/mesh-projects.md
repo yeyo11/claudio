@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-19T18:00:00Z
+updated_at: 2026-12-19T19:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -62,7 +62,11 @@ The core uses it for shared projects and their boards ([mesh-shared-projects.md]
 
 - **One signer.** Every entry is signed by the owner's **person key**. Only a device holding it
   writes the chain, and never an op tagged with a chat. The owner's own membership never changes, and
-  there is one owner.
+  there is one owner. Every entry, the genesis (`project.create`) and an invite's ticket wait for the
+  owner's confirmation on that device before the person key signs them
+  ([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)): the request is
+  checked, queued as a pending signature (`project-create`, `project-invite`, `project-owner`), and
+  run again with the key, checked again, once confirmed.
 - **A chain, settled by hash.** Each entry names the entry before it (`prev`). Two devices of the
   owner appending at once fork it. At each fork the child with the **lower entry id** wins (plan
   §7.6b), and the canonical chain is followed from the genesis. Entries of a losing branch are kept,
@@ -791,4 +795,4 @@ Its finding 1 is this layer's: policies and approval rules record heads, as remo
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[mesh-shared-projects.md]] ·
-[[reports/mesh-s2-local.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s4-local.md]]
+[[reports/mesh-s2-local.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s4-local.md]] · [[decisions/mesh-person-key-sealed.md]]

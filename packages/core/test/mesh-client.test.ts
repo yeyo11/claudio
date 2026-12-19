@@ -241,7 +241,7 @@ test('an answer or an event whose shape is not the protocol\'s is refused, not p
   assert.ok(socket);
   daemon.send(socket, { jsonrpc: '2.0', method: 'presence.online', params: { device: 'b' } });
   daemon.send(socket, { jsonrpc: '2.0', method: 'enrol.request', params: { device: 'c', name: 7, address: null, expiresMs: 1 } });
-  daemon.send(socket, { jsonrpc: '2.0', method: 'identity.keys', params: { deviceKey: 5, personKey: null } });
+  daemon.send(socket, { jsonrpc: '2.0', method: 'signing.pending', params: { id: 'x', kind: 'revoke', summary: 7, data: {}, atMs: 1, expiresMs: 2 } });
   daemon.send(socket, { jsonrpc: '2.0', method: 'devices.changed' });
   daemon.send(socket, { jsonrpc: '2.0', method: 'enrol.request', params: { device: 'c', name: 'C', address: null, expiresMs: 1 } });
   await until('the well-formed events', () => events.length >= 2);

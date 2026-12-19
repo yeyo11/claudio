@@ -29,13 +29,39 @@ export interface MeshIdentityStatus {
   holdsProfileKey: boolean;
 }
 
-/** The secrets a call that creates key material answers with; only the vault keeps them */
+/**
+ * `identity.readKeys`: the keys the vault keeps, read with the capability after `identity.keys`
+ * said they changed. The person key itself never leaves the daemon: it is sealed in the daemon's
+ * data directory, and `personWrapKey` (answered once, right after it was made) is what opens it,
+ * sent back only with a confirmation (`signing.confirm`).
+ */
 export interface MeshKeys {
   deviceKey: string | null;
-  personKey: string | null;
+  /** The key that opens the sealed person key; null when no new one waits for the vault */
+  personWrapKey: string | null;
   /** The symmetric key the person's profile values are sealed with, at rest and on the wire */
   profileKey: string | null;
+  holdsPersonKey: boolean;
 }
+
+/**
+ * A signature with the person key waiting for the person's confirmation on this device: what
+ * would be signed, in words (`summary`, English, for logs and a fallback) and as data the screen
+ * renders in the person's language. Kinds: `enrol` (`{device, name, withPersonKey, replaces,
+ * replacesName}`), `revoke` (`{device, name, reason}`), `rename` (`{device, from, to}`),
+ * `recovery-export` (`{}`), `project-create` (`{name, remote}`), `project-invite` (`{project,
+ * projectName, person, name, role}`) and `project-owner` (`{project, projectName, ops}`).
+ */
+export interface MeshSignatureRequest {
+  id: string;
+  kind: string;
+  summary: string;
+  data: Record<string, unknown>;
+  atMs: number;
+  expiresMs: number;
+}
+
+export type MeshSignatureOutcome = 'approved' | 'denied' | 'expired';
 
 export interface MeshDevice {
   device: string;
@@ -542,11 +568,16 @@ export interface MeshProjectAppended {
 export interface MeshMethods {
   'identity.status': { params: Record<string, never>; result: MeshIdentityStatus };
   'identity.load': { params: { deviceKey: string; personKey?: string; profileKey?: string; deviceName?: string }; result: MeshIdentityStatus };
-  'identity.createPerson': { params: { personName: string; deviceName: string }; result: MeshIdentityStatus & { keys: MeshKeys } };
-  'identity.recoverFromFile': { params: { file: string; passphrase: string; deviceName: string }; result: MeshIdentityStatus & { keys: MeshKeys } };
+  'identity.createPerson': { params: { personName: string; deviceName: string }; result: MeshIdentityStatus };
+  'identity.recoverFromFile': { params: { file: string; passphrase: string; deviceName: string }; result: MeshIdentityStatus };
+  /** The core's alone: `proof` is the capability's HMAC of `claudio-mesh/read-keys\0<seq>`, `seq` larger than any used before */
+  'identity.readKeys': { params: { seq: number; proof: string }; result: MeshKeys };
+  'signing.list': { params: Record<string, never>; result: { requests: MeshSignatureRequest[] } };
+  /** The core's alone: `proof` is the capability's HMAC of `claudio-mesh/confirm\0<id>\0<decision>`; `wrapKey` opens the person key to approve */
+  'signing.confirm': { params: { id: string; decision: 'approve' | 'deny'; proof: string; wrapKey?: string }; result: Record<string, never> };
   'identity.exportRecoveryFile': { params: { passphrase: string }; result: { file: string } };
   'devices.list': { params: Record<string, never>; result: MeshDeviceList };
-  'devices.enrolStart': { params: { qr: string; deviceName: string }; result: { code: string; deviceId: string; target: string; keys?: MeshKeys } };
+  'devices.enrolStart': { params: { qr: string; deviceName: string }; result: { code: string; deviceId: string; target: string } };
   /** The person started "add a device": requests are taken until `expiresMs` (5 minutes by default, 10 at most) */
   'devices.enrolOpen': { params: { ttlMs?: number }; result: { expiresMs: number } };
   /** The person left it: no more requests, and those waiting are refused */
@@ -608,8 +639,12 @@ export type MeshMethod = keyof MeshMethods;
 
 /** Every event the daemon sends to a subscribed connection */
 export interface MeshEvents {
-  /** Carries secrets: the service stores it in the vault and never passes it on */
-  'identity.keys': MeshKeys;
+  /** The keys changed: the service reads them (`identity.readKeys`) into the vault. It carries none */
+  'identity.keys': Record<string, never>;
+  /** A signature with the person key waits for the person's confirmation */
+  'signing.pending': MeshSignatureRequest;
+  /** A pending signature was confirmed, refused or expired */
+  'signing.resolved': { id: string; kind: string; outcome: MeshSignatureOutcome };
   'identity.revoked': Record<string, never>;
   'devices.changed': Record<string, never>;
   'enrol.request': { device: string; name: string; address: string | null; expiresMs: number };
@@ -653,6 +688,16 @@ export type MeshErrorReason =
   | 'enrol-failed'
   | 'bind-failed'
   | 'no-profile-key'
+  // Signatures with the person key: no capability or not from the core's process, none waits with
+  // this id, a wrap key that does not open the key, refused, expired, failed, or too many waiting
+  | 'no-capability'
+  | 'not-the-core'
+  | 'no-such-signature'
+  | 'wrong-wrap-key'
+  | 'signature-denied'
+  | 'signature-expired'
+  | 'signature-failed'
+  | 'too-many-pending'
   // Shared projects
   | 'no-such-project'
   | 'no-such-item'
@@ -743,7 +788,9 @@ function shape<T>(fields: { [K in keyof T]-?: MeshGuard<T[K]> }): MeshGuard<T> {
   };
 }
 
-const isKeys = shape<MeshKeys>({ deviceKey: nullable(isString), personKey: nullable(isString), profileKey: nullable(isString) });
+const isKeys = shape<MeshKeys>({ deviceKey: nullable(isString), personWrapKey: nullable(isString), profileKey: nullable(isString), holdsPersonKey: isBoolean });
+
+const isSignatureRequest = shape<MeshSignatureRequest>({ id: isString, kind: isString, summary: isString, data: isRecord, atMs: isNumber, expiresMs: isNumber });
 
 const isEnrolProgress: MeshGuard<MeshEnrolProgress> = either(
   shape<{ state: 'idle' }>({ state: oneOf('idle') }),
@@ -764,8 +811,6 @@ const isIdentityStatus = shape<MeshIdentityStatus>({
   holdsProfileKey: isBoolean,
 });
 
-const isStatusWithKeys: MeshGuard<MeshIdentityStatus & { keys: MeshKeys }> = (value): value is MeshIdentityStatus & { keys: MeshKeys } =>
-  isIdentityStatus(value) && isRecord(value) && isKeys(value.keys);
 
 const isDevice = shape<MeshDevice>({
   device: isString,
@@ -1029,11 +1074,14 @@ const isProjectAppended = shape<MeshProjectAppended>({
 export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['result']> } = {
   'identity.status': isIdentityStatus,
   'identity.load': isIdentityStatus,
-  'identity.createPerson': isStatusWithKeys,
-  'identity.recoverFromFile': isStatusWithKeys,
+  'identity.createPerson': isIdentityStatus,
+  'identity.recoverFromFile': isIdentityStatus,
+  'identity.readKeys': isKeys,
+  'signing.list': shape<{ requests: MeshSignatureRequest[] }>({ requests: arrayOf(isSignatureRequest) }),
+  'signing.confirm': isObject,
   'identity.exportRecoveryFile': shape<{ file: string }>({ file: isString }),
   'devices.list': shape<MeshDeviceList>({ person: nullable(isString), personName: nullable(isString), devices: arrayOf(isDevice) }),
-  'devices.enrolStart': shape<MeshMethods['devices.enrolStart']['result']>({ code: isString, deviceId: isString, target: isString, keys: optional(isKeys) }),
+  'devices.enrolStart': shape<MeshMethods['devices.enrolStart']['result']>({ code: isString, deviceId: isString, target: isString }),
   'devices.enrolOpen': shape<{ expiresMs: number }>({ expiresMs: isNumber }),
   'devices.enrolClose': isObject,
   'devices.enrolPending': shape<{ requests: MeshEnrolRequest[] }>({ requests: arrayOf(isEnrolRequest) }),
@@ -1087,8 +1135,11 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
 export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
   const params = raw === undefined || raw === null ? {} : raw;
   switch (name) {
+    case 'signing.pending':
+      return isSignatureRequest(params) ? { event: name, params } : null;
+    case 'signing.resolved':
+      return shape<MeshEvents['signing.resolved']>({ id: isString, kind: isString, outcome: oneOf('approved', 'denied', 'expired') })(params) ? { event: name, params } : null;
     case 'identity.keys':
-      return isKeys(params) ? { event: name, params } : null;
     case 'identity.revoked':
     case 'devices.changed':
       return isObject(params) ? { event: name, params } : null;

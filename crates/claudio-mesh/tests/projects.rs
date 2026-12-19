@@ -115,7 +115,7 @@ fn a_project_is_created_joined_by_invite_written_and_read_back() {
 
     // Nothing secret on disk, directories 0700 and files 0600
     use std::os::unix::fs::PermissionsExt;
-    let keys = [ana.device_key.clone().unwrap(), ana.person_key.clone().unwrap()];
+    let keys = [ana.device_key.clone().unwrap(), ana.wrap_key()];
     let pdir = ana.data.join("projects");
     for f in files_under(&pdir) {
         let mode = std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
