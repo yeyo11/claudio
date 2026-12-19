@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::devlist::Entry;
 use crate::keys::DeviceCert;
+use crate::wire::DeviceKind;
 
 pub const STATE_FILE: &str = "state.json";
 
@@ -62,6 +63,9 @@ pub struct StateFile {
     pub entries: Vec<Entry>,
     #[serde(default)]
     pub known: BTreeMap<String, KnownAddrs>,
+    /// The kind each of my other devices last said it is, so an offline one keeps its mark
+    #[serde(default)]
+    pub kinds: BTreeMap<String, DeviceKind>,
     /// The UDP port bound last time, tried again so the addresses others hold stay good
     pub port: Option<u16>,
 }

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-19T20:00:00Z
+updated_at: 2026-12-19T23:30:00Z
 tags:
     - mesh
     - people
@@ -62,7 +62,8 @@ A new device joins by a six-digit code bound to both devices' ids (plan §7.6c):
    device and answers the `code` to show.
 3. The enrolled device lists the request (`GET /devices/enrol/pending`, and `mesh.enrol` with
    `kind: requested`). It never shows the code: the person **types** it from the new device's screen
-   into `POST /devices/enrol/approve {device, code}`. A wrong code answers `400 mesh-wrong-code`; the
+   into `POST /devices/enrol/approve {device, code}`, with `takes`, what the new device takes from
+   the profile ([mesh-profile.md](mesh-profile.md#switches)). A wrong code answers `400 mesh-wrong-code`; the
    third refuses the request. A right one waits for the person's confirmation of the signature
    (below) and answers once the device was enrolled. `POST /devices/enrol/deny` refuses one request, and
    `POST /devices/enrol/close` closes the window and refuses those still waiting.

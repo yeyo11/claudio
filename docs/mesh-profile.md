@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-17T23:30:00Z
+updated_at: 2026-12-19T23:30:00Z
 tags:
     - mesh
     - accounts
@@ -94,7 +94,14 @@ plan's table that travels: `plugins`, `mcpServers`, `userFiles`, `settings` and 
 all on by default, and **secrets listed one by one**, each off until the person switches it on on
 that device. A kind switched off is neither applied on the device nor written from it (`profile.write`
 refuses it with `switched-off`). The switches live in the daemon's data directory and never travel:
-`PUT /me/profile/switches` changes them, and the *Me* page and the enrolment questions will use it.
+`PUT /me/profile/switches` changes them, from the *Me* page.
+
+**A new device's first switches** are the approver's choice (decision 1.8 A): step 2 of approving it
+on the *Me* page sends `takes` with `POST /devices/enrol/approve`, the daemon hands the five kinds to
+the new device in its enrolment answer, and the new device saves them as its switches before its core
+starts the profile, so nothing switched off is applied there even once. A kind left out of `takes` is
+on; secrets stay off, switched on one by one on the new device. An approval from an older daemon
+carries none, and the defaults apply.
 
 **Guards are confirmed per device.** A setting that runs a command or loosens a guard
 (`permissions`, `hooks`, `disableAllHooks`, `skipDangerousModePermissionPrompt`, `defaultMode`,
@@ -296,7 +303,6 @@ apart converged 0.28 s after one restarted, the restart included.
 
 ## Not done yet
 
-- The *Me* page and the enrolment questions; the routes they need are there.
 - The account *list* (names, labels) does not travel yet, only the rotation rules. Neither do the
   rotation policies (they name projects and accounts) nor `providers.json`'s `rotation.onLimit`.
 - A received vault secret does not make the provider or tracker detection look again; the next

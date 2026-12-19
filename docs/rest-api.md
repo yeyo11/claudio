@@ -171,11 +171,11 @@ and, under `none`, `403 needs-auth` for a process the peer check cannot identify
 | POST | `/devices/enrol/open` | `{ ttlMs? }`: opens the enrolment window (5 minutes by default, 10 at most); `{ expiresMs }` |
 | POST | `/devices/enrol/close` | Closes the window and refuses the waiting requests |
 | GET | `/devices/enrol/pending` | The new devices waiting: id, name, address, expiry. No code: the person types it |
-| POST | `/devices/enrol/approve` | `{ device, code, withPersonKey?, replaces? }`: the code typed from the new device's screen; `400 mesh-wrong-code`, the third refuses the request |
+| POST | `/devices/enrol/approve` | `{ device, code, withPersonKey?, replaces?, takes? }`: the code typed from the new device's screen; `takes` (`plugins`, `mcpServers`, `userFiles`, `settings`, `claudioSettings`, a kind left out is taken) becomes the new device's first switches; `400 mesh-wrong-code`, the third refuses the request |
 | POST | `/devices/enrol/deny` | `{ device }`: refuses one waiting request |
 | POST | `/devices/enrol/start` | On the new device, `{ qr, deviceName }`: dials the enrolled device and answers `{ code, deviceId, target }`, the code to show; the outcome arrives as `mesh.enrol` |
 | GET | `/presence` | The person's other devices: `online`, since when, last seen, round trip and addresses |
-| GET | `/me/devices` | This device first, then the person's others: presence, `apiVersion`, `serves` and `fit` (`ok`, `device-too-old`, `this-too-old`, `unknown`) ([mesh-devices.md](mesh-devices.md)) |
+| GET | `/me/devices` | This device first, then the person's others: presence, `apiVersion`, `serves`, `fit` (`ok`, `device-too-old`, `this-too-old`, `unknown`) and `kind` (`desktop`, `laptop`, `server`, null when the device never said) ([mesh-devices.md](mesh-devices.md)) |
 | GET | `/me/devices/chats` | The chats of every device of mine that is on, `{ devices, items }`: each item `{ device, chat }`, each device `ok`, `off`, `version-mismatch` (with `update`) or `error` (with `code`); `limit`, `state`. Off devices are never waited on, each other has 5 s, and a view reads at most 16 MiB. `403 forward.needs-auth` while this device's auth mode is `none` (also on the other views and the update) |
 | GET | `/me/devices/orchestrations` | As `/me/devices/chats`, for orchestrations: `{ device, orchestration }` items |
 | GET | `/me/devices/notifications` | What waits for me on every device that is on: `{ device, chat, requests }`, the waiting chats with their pending requests, oldest first |

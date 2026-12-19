@@ -1,7 +1,7 @@
 import type { MeshEnrolRequest, MeshProfileItemView } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, Info, Minus, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Info, Minus, TriangleAlert } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Switch } from '@claudio/ui/components/controls/Toggle';
 import { Dialog } from '@claudio/ui/components/Dialog';
@@ -13,7 +13,7 @@ import { formatCountdown, formatNumber } from '@claudio/ui/lib/format';
 import { ApiRequestError } from '../../api';
 import { QrCode } from '../../components/QrCode';
 import { meApi, meKeys, useEnrolPending } from '../../lib/api/me';
-import { CODE_DIGITS, MAX_WRONG_CODES, secondsUntil, takesByDefault } from '../../lib/me-model';
+import { CODE_DIGITS, MAX_WRONG_CODES, secondsUntil, takesByDefault, takesOf } from '../../lib/me-model';
 import { CodeBoxes } from './CodeBoxes';
 import { WaitLabel, waitStates } from './WaitLabel';
 import { meErrorWords } from './words';
@@ -122,11 +122,14 @@ export function ApproveSteps({ request, thisDevice, profile, onDone, onBack }: {
   const [step, setStep] = useState<1 | 2>(1);
   const [code, setCode] = useState('');
   const [withKey, setWithKey] = useState(false);
+  // What the new device takes (step 2): on by default, as on any new device
+  const [tools, setTools] = useState(true);
+  const [settings, setSettings] = useState(true);
   const [wrong, setWrong] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
 
   const approve = useMutation({
-    mutationFn: () => meApi.enrolApprove({ device: request.device, code, withPersonKey: withKey }),
+    mutationFn: () => meApi.enrolApprove({ device: request.device, code, withPersonKey: withKey, takes: takesOf({ tools, settings }) }),
     onSuccess: () => {
       toast.success(t('approve.done', { name: request.name }));
       void queryClient.invalidateQueries({ queryKey: meKeys.all });
@@ -215,16 +218,14 @@ export function ApproveSteps({ request, thisDevice, profile, onDone, onBack }: {
     );
   }
 
-  const takeRow = (label: string, detail: string | null, on: boolean, testid: string) => (
+  // Each kind the new device may take, with its switch; secrets have none here, they are its own to switch on
+  const takeRow = (label: string, detail: string | null, testid: string, control: ReactNode) => (
     <li className="me-take" data-testid={testid}>
       <span className="me-take-text">
         <span>{label}</span>
         {detail && <span className="small muted">{detail}</span>}
       </span>
-      <span className="me-take-word">
-        {on ? <Check {...ICON_SM} /> : <Minus {...ICON_SM} />}
-        {on ? t('approve.takes') : t('approve.notTakes')}
-      </span>
+      {control}
     </li>
   );
 
@@ -248,9 +249,22 @@ export function ApproveSteps({ request, thisDevice, profile, onDone, onBack }: {
         {head}
         <p className="muted">{t('approve.takesIntro', { name: request.name })}</p>
         <ul className="me-takes">
-          {takeRow(t('approve.tools'), takes.tools === null ? null : t('approve.fromHere', { count: takes.tools, n: formatNumber(takes.tools), device: thisDevice }), true, 'me-take-tools')}
-          {takeRow(t('approve.settings'), null, true, 'me-take-settings')}
-          {takeRow(t('approve.secrets'), t('approve.secretsHint', { name: request.name }), false, 'me-take-secrets')}
+          {takeRow(
+            t('approve.tools'),
+            takes.tools === null ? null : t('approve.fromHere', { count: takes.tools, n: formatNumber(takes.tools), device: thisDevice }),
+            'me-take-tools',
+            <Switch checked={tools} onChange={setTools} aria-label={t('approve.tools')} disabled={busy} />,
+          )}
+          {takeRow(t('approve.settings'), null, 'me-take-settings', <Switch checked={settings} onChange={setSettings} aria-label={t('approve.settings')} disabled={busy} />)}
+          {takeRow(
+            t('approve.secrets'),
+            t('approve.secretsHint', { name: request.name }),
+            'me-take-secrets',
+            <span className="me-take-word">
+              <Minus {...ICON_SM} />
+              {t('approve.notTakes')}
+            </span>,
+          )}
         </ul>
         <p className="small muted">{t('approve.changeLater', { name: request.name })}</p>
         {withKey && <p className="small muted">{t('approve.withKeyChosen', { name: request.name })}</p>}
