@@ -288,6 +288,29 @@ brought a board, a team and an assistant. Its words:
 | Create with AI | Crear con IA |
 | Documents folder | Carpeta de documentos |
 
+## People, devices and shared projects (the mesh)
+
+The person and their devices ([docs/people.md](../../../../docs/people.md),
+[docs/me-page.md](../../../../docs/me-page.md)), decided by the owner on 2026-12-19 (X4 of
+[docs/plans/mesh-screens-design-round.md](../../../../docs/plans/mesh-screens-design-round.md)).
+One word each; never a second translation.
+
+| English | Spanish |
+|---|---|
+| Me (the page of the person and their devices) | Tú — the sidebar item, the More cell and the page's title |
+| Device (one Claudio install of the person) | Dispositivo, los dispositivos; "Este dispositivo"; never "equipo" |
+| Link / enrol (a device) | Vincular; "Vincular un dispositivo", "Vincular a mi otro Claudio"; never "añadir" or "dar de alta" |
+| Revoke (a device) | Revocar; "Revocados" for the fold; never "quitar" |
+| Delete (a revoked device from the list) | Eliminar — it only takes it off this device's list; the revocation stays signed |
+| Person key | Clave personal: "Tiene tu clave personal" |
+| Recovery file / passphrase | Archivo de recuperación / frase de paso |
+| Shared project | Proyecto compartido |
+| Claim (who works on an item now) | Reserva: "Ana tiene la reserva" |
+| Intake (how items arrive at a shared project) | Entrada: "política de entrada" |
+| Member (another person, where their text reaches a transcript) | Miembro, the quiet word "· miembro" after their name |
+| What follows you (the person's profile) | Lo que te sigue |
+| Unavailable (the mesh off on this device) | No disponible |
+
 ## Status names
 
 Statuses live in `common:status.*` and every badge goes through `statusText()` in

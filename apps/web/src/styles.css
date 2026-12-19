@@ -42,6 +42,7 @@
 @import './styles/accounts.css';
 @import './styles/canary.css';
 @import './styles/servers.css';
+@import './styles/me.css';
 @import './styles/rotation-chat.css';
 @import './styles/chat-loading.css';
 @import './styles/integrations.css';

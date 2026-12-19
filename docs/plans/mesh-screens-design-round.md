@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T12:00:00Z
-updated_at: 2026-12-19T12:00:00Z
+updated_at: 2026-12-19T20:00:00Z
 tags:
     - plan
     - mesh
@@ -100,6 +100,10 @@ Decide these first; every screen below assumes them.
 ---
 
 ## 1. The Me page
+
+**Built** on 2026-12-19 with the owner's choices (1.1 A, 1.2 A, 1.3 A, 1.4 A, 1.5 A, 1.6 A with delete,
+1.7 B, 1.8 A; 1.9 still open) and the cross-screen answers X1 C, X2 B, X3 A, X4, X5 B:
+[me-page.md](../me-page.md).
 
 **For:** who I am in the mesh, which machines are mine, adding and removing one, keeping the person
 key safe, and what of my configuration follows me (phase 1, plan §3, §3.2, §7.6).

@@ -1965,7 +1965,7 @@ export class Core {
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
     // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
     const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, log: (message) => console.warn(message) });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, db: this.db.connection, log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
     this.sharedProjects = new SharedProjects({
       dataDir: config.dataDir,

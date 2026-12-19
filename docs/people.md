@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-19T18:00:00Z
+updated_at: 2026-12-19T20:00:00Z
 tags:
     - mesh
     - people
@@ -13,8 +13,8 @@ tags:
 
 Phase 1 of the [people, machines and shared projects plan](plans/people-projects-mesh.md) (§3,
 §3.2, §7.1): a **person** and their **devices**, served by Claudio's REST API over the
-[`claudio-mesh` daemon](mesh-daemon.md). There is no screen yet: the *Me* page waits for its design
-round. Everything here is reached through `/api/me`, `/api/devices` and `/api/presence`
+[`claudio-mesh` daemon](mesh-daemon.md). Its screen is the *Me* page, "Tú"
+([me-page.md](me-page.md)). Everything here is reached through `/api/me`, `/api/devices` and `/api/presence`
 ([REST API](rest-api.md#people)) and the `mesh.*` events of `/api/events`.
 
 ## What a person is
@@ -79,6 +79,10 @@ recoveries; a headless box or a shared machine is enrolled without it.
 - `PATCH /devices/:id {name}` renames a device for every device.
 - Both need a device that holds the person key (`409 mesh-no-person-key` otherwise), wait for the
   person's confirmation of the signature, and answer the device list.
+- `POST /devices/:id/forget` deletes a revoked device from this device's lists for good (the Me page's
+  Eliminar): the id is kept in `mesh_forgotten_devices` and every device list this device answers
+  leaves it out. Nothing is signed and the revocation stays in the chain. `409 mesh-not-revoked` for a
+  device still enrolled.
 
 ## Recovery
 
@@ -115,7 +119,7 @@ membership and rules.
   nobody can identify is refused (`403 needs-auth`). Another device's gateway is refused a shared
   project's owner writes as it is the person's identity and devices (`403 forward.device-forbidden`).
   This is defence in depth: what remains is in [mesh-devices.md](mesh-devices.md#threat-model).
-- **The screen waits for the design round**: until then a signature is confirmed through the route.
+- **The screen** is the shell's signature dialog ([me-page.md](me-page.md#signatures-with-the-person-key)): it says in words what will be signed, by kind, over any page.
 - A device of before this change has its person key sealed at its first start, and the vault keeps
   the wrap key instead of the key.
 
@@ -161,7 +165,7 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
 | --- | --- |
 | 400 | `mesh-bad-request` (checked before the daemon), `mesh-bad-params`, `mesh-wrong-code`, `mesh-wrong-passphrase`, `mesh-bad-file` |
 | 404 | `mesh-no-such-device`, `mesh-no-such-request`, `mesh-no-such-signature` |
-| 409 | `mesh-bad-state`, `mesh-locked`, `mesh-state-mismatch`, `mesh-not-enrolled`, `mesh-no-person-key`, `mesh-device-offline`, `mesh-enrol-failed`, `mesh-wrong-wrap-key`, `mesh-signature-denied`, `mesh-signature-expired`, `mesh-signature-failed` |
+| 409 | `mesh-bad-state`, `mesh-not-revoked`, `mesh-locked`, `mesh-state-mismatch`, `mesh-not-enrolled`, `mesh-no-person-key`, `mesh-device-offline`, `mesh-enrol-failed`, `mesh-wrong-wrap-key`, `mesh-signature-denied`, `mesh-signature-expired`, `mesh-signature-failed` |
 | 429 | `mesh-too-many-pending` (8 signatures wait already) |
 | 502 | `mesh-enrol-unreachable`, `mesh-no-capability` and `mesh-not-the-core` (the core and its daemon disagree on the capability), and any reason this list does not name |
 | 503 | `mesh-unavailable` (not running, or the connection dropped), `mesh-bind-failed` |
@@ -192,17 +196,16 @@ chat-forbidden`, `403 from-agent`, `403 needs-auth` ([above](#signatures-with-th
 
 ## Known gaps
 
-- No screen: the *Me* page, the enrolment screens and the confirmation of a signature wait for their
-  design round.
-- No Settings row for `binPath`, `relay` and `bind`, so no Reset in the settings registry; they are
-  set through `PUT /me/settings` until the *Me* page adds the row.
+- The *Me* page ([me-page.md](me-page.md)) does not set `binPath`, `relay` and `bind` (question 1.9 of
+  the design round is open), so there is no Settings row and no Reset for them; they are set through
+  `PUT /me/settings`.
 - The daemon is not built or packaged by CI yet (plan §14, S3): without `CLAUDIO_MESH_BIN` or a
   `binPath`, an install reads `unavailable: no-binary`.
 - Forwarding between devices (phase 2) is not built. The person's profile (plan §7.6) runs once a
   device is enrolled and holds the profile key, and is served by `GET /me/profile`,
-  `PUT /me/profile/switches` and `POST /me/profile/apply` ([mesh-profile.md](mesh-profile.md)); its
-  page waits for the *Me* page.
+  `PUT /me/profile/switches` and `POST /me/profile/apply` ([mesh-profile.md](mesh-profile.md)); the
+  *Me* page lists it with each item's outcome.
 
 ## Related
 
-[[mesh-daemon.md]] · [[decisions/mesh-person-key-sealed.md]] · [[mesh-shared-projects.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]
+[[mesh-daemon.md]] · [[me-page.md]] · [[decisions/mesh-person-key-sealed.md]] · [[mesh-shared-projects.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]

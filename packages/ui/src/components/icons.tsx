@@ -163,6 +163,7 @@ export function Monogram({
   letters: given,
   hue,
   className,
+  glyph,
 }: {
   name: string;
   size?: number;
@@ -174,11 +175,15 @@ export function Monogram({
   hue?: number;
   /** A class of the place that lays it out (a server's tile in a form's grid) */
   className?: string;
+  /** A glyph in the letters' place, in the same hue (a device's kind, `DeviceMark`); the name then always sits beside it */
+  glyph?: LucideIcon;
 }) {
   const letters = given ?? monogramLetters(name, project);
+  const Glyph = glyph;
+  const classes = ['monogram', Glyph ? 'monogram-glyph' : '', className ?? ''].filter(Boolean).join(' ');
   return (
-    <span className={className ? `monogram ${className}` : 'monogram'} style={{ '--hue': hue ?? nameHue(name), '--monogram-size': `${size}px`, width: size, height: size } as React.CSSProperties} aria-hidden>
-      {letters || '?'}
+    <span className={classes} style={{ '--hue': hue ?? nameHue(name), '--monogram-size': `${size}px`, width: size, height: size } as React.CSSProperties} aria-hidden>
+      {Glyph ? <Glyph size={Math.round(size * 0.56)} strokeWidth={1.75} aria-hidden /> : letters || '?'}
     </span>
   );
 }

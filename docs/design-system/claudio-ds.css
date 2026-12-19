@@ -3141,3 +3141,37 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .add-account-rules-what > span { grid-area: 1 / 1; min-width: 0; }
 .add-account-rules-what[data-on='true'] .add-account-rules-off,
 .add-account-rules-what[data-on='false'] .add-account-rules-on { visibility: hidden; }
+
+/* ---------- Devices and people (me-page.md; decisions X1 C, X2 B): the marks of the mesh, restyling the monogram ---------- */
+/* A device: its kind's glyph inside the monogram tile, in the tile's ink (the device's hue, never a status hue); the name always beside it */
+.proj.monogram.monogram-glyph > svg { width: 56%; height: 56%; fill: none; stroke: currentColor; stroke-width: 1.75; }
+.device-mark.is-revoked { opacity: 0.55; }
+/* A person is round; the person using Claudio here wears the brand, like the active account's avatar */
+.person-mark { border-radius: 50%; }
+.person-mark.is-me { background: var(--grad); color: #fff; }
+/* "· miembro" after another person's name where their text reaches a transcript: quiet, never a badge */
+.member-word { color: var(--fg-3); font-size: var(--fs-small); font-weight: var(--fw-regular); }
+.member-word::before { content: '· '; }
+/* The section off while the mesh cannot run here (X5 B): quietened, "no disponible" with its icon, the reason in the tooltip */
+.nav-item.is-unavailable { color: var(--fg-3); }
+.nav-off { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); font-size: var(--fs-small); }
+
+/* ---------- The Me page, "Tú": two columns (devices and what follows you; who you are and recovery) that become one, person first ---------- */
+.me-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
+.me-device { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; border-top: 1px solid var(--border); }
+.me-device-name { font-weight: var(--fw-strong); overflow-wrap: anywhere; }
+.me-device.is-revoked { color: var(--fg-3); }
+.me-device.is-revoked .me-device-name { color: var(--fg-2); font-weight: var(--fw-regular); text-decoration: line-through; }
+.me-word { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-2); font-size: var(--fs-small); }
+.me-word.tone-ok { color: var(--ok); } .me-word.tone-warn { color: var(--warn); } .me-word.tone-bad { color: var(--bad); }
+.me-item { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.me-fold { border-top: 1px solid var(--border); padding-top: 10px; }
+/* Six boxes of one digit (1.3 A): 44 px targets, 16 px text, a wider gap after the third */
+.me-code-boxes { display: flex; gap: 8px; }
+.me-code-box { flex: none; width: var(--touch); height: 52px; padding: 0; text-align: center; font-size: var(--fs-input); font-variant-numeric: tabular-nums; }
+.me-code-box.is-second { margin-left: 8px; }
+.me-link-wait { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r); background: var(--bg-1); }
+/* The confirmation of a signature with the person key: what is signed in words, the key line, the countdown */
+.sign-words { display: flex; flex-direction: column; gap: 6px; }
+.sign-name { font-weight: var(--fw-strong); }
+.sign-key { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: var(--fs-small); }

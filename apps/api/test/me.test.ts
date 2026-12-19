@@ -57,6 +57,7 @@ const MESH_CALLS: Array<[string, string, unknown]> = [
   ['GET', '/api/devices', undefined],
   ['PATCH', `/api/devices/${DEVICE}`, { name: 'Laptop' }],
   ['DELETE', `/api/devices/${DEVICE}`, undefined],
+  ['POST', `/api/devices/${DEVICE}/forget`, undefined],
   ['POST', '/api/devices/enrol/open', {}],
   ['POST', '/api/devices/enrol/close', undefined],
   ['GET', '/api/devices/enrol/pending', undefined],
@@ -198,6 +199,6 @@ test("the mesh events reach the owner's stream and no other", () => {
 
 test('every person route is documented with the People tag and the person access class', () => {
   const people = Object.entries(ROUTE_DOCS).filter(([, doc]) => doc.tags[0] === 'People');
-  assert.equal(people.length, 39);
+  assert.equal(people.length, 40);
   for (const [route, doc] of people) assert.equal(doc.access, 'person', route);
 });

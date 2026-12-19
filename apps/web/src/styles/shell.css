@@ -172,6 +172,24 @@
   z-index: 1;
 }
 
+/* A section that cannot work here now (the Me page while the mesh is off, decision X5 B): quietened,
+   with "no disponible" and its icon at the end and the reason in the tooltip and for the screen
+   reader. It stays a link: the page it leads to says why and what to do */
+.nav-link.is-unavailable {
+  color: var(--fg-3);
+}
+
+.nav-off {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-3);
+  font: var(--fw-regular) var(--fs-small)/var(--lh-small) var(--sans);
+}
+
 /* "Something here wants a look" (a newer Claudio): a dot, not a count, and the brand colour because
    it leads somewhere to press. Its words are for the screen reader, inside it. */
 .nav-dot {
@@ -410,6 +428,7 @@
 /* Icon rail. The labels are still the links' names, so they are visually hidden, never display:none */
 .shell-rail .brand-name,
 .shell-rail .nav-label,
+.shell-rail .nav-off,
 .shell-rail .nav-group-label,
 .shell-rail .sidebar-search .palette-trigger-label {
   position: absolute;
@@ -1483,6 +1502,17 @@ a.link-more {
   color: var(--fg-3);
   font: var(--fw-regular) var(--fs-small)/var(--lh-small) var(--sans);
   font-variant-numeric: tabular-nums;
+}
+
+/* The Me cell while the mesh is off (decision X5 B): quietened like the sidebar's entry, its word and icon */
+.more-cell.is-unavailable .more-cell-label {
+  color: var(--fg-3);
+}
+
+.more-cell-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .more-cell > .badge {

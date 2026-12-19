@@ -18,6 +18,8 @@ const MESH_STATUS: Record<string, number> = {
   'bad-file': 400,
   'no-such-device': 404,
   'no-such-request': 404,
+  // Deleting a device from the list: only a revoked one (docs/me-page.md)
+  'not-revoked': 409,
   'bad-state': 409,
   locked: 409,
   'state-mismatch': 409,

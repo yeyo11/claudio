@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-19T20:00:00Z
 tags:
     - design-system
     - web
@@ -2354,6 +2354,36 @@ mark and name, which on a phone, with no status bar, is what says where the page
   carry a `title` for when they are cut.
 - **Settings → Access & safety → Servers** is one `PrefRow`: the switch, and "Manage servers". The
   sentence and the link are the same in both states, so turning it on shifts nothing.
+
+### Devices and people: the marks, and the Me page
+
+Decided in the mesh design round ([design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md));
+the page is [me-page.md](me-page.md). No reference screen of its own beyond the round's previews; it
+restyles what exists. Classes: `.device-mark`, `.monogram-glyph`, `.person-mark` (`.is-me`),
+`.member-word`, `.nav-link.is-unavailable`, `.nav-off`, `.more-cell-off`, `.me-*` and `.sign-*`
+(`primitives.css`, `shell.css`, `me.css`, `claudio-ds.css`).
+
+- **A device's mark** (X1 C) is `DeviceMark`: the project `.monogram` tile with the device's kind
+  glyph in the letters' place (`.monogram-glyph`), tinted by the device's hue (`markHue(id)`, one of
+  `MARK_HUES`, the same palette as Servers' colour tokens, never a status hue). It never stands alone:
+  the name is always beside it. A revoked device's mark is dimmed (`.is-revoked`).
+- **A person's mark** (X2 B) is `PersonMark`, a round monogram (`.person-mark`); the person using
+  Claudio here is on the gradient (`.is-me`), which counts as one of the screen's two gradient
+  surfaces. Where another person's text reaches a transcript their name is followed by the quiet
+  `MemberWord`, "· miembro" (`--fg-3`, small, regular), never a badge. Lists of people do not use it.
+- **A section off** (X5 B): while the mesh cannot run here, "Tú" stays in the sidebar quietened
+  (`.nav-link.is-unavailable`) with "no disponible" and its icon (`.nav-off`, hidden in the icon rail),
+  the reason in its tooltip and for the screen reader; the More cell says "No disponible"
+  (`.more-cell-off`). It stays a link, because the page says why and what to do.
+- **The page** has two gradient surfaces: Vincular un dispositivo and the person's own mark. Status
+  words are `.me-word` with a `.tone-*` (icon, word and colour). Nothing moves but countdown digits.
+  Two columns become one below 760 px of the page (a container query), the person first.
+- **The code** is six boxes of one digit (`.me-code-boxes`, `.me-code-box`): 44 px targets, 16 px text,
+  a wider gap after the third.
+- **The confirmation of a signature** (`SignatureHost`, over any page) is a `Dialog` titled "Confirmar
+  con tu clave personal": what will be signed in sentences (`.sign-words`, the names in the strong
+  weight), the key line (`.sign-key`), the countdown, Rechazar and a confirm button named after the
+  act (Revocar in the danger style).
 
 ## 3. Live states and motion
 

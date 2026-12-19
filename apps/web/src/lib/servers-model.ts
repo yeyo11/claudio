@@ -1,4 +1,5 @@
 import type { ClaudioReleaseInfo, ClaudioServer, DesktopUpdateStatus, ServerAddress, ServerAddressKind, ServerStatus } from '@claudio/shared';
+import { MARK_HUES } from '@claudio/ui/components/marks';
 import { monogramLetters, nameHue } from '@claudio/ui/components/icons';
 
 /*
@@ -141,16 +142,7 @@ export function serverLetters(server: Pick<ClaudioServer, 'name' | 'monogram'>):
  * `.monogram`, tinted from `--hue`, so a colour is a number here and never a hex; none is a status
  * hue (ok green, warn amber, bad red, live cyan), which would read as a state.
  */
-export const SERVER_COLORS = {
-  blue: 225,
-  violet: 265,
-  magenta: 310,
-  rose: 345,
-  orange: 28,
-  lime: 85,
-  teal: 175,
-  sky: 200,
-} as const;
+export const SERVER_COLORS = MARK_HUES;
 export type ServerColor = keyof typeof SERVER_COLORS;
 export const SERVER_COLOR_NAMES = Object.keys(SERVER_COLORS) as ServerColor[];
 
