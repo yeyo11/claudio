@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-18T23:30:00Z
+updated_at: 2026-12-19T12:00:00Z
 tags:
     - plan
     - people
@@ -1045,6 +1045,37 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     - `parked.test.ts` (a CLI's scope; the watchdog under load);
     - an OpenAI slot-eviction test;
     - the `unreachable` e2e spec.
+- **2026-12-19.**
+  - **Merged into alpha:**
+    - #298, shared projects in Core, and phase 4's transport over them.
+    - #299, the daemon built for macOS arm64, and for every architecture on pull requests that
+      change it.
+    - #300, spike S5 over real memory: the tokenizer stays.
+    - #301, phase 5's tracker bridge: external trackers synced against shared projects' items. Its
+      review found one high and five medium findings, all fixed.
+    - #302, the rest of phase 3: several assignees, shared relations and milestones, intake policies,
+      *For you*, and shared project memory with decisions and approval rules. Its review is
+      recorded with it.
+  - **Docs:** `docs/cli-surfaces.md` now lists the `mesh_*` tools, the `claudio-mesh` flags and
+    `CLAUDIO_MESH_BIN`, `CLAUDIO_MESH_TEST_BIN`, `CLAUDIO_MESH_SEEDS` and the placement setting
+    (§13 item 8), on `chore/mesh-tidy`.
+  - **Waiting on the owner:**
+    - the person key's threat model (recommended: the daemon decrypts it only to sign, with
+      confirmation on that device);
+    - the design rounds for every screen;
+    - the S2 scratch repositories;
+    - leaving the LAN for S1 and S1b;
+    - the owner's run phone → PC-Yeyo → PC-Rati with one PC off, then removing Servers;
+    - the final alpha→`main` pull request;
+    - adding every new doc to the knowledge base after that merge (§13 item 8).
+  - **Intermittent tests seen:**
+    - `parked.test.ts`, the watchdog test and the scope tests: open, under load; #256 fixed a
+      different race (a parked CLI's input at shutdown).
+    - `chat-scheduled` e2e: fixed on `chore/mesh-tidy`; it read the first schedule row of the
+      transcript, which a CI run found to be the recurring job's, not the one just fired. It now
+      selects the row by its prompt.
+    - `unreachable` e2e: open.
+    - `flow.test.ts` under load: open.
 
 ## Related
 
