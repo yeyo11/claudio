@@ -40,7 +40,7 @@ export default async ({ page, api, check, dirs }) => {
     // A deep link selects the project and the selector says so
     await page.goto(`/?project=${encodeURIComponent(id)}`, 1200);
     await page.waitFor(`return document.querySelector('main h1')?.textContent === 'e2e-home'`, { label: 'the project page' });
-    check((await page.eval(`return document.querySelector('.project-selector')?.textContent ?? ''`)).includes('e2e-home'), 'the top bar selector shows the project');
+    check((await page.eval(`return document.querySelector('.project-selector:not(.device-switcher)')?.textContent ?? ''`)).includes('e2e-home'), 'the top bar selector shows the project');
     // Its tabs, Overview (the dashboard) first; a project imported by hand has no module on, so no Board or Memory
     check((await page.eval(tabsText)) === 'Overview,Resources,Worktrees,Settings', `the project page is a tab strip over its dashboard (${await page.eval(tabsText)})`);
     await page.waitFor(`return !!document.querySelector('main [data-widget=now]')`, { label: 'the project dashboard' });

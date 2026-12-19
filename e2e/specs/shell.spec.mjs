@@ -38,9 +38,9 @@ export default async ({ page, api, check, dirs }) => {
     await page.goto('/', 0);
 
     // ---- the top bar: one row, no preferences in it ----
-    await page.waitFor(`return !!document.querySelector('.topbar .select-trigger')`, { label: 'the top bar and its project select' });
-    const bar = await page.eval(`const b = document.querySelector('.topbar'); return { text: b.innerText, height: b.getBoundingClientRect().height, selects: b.querySelectorAll('.select-trigger').length }`);
-    check(bar.selects === 1, `the top bar has one select, the project (got ${bar.selects})`);
+    await page.waitFor(`return !!document.querySelector('.topbar .select-trigger:not(.device-switcher)')`, { label: 'the top bar and its project select' });
+    const bar = await page.eval(`const b = document.querySelector('.topbar'); return { text: b.innerText, height: b.getBoundingClientRect().height, selects: b.querySelectorAll('.select-trigger:not(.device-switcher)').length, devices: b.querySelectorAll('.device-switcher').length }`);
+    check(bar.selects === 1 && bar.devices === 1, `the top bar has the device switcher and one select, the project (got ${bar.devices} and ${bar.selects})`);
     check(!/theme/i.test(await page.eval(`return [...document.querySelectorAll('.topbar [aria-label]')].map((e) => e.getAttribute('aria-label')).join('|')`)), 'the theme toggle left the top bar');
     check(bar.height <= 60, `the top bar is one row (${bar.height}px)`);
     // The palette is the sidebar's search field on a desktop, not a second one in the bar

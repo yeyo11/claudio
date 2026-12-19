@@ -91,7 +91,7 @@ export default a11ySpec(async ({ page, problems, scan, fx }) => {
   await page.key('Escape');
   await page.waitFor(`return !document.querySelector('.palette')`, { label: 'palette closed' });
 
-  await page.click('.project-selector', undefined, 400);
+  await page.click('.project-selector:not(.device-switcher)', undefined, 400);
   await page.waitFor(`return !!document.querySelector('[role=listbox]')`, { label: 'project menu open' });
   // An open Select hides the whole page from assistive technology, so the page-level rules have nothing to find
   await scan(page, 'project selector', { rules: { ...OVERLAY_RULES, 'landmark-one-main': { enabled: false }, 'page-has-heading-one': { enabled: false } } });
