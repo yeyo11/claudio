@@ -86,7 +86,10 @@ fn a_project_is_created_joined_by_invite_written_and_read_back() {
     );
     eprintln!("TIMING project-append-2 {:.1}", ms(t.elapsed()));
     let item = out["ops"][0]["item"].as_str().unwrap().to_string();
-    let (ev, _) = ana.events.wait("project.changed", 5 * SECOND, |p| p["project"] == json!(project));
+    // The append's own change: an earlier one (from the join) can still be in the stream
+    let (ev, _) = ana
+        .events
+        .wait("project.changed", 5 * SECOND, |p| p["project"] == json!(project) && p["hash"] == out["hash"]);
     assert_eq!(ev["items"], json!([item]));
     assert_eq!(ev["hash"], out["hash"]);
     let e = ana.call_err(
