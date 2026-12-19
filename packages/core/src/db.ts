@@ -1963,6 +1963,12 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      revoked_at   TEXT,
      PRIMARY KEY (mesh_project, person)
    );`,
+  // Revoked devices the person deleted from the Me page (docs/me-page.md): left out of every device
+  // list this device answers. The signed revocation stays in the person's chain; this hides it here only.
+  `CREATE TABLE mesh_forgotten_devices (
+     device       TEXT PRIMARY KEY,
+     forgotten_at TEXT NOT NULL
+   );`,
 ];
 
 /**

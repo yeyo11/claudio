@@ -3,6 +3,7 @@ import { useOpenTaskCount, useSchedules } from '../../api';
 import { useProjectScope } from '../../lib/project-scope';
 import { moreNotes, type MoreNote } from '../../lib/shell-live';
 import { useUsageNow } from '../../lib/usage-now';
+import { isEnrolled, useMeshDevices, useMeshStatus } from '../../lib/api/me';
 
 /**
  * The figures beside the More sheet's sections. It is called from inside the open sheet, so the
@@ -19,6 +20,11 @@ export function useMoreNotes(): Record<string, MoreNote> {
   const { project, settled } = useProjectScope();
   const tasks = useOpenTaskCount(project, settled);
 
+  // The Me page's list, read only while the mesh runs here and this device belongs to a person
+  const mesh = useMeshStatus();
+  const devices = useMeshDevices(isEnrolled(mesh.data));
+  const deviceCount = devices.data?.devices.filter((d) => !d.revoked).length;
+
   const scheduleCount = schedules.data?.length;
   return useMemo(
     () =>
@@ -27,7 +33,8 @@ export function useMoreNotes(): Record<string, MoreNote> {
         projects: overview?.counts.projects,
         schedules: scheduleCount,
         todayCost: now.todayCost,
+        devices: deviceCount,
       }),
-    [tasks, overview, scheduleCount, now.todayCost],
+    [tasks, overview, scheduleCount, now.todayCost, deviceCount],
   );
 }

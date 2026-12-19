@@ -33,12 +33,14 @@ import type {
   TunnelChangedEvent,
   LanChangedEvent,
   LanStatus,
+  MeshStatus,
   TunnelStatus,
   WorkItemChange,
   WorkItemDetail,
 } from '@claudio/shared';
 import { activeBase } from '@claudio/ui/lib/server-scope';
 import { keys } from '../api';
+import { meKeys } from './api/me';
 import { withToken } from './auth';
 import { reachability } from './reachability';
 import { dispatchEvent, dispatchResync, setFeedState, useFeedState, type FeedState } from './feed';
@@ -532,13 +534,24 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // The event carries the whole status, which `patchSettings` writes
       return [];
     case 'mesh.status':
+      // The event carries the whole status, which the patch below writes; who can approve, and the
+      // lists that only an enrolled device answers, may have changed with it
+      return [[meKeys.devices, NOW], [meKeys.myDevices, NOW]];
     case 'mesh.devices':
+      // An enrolment, a rename or a revocation: the Me page's list and its presence
+      return [[meKeys.devices, NOW], [meKeys.myDevices, NOW]];
     case 'mesh.presence':
+      return [[meKeys.myDevices, NOW], [meKeys.devices, NOW]];
     case 'mesh.enrol':
+      // A request arrived or was settled (the Me page's approve dialog), or this device's own enrolment ended
+      return [[meKeys.pending, NOW], [meKeys.status, NOW], [meKeys.devices, NOW]];
     case 'mesh.signature':
+      // What waits for the person's confirmation: the dialog the shell shows over every page
+      return [[meKeys.signatures, NOW]];
     case 'mesh.profile':
+      return [[meKeys.profile, NOW]];
     case 'mesh.project':
-      // No page reads the mesh yet: the Me page (#268) and the shared board's screens add what each one refreshes
+      // The shared board's screens add what they refresh
       return [];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
@@ -786,6 +799,10 @@ const PATCHERS: readonly Patcher[] = [
   (client, event) => (event.type === 'orchestration.task' ? (patchOrchestrationTask(client, event), []) : []),
   (client, event) => (event.type === 'workitem.moved' ? itemsNaming(client, event.itemId) : []),
   (client, event) => (event.type === 'settings.changed' || event.type === 'tunnel.changed' || event.type === 'lan.changed' ? (patchSettings(client, event), []) : []),
+  (client, event) => {
+    if (event.type === 'mesh.status') client.setQueryData<MeshStatus>(meKeys.status, event.mesh);
+    return [];
+  },
   (client, event) => {
     if (event.type === 'dashboard.layout') client.setQueryData<StoredDashboardLayout>(keys.dashboardLayout(event.project), { project: event.project, layout: event.layout });
     return [];

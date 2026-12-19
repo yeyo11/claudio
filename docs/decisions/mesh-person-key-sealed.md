@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T12:00:00Z
-updated_at: 2026-12-19T18:00:00Z
+updated_at: 2026-12-19T20:00:00Z
 tags:
     - decision
     - mesh
@@ -116,7 +116,8 @@ rule).
   the core's memory; the confirmation protects against what only reaches the socket or drives the API.
 - **A person who confirms without reading.** A process that reaches the socket cannot even queue a
   request (`not-the-core`); one that drives the core's routes with the person's own credential can,
-  so the confirmation screen must show what is signed. It waits for the design round.
+  so the confirmation screen must show what is signed: it does, in words by kind
+  ([me-page.md](../me-page.md#signatures-with-the-person-key)).
 
 ## Security review (2026-12-19)
 
@@ -147,8 +148,8 @@ stdin pipe (`/proc/<pid>/fd`, which Yama does not guard) is useless; a chat cann
 the daemon's memory under `ptrace_scope` 1. What remains, plainly, is in
 [mesh-devices.md](../mesh-devices.md#what-remains): on a device that holds the person key, code
 running as the person's user takes it.
-- **The confirmation screen** is not built: until it is, signatures are confirmed through
-  `POST /me/signatures/:id/approve`.
+- **The confirmation screen** is the shell's signature dialog of the Me page
+  ([me-page.md](../me-page.md#signatures-with-the-person-key)).
 
 ## Files
 

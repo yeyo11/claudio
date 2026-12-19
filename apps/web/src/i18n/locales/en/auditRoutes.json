@@ -145,6 +145,7 @@
   "POST /decisions/palette": "Route a palette query to a command",
   "POST /decisions/replays": "Replay a point over its labels",
   "POST /decisions/test": "Test a provider",
+  "POST /devices/:id/forget": "Delete a revoked device from the list",
   "POST /devices/enrol/approve": "Add a waiting device",
   "POST /devices/enrol/close": "Stop adding a device",
   "POST /devices/enrol/deny": "Refuse a waiting device",

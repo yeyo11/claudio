@@ -1,4 +1,4 @@
-import { BookOpen, ChevronRight, Menu as MenuIcon } from 'lucide-react';
+import { BookOpen, ChevronRight, CircleSlash, Menu as MenuIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -38,6 +38,7 @@ function Badge({ count }: { count: NavItem['count'] }) {
 /** A section's figure: a count or a cost, small and tabular, a problem as a badge with its word and icon */
 function CellNote({ note }: { note: MoreNote | undefined }) {
   const { t } = useTranslation('shell');
+  const { t: tMe } = useTranslation('me');
   if (!note) return null;
   switch (note.kind) {
     case 'pending':
@@ -48,6 +49,8 @@ function CellNote({ note }: { note: MoreNote | undefined }) {
       return <span className="more-cell-note">{formatNumber(note.value)}</span>;
     case 'open':
       return <span className="more-cell-note">{t('tasks.openCount', { count: note.value, n: formatNumber(note.value) })}</span>;
+    case 'devices':
+      return <span className="more-cell-note">{tMe('devicesCount', { count: note.value, n: formatNumber(note.value) })}</span>;
   }
 }
 
@@ -57,18 +60,27 @@ function CellNote({ note }: { note: MoreNote | undefined }) {
  */
 function MoreSections({ items, pathname, projectPage, label }: { items: NavItem[]; pathname: string; projectPage: boolean; label: string }) {
   const notes = useMoreNotes();
+  const { t } = useTranslation(['shell', 'me']);
   return (
     <nav className="more-nav" aria-label={label}>
       {items.map((item) => {
         const Icon = item.icon;
         const active = isActive(item, pathname, projectPage);
         return (
-          <Link key={item.to} to={navTarget(item)} aria-current={active ? 'page' : undefined} className={`more-cell ${active ? 'is-active' : ''}`}>
+          <Link key={item.to} to={navTarget(item)} aria-current={active ? 'page' : undefined} className={`more-cell ${active ? 'is-active' : ''} ${item.off ? 'is-unavailable' : ''}`.trim()}>
             <span className="more-cell-icon">
               <Icon {...ICON} />
             </span>
             <span className="more-cell-label">{item.label}</span>
-            <CellNote note={notes[item.to]} />
+            {item.off ? (
+              <span className="more-cell-note more-cell-off">
+                <CircleSlash {...ICON_SM} />
+                {t('me:unavailable')}
+                <span className="sr-only">: {item.off}</span>
+              </span>
+            ) : (
+              <CellNote note={notes[item.to]} />
+            )}
             <NavDot label={item.dot} />
             <ChevronRight {...ICON_SM} className="more-cell-chevron" aria-hidden />
           </Link>

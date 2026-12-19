@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 import { isAbsolute, join } from 'node:path';
 import {
   errorMessage,
@@ -275,6 +276,11 @@ export interface MeshHostOptions {
    * enrolled, for the person's other devices (docs/mesh-placement.md)
    */
   runSlots?: () => RunSlots;
+  /**
+   * The core's database: the revoked devices the person deleted here (`mesh_forgotten_devices`).
+   * Without it a deleted device is kept in memory only, for a test.
+   */
+  db?: DatabaseSync;
   log?(message: string): void;
 }
 
@@ -476,20 +482,54 @@ export class MeshHost {
   // ---------- Devices ----------
 
   async devices(): Promise<MeshDeviceList> {
-    return this.running().devices();
+    return this.withoutForgotten(await this.running().devices());
   }
 
   async renameDevice(id: string, raw: unknown): Promise<MeshDeviceList> {
     const service = this.running();
     await service.rename(deviceId(id, 'id'), name(body(raw).name, 'name'));
-    return service.devices();
+    return this.withoutForgotten(await service.devices());
   }
 
   async revokeDevice(id: string, reason: unknown): Promise<MeshDeviceList> {
     const service = this.running();
     const why = reason === undefined ? undefined : name(reason, 'reason');
     await service.revoke(deviceId(id, 'id'), why);
-    return service.devices();
+    return this.withoutForgotten(await service.devices());
+  }
+
+  /**
+   * Deletes a revoked device from this device's lists for good. Only a revoked one: a device still
+   * enrolled is revoked first, which is the person's signature. The signed revocation stays in the
+   * person's chain, so every device keeps refusing it; this only stops showing it here.
+   */
+  async forgetDevice(id: string): Promise<MeshDeviceList> {
+    const service = this.running();
+    const device = deviceId(id, 'id');
+    const list = await service.devices();
+    const found = list.devices.find((d) => d.device === device);
+    if (!found || this.forgotten().has(device)) throw new MeshError('no-such-device', 'no such device in your device list');
+    if (!found.revoked) throw new MeshError('not-revoked', `${found.name} is not revoked: revoke it before deleting it`);
+    if (this.opts.db) this.opts.db.prepare('INSERT OR IGNORE INTO mesh_forgotten_devices (device, forgotten_at) VALUES (?, ?)').run(device, new Date().toISOString());
+    else this.forgottenHere.add(device);
+    this.opts.emit({ type: 'mesh.devices', title: 'Devices changed' });
+    return this.withoutForgotten(list);
+  }
+
+  /** Revoked devices deleted here, without a database */
+  private readonly forgottenHere = new Set<string>();
+
+  private forgotten(): Set<string> {
+    if (!this.opts.db) return this.forgottenHere;
+    const rows = this.opts.db.prepare('SELECT device FROM mesh_forgotten_devices').all() as Array<{ device: string }>;
+    return new Set(rows.map((row) => row.device));
+  }
+
+  /** A list without the revoked devices the person deleted here; one enrolled again comes back under a new id anyway */
+  private withoutForgotten(list: MeshDeviceList): MeshDeviceList {
+    const gone = this.forgotten();
+    if (gone.size === 0) return list;
+    return { ...list, devices: list.devices.filter((d) => !(d.revoked && gone.has(d.device))) };
   }
 
   async enrolOpen(raw: unknown): Promise<MeshEnrolWindow> {

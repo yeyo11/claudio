@@ -177,6 +177,17 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return cached(`number:${JSON.stringify(options ?? {})}`, (l) => new Intl.NumberFormat(l, options)).format(value);
 }
 
+/**
+ * A countdown as a clock reads it, minutes and two-digit seconds: `4:32`, `0:07`. Its width does not
+ * change as it ticks (with `tabular-nums`), unlike the words of `formatDuration`.
+ */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const minutes = formatNumber(Math.floor(s / 60), { useGrouping: false });
+  const rest = formatNumber(s % 60, { minimumIntegerDigits: 2, useGrouping: false });
+  return `${minutes}:${rest}`;
+}
+
 export function formatBytes(bytes: number): string {
   // Ungrouped, as before: 2048.0 MB, never 2,048.0 MB
   const decimal = (value: number, digits: number) =>

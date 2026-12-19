@@ -10,7 +10,7 @@ export default a11ySpec(async ({ page, problems, scan, fx }) => {
   // ---------- axe: phone width ----------
   await scanNarrow(
     page,
-    ['/', '/chats', '/chats/new', `/chats/${SESSION}`, `/orchestration/${orchestrationId}`, '/accounts', '/projects', '/schedules', '/schedules/new', '/usage', '/settings', '/settings/general', '/settings/claude-code/behaviour', '/settings/connections', '/settings/access#remote'],
+    ['/', '/chats', '/chats/new', `/chats/${SESSION}`, `/orchestration/${orchestrationId}`, '/accounts', '/projects', '/schedules', '/schedules/new', '/usage', '/me', '/settings', '/settings/general', '/settings/claude-code/behaviour', '/settings/connections', '/settings/access#remote'],
     scan,
     problems,
   );

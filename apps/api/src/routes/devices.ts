@@ -18,6 +18,8 @@ export const deviceRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { co
   app.patch<{ Params: { id: string }; Body: unknown }>('/devices/:id', (req): Promise<MeshDeviceList> => mesh.renameDevice(req.params.id, req.body));
   // Final: a revoked device is never admitted again, and enrolling the machine anew gives it a new id
   app.delete<{ Params: { id: string }; Querystring: { reason?: string } }>('/devices/:id', (req): Promise<MeshDeviceList> => mesh.revokeDevice(req.params.id, req.query.reason));
+  // A revoked device deleted from this device's lists; its signed revocation stays in the chain
+  app.post<{ Params: { id: string } }>('/devices/:id/forget', (req): Promise<MeshDeviceList> => mesh.forgetDevice(req.params.id));
 
   // ---- On the enrolled device that approves
   app.post<{ Body: unknown }>('/devices/enrol/open', (req): Promise<MeshEnrolWindow> => mesh.enrolOpen(req.body));

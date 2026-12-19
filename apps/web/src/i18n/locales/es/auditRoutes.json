@@ -145,6 +145,7 @@
   "POST /decisions/palette": "Llevar una consulta de la paleta a un comando",
   "POST /decisions/replays": "Repetir un punto sobre sus etiquetas",
   "POST /decisions/test": "Probar un proveedor",
+  "POST /devices/:id/forget": "Eliminar un dispositivo revocado de la lista",
   "POST /devices/enrol/approve": "Añadir un dispositivo en espera",
   "POST /devices/enrol/close": "Dejar de añadir un dispositivo",
   "POST /devices/enrol/deny": "Rechazar un dispositivo en espera",

@@ -38,6 +38,9 @@ export const ROUTES = [
   { path: '/orchestration' },
   { path: '/accounts' },
   { path: '/usage' },
+  // The Me page as the suite's wrapper has it: the mesh off (no daemon binary, no vault key), with its
+  // note and the entry quietened (decision X5 B). Its enrolled screens are e2e/specs/me-page.spec.mjs's
+  { path: '/me' },
   { path: '/schedules' },
   // Servers are on in the spec, with a long name of this Claudio's own (ui-invariants.spec.mjs): the
   // name's Save keeps its place while it shows and hides, so typing must move nothing (a 0.003 shift

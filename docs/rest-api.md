@@ -167,6 +167,7 @@ and, under `none`, `403 needs-auth` for a process the peer check cannot identify
 | GET | `/devices` | `{ person, personName, devices }`: the signed device list, each with `revoked`, `self` and `online` |
 | PATCH | `/devices/:id` | `{ name }`: renames a device for every device; answers the list |
 | DELETE | `/devices/:id?reason=` | Revokes a device, for good; answers the list. `404 mesh-no-such-device` |
+| POST | `/devices/:id/forget` | Deletes a revoked device from this device's lists for good; the signed revocation stays in the chain. Answers the list. `404 mesh-no-such-device`, `409 mesh-not-revoked` |
 | POST | `/devices/enrol/open` | `{ ttlMs? }`: opens the enrolment window (5 minutes by default, 10 at most); `{ expiresMs }` |
 | POST | `/devices/enrol/close` | Closes the window and refuses the waiting requests |
 | GET | `/devices/enrol/pending` | The new devices waiting: id, name, address, expiry. No code: the person types it |

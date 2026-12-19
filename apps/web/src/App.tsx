@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChartColumn,
   UsersRound,
+  UserRound,
   FolderGit2,
   House,
   MessagesSquare,
@@ -14,6 +15,7 @@ import {
   SquareCheck,
   SquareTerminal,
   Workflow,
+  CircleSlash,
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -21,12 +23,15 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, chatListQuery, keys, useOpenTaskCount } from './api';
 import { useServersOn } from './lib/api/servers';
+import { useMeshStatus } from './lib/api/me';
+import { meshOff } from './lib/me-model';
+import { SignatureHost } from './components/SignatureHost';
 import { CommandPalette, CommandPaletteTrigger, NEW_ORCHESTRATION_PATH, RUN_WORKFLOW_EVENT } from './components/CommandPalette';
 import type { MenuItem } from '@claudio/ui/components/controls/Menu';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { DetailHost } from './components/DetailHost';
 import { MoreServer } from './components/shell/CurrentServer';
-import { BrandMark, ICON, ClaudioGlyph } from '@claudio/ui/components/icons';
+import { BrandMark, ICON, ICON_SM, ClaudioGlyph } from '@claudio/ui/components/icons';
 import { NotificationHost } from './components/Notifications';
 import { PageTransition, SlidingIndicator, StatusDot } from '@claudio/ui/components/motion';
 import { lazyPage, ReloadBanner } from './components/ReloadOffer';
@@ -97,6 +102,7 @@ const RunWorkflowDialog = lazyPage(
 const Schedules = lazyPage(() => import('./pages/Schedules').then((m) => m.Schedules));
 const ScheduleEditor = lazyPage(() => import('./pages/ScheduleEditor').then((m) => m.ScheduleEditor));
 const Usage = lazyPage(() => import('./pages/Usage').then((m) => m.Usage));
+const Me = lazyPage(() => import('./pages/Me').then((m) => m.Me));
 const Settings = lazyPage(() => import('./pages/Settings').then((m) => m.Settings));
 // Shown once, on a first start: no reason to ship it in the main bundle
 const SetupAssistant = lazyPage(() => import('./components/setup/SetupAssistant').then((m) => m.SetupAssistant));
@@ -211,7 +217,7 @@ function Shell() {
   // the shell hiding its top bar and a page drawing its own cannot drift apart.
   const phoneHeader = usePhoneHeaderMark();
   const bare = useOwnPhoneHeader();
-  const { t } = useTranslation(['components', 'connectors', 'shell', 'home', 'terminal']);
+  const { t } = useTranslation(['components', 'connectors', 'shell', 'home', 'terminal', 'me']);
   // The same queries the Home usage widgets read, so the status bar never fetches its own
   const now = useUsageNow();
   const overview = now.overview;
@@ -311,6 +317,12 @@ function Shell() {
   const serverEntry = serversOn ? [servers] : [];
   const accounts: NavItem = { to: '/accounts', label: t('nav.accounts'), icon: UsersRound };
   const usage: NavItem = { to: '/usage', label: t('nav.usage'), icon: ChartColumn };
+  // The person and their devices (docs/me-page.md). Asked of this Claudio, the hub, whatever the scope.
+  // While the mesh cannot run here the entry stays, shown off with the reason (decision X5 B): the
+  // page it leads to says why and what to do
+  const meshStatus = useMeshStatus();
+  const off = meshOff(meshStatus.data);
+  const me: NavItem = { to: '/me', label: t('me:nav'), icon: UserRound, ...(off ? { off: t(`me:off.short.${off}`) } : {}) };
   const settings: NavItem = {
     to: '/settings',
     label: t('nav.settings'),
@@ -321,7 +333,7 @@ function Shell() {
   // What a person does, then where it happens: the sidebar's two groups
   const groups = [
     { id: 'work', label: t('shell:nav.work'), items: [home, assistant, chats, tasks, orchestrations, schedules] },
-    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, accounts, usage, settings] },
+    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, accounts, usage, me, settings] },
   ];
   const items = groups.flatMap((group) => group.items);
 
@@ -407,11 +419,11 @@ function Shell() {
                 const Icon = item.icon;
                 const badge = item.count?.value;
                 return (
-                  <Tooltip key={item.to} content={railTip(item.label)} side="right">
+                  <Tooltip key={item.to} content={item.off ? `${item.label} · ${item.off}` : railTip(item.label)} side="right">
                     <Link
                       to={navTarget(item)}
                       aria-current={active ? 'page' : undefined}
-                      className={`nav-link ${active ? 'is-active' : ''}`}
+                      className={`nav-link ${active ? 'is-active' : ''} ${item.off ? 'is-unavailable' : ''}`.trim()}
                       {...(item.to === '/chats' && !active ? { onPointerEnter: warmChats, onFocus: warmChats } : {})}
                     >
                       {active && <SlidingIndicator layoutId="nav-pill" className="nav-pill" />}
@@ -419,6 +431,13 @@ function Shell() {
                         <Icon {...ICON} />
                       </span>
                       <span className="nav-label">{item.label}</span>
+                      {item.off ? (
+                        <span className="nav-off">
+                          <CircleSlash {...ICON_SM} />
+                          {t('me:unavailable')}
+                          <span className="sr-only">: {item.off}</span>
+                        </span>
+                      ) : null}
                       {badge ? (
                         <span className={`nav-count ${item.count?.live ? 'is-live' : ''}`.trim()}>
                           {badge}
@@ -482,6 +501,7 @@ function Shell() {
               <Route path="/schedules/new" element={<ScheduleEditor />} />
               <Route path="/schedules/:id/edit" element={<ScheduleEditor />} />
               <Route path="/usage" element={<Usage />} />
+              <Route path="/me" element={<Me />} />
               {/* Connectors is a section of Settings → Connections now; its old address still lands there */}
               <Route path="/connectors" element={<Navigate to={settingsHref('connections', { section: 'connectors' })} replace />} />
               <Route path="/settings/:group?/:detail?" element={<Settings />} />
@@ -519,7 +539,7 @@ function Shell() {
             pathname={pathname}
             projectPage={projectPage}
             tabs={[home, chats, orchestrations]}
-            more={[assistant, tasks, ...serverEntry, projects, accounts, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
+            more={[assistant, tasks, ...serverEntry, projects, accounts, me, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
             start={startEntries}
             account={<AccountCard now={now} connection={connection} />}
             connection={
@@ -539,6 +559,7 @@ function Shell() {
         </Suspense>
       )}
       <CommandPalette />
+      <SignatureHost status={meshStatus.data} />
       <NotificationHost />
       <DetailHost />
     </div>

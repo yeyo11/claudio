@@ -264,7 +264,8 @@ export type MoreNote =
   | { kind: 'count'; value: number }
   | { kind: 'open'; value: number }
   | { kind: 'pending'; value: number }
-  | { kind: 'cost'; value: number | null };
+  | { kind: 'cost'; value: number | null }
+  | { kind: 'devices'; value: number };
 
 export interface MoreNotesInput {
   /** Open work items of the scope; undefined where there is no board to count */
@@ -273,6 +274,8 @@ export interface MoreNotesInput {
   schedules?: number | undefined;
   /** Null when nothing cost anything today */
   todayCost?: number | null | undefined;
+  /** The person's devices still enrolled; undefined while the mesh does not run here or the list is not read */
+  devices?: number | undefined;
 }
 
 /** Keyed by the section's path. A section with nothing known yet has no entry rather than a guess. */
@@ -283,5 +286,7 @@ export function moreNotes(input: MoreNotesInput): Record<string, MoreNote> {
   if (input.projects !== undefined) notes['/projects'] = { kind: 'count', value: input.projects };
   if (input.schedules !== undefined) notes['/schedules'] = { kind: 'count', value: input.schedules };
   if (input.todayCost !== undefined) notes['/usage'] = { kind: 'cost', value: input.todayCost };
+  // "3 devices": a bare figure beside "Tú" would say nothing
+  if (input.devices !== undefined) notes['/me'] = { kind: 'devices', value: input.devices };
   return notes;
 }

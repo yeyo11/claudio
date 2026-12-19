@@ -705,6 +705,39 @@ input.is-invalid {
   font-weight: var(--fw-strong);
 }
 
+/* A device's mark (DeviceMark, components/marks.tsx): its kind's glyph in the tile's hue, in the
+   letters' place. The same tint and ink as the letters, so it holds the same contrast in both themes */
+.monogram-glyph > svg {
+  flex: none;
+}
+
+/* A revoked device: what it was, quietened; its row says "Revocado" in words */
+.device-mark.is-revoked {
+  opacity: 0.55;
+}
+
+/* A person is round and a role is a squircle (design system, "Team"); the person using Claudio here
+   wears the brand, as the active account's avatar does, with the one ink that reads on it */
+.person-mark {
+  border-radius: 50%;
+}
+
+.person-mark.is-me {
+  background: var(--grad);
+  color: #fff;
+}
+
+/* "· miembro" beside another person's name where their text reaches a transcript: quiet, never a badge */
+.member-word {
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+}
+
+.member-word::before {
+  content: '· ';
+}
+
 /* Claudio's own mark (BrandMark in components/icons.tsx): no tile, so it reads on any surface */
 .logo-mark .logo-stop-a {
   stop-color: var(--logo-blue);
