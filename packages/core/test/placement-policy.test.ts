@@ -292,8 +292,8 @@ test('a project whose origin is public is not placed unpinned, a pin still is, a
   const audit: string[] = [];
   const probes: string[] = [];
   const devices: MyDevice[] = [
-    { device: 'f'.repeat(64), name: 'Here', self: true, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: true, fit: 'ok' },
-    { device: B_ID, name: 'B', self: false, online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 1, apiVersion: { current: 1, min: 1 }, serves: true, fit: 'ok' },
+    { device: 'f'.repeat(64), name: 'Here', self: true, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: true, fit: 'ok', kind: null },
+    { device: B_ID, name: 'B', self: false, online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 1, apiVersion: { current: 1, min: 1 }, serves: true, fit: 'ok', kind: null },
   ];
   const entry = new PlacementEntry({
     settings: settingsIn(true),
@@ -323,8 +323,8 @@ test('a device whose placement is off answers the probe with 409, which the entr
   execFileSync('git', ['init', '-q', dir]);
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', '/srv/git/app.git']);
   const devices: MyDevice[] = [
-    { device: 'f'.repeat(64), name: 'Here', self: true, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: true, fit: 'ok' },
-    { device: B_ID, name: 'B', self: false, online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 1, apiVersion: { current: 1, min: 1 }, serves: true, fit: 'ok' },
+    { device: 'f'.repeat(64), name: 'Here', self: true, online: true, sinceMs: null, lastSeenMs: null, rttMs: null, apiVersion: null, serves: true, fit: 'ok', kind: null },
+    { device: B_ID, name: 'B', self: false, online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 1, apiVersion: { current: 1, min: 1 }, serves: true, fit: 'ok', kind: null },
   ];
   const entry = new PlacementEntry({
     settings: settingsIn(true),

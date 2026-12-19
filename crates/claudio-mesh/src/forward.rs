@@ -36,7 +36,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, mpsc};
 use crate::capacity::Capacity;
 use crate::daemon::{Daemon, RpcError, endpoint_addr};
 use crate::keys::{pk_from_hex, pk_hex};
-use crate::wire::{self, Ctl, MAX_UNADMITTED_FRAME, close};
+use crate::wire::{self, Ctl, DeviceKind, MAX_UNADMITTED_FRAME, close};
 
 pub const FORWARD_ALPN: &[u8] = b"claudio-mesh/forward/1";
 
@@ -343,6 +343,7 @@ fn sanitize_error(f: &Frame) -> Frame {
 pub struct PeerStatus {
     pub api: Option<ApiRange>,
     pub capacity: Option<Capacity>,
+    pub kind: Option<DeviceKind>,
 }
 
 /// Who asked: the device the handshake proved and its admission checked, and its person.
@@ -419,6 +420,8 @@ pub struct Forwarding {
     pending: Mutex<HashMap<String, Incoming>>,
     next: AtomicU64,
     capacity: Mutex<Option<Capacity>>,
+    /// This device's kind, as its core said it (`presence.setKind`)
+    kind: Mutex<Option<DeviceKind>>,
     /// Bumped whenever this device's status changes, so each session sends it once more
     seq: AtomicU64,
     peers: Mutex<HashMap<String, PeerStatus>>,
@@ -437,6 +440,7 @@ impl Forwarding {
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             capacity: Mutex::new(None),
+            kind: Mutex::new(None),
             seq: AtomicU64::new(1),
             peers: Mutex::new(HashMap::new()),
         }
@@ -487,7 +491,17 @@ impl Forwarding {
     pub fn status_frame(&self) -> Ctl {
         let api = self.serving.lock().unwrap().as_ref().map(|s| s.api);
         let capacity = self.capacity.lock().unwrap().clone();
-        Ctl::Status { api, capacity }
+        let kind = *self.kind.lock().unwrap();
+        Ctl::Status { api, capacity, kind }
+    }
+
+    /// This device's kind, sent to my other devices with the next heartbeat when it changed.
+    pub fn set_kind(&self, kind: DeviceKind) {
+        let mut k = self.kind.lock().unwrap();
+        if *k != Some(kind) {
+            *k = Some(kind);
+            self.seq.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     pub fn report_capacity(&self, c: Capacity) {
@@ -495,9 +509,9 @@ impl Forwarding {
         self.seq.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn set_peer_status(&self, device: &str, api: Option<ApiRange>, capacity: Option<Capacity>) {
-        let capacity = capacity.filter(Capacity::plausible);
-        self.peers.lock().unwrap().insert(device.to_string(), PeerStatus { api, capacity });
+    pub fn set_peer_status(&self, device: &str, s: PeerStatus) {
+        let capacity = s.capacity.filter(Capacity::plausible);
+        self.peers.lock().unwrap().insert(device.to_string(), PeerStatus { capacity, ..s });
     }
 
     pub fn peer_status(&self, device: &str) -> PeerStatus {

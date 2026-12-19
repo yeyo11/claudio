@@ -2,7 +2,7 @@
  * The Me page's decisions from the mesh's answers, pure so they are tested without a browser
  * (test/me-page.test.tsx). The words live in `locales/*\/me.json`; these say which ones apply.
  */
-import type { MeshDevice, MeshProfileItemView, MeshProfileOutcome, MeshStatus, MeshUnavailableReason, MyDevice, MyDeviceFit } from '@claudio/shared';
+import type { EnrolTakes, MeshDevice, MeshDeviceKind, MeshProfileItemView, MeshProfileOutcome, MeshStatus, MeshUnavailableReason, MyDevice, MyDeviceFit } from '@claudio/shared';
 
 /** Why the mesh does not run here, in the keys of `me.json`'s `off.*`; null while it runs or starts */
 export type MeshOff = MeshUnavailableReason | 'stopped';
@@ -60,6 +60,11 @@ export function fitOf(device: MeshDevice, mine: readonly MyDevice[] | undefined)
   return fit === 'device-too-old' || fit === 'this-too-old' ? fit : null;
 }
 
+/** What kind of machine a device said it is, from `/me/devices`; `unknown` (the generic screen) until it says */
+export function kindOf(device: MeshDevice, mine: readonly MyDevice[] | undefined): MeshDeviceKind | 'unknown' {
+  return mine?.find((d) => d.device === device.device)?.kind ?? 'unknown';
+}
+
 /** The names of the devices that hold the person key, for "do it from X" on a device without it */
 export function keyHolders(devices: readonly MeshDevice[]): string[] {
   return devices.filter((d) => !d.revoked && d.holdsPersonKey && !d.self).map((d) => d.name);
@@ -115,6 +120,14 @@ export function profileCut(items: readonly MeshProfileItemView[]): number {
 }
 
 /** The kinds a new device takes by default (docs/mesh-profile.md, "Switches"), and how many items of each this device has */
+/**
+ * Step 2's two switches as the five the daemon hands the new device (decision 1.8 A): the tools are
+ * its plugins and MCP servers, the settings Claude Code's (with its user files) and Claudio's
+ */
+export function takesOf(choice: { tools: boolean; settings: boolean }): EnrolTakes {
+  return { plugins: choice.tools, mcpServers: choice.tools, userFiles: choice.settings, settings: choice.settings, claudioSettings: choice.settings };
+}
+
 export function takesByDefault(items: readonly MeshProfileItemView[] | undefined): { tools: number | null; settings: number | null; secrets: number | null } {
   if (!items) return { tools: null, settings: null, secrets: null };
   const count = (kinds: string[]) => items.filter((item) => kinds.includes(item.kind)).length;

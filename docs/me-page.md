@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T13:00:00Z
-updated_at: 2026-12-19T13:00:00Z
+updated_at: 2026-12-19T23:30:00Z
 tags:
     - mesh
     - people
@@ -66,10 +66,13 @@ new device), revoked, enrolled. An enrolled device shows two columns that become
   brings step 1 back with the tries left ("Te quedan 2 intentos"); the third refuses the request.
 - **The person key** (1.4 A): a switch "Puede vincular y revocar dispositivos", off by default, sends
   `withPersonKey`.
-- **What it takes** (1.8 A) is step 2 of the approve dialog: plugins and MCP servers (with how many
-  this device has), Claude Code's and Claudio's settings, and secrets, which are switched on one by one
-  on the new device. These are the defaults every new device starts with
-  ([mesh-profile.md](mesh-profile.md#switches)); see Known gaps.
+- **What it takes** (1.8 A) is step 2 of the approve dialog: a switch for plugins and MCP servers
+  (with how many this device has) and one for Claude Code's and Claudio's settings, both on by
+  default, and secrets, which are switched on one by one on the new device. Approve sends the choice as
+  `takes` (`plugins` and `mcpServers` from the first switch, `userFiles`, `settings` and
+  `claudioSettings` from the second; `takesOf` in `apps/web/src/lib/me-model.ts`); the daemon hands it
+  to the new device with its certificate, and it becomes that device's first switches
+  ([mesh-profile.md](mesh-profile.md#switches)). The person changes them later on the new device's "Tú".
 
 ## Revoking and deleting
 
@@ -116,7 +119,16 @@ In `packages/ui/src/components/marks.tsx`, restyling `Monogram` (which gained a 
 
 - **`DeviceMark`** (X1 C): the device's kind glyph inside the monogram tile, tinted by the device's hue
   (`markHue(id)`, one of `MARK_HUES`, never a status hue; Servers' colour tokens are the same palette).
-  The glyph replaces the initials, so the name always goes beside it. `revoked` dims it.
+  The glyph replaces the initials, so the name always goes beside it. `revoked` dims it. Every row
+  takes its kind from `GET /me/devices` (`kind`, `kindOf` in `me-model.ts`), this device's included:
+  `desktop`, `laptop` or `server` as each device's core detected it (below); a device that never said
+  (an older Claudio) and a revoked one are drawn as the generic screen.
+- **A device's kind** is detected by its own core (`detectDeviceKind`,
+  `packages/core/src/mesh/device-kind.ts`): `CLAUDIO_DEVICE_KIND` (`desktop`, `laptop`, `server`)
+  first; else the headless profile is a server, a Linux machine with a battery
+  (`/sys/class/power_supply/*/type`) a laptop, the desktop app or any machine with a display a desktop,
+  and a Linux machine with neither a server. It is said to the daemon (`presence.setKind`) and travels
+  with the device's presence status ([mesh-daemon.md](mesh-daemon.md#transport-and-presence)).
 - **`PersonMark`** (X2 B): a round monogram in the person's hue; `me` puts it on the brand gradient, one
   of the screen's two gradient surfaces. **`MemberWord`** is the quiet "· miembro" that follows another
   person's name where their text reaches a transcript; it is built here and used by the shared-project
@@ -133,7 +145,11 @@ entrada, and "Tú". Strings are in the `me` namespace (`apps/web/src/i18n/locale
 
 - `apps/web/test/me-page.test.tsx`: the screen of each status, the mesh-off reasons and when Check
   again is offered, the device list with its fold, a device without the key, presence and version gap,
-  the profile's order and fold, the code boxes, the words of each signature kind, and the marks.
+  every device's kind from `/me/devices`, the profile's order and fold, step 2's switches as the five
+  kinds, the code boxes, the words of each signature kind, and the marks.
+- `packages/core/test/mesh-device-kind.test.ts`: the detection, the battery, `takes` checked and
+  filled in, and over the fake daemon the approval carrying it and `GET /me/devices` with a kind for
+  every device.
 - `packages/core/test/mesh-forget-device.test.ts`: a device still enrolled is refused, a revoked one is
   deleted from every list and kept as a row, an unknown id is refused.
 - `apps/api/test/me.test.ts`: the new route answers `503 mesh-unavailable` without a daemon, refuses a
@@ -141,18 +157,12 @@ entrada, and "Tú". Strings are in the `me` namespace (`apps/web/src/i18n/locale
 - `e2e/specs/me-page.spec.mjs`, over the fake daemon `packages/core/test/fixtures/fake-mesh-daemon.mjs`
   (a peer with `CLAUDIO_MESH_BIN` and a vault key): the mesh-off state on the main wrapper; on the peer,
   creating the person and the recovery file with its signature, linking a device (a wrong code, then
-  the right one, step 2, the enrolment signature), revoking it with a reason, deleting it from the
+  the right one, step 2 with the tools switched off, the enrolment signature, the new device drawn as a
+  laptop), revoking it with a reason, deleting it from the
   list, and a rename whose signature is refused.
 
 ## Known gaps
 
-- **What a new device takes is shown, not chosen.** Step 2 of the approve dialog lists the defaults a
-  new device starts with; the switches are the new device's own (`PUT /me/profile/switches` there), and
-  nothing carries the approver's choice to it yet: the daemon would have to put the answers in the
-  enrolment, or the new device ask the approver after `completed`. Until then the person changes them
-  on the new device's "Tú".
-- **A device's kind** is known only for this device (the desktop app draws a screen); the others have
-  not said, so their mark is the generic screen. The daemon's presence would have to carry it.
 - **The advanced network settings** (binary path, relay, bind; question 1.9) are not decided and not
   on the page; `PUT /me/settings` still sets them.
 - Whether a recovery file exists is not known (nothing keeps it), so the page never says "no recovery

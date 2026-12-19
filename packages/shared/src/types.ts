@@ -9368,7 +9368,29 @@ export interface ApproveEnrolRequest {
   withPersonKey?: boolean;
   /** A lost device this one replaces: it is revoked by the same approval */
   replaces?: string;
+  /**
+   * What the new device takes from the person's profile, chosen in step 2 (decision 1.8 A): its
+   * first switches. A kind left out is taken, as on any new device; secrets are switched on one by
+   * one on the new device
+   */
+  takes?: Partial<EnrolTakes>;
 }
+
+/** The profile's kinds a new device takes, one switch each (docs/mesh-profile.md, "Switches") */
+export interface EnrolTakes {
+  plugins: boolean;
+  mcpServers: boolean;
+  userFiles: boolean;
+  settings: boolean;
+  claudioSettings: boolean;
+}
+
+/**
+ * What kind of machine a device is, as its own core detected it: `server` for the headless profile
+ * or a machine with no display, `laptop` where Linux sees a battery, `desktop` otherwise;
+ * `CLAUDIO_DEVICE_KIND` overrides it. It draws the device's mark
+ */
+export type MeshDeviceKind = 'desktop' | 'laptop' | 'server';
 
 /** `POST /devices/enrol/deny` */
 export interface DenyEnrolRequest {
@@ -9519,6 +9541,8 @@ export interface MyDevice {
   /** Its core serves forwarded requests: the gateway can reach it */
   serves: boolean;
   fit: MyDeviceFit;
+  /** What kind of machine it is, as it said; null while it never said (an older Claudio) */
+  kind: MeshDeviceKind | null;
 }
 
 /** How one device answered an aggregated view: `off` is never waited on */
