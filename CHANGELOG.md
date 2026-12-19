@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.3](https://github.com/yeyo11/claudio/compare/v0.21.2...v0.21.3) (2026-12-19)
+
+
+### Bug fixes
+
+* **core:** a chat at its limit moves or waits even while its last CLI winds down, and a restart cannot lose the decision ([#288](https://github.com/yeyo11/claudio/issues/288)) ([a3f8d6f](https://github.com/yeyo11/claudio/commit/a3f8d6fa3083cd01c9b878923379ec3b868539fb))
+
 ## [0.21.2](https://github.com/yeyo11/claudio/compare/v0.21.1...v0.21.2) (2026-12-17)
 
 
