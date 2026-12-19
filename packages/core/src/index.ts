@@ -74,6 +74,7 @@ import type {
   ReviewRound,
   RelaunchOrchestrationRequest,
   WorkflowDefinition,
+  ForYouPage,
   WorkItem,
   WorkItemRef,
   WorkItemCause,
@@ -122,6 +123,9 @@ import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
 import { MeshHost } from './mesh-host.ts';
 import { SharedProjects } from './shared-projects.ts';
+import { SharedMemory } from './shared-memory.ts';
+import { IntakeService } from './intake.ts';
+import { forYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
 import { claudioDocuments, cliExec, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
@@ -384,7 +388,10 @@ export { OrchestrationPullRequestError } from './orchestration-pull-requests.ts'
 export { projectExportFilename, projectToJson, projectToMarkdown } from './project-export.ts';
 export { Db, MAX_AUDIT_PATH } from './db.ts';
 export { WorkItemError, type SharedItemSnapshot, type SharedItemsPolicy, type WorkItemCommentContext } from './work-items.ts';
-export { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
+export { SharedMemory, type SharedMemoryOptions } from './shared-memory.ts';
+export { DEFAULT_APPROVAL_RULE, DEFAULT_INTAKE_POLICY, SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
+export { IntakeService, isAssigned, type IntakeArrival, type IntakeOutcome, type IntakeServiceOptions } from './intake.ts';
+export { FOR_YOU_PAGE, FOR_YOU_PAGE_MAX, forYou, type ForYouOptions } from './for-you.ts';
 export { MeshTrackerSync, type MeshTrackersOptions } from './trackers/mesh-bridge.ts';
 export { isTrackerSyncPost, OWNER_RENEW_MS, OWNER_STALE_MS, TRACKER_SYNC_MARK } from './trackers/mesh-sync.ts';
 export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
@@ -424,6 +431,10 @@ interface OverviewChats {
 
 /** How long a shutdown waits for what it ended to write its last rows before the database closes: past a chat's stop grace */
 const SHUTDOWN_GRACE_MS = 8_000;
+/** A memory search ref that names a journal entry */
+const JOURNAL_REF = 'journal:';
+/** What a superseded decision keeps of its score: still found, below what holds (docs/mesh-shared-memory.md) */
+const SUPERSEDED_WEIGHT = 0.25;
 /** How often an idle account's usage cache is read again */
 const ACCOUNTS_CACHE_MS = 5 * 60_000;
 /** A burst of account changes (a refresh reads every account in turn) is one `accounts.changed` */
@@ -563,6 +574,10 @@ export class Core {
   readonly mesh: MeshHost;
   /** Projects shared with other people through the mesh, their boards kept equal to the shared log (docs/mesh-shared-projects.md) */
   readonly sharedProjects: SharedProjects;
+  /** What this person's Claudio does with a shared project's item assigned to them (plan §3.1) */
+  readonly intake: IntakeService;
+  /** A shared project's journal as the project's shared memory, with its approvals (docs/mesh-shared-memory.md) */
+  readonly sharedMemory: SharedMemory;
   /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
   readonly meshCoordination: MeshCoordination;
   /** A shared project's trackers: who syncs them, and their issues as fields of the shared items (docs/mesh-trackers.md) */
@@ -1302,6 +1317,8 @@ export class Core {
       decisions: this.decisions,
       // Built with the mesh, below: nothing writes an item before the constructor ends
       shared: (projectId) => this.sharedProjects.policy(projectId),
+      sharedIds: (ids) => this.sharedProjects.sharedIds(ids),
+      person: () => this.mesh.status.identity?.person ?? null,
     });
     this.documents = new DocumentService({
       items: this.workItems,
@@ -1334,6 +1351,11 @@ export class Core {
       lessons: (projectId) => this.lessonSection(projectId, 'handoff'),
       // Built just below: only a flow run's handoff calls it, never the constructor
       search: (query) => this.memoryIndex.search(query),
+      // Built with the shared projects, further down: only reads and writes of entries call it
+      shared: {
+        memoryPolicy: (projectId) => this.sharedMemory.memoryPolicy(projectId),
+        sharedEntryIds: (ids) => this.sharedMemory.sharedEntryIds(ids),
+      },
       sources: (id) =>
         this.workItems
           .links(id)
@@ -1963,6 +1985,27 @@ export class Core {
       beforeLeave: (projectId, meshProject) => this.meshTrackerSync?.beforeLeave(projectId, meshProject) ?? Promise.resolve(),
     });
     this.sharedProjects.start();
+    this.intake = new IntakeService({
+      db: this.db,
+      shared: this.sharedProjects,
+      items: this.workItems,
+      observe: (listener) => this.events.observe(listener),
+      person: () => this.mesh.status.identity?.person ?? null,
+      admitToFlow: (itemId) => this.flow.admit(itemId),
+      startAgent: async (itemId, agent) => {
+        await this.workOnItem(itemId, undefined, { agent });
+      },
+      log: (message) => console.warn(message),
+    });
+    this.intake.start();
+    this.sharedMemory = new SharedMemory({
+      db: this.db,
+      shared: this.sharedProjects,
+      journal: this.journal,
+      observe: (listener) => this.events.observe(listener),
+      log: (message) => console.warn(message),
+    });
+    this.sharedMemory.start();
     this.meshTrackerSync = new MeshTrackerSync({
       shared: this.sharedProjects,
       mesh: this.mesh,
@@ -2436,21 +2479,44 @@ export class Core {
   searchMemory(query: { q?: unknown; levels?: unknown; kinds?: unknown; limit?: unknown; itemId?: unknown }, projectId?: string): MemorySearchResult {
     if (projectId !== undefined) this.requireProject(projectId);
     if (query.itemId !== undefined && typeof query.itemId !== 'string') throw new MemorySearchError('itemId must be the id of a work item');
-    return this.memoryIndex.search({
-      q: typeof query.q === 'string' ? query.q : '',
-      projectId: projectId ?? null,
-      levels: listParam(query.levels) as MemorySearchQuery['levels'],
-      kinds: listParam(query.kinds) as MemorySearchQuery['kinds'],
-      limit: query.limit === undefined || query.limit === '' ? undefined : Number(query.limit),
-      itemId: query.itemId || null,
+    return this.markMemory(
+      this.memoryIndex.search({
+        q: typeof query.q === 'string' ? query.q : '',
+        projectId: projectId ?? null,
+        levels: listParam(query.levels) as MemorySearchQuery['levels'],
+        kinds: listParam(query.kinds) as MemorySearchQuery['kinds'],
+        limit: query.limit === undefined || query.limit === '' ? undefined : Number(query.limit),
+        itemId: query.itemId || null,
+      }),
+    );
+  }
+
+  /**
+   * The journal's say on a search (docs/mesh-shared-memory.md): each journal hit carries its entry's
+   * status and whether a teammate wrote it, and a superseded decision is ranked down, so an agent does
+   * not act on a reversed choice. The index itself knows only the text.
+   */
+  private markMemory(result: MemorySearchResult): MemorySearchResult {
+    const ids = result.hits.flatMap((h) => (h.ref.startsWith(JOURNAL_REF) ? [h.ref.slice(JOURNAL_REF.length)] : []));
+    const marks = this.journal.marks(ids);
+    if (!marks.size) return result;
+    const hits = result.hits.map((hit) => {
+      const mark = hit.ref.startsWith(JOURNAL_REF) ? marks.get(hit.ref.slice(JOURNAL_REF.length)) : undefined;
+      if (!mark) return hit;
+      return { ...hit, status: mark.status, teammate: mark.teammate, score: mark.status === 'superseded' ? hit.score * SUPERSEDED_WEIGHT : hit.score };
     });
+    // Stable: equal scores keep the index's order
+    hits.sort((a, b) => b.score - a.score);
+    return { ...result, hits };
   }
 
   /** `GET /memory/entries/:ref`: one whole entry of the memory index */
   memoryEntry(ref: string): MemoryEntry {
     const entry = this.memoryIndex.get(ref);
     if (!entry) throw new NotFoundError('memory entry not found');
-    return entry;
+    if (!ref.startsWith(JOURNAL_REF)) return entry;
+    const mark = this.journal.marks([ref.slice(JOURNAL_REF.length)]).get(ref.slice(JOURNAL_REF.length));
+    return mark ? { ...entry, status: mark.status, teammate: mark.teammate } : entry;
   }
 
   async memoryOverview(): Promise<MemoryProjectSummary[]> {
@@ -3637,6 +3703,27 @@ export class Core {
   }
 
   /** The item, after the same check on the project it belongs to. Reads of a removed project's items still work. */
+  /**
+   * `GET /for-you`: what waits for the person across every project, shared or not: assigned to them,
+   * waiting for their decision or review, or mentioning them (docs/mesh-shared-projects.md, "For you").
+   */
+  forYou(query: { limit?: unknown; cursor?: unknown } = {}): ForYouPage {
+    return forYou(
+      {
+        db: this.db,
+        items: this.workItems,
+        projectName: (projectId) => this.projectStore.get(projectId)?.name ?? null,
+        isShared: (projectId) => this.sharedProjects.isShared(projectId),
+        person: () => this.mesh.status.identity?.person ?? null,
+        names: () => {
+          const name = this.mesh.status.identity?.personName?.trim() ?? '';
+          return name ? [name, name.split(/\s+/)[0] ?? name] : [];
+        },
+      },
+      query,
+    );
+  }
+
   async workItemAccess(itemId: string, access: 'read' | 'write'): Promise<WorkItem> {
     const item = this.workItems.find(itemId);
     if (!item) throw new WorkItemError('work item not found', 404);
@@ -3816,7 +3903,7 @@ export class Core {
    * again after), prompted with the item. The chat is linked in the tick it is spawned, before any
    * of its output can arrive, so the item follows it from its very first status.
    */
-  async workOnItem(itemId: string, request?: WorkOnWorkItemRequest): Promise<WorkOnWorkItemResult> {
+  async workOnItem(itemId: string, request?: WorkOnWorkItemRequest, as?: { agent: string }): Promise<WorkOnWorkItemResult> {
     const item = await this.workItemAccess(itemId, 'write');
     const record = this.requireProject(item.projectId);
     this.checkWorkable(item);
@@ -3829,7 +3916,8 @@ export class Core {
       this.workItems.setWorktree(itemId, { worktree: place.worktree, branch: place.branch });
     }
     const linked: { link?: WorkItemLink } = {};
-    const chat = await this.chats.create({ ...options, prompt: workItemPrompt(item), cwd: place?.cwd ?? record.path }, (started) => {
+    // `as`: the agent an intake starts the chat as (plan §3.1), checked against the folder's agents like any chat's
+    const chat = await this.chats.create({ ...options, ...(as ? { agent: as.agent } : {}), prompt: workItemPrompt(item), cwd: place?.cwd ?? record.path }, (started) => {
       try {
         linked.link = this.workItems.link(itemId, { kind: 'chat', role: 'work', chatId: started.id });
       } catch (err) {
@@ -4453,6 +4541,8 @@ export class Core {
     // The claims are released first, while the daemon still runs
     const mesh = this.meshCoordination
       .stop()
+      .then(() => this.intake.stop())
+      .then(() => this.sharedMemory.stop())
       .then(() => this.meshTrackerSync?.stop())
       .then(() => this.sharedProjects.stop())
       .then(() => this.mesh.stop());

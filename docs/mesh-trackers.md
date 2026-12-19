@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T01:00:00Z
-updated_at: 2026-12-19T06:00:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -85,6 +85,14 @@ double-sync, and its credentials are the only ones used.
   of its issue that follows. On other devices an op with that tag is written into the rows as
   Claudio's own act (`system`, with the member's `person`) only when its author is the tracker's
   current sync owner (`trackerAuthor`); anyone else's is an agent's.
+- **The owner's intake policy** ([mesh-shared-projects.md](mesh-shared-projects.md#intake)) judges an
+  import as the importing person's own create: the import route is a person's (a chat's token is
+  refused), so the `tracker:` tag is attribution, not an agent. The daemon leaves that tag out of the
+  `agents` rule (`op::by_agent`), and the core checks the import as a person's create first. So an
+  import counts where agents may not create, is refused where the policy leaves its person out (the
+  sync owner who may not create cannot import), and arrives assigned as the policy says, to every
+  person named. On the other devices it is Claudio's act (`system`), so an `agent` or `flow` intake
+  takes it as it takes a person's assignment.
 - What the owner later learns from the tracker (each sync's outcome) is an `item.set` of the issue's
   field, tagged the same way.
 

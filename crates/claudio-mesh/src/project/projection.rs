@@ -11,18 +11,30 @@
 //! - **Comments, posts and messages** are append-only, ordered by clock.
 //! - **Claims** are last-writer-wins per item, device and chat between `claim` and `release`; their
 //!   expiry is shown, not applied, so the projection does not depend on the time it is read.
+//! - **Milestones** are last-writer-wins per field, as items are; **intakes** last-writer-wins per
+//!   person.
+//! - **Memory entries** (plan §6.2) are never edited. A decision or a memory entry is `approved` once
+//!   as many approvers as the rule at its entry asks for have approved it, its author counting when
+//!   they are one; `proposed` until then. A note needs no approval. An approved decision that
+//!   `supersedes` another marks that one `superseded`. All of it is worked out when read, from the
+//!   set of approvals held, so the order they came in does not matter.
 //! - **Validation when applied** ([`verdict`]): an op counts only if its person was a member at the
-//!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done. An
-//!   authentic op that fails is kept in the log and left out here. After its person's removal, an op
-//!   counts within the heads the removal recorded, or at most [`MAX_PAST_HEADS`] past one of them
-//!   with a clock before the removal's.
+//!   membership entry it names, with a role that writes, and, for an agent's op, did not set Done nor
+//!   an intake nor write or approve memory. An `item.create` also follows the owner's intake policy at
+//!   that entry, and an `entry.approve` the approval rule there. An authentic
+//!   op that fails is kept in the log and left out here. After its person's removal, an op counts
+//!   within the heads the removal recorded, or at most [`MAX_PAST_HEADS`] past one of them with a
+//!   clock before the removal's.
+//! - **Assignment on arrival.** An effective `item.create` without assignees is given the ones the
+//!   policy at its entry names, as a write of the create itself (its clock, its author), so every
+//!   replica assigns it alike.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
 use super::hlc::Hlc;
-use super::members::Chain;
+use super::members::{Arrival, Chain, Writer};
 use super::op::{Body, Op};
 
 /// Two writes of one field this close are a conflict the person sees
@@ -62,15 +74,13 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
     };
     let st = chain.standing(&op.person.0, pos);
     let Some(role) = st.role else { return Verdict::Excluded("not-a-member") };
-    if let Some(rm) = st.removal_after {
-        let head = rm.heads.get(&op.device.0).copied();
-        let seen = head.is_some_and(|h| op.seq <= h);
-        // Past the head: only on a device the owner had seen, a bounded number of ops, each with a
-        // clock before the removal's. A device the owner never saw gets no window at all.
-        let in_flight = head.is_some_and(|h| op.seq <= h.saturating_add(MAX_PAST_HEADS)) && op.at < rm.at;
-        if !seen && !in_flight {
-            return Verdict::Excluded("after-removal");
-        }
+    let writer = writer_of(op);
+    // Past the head: only on a device the owner had seen, a bounded number of ops, each with a clock
+    // before the removal's. A device the owner never saw gets no window at all.
+    if let Some(rm) = st.removal_after
+        && !rm.before(writer.device, writer.seq, writer.at)
+    {
+        return Verdict::Excluded("after-removal");
     }
     if !role.writes() {
         return Verdict::Excluded("viewer");
@@ -78,7 +88,53 @@ pub fn verdict(op: &Op, chain: &Chain) -> Verdict {
     if op.chat.is_some() && op.sets_done() {
         return Verdict::Excluded("done-by-a-chat");
     }
-    Verdict::Effective
+    match &op.body {
+        Body::Intake { .. } if op.chat.is_some() => Verdict::Excluded("intake-by-a-chat"),
+        // Nothing an agent proposes enters shared memory until a person approves it (plan §6.2): an
+        // agent's proposal stays on its device, and the person who approves it writes the entry
+        Body::EntryCreate { .. } if op.chat.is_some() => Verdict::Excluded("memory-by-a-chat"),
+        Body::EntryApprove { .. } if op.chat.is_some() => Verdict::Excluded("approval-by-a-chat"),
+        Body::EntryApprove { .. } => {
+            if chain.approval_for(pos, &writer).may_approve(&op.person.0, chain.owner()) {
+                Verdict::Effective
+            } else {
+                Verdict::Excluded("not-an-approver")
+            }
+        }
+        Body::ItemCreate { .. } => {
+            let policy = chain.policy_for(pos, &writer);
+            if !policy.agents && super::op::by_agent(op.chat.as_deref()) {
+                return Verdict::Excluded("intake-agents");
+            }
+            if !policy.may_create(&op.person.0, chain.owner()) {
+                return Verdict::Excluded("intake-closed");
+            }
+            Verdict::Effective
+        }
+        _ => Verdict::Effective,
+    }
+}
+
+/// The assignees an item created by `op` without any is given on arrival, by the policy at the
+/// entry the op names: only members there, in the policy's order.
+fn arrival_assignees(op: &Op, chain: &Chain) -> Vec<String> {
+    let Some(pos) = chain.position_of(&op.members.0) else { return Vec::new() };
+    match chain.policy_for(pos, &writer_of(op)).arrival {
+        Arrival::Nobody => Vec::new(),
+        Arrival::Creator => vec![op.person.0.clone()],
+        Arrival::People(list) => {
+            list.into_iter().filter(|p| chain.standing(&p.0, pos).role.is_some()).map(|p| p.0).collect()
+        }
+    }
+}
+
+fn writer_of(op: &Op) -> Writer<'_> {
+    Writer { device: &op.device.0, seq: op.seq, at: op.at }
+}
+
+/// Whether an `item.create`'s fields name at least one assignee.
+fn names_assignees(fields: &[(String, String)]) -> bool {
+    fields.iter().any(|(f, v)| f == "assignees" && parse(v).as_array().is_some_and(|l| !l.is_empty()))
 }
 
 /// The order of last-writer-wins and of every list: clock, then device, then op id.
@@ -115,6 +171,76 @@ struct ItemAcc {
     comments: BTreeMap<Key, (Author, String)>,
 }
 
+#[derive(Clone, Debug, Default)]
+struct MilestoneAcc {
+    created: Option<(Key, Author)>,
+    /// The winning write of each field
+    fields: BTreeMap<String, (Key, String)>,
+}
+
+#[derive(Clone, Debug)]
+struct IntakeReg {
+    key: Key,
+    mode: String,
+    agent: Option<String>,
+    device: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct EntryMade {
+    key: Key,
+    author: Author,
+    fields: Vec<(String, String)>,
+    /// The author is an approver at the entry their op names: writing it is their approval
+    approves: bool,
+    /// Approvals the rule there asks for
+    required: u8,
+}
+
+#[derive(Clone, Debug, Default)]
+struct EntryAcc {
+    created: Option<EntryMade>,
+    /// Each approver's first approval
+    approvals: BTreeMap<String, (Key, Author)>,
+}
+
+impl EntryAcc {
+    fn field(&self, f: &str) -> Option<Value> {
+        let made = self.created.as_ref()?;
+        made.fields.iter().find(|(k, _)| k == f).map(|(_, v)| parse(v))
+    }
+
+    fn kind(&self) -> Option<String> {
+        self.field("kind").and_then(|v| v.as_str().map(str::to_string))
+    }
+
+    /// Who approved it, oldest first: its author when they approve, then every other approver
+    fn approvers(&self) -> Vec<(&Key, &Author)> {
+        let Some(made) = &self.created else { return Vec::new() };
+        let mut out: Vec<(&Key, &Author)> = Vec::new();
+        if made.approves {
+            out.push((&made.key, &made.author));
+        }
+        let mut rest: Vec<(&Key, &Author)> = self
+            .approvals
+            .iter()
+            .filter(|(person, _)| !(made.approves && **person == made.author.person))
+            .map(|(_, (k, a))| (k, a))
+            .collect();
+        rest.sort_by(|a, b| a.0.cmp(b.0));
+        out.extend(rest);
+        out
+    }
+
+    fn approved(&self) -> bool {
+        match &self.created {
+            None => false,
+            Some(_) if self.kind().as_deref() == Some("note") => true,
+            Some(made) => self.approvers().len() >= usize::from(made.required),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct ClaimReg {
     key: Key,
@@ -127,6 +253,11 @@ pub struct Projection {
     channel: BTreeMap<Key, (Author, String)>,
     messages: BTreeMap<Key, (Author, String, Option<String>, String)>,
     claims: BTreeMap<(String, String, Option<String>), ClaimReg>,
+    milestones: BTreeMap<String, MilestoneAcc>,
+    /// Per person
+    intake: BTreeMap<String, IntakeReg>,
+    /// The project's memory entries, by id
+    entries: BTreeMap<String, EntryAcc>,
     pub effective: usize,
     pub excluded: usize,
     pub waiting: usize,
@@ -138,8 +269,9 @@ fn parse(v: &str) -> Value {
 
 impl Projection {
     /// Counts an op under its verdict, and applies it when it is effective. Returns the item it
-    /// changed, if any.
-    pub fn apply(&mut self, op: &Op, id: &str, v: Verdict) -> Option<String> {
+    /// changed, if any. `chain` is what the verdict was reached against: an item's assignees on
+    /// arrival follow its policy.
+    pub fn apply(&mut self, op: &Op, id: &str, v: Verdict, chain: &Chain) -> Option<String> {
         match v {
             Verdict::Effective => self.effective += 1,
             Verdict::Excluded(_) => {
@@ -168,6 +300,13 @@ impl Projection {
                     write(acc, f, v.clone());
                 }
                 write(acc, "rank", json!(rank).to_string());
+                if !names_assignees(fields) {
+                    let people = arrival_assignees(op, chain);
+                    // Under the create's own key: it replaces an empty list the create wrote
+                    if !people.is_empty() {
+                        write(acc, "assignees", json!(people).to_string());
+                    }
+                }
                 Some(id.to_string())
             }
             Body::ItemSet { item, field, value } => {
@@ -202,7 +341,148 @@ impl Projection {
                 self.messages.insert(key, (author, to.0.clone(), to_chat.clone(), text.clone()));
                 None
             }
+            Body::MilestoneCreate { fields } => {
+                let acc = self.milestones.entry(id.to_string()).or_default();
+                acc.created = Some((key.clone(), author));
+                for (f, v) in fields {
+                    Self::set_milestone(acc, f, &key, v);
+                }
+                None
+            }
+            Body::MilestoneSet { milestone, field, value } => {
+                let acc = self.milestones.entry(milestone.0.clone()).or_default();
+                Self::set_milestone(acc, field, &key, value);
+                None
+            }
+            Body::EntryCreate { fields } => {
+                let rule = chain
+                    .position_of(&op.members.0)
+                    .map(|pos| chain.approval_for(pos, &writer_of(op)))
+                    .unwrap_or_default();
+                let approves = rule.may_approve(&op.person.0, chain.owner());
+                self.entries.entry(id.to_string()).or_default().created = Some(EntryMade {
+                    key,
+                    author,
+                    fields: fields.clone(),
+                    approves,
+                    required: rule.required,
+                });
+                None
+            }
+            Body::EntryApprove { entry } => {
+                let acc = self.entries.entry(entry.0.clone()).or_default();
+                match acc.approvals.get(&op.person.0) {
+                    Some((old, _)) if *old <= key => {}
+                    _ => {
+                        acc.approvals.insert(op.person.0.clone(), (key, author));
+                    }
+                }
+                None
+            }
+            Body::Intake { mode, agent, device } => {
+                let reg = IntakeReg {
+                    key,
+                    mode: mode.clone(),
+                    agent: agent.clone(),
+                    device: device.as_ref().map(|d| d.0.clone()),
+                };
+                match self.intake.get(&op.person.0) {
+                    Some(old) if old.key >= reg.key => {}
+                    _ => {
+                        self.intake.insert(op.person.0.clone(), reg);
+                    }
+                }
+                None
+            }
         }
+    }
+
+    fn set_milestone(acc: &mut MilestoneAcc, field: &str, key: &Key, value: &str) {
+        match acc.fields.get(field) {
+            Some((old, _)) if old >= key => {}
+            _ => {
+                acc.fields.insert(field.to_string(), (key.clone(), value.to_string()));
+            }
+        }
+    }
+
+    /// Whether a memory entry was written by an op that counts.
+    pub fn has_entry(&self, entry: &str) -> bool {
+        self.entries.get(entry).is_some_and(|a| a.created.is_some())
+    }
+
+    /// A memory entry's kind, once it was written by an op that counts.
+    pub fn entry_kind(&self, entry: &str) -> Option<String> {
+        self.entries.get(entry).and_then(EntryAcc::kind)
+    }
+
+    /// The project's memory entries as JSON, in the order they were written, each with its status.
+    fn entries_json(&self) -> Vec<Value> {
+        // An approved decision supersedes the decision it names
+        let mut superseded: BTreeMap<&str, Vec<(&Key, &str)>> = BTreeMap::new();
+        for (id, acc) in &self.entries {
+            let Some(made) = &acc.created else { continue };
+            if acc.kind().as_deref() != Some("decision") || !acc.approved() {
+                continue;
+            }
+            if let Some(Value::String(old)) = acc.field("supersedes")
+                && old != *id
+                && self.entry_kind(&old).as_deref() == Some("decision")
+            {
+                let (k, _) = self.entries.get_key_value(old.as_str()).expect("checked above");
+                superseded.entry(k.as_str()).or_default().push((&made.key, id.as_str()));
+            }
+        }
+        let mut out: Vec<(&Key, Value)> = self
+            .entries
+            .iter()
+            .filter_map(|(id, acc)| {
+                let made = acc.created.as_ref()?;
+                let note = acc.kind().as_deref() == Some("note");
+                let by = superseded.get(id.as_str()).map(|l| {
+                    let mut l = l.clone();
+                    l.sort();
+                    l.into_iter().map(|(_, i)| i.to_string()).collect::<Vec<_>>()
+                });
+                let status = match (&by, acc.approved()) {
+                    (Some(_), _) => "superseded",
+                    (None, true) => "approved",
+                    (None, false) => "proposed",
+                };
+                let approvals: Vec<Value> = if note {
+                    Vec::new()
+                } else {
+                    acc.approvers()
+                        .into_iter()
+                        .map(|(k, a)| {
+                            json!({"person": a.person, "device": a.device, "atMs": k.0.at_ms, "op": k.2})
+                        })
+                        .collect()
+                };
+                let fields: serde_json::Map<String, Value> =
+                    made.fields.iter().map(|(f, v)| (f.clone(), parse(v))).collect();
+                Some((
+                    &made.key,
+                    json!({
+                        "id": id,
+                        "fields": fields,
+                        "createdBy": made.author.json(),
+                        "createdMs": made.key.0.at_ms,
+                        "status": status,
+                        "required": if note { 0 } else { made.required },
+                        "approvals": approvals,
+                        "supersededBy": by.unwrap_or_default(),
+                    }),
+                ))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(b.0));
+        out.into_iter().map(|(_, v)| v).collect()
+    }
+
+    /// Whether a milestone was created by an op that counts.
+    pub fn has_milestone(&self, milestone: &str) -> bool {
+        self.milestones.get(milestone).is_some_and(|a| a.created.is_some())
     }
 
     fn claim(&mut self, item: String, author: &Author, key: Key, claim: Option<(Option<String>, u64)>) {
@@ -352,10 +632,44 @@ impl Projection {
                 json!({"op": k.2, "by": a.json(), "to": to, "toChat": to_chat, "atMs": k.0.at_ms, "text": t})
             })
             .collect();
+        let mut milestones: Vec<(&Key, Value)> = self
+            .milestones
+            .iter()
+            .filter_map(|(id, acc)| {
+                let (ck, author) = acc.created.as_ref()?;
+                let fields: serde_json::Map<String, Value> =
+                    acc.fields.iter().map(|(f, (_, v))| (f.clone(), parse(v))).collect();
+                let updated = acc.fields.values().map(|(k, _)| k.0.at_ms).fold(ck.0.at_ms, u64::max);
+                Some((
+                    ck,
+                    json!({
+                        "id": id,
+                        "fields": fields,
+                        "createdBy": author.json(),
+                        "createdMs": ck.0.at_ms,
+                        "updatedMs": updated,
+                    }),
+                ))
+            })
+            .collect();
+        milestones.sort_by(|a, b| a.0.cmp(b.0));
+        let intake: serde_json::Map<String, Value> = self
+            .intake
+            .iter()
+            .map(|(person, r)| {
+                (
+                    person.clone(),
+                    json!({"mode": r.mode, "agent": r.agent, "device": r.device, "atMs": r.key.0.at_ms, "op": r.key.2}),
+                )
+            })
+            .collect();
         json!({
             "items": items.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>(),
             "channel": channel,
             "messages": messages,
+            "milestones": milestones.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+            "intake": intake,
+            "memory": self.entries_json(),
         })
     }
 

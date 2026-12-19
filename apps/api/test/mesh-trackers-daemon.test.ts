@@ -8,7 +8,7 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/core';
-import type { MeshStatus, Project, SharedProjectInvite, SharedTrackerSync, TrackerImportResult, WorkItem, WorkItemDetail } from '@claudio/shared';
+import type { ForYouPage, MeshStatus, Project, SharedProjectIntake, SharedProjectInvite, SharedTrackerSync, TrackerImportResult, WorkItem, WorkItemDetail } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
 
 /*
@@ -18,7 +18,9 @@ import { buildApp } from '../src/app.ts';
  * shared-projects-daemon.test.ts), and the fake `youtrack-app` the e2e suite uses
  * (e2e/fake-trackers), whose state both cores share. Jose and Ana both have YouTrack configured;
  * Jose's device takes the sync, Jose imports an issue, Ana sees the item with its issue, and Ana's
- * move reaches YouTrack once, through Jose's device.
+ * move reaches YouTrack once, through Jose's device. Then the owner's intake policy: an import is the
+ * person's create, tagged as the tracker's, so it counts where agents may not create, and it arrives
+ * assigned to the people the policy names, as Claudio's act rather than an agent's.
  */
 
 const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', import.meta.url)));
@@ -186,4 +188,29 @@ test('one member imports through the device that syncs, the other sees the items
   await until("the outcome on Ana's issue", async () => (await ana.get<WorkItemDetail>(`/api/work-items/${item.id}`)).issues?.find((i) => i.key === 'PROJ-1' && i.syncState === 'synced' && i.state === 'In Progress'));
   await new Promise((r) => setTimeout(r, 2_000));
   assert.equal(stateWrites().length, 1, 'written once, whatever both devices heard');
+
+  // ---- The owner's intake policy: only he creates, no agent does, and items arrive assigned to both
+  const josePerson = (await jose.get<MeshStatus>('/api/me')).identity?.person;
+  assert.ok(josePerson);
+  const policy = await jose.send('PUT', `/api/projects/${josesProject.id}/sharing/intake/policy`, { create: 'owner', agents: false, arrival: 'people', arrivalPeople: [josePerson, anaPerson] });
+  assert.equal(policy.status, 200, policy.text);
+  await until("the policy on Ana's device", async () => {
+    const intake = await ana.get<SharedProjectIntake>(`/api/projects/${anasProject.id}/sharing/intake`);
+    return !intake.policy.agents && intake.policy.create === 'owner' && !intake.mayCreate;
+  });
+
+  // ---- Jose's import counts though agents may not create, and arrives assigned to both people
+  const second = await jose.send('POST', `/api/projects/${josesProject.id}/tracker/import`, { keys: ['PROJ-2'] });
+  assert.equal(second.status, 200, second.text);
+  assert.equal((second.body as TrackerImportResult).imported.length, 1);
+  const both = [josePerson, anaPerson].sort();
+  const assigned = (i: WorkItem): boolean => JSON.stringify(i.assignees.map((a) => (a.kind === 'person' ? a.person : a.kind)).sort()) === JSON.stringify(both);
+  const arrived = await until("the import on Ana's board, assigned to both", async () => (await ana.get<WorkItem[]>(`/api/projects/${anasProject.id}/work-items`)).find((i) => i.title === 'Export orders as CSV' && assigned(i)));
+  await until("the import assigned to both on Jose's board", async () => (await jose.get<WorkItem[]>(`/api/projects/${josesProject.id}/work-items`)).find((i) => i.title === 'Export orders as CSV' && assigned(i)));
+  await until("the import's issue on Ana's item", async () => (await ana.get<WorkItemDetail>(`/api/work-items/${arrived.id}`)).issues?.find((i) => i.key === 'PROJ-2'));
+  // Written by the device that syncs, so Claudio's own act on Ana's device, and it waits for her
+  const detail = await ana.get<WorkItemDetail>(`/api/work-items/${arrived.id}`);
+  assert.equal(detail.history.find((h) => h.change === 'created')?.actor.kind, 'system');
+  const forAna = await until("the import in Ana's For you", async () => (await ana.get<ForYouPage>('/api/for-you')).entries.find((e) => e.item.id === arrived.id));
+  assert.ok(forAna.reasons.some((r) => r.kind === 'assigned'));
 });

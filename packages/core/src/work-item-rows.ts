@@ -52,8 +52,6 @@ export interface ItemRow {
   description: string;
   status: string;
   priority: string;
-  assignee_kind: string | null;
-  assignee_role: string | null;
   epic_id: string | null;
   milestone_id: string | null;
   rank: string;
@@ -63,7 +61,7 @@ export interface ItemRow {
   bounces: number;
   /** A `WorkItemWaitReason`, or null */
   waiting: string | null;
-  /** JSON: the members it is assigned to in a shared project, `[]` otherwise; absent from a row built by hand */
+  /** JSON: the `WorkItemAssignee` entries it is assigned to, `[]` for none; absent from a row built by hand */
   assignees?: string;
   created_at: string;
   updated_at: string;
@@ -167,6 +165,7 @@ export type StoredHistoryValue =
   | string
   | string[]
   | WorkItemAssignee
+  | WorkItemAssignee[]
   | { id: string; label: string; number?: number }
   | { id: string; text: string; checked: boolean }
   | { type: WorkItemRelation['type']; item: StoredItemRef }
@@ -191,25 +190,34 @@ export function actorOf(kind: string | null, role: string | null, person: string
   return { kind: k, role: role ?? null, ...(person ? { person } : {}) };
 }
 
-/** A row's assignees: person ids, whatever a hand-edited row holds */
-export function assigneesOf(row: ItemRow): string[] {
+/**
+ * A row's assignees, whatever a hand-edited row holds: entries of a kind this version does not know
+ * are left out, and a bare string (as rows held before the single assignee joined the list) is a
+ * member's person id.
+ */
+export function assigneesOf(row: Pick<ItemRow, 'assignees'>): WorkItemAssignee[] {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(row.assignees ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : [];
+    parsed = JSON.parse(row.assignees ?? '[]');
   } catch {
     return [];
   }
+  if (!Array.isArray(parsed)) return [];
+  const out: WorkItemAssignee[] = [];
+  for (const entry of parsed) {
+    if (typeof entry === 'string') out.push({ kind: 'person', person: entry });
+    else if (entry && typeof entry === 'object') {
+      const e = entry as { kind?: unknown; person?: unknown; role?: unknown };
+      if (e.kind === 'person') out.push(typeof e.person === 'string' ? { kind: 'person', person: e.person } : { kind: 'person' });
+      else if (e.kind === 'role' && typeof e.role === 'string' && e.role) out.push({ kind: 'role', role: e.role });
+    }
+  }
+  return out;
 }
 
 export function sourceOf(kind: string | null, chatId: string | null, orchestrationId: string | null, taskId: string | null): WorkItemSource | null {
   if (kind !== 'chat' && kind !== 'orchestration') return null;
   return { kind, chatId, orchestrationId, taskId };
-}
-
-export function assigneeOf(row: ItemRow): WorkItemAssignee | null {
-  if (row.assignee_kind === 'person') return { kind: 'person' };
-  if (row.assignee_kind === 'role' && row.assignee_role) return { kind: 'role', role: row.assignee_role };
-  return null;
 }
 
 export function emptySource(): WorkItemSource {
@@ -305,7 +313,12 @@ export function readValue(raw: string | null, prefix: string): WorkItemHistoryVa
     return null;
   }
   if (value === null || typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string');
+  if (Array.isArray(value)) {
+    // `assignees` holds entries; every other list (`labels`, and `assignees` written before the single
+    // assignee joined the list) holds text
+    if (value.some((v) => typeof v === 'object' && v !== null)) return assigneesOf({ assignees: JSON.stringify(value) });
+    return value.filter((v): v is string => typeof v === 'string');
+  }
   if (typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
   if (typeof v.item === 'object' && v.item !== null && (v.type === 'blocks' || v.type === 'blocked_by')) {

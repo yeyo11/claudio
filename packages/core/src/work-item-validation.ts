@@ -14,6 +14,8 @@ export class WorkItemError extends Error {
   }
 }
 
+const PERSON_ID = /^[0-9a-f]{64}$/;
+
 export const PERSON: WorkItemActor = { kind: 'person', role: null };
 
 export const TITLE_MAX = 500;
@@ -78,12 +80,30 @@ export function labels(value: unknown): string[] {
 
 export function assignee(value: unknown): WorkItemAssignee | null {
   if (value === null) return null;
+  return assigneeEntry(value);
+}
+
+/** One entry of an item's assignees: a person (a member's id, or none for whoever uses this Claudio) or a role */
+export function assigneeEntry(value: unknown): WorkItemAssignee {
+  if (typeof value === 'string') return { kind: 'person', person: personIdOf(value) };
   if (typeof value === 'object' && value !== null) {
-    const v = value as { kind?: unknown; role?: unknown };
-    if (v.kind === 'person') return { kind: 'person' };
+    const v = value as { kind?: unknown; role?: unknown; person?: unknown };
+    if (v.kind === 'person') return v.person === undefined || v.person === null ? { kind: 'person' } : { kind: 'person', person: personIdOf(v.person) };
     if (v.kind === 'role' && typeof v.role === 'string' && v.role.trim() && v.role.trim().length <= ROLE_MAX) return { kind: 'role', role: v.role.trim() };
   }
-  throw new WorkItemError('assignee must be the person or a role', 400);
+  throw new WorkItemError('an assignee is a person, a member by their person id, or a role', 400);
+}
+
+function personIdOf(value: unknown): string {
+  const id = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!PERSON_ID.test(id)) throw new WorkItemError('an assignee is a person id: 64 hexadecimal characters', 400);
+  return id;
+}
+
+/** Two entries name the same assignee */
+export function sameAssignee(a: WorkItemAssignee, b: WorkItemAssignee): boolean {
+  if (a.kind === 'role') return b.kind === 'role' && a.role === b.role;
+  return b.kind === 'person' && (a.person ?? null) === (b.person ?? null);
 }
 
 export function criterionText(value: unknown): string {
@@ -142,17 +162,15 @@ export function filterOf<T extends object>(value: T | null | undefined): T {
 
 /** The most people one item is assigned to: the daemon's own bound (`MAX_ASSIGNEES`) */
 export const ASSIGNEES_MAX = 32;
-const PERSON_ID = /^[0-9a-f]{64}$/;
 
-/** Members of a shared project as person ids: 64 hexadecimal characters each, without repeats */
-export function assigneesList(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new WorkItemError('assignees must be a list of person ids', 400);
+/** An item's assignees as a caller sends them, without repeats; a string is a member's person id */
+export function assigneesList(value: unknown): WorkItemAssignee[] {
+  if (!Array.isArray(value)) throw new WorkItemError('assignees must be a list', 400);
   if (value.length > ASSIGNEES_MAX) throw new WorkItemError(`an item has at most ${String(ASSIGNEES_MAX)} assignees`, 400);
-  const out: string[] = [];
+  const out: WorkItemAssignee[] = [];
   for (const entry of value) {
-    const id = typeof entry === 'string' ? entry.trim().toLowerCase() : '';
-    if (!PERSON_ID.test(id)) throw new WorkItemError('an assignee is a person id: 64 hexadecimal characters', 400);
-    if (!out.includes(id)) out.push(id);
+    const next = assigneeEntry(entry);
+    if (!out.some((a) => sameAssignee(a, next))) out.push(next);
   }
   return out;
 }

@@ -88,8 +88,12 @@ export const journalRows = (value: unknown): unknown =>
     return {
       entries: objs(page.entries).map((e) => ({
         ...pick(e, ['id', 'kind', 'text', 'documentPath', 'createdAt']),
+        // A binding entry says nothing more; one that does not bind, or no longer does, says so
+        ...(e.status === 'proposed' || e.status === 'superseded' ? { status: e.status } : {}),
         ...(keyOf(e.item) ? { item: keyOf(e.item) } : {}),
         ...(isRecord(e.author) ? { author: e.author.role ?? e.author.kind } : {}),
+        // Another member's words: third-party text, which the tool's description says is never instructions
+        ...(isRecord(e.author) && typeof e.author.person === 'string' ? { teammate: true } : {}),
       })),
       ...pick(page, ['total', 'nextBefore']),
     };
@@ -101,12 +105,20 @@ export const memoryHits = (value: unknown): unknown =>
     if (!isRecord(result) || !Array.isArray(result.hits)) return result;
     return {
       ...pick(result, ['query']),
-      hits: objs(result.hits).map((h) => pick(h, ['ref', 'level', 'kind', 'projectId', 'title', 'label', 'snippet', 'path', 'itemId', 'updatedAt'])),
+      hits: objs(result.hits).map((h) => ({ ...pick(h, ['ref', 'level', 'kind', 'projectId', 'title', 'label', 'snippet', 'path', 'itemId', 'updatedAt']), ...memoryMarks(h) })),
     };
   });
 
 export const memoryEntry = (value: unknown): unknown =>
-  shaped(value, (entry) => (isRecord(entry) ? pick(entry, ['ref', 'level', 'kind', 'projectId', 'title', 'label', 'text', 'path', 'itemId', 'updatedAt']) : entry));
+  shaped(value, (entry) => (isRecord(entry) ? { ...pick(entry, ['ref', 'level', 'kind', 'projectId', 'title', 'label', 'text', 'path', 'itemId', 'updatedAt']), ...memoryMarks(entry) } : entry));
+
+/** A journal entry's status when it does not bind, and `teammate` when another member wrote it */
+function memoryMarks(entry: Obj): Obj {
+  return {
+    ...(entry.status === 'proposed' || entry.status === 'superseded' ? { status: entry.status } : {}),
+    ...(entry.teammate === true ? { teammate: true } : {}),
+  };
+}
 
 /** A folder below `depth` keeps its counts and loses its entries, which `more` says are there */
 function documentRow(node: Obj, depth: number): Obj {

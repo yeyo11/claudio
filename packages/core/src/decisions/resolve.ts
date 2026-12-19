@@ -339,10 +339,11 @@ const RESOLVERS: Partial<Record<DecisionPointId, Resolver>> = {
     const proposed = choiceOf(row, 'member');
     if (!itemId || !proposed) return null;
     const assigned = typeof row.state.assigned === 'string' ? row.state.assigned : null;
-    const moves = historyAfter(sql, itemId, row.at, ['assignee']).filter((e) => e.actor_kind === PERSON);
+    // `assignee` entries were written while an item had one assignee; `assignees` holds the whole list since
+    const moves = historyAfter(sql, itemId, row.at, ['assignee', 'assignees']).filter((e) => e.actor_kind === PERSON);
     const last = moves[moves.length - 1];
     if (last) {
-      const to = parse(last.to_value)?.role;
+      const to = roleOf(last.to_value);
       return verdict('direct', to === proposed, to === proposed ? 'A person reassigned the card to the proposed member' : 'A person reassigned it elsewhere', { to: to ?? null });
     }
     // Same as the column's member: nothing to compare until a person disagrees, so the card's end counts
@@ -844,4 +845,23 @@ export class DecisionResolvers {
     this.timer = null;
     this.debounce = null;
   }
+}
+
+/** The team role an `assignee` or `assignees` history value gives the card: the one entry, or the list's first role */
+function roleOf(value: string | null): string | undefined {
+  if (value === null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+  const entries: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+  for (const entry of entries) {
+    if (entry && typeof entry === 'object' && (entry as { kind?: unknown }).kind === 'role') {
+      const role = (entry as { role?: unknown }).role;
+      if (typeof role === 'string') return role;
+    }
+  }
+  return undefined;
 }

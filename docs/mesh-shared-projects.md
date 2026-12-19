@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-18T23:30:00Z
+updated_at: 2026-12-19T09:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -16,14 +16,19 @@ Phase 3 of the [people, machines and shared projects plan](plans/people-projects
 signed op log, the membership chain and the sync; the core shares a project, invites, joins from a
 ticket, lists members, leaves, and keeps the project's board equal to the projection of the log.
 
-There is no screen yet: the All projects board, *For you* and the member screens wait for their
-design round with the owner. Everything here is reached through the REST routes below and the work
-item routes, and the `mesh.project` event.
+A shared project's journal is its shared memory, with structured decisions and the owner's approval
+rule: [mesh-shared-memory.md](mesh-shared-memory.md).
+
+There is no screen yet: the All projects board, *For you*, the intake settings and the member screens
+wait for their design round with the owner. Everything here is reached through the REST routes below
+and the work item routes, and the `mesh.project` event.
 
 - Code: `packages/core/src/shared-projects.ts` (`SharedProjects`), the shared-project section of
-  `packages/core/src/work-items.ts` (guards, `applyShared`, `addSharedComment`, `removeShared`), and
-  `apps/api/src/routes/shared-projects.ts`.
-- Daemon additions: `project.ticket` and `project.leave` (below).
+  `packages/core/src/work-items.ts` (guards, `applyShared`, `applySharedRelations`,
+  `applySharedMilestone`, `addSharedComment`, `removeShared`), `packages/core/src/intake.ts`
+  (`IntakeService`), `packages/core/src/for-you.ts`, and `apps/api/src/routes/shared-projects.ts`.
+- Daemon additions: `project.ticket` and `project.leave` (below); milestones, a person's intake and
+  the owner's intake policy ([mesh-projects.md](mesh-projects.md)).
 - Not touched: a project that is not shared. It has no row in the mapping tables, no guard applies
   to it, and nothing of it reaches the daemon.
 
@@ -41,9 +46,11 @@ projection, kept equal both ways:
   | Local change | Op |
   | --- | --- |
   | created | `item.create` with every shared field |
-  | `type`, `title`, `description`, `priority`, `labels`, `assignees`, `epic`, the checklist | `item.set` of `type`, `title`, `description`, `priority`, `labels`, `assignees`, `epic`, `criteria` |
+  | `type`, `title`, `description`, `priority`, `labels`, `assignees`, `epic`, `milestone`, the checklist | `item.set` of `type`, `title`, `description`, `priority`, `labels`, `assignees`, `epic`, `milestone`, `criteria` |
+  | a relation added or removed | `item.set` of the blocking item's `blocks` |
   | moved (column or place) | `item.move {status, after}`, `after` the nearest item before it that the log knows |
   | comment | `item.comment`, one per comment the log does not hold yet |
+  | milestone created, renamed, described, closed or reopened | `milestone.create`, then `milestone.set` of `name`, `description`, `state` |
 
   An op is tagged with the chat that made the write (`cause.chatId` or the comment's `source`), with
   `orchestration:<id>/<task>` for a task without a chat, and with the actor's kind for an agent or
@@ -61,10 +68,13 @@ projection, kept equal both ways:
   folded into it.
 - **No echo.** What a read writes into the rows is not sent back: the events it causes are ignored,
   and a field equal to the projection's value is never sent.
-- **Mapping.** `shared_items` maps each row to its shared item (the id of its `item.create` op), and
-  `shared_comments` each comment to its op, so an op becomes a row once and a row an op once
-  (migration in `packages/core/src/db.ts`). Which local project is which shared project is
-  `shared-projects.json` in the data directory: a settings-shaped document.
+- **Mapping.** `shared_items` maps each row to its shared item (the id of its `item.create` op),
+  `shared_comments` each comment to its op, and `shared_milestones` each milestone to its
+  `milestone.create` op, so an op becomes a row once and a row an op once (migrations in
+  `packages/core/src/db.ts`). Which local project is which shared project is `shared-projects.json` in
+  the data directory: a settings-shaped document.
+- **The shared id.** `WorkItem.sharedId` is the item's shared id, the same on every member's device:
+  what a screen or an agent names an item by across devices, where the key differs.
 
 ### What a shared project adds to the work item rules
 
@@ -73,10 +83,9 @@ projection, kept equal both ways:
 - **Done only by a person.** An agent or Claudio itself creating an item as Done, or moving one to
   Done, is refused with `403` before anything is written. The daemon refuses such an op too
   (`forbidden`), so a modified core gains nothing.
-- **Assignees are members** (plan §3.1). `assignees` is a list of person ids on `WorkItem`,
-  `CreateWorkItemRequest` and `UpdateWorkItemRequest`; one who is not a current member is refused
-  with `400`. A project that is not shared takes none (`400`), and its items carry none. The single
-  `assignee` (the person or a team role) stays local to each device.
+- **Assignees are members** (plan §3.1): see [Several assignees](#several-assignees).
+- **Who creates items** is the owner's intake policy: see [Intake](#intake). A person or an agent the
+  policy leaves out gets `403` before anything is written.
 - **Who writes.** A viewer, and a person the owner removed, get `403` on every write; while the mesh
   does not run, or before the project was read once since the start, a write is `503`.
 - **No deletion.** The log has no deletion op: `DELETE /work-items/:id` on a shared item is `409`;
@@ -84,11 +93,100 @@ projection, kept equal both ways:
 
 ### What is shared and what stays on the device
 
-Shared: type, title, description, status, order, priority, labels, assignees, the acceptance
-checklist (texts and checks, as one field), the epic and comments. Local to each device: the item's
-number and key (each device numbers items in the order it learns of them, so `AGN-12` here may be
-`AGN-14` there; the shared id is the op id), the single `assignee`, milestones, relations, links,
-worktrees, branches, pull requests and the flow's bounces and waits.
+Shared: type, title, description, status, order, priority, labels, the people among the assignees,
+the acceptance checklist (texts and checks, as one field), the epic, the milestone, the items it
+blocks, comments, and the project's milestones (name, description, open or closed). Local to each
+device: the item's number and key (each device numbers items in the order it learns of them, so
+`AGN-12` here may be `AGN-14` there; the shared id is the op id, served as `sharedId`), the team
+roles among the assignees, links, worktrees, branches, pull requests and the flow's bounces and waits.
+
+## Several assignees
+
+An item is assigned to a list, `WorkItem.assignees`, on every project, shared or not (plan §2: "an
+item may have several assignees"). An entry is a person (`{kind: 'person', person?}`) or a team role
+(`{kind: 'role', role}`).
+
+- **The single assignee folded into the list.** A migration moved each item's single assignee (the
+  person or a role, two columns of `work_items`) into `assignees` as its first entry, and turned the
+  members' person ids a shared item held into person entries after it; the two columns are gone.
+  `assignee` stays on `WorkItem` and on the requests, deprecated, for the clients that knew one: it
+  reads as the list's first entry, and writing it replaces the list with it (ignored when `assignees`
+  is given). The history keeps the old `assignee` entries and writes `assignees`, the whole list,
+  from now on; the decision engine's `team.assign` resolver reads both.
+- **A person without an id** is whoever uses this Claudio. In a shared project a person is always a
+  member by their person id: an entry without one is stored as this device's person, and an id that
+  is not a current member's is refused with `400`. A project that is not shared takes no member's id
+  (`400`). A string in a request is read as a person id.
+- **Roles stay on the device.** A shared project shares its people, never its team roles: the log's
+  `assignees` field is the person ids, and a read of the projection keeps this device's roles on the
+  item after the members.
+- **Filter.** `assignee=person` (this person, with or without their id), `person:<id>`,
+  `role:<role>`, `none`.
+
+## Relations and milestones
+
+- **Relations** travel as the blocking item's `blocks` field, the shared ids of the items it blocks
+  (at most 256); `blocked_by` is that edge read from the other end. A read of the projection replaces
+  each item's outgoing edges with its `blocks`, items of the project the log does not hold left out,
+  and an edge that would close a cycle (two members relating two items both ways at once) left out on
+  this device, so the board and orchestration's `dependsOn` never see a cycle.
+- **Milestones** are entities of the log (`milestone.create`, `milestone.set`, last writer wins per
+  field). Sharing or joining sends the project's milestones before its items; an item's `milestone` is
+  its milestone's shared id. The log has no deletion: deleting a shared project's milestone is `409`,
+  and it is closed instead. Two members creating a milestone of one name make two milestones.
+
+## Intake
+
+Plan §3.1: an assignee is always a person, and what happens next is each assignee's own Claudio's
+decision. Two settings, both in the log, so every replica agrees:
+
+- **The owner's intake policy**, an entry of the owner's signed membership chain
+  (`project.policy`), which every member's daemon applies to every op when it is applied:
+  - `create`: who may create items: `members` (every member who writes, the default), `owner`, or
+    `people` (the owner and the `creators` named); and `agents`: whether an agent (a chat-tagged
+    op) of someone allowed may create one too. An issue import ([mesh-trackers.md](mesh-trackers.md))
+    is tagged `tracker:<id>` but is a person's request, so it is the person's create for `agents`
+    and goes through `create` and `arrival` like any other. An `item.create` the policy leaves out does not count
+    on any device; the core refuses it first with `403` (`SharedItemsPolicy.create`), so nothing is
+    written that the log would drop.
+  - `arrival`: who an item created with nobody assigned is assigned to: `nobody` (the default), its
+    `creator`, or the `arrivalPeople` named (at most 32, those still members when the item was
+    created). The projection writes it with the create, so the item arrives assigned on every device.
+- **A person's intake**, an op only that person may write (a chat's `intake` op is excluded by every
+  daemon): `manual` (the default: the item shows in *For you* and waits), `flow` (the project's flow
+  by column takes it, as if it had just entered its column), or `agent` (a chat starts on it as the
+  named agent definition, "Work on it" with `agent`), and the `device` of theirs that acts on it (the
+  device that set it by default), so two of the person's devices never both start a run.
+
+`IntakeService` acts on the device the intake names when an item of a shared project **arrives** for
+the person: it is created with them assigned, or they join its assignees, whoever did it.
+`intake_arrivals` keeps one row per item while they are an assignee, with what was done (`waiting`,
+`flow`, `flow-off`, `agent`, `failed` with the reason, `elsewhere` on their other devices,
+`skipped` for an epic, a done item, or one already on the board when this device shared or joined
+the project, which arrives without anything starting), so an item arrives once; the row goes when they stop being an
+assignee. **An item an agent assigned waits** (`waiting`, with why) under every intake: when the
+newest assignment, or the create that assigned it, was an agent's, any member's or the person's own.
+Otherwise an agent's follow-up item assigned to its person would start the next agent, and that one's
+the next, without end ([security review](#security-review-the-rest-of-phase-3), finding 2). With
+`flow`, another member's later move of an item assigned to them starts the run of its
+new column too. Otherwise the flow starts nothing on another member's write: their new items and
+moves in a shared project are not this person's quota to spend.
+
+## For you
+
+`GET /for-you`: across every project, shared or not, each item that waits for the person, with its
+reasons, newest first, a page at a time (`limit`, default 50, at most 200; `nextCursor`):
+
+- `assigned`: they are one of its assignees (a person entry without an id or with theirs) and it is
+  not done;
+- `decision`: it waits for them (`waiting`: an approval, a verdict after its bounces, a merge);
+- `review`: it is in review with nothing working on it, in a project of theirs alone or, in a shared
+  project, assigned to them;
+- `mention`: a comment by another member or an agent in the last 90 days names them with `@` and
+  their person's name (or its first word), as a whole word in any case.
+
+It is read from the rows every time, so it needs no mesh, and an item of a project no longer in
+Claudio is left out.
 
 ## Sharing, inviting, joining, leaving
 
@@ -116,6 +214,8 @@ worktrees, branches, pull requests and the flow's bounces and waits.
   with the checkouts found.
 - **Members** (`PATCH` and `DELETE /projects/:id/sharing/members/:person`). The owner changes a
   role or removes a member, as entries of the membership chain (`member.role`, `member.remove`).
+- **Intake** (`GET /projects/:id/sharing/intake`, `PUT .../intake/policy` for the owner,
+  `PUT .../intake/mine` for each person): see [Intake](#intake).
 - **Leave** (`DELETE /projects/:id/sharing`). This device forgets the shared project: the daemon
   drops its replica and its refs' repository (`project.leave`), the mapping rows go, and the local
   project keeps its items as they are, its own again. The membership chain is the owner's to sign,
@@ -162,7 +262,7 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
 
 - No screen: the All projects board, *For you*, intake policies and the member screens wait for
   their design round.
-- **Keys differ between devices** (above). The shared id is not served on `WorkItem` yet.
+- **Keys differ between devices** (above); `sharedId` names an item across them.
 - **A send the daemon refuses** (a comment over 64 KiB of UTF-8, a description over 256 KiB) is
   logged, and the rows read back from the projection: the local edit is undone.
 - **A write while the daemon is restarting** that the daemon never took stays local until the rows
@@ -170,7 +270,13 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
 - **Leaving is per device**: each of a person's devices leaves on its own, as each joins on its own.
 - **Removal reaches the removed person** only if their daemon hears the owner's entry; until then
   their own board still lets them write, and their ops are kept and excluded everywhere else.
-- **Relations, milestones and the single assignee** are not shared.
+- **Team roles among the assignees** are not shared: a role is a device's own team.
+- **An intake's agent** is checked when the chat starts, not when the intake is set: a name the
+  project's folder does not know ends as a `failed` arrival with `agent-unknown`.
+- **A cycle of relations** made by two members at once is broken on each device by the edge it read
+  last, so two devices may keep different edges of the cycle until someone edits one.
+- **For you's mentions** match the person's name only: a mention by person id, or of a team role, is
+  not a reason yet.
 - **History of a write made on another device** names the member who wrote the newest of the fields
   that changed, once per read, not one author per field.
 - Phase 4's coordination (claims, messages, the channel, wake) runs over these projects:
@@ -190,14 +296,26 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   `CLAUDIO_MESH_TEST_BIN`; skipped without either): a project shared with a local bare repository as
   its remote, the projection equal to the rows, edits and a move sent, Done refused to an agent by
   the core and by the daemon, an invite read on the owner's side.
+- `packages/core/test/shared-projects.test.ts`, also: relations and milestones shared both ways and
+  the shared id served; the single assignee folded into the list, a person by id in a shared project
+  and roles kept on the device; the owner's intake policy refusing an agent's or a member's item and
+  assigning on arrival, and a person's own intake; the intake service handing an arriving item to the
+  flow or an agent on the device it names, once, and recording a failed start; *For you* across
+  projects shared and not, paged; an item an agent assigned waiting for the person under every
+  intake (security review, finding 2).
+- `packages/core/test/work-items.test.ts`: the single assignee folded into the list on upgrade, with
+  the members a shared item held.
 - `apps/api/test/shared-projects.test.ts`: without the daemon, what answers and what is `503`, the
   core's refusals first, a chat's token refused everywhere, the event owner-only, every route
-  documented with its tag and class.
+  documented with its tag and class; `GET /for-you` without the mesh.
 - `apps/api/test/shared-projects-daemon.test.ts`: two wrappers, two people, two checkouts of one
   bare repository. Jose shares and invites, Ana inspects and joins, both edit the same item at once
   through the work item routes and the two boards converge (one title, Ana's priority and move,
   Jose's comment, one hash), Ana's new item with her as assignee reaches Jose, Ana leaves and keeps
-  her items, and Jose removes her.
+  her items, and Jose removes her. Between: Jose's milestone and relation reach Ana's rows; Jose's
+  intake policy (only the owner creates, items arrive assigned to Ana) refuses Ana's new item and
+  assigns Jose's on both sides; Ana's intake reaches Jose's replica; the item shows in Ana's *For
+  you*; the shared id is the same on both.
 
 ## Security review
 
@@ -265,7 +383,87 @@ Left for later, low:
 - **Messages to the person** (`mesh_send` without `toChat`) and posts are kept by the log as any op:
   their volume is bounded by what the owner tolerates before removing the member.
 
+## Security review: the rest of phase 3
+
+An independent, adversarial review, on 2026-12-18, of everything the rest of phase 3 added to
+`alpha/people-mesh`: the daemon's intake policies, approval rules, milestones, intakes and memory ops
+(`src/project/**`); the core's intake, *For you*, shared memory, the journal's structure and their
+migrations; the routes and the MCP marks. It found one high and one medium issue, both fixed. Each fix
+has a test that fails without it: checked by putting each fix back as it was and running its test.
+
+| # | Finding | What an attacker gets | Fix | Test |
+| --- | --- | --- | --- | --- |
+| 1 | High. Daemon. An op was judged by the intake policy and the approval rule at the membership entry it names, and its writer picks that entry. A member whose daemon keeps naming the entry before the owner's policy or rule (a modified one, or one that never takes the owner's new entries) was judged by the rules the owner had replaced. | A member the policy leaves out creates items anyway. A member the rule does not name approves decisions. Any member writes a decision that binds alone: under the default rule before the owner's (one approval, any member), their own write was the approval. The approval rule enforced nothing against a member who wanted around it. | A policy and an approval rule record every device's head the owner held (`heads`, at most 1,024), as a removal does. An op is judged by the rule at the entry it names, unless a later rule already held when it was written: the owner had not seen it, and it is not within 1,024 ops past its device's recorded head with a clock before the rule's (`Cutoff`, the removal's window). A device the owner never saw gets the later rule. The verdict is still a function of the op and the chain. | `naming_an_entry_before_the_owners_rules_does_not_bring_the_old_rules_back`: an item created, an approval and a self-approving decision, each from a stale daemon. Each of the three fails alone without its part of the fix, and an op in flight before the rules still counts. |
+| 2 | Medium. Core, resource exhaustion. Under an `agent` or `flow` intake, `IntakeService` acted on every item assigned to the person, whoever assigned it. An agent that files a follow-up item assigned to its own person (directly, or through an `arrival: creator` policy) started the next agent on it, and that one's follow-up the one after it. | A chain of runs nobody asked for, one after another, each spending the person's quota until a daily cap, if one is set. Another member's agent starts the chain as well. | An item whose newest assignment, or the create that assigned it, was an agent's (any member's, the person's own included) waits for the person whatever their intake (`waiting`, with why). A person's assignment, a teammate's or their own, still starts it. | `shared-projects.test.ts` (core): "an item an agent assigned waits for the person whatever their intake, so no agent starts another". The fake daemon now answers `project.log` with an item's writes, as the daemon does. |
+
+**Looked at and found sound:**
+
+- **Who approves.** Each person's first `entry.approve` counts, keyed by the signed op's person, so
+  several devices of one person count once. The author counts at most once: their own
+  `entry.approve` is not counted again when their create already counts. A note needs none. A chat's
+  `entry.create` and `entry.approve` are excluded by every daemon and refused before signing.
+  `POST /journal/:entryId/approve` is a `person` route, so a chat's token is refused; the exception for
+  a chat that acts as the owner covers `/orchestrations` routes only. Nothing else signs an approval.
+- **Removed members and viewers.** The membership verdict runs before the rules, so a removed member's
+  entries and approvals count only within the removal's window, and a viewer's never; the core drops
+  an entry from the journal once its create no longer counts.
+- **Mapping other members' ids** (`snapshot()` in `shared-memory.ts`). Entries, items and milestones
+  map only within the same shared project (`shared_journal`, `shared_items` and `shared_milestones`
+  are keyed by it), and an id the rows do not hold maps to nothing. Every value another member wrote
+  is checked or clipped as a local write would be: the text to 8,000 characters, a title to one line
+  of 200, the lists to 32, paths through `documentPath` (relative, inside the project), chat ids
+  without control characters, the status from a closed set. The author is the signed op's.
+- **Prompts.** A teammate's entry reaches a run only through the journal handoff: inside a `pasted()`
+  block with every `@` escaped (docs/decisions/escape-at-mentions.md), marked "by a teammate", and
+  "proposed, not binding yet" or "superseded: do not act on it" when it is. `memory.triage` reads
+  journal titles inside the engine's `pasted()` JSON. The MCP tools return entries as tool results,
+  which the CLI does not read for mentions, marked `teammate` and `status`, under descriptions that
+  call a teammate's text third-party content. An intake's agent run starts with "Work on it"'s
+  prompt, which frames and escapes the item's words.
+- **For you** reads this device's rows only, which hold only the projects of this device, a shared
+  project's rows being its projection: nothing reaches it from a project the person is not a member
+  of. Items of projects no longer in Claudio are left out, and the route is `person`.
+- **Intakes.** Only a person's own op sets their intake: the projection keys it by the signed op's
+  person, a chat's is excluded, and the route is `person`. Only the device it names acts. A flood of
+  items assigned to the person starts at most `maxConcurrentRuns` agents at once; the rest are
+  recorded as `failed` and never retried.
+- **Migrations.** Each runs in its own `BEGIN IMMEDIATE` transaction. The assignee fold writes the
+  single assignee as the first entry of the list, the members' ids after it, before it drops the two
+  columns, and no code or SQL reads them any more. The journal's new columns default to what every
+  older entry was (`approved`, binding); everything else is a new table.
+- **Shapes and bounds of the new ops.** An entry's fields are at most 512 KiB together, each text at
+  most 64 KiB, a title one line of 200 characters, each list 32, each path 1,024 bytes without control
+  characters, ids 64 lower-case hex digits; a rule's `required` 1 to 16, its people 256 valid keys,
+  each once; `heads` 1,024 valid device keys, each once. Ops and entries encoded before the new bodies
+  decode with the same ids. An `entry.approve` for an id no entry has holds a slot per id, bounded by
+  the ops the log holds anyway.
+- **Order.** A status is worked out when the projection is read, from the set of approvals held, so
+  every replica agrees whatever order the ops and entries come in (the convergence tests).
+
+**Left open:**
+
+- **Medium, older than this round: a demoted member writes on.** `member.role` to `viewer` has finding
+  1's cause. A member whose daemon names an entry from before the demotion still writes items,
+  comments and memory as a member. Role entries record no heads, and adding them changes the encoding
+  of an entry `alpha/people-mesh` already holds, so it needs a new entry type rather than a review fix.
+  Removing the member, rather than demoting them, is enforced.
+- **Low, by design: the window of finding 1.** A device the owner had seen may still name an older
+  entry for up to 1,024 ops with its clock set before the rule's, as after a removal.
+- **Low: an honest op from a device the owner never saw**, written before a rule but delivered after
+  it, is judged by the rule, as after a removal.
+- **Low: proposed decisions in the handoff.** A teammate's decision that waits for approvals is handed
+  to runs marked as not binding. A rule that keeps unapproved text out of prompts altogether would
+  drop it.
+- **Low: own entries the log stops counting are deleted here.** An entry this person wrote after a
+  removal their device had not heard of leaves the journal at the next read, rather than staying as
+  an unshared row.
+- **Low: an intake's agent runs another member's item** with this device's default permission mode.
+  The person chose the `agent` intake, and the item's words are framed and escaped; the screen that
+  sets it should say so.
+- **Low: For you** also shows items of projects whose Board module is off, and of a shared project the
+  person was removed from (its rows stay on the device).
+
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-projects.md]] · [[mesh-daemon.md]] · [[people.md]] ·
-[[work-items.md]] · [[rest-api.md]] · [[mesh-coordination.md]]
+[[work-items.md]] · [[rest-api.md]] · [[mesh-coordination.md]] · [[mesh-shared-memory.md]]

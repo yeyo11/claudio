@@ -96,6 +96,32 @@ test('team, journal, runs, documents and orchestrations drop the weight', () => 
   assert.deepEqual(orchestrationRows([{ id: 'o', status: 'done', tasks: [{ status: 'done' }, { status: 'failed' }], verification: { status: 'passed', commands: [] } }]), [{ id: 'o', status: 'done', tasks: { total: 2, done: 1, failed: 1 }, verification: 'passed' }]);
 });
 
+test("shared memory says what does not bind and what a teammate wrote, and nothing of a binding entry of this person's", () => {
+  const teammate = { kind: 'person', role: null, person: 'b'.repeat(64) };
+  const journal = journalRows({
+    entries: [
+      { id: 'j1', kind: 'decision', text: 'Use FTS5', status: 'superseded', author: teammate, createdAt: 'c' },
+      { id: 'j2', kind: 'decision', text: 'Use Tantivy', status: 'proposed', author: { kind: 'person', role: null }, createdAt: 'c' },
+      { id: 'j3', kind: 'note', text: 'n', status: 'approved', author: { kind: 'person', role: null }, createdAt: 'c' },
+    ],
+    total: 3,
+  }) as { entries: unknown[] };
+  assert.deepEqual(journal.entries, [
+    { id: 'j1', kind: 'decision', text: 'Use FTS5', createdAt: 'c', status: 'superseded', author: 'person', teammate: true },
+    { id: 'j2', kind: 'decision', text: 'Use Tantivy', createdAt: 'c', status: 'proposed', author: 'person' },
+    { id: 'j3', kind: 'note', text: 'n', createdAt: 'c', author: 'person' },
+  ]);
+  const hit = { ref: 'journal:j1', level: 'project', kind: 'journal', title: 'Use FTS5', snippet: 's', score: 2, status: 'superseded', teammate: true };
+  assert.deepEqual(memoryHits({ query: 'q', hits: [hit, { ...hit, ref: 'item:i', status: undefined, teammate: undefined }] }), {
+    query: 'q',
+    hits: [
+      { ref: 'journal:j1', level: 'project', kind: 'journal', title: 'Use FTS5', snippet: 's', status: 'superseded', teammate: true },
+      { ref: 'item:i', level: 'project', kind: 'journal', title: 'Use FTS5', snippet: 's' },
+    ],
+  });
+  assert.deepEqual(memoryEntry({ ref: 'journal:j1', text: 't', status: 'approved', teammate: true }), { ref: 'journal:j1', text: 't', teammate: true });
+});
+
 test('list_flow_runs takes the nextCursor it hands out, so a model can read the next page', async () => {
   const first = (await s.call('list_flow_runs', { projectId: s.project.id, limit: 1 })).json as { nextCursor?: string };
   const next = await s.call('list_flow_runs', { projectId: s.project.id, limit: 1, cursor: first.nextCursor ?? 'not-a-cursor' });

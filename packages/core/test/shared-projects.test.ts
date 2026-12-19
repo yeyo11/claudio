@@ -10,13 +10,23 @@ import {
   MeshError,
   type MeshMethods,
   type MeshProjectAppend,
+  type MeshProjectApproval,
   type MeshProjectAuthor,
+  type MeshProjectHistoryEntry,
+  type MeshProjectIntake,
   type MeshProjectItem,
   type MeshProjectMember,
+  type MeshProjectMemoryEntry,
+  type MeshProjectMilestone,
+  type MeshProjectPolicy,
   type MeshProjectRole,
   type MeshProjectTicket,
   type MeshServiceEvent,
 } from '../src/mesh/index.ts';
+import { forYou } from '../src/for-you.ts';
+import { IntakeService } from '../src/intake.ts';
+import { JournalService } from '../src/journal.ts';
+import { SharedMemory } from '../src/shared-memory.ts';
 import { SharedProjectError, SharedProjects, type SharedProjectsPlace } from '../src/shared-projects.ts';
 import { WorkItemError, WorkItemService } from '../src/work-items.ts';
 import { tempConfig } from './helpers.ts';
@@ -41,11 +51,47 @@ interface FakeProject {
   members: MeshProjectMember[];
   head: string;
   items: MeshProjectItem[];
+  milestones?: MeshProjectMilestone[];
+  intake?: Record<string, MeshProjectIntake>;
+  policy?: MeshProjectPolicy;
+  memory?: MeshProjectMemoryEntry[];
+  approval?: MeshProjectApproval;
+  /** Each item's writes after its create, as `project.log` answers them for one item */
+  history?: Record<string, MeshProjectHistoryEntry[]>;
   seq: number;
 }
 
+const OPEN_RULE: MeshProjectApproval = { approvers: 'members', people: [], required: 1 };
+
+/** Whether the rule names the person among its approvers, as the daemon's verdict checks it */
+const approves = (p: { owner: string; approval?: MeshProjectApproval }, person: string): boolean => {
+  const rule = p.approval ?? OPEN_RULE;
+  return person === p.owner || rule.approvers === 'members' || (rule.approvers === 'people' && rule.people.includes(person));
+};
+
+/** Each entry's status as the daemon's projection works it out from the approvals held */
+function memoryOf(p: FakeProject): MeshProjectMemoryEntry[] {
+  const memory = structuredClone(p.memory ?? []).map((e): MeshProjectMemoryEntry => ({
+    ...e,
+    status: e.fields.kind === 'note' || e.approvals.length >= e.required ? 'approved' : 'proposed',
+    supersededBy: [],
+  }));
+  for (const e of memory) {
+    const old = memory.find((x) => x.id === e.fields.supersedes && x.fields.kind === 'decision');
+    if (e.fields.kind !== 'decision' || e.status !== 'approved' || !old) continue;
+    old.supersededBy.push(e.id);
+    old.status = 'superseded';
+  }
+  return memory;
+}
+
+const OPEN_POLICY: MeshProjectPolicy = { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] };
+
 class FakeDaemon {
-  readonly status: { availability: string; identity: { state: string; person: string | null } | null } = { availability: 'running', identity: { state: 'enrolled', person: ME } };
+  readonly status: { availability: string; identity: { state: string; person: string | null; deviceId?: string | null } | null } = {
+    availability: 'running',
+    identity: { state: 'enrolled', person: ME, deviceId: DEVICE },
+  };
   readonly projects = new Map<string, FakeProject>();
   readonly appends: Array<{ project: string; ops: MeshProjectAppend[]; chat?: string }> = [];
   readonly tickets = new Map<string, MeshProjectTicket>();
@@ -72,7 +118,15 @@ class FakeDaemon {
     const p = this.must(project);
     const out = this.apply(p, op, by);
     this.changed(p);
-    return out.item;
+    return out.item ?? out.entry;
+  }
+
+  /** The owner's approval rule, as the owner's signed entry would set it */
+  setApproval(project: string, rule: Partial<MeshProjectApproval>): void {
+    const p = this.must(project);
+    p.approval = { ...OPEN_RULE, ...rule };
+    p.head = this.nextId();
+    this.changed(p);
   }
 
   setRole(project: string, person: string, role: MeshProjectRole | null): void {
@@ -100,20 +154,65 @@ class FakeDaemon {
     return String(JSON.stringify(p.items).length) + ':' + String(p.seq);
   }
 
-  private apply(p: FakeProject, op: MeshProjectAppend, by: MeshProjectAuthor): { op: string; item?: string } {
+  /** The owner's policy, as the owner's signed entry would set it */
+  setPolicy(project: string, policy: Partial<MeshProjectPolicy>): void {
+    const p = this.must(project);
+    p.policy = { ...OPEN_POLICY, ...policy };
+    p.head = this.nextId();
+    this.changed(p);
+  }
+
+  private apply(p: FakeProject, op: MeshProjectAppend, by: MeshProjectAuthor): { op: string; item?: string; milestone?: string; entry?: string } {
     const id = this.nextId();
     p.seq += 1;
+    const policy = p.policy ?? OPEN_POLICY;
     const item = (which: string): MeshProjectItem => {
       const found = p.items.find((i) => i.id === which);
       if (!found) throw new MeshError('no-such-item', 'no such item');
       return found;
     };
     switch (op.type) {
-      case 'item.create':
-        p.items.push({ id, rank: `r${String(p.seq).padStart(6, '0')}`, fields: { ...(op.fields ?? {}) }, createdBy: by, createdMs: p.seq, updatedMs: p.seq, conflicts: [], comments: [], claims: [] });
+      case 'item.create': {
+        // The daemon's rules when an op is applied: who may create, and who an item arrives assigned to
+        const owner = by.person === p.owner;
+        if ((policy.create === 'owner' && !owner) || (policy.create === 'people' && !owner && !policy.creators.includes(by.person)) || (!policy.agents && by.chat && !by.chat.startsWith('tracker:'))) return { op: id };
+        const fields = { ...(op.fields ?? {}) };
+        const named = Array.isArray(fields.assignees) && fields.assignees.length > 0;
+        if (!named && policy.arrival === 'creator') fields.assignees = [by.person];
+        if (!named && policy.arrival === 'people') fields.assignees = policy.arrivalPeople.filter((person) => p.members.some((m) => m.person === person && m.role !== null));
+        p.items.push({ id, rank: `r${String(p.seq).padStart(6, '0')}`, fields, createdBy: by, createdMs: p.seq, updatedMs: p.seq, conflicts: [], comments: [], claims: [] });
         return { op: id, item: id };
+      }
+      case 'milestone.create':
+        (p.milestones ??= []).push({ id, fields: { ...op.fields }, createdBy: by, createdMs: p.seq, updatedMs: p.seq });
+        return { op: id, milestone: id };
+      case 'milestone.set': {
+        const m = p.milestones?.find((x) => x.id === op.milestone);
+        if (!m) throw new MeshError('no-such-milestone', 'no such milestone');
+        m.fields[op.field] = op.value;
+        return { op: id, milestone: op.milestone };
+      }
+      case 'entry.create': {
+        // An agent's entry never counts; the author's own approval counts when they approve
+        if (by.chat) return { op: id };
+        const note = op.fields.kind === 'note';
+        const mine = !note && approves(p, by.person) ? [{ person: by.person, device: by.device, atMs: p.seq, op: id }] : [];
+        (p.memory ??= []).push({ id, fields: { ...op.fields }, createdBy: by, createdMs: p.seq, status: 'proposed', required: note ? 0 : (p.approval ?? OPEN_RULE).required, approvals: mine, supersededBy: [] });
+        return { op: id, entry: id };
+      }
+      case 'entry.approve': {
+        const e = p.memory?.find((x) => x.id === op.entry);
+        if (!e) throw new MeshError('no-such-entry', 'no such entry');
+        if (!by.chat && approves(p, by.person) && !e.approvals.some((a) => a.person === by.person)) e.approvals.push({ person: by.person, device: by.device, atMs: p.seq, op: id });
+        return { op: id, entry: op.entry };
+      }
+      case 'intake':
+        if (by.chat) return { op: id };
+        (p.intake ??= {})[by.person] = { mode: op.mode, agent: op.agent ?? null, device: op.device ?? by.device, atMs: p.seq, op: id };
+        return { op: id };
       case 'item.set':
         item(op.item).fields[op.field] = op.value;
+        ((p.history ??= {})[op.item] ??= []).push({ op: id, field: op.field, value: op.value, by, atMs: p.seq });
         return { op: id, item: op.item };
       case 'item.move': {
         const moved = item(op.item);
@@ -122,7 +221,7 @@ class FakeDaemon {
         return { op: id, item: op.item };
       }
       case 'item.comment':
-        item(op.item).comments.push({ op: id, by, atMs: Date.parse('2026-12-18T10:00:00Z') + p.seq, text: op.text });
+        item(op.item).comments.push({ op: id, by, atMs: Date.now() + p.seq, text: op.text });
         return { op: id, item: op.item };
       default:
         return { op: id };
@@ -176,6 +275,11 @@ class FakeDaemon {
           items: [...p.items].sort((a, b) => a.rank.localeCompare(b.rank)).map((i) => structuredClone(i)),
           channel: [],
           messages: [],
+          milestones: structuredClone(p.milestones ?? []),
+          intake: structuredClone(p.intake ?? {}),
+          policy: structuredClone(p.policy ?? OPEN_POLICY),
+          memory: memoryOf(p),
+          approval: structuredClone(p.approval ?? OPEN_RULE),
           counts: { ops: p.seq, effective: p.seq, excluded: 0, waiting: 0, pending: 0 },
         });
       }
@@ -183,8 +287,11 @@ class FakeDaemon {
         const p = this.must(String(params.project));
         return answer({ project: p.id, owner: p.owner, head: p.head, members: structuredClone(p.members), entries: [], offChain: 0 });
       }
-      case 'project.log':
-        return answer({ project: String(params.project), ops: [], more: false, heads: {}, history: [] });
+      case 'project.log': {
+        const p = this.projects.get(String(params.project));
+        const history = typeof params.item === 'string' ? structuredClone(p?.history?.[params.item] ?? []) : [];
+        return answer({ project: String(params.project), ops: [], more: false, heads: {}, history });
+      }
       case 'project.append': {
         const p = this.must(String(params.project));
         const ops = params.ops as MeshProjectAppend[];
@@ -192,12 +299,31 @@ class FakeDaemon {
         const role = p.members.find((m) => m.person === ME)?.role ?? null;
         if (role === null) throw new MeshError('not-a-member', 'not a member');
         for (const op of ops) {
+          if (op.type === 'project.policy' || op.type === 'project.approval') {
+            if (p.owner !== ME || chat) throw new MeshError('not-owner', "only the owner's person key sets the policy");
+            continue;
+          }
+          if ((op.type === 'entry.create' || op.type === 'entry.approve') && chat) throw new MeshError('forbidden', 'an agent does not write memory');
+          if (op.type === 'entry.approve' && !approves(p, ME)) throw new MeshError('forbidden', 'not an approver');
+          if (op.type === 'intake' && chat) throw new MeshError('forbidden', "an agent does not set its person's intake");
           const done = (op.type === 'item.set' && op.field === 'status' && op.value === 'done') || (op.type === 'item.move' && op.status === 'done') || (op.type === 'item.create' && op.fields?.status === 'done');
           if (chat && done) throw new MeshError('forbidden', 'only a person sets an item Done');
           if (role === 'viewer') throw new MeshError('forbidden', 'a viewer writes nothing');
         }
         this.appends.push({ project: p.id, ops, ...(chat ? { chat } : {}) });
-        const out = ops.map((op) => ({ type: op.type, ...this.apply(p, op, { person: ME, device: DEVICE, chat: chat ?? null }) }));
+        const out = ops.map((op) => {
+          if (op.type === 'project.approval') {
+            const { type: _type, ...rule } = op;
+            p.approval = { ...OPEN_RULE, ...rule };
+            p.head = this.nextId();
+            return { type: op.type, entry: p.head };
+          }
+          if (op.type !== 'project.policy') return { type: op.type, ...this.apply(p, op, { person: ME, device: DEVICE, chat: chat ?? null }) };
+          const { type: _type, ...policy } = op;
+          p.policy = { ...OPEN_POLICY, ...policy };
+          p.head = this.nextId();
+          return { type: op.type, entry: p.head };
+        });
         this.changed(p);
         return answer({ ops: out, hash: this.hash(p) });
       }
@@ -247,6 +373,8 @@ function setup() {
     project: (projectId) => (places.has(projectId) ? { keyPrefix: projectId.toUpperCase(), columnLimits: {} } : null),
     emit,
     shared: (projectId) => shared?.policy(projectId) ?? null,
+    sharedIds: (ids) => shared?.sharedIds(ids) ?? new Map(),
+    person: () => ME,
   });
   shared = new SharedProjects({
     dataDir: config.dataDir,
@@ -269,7 +397,32 @@ function setup() {
       await shared.settled();
     }
   };
-  return { config, db, items, shared, daemon, events, place, settle };
+  const observe = (listener: (event: ClaudioEvent) => void): (() => void) => {
+    observers.add(listener);
+    return () => void observers.delete(listener);
+  };
+  return { config, db, items, shared, daemon, events, place, settle, observe, emit };
+}
+
+/** {@link setup}, with a journal and the shared memory over it */
+function memorySetup() {
+  const base = setup();
+  let memory: SharedMemory | null = null;
+  const journal = new JournalService({
+    db: base.db,
+    emit: base.emit,
+    item: (id) => {
+      const item = base.items.find(id);
+      return item ? { id: item.id, key: item.key, title: item.title, type: item.type, status: item.status } : null;
+    },
+    shared: {
+      memoryPolicy: (projectId) => memory?.memoryPolicy(projectId) ?? null,
+      sharedEntryIds: (ids) => memory?.sharedEntryIds(ids) ?? new Map(),
+    },
+  });
+  memory = new SharedMemory({ db: base.db, shared: base.shared, journal, observe: base.observe });
+  memory.start();
+  return { ...base, journal, memory };
 }
 
 const agent = (chatId: string) => ({ actor: { kind: 'agent' as const, role: null }, cause: { kind: 'chat' as const, chatId, orchestrationId: null, taskId: null, event: 'chat.write' } });
@@ -363,7 +516,7 @@ test('a local edit becomes an op, tagged with the chat when an agent made it, an
   await settle();
   const fields = daemon.appends.flatMap((a) => a.ops).flatMap((o) => (o.type === 'item.set' ? [o.field] : o.type === 'item.comment' ? ['comment'] : []));
   assert.ok(fields.includes('comment') && fields.includes('criteria') && fields.includes('assignees'), fields.join(', '));
-  assert.deepEqual(items.find(item.id)?.assignees, [ME]);
+  assert.deepEqual(items.find(item.id)?.assignees, [{ kind: 'person', person: ME }]);
 });
 
 test("other members' ops update the rows with the usual events, recorded as theirs, and are not sent back", async () => {
@@ -384,7 +537,7 @@ test("other members' ops update the rows with the usual events, recorded as thei
   assert.ok(row, 'the item is a row of the board');
   assert.equal(row.priority, 'urgent');
   assert.deepEqual(row.labels, ['api']);
-  assert.deepEqual(row.assignees, [ANA], 'what is not a person id is dropped');
+  assert.deepEqual(row.assignees, [{ kind: 'person', person: ANA }], 'what is not a person id is dropped');
   assert.deepEqual(row.acceptanceCriteria.map((c) => [c.text, c.checked]), [['Converges', true]]);
   assert.ok(events.some((e) => e.type === 'workitem.created' && e.itemId === row.id));
   assert.deepEqual(items.history(row.id)[0]?.actor, { kind: 'person', role: null, person: ANA });
@@ -504,4 +657,580 @@ test('the owner does not leave, and only the owner changes membership', async ()
   await assert.rejects(shared.setRole('p1', ANA, { role: 'admin' }), sharedRefusal('bad-request'));
   await assert.rejects(shared.invite('p2', { person: ANA, name: 'Ana' }), sharedRefusal('not-shared'));
   assert.equal(daemon.projects.size, 1, 'the owner still holds the shared project');
+});
+
+test('relations and milestones are shared both ways, and the shared id is served on the item', async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  const milestone = items.createMilestone('p1', { name: 'v1' });
+  const first = items.create('p1', { title: 'First', milestoneId: milestone.id });
+  const second = items.create('p1', { title: 'Second' });
+  items.relate(first.id, { type: 'blocks', itemId: second.id });
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  const p = daemon.projects.get(meshProject);
+  const meshMilestone = p?.milestones?.[0];
+  assert.deepEqual(meshMilestone?.fields, { name: 'v1', description: '', state: 'open' }, 'the milestone goes before the items that name it');
+  const meshFirst = p?.items.find((i) => i.fields.title === 'First');
+  const meshSecond = p?.items.find((i) => i.fields.title === 'Second');
+  assert.ok(meshFirst && meshSecond && meshMilestone);
+  assert.equal(meshFirst.fields.milestone, meshMilestone.id);
+  assert.deepEqual(meshFirst.fields.blocks, [meshSecond.id], 'what an item blocks travels as its shared ids');
+  assert.equal(items.find(first.id)?.sharedId, meshFirst.id);
+  assert.equal(items.find(second.id)?.relations[0]?.type, 'blocked_by');
+
+  // A local edit of the milestone and a relation removed go out as ops
+  daemon.appends.length = 0;
+  items.updateMilestone(milestone.id, { state: 'closed' });
+  items.unrelate(first.id, second.id);
+  await settle();
+  const sets = daemon.appends.flatMap((a) => a.ops).map((o) => (o.type === 'milestone.set' || o.type === 'item.set' ? [o.type, o.field, o.value] : [o.type]));
+  assert.deepEqual(sets, [
+    ['milestone.set', 'state', 'closed'],
+    ['item.set', 'blocks', []],
+  ]);
+  assert.throws(() => items.deleteMilestone(milestone.id), refusedWith(409), 'the shared log has no deletion: a milestone is closed');
+
+  // Ana's milestone and relation come into the rows
+  daemon.setRole(meshProject, ANA, 'member');
+  const id = daemon.nextId();
+  (p.milestones ??= []).push({ id, fields: { name: 'v2', description: 'Next', state: 'open' }, createdBy: { person: ANA, device: ANA_DEVICE, chat: null }, createdMs: 1, updatedMs: 1 });
+  daemon.remote(meshProject, { type: 'item.set', item: meshSecond.id, field: 'milestone', value: id });
+  daemon.remote(meshProject, { type: 'item.set', item: meshSecond.id, field: 'blocks', value: [meshFirst.id] });
+  await settle();
+  const v2 = items.milestones('p1').find((m) => m.name === 'v2');
+  assert.equal(v2?.description, 'Next');
+  assert.equal(items.find(second.id)?.milestoneId, v2?.id);
+  assert.deepEqual(items.find(second.id)?.relations.map((r) => [r.type, r.item.id]), [['blocks', first.id]]);
+  assert.deepEqual(items.find(first.id)?.relations.map((r) => [r.type, r.item.id]), [['blocked_by', second.id]]);
+  // A cycle two members made at once: the edge that would close it is left out
+  daemon.remote(meshProject, { type: 'item.set', item: meshFirst.id, field: 'blocks', value: [meshSecond.id] });
+  await settle();
+  assert.deepEqual(items.find(first.id)?.relations.map((r) => r.type), ['blocked_by']);
+});
+
+test('the single assignee folds into the list: in a shared project a person is a member by id, and roles stay on the device', async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  place('p2', {});
+  // A project that is not shared takes the person and roles, never a member's id
+  const local = items.create('p2', { title: 'Mine', assignee: { kind: 'person' } });
+  assert.deepEqual(local.assignees, [{ kind: 'person' }]);
+  assert.deepEqual(local.assignee, { kind: 'person' }, 'the single assignee reads as the first of the list');
+  assert.deepEqual(items.update(local.id, { assignees: [{ kind: 'person' }, { kind: 'role', role: 'qa' }] }).assignees, [{ kind: 'person' }, { kind: 'role', role: 'qa' }]);
+  assert.equal(items.list({ projectId: 'p2', assignee: ['role:qa'] }).length, 1);
+  assert.equal(items.list({ projectId: 'p2', assignee: ['person'] }).length, 1);
+  assert.equal(items.list({ projectId: 'p2', assignee: ['none'] }).length, 0);
+  assert.deepEqual(items.update(local.id, { assignee: null }).assignees, [], 'the deprecated single assignee replaces the whole list');
+  assert.throws(() => items.update(local.id, { assignees: [{ kind: 'person', person: ANA }] }), refusedWith(400));
+
+  const item = items.create('p1', { title: 'Shared', assignee: { kind: 'person' } });
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  const meshItem = daemon.projects.get(meshProject)?.items[0];
+  assert.ok(meshItem);
+  assert.deepEqual(meshItem.fields.assignees, [ME], 'this person, by their id');
+  assert.deepEqual(items.find(item.id)?.assignees, [{ kind: 'person', person: ME }]);
+
+  daemon.setRole(meshProject, ANA, 'member');
+  await settle();
+  daemon.appends.length = 0;
+  items.update(item.id, { assignees: [{ kind: 'person' }, ANA, { kind: 'role', role: 'qa' }] });
+  await settle();
+  assert.deepEqual(daemon.appends.flatMap((a) => a.ops), [{ type: 'item.set', item: meshItem.id, field: 'assignees', value: [ME, ANA] }], 'the role is not shared');
+  assert.equal(items.list({ projectId: 'p1', assignee: [`person:${ANA}`] }).length, 1);
+  daemon.remote(meshProject, { type: 'item.set', item: meshItem.id, field: 'assignees', value: [ANA] });
+  await settle();
+  assert.deepEqual(items.find(item.id)?.assignees, [{ kind: 'person', person: ANA }, { kind: 'role', role: 'qa' }], "the members follow the log, and this device's role stays");
+});
+
+test("the owner's intake policy decides who creates items, and each person sets their own intake", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  await settle();
+  assert.deepEqual((await shared.intake('p1')).policy, { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] });
+
+  await assert.rejects(shared.setPolicy('p1', { create: 'people' }), sharedRefusal('bad-request'), "'people' names someone");
+  await assert.rejects(shared.setPolicy('p1', { create: 'owner', arrivalPeople: [ANA] }), sharedRefusal('bad-request'));
+  const set = await shared.setPolicy('p1', { create: 'members', agents: false, arrival: 'creator' });
+  assert.deepEqual(set.policy, { create: 'members', creators: [], agents: false, arrival: 'creator', arrivalPeople: [] });
+  assert.ok(daemon.appends.at(-1)?.ops.some((o) => o.type === 'project.policy'));
+  // An agent may not create items now; the person may, and the item arrives assigned to its creator
+  const sent = daemon.appends.length;
+  assert.throws(() => items.create('p1', { title: 'From an agent' }, agent('chat-1')), refusedWith(403));
+  assert.equal(daemon.appends.length, sent, 'refused before anything is written or sent');
+  const mine = items.create('p1', { title: 'Mine' });
+  await settle();
+  assert.deepEqual(items.find(mine.id)?.assignees, [{ kind: 'person', person: ME }], 'assigned on arrival, as every replica applies it');
+
+  // A project whose owner is someone else, with items from the owner only
+  const p = daemon.projects.get(meshProject);
+  assert.ok(p);
+  p.owner = ANA;
+  daemon.setPolicy(meshProject, { create: 'owner' });
+  await settle();
+  assert.equal((await shared.intake('p1')).mayCreate, false);
+  assert.throws(() => items.create('p1', { title: 'Not mine to make' }), refusedWith(403));
+
+  // A person's own intake: an op without a chat, and the device that acts is this one by default
+  await assert.rejects(shared.setMyIntake('p1', { mode: 'agent' }), sharedRefusal('bad-request'));
+  await assert.rejects(shared.setMyIntake('p1', { mode: 'flow', device: 'f'.repeat(64) }), sharedRefusal('bad-request'), 'not one of my devices');
+  const intake = await shared.setMyIntake('p1', { mode: 'agent', agent: 'backend' });
+  assert.deepEqual(intake.mine, { mode: 'agent', agent: 'backend', device: DEVICE, here: true });
+  assert.deepEqual(daemon.appends.at(-1), { project: meshProject, ops: [{ type: 'intake', mode: 'agent', agent: 'backend' }] });
+});
+
+test('an item assigned to the person arrives once, and their intake hands it to the flow or an agent on the device it names', async () => {
+  const { db, items, shared, daemon, place, settle, observe } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  const flowed: string[] = [];
+  const started: Array<[string, string]> = [];
+  const intake = new IntakeService({
+    db,
+    shared,
+    items,
+    observe,
+    person: () => ME,
+    admitToFlow: (itemId) => {
+      flowed.push(itemId);
+      return true;
+    },
+    startAgent: async (itemId, name) => {
+      await Promise.resolve();
+      started.push([itemId, name]);
+      if (name === 'broken') throw new Error('agent-unknown');
+    },
+  });
+  intake.start();
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setRole(meshProject, ANA, 'member');
+  await settle();
+  const tick = async (): Promise<void> => {
+    await settle();
+    await new Promise((r) => setImmediate(r));
+    await intake.settled();
+  };
+  const rowOf = (title: string) => items.list({ projectId: 'p1' }).find((i) => i.title === title);
+
+  // Manual (the default): it waits in For you
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Manual', status: 'todo', assignees: [ME] } });
+  await tick();
+  const manual = rowOf('Manual');
+  assert.ok(manual);
+  assert.equal(intake.arrival(manual.id)?.outcome, 'waiting');
+
+  // Flow: Ana's item assigned to me goes to the flow; her later move of it starts its new column's run
+  await shared.setMyIntake('p1', { mode: 'flow' });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Flow', status: 'todo', assignees: [ME] } });
+  await tick();
+  const flow = rowOf('Flow');
+  assert.ok(flow?.sharedId);
+  assert.deepEqual(flowed, [flow.id]);
+  daemon.remote(meshProject, { type: 'item.move', item: flow.sharedId, status: 'in_progress' });
+  await tick();
+  assert.deepEqual(flowed, [flow.id, flow.id]);
+  // Not assigned to me: nothing
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Hers', status: 'todo', assignees: [ANA] } });
+  await tick();
+  assert.equal(flowed.length, 2);
+
+  // Agent: a chat starts as the agent, once; reassigned away, the arrival is forgotten
+  await shared.setMyIntake('p1', { mode: 'agent', agent: 'backend' });
+  const hers = rowOf('Hers');
+  assert.ok(hers?.sharedId);
+  daemon.remote(meshProject, { type: 'item.set', item: hers.sharedId, field: 'assignees', value: [ANA, ME] });
+  await tick();
+  assert.deepEqual(started, [[hers.id, 'backend']]);
+  daemon.remote(meshProject, { type: 'item.set', item: hers.sharedId, field: 'title', value: 'Hers, renamed' });
+  await tick();
+  assert.equal(started.length, 1, 'an edit that is not an assignment starts nothing');
+  daemon.remote(meshProject, { type: 'item.set', item: hers.sharedId, field: 'assignees', value: [ANA] });
+  await tick();
+  assert.equal(intake.arrival(hers.id), null, 'no longer an assignee: the arrival is forgotten');
+
+  // Another of my devices acts: this one records it and starts nothing
+  await shared.setMyIntake('p1', { mode: 'agent', agent: 'broken' });
+  const p = daemon.projects.get(meshProject);
+  const mine = p?.intake?.[ME];
+  assert.ok(mine);
+  mine.device = 'c'.repeat(64);
+  daemon.remote(meshProject, { type: 'item.set', item: hers.sharedId, field: 'assignees', value: [ME] });
+  await tick();
+  assert.equal(intake.arrival(hers.id)?.outcome, 'elsewhere');
+  assert.equal(started.length, 1);
+  // A start that fails is kept with its reason
+  mine.device = DEVICE;
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Broken', status: 'todo', assignees: [ME] } });
+  await tick();
+  const broken = rowOf('Broken');
+  assert.ok(broken);
+  assert.equal(intake.arrival(broken.id)?.outcome, 'failed');
+  assert.match(intake.arrival(broken.id)?.detail ?? '', /agent-unknown/);
+  await intake.stop();
+});
+
+// Security review of phase 3, finding 2: an agent's item assigned to its own person started the next
+// agent under an `agent` intake, and that one's follow-up item the one after it, without end
+test('an item an agent assigned waits for the person whatever their intake, so no agent starts another', async () => {
+  const { db, items, shared, daemon, place, settle, observe } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  const started: string[] = [];
+  const flowed: string[] = [];
+  const intake = new IntakeService({
+    db,
+    shared,
+    items,
+    observe,
+    person: () => ME,
+    admitToFlow: (itemId) => {
+      flowed.push(itemId);
+      return true;
+    },
+    startAgent: async (itemId) => void started.push(itemId),
+  });
+  intake.start();
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setRole(meshProject, ANA, 'member');
+  await settle();
+  const tick = async (): Promise<void> => {
+    await settle();
+    await new Promise((r) => setImmediate(r));
+    await intake.settled();
+  };
+  const rowOf = (title: string) => items.list({ projectId: 'p1' }).find((i) => i.title === title);
+  await shared.setMyIntake('p1', { mode: 'agent', agent: 'backend' });
+
+  // This person's own agent files a follow-up assigned to them
+  const own = items.create('p1', { title: 'Follow-up', status: 'todo', assignees: [{ kind: 'person' }] }, { actor: { kind: 'agent', role: 'developer' } });
+  await tick();
+  assert.equal(intake.arrival(own.id)?.outcome, 'waiting');
+  assert.match(intake.arrival(own.id)?.detail ?? '', /an agent assigned it/);
+  // Ana's agent creates one assigned to this person, and assigns another
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: "Her agent's", status: 'todo', assignees: [ME] } }, { person: ANA, device: ANA_DEVICE, chat: 'her-chat' });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Hers', status: 'todo' } });
+  await tick();
+  const herAgents = rowOf("Her agent's");
+  assert.ok(herAgents);
+  assert.equal(intake.arrival(herAgents.id)?.outcome, 'waiting');
+  const hers = rowOf('Hers');
+  assert.ok(hers?.sharedId);
+  daemon.remote(meshProject, { type: 'item.set', item: hers.sharedId, field: 'assignees', value: [ME] }, { person: ANA, device: ANA_DEVICE, chat: 'her-chat' });
+  await tick();
+  assert.equal(intake.arrival(hers.id)?.outcome, 'waiting');
+  // Under a flow intake too
+  await shared.setMyIntake('p1', { mode: 'flow' });
+  const flowOwn = items.create('p1', { title: 'Flow follow-up', status: 'todo', assignees: [{ kind: 'person' }] }, { actor: { kind: 'agent', role: 'developer' } });
+  await tick();
+  assert.equal(intake.arrival(flowOwn.id)?.outcome, 'waiting');
+  assert.deepEqual(started, []);
+  assert.deepEqual(flowed, []);
+
+  // A person's assignment still starts it: Ana herself, then this person by hand
+  await shared.setMyIntake('p1', { mode: 'agent', agent: 'backend' });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'From Ana herself', status: 'todo', assignees: [ME] } });
+  await tick();
+  const fromAna = rowOf('From Ana herself');
+  assert.ok(fromAna);
+  assert.equal(intake.arrival(fromAna.id)?.outcome, 'agent');
+  const byHand = items.create('p1', { title: 'By hand', status: 'todo' });
+  items.update(byHand.id, { assignees: [{ kind: 'person' }] });
+  await tick();
+  assert.equal(intake.arrival(byHand.id)?.outcome, 'agent');
+  assert.deepEqual(started, [fromAna.id, byHand.id]);
+  await intake.stop();
+});
+
+test('For you gathers, across projects shared and not, what is assigned to the person, waits for them, or mentions them, a page at a time', async () => {
+  const { db, items, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  place('p2', {});
+  const view = (query: { limit?: unknown; cursor?: unknown } = {}) =>
+    forYou(
+      {
+        db,
+        items,
+        projectName: (id) => (id === 'p1' || id === 'p2' ? `Project ${id}` : null),
+        isShared: (id) => shared.isShared(id),
+        person: () => ME,
+        names: () => ['Jose Antonio', 'Jose'],
+      },
+      query,
+    );
+  // Not shared: the person, a review waiting for them, a decision
+  const mine = items.create('p2', { title: 'Mine', assignee: { kind: 'person' } });
+  const review = items.create('p2', { title: 'To review', status: 'in_review' });
+  const waiting = items.create('p2', { title: 'Waits for approval' });
+  items.setFlowState(waiting.id, { waiting: 'approval' }, { actor: { kind: 'system', role: null } });
+  items.create('p2', { title: 'Done and mine', status: 'done', assignee: { kind: 'person' } });
+  items.create('p2', { title: 'Someone else', assignee: { kind: 'role', role: 'qa' } });
+
+  // Shared: assigned by id, a review of an item not assigned to me is not mine, a mention by Ana
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setRole(meshProject, ANA, 'member');
+  await settle();
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Assigned to me', status: 'todo', assignees: [ME] } });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Her review', status: 'in_review', assignees: [ANA] } });
+  const talked = daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Talked about', status: 'todo' } });
+  assert.ok(talked);
+  daemon.remote(meshProject, { type: 'item.comment', item: talked, text: 'What do you think, @jose?' });
+  daemon.remote(meshProject, { type: 'item.comment', item: talked, text: 'Not a mention: someone@jose.example, @Josefina' });
+  await settle();
+  items.comment(mine.id, { body: 'Note to self, @Jose' });
+
+  const page = view();
+  const byTitle = new Map(page.entries.map((e) => [e.item.title, e.reasons.map((r) => r.kind)]));
+  assert.deepEqual(Object.fromEntries(byTitle), {
+    Mine: ['assigned'],
+    'To review': ['review'],
+    'Waits for approval': ['decision'],
+    'Assigned to me': ['assigned'],
+    'Talked about': ['mention'],
+  });
+  const mention = page.entries.find((e) => e.item.title === 'Talked about');
+  assert.equal(mention?.shared, true);
+  assert.equal(mention?.projectName, 'Project p1');
+  assert.deepEqual(mention?.reasons[0]?.kind === 'mention' ? mention.reasons[0].by : null, { kind: 'person', role: null, person: ANA });
+  assert.equal(page.total, 5);
+  assert.deepEqual([...page.entries.map((e) => e.at)], [...page.entries.map((e) => e.at)].sort().reverse(), 'newest first');
+
+  // Two at a time: the same entries, in the same order, and no more
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const next = view({ limit: 2, ...(cursor ? { cursor } : {}) });
+    assert.ok(next.entries.length <= 2);
+    seen.push(...next.entries.map((e) => e.item.id));
+    cursor = next.nextCursor;
+  } while (cursor);
+  assert.deepEqual(seen, page.entries.map((e) => e.item.id));
+  assert.throws(() => view({ limit: 0 }), refusedWith(400));
+  assert.throws(() => view({ cursor: 'not-a-cursor' }), refusedWith(400));
+});
+
+test('joining writes the items already assigned to the person without starting anything, then new ones arrive', async () => {
+  const { db, items, shared, daemon, place, settle, observe } = setup();
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  const started: string[] = [];
+  const intake = new IntakeService({ db, shared, items, observe, person: () => ME, admitToFlow: () => true, startAgent: async (itemId) => void started.push(itemId) });
+  intake.start();
+  // Ana's project, where this person set an agent intake on another device and has an item assigned
+  const meshProject = daemon.nextId();
+  daemon.projects.set(meshProject, {
+    id: meshProject,
+    name: 'Board',
+    owner: ANA,
+    remote: 'https://github.com/acme/board.git',
+    members: [{ person: ANA, name: 'Ana', role: 'owner', addedMs: 1, removedMs: null, devices: [] }],
+    head: meshProject,
+    items: [],
+    intake: { [ME]: { mode: 'agent', agent: 'backend', device: DEVICE, atMs: 1, op: 'f'.repeat(64) } },
+    seq: 0,
+  });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Waiting for me', status: 'todo', assignees: [ME] } });
+  const ticket = 'claudio-invite:1:join';
+  daemon.tickets.set(ticket, { project: meshProject, name: 'Board', owner: ANA, ownerName: 'Ana', invitee: ME, inviteeName: 'Jose', role: 'member', remote: 'https://github.com/acme/board.git', issuedMs: 1, expiresMs: Date.now() + 60_000, expired: false, forMe: true, joined: false });
+  await shared.join({ ticket });
+  await settle();
+  await new Promise((r) => setImmediate(r));
+  await intake.settled();
+  const before = items.list({ projectId: 'mine' }).find((i) => i.title === 'Waiting for me');
+  assert.ok(before);
+  assert.equal(intake.arrival(before.id)?.outcome, 'skipped');
+  assert.deepEqual(started, [], 'nothing starts on what was on the board before joining');
+
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'New for me', status: 'todo', assignees: [ME] } });
+  await settle();
+  await new Promise((r) => setImmediate(r));
+  await intake.settled();
+  const fresh = items.list({ projectId: 'mine' }).find((i) => i.title === 'New for me');
+  assert.ok(fresh);
+  assert.deepEqual(started, [fresh.id]);
+  await intake.stop();
+});
+
+// ---------- Shared project memory (docs/mesh-shared-memory.md) ----------
+
+const entryOps = (daemon: FakeDaemon) => daemon.appends.flatMap((a) => a.ops).filter((o) => o.type === 'entry.create' || o.type === 'entry.approve');
+
+test('a decision written in a shared project travels as an entry op with its structure, and binds once the rule\'s approvals are in', async () => {
+  const { journal, shared, daemon, events, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setApproval(meshProject, { approvers: 'people', people: [ANA], required: 2 });
+  await settle();
+  assert.deepEqual((await shared.approval('p1')).rule, { approvers: 'people', people: [ANA], required: 2 });
+
+  const written = journal.create('p1', {
+    kind: 'decision',
+    title: 'Keep the board in rows',
+    context: 'Every reader of items reads rows',
+    decided: 'The rows are a copy of the projection',
+    rejected: [{ option: 'Serve the board from the log', why: 'a second code path' }],
+    files: ['docs/mesh-shared-projects.md'],
+  });
+  assert.equal(written.status, 'proposed', 'it waits for the read before it says more');
+  assert.match(written.text, /^Keep the board in rows\n\nDecided: The rows are a copy of the projection\n\nContext: Every reader/);
+  assert.match(written.text, /Rejected:\n- Serve the board from the log: a second code path$/);
+  await settle();
+  const [create] = entryOps(daemon);
+  assert.equal(create?.type, 'entry.create');
+  assert.deepEqual(create.type === 'entry.create' ? create.fields : null, {
+    kind: 'decision',
+    text: written.text,
+    title: 'Keep the board in rows',
+    context: 'Every reader of items reads rows',
+    decided: 'The rows are a copy of the projection',
+    rejected: [{ option: 'Serve the board from the log', why: 'a second code path' }],
+    files: ['docs/mesh-shared-projects.md'],
+  });
+  const mine = journal.find(written.id);
+  assert.ok(mine?.sharedId);
+  assert.equal(mine.status, 'proposed', 'the owner approves by writing it: one of two');
+  assert.equal(mine.approvalsNeeded, 2);
+  assert.deepEqual(mine.approvals.map((a) => a.by), [{ kind: 'person', role: null }]);
+  assert.equal(mine.mayApprove, false, 'it carries their approval already');
+
+  daemon.remote(meshProject, { type: 'entry.approve', entry: mine.sharedId });
+  await settle();
+  const bound = journal.find(written.id);
+  assert.equal(bound?.status, 'approved');
+  assert.deepEqual(bound.approvals.map((a) => a.by.person ?? 'me'), ['me', ANA]);
+  assert.ok(events.some((e) => e.type === 'journal.changed' && e.action === 'updated' && e.entryId === written.id));
+  // Nothing of what was read is sent back
+  assert.equal(entryOps(daemon).length, 1);
+});
+
+test("another member's decision arrives as theirs, waits for this person's approval, and an approved one supersedes it", async () => {
+  const { journal, memory, shared, daemon, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setApproval(meshProject, { approvers: 'members', required: 2 });
+  daemon.setRole(meshProject, ANA, 'member');
+  const first = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Use FTS5', decided: 'BM25 in SQLite', text: 'Use FTS5\n\nDecided: BM25 in SQLite' } });
+  // An agent's entry never counts, on any device
+  daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'note', text: 'by a chat' } }, { person: ANA, device: ANA_DEVICE, chat: 'c1' });
+  await settle();
+  const rows = journal.page('p1').entries;
+  assert.equal(rows.length, 1);
+  const theirs = rows[0];
+  assert.ok(theirs && first);
+  assert.equal(theirs.sharedId, first);
+  assert.deepEqual(theirs.author, { kind: 'person', role: null, person: ANA });
+  assert.equal(theirs.decision?.title, 'Use FTS5');
+  assert.equal(theirs.status, 'proposed');
+  assert.equal(theirs.mayApprove, true);
+  assert.deepEqual(journal.marks([theirs.id]).get(theirs.id), { status: 'proposed', teammate: true });
+  // Their entry is the log's: it is not deleted here, nor sent back
+  assert.throws(() => journal.remove(theirs.id), refusedWith(409));
+
+  const approved = await memory.approve(theirs.id);
+  assert.equal(approved.status, 'approved');
+  assert.equal(approved.mayApprove, false);
+  assert.deepEqual(entryOps(daemon), [{ type: 'entry.approve', entry: first }]);
+  await assert.rejects(memory.approve(theirs.id), sharedRefusal('not-proposed'));
+
+  // Ana reverses it; once approved here too, the first is superseded, still there and marked
+  const second = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Use Tantivy', decided: 'A second index', supersedes: first } });
+  await settle();
+  const reversal = journal.page('p1').entries.find((e) => e.sharedId === second);
+  assert.ok(reversal);
+  assert.equal(reversal.decision?.supersedes, theirs.id, 'the shared id is read as the local entry');
+  assert.equal(journal.find(theirs.id)?.status, 'approved', 'a proposed reversal changes nothing yet');
+  await memory.approve(reversal.id);
+  const old = journal.find(theirs.id);
+  assert.equal(old?.status, 'superseded');
+  assert.deepEqual(old.decision?.supersededBy, [reversal.id]);
+  assert.deepEqual(journal.marks([theirs.id]).get(theirs.id), { status: 'superseded', teammate: true });
+  // The handoff says whose it is and that it no longer holds, after what still does
+  const text = journal.handoff('p1').text;
+  assert.match(text, /decision \(by a teammate; superseded: do not act on it\): Use FTS5/);
+  assert.ok(text.indexOf('Use Tantivy') < text.indexOf('Use FTS5'), 'the superseded decision comes last');
+});
+
+test("a note binds when written, an entry of a project that is not shared needs no approval, and the shared memory keeps its entries", async () => {
+  const { journal, memory, shared, daemon, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  place('p2', {});
+  await shared.share('p1', {});
+  await settle();
+  const note = journal.create('p1', { kind: 'note', text: 'Asked on the channel' });
+  assert.equal(note.status, 'approved');
+  await settle();
+  const sent = journal.find(note.id);
+  assert.ok(sent?.sharedId);
+  assert.equal(sent.approvalsNeeded, 0);
+  assert.throws(() => journal.remove(note.id), refusedWith(409));
+  await assert.rejects(memory.approve(note.id), sharedRefusal('bad-request'));
+  assert.throws(() => journal.create('p1', { kind: 'note', text: 'x', title: 'Only a decision has one' }), refusedWith(400));
+  assert.throws(() => journal.create('p1', { kind: 'decision', title: 'Nothing decided' }), refusedWith(400));
+  assert.throws(() => journal.create('p1', { kind: 'decision', text: 'x', supersedes: note.id }), refusedWith(400));
+
+  // A project that is not shared: a decision binds when written, and an approved reversal supersedes it
+  const local = journal.create('p2', { kind: 'decision', text: 'Ship on Fridays' });
+  assert.equal(local.status, 'approved');
+  assert.equal(local.sharedId, null);
+  assert.equal(local.decision?.title, 'Ship on Fridays');
+  await assert.rejects(memory.approve(local.id), sharedRefusal('not-shared'));
+  const reversal = journal.create('p2', { kind: 'decision', title: 'Never on Fridays', decided: 'Ship on Thursdays', supersedes: local.id });
+  assert.equal(journal.find(local.id)?.status, 'superseded');
+  assert.deepEqual(journal.find(local.id)?.decision?.supersededBy, [reversal.id]);
+  assert.throws(() => journal.create('p1', { kind: 'decision', text: 'x', supersedes: local.id }), refusedWith(404), 'a decision of another project');
+  journal.remove(local.id);
+  assert.equal(entryOps(daemon).filter((o) => o.type === 'entry.create').length, 1, 'only the shared project sends');
+
+  // Nothing is written while the mesh does not run, and a viewer writes no memory
+  daemon.status.availability = 'stopped';
+  assert.throws(() => journal.create('p1', { kind: 'note', text: 'No' }), refusedWith(503));
+  daemon.status.availability = 'running';
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setRole(meshProject, ME, 'viewer');
+  await settle();
+  assert.throws(() => journal.create('p1', { kind: 'note', text: 'No' }), refusedWith(403));
+});
+
+test('a memory entry written while the mesh is down is shared at the next read, and an approved proposal waits for the rule', async () => {
+  const { journal, shared, daemon, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setApproval(meshProject, { approvers: 'owner', required: 2 });
+  await settle();
+  daemon.status.availability = 'stopped';
+  // A proposal the person approved into the journal: Claudio's write, which the mesh being down does not stop
+  const entry = journal.add('p1', { kind: 'memory', text: 'Run the e2e suite through Sluice', author: { kind: 'agent', role: 'qa' }, approvedBy: { kind: 'person', role: null } });
+  assert.equal(entry.status, 'proposed');
+  await settle();
+  assert.equal(journal.find(entry.id)?.sharedId, null);
+  daemon.status.availability = 'running';
+  await shared.refresh('p1');
+  await settle();
+  const shared1 = journal.find(entry.id);
+  assert.ok(shared1?.sharedId, 'sent after the read that found it missing');
+  assert.equal(shared1.status, 'proposed', 'two approvals are asked for, the owner gave one');
+  assert.equal(shared1.approvalsNeeded, 2);
+  const ops = entryOps(daemon);
+  assert.equal(ops.length, 1);
+  assert.deepEqual(ops[0]?.type === 'entry.create' ? ops[0].fields : null, { kind: 'memory', text: 'Run the e2e suite through Sluice' });
 });
