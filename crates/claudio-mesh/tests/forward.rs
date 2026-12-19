@@ -232,6 +232,23 @@ fn answer(socket: &Path, id: &str, seen: &Seen) {
             }
             let _ = t.send(kind::END, &[]);
         }
+        "/api/blob" => {
+            // `?kb=N` bytes in pieces of 64 KiB; `&len=1` says the length in the head
+            let kb: usize =
+                path.split("kb=").nth(1).and_then(|n| n.split('&').next()?.parse().ok()).unwrap_or(1);
+            let mut headers = json!({"content-type": "application/octet-stream"});
+            if path.contains("len=1") {
+                headers["content-length"] = json!((kb << 10).to_string());
+            }
+            let _ = t.send_json(kind::HEAD, &json!({"status": 200, "headers": headers}));
+            let body = vec![7u8; kb << 10];
+            for c in body.chunks(64 << 10) {
+                if t.send(kind::DATA, c).is_err() {
+                    return;
+                }
+            }
+            let _ = t.send(kind::END, &[]);
+        }
         "/api/events" => {
             // `?n=5` ends after five events; otherwise it streams until the asker is gone
             let n: Option<u64> = path.split_once("?n=").and_then(|(_, n)| n.parse().ok());
@@ -340,6 +357,7 @@ fn a_page_a_large_body_an_event_stream_and_a_websocket_reach_the_other_device() 
     let (mut a, b, a_id, b_id) = pair(&s, &args);
     let seen = serve(b.socket.clone(), 1, 1);
     eventually(5 * SECOND, || presence_of(&mut a, &b_id)["apiVersion"] == json!({"current": 1, "min": 1}));
+    assert_eq!(presence_of(&mut a, &b_id)["via"], json!("direct"));
 
     // A page; the head keeps only the headers that may travel
     let t0 = Instant::now();
@@ -672,4 +690,86 @@ fn a_target_that_restarts_is_reached_again_and_one_that_is_off_is_answered_at_on
     wait_online(&mut a, &b_id);
     eventually(10 * SECOND, || get(&a.socket, &b_id, "/api/meta").is_ok_and(|p| p.status == 200));
     timing("restarted target answering a forwarded page", back.elapsed());
+}
+
+/// Both daemons treat every path as a relay path, the way two devices on different networks
+/// reach each other; the rules are the same whatever carries the bytes.
+fn relayed_pair(s: &Scratch, extra: &[&str]) -> (Node, Node, String) {
+    let mut args = LOOPBACK.to_vec();
+    args.push("--assume-relayed");
+    args.extend(extra);
+    let mut a = Node::start_with(s, "A", &args);
+    a.create_person("Jose");
+    let mut b = Node::start_with(s, "B", &args);
+    enrol(&mut a, &mut b, json!({}));
+    let b_id = b.id();
+    wait_online(&mut a, &b_id);
+    (a, b, b_id)
+}
+
+/// Spike S1 remote (plan §7.6d): n0's public relays carried about 120 KiB/s per pair, a forwarded
+/// transfer of 1 MiB or more starved the heartbeat and cut itself off, and a 16 MiB body took two
+/// minutes. On a relay path a body is now paced below the relay's rate, one over the relay's limit
+/// is refused with a clear reason, and the entry core is told the device is reached through a relay.
+#[test]
+fn over_a_relay_bodies_are_paced_large_ones_refused_and_the_core_told() {
+    let s = Scratch::new("fwd-relay");
+    // 1 MiB/s and 256 KiB, so the test runs in a few seconds; the defaults are 64 KiB/s and 4 MiB
+    let (mut a, b, b_id) =
+        relayed_pair(&s, &["--relay-forward-rate", "1048576", "--relay-max-body", "262144"]);
+    let _ = serve(b.socket.clone(), 1, 1);
+    eventually(5 * SECOND, || !presence_of(&mut a, &b_id)["apiVersion"].is_null());
+    assert_eq!(presence_of(&mut a, &b_id)["via"], json!("relay"));
+
+    // `forward.open` says how the request travels
+    let p = json!({"device": b_id, "kind": "http", "method": "GET", "path": "/api/meta", "headers": {}, "apiVersion": 1});
+    let (opened, mut t) = Tunnel::start(&a.socket, "forward.open", p).unwrap();
+    assert_eq!((opened["via"].clone(), opened["slow"].clone()), (json!("relay"), json!(true)), "{opened}");
+    t.send(kind::END, &[]).unwrap();
+    assert_eq!(read_answer(&mut t).unwrap().status, 200);
+
+    // Paced: 240 KiB at 1 MiB/s takes a fifth of a second or more, where loopback takes a millisecond
+    let t0 = Instant::now();
+    let blob = get(&a.socket, &b_id, "/api/blob?kb=240").unwrap();
+    let took = t0.elapsed();
+    timing("240 KiB paced at 1 MiB/s", took);
+    assert_eq!(blob.body.len(), 240 << 10);
+    assert!(took >= Duration::from_millis(180), "{took:?}");
+
+    // Over the relay's limit: refused before the head when the length says so, else when it gets there
+    let t0 = Instant::now();
+    assert_eq!(get(&a.socket, &b_id, "/api/blob?kb=512&len=1").unwrap_err(), "too-large-for-relay");
+    assert!(t0.elapsed() < Duration::from_millis(500), "{:?}", t0.elapsed());
+    assert_eq!(get(&a.socket, &b_id, "/api/blob?kb=512").unwrap_err(), "too-large-for-relay");
+    let body = vec![1u8; 300 << 10];
+    let e = request(&a.socket, &b_id, "POST", "/api/echo", json!({}), &body).unwrap_err();
+    assert_eq!(e, "too-large-for-relay");
+    // Under it, a body goes both ways; an event stream is never cut
+    let echo = request(&a.socket, &b_id, "POST", "/api/echo", json!({}), &body[..100 << 10]).unwrap();
+    assert_eq!(echo.body.len(), 100 << 10);
+    let events = get(&a.socket, &b_id, "/api/events?n=5").unwrap();
+    assert_eq!(events.status, 200);
+    // Presence held through all of it
+    assert!(online(&mut a, &b_id));
+}
+
+/// Spike S1 remote (plan §7.6d): on a relay path the heartbeat waited up to 9 s behind a forwarded
+/// transfer, and the 3 s window took the device offline. There the window is now at least 15 s: a
+/// device that says nothing for 5 s stays online.
+#[test]
+fn on_a_relay_path_a_device_silent_for_5_s_stays_online() {
+    let s = Scratch::new("fwd-relay-presence");
+    let (mut a, b, b_id) = relayed_pair(&s, &[]);
+    a.events.clear();
+    b.signal("STOP");
+    std::thread::sleep(5 * SECOND);
+    let still = online(&mut a, &b_id);
+    b.signal("CONT");
+    assert!(still, "offline after 5 s of silence on a relay path");
+    std::thread::sleep(SECOND);
+    assert!(online(&mut a, &b_id));
+    assert!(
+        a.events.drain(Duration::from_millis(100)).iter().all(|e| e["method"] != json!("presence.offline"))
+    );
+    assert!(a.call("presence.ping", json!({"device": b_id}))["rttMs"].is_number());
 }

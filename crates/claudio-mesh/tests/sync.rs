@@ -403,3 +403,177 @@ fn a_ref_whose_ops_never_join_is_not_read_every_round() {
     let st = jose.call("project.state", json!({"project": project}));
     assert_eq!(st["counts"]["pending"], json!(2), "{st}");
 }
+
+fn project_of(n: &mut Node, remote: &str) -> String {
+    n.call("project.create", json!({"name": "Board", "remote": remote}))["project"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn post(n: &mut Node, project: &str, text: &str) {
+    n.call("project.append", json!({"project": project, "ops": [{"type": "post", "text": text}]}));
+}
+
+/// The commit a ref points at on the remote, if it is there.
+fn remote_tip(s: &Scratch, remote: &str, name: &str) -> Option<String> {
+    let out = git(&s.0, &["ls-remote", remote, name]);
+    out.lines().next().map(|l| l.split('\t').next().unwrap().to_string())
+}
+
+/// Spike S2 (plan §7.6d): a host refused a push of a blob over its limit, and the daemon took the
+/// refusal for another history, started its ref over and pushed again, refused again, every round.
+/// A refusal is now `push-refused` with the host's words, and the same push is not tried again until
+/// something new is written.
+#[test]
+fn a_push_the_host_refuses_is_reported_and_not_retried() {
+    let s = Scratch::new("sync-refused");
+    let remote = bare_remote(&s);
+    // The host's rule: no pack over 100 bytes
+    let config = Path::new(&remote).join("config");
+    let mut c = std::fs::read_to_string(&config).unwrap();
+    c.push_str("[receive]\n\tmaxInputSize = 100\n");
+    std::fs::write(&config, &c).unwrap();
+    let mut jose = node(&s, "J", "Jose");
+    let project = project_of(&mut jose, &remote);
+    post(&mut jose, &project, "hello");
+
+    let e = jose.call_err("project.sync", json!({"project": project}));
+    assert_eq!(reason(&e), "push-refused", "{e}");
+    let message = e["message"].as_str().unwrap().to_string();
+    assert!(message.contains("the host refused the push"), "{message}");
+    let st = jose.call("project.syncStatus", json!({"project": project}));
+    assert_eq!(st["git"]["refused"]["message"], json!(message), "{st}");
+    assert_eq!(st["git"]["last"]["report"]["reason"], json!("push-refused"), "{st}");
+    // Not started over: this device's own ref was put back where the last push left it (nowhere)
+    let local = jose.data.join("projects").join(&project).join("git");
+    let mine = git(&local, &["--git-dir", local.to_str().unwrap(), "for-each-ref", "refs/claudio"]);
+    assert_eq!(mine, "", "{mine}");
+    // The same push is not tried again: the answer comes without asking the host
+    let e = jose.call_err("project.sync", json!({"project": project}));
+    assert_eq!(reason(&e), "push-refused");
+    assert_eq!(e["message"], json!(message));
+    assert_eq!(remote_tip(&s, &remote, "refs/claudio/*"), None);
+
+    // The host lifts its rule and something new is written: pushed, the refusal forgotten
+    std::fs::write(&config, c.replace("maxInputSize = 100", "maxInputSize = 0")).unwrap();
+    post(&mut jose, &project, "again");
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["pushed"], json!(true), "{r}");
+    let st = jose.call("project.syncStatus", json!({"project": project}));
+    assert_eq!(st["git"]["refused"], Value::Null, "{st}");
+}
+
+/// Spike S2 (plan §7.6d): hosts protect none of these refs, so a member with push rights can delete
+/// or rewind another device's. The device puts its own back at its next round, not at its next write.
+#[test]
+fn a_device_pushes_its_ref_again_when_it_is_missing_or_behind() {
+    use claudio_mesh::project::refs::own_ref;
+
+    let s = Scratch::new("sync-repair");
+    let remote = bare_remote(&s);
+    let mut jose = node(&s, "J", "Jose");
+    let dev = jose.id();
+    let project = project_of(&mut jose, &remote);
+    let name = own_ref(&project, &dev);
+    post(&mut jose, &project, "one");
+    sync(&mut jose, &project);
+    let first = remote_tip(&s, &remote, &name).unwrap();
+    post(&mut jose, &project, "two");
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["rerooted"], json!(false), "{r}");
+    let tip = remote_tip(&s, &remote, &name).unwrap();
+    let r = sync(&mut jose, &project);
+    assert_eq!((r["pushed"].clone(), r["repaired"].clone()), (json!(false), json!(false)), "{r}");
+
+    // Deleted on the remote: back, the same commit, with nothing new written
+    git(&s.0, &["--git-dir", &remote, "update-ref", "-d", &name]);
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["repaired"], json!(true), "{r}");
+    assert_eq!(r["rerooted"], json!(false), "{r}");
+    assert_eq!(remote_tip(&s, &remote, &name).as_deref(), Some(tip.as_str()));
+
+    // Rewound to an older commit of its own: forward again
+    git(&s.0, &["--git-dir", &remote, "update-ref", &name, &first]);
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["repaired"], json!(true), "{r}");
+    assert_eq!(remote_tip(&s, &remote, &name).as_deref(), Some(tip.as_str()));
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["repaired"], json!(false), "{r}");
+}
+
+/// Spike S2 (plan §7.6d): both forges refuse a blob over 100 MiB, and a ref that starts over held the
+/// device's whole log in one. A sealed batch now stays within 32 MiB: a log larger than that is
+/// written as several commits, on the first push and when the ref starts over for a new reader.
+#[test]
+fn a_log_over_32_mib_is_written_as_several_commits_and_read_back_whole() {
+    use claudio_mesh::project::refs::{MAX_BATCH, own_ref};
+
+    let s = Scratch::new("sync-split");
+    let remote = bare_remote(&s);
+    let mut jose = node(&s, "J", "Jose");
+    let mut ana = node(&s, "A", "Ana");
+    let ana_person = person_of(&mut ana);
+    let jose_dev = jose.id();
+    let project = project_of(&mut jose, &remote);
+    let ticket = jose.call(
+        "project.invite",
+        json!({"project": project, "person": ana_person, "name": "Ana", "ttlMs": 600_000}),
+    )["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let out = jose.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "Big", "status": "todo"}}]}),
+    );
+    let item = out["ops"][0]["item"].as_str().unwrap().to_string();
+    // 150 values of 240 KB: about 36 MB of ops, three to a call (a request line is at most 1 MiB)
+    for i in 0..50 {
+        let ops: Vec<Value> = (0..3)
+            .map(|j| {
+                let v = format!("{i:03}{j}").repeat(60_000);
+                json!({"type": "item.set", "item": item, "field": format!("f{j}"), "value": v})
+            })
+            .collect();
+        jose.call("project.append", json!({"project": project, "ops": ops}));
+    }
+    let blobs = |s: &Scratch| -> Vec<usize> {
+        let tip = remote_tip(s, &remote, &own_ref(&project, &jose_dev)).unwrap();
+        git(&s.0, &["--git-dir", &remote, "rev-list", &tip])
+            .lines()
+            .map(|c| {
+                git(&s.0, &["--git-dir", &remote, "cat-file", "-s", &format!("{c}:batch")])
+                    .trim()
+                    .parse()
+                    .unwrap()
+            })
+            .collect()
+    };
+    let t = Instant::now();
+    let r = sync(&mut jose, &project);
+    eprintln!("TIMING split-first-push {:.1}", ms(t.elapsed()));
+    assert_eq!(r["pushed"], json!(true), "{r}");
+    let sizes = blobs(&s);
+    assert!(sizes.len() >= 2, "{sizes:?}");
+    assert!(sizes.iter().all(|n| *n <= MAX_BATCH), "{sizes:?}");
+    assert!(sizes.iter().sum::<usize>() > MAX_BATCH, "{sizes:?}");
+    let jose_hash = hash(&mut jose, &project);
+    jose.stop();
+
+    // Ana joins; Jose starts his ref over for her, split again; she reads it whole
+    ana.call("project.join", json!({"ticket": ticket}));
+    sync(&mut ana, &project);
+    ana.stop();
+    jose.restart();
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["rerooted"], json!(true), "{r}");
+    let sizes = blobs(&s);
+    assert!(sizes.len() >= 2 && sizes.iter().all(|n| *n <= MAX_BATCH), "{sizes:?}");
+    jose.stop();
+    ana.restart();
+    let r = sync(&mut ana, &project);
+    assert_eq!(r["unreadable"], json!(0), "{r}");
+    assert_eq!(r["ops"], json!(152), "his device op, the item and 150 values: {r}");
+    assert_eq!(hash(&mut ana, &project), jose_hash);
+}

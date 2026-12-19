@@ -9512,6 +9512,8 @@ export interface MyDevice {
   sinceMs: number | null;
   lastSeenMs: number | null;
   rttMs: number | null;
+  /** How it is reached now, while it is on: through a relay it is slow, and a large answer is refused (plan §7.6d) */
+  via?: 'relay' | 'direct' | null;
   /** The API range its core serves forwarded requests with; null while it does not */
   apiVersion: { current: number; min: number } | null;
   /** Its core serves forwarded requests: the gateway can reach it */

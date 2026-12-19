@@ -25940,6 +25940,18 @@
           "null"
         ]
       },
+      "via": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "relay",
+          "direct",
+          null
+        ],
+        "description": "How it is reached now, while it is on: through a relay it is slow, and a large answer is refused (plan §7.6d)"
+      },
       "apiVersion": {
         "anyOf": [
           {

@@ -183,6 +183,7 @@ const REFUSALS: Record<string, { status: number; code: string }> = {
   'bad-path': { status: 400, code: 'forward.path-refused' },
   'bad-params': { status: 400, code: 'forward.bad-request' },
   'too-large': { status: 413, code: 'forward.body-too-large' },
+  'too-large-for-relay': { status: 413, code: 'forward.too-large-for-relay' },
   busy: { status: 503, code: 'forward.busy' },
   refused: { status: 403, code: 'forward.refused' },
   timeout: { status: 504, code: 'forward.timeout' },

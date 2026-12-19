@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { API_VERSION, API_VERSION_MIN, errorMessage, isRecord } from '@claudio/shared';
 import { MeshRpcClient, toError, untrustedSocket } from './client.ts';
 import { FRAME, FrameDecoder, MAX_DATA, encodeFrame, encodeJsonFrame, type Frame, type FrameKind } from './forward-frames.ts';
-import { MeshError, type MeshApiRange } from './protocol.ts';
+import { MeshError, type MeshApiRange, type MeshVia } from './protocol.ts';
 
 /*
  * Forwarding between the person's devices (plan §7.5, docs/mesh-daemon.md "Forwarding between my
@@ -439,6 +439,10 @@ export interface ForwardRequestInit {
 export interface ForwardResponse {
   device: string;
   deviceName: string;
+  /** How the request travels, as the daemon said; null from a daemon that does not say */
+  via: MeshVia | null;
+  /** Through a relay: paced, with a body limit of its own, and worth telling the person (plan §7.6d) */
+  slow: boolean;
   status: number;
   headers: ForwardHeaders;
   /** Streamed as the device's core writes it; destroying it gives the request up on both devices */
@@ -463,6 +467,7 @@ export class ForwardClient {
   async request(device: string, init: ForwardRequestInit): Promise<ForwardResponse> {
     const { result, tunnel } = await this.open(device, 'http', init.method ?? 'GET', init.path, init.headers, init.signal);
     const name = isRecord(result) && typeof result.name === 'string' ? result.name : '';
+    const via: MeshVia | null = isRecord(result) && (result.via === 'relay' || result.via === 'direct') ? result.via : null;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         tunnel.destroy();
@@ -483,7 +488,7 @@ export class ForwardClient {
           }
           body = bodyStream(tunnel, true);
           answered = true;
-          resolve({ device, deviceName: name, status, headers: headersOf(isRecord(head) ? head.headers : null), body: body.stream });
+          resolve({ device, deviceName: name, via, slow: via === 'relay', status, headers: headersOf(isRecord(head) ? head.headers : null), body: body.stream });
         } else {
           answered = true;
           reject(frame.kind === FRAME.ERROR ? errorFrame(frame.body) : new MeshError('bad-frame', `a frame of kind ${frame.kind} before the head`));

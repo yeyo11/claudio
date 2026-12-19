@@ -49,6 +49,46 @@ macro_rules! log {
     ($($t:tt)*) => { eprintln!("claudio-mesh: {}", format!($($t)*)) };
 }
 
+/// The shortest offline window on a relay path (plan §7.6d): a forwarded transfer over n0's public
+/// relays held the heartbeat back for up to 9 s, and the 3 s window closed the session and cut the
+/// transfer with it.
+pub const RELAY_OFFLINE_AFTER: Duration = Duration::from_secs(15);
+
+/// When a device was last heard from. A frame on the control stream counts, and so does any
+/// datagram on any connection with it (plan §7.6d): on a relay path the control frames wait behind
+/// a forwarded transfer, whose data shows the device is there all the same.
+#[derive(Debug)]
+pub struct Liveness {
+    last: Instant,
+    received: u64,
+}
+
+impl Liveness {
+    pub fn new(now: Instant, received: u64) -> Self {
+        Liveness { last: now, received }
+    }
+
+    /// A frame of the session arrived.
+    pub fn frame(&mut self, now: Instant) {
+        self.last = now;
+    }
+
+    /// The datagrams received from the device so far, on every connection with it: more than last
+    /// time is a sign of life. A count that went down (a connection closed) is not.
+    pub fn received(&mut self, total: u64, now: Instant) {
+        if total > self.received {
+            self.last = now;
+        }
+        self.received = total;
+    }
+
+    /// How long the device has been silent, once that is over `window`.
+    pub fn lost(&self, now: Instant, window: Duration) -> Option<Duration> {
+        let gap = now.saturating_duration_since(self.last);
+        (gap > window).then_some(gap)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelayChoice {
     Off,
@@ -73,6 +113,12 @@ pub struct Config {
     pub kdf: Kdf,
     /// The largest request body forwarded to or from one of my devices
     pub forward_max_body: u64,
+    /// Forwarding over a relay path (plan §7.6d): bodies paced to this many bytes a second (0: not
+    /// paced), so the device's control frames still pass, and a body over `relay_max_body` refused
+    pub relay_forward_rate: u64,
+    pub relay_max_body: u64,
+    /// Every path counts as a relay path: the relay rules tried on a LAN, and in tests
+    pub assume_relayed: bool,
     /// How often each shared project's git refs are fetched and pushed (`None`: only on `project.sync`)
     pub git_sync: Option<Duration>,
     /// How long after a local write its batch is pushed
@@ -98,6 +144,9 @@ impl Config {
             enrol: EnrolLimits::default(),
             kdf: recovery::DEFAULT_KDF,
             forward_max_body: forward::DEFAULT_MAX_BODY,
+            relay_forward_rate: forward::DEFAULT_RELAY_RATE,
+            relay_max_body: forward::DEFAULT_RELAY_MAX_BODY,
+            assume_relayed: false,
             git_sync: Some(Duration::from_secs(60)),
             git_debounce: Duration::from_secs(2),
             capability: None,
@@ -337,7 +386,8 @@ impl Daemon {
             port: state.port,
             stored_device: state.device.clone(),
         };
-        let fwd = Forwarding::new(cfg.forward_max_body);
+        let fwd = Forwarding::new(cfg.forward_max_body)
+            .relay_limits(cfg.relay_forward_rate, cfg.relay_max_body.min(cfg.forward_max_body));
         let sync = Sync::new(cfg.data_dir.clone(), cfg.git_sync, cfg.git_debounce);
         Ok(Arc::new(Daemon {
             fwd,
@@ -1722,6 +1772,8 @@ impl Daemon {
                     "sinceMs": p.map(|p| p.since_ms),
                     "lastSeenMs": if p.is_some() { Some(now_ms()) } else { seen.get(&d.device).copied().or(k.and_then(|k| k.last_seen_ms)) },
                     "rttMs": p.and_then(|p| p.rtt_ms),
+                    // How the device is reached now: through a relay is slow (plan §7.6d)
+                    "via": p.map(|p| if self.relayed(&p.conn) { "relay" } else { "direct" }),
                     "addrs": k.map(|k| k.addrs.clone()).unwrap_or_default(),
                 })
             })
@@ -1733,15 +1785,16 @@ impl Daemon {
     async fn ping(&self, p: PingParams) -> RpcResult {
         let n = self.ping_n.fetch_add(1, Ordering::Relaxed) + (1 << 40);
         let (tx, rx) = oneshot::channel();
-        {
+        let window = {
             let mut peers = self.peers.lock().unwrap();
             let peer = peers
                 .get_mut(&p.device)
                 .ok_or_else(|| RpcError::app("device-offline", "the device is not connected"))?;
             peer.inflight.insert(n, (Instant::now(), Some(tx)));
             peer.send(Out::Frame(Ctl::Ping { n }));
-        }
-        match tokio::time::timeout(self.cfg.offline_after, rx).await {
+            self.offline_window(self.relayed(&peer.conn))
+        };
+        match tokio::time::timeout(window, rx).await {
             Ok(Ok(rtt)) => Ok(json!({"rttMs": rtt})),
             _ => Err(RpcError::app("device-offline", "the device did not answer")),
         }
@@ -1785,10 +1838,35 @@ impl Daemon {
         }
     }
 
+    /// Whether a connection's data goes through a relay now (or every path counts as one).
+    pub(crate) fn relayed(&self, conn: &Connection) -> bool {
+        self.cfg.assume_relayed || conn.paths().iter().find(|p| p.is_selected()).is_some_and(|p| p.is_relay())
+    }
+
+    /// How long a device may send nothing before it counts as offline: on a relay path its frames
+    /// queue behind whatever else the relay carries for the pair, so the window is longer there.
+    pub(crate) fn offline_window(&self, relayed: bool) -> Duration {
+        if relayed { self.cfg.offline_after.max(RELAY_OFFLINE_AFTER) } else { self.cfg.offline_after }
+    }
+
+    /// Datagrams received from a device on every connection with it: the device connection, and
+    /// forwarding in both directions. Any of them is a sign of life (plan §7.6d).
+    fn received_from(&self, device: &str, conn: &Connection) -> u64 {
+        conn.stats().udp_rx.datagrams.saturating_add(self.fwd.received_from(device))
+    }
+
     async fn try_bind(&self, sk: SecretKey, port: u16) -> Result<Endpoint> {
+        // Just above the longest offline window a path may get, so QUIC never closes a connection
+        // the heartbeat still keeps: with relays on, that is a relay path's (plan §7.6d). On a
+        // direct path the heartbeat still closes a silent session after `offline_after`.
+        let longest = if self.cfg.relay != RelayChoice::Off || self.cfg.assume_relayed {
+            self.offline_window(true)
+        } else {
+            self.cfg.offline_after
+        };
         let transport = QuicTransportConfig::builder()
             .keep_alive_interval(self.cfg.heartbeat)
-            .max_idle_timeout(Some((self.cfg.offline_after + Duration::from_millis(500)).try_into()?))
+            .max_idle_timeout(Some((longest + Duration::from_millis(500)).try_into()?))
             .build();
         let relay = match &self.cfg.relay {
             RelayChoice::Off => RelayMode::Disabled,
@@ -2184,13 +2262,15 @@ impl Daemon {
             }
         });
         let mut tick = tokio::time::interval(self.cfg.heartbeat);
-        let mut last = Instant::now();
+        let mut live = Liveness::new(Instant::now(), self.received_from(&device, &conn));
         let reason = loop {
             tokio::select! {
                 _ = tick.tick() => {
-                    if last.elapsed() > self.cfg.offline_after {
+                    let now = Instant::now();
+                    live.received(self.received_from(&device, &conn), now);
+                    if let Some(gap) = live.lost(now, self.offline_window(self.relayed(&conn))) {
                         conn.close(close::HEARTBEAT_LOST.into(), b"heartbeat lost");
-                        break format!("heartbeat lost: nothing for {} ms", last.elapsed().as_millis());
+                        break format!("heartbeat lost: nothing for {} ms", gap.as_millis());
                     }
                     let n = self.ping_n.fetch_add(1, Ordering::Relaxed);
                     let mut peers = self.peers.lock().unwrap();
@@ -2208,7 +2288,7 @@ impl Daemon {
                 }
                 f = frx.recv() => match f {
                     Some(Ok(f)) => {
-                        last = Instant::now();
+                        live.frame(Instant::now());
                         self.on_frame(&device, &conn, f);
                     }
                     Some(Err(e)) => break match conn.close_reason() {
@@ -2899,6 +2979,31 @@ struct ConfirmParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_data_from_a_device_keeps_it_online_and_a_relay_path_waits_at_least_15_s() {
+        let t0 = Instant::now();
+        let s = Duration::from_secs;
+        let mut live = Liveness::new(t0, 100);
+        // Spike S1 remote: control frames held back 9 s behind a forwarded transfer on the relay,
+        // while the transfer's datagrams kept arriving
+        for i in 1..=9 {
+            live.received(100 + i * 50, t0 + s(i));
+        }
+        assert_eq!(live.lost(t0 + s(10), s(3)), None, "the transfer's data counts");
+        live.frame(t0 + s(10));
+        // Silent: lost after the window, and a count that went down (a connection closed) is no data
+        live.received(20, t0 + s(11));
+        assert_eq!(live.lost(t0 + s(13), s(3)), None);
+        assert_eq!(live.lost(t0 + s(14), s(3)), Some(s(4)));
+        // A relay path's window is at least 15 s, whatever the direct one
+        let mut cfg = Config::new(std::env::temp_dir().join(format!("cm-live-{}", std::process::id())));
+        cfg.offline_after = s(3);
+        let d = Daemon::new(cfg).unwrap();
+        assert_eq!(d.offline_window(false), s(3));
+        assert_eq!(d.offline_window(true), s(15));
+        let _ = std::fs::remove_dir_all(&d.cfg.data_dir);
+    }
 
     /// A connection between two loopback endpoints, as seen by the one that dialled.
     async fn loopback(dialler: SecretKey, acceptor: SecretKey) -> (Connection, Endpoint, Endpoint) {

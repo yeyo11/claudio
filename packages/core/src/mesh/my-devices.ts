@@ -39,6 +39,7 @@ export function myDevices(identity: Pick<MeshIdentityStatus, 'deviceId' | 'devic
         sinceMs: entry.sinceMs,
         lastSeenMs: entry.lastSeenMs,
         rttMs: entry.rttMs,
+        via: entry.online ? (entry.via ?? null) : null,
         apiVersion: range ? { current: range.current, min: range.min } : null,
         serves: range !== null,
         fit: apiFit(range),

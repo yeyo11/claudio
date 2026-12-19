@@ -720,6 +720,21 @@ pub struct RunCheck {
     pub checked: usize,
 }
 
+/// How many ops, from a run's start, each name the one before them (`prev` for the first): the
+/// hash chain alone, no signature.
+pub fn linked(run: &[Op], ids: &[String], prev: Option<&str>) -> usize {
+    let mut linked = 0;
+    let mut expect = prev;
+    for (i, op) in run.iter().enumerate() {
+        if op.prev.as_ref().map(|h| h.0.as_str()) != expect {
+            break;
+        }
+        expect = Some(ids[i].as_str());
+        linked = i + 1;
+    }
+    linked
+}
+
 /// Checks a run of one device's consecutive ops: one hash chain and the signature at its head
 /// (plan §7.6c, 3.8 µs an op against 57 µs for a signature each). When the chain breaks or the head's
 /// signature fails, it falls back to the ops one at a time: a prefix that ends in an op whose own
@@ -734,15 +749,7 @@ pub struct RunCheck {
 ///
 /// `ids` are the ops' ids, `prev` the id of the op held before the run (`None` before the first).
 pub fn verify_run(run: &[Op], ids: &[String], prev: Option<&str>) -> RunCheck {
-    let mut linked = 0;
-    let mut expect = prev;
-    for (i, op) in run.iter().enumerate() {
-        if op.prev.as_ref().map(|h| h.0.as_str()) != expect {
-            break;
-        }
-        expect = Some(ids[i].as_str());
-        linked = i + 1;
-    }
+    let linked = linked(run, ids, prev);
     let mut checked = 0;
     let mut signed = |i: usize| {
         checked += 1;

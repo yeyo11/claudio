@@ -82,6 +82,10 @@ pub struct State {
     pub rereads: BTreeMap<String, u32>,
     #[serde(default)]
     pub known: BTreeMap<String, Known>,
+    /// The host refused the last push of this device's ref (plan §7.6d): what was pushed, and the
+    /// host's words. The same push is not tried again until something new is written.
+    #[serde(default)]
+    pub refused: Option<Refusal>,
     /// A local change not pushed yet, since when
     #[serde(skip)]
     pub dirty_since: Option<Instant>,
@@ -90,6 +94,15 @@ pub struct State {
     /// The last round: when, and its report or its error
     #[serde(skip)]
     pub last: Option<Value>,
+}
+
+/// A push the host refused: a key of what it carried, and the host's message.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Refusal {
+    pub what: String,
+    pub message: String,
+    pub at_ms: u64,
 }
 
 /// Who a project's batches are sealed to, and the roster that tells the readers.
@@ -325,8 +338,9 @@ impl Sync {
 
     /// `project.syncStatus`: the live peers, the remote, and the last round of the refs.
     pub fn status_json(&self, d: &Daemon, project: &str, remote: Option<String>) -> Value {
-        let (last, tip, sealed, known) =
-            self.with_state(project, |s| (s.last.clone(), s.tip.clone(), s.sealed_to.len(), s.known.len()));
+        let (last, tip, sealed, known, refused) = self.with_state(project, |s| {
+            (s.last.clone(), s.tip.clone(), s.sealed_to.len(), s.known.len(), s.refused.clone())
+        });
         json!({
             "project": project,
             "remote": remote,
@@ -336,6 +350,7 @@ impl Sync {
                 "sealedTo": sealed,
                 "known": known,
                 "last": last,
+                "refused": refused,
             },
         })
     }

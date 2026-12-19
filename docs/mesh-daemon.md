@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-19T12:00:00Z
+updated_at: 2026-12-19T21:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -44,6 +44,11 @@ claudio-mesh --socket <path> --data-dir <dir>
   [--heartbeat-ms <ms>]       default 1000
   [--offline-ms <ms>]         default 3000
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
+  [--relay-forward-rate <bytes/s>] forwarded bodies on a relay path are paced to this
+                              (default 65536; 0: not paced)
+  [--relay-max-body <bytes>]  the largest body forwarded on a relay path (default 4 MiB)
+  [--assume-relayed]          treat every path as a relay path (to try the relay rules on a LAN)
+  [--git-sync-ms <ms>|off]    how often shared projects' git refs sync (default 60000)
   [--exit-with-stdin]         stop when stdin closes (the parent is gone)
   [--confirm-key-stdin]       read the confirmation capability as stdin's first line
   [--signature-ttl-ms <ms>]   how long a signature waits for confirmation (default 90000)
@@ -280,8 +285,20 @@ replacing A, and has C enrol D.
   them parents first in one pass, so a chain sent newest first costs the same as one in order.
 - **One connection per pair**: the connection dialled by the lower device id wins, and a newer one
   from the same dialler replaces the old (a restarted peer whose old connection is not dead yet).
-- **Heartbeat**: a ping every 1 s each way; no frame for 3 s closes the session (code 3) and marks
-  the device offline. The QUIC keep-alive is 1 s and the idle timeout 3.5 s.
+- **Heartbeat**: a ping every 1 s each way; a device silent for 3 s closes the session (code 3) and
+  is marked offline. **Any data from the device is a sign of life**, not only a session frame: a
+  datagram on the device connection or on a forwarding connection with it, in either direction
+  (plan §7.6d). The QUIC keep-alive is 1 s.
+- **On a relay path the offline window is 15 s** (or `--offline-ms` when longer). Spike S1 remote
+  measured a forwarded transfer over n0's public relays holding the session's frames back for up to
+  9 s, so the 3 s window closed the session and cut the transfer with it. A path counts as a relay
+  path when the connection's selected path goes through a relay (`--assume-relayed` makes every path
+  one). With relays on, the QUIC idle timeout is 15.5 s, so QUIC never closes what the heartbeat
+  still keeps; with `--relay off` it stays 3.5 s. A killed device on a direct path is still seen in
+  about 3.5 s. Project live sessions with members' devices rely on QUIC's idle timeout, so with
+  relays on they notice a killed peer after 15.5 s.
+- **`presence.list`** says how each online device is reached: `via: "relay"` or `"direct"`
+  (`null` while it is off).
 - **Redial**: every known device without a session is dialled, with a backoff from 0.5 s to 8 s.
 - **`device-offline` at once**: `presence.ping` to a device without a session answers the error
   immediately, never waits.
@@ -344,6 +361,23 @@ entry core --socket--> entry daemon ==forward/1==> target daemon --socket--> tar
   answers `too-large` and resets the stream, and the target's daemon checks the same limit. Answers
   have no limit, so an event stream runs as long as both sides want. Each side reads only as fast as
   the other writes: 16 frames are queued, then QUIC's flow control holds.
+- **Over a relay path** (plan §7.6d, spike S1 remote: n0's public relays carried about 120 KiB/s
+  per pair of devices, both ways together). Each daemon checks its own end of the forwarding
+  connection when a request starts:
+  - **Paced.** What a daemon sends to the device is paced to `--relay-forward-rate` (64 KiB/s by
+    default, half the measured rate; 0 turns it off), shared by every stream to that device. A body
+    piece goes out in pieces of 16 KiB, each waiting its turn, so the device's session frames are
+    never queued behind a megabyte. A relay of the owner's own carries far more: the rate is raised
+    once the relay is chosen (§12 question 6).
+  - **Large bodies refused.** A body over `--relay-max-body` (4 MiB by default, never above
+    `--forward-max-body`) is refused with `too-large-for-relay`: a request body by both daemons, an
+    answer by the target's daemon before the head when its `content-length` says so, else once it
+    gets there. An event stream (`text/event-stream`) and a WebSocket are never cut. The gateway
+    answers `413 forward.too-large-for-relay`.
+  - **The core is told.** `forward.open` answers `{device, name, via, slow}`: `via` is `relay` or
+    `direct`, `slow` true through a relay. `forward.accept` carries `via` too. The core's
+    `ForwardResponse` keeps both, and `GET /api/me/devices` carries each online device's `via`, so
+    the person sees that a device is reached through a relay before asking it for a large answer.
 - **Leaving.** The entry core closing its socket before the answer's end (a browser that went away)
   resets the stream, and the target's daemon closes its core's socket at once: an event stream does
   not wait for its next write to find out. A device that goes away mid-answer ends it with
@@ -682,12 +716,20 @@ signature, the pending cap and the key reads; `personkey.rs` and `signing.rs` te
 and the proofs. The integration harness confirms every signature from the test process unless a
 test turns that off.
 
-`tests/forward.rs` adds four integration tests for forwarding:
+`tests/forward.rs` adds six integration tests for forwarding:
 
 - a page, the claim, a large body, an event stream and a WebSocket;
 - the version range and the capacity;
 - a revoked device refused, with a stream it had open ended and its key refused at admission;
-- a target killed and restarted.
+- a target killed and restarted;
+- over a relay path (`--assume-relayed`): `presence.list` and `forward.open` say `relay`, 240 KiB
+  paced at 1 MiB/s takes about 240 ms, and bodies over the relay's limit are refused with
+  `too-large-for-relay` (an answer with a length before its head, one without when it gets there,
+  a request body), while an event stream and a smaller body pass;
+- on a relay path, a device stopped (`SIGSTOP`) for 5 s stays online, with no `presence.offline`.
+
+The daemon's unit tests check that any data counts as a sign of life and that a relay path's
+window is 15 s (`Liveness`).
 
 `forward.rs` and `capacity.rs` have unit tests of their own. The timings are in
 [reports/mesh-forwarding.md](reports/mesh-forwarding.md).
