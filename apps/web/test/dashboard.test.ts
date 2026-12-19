@@ -113,7 +113,8 @@ test('the default layouts: what the plan asks for, each widget in its scope, and
   for (const [scope, layout] of [['project', project], ['global', global]] as const) {
     assert.deepEqual(resolveLayout(layout, scope), layout, `${scope} survives its own validation`);
     const main = layout.widgets.filter((w) => widgetDefinition(w.type)?.area === 'main');
-    assert.equal(main[0]?.type, 'now', 'what is live comes first in the wide column');
+    // For you (decision 7.1 A) leads the wide column: among the first things seen, above what is live
+    assert.deepEqual(main.slice(0, 2).map((w) => w.type), ['forYou', 'now'], 'what waits for the person, then what is live');
     const top = layout.widgets.filter((w) => widgetDefinition(w.type)?.area === 'top').map((w) => w.type);
     assert.deepEqual(top, ['kpis', 'limits', 'machine'], 'the figures, the limit beside them, then the machine');
   }

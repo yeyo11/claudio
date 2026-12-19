@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // The widgets drawn, in order: the figures on top, then the wide column, then the narrow one
 const widgetTypes = `return [...document.querySelectorAll('main .dashboard-grid > .dashboard-area > .widget-slot')].map((s) => s.dataset.widget).join(',')`;
 const inEdit = `return !!document.querySelector('main .home-editbar')`;
-const DEFAULT_PROJECT = 'kpis,limits,machine,now,forYou,pickUp,flows,documents,export,today,schedules,memory,worktrees,resources';
+const DEFAULT_PROJECT = 'kpis,limits,machine,forYou,now,pickUp,flows,documents,export,today,schedules,memory,worktrees,resources';
 
 export default async ({ page, api, check, dirs }) => {
   const make = async (name) => {
@@ -64,12 +64,12 @@ export default async ({ page, api, check, dirs }) => {
     await page.press('ArrowDown');
     check((await page.text('main [role=status]')).includes('position'), 'each step is announced');
     await page.press(' ');
-    check((await page.eval(widgetTypes)).includes('now,forYou,pickUp,documents,flows'), `the widget moved down inside its area (${await page.eval(widgetTypes)})`);
+    check((await page.eval(widgetTypes)).includes('forYou,now,pickUp,documents,flows'), `the widget moved down inside its area (${await page.eval(widgetTypes)})`);
     // Escape puts a lifted widget back where it was
     await page.press(' ');
     await page.press('ArrowUp');
     await page.press('Escape');
-    check((await page.eval(widgetTypes)).includes('now,forYou,pickUp,documents,flows'), 'Escape cancels a move');
+    check((await page.eval(widgetTypes)).includes('forYou,now,pickUp,documents,flows'), 'Escape cancels a move');
 
     // The picker lists what is not on the page and adds it back
     await page.click('main .home-editbar button', 'Add widget', 600);
@@ -106,7 +106,7 @@ export default async ({ page, api, check, dirs }) => {
     await page.goto('/?project=all', 1200);
     await page.waitFor(`return !!document.querySelector('main [data-widget=projects]')`, { label: 'the All projects dashboard' });
     const allDefault = await page.eval(widgetTypes);
-    check(allDefault === 'kpis,limits,machine,now,forYou,pickUp,today,projects,schedules', `All projects draws its default (${allDefault})`);
+    check(allDefault === 'kpis,limits,machine,forYou,now,pickUp,today,projects,schedules', `All projects draws its default (${allDefault})`);
     await page.click('main button', 'Edit Home', 600);
     await page.waitFor(inEdit, { label: 'edit mode of All projects' });
     check((await page.text('main .home-editbar')).toLowerCase().includes('home of all projects'), 'the bar says it is the Home of All projects');

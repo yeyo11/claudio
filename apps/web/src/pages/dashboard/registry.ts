@@ -85,11 +85,11 @@ export const missingModules = (definition: WidgetDefinition, project: Project | 
  * Orchestrations are part of "In progress" now, so their own widget is only for a stored layout;
  * so is Quick start, since the header's New chat and the phone's FAB already start a chat here.
  */
-// For you (decision 7.1 A) follows what is live: what waits for the person comes before what they may
-// pick up; it draws nothing while nothing waits, so a Home with nothing owed looks as it did
+// For you (decision 7.1 A) is among the first things seen: it leads the wide column, just under the
+// stat tiles and above "In progress"; it draws nothing while nothing waits, so a Home with nothing owed looks as it did
 const DEFAULT_TYPES: Record<DashboardScope, readonly WidgetType[]> = {
-  project: ['now', 'forYou', 'pickUp', 'flows', 'documents', 'export', 'kpis', 'limits', 'machine', 'today', 'schedules', 'memory', 'worktrees', 'resources'],
-  global: ['now', 'forYou', 'pickUp', 'kpis', 'limits', 'machine', 'today', 'projects', 'schedules'],
+  project: ['forYou', 'now', 'pickUp', 'flows', 'documents', 'export', 'kpis', 'limits', 'machine', 'today', 'schedules', 'memory', 'worktrees', 'resources'],
+  global: ['forYou', 'now', 'pickUp', 'kpis', 'limits', 'machine', 'today', 'projects', 'schedules'],
 };
 
 /** The areas in the order the page draws them: the figures on top, then the two columns. */

@@ -164,7 +164,7 @@ export function RunOnField({ value, onChange, taskLabel }: { value: string | und
   const selected = value ? (devices.find((d) => d.name === value)?.device ?? value) : '';
   return (
     <div className="form-grid form-grid-3">
-      <Field label={t('placement.runOn.label')} hint={t('placement.runOn.hint')}>
+      <Field label={t('placement.runOn.label')} hint={<span className={selected ? undefined : 'field-hint-reserved'}>{t('placement.runOn.hint')}</span>}>
         <Select<string> aria-label={t('placement.runOn.labelOf', { task: taskLabel })} value={selected} onChange={(next) => onChange(next || undefined)} options={options} />
       </Field>
     </div>

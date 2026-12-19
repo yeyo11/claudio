@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T23:30:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-19T23:59:00Z
 tags:
     - mesh
     - for-you
@@ -20,19 +20,22 @@ may approve. The backend is `GET /for-you` ([mesh-shared-projects.md](mesh-share
 - **A view of Tasks**, `/tasks/for-you` (`apps/web/src/pages/tasks/ForYou.tsx`), beside Board, List
   and Milestones in the view switch, which carries the count (`total`) as a `.segment-count`.
 - **A Home widget**, `forYou` (`pages/dashboard/widgets/forYou.tsx`), in the default layouts of both
-  Homes right after "In progress". On a project's Home it lists that project's entries only. It draws
+  Homes at the head of the wide column, under the stat tiles and above "In progress" (it is among the
+  first things seen). On a project's Home it lists that project's entries only. It draws
   nothing while nothing waits, so a Home with nothing owed looks as before, and the phone's Home shows
   it the same way. The Tasks view says the positive empty state ("Nothing waits for you").
 
 ## A row (7.3 A, 7.4)
 
 The item's key, title, project (with "shared" for a shared one) and time; one reason, by a fixed
-priority (approve a decision › decide › review › mention › assigned), as an idle badge, and "+n" for
+priority (approve a decision › decide › review › mention › assigned), as an idle badge on the meta line, and "+n" for
 the others with all of them in its tooltip (GitHub's notification reasons). The row opens the item, or
 the project's journal for a decision. Then:
 
 - **The reason's action.** Approving a decision is done inline (`POST /journal/:entryId/approve`).
   The others are verbs that open where the act is done: Decide, Review, Reply.
+- **On a phone** the reason's action and Snooze fold into one trailing `⋯` sheet, so a row keeps the
+  height of its text (about 70 px) and its target is 44 px.
 - **Snooze** (a `Menu`, a `Sheet` on a phone): until tomorrow at 9:00, until next Monday at 9:00, or
   for a week, in the person's own time. `POST /for-you/snooze {key, until}`; the toast offers Undo
   (`DELETE /for-you/snooze/:key`). Snoozes are the person's, kept on this device; `GET /for-you` leaves

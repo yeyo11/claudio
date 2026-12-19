@@ -140,7 +140,7 @@ export function AddJournalDialog({
             <label className="field">
               <span className="field-label">{t('mesh:memory.decided')}</span>
               <textarea rows={3} value={structure.decided} onChange={(e) => set({ decided: e.target.value })} />
-              <span className="field-hint">{t('mesh:memory.form.decidedHint')}</span>
+              <span className={`field-hint ${structure.decided.trim() === '' ? '' : 'field-hint-reserved'}`.trim()}>{t('mesh:memory.form.decidedHint')}</span>
             </label>
             <div className="field journal-form-rejected" role="group" aria-labelledby="journal-form-rejected">
               <span id="journal-form-rejected" className="field-label">

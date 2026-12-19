@@ -258,7 +258,7 @@
     "working_other": "{{n}} agents working in {{where}}.",
     "nothingWorking": "No agent is working right now.",
     "waitingNone": "No permission or question pending.",
-    "waitingSome": "What waits for you is at the top of In progress.",
+    "waitingSome": "What waits for you is in For you and at the top of In progress.",
     "newOrchestration": "New orchestration",
     "newChat": "New chat"
   },

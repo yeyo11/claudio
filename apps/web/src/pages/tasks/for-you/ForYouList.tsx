@@ -3,14 +3,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlarmClock, ChevronRight, Link2 } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { MoreActions } from '@claudio/ui/components/controls/MoreActions';
+import type { MenuEntry, MenuItem } from '@claudio/ui/components/controls/Menu';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { FullText } from '@claudio/ui/components/FullText';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
 import { intlLocale } from '@claudio/ui/i18n/language';
 import { formatNumber, timeAgo } from '@claudio/ui/lib/format';
+import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { keys } from '../../../api';
 import { meshProjectKeys, meshProjectsApi, useMemberName } from '../../../lib/api/mesh-projects';
 import { taskPath } from '../../../lib/work-items';
@@ -46,7 +48,7 @@ function useReasonLabel() {
 }
 
 /** The reason's own action: approving inline; the others are done where the item is */
-function ReasonAction({ entry, reason }: { entry: ForYouEntry; reason: ForYouReason }) {
+function useReasonAction(entry: ForYouEntry, reason: ForYouReason | undefined): { label: string; href?: string; onSelect?: () => void; pending: boolean } | null {
   const { t } = useTranslation('mesh');
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -59,18 +61,24 @@ function ReasonAction({ entry, reason }: { entry: ForYouEntry; reason: ForYouRea
     },
     onError: (error) => toast.error(t('memory.approveFailed'), error),
   });
-  if (reason.kind === 'approve' && entry.entry?.mayApprove)
-    return (
-      <button type="button" className="btn btn-small for-you-action" disabled={approve.isPending} onClick={() => approve.mutate(reason.entryId)}>
-        {t('memory.approve')}
-      </button>
-    );
+  if (!reason) return null;
+  if (reason.kind === 'approve' && entry.entry?.mayApprove) return { label: t('memory.approve'), onSelect: () => approve.mutate(reason.entryId), pending: approve.isPending };
   const verb = reason.kind === 'decision' ? 'decide' : reason.kind === 'review' ? 'review' : reason.kind === 'mention' ? 'reply' : reason.kind === 'approve' ? 'read' : null;
   if (!verb) return null;
+  return { label: t(`forYou.action.${verb}`), href: entryPath(entry), pending: false };
+}
+
+function ReasonAction({ action }: { action: NonNullable<ReturnType<typeof useReasonAction>> }) {
+  if (action.href)
+    return (
+      <Link to={action.href} className="btn btn-small for-you-action">
+        {action.label}
+      </Link>
+    );
   return (
-    <Link to={entryPath(entry)} className="btn btn-small for-you-action">
-      {t(`forYou.action.${verb}`)}
-    </Link>
+    <button type="button" className="btn btn-small for-you-action" disabled={action.pending} onClick={action.onSelect}>
+      {action.label}
+    </button>
   );
 }
 
@@ -78,8 +86,8 @@ function ReasonAction({ entry, reason }: { entry: ForYouEntry; reason: ForYouRea
 const snoozeWhen = (until: Date): string =>
   new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(until);
 
-/** "Snooze": until tomorrow, Monday or a week, with Undo in the toast that confirms it */
-function SnoozeMenu({ entry, title }: { entry: ForYouEntry; title: string }) {
+/** Snoozing: until tomorrow, Monday or a week, with Undo in the toast that confirms it */
+function useSnooze(entry: ForYouEntry) {
   const { t } = useTranslation('mesh');
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -104,16 +112,24 @@ function SnoozeMenu({ entry, title }: { entry: ForYouEntry; title: string }) {
     },
     onError: (error) => toast.error(t('forYou.snooze.failed'), error),
   });
+  // Each choice says when the row comes back
+  const items: MenuItem[] = SNOOZE_CHOICES.map((choice) => ({ id: choice, label: t(`forYou.snooze.${choice}`), meta: snoozeWhen(snoozeUntil(choice)), onSelect: () => snooze.mutate(choice) }));
+  return { items, pending: snooze.isPending };
+}
+
+/** "Snooze" on a desktop row: a menu by the button */
+function SnoozeMenu({ entry, title }: { entry: ForYouEntry; title: string }) {
+  const { t } = useTranslation('mesh');
+  const { items, pending } = useSnooze(entry);
   const label = t('forYou.snooze.labelOf', { title });
-  // A menu by the button on a desktop, a sheet on a phone; each choice says when the row comes back
   return (
     <MoreActions
       label={label}
       title={t('forYou.snooze.label')}
       align="end"
-      entries={SNOOZE_CHOICES.map((choice) => ({ id: choice, label: t(`forYou.snooze.${choice}`), meta: snoozeWhen(snoozeUntil(choice)), onSelect: () => snooze.mutate(choice) }))}
+      entries={items}
       trigger={
-        <button type="button" className="btn btn-small btn-quiet for-you-snooze" aria-label={label} disabled={snooze.isPending}>
+        <button type="button" className="btn btn-small btn-quiet for-you-snooze" aria-label={label} disabled={pending}>
           <AlarmClock {...ICON_SM} />
           <span className="for-you-snooze-word" aria-hidden>
             {t('forYou.snooze.label')}
@@ -122,6 +138,21 @@ function SnoozeMenu({ entry, title }: { entry: ForYouEntry; title: string }) {
       }
     />
   );
+}
+
+/**
+ * On a phone the reason's action and "Snooze" share one trailing sheet, so a row keeps the height
+ * of its text (the preview's 70 px) instead of growing a line of buttons.
+ */
+function RowSheet({ entry, title, action }: { entry: ForYouEntry; title: string; action: ReturnType<typeof useReasonAction> }) {
+  const { t } = useTranslation('mesh');
+  const { items, pending } = useSnooze(entry);
+  const navigate = useNavigate();
+  const entries: MenuEntry[] = [];
+  // A router navigation, not a plain link: an href in the sheet would reload the whole app
+  if (action) entries.push({ id: 'reason', label: action.label, onSelect: action.href ? () => navigate(action.href ?? '') : action.onSelect, disabled: action.pending });
+  entries.push({ id: 'snooze', label: t('forYou.snooze.label'), items });
+  return <MoreActions label={t('forYou.snooze.moreOf', { title })} title={title} align="end" className="for-you-more-actions" entries={entries} />;
 }
 
 /** One row: what waits, where, since when, why, and what to do */
@@ -143,6 +174,9 @@ export function ForYouRow({
   const lead = leadReason(entry);
   const title = entry.item?.title ?? entry.entry?.decision?.title ?? entry.entry?.text ?? '';
   const href = entryPath(entry);
+  const narrow = useMediaQuery(NARROW);
+  const action = useReasonAction(entry, lead?.lead);
+  const showReason = lead && (reasonShown || lead.more > 0);
   return (
     <li className="for-you-row">
       <Link to={href} className="for-you-open">
@@ -158,28 +192,35 @@ export function ForYouRow({
               </span>
             )}
             <span className="tnum nowrap">{timeAgo(entry.at)}</span>
+            {showReason && (
+              // The tag sits beside the meta, as the preview draws it, so a row stays two lines tall
+              <span className="for-you-reasons">
+                {reasonShown && <span className={`badge for-you-reason is-${lead.lead.kind}`}>{label(lead.lead)}</span>}
+                {lead.more > 0 && (
+                  // Inside the row's link, so not a control of its own: the tooltip for a pointer, the words for a screen reader
+                  <Tooltip content={entry.reasons.map(label).join(' · ')}>
+                    <span className="small muted tnum for-you-more-reasons">
+                      <span aria-hidden>{t('forYou.more', { n: formatNumber(lead.more) })}</span>
+                      <span className="sr-only">{entry.reasons.map(label).join(', ')}</span>
+                    </span>
+                  </Tooltip>
+                )}
+              </span>
+            )}
           </span>
-          {lead && (reasonShown || lead.more > 0) && (
-            <span className="for-you-reasons">
-              {reasonShown && <span className={`badge for-you-reason is-${lead.lead.kind}`}>{label(lead.lead)}</span>}
-              {lead.more > 0 && (
-                // Inside the row's link, so not a control of its own: the tooltip for a pointer, the words for a screen reader
-                <Tooltip content={entry.reasons.map(label).join(' · ')}>
-                  <span className="small muted tnum for-you-more-reasons">
-                    <span aria-hidden>{t('forYou.more', { n: formatNumber(lead.more) })}</span>
-                    <span className="sr-only">{entry.reasons.map(label).join(', ')}</span>
-                  </span>
-                </Tooltip>
-              )}
-            </span>
-          )}
         </span>
         {!actions && <ChevronRight {...ICON_SM} className="for-you-chevron" aria-hidden />}
       </Link>
       {actions && lead && (
         <span className="for-you-actions">
-          <ReasonAction entry={entry} reason={lead.lead} />
-          <SnoozeMenu entry={entry} title={title} />
+          {narrow ? (
+            <RowSheet entry={entry} title={title} action={action} />
+          ) : (
+            <>
+              {action && <ReasonAction action={action} />}
+              <SnoozeMenu entry={entry} title={title} />
+            </>
+          )}
         </span>
       )}
     </li>

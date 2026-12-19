@@ -5,6 +5,7 @@
     "pinned": "fijada",
     "thisDevice": "Este dispositivo",
     "from": "desde {{name}}",
+    "lostRow": "Interrumpida · {{name}} se apagó a mitad de la tarea.",
     "lost": "{{name}} se apagó a mitad de la tarea.",
     "retryHere": "Reintentar aquí",
     "why": {
@@ -85,6 +86,7 @@
     },
     "snooze": {
       "label": "Posponer",
+      "moreOf": "Acciones de «{{title}}»",
       "labelOf": "Posponer «{{title}}»",
       "tomorrow": "Hasta mañana",
       "monday": "Hasta el lunes",

@@ -256,13 +256,15 @@ export function Journal({ projectId, phone = false, onSupersede }: { projectId: 
 function ToApprove({ entries, phone }: { entries: JournalEntry[]; phone: boolean }) {
   const { t } = useTranslation('mesh');
   const mine = entries.filter((e) => e.mayApprove).length;
+  // On a phone the journal has no h2 above this, so it is the first heading level
+  const Heading = phone ? 'h2' : 'h3';
   return (
     <section className={`journal-to-approve ${phone ? 'is-phone' : ''}`.trim()} aria-labelledby="journal-to-approve-title">
-      <h3 id="journal-to-approve-title" className="section-label journal-to-approve-label">
+      <Heading id="journal-to-approve-title" className="section-label journal-to-approve-label">
         {t('memory.toApprove')}
         <span className="doc-fill" />
         {mine > 0 && <span className="badge badge-idle">{t('memory.waitsForYou', { count: mine, n: formatNumber(mine) })}</span>}
-      </h3>
+      </Heading>
       <ul className="journal-to-approve-list">
         {entries.map((entry) => (
           <li key={entry.id}>

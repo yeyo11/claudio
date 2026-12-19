@@ -454,7 +454,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
       return (
         <div className="task-box is-warn">
           {task.status === 'stopped' ? <Square {...ICON_SM} /> : <Zap {...ICON_SM} />}
-          <span>{task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lost', { name: task.placement.deviceName }) : t(`board.box.${task.status}`)}</span>
+          <span>{task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lostRow', { name: task.placement.deviceName }) : t(`board.box.${task.status}`)}</span>
         </div>
       );
     case 'pending':
@@ -635,10 +635,12 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
     case 'stopped':
     case 'interrupted':
       tone = 'warn';
-      text = task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lost', { name: task.placement.deviceName }) : t(`board.box.${task.status}`);
+      text = task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lostRow', { name: task.placement.deviceName }) : t(`board.box.${task.status}`);
       break;
   }
-  return <span className={`task-row-summary is-${tone}`}>{text}</span>;
+  // A device's loss says why in a sentence: it wraps on a phone, where the line is the only place it is read
+  const long = task.status === 'interrupted' && task.placement?.state === 'lost';
+  return <span className={`task-row-summary is-${tone}${long ? ' is-wrap' : ''}`}>{text}</span>;
 }
 
 /**

@@ -2410,8 +2410,8 @@ and `claudio-ds.css`. Nothing here is an agent working: no `--live`, no loop, no
   priority as an idle badge (`.for-you-reason`: Aprobar decisión › Decidir › Revisar › Te menciona ›
   Asignada) and "+n" for the others (7.3 A); then the reason's action and "Posponer" (a `Menu`, a
   `Sheet` on a phone). Groups (`.for-you-group-label`) are named by the action owed, by project, or
-  none (by time). The view carries its count as a `.segment-count`. Below 560 px of the list the actions
-  go under the row and Posponer keeps only its icon. The widget draws nothing while nothing waits.
+  none (by time). The view carries its count as a `.segment-count`. Below 560 px of the list the reason's
+  action and Posponer fold into one trailing `⋯` sheet (44 px), so a row stays about 70 px tall. The widget draws nothing while nothing waits.
 - **A decision** (9.1 C) is `DecisionCard` (`.decision-card`). On the journal's timeline it is compact
   (`.is-compact`): kind badge, time and author (as the journal's other entries mark them; "· miembro"
   after another person), the title, its status, and one fold "Ver lo decidido y el porqué" with

@@ -5,6 +5,7 @@
     "pinned": "pinned",
     "thisDevice": "This device",
     "from": "from {{name}}",
+    "lostRow": "Interrupted · {{name}} went off in the middle of the task.",
     "lost": "{{name}} went off in the middle of the task.",
     "retryHere": "Retry here",
     "why": {
@@ -85,6 +86,7 @@
     },
     "snooze": {
       "label": "Snooze",
+      "moreOf": "Actions for “{{title}}”",
       "labelOf": "Snooze “{{title}}”",
       "tomorrow": "Until tomorrow",
       "monday": "Until Monday",

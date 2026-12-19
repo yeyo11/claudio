@@ -258,7 +258,7 @@
     "working_other": "{{n}} agentes trabajando en {{where}}.",
     "nothingWorking": "Ningún agente está trabajando ahora.",
     "waitingNone": "Ningún permiso ni pregunta pendiente.",
-    "waitingSome": "Lo que te espera está arriba, en En marcha.",
+    "waitingSome": "Lo que te espera está en Para ti y arriba, en En marcha.",
     "newOrchestration": "Nueva orquestación",
     "newChat": "Nuevo chat"
   },

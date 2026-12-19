@@ -37,7 +37,7 @@
 
 .task-row.is-summary .placement-mark,
 .task-row.is-summary .placement-mark.is-pinned {
-  min-width: 0;
+  flex: none;
 }
 
 .placement-mark > svg {
@@ -145,6 +145,7 @@
 }
 
 .card.for-you-list {
+  gap: 0;
   overflow: hidden;
 }
 
@@ -209,9 +210,16 @@
 
 .for-you-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
+}
+
+/* The tag wraps under the meta rather than squeezing the project's name to nothing */
+.for-you-meta > .ellipsis {
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .for-you-shared {
@@ -226,9 +234,25 @@
 
 .for-you-reasons {
   display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
-  margin-top: 2px;
+  margin-left: auto;
+}
+
+/* A hint that keeps its room while it is not shown, so the form below does not jump when it appears */
+.field-hint-reserved {
+  visibility: hidden;
+}
+
+.for-you-reasons .badge {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Every reason waits for the person: idle, with its word */
@@ -263,21 +287,10 @@
   margin-top: 12px;
 }
 
-/* A narrow list keeps the actions on a line of their own under the row, the word of Snooze folded */
+/* A narrow list folds the actions into one trailing sheet button, so a row keeps the height of its text */
 @container (max-width: 560px) {
-  .for-you-row {
-    flex-wrap: wrap;
-    padding: 0 0 10px;
-  }
-
   .for-you-open {
-    flex-basis: 100%;
-    padding-right: 16px;
-    padding-bottom: 6px;
-  }
-
-  .for-you-actions {
-    padding-left: 16px;
+    padding-right: 4px;
   }
 
   .for-you-actions .btn {
@@ -333,9 +346,16 @@
 
 .decision-card-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-width: 0;
+}
+
+.decision-card-top time,
+.decision-author .member-word {
+  flex: none;
+  white-space: nowrap;
 }
 
 .decision-author {
