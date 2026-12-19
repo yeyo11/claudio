@@ -1802,6 +1802,10 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      recurring INTEGER NOT NULL DEFAULT 0
    );
    CREATE INDEX chat_schedule_events_chat ON chat_schedule_events (chat_id, at);`,
+
+  // Whether a push is held back while the install's own page is open and in front (docs/push-while-open.md).
+  // On for rows from before it: the owner's request, and the page re-registers with its choice anyway.
+  `ALTER TABLE push_subscriptions ADD COLUMN skip_while_open INTEGER NOT NULL DEFAULT 1;`,
 ];
 
 /**
@@ -3749,10 +3753,11 @@ export class Db {
   savePushSubscription(record: PushSubscriptionRecord): PushSubscriptionRecord {
     this.db
       .prepare(
-        `INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, kinds, level, label, created_at, last_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, kinds, level, skip_while_open, label, created_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(endpoint) DO UPDATE SET
            p256dh = excluded.p256dh, auth = excluded.auth, kinds = excluded.kinds, level = excluded.level,
+           skip_while_open = excluded.skip_while_open,
            label = excluded.label, last_seen_at = excluded.last_seen_at`,
       )
       .run(
@@ -3762,6 +3767,7 @@ export class Db {
         record.auth,
         JSON.stringify(record.kinds),
         record.level,
+        record.skipWhileOpen ? 1 : 0,
         record.label,
         record.createdAt,
         record.lastSeenAt,
@@ -3819,6 +3825,8 @@ export interface PushSubscriptionRecord {
   auth: string;
   kinds: NotificationKind[];
   level: NotificationLevel;
+  /** Hold the push back while this install's page says it is open and in front */
+  skipWhileOpen: boolean;
   label: string;
   createdAt: string;
   lastSeenAt: string;
@@ -3831,6 +3839,7 @@ interface PushRow {
   auth: string;
   kinds: string;
   level: string;
+  skip_while_open: number;
   label: string;
   created_at: string;
   last_seen_at: string;
@@ -3851,6 +3860,7 @@ function pushRecordOf(row: PushRow): PushSubscriptionRecord {
     auth: row.auth,
     kinds,
     level: LEVELS.includes(row.level as NotificationLevel) ? (row.level as NotificationLevel) : DEFAULT_LEVEL,
+    skipWhileOpen: row.skip_while_open !== 0,
     label: row.label,
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,

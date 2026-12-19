@@ -66,6 +66,13 @@ const MAX_REASON = 200;
 /** Keys of the dedupe window we still remember; past this the oldest half goes. */
 const MAX_RECENT_KEYS = 2000;
 
+/**
+ * How long a page's "I am looking now" lasts without being renewed. The page renews it every ~15 s,
+ * so one lost beat does not let a push through, and a page that dies without saying goodbye (a
+ * killed tab, a phone that lost signal) stops holding pushes back within half a minute.
+ */
+export const PRESENCE_TTL_MS = 30_000;
+
 const MAX_LABEL = 120;
 const MAX_ENDPOINT = 1000;
 
@@ -174,6 +181,7 @@ export function summaryOf(record: PushSubscriptionRecord): PushSubscriptionSumma
     label: record.label,
     kinds: record.kinds,
     level: record.level,
+    skipWhileOpen: record.skipWhileOpen,
     createdAt: record.createdAt,
     lastSeenAt: record.lastSeenAt,
   };
@@ -236,9 +244,11 @@ export function parseRegistration(input: unknown): Required<RegisterPushSubscrip
   const kinds = asked ? (asked as NotificationKind[]) : [...KINDS];
   if (body.level !== undefined && !LEVELS.includes(body.level as NotificationLevel)) throw new Error(`level must be one of ${LEVELS.join(', ')}`);
   const level = (body.level as NotificationLevel | undefined) ?? DEFAULT_LEVEL;
+  if (body.skipWhileOpen !== undefined && typeof body.skipWhileOpen !== 'boolean') throw new Error('skipWhileOpen must be a boolean');
+  const skipWhileOpen = body.skipWhileOpen ?? true;
   if (body.label !== undefined && typeof body.label !== 'string') throw new Error('label must be a string');
   const label = (typeof body.label === 'string' ? body.label : '').trim().slice(0, MAX_LABEL);
-  return { endpoint, keys: { p256dh: p256dh.trim(), auth: auth.trim() }, kinds, level, label: label || 'This device' };
+  return { endpoint, keys: { p256dh: p256dh.trim(), auth: auth.trim() }, kinds, level, skipWhileOpen, label: label || 'This device' };
 }
 
 function parseRef(input: unknown, what: string): { id?: string; endpoint?: string } {
@@ -255,6 +265,8 @@ export interface PushServiceOptions {
   events: EventBus;
   /** Replaced in the tests; in production every push goes out through `web-push` */
   transport?: PushTransport;
+  /** Replaced in the tests, to age a presence mark without waiting */
+  now?: () => number;
 }
 
 /**
@@ -265,6 +277,13 @@ export class PushService {
   private readonly config: CoreConfig;
   private readonly db: Db;
   private readonly transport: PushTransport;
+  private readonly now: () => number;
+  /**
+   * When each install last said its page is open and in front, by subscription id, and when that
+   * stops counting. In memory and never persisted: a restart forgets it, which at worst sends one
+   * push to a device that was being looked at.
+   */
+  private readonly presence = new Map<string, number>();
   private readonly file: string;
   private readonly unobserve: () => void;
   private doc: PushDoc | null = null;
@@ -291,7 +310,8 @@ export class PushService {
   /** Nothing in core has a logger; the API hands it one, and until then a failure is silent. */
   log: (line: string) => void = () => undefined;
 
-  constructor({ config, db, events, transport = defaultTransport }: PushServiceOptions) {
+  constructor({ config, db, events, transport = defaultTransport, now = Date.now }: PushServiceOptions) {
+    this.now = now;
     this.config = config;
     this.db = db;
     this.transport = transport;
@@ -332,6 +352,7 @@ export class PushService {
       auth: request.keys.auth,
       kinds: request.kinds,
       level: request.level,
+      skipWhileOpen: request.skipWhileOpen,
       label: request.label,
       createdAt: now,
       lastSeenAt: now,
@@ -343,7 +364,35 @@ export class PushService {
   remove(input: unknown): { removed: boolean } {
     const ref = parseRef(input, 'the subscription to remove');
     if (!ref.id && !ref.endpoint) throw new Error('provide the endpoint or the id of the subscription to remove');
+    const record = this.db.pushSubscription(ref);
+    if (record) this.presence.delete(record.id);
     return { removed: this.db.deletePushSubscription(ref) };
+  }
+
+  /**
+   * The page of an install says it is open and in front (`present`, the default) or that it just
+   * left the front. Asked by the endpoint, which only the install itself knows: the id in the list
+   * is derived from it, so naming that would let anyone who can read the list mark any device.
+   * `marked: false` for an endpoint nobody registered.
+   */
+  markPresence(input: unknown): { marked: boolean } {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('the presence report must be a JSON object');
+    const body = input as Record<string, unknown>;
+    if (body.present !== undefined && typeof body.present !== 'boolean') throw new Error('present must be a boolean');
+    const endpoint = parseEndpoint(body.endpoint);
+    const record = this.db.pushSubscription({ endpoint });
+    if (!record) return { marked: false };
+    const now = this.now();
+    for (const [id, until] of this.presence) if (until <= now) this.presence.delete(id);
+    if (body.present === false) this.presence.delete(record.id);
+    else this.presence.set(record.id, now + PRESENCE_TTL_MS);
+    return { marked: true };
+  }
+
+  /** Whether this install's page said, recently enough, that it is open and in front. */
+  private beingLookedAt(record: PushSubscriptionRecord): boolean {
+    const until = this.presence.get(record.id);
+    return record.skipWhileOpen && until !== undefined && until > this.now();
   }
 
   /**
@@ -375,6 +424,7 @@ export class PushService {
   close(): void {
     this.unobserve();
     this.recent.clear();
+    this.presence.clear();
   }
 
   /**
@@ -450,7 +500,12 @@ export class PushService {
   }
 
   private send(draft: NotificationDraft, subscriptions: readonly PushSubscriptionRecord[]): void {
-    const targets = subscriptions.filter((record) => record.kinds.includes(draft.kind) && interrupts(draft, record.level));
+    // A test push is the person asking to see one, so it is never held back (it does not come through
+    // here today; the prefix keeps it so if it ever does)
+    const test = draft.key.startsWith(TEST_PUSH_KEY_PREFIX);
+    const targets = subscriptions.filter(
+      (record) => record.kinds.includes(draft.kind) && interrupts(draft, record.level) && (test || !this.beingLookedAt(record)),
+    );
     if (!targets.length) return;
     // The bus calls this synchronously: the sending is deliberately not awaited, and every
     // failure inside it is already a log line rather than a rejection.
