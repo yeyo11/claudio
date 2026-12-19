@@ -9414,10 +9414,25 @@ export interface MeshSettingsView {
   settings: MeshSettings;
   /** The executable the next start runs, and where its path came from; null when there is none */
   binary: { path: string; source: 'setting' | 'env' } | null;
+  /**
+   * Whether the vault keeps an access token for the person's own relay. The token itself is
+   * write-only: no route ever answers it
+   */
+  relayToken: boolean;
+  /**
+   * The relays the daemon runs with: `relay` when set, else the person's own relay when a token is
+   * kept, else `n0`
+   */
+  effectiveRelay: string;
+  /** The person's own relay, the default once a token is kept */
+  ownRelay: string;
 }
 
-/** `PUT /me/settings`: what is sent is changed, and the mesh starts again with it */
-export type UpdateMeshSettingsRequest = Partial<MeshSettings>;
+/**
+ * `PUT /me/settings`: what is sent is changed, and the mesh starts again with it. `relayToken` is
+ * kept in the vault (null forgets it) and never read back.
+ */
+export type UpdateMeshSettingsRequest = Partial<MeshSettings> & { relayToken?: string | null };
 
 /** The mesh's availability or this device's identity changed. Carries the whole status. */
 export interface MeshStatusEvent extends ClaudioEventBase {

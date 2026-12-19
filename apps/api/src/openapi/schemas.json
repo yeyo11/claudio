@@ -22676,11 +22676,26 @@
           }
         ],
         "description": "The executable the next start runs, and where its path came from; null when there is none"
+      },
+      "relayToken": {
+        "type": "boolean",
+        "description": "Whether the vault keeps an access token for the person's own relay. The token itself is write-only: no route ever answers it"
+      },
+      "effectiveRelay": {
+        "type": "string",
+        "description": "The relays the daemon runs with: `relay` when set, else the person's own relay when a token is kept, else `n0`"
+      },
+      "ownRelay": {
+        "type": "string",
+        "description": "The person's own relay, the default once a token is kept"
       }
     },
     "required": [
       "settings",
-      "binary"
+      "binary",
+      "relayToken",
+      "effectiveRelay",
+      "ownRelay"
     ]
   },
   "MeshSettings": {
@@ -22718,6 +22733,12 @@
   "UpdateMeshSettingsRequest": {
     "type": "object",
     "properties": {
+      "relayToken": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "binPath": {
         "type": [
           "string",
@@ -22740,7 +22761,7 @@
         "description": "Bind these `ip:port` addresses instead of every interface"
       }
     },
-    "description": "`PUT /me/settings`: what is sent is changed, and the mesh starts again with it"
+    "description": "`PUT /me/settings`: what is sent is changed, and the mesh starts again with it. `relayToken` is kept in the vault (null forgets it) and never read back."
   },
   "MeshDeviceList": {
     "type": "object",

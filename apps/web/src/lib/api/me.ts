@@ -23,6 +23,7 @@ import type {
   MyDevice,
   RecoverPersonRequest,
   StartEnrolRequest,
+  UpdateMeshSettingsRequest,
 } from '@claudio/shared';
 import { HUB_API } from '@claudio/ui/lib/server-scope';
 import { enc, requestAt, requestResponseAt, type ReadOptions } from '../../api';
@@ -37,6 +38,9 @@ export const meApi = {
   recover: (body: RecoverPersonRequest) => hub<MeshStatus>('/me/recover', { method: 'POST', body }),
   /** Kicks the daemon again: a binary installed meanwhile, or one that kept dying, gets another start */
   checkAgain: () => hub<MeshSettingsView>('/me/settings', { method: 'PUT', body: {} }),
+  /** How the daemon runs here; the relay's token is write-only, the view says only whether one is kept */
+  settings: (o: ReadOptions = {}) => hub<MeshSettingsView>('/me/settings', o),
+  updateSettings: (body: UpdateMeshSettingsRequest) => hub<MeshSettingsView>('/me/settings', { method: 'PUT', body }),
 
   devices: (o: ReadOptions = {}) => hub<MeshDeviceList>('/devices', o),
   myDevices: (o: ReadOptions = {}) => hub<MyDevice[]>('/me/devices', o),
@@ -66,7 +70,12 @@ export const meKeys = {
   pending: ['me', 'enrol-pending'] as const,
   profile: ['me', 'profile'] as const,
   signatures: ['me', 'signatures'] as const,
+  settings: ['me', 'settings'] as const,
 };
+
+export function useMeshSettings() {
+  return useQuery({ queryKey: meKeys.settings, queryFn: ({ signal }) => meApi.settings({ signal }) });
+}
 
 /** `GET /me`, which never answers 503: the shell reads it to say whether the mesh runs here (X5) */
 export function useMeshStatus(enabled = true) {

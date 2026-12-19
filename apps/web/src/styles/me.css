@@ -217,8 +217,25 @@
 }
 
 .me-fold .me-device-list,
-.me-fold .me-items {
+.me-fold .me-items,
+.me-fold .me-advanced-form {
   padding-top: 8px;
+}
+
+/* Avanzado: the relay and its token, folded at the end of the page (decision 1.9 A) */
+.me-advanced {
+  min-width: 0;
+}
+
+.me-advanced-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.me-advanced-form .pref-row-hint .mono {
+  overflow-wrap: anywhere;
 }
 
 .me-forget {

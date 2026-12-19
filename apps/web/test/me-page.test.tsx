@@ -2,7 +2,7 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { MeshDevice, MeshIdentity, MeshProfileItemView, MeshProfileOutcome, MeshProfileView, MeshSignatureRequest, MeshStatus, MyDevice } from '@claudio/shared';
+import type { MeshDevice, MeshIdentity, MeshProfileItemView, MeshProfileOutcome, MeshProfileView, MeshSettingsView, MeshSignatureRequest, MeshStatus, MyDevice } from '@claudio/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -17,6 +17,7 @@ import { meKeys } from '../src/lib/api/me';
 import { cleanDigits, fitOf, keyHolders, meshOff, mePhase, presenceOf, profileCut, sortProfile, splitDevices, takesByDefault } from '../src/lib/me-model';
 import { SERVER_COLORS } from '../src/lib/servers-model';
 import { MeView } from '../src/pages/Me';
+import { AdvancedFields } from '../src/pages/me/AdvancedFold';
 import { CodeBoxes } from '../src/pages/me/CodeBoxes';
 import { ProfileCard } from '../src/pages/me/ProfileCard';
 
@@ -211,4 +212,33 @@ test('a device is its kind\'s glyph in the monogram tile, tinted by a hue that i
   assert.match(me, /person-mark is-me/);
   assert.match(me, />Y</);
   assert.match(renderToStaticMarkup(<MemberWord />), /class="member-word">miembro</);
+});
+
+test('Avanzado folds the relay and its token; a kept token is never shown, only said to be kept, and can be forgotten', () => {
+  const own = 'https://relay.josegarrido.dev';
+  const view = (extra: Partial<MeshSettingsView> = {}): MeshSettingsView => ({ settings: { binPath: null, relay: null, bind: [] }, binary: null, relayToken: false, effectiveRelay: 'n0', ownRelay: own, ...extra });
+  const page = wrap(<MeView status={status()} />, (client) => client.setQueryData(meKeys.devices, { devices: DEVICES }));
+  assert.match(page, /data-testid="me-advanced"/);
+  assert.match(text(page), /Avanzado/);
+
+  const none = wrap(<AdvancedFields />, (client) => client.setQueryData(meKeys.settings, view()));
+  assert.match(text(none), /En uso: n0/);
+  assert.match(none, /type="password"/);
+  assert.doesNotMatch(none, /data-testid="me-relay-forget"/, 'nothing to forget');
+  assert.match(text(none), /Solo para un relé propio/);
+
+  const kept = wrap(<AdvancedFields />, (client) => client.setQueryData(meKeys.settings, view({ relayToken: true, effectiveRelay: own })));
+  assert.match(text(kept), new RegExp(`En uso: ${own.replace(/[.]/g, '\\.')}`));
+  assert.match(kept, new RegExp(`placeholder="${own}"`), 'the default relay is the person\'s own');
+  assert.match(kept, /data-testid="me-relay-token"[^>]*value=""|value=""[^>]*data-testid="me-relay-token"/, 'the field is empty');
+  assert.match(kept, /data-testid="me-relay-forget"/);
+  assert.match(text(kept), /Guardado y cifrado/);
+
+  // A vault without a key refuses the token: the field is not offered, and the row says why
+  const blocked = wrap(<AdvancedFields />, (client) => {
+    client.setQueryData(meKeys.settings, view());
+    client.setQueryData(meKeys.status, status({ availability: 'unavailable', unavailable: { reason: 'vault-unsealed', message: '' }, identity: null }));
+  });
+  assert.doesNotMatch(blocked, /data-testid="me-relay-token"/);
+  assert.match(text(blocked), /CLAUDIO_SECRET_KEY/);
 });
