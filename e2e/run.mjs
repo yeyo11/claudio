@@ -298,6 +298,10 @@ writeFileSync(
 const glabConfigDir = join(sandbox, 'glab-config');
 mkdirSync(glabConfigDir, { recursive: true });
 writeFileSync(join(glabConfigDir, 'config.yml'), 'hosts:\n  gitlab.com:\n    user: tanuki\n');
+const zdotdir = join(sandbox, 'zdotdir');
+mkdirSync(zdotdir, { recursive: true });
+// Empty, but present: with no startup file at all zsh starts its new-user wizard instead of a prompt
+writeFileSync(join(zdotdir, '.zshrc'), '');
 const env = {
   ...process.env,
   GLAB_CONFIG_DIR: glabConfigDir,
@@ -329,6 +333,10 @@ const env = {
   // Where the fake gh, glab and YouTrack read their answers and write their calls. A child never
   // gets CLAUDIO_DATA_DIR (packages/shared/src/server-env.ts), so the fakes have their own name for it
   FAKE_STATE_DIR: join(sandbox, 'data'),
+  // A terminal runs the machine's $SHELL as a login shell: with zsh it read the person's own ~/.zshrc,
+  // and a framework there (oh-my-zsh's update question) held the prompt the terminal specs wait for.
+  // An empty ZDOTDIR of the sandbox keeps the shell and drops the person's configuration
+  ZDOTDIR: zdotdir,
   // Live specs need the real login; everything else runs against an empty config dir
   ...(live ? {} : { CLAUDE_CONFIG_DIR: join(sandbox, 'claude') }),
   ...(await collabEnv()),
