@@ -13,3 +13,66 @@
 - 2026-12-19 1.6 revoked devices: A with a change — a "Revocados" fold with date and reason, and each revoked device can be deleted so it disappears completely (needs a backend route to forget a revoked device locally; the signed revocation stays in the chain).
 - 2026-12-19 1.7 profile detail: B — each element in a list with its outcome.
 - 2026-12-19 1.8 what a new device takes: A — step 2 of the approve dialog.
+- 2026-12-19 §12 q6 relay off the LAN: a self-hosted iroh-relay (open source, unlimited), e.g. on the owner's Contabo server.
+- 2026-12-19 1.9 advanced network settings: A — an "Avanzado" fold inside the Tú page.
+- 2026-12-19 2.1 device switcher: A — first element of the breadcrumb in the top bar; in the phone header.
+- 2026-12-19 2.2 being on another device: A — only the device's mark and name in the breadcrumb.
+- 2026-12-19 2.3 URL: A — /d/<id>/… (stable device id).
+- 2026-12-19 2.4 switcher list: A — every device, the off ones greyed.
+- 2026-12-19 2.5 pages refused to a device: A — they do not appear.
+- 2026-12-19 2.6 terminal on another device: B — not in the new menu.
+- 2026-12-19 3.1 aggregated lists: A — a "Este dispositivo · Todos mis dispositivos" control in Chats and Orchestrations.
+- 2026-12-19 3.2 order: A — mixed by time, the device's mark on each row.
+- 2026-12-19 3.3 while devices answer: A — what arrived, plus a line per device that is missing ("apagado", "Actualizar").
+- 2026-12-19 3.4 bell: A — gathers every device's requests, each with its device.
+- 2026-12-19 3.5 answering another device's permission: both — "Permitir"/"Denegar" in the list, and "Abrir en PC-Rati" to answer in that chat.
+- 2026-12-19 4.1 Update all: C — in the switcher's menu and in Tú's device list header, plus a notice when a device's version cannot talk to this one.
+- 2026-12-19 4.2 confirmation: A — a dialog saying what each device will do.
+- 2026-12-19 4.3 update result: A — one result card per device that stays until "Cerrar".
+- 2026-12-19 4.4 automatic updates: B — add now the row "Mantener mis dispositivos al día" (needs backend: scheduled update-all).
+- 2026-12-19 5.1 placement switch: C — in the launch form, "Solo aquí · En mis dispositivos".
+- 2026-12-19 5.2 where a task runs: A — the device's mark only on tasks that left this device.
+- 2026-12-19 5.3 placement's why: B — a disclosure with the candidates and why each lost.
+- 2026-12-19 5.4 pin in the graph editor: A — a "Ejecutar en" select (Automático, this device, each device; off ones dimmed).
+- 2026-12-19 5.5 target went off: A — the "interrumpida" row with the reason and "Reintentar aquí".
+- 2026-12-19 5.6 on the receiving device: A — in the normal list, with "desde PC-Yeyo".
+- 2026-12-19 6.1 several assignees: C — the first person and "+n".
+- 2026-12-19 6.2 who works on it: B — a smaller second line under the live strip.
+- 2026-12-19 6.3 shared project on the board: C — a quiet "compartido" mark on each card and a "Compartidos con otros" filter.
+- 2026-12-19 6.4 intake policy (owner): A — project settings → Compartir tab.
+- 2026-12-19 6.5 my intake: C — a dialog when joining, changed later in project settings.
+- 2026-12-19 6.6 agent intake permission mode: the device's default mode, with no notice.
+- 2026-12-19 6.7 shared id: A — only the local key.
+- 2026-12-19 6.8 live claims and presence on the board: A — "Ana tiene la reserva · en línea" and presence.
+- 2026-12-19 7.1 For you: A + C — a widget on Home and a tab in Tasks.
+- 2026-12-19 7.2 grouping: all three — a grouping switch (reason, time, project); default by reason.
+- 2026-12-19 7.3 several reasons: A — one tag by priority plus "+n".
+- 2026-12-19 7.4 row actions: all three — open, the reason's action, and "Posponer" (needs backend: snooze per person).
+- 2026-12-19 7.5 For you count: A — a number on the For you entry (tab and widget).
+- 2026-12-19 8.1 sharing and members: B — a "Personas" tab in the project.
+- 2026-12-19 8.2 the invitee's id: C — both (copy "Tu id de persona" and a request code), as tabs of the invite dialog.
+- 2026-12-19 8.3 delivering the invite: C — text or QR, with "Copiar" and "Compartir…".
+- 2026-12-19 8.4 joining: C — a "Unirse a un proyecto compartido" button in Projects and pasting into the ⌘K palette.
+- 2026-12-19 relay deployment: approved as planned (infra branch feat/iroh-relay, decision 0026): self-hosted iroh-relay on apps-1, relay.josegarrido.dev DNS-only, 443/tcp + 7842/udp opened, Traefik private entry moved to the Tailscale IP, shared-token access.
+- 2026-12-19 8.5 accepting an invite: B — a full page with figures and a preview of the project.
+- 2026-12-19 8.6 roles: A — a role select per member (Miembro, Lector, Quitar).
+- 2026-12-19 8.7 former members: B — they disappear from the list.
+- 2026-12-19 9.1 a decision in shared memory: C — a timeline with superseded ones linked.
+- 2026-12-19 9.2 pending approvals: C — on the card, a "Para aprobar" section, and in For you with the reason "Aprobar decisión" (new server reason).
+- 2026-12-19 9.3 superseded decisions: B — folded under the one that replaces them.
+- 2026-12-19 9.4 writing a decision: all three — a form, free text with "Añadir estructura", and from a chat (the agent drafts, a person proposes).
+- 2026-12-19 9.5 approval rule: C — on the members screen (Personas tab).
+- 2026-12-19 9.6 withdrawing: yes, "Retirar" exists (needs backend); who may withdraw was clarified below.
+- 2026-12-19 10.1 device on the agent card: C — only the mark, the name in a tooltip.
+- 2026-12-19 9.6 who withdraws a proposal: any member with write access, any proposal.
+- 2026-12-19 10.2 another person's agent: A — the dashed violet rail.
+- 2026-12-19 10.3 delivery state: A — a word at the end of the header ("En cola · PC-Ana apagado").
+- 2026-12-19 10.4 woke their agent: B — shown as "Entregado".
+- 2026-12-19 10.5 another person's claim in a chat: all three — in the "Trabaja en" line, a chip in the composer's status row, and on the board card.
+- 2026-12-19 10.6 who may wake my agents: C — on the Tú page, a row per shared project.
+- 2026-12-19 10.7 waiting messages: A — "2 esperan" on the chat row and a fold above the composer.
+- 2026-12-19 11.1 who syncs a tracker: B — project settings, Compartir section, a row per tracker.
+- 2026-12-19 11.2 taking the sync: B — offered only when an import is refused.
+- 2026-12-19 11.3 stale owner: A — a warn word, "sin noticias desde hace 26 h".
+- 2026-12-19 11.4 link out of the owner's scope: B — neutral, "sin sincronizar: fuera del alcance de Ana".
+- 2026-12-19 11.5 call limit: B — on the chip and a warn line in the Tracker tab.
