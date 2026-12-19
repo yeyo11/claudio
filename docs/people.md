@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-19T12:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - mesh
     - people
@@ -107,6 +107,14 @@ membership and rules.
 - Only this core confirms: it holds the capability the daemon was started with (on its stdin), and
   the daemon checks that confirmations come from its process. A chat's token and another of the
   person's devices (through the gateway, `device:*`) are refused on these routes.
+- Asking for a signature and confirming one are the person's, never an agent's, in every auth mode
+  (security review of 2026-12-19): on the routes that make a signature wait and on the three above, a
+  chat's token is refused even under `mode: none`, where it only labels a request
+  (`403 chat-forbidden`); a request from a chat's process or one it started is refused
+  (`403 from-agent`, the terminal's peer check); and under `mode: none` a request whose process
+  nobody can identify is refused (`403 needs-auth`). Another device's gateway is refused a shared
+  project's owner writes as it is the person's identity and devices (`403 forward.device-forbidden`).
+  This is defence in depth: what remains is in [mesh-devices.md](mesh-devices.md#threat-model).
 - **The screen waits for the design round**: until then a signature is confirmed through the route.
 - A device of before this change has its person key sealed at its first start, and the vault keeps
   the wrap key instead of the key.
@@ -159,6 +167,9 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
 | 503 | `mesh-unavailable` (not running, or the connection dropped), `mesh-bind-failed` |
 | 504 | `mesh-timeout` |
 
+The guard's own refusals on what signs with the person key come before the daemon: `403
+chat-forbidden`, `403 from-agent`, `403 needs-auth` ([above](#signatures-with-the-person-key)).
+
 ## Tests
 
 - `packages/core/test/mesh-core.test.ts`: no binary and an unsealed vault read `unavailable` with
@@ -166,7 +177,9 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
   binary from the setting before the environment; the daemon's events as `mesh.*` events; a core
   that starts the mesh and stops it in its shutdown.
 - `apps/api/test/me.test.ts`: without the binary, `GET /me` reads `no-binary` and every other route
-  answers `503 mesh-unavailable`; a chat's token is refused on all of them; the `mesh.*` events
+  answers `503 mesh-unavailable`; a chat's token is refused on all of them; under `mode: none` a
+  chat's label, a chat's process and a process nobody can identify are refused on every route that
+  asks for or confirms a signature with the person key, and the person's own process passes; the `mesh.*` events
   reach only the owner's stream; every route is documented as `person`.
 - `apps/api/test/me-mesh-daemon.test.ts`: three wrappers over the real daemon (built with `cargo
   build`, or `CLAUDIO_MESH_BIN`; skipped without cargo and in CI): a person created on A and its

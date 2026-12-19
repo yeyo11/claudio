@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-19T01:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - rest-api
     - api
@@ -144,7 +144,11 @@ enrolment, and a shared project's creation, invites, membership and rules) **wai
 person's confirmation on this device**: `mesh.signature` says it is pending, `POST
 /me/signatures/:id/approve` signs it, and the request that waited answers then. Refused, it fails
 with `409 mesh-signature-denied`; unconfirmed within 90 s, with `409 mesh-signature-expired`
-([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)).
+([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)). Those routes, and the
+three under `/me/signatures`, are never an agent's, in every auth mode: `403 chat-forbidden` for a
+chat's token (its label under `none` included), `403 from-agent` for a request from a chat's process,
+and, under `none`, `403 needs-auth` for a process the peer check cannot identify
+([people.md](people.md#signatures-with-the-person-key)).
 
 | Method | Route | Description |
 | --- | --- | --- |
@@ -175,7 +179,7 @@ with `409 mesh-signature-denied`; unconfirmed within 90 s, with `409 mesh-signat
 | GET | `/me/devices/orchestrations` | As `/me/devices/chats`, for orchestrations: `{ device, orchestration }` items |
 | GET | `/me/devices/notifications` | What waits for me on every device that is on: `{ device, chat, requests }`, the waiting chats with their pending requests, oldest first |
 | POST | `/me/devices/update` | Update all my devices: each device that is on through its own update route (server bundle, else the desktop package), `{ version, devices }` with each one's `outcome` (`started`, `applying`, `in-progress`, `up-to-date`, `newer`, `restart-needed`, `off`, `version-mismatch`, `unsupported`, `refused`, `error`), `via`, `code` and `message` |
-| GET / POST / PUT / PATCH / DELETE | `/forward/:device/*` | The device gateway: another of my devices' `/api/*` over the mesh, acting there as `device:<id>`. Paths stay under `/api/` once decoded (`400 forward.path-refused`), never `/forward`, `/servers` or `/server-links` (`403 forward.one-hop`); this device's `Authorization`, `?token=`, cookies, `Origin` and `X-Forwarded-*` stay here; no `Set-Cookie`, `Location` or CORS back, HTML, SVG or an untyped answer as a download, every answer sandboxed; a device `401` is `502 forward.target-refused`, a redirect `502 forward.redirect-refused`. The daemons' refusals: `409 forward.device-offline`, `forward.device-revoked`, `forward.not-serving`, `forward.version-mismatch` (with `update`), `404 forward.no-such-device`, `413 forward.body-too-large`, `503 forward.busy`, `504 forward.timeout`, `502 forward.target-failed`. On the device, credentials, auth, read-only, network exposure, the terminal's policy and the person's identity, devices and keys are refused (`403 forward.device-forbidden`). `403 forward.needs-auth` while this device's auth mode is `none`. A WebSocket only to `/api/terminals/:id/socket`, with a ticket minted through the gateway and a real upgrade (`400 forward.not-an-upgrade`) |
+| GET / POST / PUT / PATCH / DELETE | `/forward/:device/*` | The device gateway: another of my devices' `/api/*` over the mesh, acting there as `device:<id>`. Paths stay under `/api/` once decoded (`400 forward.path-refused`), never `/forward`, `/servers` or `/server-links` (`403 forward.one-hop`); this device's `Authorization`, `?token=`, cookies, `Origin` and `X-Forwarded-*` stay here; no `Set-Cookie`, `Location` or CORS back, HTML, SVG or an untyped answer as a download, every answer sandboxed; a device `401` is `502 forward.target-refused`, a redirect `502 forward.redirect-refused`. The daemons' refusals: `409 forward.device-offline`, `forward.device-revoked`, `forward.not-serving`, `forward.version-mismatch` (with `update`), `404 forward.no-such-device`, `413 forward.body-too-large`, `503 forward.busy`, `504 forward.timeout`, `502 forward.target-failed`. On the device, credentials, auth, read-only, network exposure, the terminal's policy, the person's identity, devices and keys, and a shared project's owner writes (share, invites, members, intake policy, approval rule) are refused (`403 forward.device-forbidden`). `403 forward.needs-auth` while this device's auth mode is `none`. A WebSocket only to `/api/terminals/:id/socket`, with a ticket minted through the gateway and a real upgrade (`400 forward.not-an-upgrade`) |
 | GET | `/me/placement` | Whether this device places graph tasks on my other devices and takes theirs, `{ enabled }`; off by default ([mesh-placement.md](mesh-placement.md)) |
 | PUT | `/me/placement` | `{ enabled }`: turns placement on or off (`400 placement.bad-request`) |
 | GET | `/placement/probe` | For another of my devices, through the gateway: `{ accepts, clone, capacity }` for the project whose origin is `?remote=` (`409 placement.off` while its setting is off, `403 placement.devices-only` for anyone else) |
