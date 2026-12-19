@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-19T12:30:00Z
+updated_at: 2026-12-19T21:00:00Z
 tags:
     - plan
     - people
@@ -664,6 +664,13 @@ and they force the following decisions. Where these disagree with earlier sectio
 - **When a direct path exists, iroh takes it** within 160 ms of the connection coming up. Restarts
   recover in about 0.3 s through the relay. A restarted entry daemon needs 1.4–2.4 s, because a
   cold start waits about 3 s for its home relay.
+
+**Built (2026-12-19)** on `fix/mesh-refs-and-relay`: the 32 MiB cap with split commits,
+`push-refused`, self-repair of a missing or rewound ref, presence on any data with a 15 s window on
+a relay path, paced forwarding with `too-large-for-relay` and `via`/`slow` for the core, and one
+write per `project.append` ([mesh-projects.md](../mesh-projects.md#git-refs-73),
+[mesh-daemon.md](../mesh-daemon.md#transport-and-presence)). The relay's rate stays 64 KiB/s by
+default until §12 question 6 is answered.
 
 ## 8. Language
 

@@ -125,7 +125,12 @@ export interface MeshPresence {
   apiVersion?: MeshApiRange | null;
   /** The device's latest capacity reading, while it is on */
   capacity?: MeshCapacity | null;
+  /** How the device is reached now, while it is on: through a relay it is slow (plan §7.6d) */
+  via?: MeshVia | null;
 }
+
+/** How a device is reached: straight, or through a relay, which carries little and is paced */
+export type MeshVia = 'relay' | 'direct';
 
 // ---------- The person's profile (plan §7.6) ----------
 
@@ -710,12 +715,18 @@ export type MeshErrorReason =
   | 'no-remote'
   | 'bad-remote'
   | 'git-failed'
+  // The host refused a push of the refs for a reason of its own (a size limit, a rule), with its
+  // words; a sealed batch that cannot be written under the cap (plan §7.6d)
+  | 'push-refused'
+  | 'batch-too-large'
   // Forwarding (forward.ts): before the request leaves, or as the answer's error frame
   | 'device-revoked'
   | 'bad-path'
   | 'version-mismatch'
   | 'not-serving'
   | 'too-large'
+  // A body over the relay's limit, on a relay path (plan §7.6d)
+  | 'too-large-for-relay'
   | 'busy'
   | 'refused'
   | 'bad-frame'
@@ -847,6 +858,7 @@ const isPresence = shape<MeshPresence>({
   addrs: arrayOf(isString),
   apiVersion: optional(nullable(isApiRange)),
   capacity: optional(nullable(isCapacity)),
+  via: optional(nullable(oneOf('relay', 'direct'))),
 });
 
 const isUnknown: MeshGuard<unknown> = (_value): _value is unknown => true;

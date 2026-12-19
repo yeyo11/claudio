@@ -55,6 +55,7 @@ test('every refusal of the daemons has a status and a code, and a version mismat
     ['no-such-device', 404, 'forward.no-such-device'],
     ['bad-path', 400, 'forward.path-refused'],
     ['too-large', 413, 'forward.body-too-large'],
+    ['too-large-for-relay', 413, 'forward.too-large-for-relay'],
     ['busy', 503, 'forward.busy'],
     ['unavailable', 503, 'forward.mesh-unavailable'],
     ['timeout', 504, 'forward.timeout'],
@@ -100,15 +101,16 @@ test("a forwarded request never manages the person's identity, devices or keys, 
 test('the device list puts this device first and judges each other by its range', () => {
   const list = myDevices({ deviceId: 'a'.repeat(64), deviceName: 'A' }, [
     { device: 'a'.repeat(64), name: 'A', online: true, sinceMs: 1, lastSeenMs: 1, rttMs: 0, addrs: [] },
-    { device: B, name: 'B', online: true, sinceMs: 1, lastSeenMs: 2, rttMs: 3, addrs: [], apiVersion: { current: API_VERSION + 2, min: API_VERSION + 1 } },
-    { device: 'c'.repeat(64), name: 'C', online: false, sinceMs: null, lastSeenMs: 5, rttMs: null, addrs: [], apiVersion: { current: API_VERSION, min: API_VERSION } },
+    { device: B, name: 'B', online: true, sinceMs: 1, lastSeenMs: 2, rttMs: 3, addrs: [], apiVersion: { current: API_VERSION + 2, min: API_VERSION + 1 }, via: 'relay' },
+    { device: 'c'.repeat(64), name: 'C', online: false, sinceMs: null, lastSeenMs: 5, rttMs: null, addrs: [], apiVersion: { current: API_VERSION, min: API_VERSION }, via: 'direct' },
   ], true);
   assert.deepEqual(
-    list.map((d) => [d.name, d.self, d.serves, d.fit]),
+    list.map((d) => [d.name, d.self, d.serves, d.fit, d.via ?? null]),
     [
-      ['A', true, true, 'ok'],
-      ['B', false, true, 'this-too-old'],
-      ['C', false, false, 'unknown'],
+      ['A', true, true, 'ok', null],
+      // Reached through a relay: slow, which the person is told before a large answer
+      ['B', false, true, 'this-too-old', 'relay'],
+      ['C', false, false, 'unknown', null],
     ],
   );
 });

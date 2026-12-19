@@ -33,9 +33,9 @@ use super::git::{self, Git, Pushed};
 use super::members::Entry;
 use super::op::{H, Op};
 use super::seal;
-use super::sync::RosterEntry;
+use super::sync::{Refusal, RosterEntry};
 use crate::daemon::{Daemon, RpcError};
-use crate::keys::{FORMAT_VERSION, pk_from_hex};
+use crate::keys::{FORMAT_VERSION, now_ms, pk_from_hex};
 
 /// What a sealed batch starts with, once opened
 const BATCH_MAGIC: &[u8] = b"claudio-mesh/batch\n";
@@ -113,7 +113,86 @@ struct Report {
     refused: usize,
     pushed: bool,
     rerooted: bool,
+    /// This device's ref was missing or behind on the remote, and was pushed again
+    repaired: bool,
     sealed_to: usize,
+}
+
+/// The largest sealed batch written (plan §7.6d): GitHub warns above 50 MB, and both forges refuse a
+/// blob over 100 MiB, after the whole upload. A device's whole log, when its ref starts over, is
+/// split into as many commits as it takes.
+pub const MAX_BATCH: usize = 32 << 20;
+
+/// The plaintext a sealed batch for `recipients` may hold to stay within `max_sealed`: age's header
+/// takes about 100 bytes a recipient (with room for its grease stanza), and its payload 16 bytes of
+/// tag per 64 KiB.
+pub fn plain_budget(max_sealed: usize, recipients: usize) -> usize {
+    let room = max_sealed.saturating_sub(1024 + 160 * recipients);
+    room.saturating_sub(room.div_ceil(4096) + 16)
+}
+
+/// This device's batches for one push: `ops` (its log from `after_seq + 1`) cut into runs whose
+/// batches each encode within [`plain_budget`]. The first carries the membership entries and the
+/// roster, and is the root when `root`; the others carry ops only. At least one batch, which may
+/// carry no op (the entries or the roster changed).
+#[allow(clippy::too_many_arguments)]
+pub fn split(
+    project: &str,
+    device: &str,
+    root: bool,
+    after_seq: u64,
+    ops: &[Op],
+    entries: Vec<Entry>,
+    roster: &[RosterEntry],
+    recipients: usize,
+    max_sealed: usize,
+) -> Result<Vec<Batch>, RpcError> {
+    let budget = plain_budget(max_sealed, recipients);
+    let mut cur = Batch {
+        v: FORMAT_VERSION,
+        project: H::new(project),
+        device: H::new(device),
+        root,
+        after_seq,
+        ops: Vec::new(),
+        entries,
+        roster: roster.to_vec(),
+    };
+    let rest = |after_seq: u64| Batch {
+        v: FORMAT_VERSION,
+        project: H::new(project),
+        device: H::new(device),
+        root: false,
+        after_seq,
+        ops: Vec::new(),
+        entries: Vec::new(),
+        roster: Vec::new(),
+    };
+    // The fixed part of a batch, and room for its ops' count to grow (a varint)
+    let fixed = |b: &Batch| b.encode().len() + 10;
+    let mut out = Vec::new();
+    let mut size = fixed(&cur);
+    if size > budget {
+        return Err(RpcError::app("batch-too-large", "the membership entries and roster alone fill a batch"));
+    }
+    for (i, op) in ops.iter().enumerate() {
+        let n = postcard::to_allocvec(op).map(|v| v.len()).unwrap_or(usize::MAX);
+        if size.saturating_add(n) > budget && !cur.ops.is_empty() {
+            out.push(cur);
+            cur = rest(after_seq + i as u64);
+            size = fixed(&cur);
+        }
+        if size.saturating_add(n) > budget {
+            return Err(RpcError::app(
+                "batch-too-large",
+                format!("op {} alone fills a batch", after_seq + 1 + i as u64),
+            ));
+        }
+        size += n;
+        cur.ops.push(op.clone());
+    }
+    out.push(cur);
+    Ok(out)
 }
 
 fn git_err(e: anyhow::Error) -> RpcError {
@@ -270,7 +349,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         }
     });
 
-    // ---- write: this device's new batch, sealed to the audience ----
+    // ---- write: this device's new batches, sealed to the audience ----
     let aud = d
         .sync
         .audience(d, project)
@@ -283,6 +362,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         s.clone()
     });
     let local_tip = git.resolve(&mine).await.map_err(git_err)?;
+    let own_tracking = format!("{tdir}/{}", device_part(project, &me.device));
     let devices: BTreeSet<String> = aud.devices.keys().cloned().collect();
     let roster_hash =
         blake3::hash(&postcard::to_allocvec(&aud.roster).unwrap_or_default()).to_hex().to_string();
@@ -291,74 +371,153 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         && held.len() as u64 == st.pushed_seq
         && all_entries.len() == st.pushed_entries
         && Some(&roster_hash) == st.roster_hash.as_ref();
+    // What a push would carry: the host that refused it is not asked again until it changes
+    let what = format!(
+        "{}:{}:{roster_hash}:{}",
+        held.len(),
+        all_entries.len(),
+        blake3::hash(&postcard::to_allocvec(&devices).unwrap_or_default()).to_hex()
+    );
+    if let Some(r) = st.refused.as_ref().filter(|r| r.what == what) {
+        return Err(RpcError::app("push-refused", r.message.clone()));
+    }
+    // A failed push leaves this device's local ref where the last push that went through left it,
+    // so the next round adds to what the remote holds instead of starting the ref over
+    let failed = |e: RpcError| {
+        let git = &git;
+        let mine = &mine;
+        let tip = st.tip.clone();
+        async move {
+            if let Err(e) = git.set_ref(mine, tip.as_deref()).await {
+                eprintln!("claudio-mesh: project {}: could not reset its ref: {e:#}", &project[..8]);
+            }
+            match e.reason {
+                Some("push-refused") => {
+                    d.sync.with_state_saved(project, |s| {
+                        s.refused =
+                            Some(Refusal { what: what.clone(), message: e.message.clone(), at_ms: now_ms() });
+                    });
+                }
+                _ => d.sync.mark_dirty(project),
+            }
+            Err::<Value, _>(e)
+        }
+    };
     let mut tip = st.tip.clone();
     if !nothing_new {
         let recipients: Vec<_> =
             devices.iter().filter_map(|dev| seal::recipient(&pk_from_hex(dev).ok()?).ok()).collect();
-        let batch = |root: bool| Batch {
-            v: FORMAT_VERSION,
-            project: H::new(project),
-            device: H::new(me.device.clone()),
-            root,
-            after_seq: if root { 0 } else { st.pushed_seq },
-            ops: if root {
-                held.clone()
-            } else {
-                held.iter().skip(st.pushed_seq as usize).cloned().collect()
-            },
-            entries: if root || all_entries.len() != st.pushed_entries {
-                all_entries.clone()
-            } else {
-                Vec::new()
-            },
-            roster: aud.roster.clone(),
-        };
+        let max = MAX_BATCH;
         let write = |root: bool| {
-            let git = &git;
-            let mine = &mine;
-            let recipients = &recipients;
+            let (git, mine, recipients, held, aud, device) =
+                (&git, &mine, &recipients, &held, &aud, &me.device);
             let parent = if root { None } else { local_tip.clone() };
-            let b = batch(root);
+            let (after_seq, ops) =
+                if root { (0, &held[..]) } else { (st.pushed_seq, &held[st.pushed_seq as usize..]) };
+            let entries =
+                if root || all_entries.len() != st.pushed_entries { all_entries.clone() } else { Vec::new() };
             async move {
-                let sealed = seal::seal(recipients, &b.encode())
-                    .map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
-                git.write_batch(mine, parent.as_deref(), &sealed).await.map_err(git_err)
+                let batches = split(
+                    project,
+                    device,
+                    root,
+                    after_seq,
+                    ops,
+                    entries,
+                    &aud.roster,
+                    recipients.len(),
+                    max,
+                )?;
+                let mut parent = parent;
+                for b in batches {
+                    let sealed = seal::seal(recipients, &b.encode())
+                        .map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
+                    if sealed.len() > max {
+                        return Err(RpcError::app(
+                            "batch-too-large",
+                            format!("a sealed batch of {} bytes, over {max}", sealed.len()),
+                        ));
+                    }
+                    parent = Some(git.write_batch(mine, parent.as_deref(), &sealed).await.map_err(git_err)?);
+                }
+                Ok::<_, RpcError>(parent.expect("at least one batch"))
             }
         };
-        let mut commit = write(reroot).await?;
+        let mut commit = match write(reroot).await {
+            Ok(c) => c,
+            Err(e) => return failed(e).await,
+        };
         rep.rerooted = reroot;
+        let refused = |m: String| RpcError::app("push-refused", format!("the host refused the push: {m}"));
         match git.push(&remote, &mine, reroot).await {
             Ok(Pushed::Ok) => {}
             // The remote holds another history of this device's ref (this device's data was restored
-            // from an older copy, say): what it held was read above, so the device starts it over
+            // from an older copy, say): what it held was read above, so the device starts it over.
+            // Only another history does: a push the host refused would be refused again.
             Ok(Pushed::Rejected(_)) if !reroot => {
-                commit = write(true).await?;
+                commit = match write(true).await {
+                    Ok(c) => c,
+                    Err(e) => return failed(e).await,
+                };
                 rep.rerooted = true;
-                if let Pushed::Rejected(line) = git.push(&remote, &mine, true).await.map_err(git_err)? {
-                    d.sync.mark_dirty(project);
-                    return Err(RpcError::app("git-failed", format!("the push was refused: {line}")));
+                match git.push(&remote, &mine, true).await {
+                    Ok(Pushed::Ok) => {}
+                    Ok(Pushed::Rejected(line)) => {
+                        return failed(RpcError::app("git-failed", format!("the push was refused: {line}")))
+                            .await;
+                    }
+                    Ok(Pushed::Refused(m)) => return failed(refused(m)).await,
+                    Err(e) => return failed(git_err(e)).await,
                 }
             }
             Ok(Pushed::Rejected(line)) => {
-                d.sync.mark_dirty(project);
-                return Err(RpcError::app("git-failed", format!("the push was refused: {line}")));
+                return failed(RpcError::app("git-failed", format!("the push was refused: {line}"))).await;
             }
-            Err(e) => {
-                d.sync.mark_dirty(project);
-                return Err(git_err(e));
-            }
+            Ok(Pushed::Refused(m)) => return failed(refused(m)).await,
+            Err(e) => return failed(git_err(e)).await,
         }
         rep.pushed = true;
         tip = Some(commit.clone());
-        let own_tracking = format!("{tdir}/{}", device_part(project, &me.device));
         d.sync.with_state_saved(project, |s| {
             s.tip = Some(commit.clone());
             s.pushed_seq = held.len() as u64;
             s.pushed_entries = all_entries.len();
             s.sealed_to = devices.clone();
             s.roster_hash = Some(roster_hash.clone());
+            s.refused = None;
             s.read.insert(own_tracking, commit);
         });
+    } else if let Some(mine_tip) = st.tip.clone() {
+        // ---- repair: this device's ref missing or behind on the remote ----
+        // Hosts protect none of these refs (plan §7.6d): anyone who may push may delete or rewind
+        // one. Readers keep what they read, but a device that joins later could not read this one's
+        // history until its next write, so the ref goes back now. Only missing or behind: a ref
+        // ahead of this device's state is another history, which the next write's push meets.
+        let on_remote = git.resolve(&own_tracking).await.map_err(git_err)?;
+        let behind = match &on_remote {
+            None => true,
+            Some(c) if *c == mine_tip => false,
+            Some(c) => git.is_ancestor(c, &mine_tip).await.map_err(git_err)?,
+        };
+        if behind {
+            match git.push(&remote, &mine, false).await {
+                Ok(Pushed::Ok) => {
+                    rep.repaired = true;
+                    d.sync.with_state_saved(project, |s| {
+                        s.read.insert(own_tracking, mine_tip);
+                    });
+                }
+                Ok(Pushed::Rejected(line)) => {
+                    return failed(RpcError::app("git-failed", format!("the push was refused: {line}")))
+                        .await;
+                }
+                Ok(Pushed::Refused(m)) => {
+                    return failed(RpcError::app("push-refused", format!("the host refused the push: {m}")))
+                        .await;
+                }
+                Err(e) => return failed(git_err(e)).await,
+            }
+        }
     }
     rep.sealed_to = devices.len();
     let hash = d.with_projects(|ps| ps.get(project).map(|p| p.hash())).unwrap_or_default();
@@ -373,6 +532,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         "refused": rep.refused,
         "pushed": rep.pushed,
         "rerooted": rep.rerooted,
+        "repaired": rep.repaired,
         "sealedTo": rep.sealed_to,
         "tip": tip,
         "hash": hash,
@@ -396,6 +556,58 @@ mod tests {
         assert_ne!(a.rsplit('/').next(), b.rsplit('/').next());
         assert_eq!(a, own_ref(&p1, &dev));
         assert_eq!(remote_dir(&p1).replace("refs/claudio/", "refs/claudio-remote/"), tracking_dir(&p1));
+    }
+
+    #[test]
+    fn a_log_over_the_cap_is_split_and_each_sealed_batch_stays_under_it() {
+        use crate::project::hlc::Hlc;
+        use crate::project::op::Body;
+        let device = iroh::SecretKey::generate();
+        let dev = crate::keys::pk_hex(&device.public());
+        let (project, person, members) = ("ab".repeat(32), "cd".repeat(32), "ef".repeat(32));
+        let mut ops: Vec<Op> = Vec::new();
+        for seq in 1..=40u64 {
+            let prev = ops.last().map(Op::id);
+            let body = Body::Post { text: "x".repeat(10_000) };
+            ops.push(Op::signed(
+                &device,
+                &project,
+                &person,
+                seq,
+                prev,
+                Hlc::new(seq, 0),
+                &members,
+                None,
+                body,
+            ));
+        }
+        let to: Vec<_> =
+            (0..3).map(|_| seal::recipient(&iroh::SecretKey::generate().public()).unwrap()).collect();
+        // 400 KB of ops against a cap of 64 KiB: several batches, each sealed within it, in order
+        let max = 64 << 10;
+        let batches = split(&project, &dev, true, 0, &ops, Vec::new(), &[], to.len(), max).unwrap();
+        assert!(batches.len() >= 7, "{}", batches.len());
+        assert!(batches[0].root && batches[1..].iter().all(|b| !b.root));
+        let mut seq = 0;
+        for b in &batches {
+            assert_eq!(b.after_seq, seq);
+            assert!(!b.ops.is_empty());
+            seq += b.ops.len() as u64;
+            let sealed = seal::seal(&to, &b.encode()).unwrap();
+            assert!(sealed.len() <= max, "{} over {max}", sealed.len());
+        }
+        assert_eq!(seq, 40);
+        let back: Vec<Op> = batches.into_iter().flat_map(|b| b.ops).collect();
+        assert_eq!(back, ops);
+        // Under the cap, one batch; with no op, one batch still (entries or roster changed)
+        assert_eq!(
+            split(&project, &dev, false, 40, &ops[..2], Vec::new(), &[], 3, MAX_BATCH).unwrap().len(),
+            1
+        );
+        assert_eq!(split(&project, &dev, false, 40, &[], Vec::new(), &[], 3, MAX_BATCH).unwrap().len(), 1);
+        // An op that alone fills a batch cannot be written
+        let e = split(&project, &dev, true, 0, &ops, Vec::new(), &[], 3, 8 << 10).unwrap_err();
+        assert_eq!(e.reason, Some("batch-too-large"));
     }
 
     #[test]

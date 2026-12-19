@@ -30,7 +30,7 @@ use self::members::{
 };
 use self::op::{
     Body, H, Op, RunCheck, check_entry_value, check_field, check_intake, check_milestone_value, check_status,
-    check_value, verify_run,
+    check_value, linked, verify_run,
 };
 use self::projection::{Projection, Verdict, verdict};
 use self::store::{Disk, Meta};
@@ -125,6 +125,22 @@ pub struct Project {
     pending_bytes: usize,
     proj: Projection,
     disk: Option<Disk>,
+    /// While a `project.append` runs: what it writes, held for one write at its end
+    held: Option<Held>,
+}
+
+/// The writes of one `project.append`. Spike S2 measured 1,000 ops at 3.4–5.2 s (plan §7.6d): one
+/// write and sync to disk, and one signature check, per op. This device's own ops still join the
+/// log one at a time, so each request is checked against the ones before it, but their run is
+/// checked once, by its head's signature, and every op is written in one go at the end.
+#[derive(Clone, Debug, Default)]
+struct Held {
+    /// The device whose run is checked at the end rather than op by op: this one
+    own: String,
+    /// The last op id of its log before the call
+    own_prev: Option<String>,
+    /// Per device, the ops to write
+    writes: BTreeMap<String, Vec<Op>>,
 }
 
 fn rpc_err(reason: &'static str) -> impl Fn(anyhow::Error) -> RpcError {
@@ -153,6 +169,7 @@ impl Project {
             pending_bytes: 0,
             proj: Projection::default(),
             disk,
+            held: None,
         }
     }
 
@@ -445,7 +462,13 @@ impl Project {
             }
             let ids: Vec<String> = run.iter().map(Op::id).collect();
             let prev = self.logs.get(&dev).and_then(|l| l.ids.last()).cloned();
-            let RunCheck { ok, fallback, .. } = verify_run(&run, &ids, prev.as_deref());
+            // This device's own ops in a `project.append`: the chain here, the signature once the
+            // call ends (`flush_held`)
+            let RunCheck { ok, fallback, .. } = if self.held.as_ref().is_some_and(|h| h.own == dev) {
+                RunCheck { ok: linked(&run, &ids, prev.as_deref()), fallback: false, checked: 0 }
+            } else {
+                verify_run(&run, &ids, prev.as_deref())
+            };
             rep.fallback |= fallback;
             if ok < run.len() {
                 rep.refused
@@ -456,7 +479,9 @@ impl Project {
             if run.is_empty() {
                 continue;
             }
-            if let Some(d) = &self.disk
+            if let Some(h) = &mut self.held {
+                h.writes.entry(dev.clone()).or_default().extend(run.iter().cloned());
+            } else if let Some(d) = &self.disk
                 && let Err(e) = d.append_ops(&dev, &run)
             {
                 eprintln!("claudio-mesh: could not store ops of project {}: {e:#}", &self.id[..8]);
@@ -685,6 +710,50 @@ impl Project {
     /// `project.policy`, an entry signed by the owner's person key) and takes it in. Every request is checked before any is
     /// signed.
     pub fn append_local(
+        &mut self,
+        me: &Me,
+        reqs: Vec<AppendReq>,
+        chat: Option<String>,
+        now: u64,
+    ) -> Result<(Vec<Value>, Ingest), RpcError> {
+        let own_prev = self.logs.get(&me.device).and_then(|l| l.ids.last()).cloned();
+        self.held = Some(Held { own: me.device.clone(), own_prev, writes: BTreeMap::new() });
+        let r = self.append_requests(me, reqs, chat, now);
+        let flushed = self.flush_held();
+        match (r, flushed) {
+            (Ok(r), Ok(())) => Ok(r),
+            (Err(e), _) | (_, Err(e)) => Err(e),
+        }
+    }
+
+    /// The end of a `project.append`: this device's new run checked by its head's signature, then
+    /// every op written in one go. Ops taken before a request was refused are kept, as they were
+    /// when each was written on its own. A run that does not check out is never written: the
+    /// project is read back from its files, as it was before the call.
+    fn flush_held(&mut self) -> Result<(), RpcError> {
+        let Some(held) = self.held.take() else { return Ok(()) };
+        if let Some(run) = held.writes.get(&held.own) {
+            let ids: Vec<String> = run.iter().map(Op::id).collect();
+            if verify_run(run, &ids, held.own_prev.as_deref()).ok < run.len() {
+                let data_dir =
+                    self.disk.as_ref().and_then(|d| d.dir().parent()?.parent().map(Path::to_path_buf));
+                if let Some(p) = data_dir.and_then(|dir| Project::load(&dir, &self.id).ok()) {
+                    *self = p;
+                }
+                return Err(RpcError::app("bad-state", "this device's own ops did not check out"));
+            }
+        }
+        if let Some(d) = &self.disk {
+            for (dev, ops) in &held.writes {
+                if let Err(e) = d.append_ops(dev, ops) {
+                    eprintln!("claudio-mesh: could not store ops of project {}: {e:#}", &self.id[..8]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn append_requests(
         &mut self,
         me: &Me,
         reqs: Vec<AppendReq>,

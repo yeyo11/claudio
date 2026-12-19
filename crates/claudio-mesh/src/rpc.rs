@@ -228,7 +228,6 @@ async fn tunnel(
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let answer = |v: Value| json!({"jsonrpc": "2.0", "id": id, "result": v}).to_string() + "\n";
-    let max = d.fwd.max_body;
     if method == "forward.open" {
         let p = match serde_json::from_value::<forward::OpenParams>(params) {
             Ok(p) => p,
@@ -239,7 +238,15 @@ async fn tunnel(
             Ok(o) => o,
             Err(e) => return refuse_line(&mut w, &id, e).await,
         };
-        if w.write_all(answer(json!({"device": device, "name": opened.name})).as_bytes()).await.is_err() {
+        // Through a relay the device is slow to reach, and the core tells the person (plan §7.6d)
+        let path = opened.path.clone();
+        let line = answer(json!({
+            "device": device,
+            "name": opened.name,
+            "via": forward::via(&path),
+            "slow": path.relayed,
+        }));
+        if w.write_all(line.as_bytes()).await.is_err() {
             let _ = opened.send.reset(1u32.into());
             return;
         }
@@ -247,9 +254,10 @@ async fn tunnel(
         forward::relay(
             true,
             k,
-            max,
+            d.fwd.body_limit(&path),
+            path.relayed.then_some(d.fwd.relay_max_body),
             &mut reader,
-            forward::quic_sink(opened.send),
+            forward::quic_sink(opened.send, path.pacer.clone()),
             &mut opened.recv,
             forward::unix_sink(w),
         )
@@ -268,14 +276,16 @@ async fn tunnel(
             return;
         }
         let k = inc.req.kind;
+        let path = inc.path.clone();
         forward::relay(
             false,
             k,
-            max,
+            d.fwd.body_limit(&path),
+            path.relayed.then_some(d.fwd.relay_max_body),
             &mut inc.recv,
             forward::unix_sink(w),
             &mut reader,
-            forward::quic_sink(inc.send),
+            forward::quic_sink(inc.send, path.pacer.clone()),
         )
         .await;
     }

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-19T19:00:00Z
+updated_at: 2026-12-19T21:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -184,6 +184,8 @@ Plan §7.6c measured 3.8 µs an op this way against 57 µs for a signature each.
   binary search finds that prefix in about log2(n) checks (13 for a slice of 4,096 ops), not one
   check per op. The ingest report says so (`fallback`), so the sync layer can rate-limit the peer.
 - A live op, alone, is a run of one: one signature.
+- This device's own ops in one `project.append` are one run: chained as each joins, and checked by
+  the head's signature when the call ends ([On disk](#on-disk)).
 - Measured with `a_run_of_ten_thousand_ops_checks_by_its_head`: 10,000 ops of one device taken by a
   fresh in-memory replica (shape, ids, chain, head signature and projection) in **89 ms** in a
   release build (8.9 µs an op) and 304 ms in a debug one. A bad head signature costs one more
@@ -289,6 +291,15 @@ replicas once every pair has met.
 ```
 
 - Log files are frames of `[length u32 LE][postcard]`, appended once per batch with `fsync`.
+- **`project.append` writes once per call** (plan §7.6d). Spike S2 measured 1,000 ops (two calls,
+  100 and 900) at 3.4–5.2 s inside the daemon: each op was taken on its own, with its own write and
+  `fsync`, and its own signature check. Now each request still joins the log and the projection at
+  once, so the next request in the call is checked against it, but this device's run is checked by
+  its chain as it grows and by its head's signature once at the end, and every op of the call is
+  written in one append per device file. A run that does not check out at the end (a bug, never a
+  peer) is not written, and the project is read back from its files. `a_thousand_ops_append_fast`
+  bounds the two calls at 1 s on a real disk in a debug build: 1.52 s before the change, 0.20 s
+  after on PC-Yeyo's NVMe.
 - **Loading replays each device's file through the same checks** as a peer's ops: one chain and one
   signature per file. A torn last frame is cut off. An op edited by hand fails its run, and it and
   everything after it leave the file.
@@ -505,17 +516,41 @@ holds nothing secret.
    the rosters. A ref counts as read once every op it carried is held; one whose ops still wait is
    read again, at most three rounds in a row (`rereads` in `sync.json`), then counts as read: what
    waits stays in memory, and the ref is read again when it moves.
-5. Write this device's batch, sealed to the audience, and push it:
+5. Write this device's batches, sealed to the audience, and push them:
    - **on top** of its last commit, with the ops since its last push, when the audience is the same
      or smaller;
    - **a new root** holding its whole log, force-pushed, when the audience **gained** a device (a
      new member, or a member's new device), so the newcomer reads the history too. Also on the
-     first round, and when the local repository and `sync.json` disagree;
+     first round;
    - nothing, when there is no new op, entry or roster.
-6. A push that the remote rejects as not a fast-forward means the remote holds another history of
-   this device's ref (its data was restored from an older copy, say). The round read what the
-   remote held in step 2, so the device starts its ref over and force-pushes. Each ref has one
-   writer, so this never overwrites another device's work.
+
+   **A sealed batch stays within 32 MiB** (`MAX_BATCH`, plan §7.6d): spike S2 saw GitHub warn
+   above 50 MB and both GitHub and GitLab refuse a blob over 100 MiB, after the whole upload. What a
+   push carries is split into as many commits as it takes (`refs::split`): the first carries the
+   entries and the roster (and is the root), the others ops only, each with its `afterSeq`. Readers
+   already read a ref commit by commit. An op that alone would not fit (it cannot: a value is at
+   most 256 KiB) fails the round with `batch-too-large`.
+6. A push that the remote rejects as **not a fast-forward** (git's own `[rejected]`) means the
+   remote holds another history of this device's ref (its data was restored from an older copy,
+   say). The round read what the remote held in step 2, so the device starts its ref over and
+   force-pushes. Each ref has one writer, so this never overwrites another device's work.
+7. **A push the host refuses** for a reason of its own (`[remote rejected]`, `[remote failure]`:
+   a size limit, a rule, `pre-receive hook declined`) is never taken for another history. Spike S2
+   found the daemon starting its ref over and force-pushing again, refused again, every round. The
+   round now fails with `push-refused` and the host's own words (its `remote:` lines and the reason,
+   at most 600 bytes). The refusal is kept in `sync.json` with a key of what the push carried, and
+   shows in `project.syncStatus` (`git.refused`). The same push is not tried again: later rounds
+   answer `push-refused` at once, until something new is written. A failed push of any kind puts
+   the local ref back where the last push that went through left it, so the next round adds to what
+   the remote holds instead of starting the ref over.
+8. **Self-repair.** When there is nothing new to push, the device compares the remote's copy of
+   its own ref (just fetched) with its last push. Missing, or an ancestor of it (rewound), it is
+   pushed again at once (`repaired: true` in the round's report), not at the device's next write.
+   Spike S2 found that hosts protect none of these refs: on GitLab a protected `*` left them
+   writable, and on GitHub protections need Pro. A member with push rights can delete or rewind
+   another device's ref (never forge it: signatures and the hash chain hold), and until the repair
+   a device that joins later could not read that history. A ref **ahead** of this device's state is
+   another history, which the next write's push meets as in step 6.
 
 **When.** `project.sync` runs one round now. In the background (`--git-sync-ms`, 60 s by default,
 `off` for none) the daemon runs a round for each project with a remote:
@@ -605,7 +640,18 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
     - Bea's round fetches the new batches and opens none of them, and what she had stays;
   - `the_background_round_pushes_a_local_write`, and `no-remote`;
   - `a_ref_whose_ops_never_join_is_not_read_every_round`: a ref pushed by someone else, sealed to
-    the reader, of a stranger's ops, is read three rounds and then left alone.
+    the reader, of a stranger's ops, is read three rounds and then left alone;
+  - `a_push_the_host_refuses_is_reported_and_not_retried`: a remote with `receive.maxInputSize`
+    refuses the push; the round fails with `push-refused`, the local ref is not started over, the
+    next round answers the same without pushing, and a new write once the rule is lifted pushes;
+  - `a_device_pushes_its_ref_again_when_it_is_missing_or_behind`: the ref deleted, then rewound on
+    the remote, and put back by the next round with nothing new written;
+  - `a_log_over_32_mib_is_written_as_several_commits_and_read_back_whole`: 150 values of 240 KB
+    (about 36 MB) pushed as several commits of at most 32 MiB, on the first push and again when the
+    ref starts over for a new member, who reads it whole.
+- **Unit tests** of the same: `refs.rs` splits a log over the cap and checks each sealed batch
+  against it; `git.rs` classifies `git push --porcelain` (GitHub's refusal of a 101 MB blob as
+  spike S2 recorded it is `Refused`, a non-fast-forward is `Rejected`).
 - The test daemons run git with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, so the
   machine's own git configuration stays out.
 
@@ -630,7 +676,10 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   read again for at most three rounds; after that, or after a restart that drops them, it is not
   read again until it moves.
 - **A member without push rights** reads the refs, and its round then fails at the push
-  (`git-failed`). Its own ops travel live only (plan §7.3).
+  (`push-refused` when the host says so, `git-failed` when git cannot reach it). Its own ops travel
+  live only (plan §7.3).
+- **Compaction removes nothing from a forge** (spike S2): both hosts serve an unreachable commit by
+  id. After a removal the guarantee is the re-keying alone.
 - **Another person's device revocations** are not replicated in the project yet. Their revoked
   devices stay in the audience, and are admitted live while their person is a member.
 - **A sealed blob is read whole into memory**, up to 256 MiB, so a member with push rights can make

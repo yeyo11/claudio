@@ -85,6 +85,28 @@ mod tests {
         check_url("git@example.org:team/board.git").unwrap();
     }
 
+    #[test]
+    fn a_push_the_host_refuses_is_not_taken_for_another_history() {
+        let nff = "To /r.git\n!\trefs/claudio/x:refs/claudio/x\t[rejected] (non-fast-forward)\nDone\n";
+        assert!(matches!(classify_push(nff, ""), Some(Pushed::Rejected(_))));
+        let first = "!\trefs/claudio/x:refs/claudio/x\t[rejected] (fetch first)\n";
+        assert!(matches!(classify_push(first, ""), Some(Pushed::Rejected(_))));
+        // GitHub's answer to a blob over 100 MiB, as spike S2 recorded it
+        let out = "To github.com:o/r.git\n!\trefs/claudio/x:refs/claudio/x\t[remote rejected] (pre-receive hook declined)\nDone\n";
+        let err = "remote: error: Trace: 0123\nremote: error: File batch is 101.00 MB; this exceeds GitHub's file size limit of 100.00 MB\nerror: failed to push some refs\n";
+        let Some(Pushed::Refused(m)) = classify_push(out, err) else { panic!("not a refusal") };
+        assert!(
+            m.contains("exceeds GitHub's file size limit") && m.contains("pre-receive hook declined"),
+            "{m}"
+        );
+        let fail = "!\trefs/claudio/x:refs/claudio/x\t[remote failure] (remote failed to report status)\n";
+        assert!(matches!(classify_push(fail, ""), Some(Pushed::Refused(_))));
+        assert_eq!(classify_push("=\trefs/claudio/x:refs/claudio/x\t[up to date]\n", ""), None);
+        // A host's long text is cut
+        let Some(Pushed::Refused(m)) = classify_push(out, &"remote: é".repeat(1000)) else { panic!() };
+        assert!(m.len() <= 600);
+    }
+
     #[tokio::test]
     async fn git_refuses_a_transport_outside_the_list() {
         let dir = std::env::temp_dir().join(format!("claudio-mesh-git-{}", std::process::id()));
@@ -113,6 +135,37 @@ pub enum Pushed {
     Ok,
     /// The remote holds another history for the ref (not a fast-forward)
     Rejected(String),
+    /// The host refused the push for a reason of its own: a size limit, a rule, a hook (`pre-receive
+    /// hook declined`), anything but another history. Spike S2 met it on both forges for a blob over
+    /// 100 MiB (plan §7.6d); starting the ref over would be refused the same way.
+    Refused(String),
+}
+
+/// What `git push --porcelain` said of one ref: `!` lines are refusals, and git's own `[rejected]`
+/// (non-fast-forward, fetch first, stale info, already exists) is the only kind another history
+/// explains. Everything else (`[remote rejected]`, `[remote failure]`) is the host's, reported with
+/// the host's own words: its `remote:` lines and the reason in brackets.
+pub fn classify_push(stdout: &str, stderr: &str) -> Option<Pushed> {
+    let line = stdout.lines().find(|l| l.starts_with('!'))?;
+    let summary = line.split('\t').nth(2).unwrap_or(line).trim();
+    if summary.starts_with("[rejected]") {
+        return Some(Pushed::Rejected(line.to_string()));
+    }
+    let remote: Vec<&str> = stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("remote:"))
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut message = remote.join(" / ");
+    if !message.is_empty() {
+        message.push_str(" / ");
+    }
+    message.push_str(summary);
+    // A host's text is bounded before it reaches the log and the core
+    let cut = (0..=message.len().min(600)).rev().find(|i| message.is_char_boundary(*i)).unwrap_or(0);
+    message.truncate(cut);
+    Some(Pushed::Refused(message))
 }
 
 pub struct Git {
@@ -204,11 +257,10 @@ impl Git {
         check_url(url)?;
         let spec = format!("{}{name}:{name}", if force { "+" } else { "" });
         let (code, out, err) = self
-            .run_status(&["push", "--porcelain", "--no-verify", "--quiet", url, &spec], None, NETWORK_TIMEOUT)
+            .run_status(&["push", "--porcelain", "--no-verify", url, &spec], None, NETWORK_TIMEOUT)
             .await?;
-        let out = String::from_utf8_lossy(&out);
-        if let Some(line) = out.lines().find(|l| l.starts_with('!')) {
-            return Ok(Pushed::Rejected(line.to_string()));
+        if let Some(p) = classify_push(&String::from_utf8_lossy(&out), &String::from_utf8_lossy(&err)) {
+            return Ok(p);
         }
         if code != 0 {
             bail!("git push failed ({code}): {}", tail(&err));
@@ -231,6 +283,22 @@ impl Git {
         let (code, out, _) =
             self.run_status(&["rev-parse", "--verify", "--quiet", name], None, LOCAL_TIMEOUT).await?;
         Ok((code == 0).then(|| String::from_utf8_lossy(&out).trim().to_string()))
+    }
+
+    /// Points `name` at `commit`, or removes it when `commit` is `None`.
+    pub async fn set_ref(&self, name: &str, commit: Option<&str>) -> Result<()> {
+        match commit {
+            Some(c) => self.run(&["update-ref", name, c], None, LOCAL_TIMEOUT).await?,
+            None => self.run(&["update-ref", "-d", name], None, LOCAL_TIMEOUT).await?,
+        };
+        Ok(())
+    }
+
+    /// Whether `old` is an ancestor of `new` (or the same commit).
+    pub async fn is_ancestor(&self, old: &str, new: &str) -> Result<bool> {
+        let (code, _, _) =
+            self.run_status(&["merge-base", "--is-ancestor", old, new], None, LOCAL_TIMEOUT).await?;
+        Ok(code == 0)
     }
 
     /// The commits from `since` (excluded) to `tip`, oldest first, and whether `since` was not an

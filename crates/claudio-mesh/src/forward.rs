@@ -64,6 +64,18 @@ pub const MAX_META: usize = 64 << 10;
 pub const MAX_DATA: usize = 1 << 20;
 /// A request body larger than this is refused (`too-large`); `--forward-max-body` changes it.
 pub const DEFAULT_MAX_BODY: u64 = 64 << 20;
+/// Forwarding over a relay path (plan §7.6d): n0's public relays carried about 120 KiB/s per pair of
+/// devices, both ways together, and a transfer at that rate held the heartbeat back for seconds. A
+/// body is paced to half that by default, `--relay-forward-rate` changes it (a relay of the owner's
+/// own carries far more), and 0 leaves it unpaced.
+pub const DEFAULT_RELAY_RATE: u64 = 64 << 10;
+/// The largest body forwarded on a relay path; past it the request is refused with
+/// `too-large-for-relay` rather than sent for minutes. `--relay-max-body` changes it.
+pub const DEFAULT_RELAY_MAX_BODY: u64 = 4 << 20;
+/// The reason a body over the relay's limit is refused with
+pub const TOO_LARGE_FOR_RELAY: &str = "too-large-for-relay";
+/// A paced body goes out in pieces of at most this, so control frames slip in between
+const PACED_PIECE: usize = 16 << 10;
 /// Requests waiting for the target's core to take them; past this the next is refused (`busy`).
 pub const MAX_PENDING: usize = 64;
 /// How long the target's core has to take a request before it is refused (`not-serving`).
@@ -353,11 +365,51 @@ pub struct Incoming {
     pub req: Request,
     pub send: SendStream,
     pub recv: RecvStream,
+    pub path: Path,
+}
+
+/// Paces what one daemon sends to one device over a relay: a byte budget of `rate` a second, shared
+/// by every forwarded stream to it. Each send waits for its turn on a virtual clock, so a burst
+/// goes out at the rate, and an idle pacer lets the next piece go at once.
+pub struct Pacer {
+    rate: u64,
+    next: Mutex<tokio::time::Instant>,
+}
+
+impl Pacer {
+    pub fn new(rate: u64) -> Self {
+        Pacer { rate: rate.max(1), next: Mutex::new(tokio::time::Instant::now()) }
+    }
+
+    /// Waits until `n` more bytes may go.
+    pub async fn take(&self, n: usize) {
+        let start = {
+            let mut next = self.next.lock().unwrap();
+            let start = (*next).max(tokio::time::Instant::now());
+            *next = start + Duration::from_secs_f64(n as f64 / self.rate as f64);
+            start
+        };
+        tokio::time::sleep_until(start).await;
+    }
+}
+
+/// The relay's rules for one forwarded request, as both daemons apply them on their side.
+#[derive(Clone, Default)]
+pub struct Path {
+    /// The request goes through a relay
+    pub relayed: bool,
+    /// What paces the bytes sent to the device; `None` off a relay or when pacing is off
+    pub pacer: Option<Arc<Pacer>>,
 }
 
 /// Every lock here is a leaf: nothing else is locked while one of them is held.
 pub struct Forwarding {
     pub max_body: u64,
+    /// Pacing on a relay path, in bytes a second (0: none)
+    pub relay_rate: u64,
+    /// The largest body forwarded on a relay path
+    pub relay_max_body: u64,
+    pacers: Mutex<HashMap<String, Arc<Pacer>>>,
     /// The forwarding connection to each of my devices, dialled on first use
     out: Mutex<HashMap<String, Connection>>,
     /// Admitted forwarding connections from my devices, closed when one is revoked
@@ -376,6 +428,9 @@ impl Forwarding {
     pub fn new(max_body: u64) -> Self {
         Forwarding {
             max_body,
+            relay_rate: DEFAULT_RELAY_RATE,
+            relay_max_body: DEFAULT_RELAY_MAX_BODY.min(max_body),
+            pacers: Mutex::new(HashMap::new()),
             out: Mutex::new(HashMap::new()),
             inbound: Mutex::new(HashMap::new()),
             serving: Mutex::new(None),
@@ -385,6 +440,43 @@ impl Forwarding {
             seq: AtomicU64::new(1),
             peers: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn relay_limits(mut self, rate: u64, max_body: u64) -> Self {
+        self.relay_rate = rate;
+        self.relay_max_body = max_body;
+        self
+    }
+
+    /// The rules for a request to or from `device` on `conn`.
+    pub fn path(&self, d: &Daemon, device: &str, conn: &Connection) -> Path {
+        let relayed = d.relayed(conn);
+        let pacer = (relayed && self.relay_rate > 0).then(|| {
+            let mut pacers = self.pacers.lock().unwrap();
+            pacers.entry(device.to_string()).or_insert_with(|| Arc::new(Pacer::new(self.relay_rate))).clone()
+        });
+        Path { relayed, pacer }
+    }
+
+    /// The body limit of a request on `path`, and the reason a body over it is refused with.
+    pub fn body_limit(&self, path: &Path) -> (u64, &'static str) {
+        if path.relayed && self.relay_max_body < self.max_body {
+            (self.relay_max_body, TOO_LARGE_FOR_RELAY)
+        } else {
+            (self.max_body, "too-large")
+        }
+    }
+
+    /// Datagrams received from `device` on the forwarding connections with it, both directions.
+    pub fn received_from(&self, device: &str) -> u64 {
+        let out = self.out.lock().unwrap().get(device).map_or(0, |c| c.stats().udp_rx.datagrams);
+        let inbound: u64 = self
+            .inbound
+            .lock()
+            .unwrap()
+            .get(device)
+            .map_or(0, |cs| cs.iter().map(|c| c.stats().udp_rx.datagrams).sum());
+        out.saturating_add(inbound)
     }
 
     pub fn seq(&self) -> u64 {
@@ -469,6 +561,7 @@ pub struct Opened {
     pub kind: Kind,
     pub send: SendStream,
     pub recv: RecvStream,
+    pub path: Path,
 }
 
 /// Checks a request, opens a stream to the device and sends it. Everything that can be answered
@@ -495,7 +588,8 @@ pub async fn open(d: &Arc<Daemon>, p: OpenParams) -> Result<Opened, RpcError> {
                 write_frame(&mut send, &Frame::json(kind::REQ, &req))
                     .await
                     .map_err(|e| RpcError::app("forward-failed", format!("{e:#}")))?;
-                return Ok(Opened { name, kind: p.kind, send, recv });
+                let path = d.fwd.path(d, &p.device, &conn);
+                return Ok(Opened { name, kind: p.kind, send, recv, path });
             }
             Err(e) if fresh => {
                 return Err(RpcError::app("device-offline", format!("the device did not answer: {e}")));
@@ -601,7 +695,8 @@ pub async fn accept(d: Arc<Daemon>, conn: Connection, permit: OwnedSemaphorePerm
     } else {
         let _control = (send, recv);
         while let Ok((s, r)) = conn.accept_bi().await {
-            tokio::spawn(target_stream(d.clone(), remote.clone(), s, r));
+            let path = d.fwd.path(&d, &remote, &conn);
+            tokio::spawn(target_stream(d.clone(), remote.clone(), s, r, path));
         }
     }
     if let Some(list) = d.fwd.inbound.lock().unwrap().get_mut(&remote) {
@@ -616,7 +711,13 @@ async fn refuse(mut send: SendStream, reason: &str, message: &str) {
 }
 
 /// One forwarded request: checked, then announced to the core, which has [`ACCEPT_WITHIN`] to take it.
-async fn target_stream(d: Arc<Daemon>, device: String, mut send: SendStream, mut recv: RecvStream) {
+async fn target_stream(
+    d: Arc<Daemon>,
+    device: String,
+    mut send: SendStream,
+    mut recv: RecvStream,
+    path: Path,
+) {
     let first = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv)).await;
     let req: Request = match first {
         Ok(Ok(Some(f))) if f.kind == kind::REQ => match serde_json::from_slice(&f.body) {
@@ -650,7 +751,7 @@ async fn target_stream(d: Arc<Daemon>, device: String, mut send: SendStream, mut
         if pending.len() >= MAX_PENDING {
             Some(send)
         } else {
-            pending.insert(id.clone(), Incoming { claim, req, send, recv });
+            pending.insert(id.clone(), Incoming { claim, req, send, recv, path });
             None
         }
     };
@@ -678,7 +779,13 @@ pub fn accepted_json(i: &Incoming) -> Value {
         "method": i.req.method,
         "path": i.req.path,
         "headers": i.req.headers,
+        "via": via(&i.path),
     })
+}
+
+/// How a forwarded request travels, as the cores are told: `relay` is slow (plan §7.6d).
+pub fn via(path: &Path) -> &'static str {
+    if path.relayed { "relay" } else { "direct" }
 }
 
 // ---- the relay ---------------------------------------------------------------------------
@@ -710,7 +817,22 @@ impl Sink {
     }
 }
 
-fn sink<W, K, E, F>(mut w: W, on_kill: K, on_end: E) -> Sink
+/// A frame written at the pacer's rate: a body piece cut into [`PACED_PIECE`]s, each waiting its
+/// turn, so the device's control frames are never queued behind a megabyte on a relay.
+async fn write_paced<W: AsyncWrite + Unpin>(w: &mut W, f: &Frame, pace: Option<&Pacer>) -> Result<()> {
+    let Some(p) = pace else { return write_frame(w, f).await };
+    if f.kind == kind::DATA && f.body.len() > PACED_PIECE {
+        for piece in f.body.chunks(PACED_PIECE) {
+            p.take(piece.len() + 5).await;
+            write_frame(w, &Frame { kind: kind::DATA, body: piece.to_vec() }).await?;
+        }
+        return Ok(());
+    }
+    p.take(f.body.len() + 5).await;
+    write_frame(w, f).await
+}
+
+fn sink<W, K, E, F>(mut w: W, pace: Option<Arc<Pacer>>, on_kill: K, on_end: E) -> Sink
 where
     W: AsyncWrite + Unpin + Send + 'static,
     K: FnOnce(&mut W) + Send + 'static,
@@ -737,7 +859,7 @@ where
                     on_kill(&mut w);
                     return;
                 }
-                r = write_frame(&mut w, &f) => r.is_ok(),
+                r = write_paced(&mut w, &f, pace.as_deref()) => r.is_ok(),
             };
             if !written {
                 return;
@@ -748,9 +870,11 @@ where
     Sink { tx: Some(tx), kill }
 }
 
-pub fn quic_sink(send: SendStream) -> Sink {
+/// The QUIC side of a tunnel, paced on a relay path.
+pub fn quic_sink(send: SendStream, pace: Option<Arc<Pacer>>) -> Sink {
     sink(
         send,
+        pace,
         |s: &mut SendStream| {
             let _ = s.reset(RESET.into());
         },
@@ -765,6 +889,7 @@ pub fn quic_sink(send: SendStream) -> Sink {
 pub fn unix_sink<W: AsyncWrite + Unpin + Send + 'static>(w: W) -> Sink {
     sink(
         w,
+        None,
         |_| {},
         |mut w: W| async move {
             let _ = w.shutdown().await;
@@ -783,7 +908,12 @@ enum End {
 }
 
 /// The request side: a body then its end, or WebSocket messages up to a close.
-async fn pump_request<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind, max_body: u64) -> End {
+async fn pump_request<R: AsyncRead + Unpin>(
+    src: &mut R,
+    dst: &Sink,
+    k: Kind,
+    (max_body, too_large): (u64, &'static str),
+) -> End {
     let mut body: u64 = 0;
     let mut ended = false;
     loop {
@@ -800,7 +930,8 @@ async fn pump_request<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind, ma
             (Kind::Http, kind::DATA) => {
                 body += f.body.len() as u64;
                 if body > max_body {
-                    return End::Bad("too-large", format!("the request body is over {max_body} bytes"));
+                    let over = if too_large == TOO_LARGE_FOR_RELAY { " the relay's limit of" } else { "" };
+                    return End::Bad(too_large, format!("the request body is over{over} {max_body} bytes"));
                 }
             }
             (Kind::Http, kind::END) => ended = true,
@@ -822,8 +953,16 @@ async fn pump_request<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind, ma
 
 /// The answer side: a head (headers kept to [`RESPONSE_HEADERS`]), then a body and its end, or,
 /// after a `101`, WebSocket messages up to a close. An error frame ends it anywhere.
-async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind) -> End {
+///
+/// `limit`: on a relay path, the largest answer body sent, refused with `too-large-for-relay`
+/// before the head when its length says so, else when it gets there. An event stream is never cut:
+/// it carries small events for as long as it is open.
+async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind, limit: Option<u64>) -> End {
     let gone = |e: String| End::Gone(e);
+    let too_large = |max: u64| {
+        End::Bad(TOO_LARGE_FOR_RELAY, format!("the answer is over the relay's limit of {max} bytes"))
+    };
+    let mut limit = limit;
     let upgraded = match read_frame(src).await {
         Err(e) => return gone(format!("{e:#}")),
         Ok(None) => return gone("the answer ended before its head".into()),
@@ -842,6 +981,18 @@ async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind) -
                 return End::Bad("bad-frame", format!("a head with status {}", head.status));
             }
             let up = head.status == 101;
+            let header = |name: &str| {
+                head.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim())
+            };
+            if up || header("content-type").is_some_and(|t| t.starts_with("text/event-stream")) {
+                limit = None;
+            }
+            if let (Some(max), Some(len)) =
+                (limit, header("content-length").and_then(|l| l.parse::<u64>().ok()))
+                && len > max
+            {
+                return too_large(max);
+            }
             let head = Head { status: head.status, headers: keep_headers(&head.headers, RESPONSE_HEADERS) };
             if !dst.send(Frame::json(kind::HEAD, &head)).await {
                 return gone("the other side is gone".into());
@@ -850,12 +1001,21 @@ async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind) -
         }
         Ok(Some(f)) => return End::Bad("bad-frame", format!("a frame of kind {} before the head", f.kind)),
     };
+    let mut body: u64 = 0;
     loop {
         let f = match read_frame(src).await {
             Ok(Some(f)) => f,
             Ok(None) => return gone("the answer ended before its end".into()),
             Err(e) => return gone(format!("{e:#}")),
         };
+        if let Some(max) = limit
+            && f.kind == kind::DATA
+        {
+            body += f.body.len() as u64;
+            if body > max {
+                return too_large(max);
+            }
+        }
         let last = match f.kind {
             kind::DATA if !upgraded => false,
             kind::END if !upgraded => true,
@@ -886,7 +1046,8 @@ async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind) -
 pub async fn relay<A, B>(
     requester: bool,
     k: Kind,
-    max_body: u64,
+    body_limit: (u64, &'static str),
+    answer_limit: Option<u64>,
     req_src: &mut A,
     mut req_dst: Sink,
     resp_src: &mut B,
@@ -896,8 +1057,8 @@ pub async fn relay<A, B>(
     B: AsyncRead + Unpin + Send,
 {
     let (req_end, resp_end) = {
-        let req = pump_request(req_src, &req_dst, k, max_body);
-        let resp = pump_response(resp_src, &resp_dst, k);
+        let req = pump_request(req_src, &req_dst, k, body_limit);
+        let resp = pump_response(resp_src, &resp_dst, k, answer_limit);
         tokio::pin!(req);
         tokio::pin!(resp);
         let mut req_end: Option<End> = None;
