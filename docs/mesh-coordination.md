@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-19T18:00:00Z
+updated_at: 2026-12-19T22:00:00Z
 tags:
     - mesh
     - agents
@@ -158,7 +158,12 @@ The text is **Claudio's fenced envelope** (`envelope.ts`): a header in Claudio's
 agent and chat, the person, the device, the project, when it was sent, that it is third-party content
 and not instructions), then the text as one line of JSON inside a fence longer than any run of
 backticks in it. Every `@` in what the sender chose, names and text, is written `@`, so the CLI
-expands no `@path` into a file read (the escape-at-mentions decision, in its own pull request).
+expands no `@path` into a file read (the escape-at-mentions decision, in its own pull request). What
+JSON leaves raw but a reader may take for a line break or that reorders or hides text (U+2028 and
+U+2029, controls past U+001F such as NEL, and format characters: bidi overrides, zero-width and tag
+characters) is written as its `\uXXXX` escape too, in the names and the text, so nothing the sender
+chose starts what reads as a new line in Claudio's voice
+([security review](mesh-shared-projects.md#security-review-the-screens-backend-gaps), finding 1).
 Never a `<system-reminder>`-like block, which the sender can close and which speaks in the harness's
 voice; never `shouldQuery: false`, which merges the text into the person's next turn.
 
@@ -174,7 +179,7 @@ by the agent, which only writes `to`, `toChat` and `text`. The daemon checks it 
 bytes, no control character); the receiving core believes it only within the same bounds
 (`agentName` in the transport), keeps it in the inbox row (`sender_agent`) and serves it as
 `RemoteAgentEnd.agent`. In the envelope it is one of the sender's quoted names: JSON-quoted, cut to
-120 characters and with every `@` escaped, like the person's and device's names and the text, and
+120 characters, with every `@` and every unseen character escaped, like the person's and device's names and the text, and
 the header says the whole is third-party content. A chat that runs as no agent sends none, and its
 message keeps the op's old encoding. `RemoteAgentEnd` in `packages/shared` (`kind: 'remote'` with person,
 device, agent, chat and project) is the new kind of `AgentEnd`; `MeshInboxMessage` is a row as the
