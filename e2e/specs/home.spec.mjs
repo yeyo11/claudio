@@ -96,7 +96,7 @@ export default async ({ page, api, check, dirs }) => {
     await page.waitFor(`return document.querySelector('main h1')?.textContent === 'e2e-home'`, { label: 'back on the project page' });
 
     // Back to everything through the selector
-    await page.click('.project-selector', undefined, 400);
+    await page.click('.project-selector:not(.device-switcher)', undefined, 400);
     await page.click('[role=option]', 'All projects', 800);
     await page.waitFor(allProjects, { label: 'All projects again' });
   } finally {
