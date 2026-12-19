@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,14 @@ import type { MeshEvent } from './protocol.ts';
 export const MESH_BIN_ENV = 'CLAUDIO_MESH_BIN';
 /** The daemon's file name, in a package and on the PATH */
 export const MESH_BIN_NAME = 'claudio-mesh';
+
+/**
+ * The file the relay's access token is handed over in (`--relay-token-file`), in the daemon's
+ * private data directory: written 0600 just before each start and removed once the daemon answers,
+ * since it reads the file before it opens its socket. Never an argument or a variable, which every
+ * process of the user (and the daemon's own children) could read.
+ */
+export const RELAY_TOKEN_FILE = 'relay-token';
 
 /** Past this a Unix socket path no longer fits `sun_path` (108 bytes on Linux, 104 on macOS) */
 const MAX_SOCKET_PATH = 100;
@@ -51,6 +59,11 @@ export interface MeshSupervisorOptions {
   socketPath?: string;
   /** Flags on top of the socket, data directory and `--exit-with-stdin` (`--relay off`, `--bind …`) */
   args?: readonly string[];
+  /**
+   * The access token of the person's own relay, read at each start (the vault keeps it); null when
+   * none is to be sent. The caller decides: only a relay named by URL gets it, never n0's.
+   */
+  relayToken?: () => string | null;
   /** Variables for the daemon on top of `PATH` and `HOME`; it gets nothing else of the server's environment */
   env?: NodeJS.ProcessEnv;
   listener?: MeshSupervisorListener;
@@ -161,6 +174,8 @@ export class MeshSupervisor {
       callTimeoutMs: opts.callTimeoutMs,
       onRefusedSocket: (message) => opts.listener?.log?.(`claudio-mesh: ${message}`),
       onConnect: () => {
+        // Read at the daemon's start, before its socket opened: the file has done its work
+        this.removeRelayToken();
         if (this.readyTimer) clearTimeout(this.readyTimer);
         this.readyTimer = null;
         opts.listener?.connected?.(this.client);
@@ -230,6 +245,15 @@ export class MeshSupervisor {
     }
     if (this.madeSocketDir) rmSync(this.madeSocketDir, { recursive: true, force: true });
     this.madeSocketDir = null;
+    this.removeRelayToken();
+  }
+
+  private get relayTokenFile(): string {
+    return join(this.opts.dataDir, RELAY_TOKEN_FILE);
+  }
+
+  private removeRelayToken(): void {
+    rmSync(this.relayTokenFile, { force: true });
   }
 
   /**
@@ -256,6 +280,18 @@ export class MeshSupervisor {
   private spawn(bin: string): void {
     mkdirSync(this.opts.dataDir, { recursive: true, mode: 0o700 });
     const args = ['--socket', this.socketPath, '--data-dir', this.opts.dataDir, '--exit-with-stdin', '--confirm-key-stdin', ...(this.opts.args ?? [])];
+    // A file left by a start that never answered is replaced, never appended to or reused
+    this.removeRelayToken();
+    const token = this.opts.relayToken?.() ?? null;
+    if (token) {
+      try {
+        writeFileSync(this.relayTokenFile, `${token}\n`, { mode: 0o600, flag: 'wx' });
+      } catch (error) {
+        this.lost(`the relay token could not be handed to the mesh daemon: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      args.push('--relay-token-file', this.relayTokenFile);
+    }
     // Nothing of the server's environment: the daemon holds no CLAUDIO_* secret but the keys it is handed
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, ...this.opts.env };
     delete env[MESH_BIN_ENV];
@@ -264,6 +300,7 @@ export class MeshSupervisor {
       // stdin stays open and unread: when the core dies without a word the daemon sees it close and stops
       child = spawn(bin, args, { env, stdio: ['pipe', 'ignore', 'pipe'] });
     } catch (error) {
+      this.removeRelayToken();
       this.lost(`the mesh daemon could not start: ${String(error)}`);
       return;
     }
@@ -302,6 +339,7 @@ export class MeshSupervisor {
   private childGone(child: ChildProcess, reason: string, release: () => void): void {
     release();
     if (this.child !== child) return;
+    this.removeRelayToken();
     this.child = null;
     if (this.readyTimer) clearTimeout(this.readyTimer);
     this.readyTimer = null;

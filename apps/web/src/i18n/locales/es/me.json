@@ -122,9 +122,8 @@
     "settings": "Ajustes de Claude Code y de Claudio",
     "secrets": "Secretos",
     "secretsHint": "Se activan uno a uno en {{name}}; los valores viajan cifrados.",
-    "takes": "Se los lleva",
     "notTakes": "Todavía no",
-    "changeLater": "Es lo que se lleva un dispositivo nuevo; lo cambias en la página «Tú» de {{name}}.",
+    "changeLater": "{{name}} empieza con lo que elijas aquí; luego lo cambias en su página «Tú».",
     "done": "{{name}} ya es uno de tus dispositivos",
     "failed": "No se ha podido aprobar el dispositivo"
   },
@@ -305,5 +304,22 @@
     "wrong-wrap-key": "El almacén de este dispositivo no puede abrir tu clave personal.",
     "too-many-pending": "Ya esperan demasiadas firmas: respóndelas antes.",
     "timeout": "Tus dispositivos han tardado demasiado en responder."
+  },
+  "advanced": {
+    "title": "Avanzado",
+    "relay": "Relé",
+    "inUse": "En uso:",
+    "token": "Token de acceso del relé",
+    "tokenHint": "Solo para un relé propio. Se guarda cifrado en este dispositivo.",
+    "tokenKept": "Guardado y cifrado. Claudio no vuelve a mostrarlo.",
+    "save": "Guardar cambios",
+    "forget": "Olvidar token",
+    "saved": "Relé guardado; la malla se reinicia",
+    "forgotten": "Token olvidado",
+    "failed": "No se ha podido guardar el relé",
+    "loadFailed": "No se han podido leer los ajustes del relé",
+    "saving": "Guardando…",
+    "forgetting": "Olvidando…",
+    "tokenNeedsKey": "Necesita una clave en el almacén (CLAUDIO_SECRET_KEY): sin ella el token se guardaría sin cifrar."
   }
 }

@@ -151,6 +151,8 @@ test("routes that manage the person's identity, devices or keys are refused to a
     ['PATCH', `/api/devices/${A.device}`, { name: 'x' }],
     ['POST', '/api/me/recovery-file', { passphrase: 'correct horse battery staple' }],
     ['PUT', '/api/me/settings', { relay: 'off' }],
+    // The relay's token never changes from another device: a stolen one would point this one elsewhere
+    ['PUT', '/api/me/settings', { relayToken: 'from-another-device' }],
     ['PUT', '/api/me/profile/switches', { plugins: false }],
     ['GET', '/api/devices/enrol/pending', undefined],
     ['GET', '/api/me/devices', undefined],

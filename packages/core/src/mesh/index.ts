@@ -10,3 +10,4 @@ export * from './gateway.ts';
 export { myDevices } from './my-devices.ts';
 export { DeviceRefused, PER_DEVICE_CONCURRENCY, VIEW_BUDGET_BYTES, VIEW_TIMEOUT_MS, UPDATE_TIMEOUT_MS, answerTooLarge, readJsonAnswer, devicesChats, devicesNotifications, devicesOrchestrations, updateDevices, type DeviceAnswer, type DeviceCall, type DeviceCaller, type UpdateRules, type ViewOptions } from './device-views.ts';
 export * from './auto-update.ts';
+export { DEVICE_KIND_ENV, detectDeviceKind, linuxHasBattery, type DeviceKindProbe } from './device-kind.ts';

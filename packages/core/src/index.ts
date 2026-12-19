@@ -128,7 +128,7 @@ import { IntakeService } from './intake.ts';
 import { forYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
-import { claudioDocuments, cliExec, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
@@ -1979,7 +1979,9 @@ export class Core {
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
     // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
     const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, db: this.db.connection, log: (message) => console.warn(message) });
+    // Read now: the server takes the desktop app's token out of the environment once the core is built
+    const deviceKind = detectDeviceKind({ env: process.env, profile: config.profile, platform: process.platform, battery: () => linuxHasBattery() });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, deviceKind, db: this.db.connection, log: (message) => console.warn(message) });
     this.startSubsystem('mesh', () => this.mesh.start());
     this.sharedProjects = new SharedProjects({
       dataDir: config.dataDir,

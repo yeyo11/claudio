@@ -74,6 +74,9 @@ export default async ({ page, api, check, peers: { mesh } }) => {
   check(await tab.eval(`return document.querySelector('[data-testid=me-approve]')?.dataset.step === '1'`), 'a wrong code brings step 1 back');
   await tab.fill('[data-testid=me-code-0]', CODE);
   await tab.click('[data-testid=me-approve-next]');
+  // What it takes is chosen here (decision 1.8 A): the tools switched off for the new device
+  await tab.click('[data-testid=me-take-tools] [role=switch]');
+  check(await tab.eval(`return document.querySelector('[data-testid=me-take-tools] [role=switch]')?.getAttribute('aria-checked') === 'false'`), 'step 2 switches the tools off for the new device');
   await tab.shot('me-approve-step-2');
   await tab.click('[data-testid=me-approve-submit]', undefined, 300);
   const enrol = await answerSignature(tab, 'enrol');
@@ -81,6 +84,7 @@ export default async ({ page, api, check, peers: { mesh } }) => {
   await tab.waitFor(`return [...document.querySelectorAll('[data-testid=me-device]')].some((r) => r.innerText.includes(${JSON.stringify(NEW_DEVICE)}))`, { label: 'the new device in the list' });
   const linked = (await mesh.api.get('/devices')).body.devices.find((d) => d.name === NEW_DEVICE);
   check(linked && !linked.revoked && !linked.holdsPersonKey, 'the device is enrolled, without the person key (the switch was off)');
+  await tab.waitFor(`return !!document.querySelector('[data-testid=me-device][data-device="${linked.device}"] .lucide-laptop')`, { label: 'the new device drawn as the laptop it says it is' });
 
   // ---------- revoking it: a reason, and the signature ----------
   await tab.focus(`[data-testid=me-device][data-device="${linked.device}"] button[aria-label^="More actions"]`);

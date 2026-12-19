@@ -5,12 +5,14 @@ import {
   errorMessage,
   isRecord,
   type ApproveEnrolRequest,
+  type EnrolTakes,
   type CreatePersonRequest,
   type MeshDeviceList,
   type MeshEnrolChange,
   type MeshEnrolRequest,
   type MeshEnrolStarted,
   type MeshEnrolWindow,
+  type MeshDeviceKind,
   type MeshIdentity,
   type MeshPresence,
   type MeshProfileView,
@@ -41,6 +43,17 @@ export const MESH_DATA_DIR = 'mesh';
 export const PROFILE_LEDGER_FILE = 'mesh-profile-ledger.json';
 
 export const DEFAULT_MESH_SETTINGS: MeshSettings = { binPath: null, relay: null, bind: [] };
+
+/**
+ * The person's own relay (plan §12 question 6: the owner chose a self-hosted `iroh-relay` gated by
+ * a shared token). It becomes the default once its token is kept; without one nothing changes.
+ */
+export const OWN_RELAY_URL = 'https://relay.josegarrido.dev';
+/** The vault entry of the relay's access token: a secret of the daemon's, never a CLI's */
+export const MESH_RELAY_VAULT_TOOL = 'claudio-mesh-relay';
+const RELAY_TOKEN_KEY = 'token';
+/** The daemon's own limit: the token travels in an HTTP header */
+const MAX_RELAY_TOKEN = 4096;
 
 const MAX_PATH = 4096;
 const MAX_NAME = 64;
@@ -132,6 +145,17 @@ function parseRelay(value: unknown): string | null {
   return urls.join(',');
 }
 
+/** One word of printable ASCII, as the daemon takes it; null forgets the token */
+function parseRelayToken(value: unknown): string | null {
+  if (value === null) return null;
+  const token = text(value, 'relayToken', MAX_RELAY_TOKEN + 64).trim();
+  if (token === '') bad('relayToken cannot be empty; send null to forget it');
+  if (token.length > MAX_RELAY_TOKEN) bad(`relayToken is longer than ${MAX_RELAY_TOKEN} characters`);
+  // Never echoed: the message names the rule, not the value
+  if (!/^[\x21-\x7e]+$/.test(token)) bad('relayToken must be one word of printable ASCII');
+  return token;
+}
+
 function parseBind(value: unknown): string[] {
   if (!Array.isArray(value)) bad('bind must be an array of ip:port addresses');
   if (value.length > MAX_BIND) bad(`bind names more than ${MAX_BIND} addresses`);
@@ -148,6 +172,23 @@ function parseBinPath(value: unknown): string | null {
   if (path === '') return null;
   if (!isAbsolute(path)) bad('binPath must be an absolute path');
   return path;
+}
+
+const TAKES_KEYS = ['plugins', 'mcpServers', 'userFiles', 'settings', 'claudioSettings'] as const satisfies readonly (keyof EnrolTakes)[];
+
+/**
+ * `takes` of `POST /devices/enrol/approve`: what the new device takes, the five kinds' switches. A
+ * kind left out is taken, as it is on any new device, so the daemon always hands over all five
+ */
+export function parseTakes(raw: unknown): EnrolTakes {
+  if (!isRecord(raw)) bad('takes must be an object of switches');
+  const takes: EnrolTakes = { plugins: true, mcpServers: true, userFiles: true, settings: true, claudioSettings: true };
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(TAKES_KEYS as readonly string[]).includes(key)) bad(`takes: unknown switch '${key}'`);
+    if (typeof value !== 'boolean') bad(`takes.${key} must be true or false`);
+    takes[key as keyof EnrolTakes] = value;
+  }
+  return takes;
 }
 
 /** `PUT /me/profile/switches`: the kinds' switches, the secrets one by one, and guard confirmations */
@@ -205,9 +246,24 @@ function sanitize(raw: unknown): MeshSettings {
   return settings;
 }
 
-/** The daemon's flags for these settings, on top of what the supervisor always passes */
-export function meshArgs(settings: MeshSettings): string[] {
-  return [...settings.bind.flatMap((address) => ['--bind', address]), ...(settings.relay ? ['--relay', settings.relay] : [])];
+/** The relays the daemon runs with: the setting, else the person's own once its token is kept, else n0's */
+export function effectiveRelay(settings: MeshSettings, hasToken: boolean): string {
+  return settings.relay ?? (hasToken ? OWN_RELAY_URL : 'n0');
+}
+
+/** Whether the token goes to the daemon: only to relays named by URL, never to n0's or with relays off */
+export function sendsRelayToken(settings: MeshSettings, hasToken: boolean): boolean {
+  const relay = effectiveRelay(settings, hasToken);
+  return hasToken && relay !== 'n0' && relay !== 'off';
+}
+
+/**
+ * The daemon's flags for these settings, on top of what the supervisor always passes. The token
+ * itself is never a flag: the supervisor hands it over in a file (`--relay-token-file`).
+ */
+export function meshArgs(settings: MeshSettings, hasToken = false): string[] {
+  const relay = settings.relay ?? (hasToken ? OWN_RELAY_URL : null);
+  return [...settings.bind.flatMap((address) => ['--bind', address]), ...(relay ? ['--relay', relay] : [])];
 }
 
 /** The ClaudioEvent a daemon event becomes, or null for one the stream does not carry */
@@ -261,7 +317,7 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
 export interface MeshHostOptions {
   /** Claudio's data directory: `mesh.json` and the daemon's `mesh/` live there */
   dataDir: string;
-  vault: Pick<SecretVault, 'get' | 'set' | 'sealed'>;
+  vault: Pick<SecretVault, 'get' | 'set' | 'clear' | 'sealed'>;
   emit(event: ClaudioEventInput): void;
   /** Where `CLAUDIO_MESH_BIN` is read; the process's environment by default */
   env?: NodeJS.ProcessEnv;
@@ -276,6 +332,11 @@ export interface MeshHostOptions {
    * enrolled, for the person's other devices (docs/mesh-placement.md)
    */
   runSlots?: () => RunSlots;
+  /**
+   * What kind of machine this is (`detectDeviceKind`): said to the daemon while it runs enrolled, so
+   * the person's other devices draw its mark. Without it the device does not say, and others draw the generic one
+   */
+  deviceKind?: MeshDeviceKind;
   /**
    * The core's database: the revoked devices the person deleted here (`mesh_forgotten_devices`).
    * Without it a deleted device is kept in memory only, for a test.
@@ -302,6 +363,8 @@ export class MeshHost {
   private forwardServer: ForwardServer | null = null;
   /** Reporting this device's capacity, on the daemon that runs now */
   private capacity: CapacityReporter | null = null;
+  /** Whether this device's kind was said to the daemon that runs now; said again after a restart of it */
+  private kindSaid = false;
 
   constructor(private readonly opts: MeshHostOptions) {
     this.current = this.read();
@@ -389,7 +452,7 @@ export class MeshHost {
   async myDevices(): Promise<MyDevice[]> {
     const service = this.enrolled();
     const presence = await service.presence();
-    return myDevices(service.status.identity, presence, this.servingForwarded);
+    return myDevices(service.status.identity, presence, this.servingForwarded, this.opts.deviceKind ?? null);
   }
 
   // ---------- Settings ----------
@@ -404,20 +467,33 @@ export class MeshHost {
       const fromEnv = meshBinary(null, env);
       if (fromEnv) binary = { path: fromEnv, source: 'env' };
     }
-    return { settings: { ...this.current, bind: [...this.current.bind] }, binary };
+    const relayToken = this.relayToken() !== null;
+    return { settings: { ...this.current, bind: [...this.current.bind] }, binary, relayToken, effectiveRelay: effectiveRelay(this.current, relayToken), ownRelay: OWN_RELAY_URL };
+  }
+
+  /** The relay's access token the vault keeps; it leaves the core only for the daemon */
+  private relayToken(): string | null {
+    return this.opts.vault.get(MESH_RELAY_VAULT_TOOL)[RELAY_TOKEN_KEY] ?? null;
   }
 
   /** Changes what is sent, writes `mesh.json`, and runs the daemon again with it when it was started */
   async updateSettings(raw: unknown): Promise<MeshSettingsView> {
     const change = body(raw);
     const next: MeshSettings = { ...this.current };
+    let token: string | null | undefined;
     for (const key of Object.keys(change)) {
-      if (key === 'binPath') next.binPath = parseBinPath(change[key]);
+      if (key === 'relayToken') token = parseRelayToken(change[key]);
+      else if (key === 'binPath') next.binPath = parseBinPath(change[key]);
       else if (key === 'relay') next.relay = parseRelay(change[key]);
       else if (key === 'bind') next.bind = parseBind(change[key]);
       else bad(`unknown setting '${key}'`);
     }
+    // A vault that would keep the token in clear refuses it, as it refuses the mesh's keys
+    if (typeof token === 'string' && !this.opts.vault.sealed) bad('the vault has no key (CLAUDIO_SECRET_KEY), so the relay token would be stored in clear');
     const run = this.changing.then(async () => {
+      // The token goes to the vault, never to mesh.json
+      if (token === null) await this.opts.vault.clear(MESH_RELAY_VAULT_TOOL);
+      else if (token !== undefined) await this.opts.vault.set(MESH_RELAY_VAULT_TOOL, { [RELAY_TOKEN_KEY]: token }, { replace: true });
       await writeAtomic(join(this.opts.dataDir, MESH_SETTINGS_FILE), `${JSON.stringify(next, null, 2)}\n`);
       this.current = next;
       const wasStarted = this.started;
@@ -558,9 +634,10 @@ export class MeshHost {
     if (!CODE.test(code)) bad('code must be the six digits the new device shows');
     const withPersonKey = request.withPersonKey;
     if (withPersonKey !== undefined && typeof withPersonKey !== 'boolean') bad('withPersonKey must be true or false');
-    const options: Pick<ApproveEnrolRequest, 'withPersonKey' | 'replaces'> = {};
+    const options: Pick<ApproveEnrolRequest, 'withPersonKey' | 'replaces'> & { takes?: EnrolTakes } = {};
     if (withPersonKey !== undefined) options.withPersonKey = withPersonKey;
     if (request.replaces !== undefined) options.replaces = deviceId(request.replaces, 'replaces');
+    if (request.takes !== undefined) options.takes = parseTakes(request.takes);
     return service.enrolApprove(deviceId(request.device), code, options);
   }
 
@@ -702,6 +779,23 @@ export class MeshHost {
     this.capacity.start();
   }
 
+  /**
+   * Says this device's kind once the daemon runs enrolled, and again each time it comes back: the
+   * daemon keeps it in memory only. A daemon of before the method answers that it does not know it,
+   * which is logged and left: its devices draw the generic mark.
+   */
+  private syncKind(service: MeshService, status: MeshServiceStatus): void {
+    const kind = this.opts.deviceKind;
+    const wanted = kind !== undefined && status.availability === 'running' && status.identity?.state === 'enrolled';
+    if (!wanted) {
+      this.kindSaid = false;
+      return;
+    }
+    if (this.kindSaid) return;
+    this.kindSaid = true;
+    service.setKind(kind).catch((error: unknown) => this.opts.log?.(`mesh: this device's kind was not said: ${errorMessage(error)}`));
+  }
+
   /** The service, when its daemon runs and holds its keys; `unavailable` otherwise, and the daemon is not asked */
   private running(): MeshService {
     const status = this.service.status;
@@ -725,7 +819,12 @@ export class MeshHost {
       binPath: this.current.binPath,
       // Only the variable the binary is looked up in: the supervisor gives the daemon PATH and HOME and drops this one
       env: { [MESH_BIN_ENV]: env[MESH_BIN_ENV] },
-      args: meshArgs(this.current),
+      args: meshArgs(this.current, this.relayToken() !== null),
+      // Read at each start, so a restart after a crash still has it; only relays named by URL get it
+      relayToken: () => {
+        const token = this.relayToken();
+        return token !== null && sendsRelayToken(this.current, true) ? token : null;
+      },
       ...(this.opts.deviceName ? { deviceName: this.opts.deviceName } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
@@ -742,6 +841,7 @@ export class MeshHost {
         this.syncProfile(service, event.params);
         this.syncForwarding(event.params);
         this.syncCapacity(event.params);
+        this.syncKind(service, event.params);
         return;
       }
       if (event.event === 'profile.changed') this.profileChanged(service, event.params.items, event.params.from);

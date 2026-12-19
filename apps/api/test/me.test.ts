@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -107,6 +107,32 @@ test('the settings say which binary the next start runs, and a bad one is refuse
   assert.equal((await app.inject('/api/me')).json<MeshStatus>().unavailable?.reason, 'no-binary', 'started again, still without a binary');
 });
 
+test("the relay's token is write-only: kept in the vault, never in mesh.json, and no route answers it", async () => {
+  const token = 'relay-token-api-3d9e1a-write-only';
+  const saved = await app.inject({ method: 'PUT', url: '/api/me/settings', ...json({ relayToken: token }) });
+  assert.equal(saved.statusCode, 200);
+  assert.ok(!saved.payload.includes(token), 'the answer to the write does not carry it');
+  const view = saved.json<MeshSettingsView>();
+  assert.equal(view.relayToken, true);
+  assert.equal(view.effectiveRelay, 'off', 'a relay set explicitly is kept');
+  const read = await app.inject('/api/me/settings');
+  assert.ok(!read.payload.includes(token), 'nor any read');
+  assert.equal(read.json<MeshSettingsView>().relayToken, true);
+  assert.ok(!(await app.inject('/api/me')).payload.includes(token));
+  assert.ok(!readFileSync(join(root, 'data', MESH_SETTINGS_FILE), 'utf8').includes(token), 'never in mesh.json');
+  // Back to the default relay: the person's own, now that a token is kept
+  const own = (await app.inject({ method: 'PUT', url: '/api/me/settings', ...json({ relay: null }) })).json<MeshSettingsView>();
+  assert.equal(own.effectiveRelay, own.ownRelay);
+  // A malformed token is refused without echoing it
+  const bad = await app.inject({ method: 'PUT', url: '/api/me/settings', ...json({ relayToken: `${token} two` }) });
+  assert.equal(bad.statusCode, 400);
+  assert.ok(!bad.payload.includes(token));
+  // Forgotten, the default is n0 again
+  const forgotten = (await app.inject({ method: 'PUT', url: '/api/me/settings', ...json({ relayToken: null }) })).json<MeshSettingsView>();
+  assert.equal(forgotten.relayToken, false);
+  assert.equal(forgotten.effectiveRelay, 'n0');
+});
+
 test("a chat's token is refused on every person route, reads included", async () => {
   const created = await app.inject({ method: 'POST', url: '/api/security/token', ...json({}) });
   const { token } = created.json<{ token: string }>();
@@ -114,7 +140,7 @@ test("a chat's token is refused on every person route, reads included", async ()
   try {
     const chat = core.security.chatTokens.mint('chat-7');
     const fromChat = { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` };
-    const routes: Array<[string, string, unknown]> = [['GET', '/api/me', undefined], ['GET', '/api/me/settings', undefined], ['PUT', '/api/me/settings', { relay: 'n0' }], ...MESH_CALLS];
+    const routes: Array<[string, string, unknown]> = [['GET', '/api/me', undefined], ['GET', '/api/me/settings', undefined], ['PUT', '/api/me/settings', { relay: 'n0' }], ['PUT', '/api/me/settings', { relayToken: 'from-a-chat' }], ...MESH_CALLS];
     for (const [method, url, body] of routes) {
       const res = await inject(method, url, body, fromChat);
       assert.equal(res.statusCode, 403, `${method} ${url}`);

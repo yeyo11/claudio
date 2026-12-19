@@ -1,4 +1,4 @@
-import type { MyDevice } from '@claudio/shared';
+import type { MeshDeviceKind, MyDevice } from '@claudio/shared';
 import { apiFit, LOCAL_API_RANGE } from './forward.ts';
 import type { MeshIdentityStatus, MeshPresence } from './protocol.ts';
 
@@ -8,8 +8,11 @@ import type { MeshIdentityStatus, MeshPresence } from './protocol.ts';
  * whether this device's web can drive it. A device out of range is shown as such, never opened.
  */
 
-/** `GET /me/devices`: this device first, then the others as presence lists them */
-export function myDevices(identity: Pick<MeshIdentityStatus, 'deviceId' | 'deviceName'> | null, presence: MeshPresence[], serving: boolean): MyDevice[] {
+const KINDS: readonly string[] = ['desktop', 'laptop', 'server'] satisfies MeshDeviceKind[];
+const kindOf = (kind: string | null | undefined): MeshDeviceKind | null => (kind && KINDS.includes(kind) ? (kind as MeshDeviceKind) : null);
+
+/** `GET /me/devices`: this device first (`kind` as this core detected it), then the others as presence lists them */
+export function myDevices(identity: Pick<MeshIdentityStatus, 'deviceId' | 'deviceName'> | null, presence: MeshPresence[], serving: boolean, kind: MeshDeviceKind | null = null): MyDevice[] {
   const self: MyDevice[] = identity?.deviceId
     ? [
         {
@@ -24,6 +27,7 @@ export function myDevices(identity: Pick<MeshIdentityStatus, 'deviceId' | 'devic
           serves: serving,
           // This web and this core are one build
           fit: 'ok',
+          kind,
         },
       ]
     : [];
@@ -43,6 +47,7 @@ export function myDevices(identity: Pick<MeshIdentityStatus, 'deviceId' | 'devic
         apiVersion: range ? { current: range.current, min: range.min } : null,
         serves: range !== null,
         fit: apiFit(range),
+        kind: kindOf(entry.kind),
       };
     });
   return [...self, ...others];

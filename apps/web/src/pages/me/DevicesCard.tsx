@@ -9,21 +9,16 @@ import { MoreActions } from '@claudio/ui/components/controls/MoreActions';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { Dialog, useConfirm } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
-import { DeviceMark, type DeviceKind } from '@claudio/ui/components/marks';
+import { DeviceMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
 import { ErrorBox, Field, Skeleton, Tag } from '@claudio/ui/components/ui';
 import { formatDate, formatCountdown, formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { meApi, meKeys } from '../../lib/api/me';
-import { fitOf, presenceOf, secondsUntil, splitDevices, type Presence } from '../../lib/me-model';
+import { fitOf, kindOf, presenceOf, secondsUntil, splitDevices, type Presence } from '../../lib/me-model';
 import { useNow } from './LinkDialog';
 import { WaitLabel, waitStates } from './WaitLabel';
 import { meErrorWords } from './words';
 import { AutoUpdateRow, UpdateAllButton } from '../../components/devices/UpdateAll';
-
-/** This device's kind, the one the page knows: the desktop app on a desktop; the others have not said */
-export function selfKind(): DeviceKind {
-  return typeof window !== 'undefined' && window.claudioDesktop ? 'desktop' : 'unknown';
-}
 
 /** Online with its round trip, off with when it was last seen: the word, its icon and its tone */
 export function PresenceWord({ presence }: { presence: Presence }) {
@@ -61,7 +56,7 @@ function DeviceRow({ device, mine, canManage, actions }: { device: MeshDevice; m
   const facts = [device.holdsPersonKey ? t('devices.holdsKey') : null, t('devices.linked', { when: formatDate(device.enrolledMs) })].filter(Boolean);
   return (
     <li className="me-device" data-testid="me-device" data-device={device.device} data-self={device.self || undefined}>
-      <DeviceMark device={device.device} name={device.name} kind={device.self ? selfKind() : 'unknown'} size={36} />
+      <DeviceMark device={device.device} name={device.name} kind={kindOf(device, mine)} size={36} />
       <div className="me-device-main">
         <div className="me-device-head">
           <span className="me-device-name">{device.name}</span>

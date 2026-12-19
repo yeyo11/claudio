@@ -122,9 +122,8 @@
     "settings": "Claude Code's and Claudio's settings",
     "secrets": "Secrets",
     "secretsHint": "Switched on one by one on {{name}}; values travel encrypted.",
-    "takes": "Takes them",
     "notTakes": "Not yet",
-    "changeLater": "This is what a new device takes; you change it on {{name}}'s “You” page.",
+    "changeLater": "{{name}} starts with what you choose here; you change it later on its “You” page.",
     "done": "{{name}} is now one of your devices",
     "failed": "The device could not be approved"
   },
@@ -305,5 +304,22 @@
     "wrong-wrap-key": "This device's vault cannot open your personal key.",
     "too-many-pending": "Too many signatures wait already: answer them first.",
     "timeout": "Your devices took too long to answer."
+  },
+  "advanced": {
+    "title": "Advanced",
+    "relay": "Relay",
+    "inUse": "In use:",
+    "token": "Relay access token",
+    "tokenHint": "Only for a relay of your own. Kept sealed on this device.",
+    "tokenKept": "Saved and sealed. Claudio never shows it again.",
+    "save": "Save changes",
+    "forget": "Forget token",
+    "saved": "Relay saved; the mesh starts again",
+    "forgotten": "Token forgotten",
+    "failed": "The relay could not be saved",
+    "loadFailed": "The relay settings could not be read",
+    "saving": "Saving…",
+    "forgetting": "Forgetting…",
+    "tokenNeedsKey": "Needs a vault key (CLAUDIO_SECRET_KEY): without one the token would be kept in clear."
   }
 }

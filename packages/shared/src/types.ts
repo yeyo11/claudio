@@ -9368,7 +9368,29 @@ export interface ApproveEnrolRequest {
   withPersonKey?: boolean;
   /** A lost device this one replaces: it is revoked by the same approval */
   replaces?: string;
+  /**
+   * What the new device takes from the person's profile, chosen in step 2 (decision 1.8 A): its
+   * first switches. A kind left out is taken, as on any new device; secrets are switched on one by
+   * one on the new device
+   */
+  takes?: Partial<EnrolTakes>;
 }
+
+/** The profile's kinds a new device takes, one switch each (docs/mesh-profile.md, "Switches") */
+export interface EnrolTakes {
+  plugins: boolean;
+  mcpServers: boolean;
+  userFiles: boolean;
+  settings: boolean;
+  claudioSettings: boolean;
+}
+
+/**
+ * What kind of machine a device is, as its own core detected it: `server` for the headless profile
+ * or a machine with no display, `laptop` where Linux sees a battery, `desktop` otherwise;
+ * `CLAUDIO_DEVICE_KIND` overrides it. It draws the device's mark
+ */
+export type MeshDeviceKind = 'desktop' | 'laptop' | 'server';
 
 /** `POST /devices/enrol/deny` */
 export interface DenyEnrolRequest {
@@ -9414,10 +9436,25 @@ export interface MeshSettingsView {
   settings: MeshSettings;
   /** The executable the next start runs, and where its path came from; null when there is none */
   binary: { path: string; source: 'setting' | 'env' } | null;
+  /**
+   * Whether the vault keeps an access token for the person's own relay. The token itself is
+   * write-only: no route ever answers it
+   */
+  relayToken: boolean;
+  /**
+   * The relays the daemon runs with: `relay` when set, else the person's own relay when a token is
+   * kept, else `n0`
+   */
+  effectiveRelay: string;
+  /** The person's own relay, the default once a token is kept */
+  ownRelay: string;
 }
 
-/** `PUT /me/settings`: what is sent is changed, and the mesh starts again with it */
-export type UpdateMeshSettingsRequest = Partial<MeshSettings>;
+/**
+ * `PUT /me/settings`: what is sent is changed, and the mesh starts again with it. `relayToken` is
+ * kept in the vault (null forgets it) and never read back.
+ */
+export type UpdateMeshSettingsRequest = Partial<MeshSettings> & { relayToken?: string | null };
 
 /** The mesh's availability or this device's identity changed. Carries the whole status. */
 export interface MeshStatusEvent extends ClaudioEventBase {
@@ -9519,6 +9556,8 @@ export interface MyDevice {
   /** Its core serves forwarded requests: the gateway can reach it */
   serves: boolean;
   fit: MyDeviceFit;
+  /** What kind of machine it is, as it said; null while it never said (an older Claudio) */
+  kind: MeshDeviceKind | null;
 }
 
 /** How one device answered an aggregated view: `off` is never waited on */
