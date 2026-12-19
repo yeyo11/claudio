@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-16T21:00:00Z
+updated_at: 2026-12-19T12:00:00Z
 tags:
     - cli
     - one-rule
@@ -46,6 +46,7 @@ The wrapper drives Claude Code through its CLI, the interface Anthropic ships fo
 | Model list | the `models[]` of the `initialize` control response, the only source: no prompt, no turn, no tokens, in each account's own `CLAUDE_CONFIG_DIR` or token environment. Read in the background at boot for every enabled, signed-in account, and again when the cached entry's CLI version differs from the running one. Until it arrives the list is empty, and Claudio invents no entries ([accounts.md](accounts.md#models), [plans/owner-report-fixes.md](plans/owner-report-fixes.md)) |
 | The shell's working directory notice | the `Shell cwd was reset to <dir>` line the CLI appends to a Bash call's `stderr` (the `tool_use_result` of the stream; `is_error` stays false). Claudio lifts it out of stderr into the call's `cwdReset` and draws it as a note; if the CLI rewords it, nothing matches and stderr shows as it is |
 | Claudio's own MCP server in a live chat | the `mcp_set_servers` control request with the `claudio` server (replaces the set of servers pushed at run time; `{ added, removed, errors }` by name), then `apply_flag_settings` with `permissions.allow` set to the server's reads (the session's flag layer; a second request replaces the list, `--allowedTools` is left alone; recorded on 2.1.312 in `apply-flag-settings.json`), and `--mcp-config` with the reads in `--allowedTools` for the chat's next processes ([claudio-mcp-server.md](claudio-mcp-server.md#on-demand-in-any-chat)) |
+| Waking a chat for a message from another agent | the person's own path: a `user` message on stdin of the stream-json process under the message's id as its `uuid` (read back by the CLI as for any message), or a `--resume` spawn for a chat with no process; never to a busy process. The text is Claudio's fenced envelope with every `@` written `\u0040` ([mesh-coordination.md](mesh-coordination.md#handing-it-over), [decisions/escape-at-mentions.md](decisions/escape-at-mentions.md)) |
 | claude.ai connectors | the CLI's `mcp_status` (servers of scope `claudeai`, those pending authorisation included), read from a short-lived process; `claude mcp list` as the fallback |
 | A shared account's configuration | the default account's files, linked into the account's `CLAUDE_CONFIG_DIR`; and, at spawn, `--mcp-config=<file>` (never `--strict-mcp-config`) with the servers the default's state file and the project's `.mcp.json` give, and the `.mcp.json` approval keys (`enabledMcpjsonServers`, `disabledMcpjsonServers`, `enableAllProjectMcpServers`, documented settings) in the one `--settings` file. Read from the state file the CLI writes, whose keys are **not documented** ([below](#the-state-file-keys-the-overlay-reads), [accounts.md](accounts.md#an-account)) |
 | Plugins of a shared account | `claude plugin marketplace add <source>`, `marketplace update <name>`, `plugin install <id> --scope user`, `plugin update <id> --scope user`, `plugin uninstall <id> --scope user` and `plugin list --available --json` (the account's own id for a plugin of the CLI's built-in directory, `anthropic-plugin-directory`, which needs no `marketplace add`; checked on 2.1.334), each run with the account's own `CLAUDE_CONFIG_DIR`, closed stdin, a timeout and no credential in the environment, to bring the account's `plugins/` to the default's. The default's state is only read: `plugins/installed_plugins.json` (with `lastUpdated` and, for the directory, `directoryRepositoryKey`), `plugins/known_marketplaces.json` and `settings.json` (`enabledPlugins`, `extraKnownMarketplaces`). Interface checked on 2.1.322 (`claude plugin --help` and each subcommand's), and run end to end in a scratch config dir. Claudio never passes `-y` (it would accept a marketplace-declared install command for a person) and never edits an install record ([accounts.md](accounts.md#plugins-of-a-shared-account)) |
@@ -66,6 +67,53 @@ script run, then confirmed by `claude --version`. It lands in `/data/cli/<versio
 `/data/cli/current` is switched with a rename ([updates.md](updates.md#claude-code)). It is the same
 binary the image's installer puts in `~/.local`, from the package the vendor publishes for programs.
 Claudio asks GitHub the same way about its own releases (`CLAUDIO_UPDATE_CHECK=off` stops that one).
+
+## What the mesh adds
+
+The people, devices and shared projects of [the mesh plan](plans/people-projects-mesh.md) add no
+surface of Claude Code beyond the row above. They add three things of Claudio's own, listed here so
+the table stays the whole of what Claudio asks of the CLI.
+
+**`mesh_*` tools of Claudio's own MCP server.** A chat reaches them the way it reaches the other tools
+of [claudio-mcp-server.md](claudio-mcp-server.md): the `claudio` server, over the chat's own token. They
+call the chat's own routes only (`ownChat`), so a chat reads and acts for itself in its shared project
+([mesh-coordination.md](mesh-coordination.md#routes-and-mcp-tools)).
+
+| Tool | In `--allowedTools` | Route |
+| --- | --- | --- |
+| `mesh_claims` | yes (read) | `GET /chats/:id/mesh/claims` |
+| `mesh_inbox` | yes (read) | `GET /chats/:id/mesh/inbox` |
+| `mesh_presence` | yes (read) | `GET /chats/:id/mesh/presence` |
+| `mesh_claim` | no: a permission prompt per call | `POST /chats/:id/mesh/claims` |
+| `mesh_release` | no | `POST /chats/:id/mesh/claims/release` |
+| `mesh_send` | no | `POST /chats/:id/mesh/messages` |
+| `mesh_post` | no | `POST /chats/:id/mesh/posts` |
+
+**The `claudio-mesh` daemon.** One Rust process per Claudio, spawned by the core's supervisor as
+`claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin [args]`, with only `PATH` and `HOME` of
+the server's environment, and spoken to over a JSON-RPC Unix socket. It holds the person's keys and the
+iroh transport between their devices; it never reaches Claude Code or an Anthropic endpoint. Its flags
+are in [mesh-daemon.md](mesh-daemon.md#running-it):
+
+| Flag | Meaning |
+| --- | --- |
+| `--socket <path>` | the JSON-RPC socket |
+| `--data-dir <dir>` | where `state.json` and the device's keys live |
+| `--bind <ip:port>` (repeatable) | bind these addresses instead of every interface |
+| `--port <port>` | the UDP port on every interface |
+| `--relay n0\|off\|<url,...>` | relays for devices on other networks (default `n0`) |
+| `--heartbeat-ms <ms>`, `--offline-ms <ms>` | presence timing (1000 and 3000) |
+| `--forward-max-body <bytes>` | the largest request body forwarded between devices (64 MiB) |
+| `--exit-with-stdin` | stop when stdin closes, so a dead core leaves no daemon |
+
+**Environment variables and settings the mesh reads.**
+
+| Name | Read by | Meaning |
+| --- | --- | --- |
+| `CLAUDIO_MESH_BIN` | the supervisor (`packages/core/src/mesh/supervisor.ts`) | path of the `claudio-mesh` binary, after the setting and the packaged folders and before the `PATH` |
+| `CLAUDIO_MESH_TEST_BIN` | the real-daemon tests only | the binary they run against (CI builds it); falls back to `CLAUDIO_MESH_BIN`, then `cargo build` |
+| `CLAUDIO_MESH_SEEDS` | the crate's order-free convergence test | how many random seeds it runs (12 by default) |
+| `placement.json`, `{ enabled }` | the orchestrator, through `GET` and `PUT /me/placement` | places a graph's tasks on the person's other devices and takes theirs; off by default ([mesh-placement.md](mesh-placement.md)) |
 
 ## The state file keys the overlay reads
 
@@ -122,4 +170,4 @@ and executions it mended, so a reader can tell which figures are from before.
 
 ## Related
 
-[[providers.md]] · [[accounts.md]] · [[guards.md]] · [[decision-engine.md]] · [[lessons.md]] · [[evals.md]] · [[context-control.md]] · [[plans/claude-only-fork.md]] · [[transcript-listing.md]]
+[[providers.md]] · [[accounts.md]] · [[guards.md]] · [[decision-engine.md]] · [[lessons.md]] · [[evals.md]] · [[context-control.md]] · [[plans/claude-only-fork.md]] · [[transcript-listing.md]] · [[mesh-daemon.md]] · [[mesh-coordination.md]] · [[mesh-placement.md]]
