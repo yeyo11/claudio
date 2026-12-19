@@ -37,6 +37,9 @@ before(async () => {
       CLAUDIO_SECRET_KEY: randomBytes(32).toString('hex'),
     }),
   );
+  // An injected request has no socket for the peer check to find, which `mode: none` refuses on
+  // the person key's routes (security.ts, PERSON_KEY_ROUTES): this process is the person here
+  core.terminals.peer.check = () => 'not-agent';
   app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
 });
 
@@ -64,6 +67,10 @@ const MESH_CALLS: Array<[string, string, unknown]> = [
   ['GET', '/api/me/profile', undefined],
   ['PUT', '/api/me/profile/switches', { plugins: false }],
   ['POST', '/api/me/profile/apply', undefined],
+  // Signatures with the person key: listing, confirming and refusing them are the person's, on this device
+  ['GET', '/api/me/signatures', undefined],
+  ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`, undefined],
+  ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`, undefined],
 ];
 
 const inject = (method: string, url: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -119,6 +126,60 @@ test("a chat's token is refused on every person route, reads included", async ()
   }
 });
 
+/** Every route that asks for a signature with the person key, or lists, confirms or refuses one */
+const PERSON_KEY_CALLS: Array<[string, string, unknown]> = [
+  ['POST', '/api/me/recovery-file', { passphrase: 'correct horse battery staple' }],
+  ['GET', '/api/me/signatures', undefined],
+  ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`, undefined],
+  ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`, undefined],
+  ['PATCH', `/api/devices/${DEVICE}`, { name: 'Laptop' }],
+  ['DELETE', `/api/devices/${DEVICE}`, undefined],
+  ['POST', '/api/devices/enrol/approve', { device: DEVICE, code: '123456' }],
+  ['POST', '/api/projects/p1/sharing', {}],
+  ['POST', '/api/projects/p1/sharing/invites', { person: DEVICE, name: 'Bob' }],
+  ['DELETE', `/api/projects/p1/sharing/invites/${DEVICE}`, undefined],
+  ['PATCH', `/api/projects/p1/sharing/members/${DEVICE}`, { role: 'viewer' }],
+  ['DELETE', `/api/projects/p1/sharing/members/${DEVICE}`, undefined],
+  ['PUT', '/api/projects/p1/sharing/intake/policy', { create: 'owner' }],
+  ['PUT', '/api/projects/p1/sharing/approval', { approvers: 'owner' }],
+];
+
+// Security review of the sealed person key: under `mode: none` any local process passes the guard,
+// so a chat could ask for a signature (the recovery file under its own passphrase, its own device
+// enrolled with the key) and confirm it itself. These routes look at which process asked
+test('under mode none a chat, its process or a process nobody can identify never asks for or confirms a signature with the person key', async (t) => {
+  t.after(() => {
+    core.terminals.peer.check = () => 'not-agent';
+  });
+  assert.equal(core.security.mode, 'none');
+  const chat = core.security.chatTokens.mint('chat-9');
+  const refusedAs = async (code: string, headers: Record<string, string> = {}) => {
+    for (const [method, url, body] of PERSON_KEY_CALLS) {
+      const res = await inject(method, url, body, headers);
+      assert.equal(res.statusCode, 403, `${method} ${url}`);
+      assert.equal(res.json<{ code: string }>().code, code, `${method} ${url}`);
+    }
+  };
+  // A chat's token only labels a request under none, and the label is refused
+  await refusedAs('chat-forbidden', { authorization: `Bearer ${chat}` });
+  // No token at all, from a chat's process or one it started
+  core.terminals.peer.check = () => 'agent';
+  await refusedAs('from-agent');
+  // A process the check cannot identify: under none nothing else tells it from an agent
+  core.terminals.peer.check = () => 'unknown';
+  await refusedAs('needs-auth');
+  // The person's own process passes, to the mesh's own answer
+  core.terminals.peer.check = () => 'not-agent';
+  for (const [method, url, body] of PERSON_KEY_CALLS) {
+    const res = await inject(method, url, body);
+    assert.notEqual(res.statusCode, 403, `${method} ${url}: ${res.body}`);
+  }
+  // What signs nothing with the person key does not look
+  core.terminals.peer.check = () => 'agent';
+  assert.equal((await inject('GET', '/api/me', undefined)).statusCode, 200);
+  assert.equal((await inject('POST', '/api/devices/enrol/open', {})).statusCode, 503);
+});
+
 test("the mesh events reach the owner's stream and no other", () => {
   const status = core.mesh.status;
   const events: ClaudioEvent[] = [
@@ -127,6 +188,7 @@ test("the mesh events reach the owner's stream and no other", () => {
     { id: 3, at: '', title: 'B is online', type: 'mesh.presence', device: DEVICE, name: 'B', online: true, reason: null },
     { id: 4, at: '', title: 'B asks', type: 'mesh.enrol', enrol: { kind: 'requested', device: DEVICE, name: 'B', address: null, expiresMs: 1 } },
     { id: 5, at: '', title: 'Your profile changed on another device', type: 'mesh.profile', change: 'changed', items: ['file:CLAUDE.md'], from: DEVICE, notApplied: 0 },
+    { id: 6, at: '', title: 'Revoke the device', type: 'mesh.signature', signature: { kind: 'pending', request: { id: 'a'.repeat(32), kind: 'revoke', summary: 'Revoke the device', data: { device: DEVICE }, atMs: 1, expiresMs: 2 } } },
   ];
   for (const event of events) {
     assert.equal(forStream(event, true), event);
@@ -136,6 +198,6 @@ test("the mesh events reach the owner's stream and no other", () => {
 
 test('every person route is documented with the People tag and the person access class', () => {
   const people = Object.entries(ROUTE_DOCS).filter(([, doc]) => doc.tags[0] === 'People');
-  assert.equal(people.length, 36);
+  assert.equal(people.length, 39);
   for (const [route, doc] of people) assert.equal(doc.access, 'person', route);
 });

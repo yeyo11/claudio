@@ -72,7 +72,7 @@ fn two_devices_enrol_by_code_and_see_each_other() {
     let mut b = Node::start(&s, "B");
     let t0 = Instant::now();
     let start = b.call("devices.enrolStart", json!({"qr": qr, "deviceName": "B"}));
-    b.keep_keys(&start["keys"]);
+    b.read_keys();
     let b_id = start["deviceId"].as_str().unwrap().to_string();
     let code = start["code"].as_str().unwrap().to_string();
     assert_eq!(code.len(), 6);
@@ -133,9 +133,13 @@ fn two_devices_enrol_by_code_and_see_each_other() {
     let want = vec![("A".into(), true), ("PC-Rati".into(), true)];
     eventually(5 * SECOND, || device_names(&mut b) == want);
 
-    // No secret key is ever written by the daemon
-    let secrets =
-        [a.device_key.clone().unwrap(), a.person_key.clone().unwrap(), b.device_key.clone().unwrap()];
+    // No secret key is ever written by the daemon, nor the wrap key of the sealed person key
+    let secrets = [
+        a.device_key.clone().unwrap(),
+        a.wrap_key(),
+        a.person_key_from_recovery_file(),
+        b.device_key.clone().unwrap(),
+    ];
     for dir in [&a.data, &b.data] {
         for f in files_under(dir) {
             let text = std::fs::read_to_string(&f).unwrap_or_default();
@@ -365,7 +369,7 @@ fn recovery_from_the_file() {
     let file = a.call("identity.exportRecoveryFile", json!({"passphrase": "correct horse battery staple"}));
     timing("recovery_file_export_argon2id_64mib", t.elapsed());
     let file = file["file"].as_str().unwrap().to_string();
-    assert!(!file.contains(a.person_key.as_deref().unwrap()));
+    assert!(!file.contains(&a.wrap_key()));
     let person = a.call("identity.status", json!({}))["person"].clone();
 
     // A is lost with its vault
@@ -388,7 +392,8 @@ fn recovery_from_the_file() {
         json!({"file": file, "passphrase": "correct horse battery staple", "deviceName": "D"}),
     );
     timing("recovery_file_open", t.elapsed());
-    d.keep_keys(&r["keys"]);
+    assert!(r.get("keys").is_none(), "keys travel only through identity.readKeys: {r}");
+    d.read_keys();
     assert_eq!(r["person"], person);
     assert_eq!(r["holdsPersonKey"], json!(true));
     let d_id = d.id();
@@ -418,8 +423,10 @@ fn recovery_by_another_device_that_holds_the_person_key() {
     let mut b = Node::start(&s, "B");
     let done = enrol(&mut a, &mut b, json!({"withPersonKey": true}));
     assert_eq!(done["holdsPersonKey"], json!(true));
-    assert!(b.person_key.is_some());
-    assert_eq!(b.person_key, a.person_key);
+    assert_eq!(b.call("identity.status", json!({}))["holdsPersonKey"], json!(true));
+    // Each device seals the person key under a wrap key of its own
+    assert_ne!(b.wrap_key(), a.wrap_key());
+    assert_eq!(b.person_key_from_recovery_file(), a.person_key_from_recovery_file());
     // B now signs: it can export a recovery file
     b.call("identity.exportRecoveryFile", json!({"passphrase": "correct horse battery staple"}));
 
@@ -639,7 +646,7 @@ async fn a_peer_that_never_reads_is_closed_once_its_queue_is_full() {
     let (mut a, person) = tokio::task::block_in_place(|| {
         let mut a = Node::start(&s, "A");
         a.create_person("Jose");
-        let person = sk_from_hex(a.person_key.as_deref().unwrap()).unwrap();
+        let person = sk_from_hex(&a.person_key_from_recovery_file()).unwrap();
         (a, person)
     });
     let st = tokio::task::block_in_place(|| a.call("identity.status", json!({})));
@@ -687,13 +694,16 @@ async fn a_peer_that_never_reads_is_closed_once_its_queue_is_full() {
 }
 
 /// Security review, finding 7: a state file with a certificate but no device list still ties the
-/// person key to the certificate's person.
+/// person key to the certificate's person. The person key comes in the clear here as it did before
+/// it was sealed, from a vault of that time, so the sealed file is removed first.
 #[test]
 fn identity_load_checks_the_person_key_against_the_stored_certificate() {
     let s = Scratch::new("loadcert");
     let mut a = Node::start(&s, "A");
     a.create_person("Jose");
+    let person_key = a.person_key_from_recovery_file();
     a.stop();
+    std::fs::remove_file(a.data.join("person-key.json")).unwrap();
     let path = a.data.join("state.json");
     let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     state["person"] = Value::Null;
@@ -704,7 +714,6 @@ fn identity_load_checks_the_person_key_against_the_stored_certificate() {
     let e = a.call_err("identity.load", json!({"deviceKey": device_key, "personKey": hex_key()}));
     assert_eq!(reason(&e), "state-mismatch");
     assert_eq!(a.call("identity.status", json!({}))["holdsPersonKey"], json!(false));
-    let person_key = a.person_key.clone().unwrap();
     let st = a.call("identity.load", json!({"deviceKey": device_key, "personKey": person_key}));
     assert_eq!(st["holdsPersonKey"], json!(true));
 }

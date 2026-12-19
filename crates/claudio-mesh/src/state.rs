@@ -1,8 +1,9 @@
 //! What the daemon keeps on disk: public data only.
 //!
 //! The device's certificate, the person's device list and an address book of hints. No secret key
-//! is ever written here: the core's vault keeps them and hands them over at start
-//! (`identity.load`).
+//! is ever written here in the clear: the device and profile keys live in the core's vault, handed
+//! over at start (`identity.load`), and the person key is sealed in `person-key.json` under a wrap
+//! key that only the vault keeps ([`crate::personkey`]).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -92,6 +93,15 @@ impl Store {
     /// Write then rename, so a crash leaves the old file or the new one, never half of one.
     pub fn save(&self, state: &StateFile) -> Result<()> {
         self.save_json(STATE_FILE, state)
+    }
+
+    /// Another document of the data directory, or `None` when there is none.
+    pub fn load_opt<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Result<Option<T>> {
+        match std::fs::read(self.dir.join(name)) {
+            Ok(b) => serde_json::from_slice(&b).map(Some).with_context(|| format!("reading {name}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("reading {name}")),
+        }
     }
 
     /// Another document of the data directory (the profile), or its default when there is none.

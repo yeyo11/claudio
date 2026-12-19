@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-18T22:00:00Z
+updated_at: 2026-12-19T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -45,6 +45,8 @@ claudio-mesh --socket <path> --data-dir <dir>
   [--offline-ms <ms>]         default 3000
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
   [--exit-with-stdin]         stop when stdin closes (the parent is gone)
+  [--confirm-key-stdin]       read the confirmation capability as stdin's first line
+  [--signature-ttl-ms <ms>]   how long a signature waits for confirmation (default 90000)
 ```
 
 - **Every interface from the first start** (the owner's answer to §12 question 1). Without
@@ -58,6 +60,11 @@ claudio-mesh --socket <path> --data-dir <dir>
   loopback.
 - **No address lookup.** The daemon does not publish to n0's DNS (pkarr). Devices find each other
   through the addresses and relay URL each one announces to the others (below).
+- **The capability.** With `--confirm-key-stdin` the daemon reads 64 hex characters from the first
+  line of its stdin before anything else, and takes its parent's pid: together they are what lets the
+  core, and nothing else, confirm a signature with the person key and read the keys
+  ([Signatures with the person key](#signatures-with-the-person-key)). Without it, nothing is ever
+  signed with the person key.
 - `SIGTERM` or `SIGINT` stops it gracefully: every peer sees the close at once. The socket file is
   removed on exit and a stale one is replaced at start.
 
@@ -65,7 +72,7 @@ claudio-mesh --socket <path> --data-dir <dir>
 
 | Object | What it is |
 | --- | --- |
-| Person key | Ed25519. Created by `identity.createPerson` on the first device. Held only by devices enrolled *with* it. |
+| Person key | Ed25519. Created by `identity.createPerson` on the first device. Held only by devices enrolled *with* it, sealed (`person-key.json`), and opened only to sign what the person confirmed on that device. |
 | Device key | Ed25519, made on the device itself; it is also the iroh endpoint key, so the QUIC handshake proves it. |
 | Device certificate | `{v, person, device, deviceName, issuedMs, sig}`, signed by the person key. |
 | Device list | Entries signed by the person key: `person {name}`, `enrol {cert, holdsPersonKey}`, `rename {device, name}`, `revoke {device, reason}`. |
@@ -92,20 +99,70 @@ its parents are known; a list holds at most 4,096 entries. The plan's fork rule 
 ("the lower entry hash wins", §7.6b) is not needed here: none of these changes conflict in a way
 that the set union cannot settle.
 
-### Keys never touch the disk
+### Keys at rest
 
 The daemon writes `state.json` in `--data-dir` (mode 0600 in a 0700 directory): the device id, its
-certificate, the device list, the address book and the port. **No secret key is ever written**; a
-test scans the data directory for them. The core's vault keeps the keys:
+certificate, the device list, the address book and the port. **No secret key is ever written in the
+clear**; a test scans the data directory for them. The person key is the one secret the daemon keeps
+on disk, sealed; the core's vault keeps the rest
+([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)):
 
-- every call that creates key material answers with `keys: {deviceKey, personKey, profileKey}`
-  (hex), and the daemon also emits an `identity.keys` event whenever they change (an enrolment that
-  hands over the person key, or another device handing over the profile key, for example);
-- at each start the core calls `identity.load {deviceKey, personKey?, profileKey?}`. A device
-  holding the person key derives the profile key itself (and emits `identity.keys` when the vault did
-  not hand it the same one). Until then the state is
-  `locked` and `identity.status` names the device id, so the core knows which vault entry to read.
-  A key that does not match the stored state is refused (`state-mismatch`).
+- **The person key** is sealed in `person-key.json` (0600) with XChaCha20-Poly1305 under a random
+  256-bit wrap key; the header (format, version, person, device, cipher) is the associated data, so
+  a copy on another device or an edited file does not open. The daemon does not keep the wrap key:
+  it holds a new one only until the core read it, and gets it back only with a confirmation.
+- **The vault** keeps the device key, the profile key and the person key's wrap key. Whenever they
+  change (a person created or recovered, a device key made for an enrolment, the person key handed
+  over at an enrolment and sealed, the profile key handed over by another device) the daemon emits
+  `identity.keys {}`, which carries none, and the core reads them with `identity.readKeys` and its
+  capability.
+- At each start the core calls `identity.load {deviceKey, profileKey?}`. Until then the state is
+  `locked` and `identity.status` names the device id, so the core knows which vault entry to read. A
+  key that does not match the stored state is refused (`state-mismatch`), and so is a sealed person
+  key of another device or person.
+- **Migration.** A vault of before the sealing kept the person key itself: `identity.load` with
+  `personKey` seals it under a new wrap key (and derives the profile key from it), and the core
+  replaces the clear key with the wrap key. A clear key handed over again later (the vault missed
+  the wrap key) is sealed again under another one.
+
+### Signatures with the person key
+
+Everything the person key signs waits for the person's confirmation on this device: enrolling a
+device (`devices.enrolApprove`, once the code matched), revoking or renaming one, exporting the
+recovery file, and a shared project's owner entries (`project.create`, `project.invite`, and
+`project.append` with `member.remove`, `member.role`, `project.policy` or `project.approval`).
+
+1. The method checks its request, then queues it as **pending** and emits `signing.pending {id,
+   kind, summary, data, atMs, expiresMs}`: what would be signed in English words and as data (by
+   kind: `enrol`, `revoke`, `rename`, `recovery-export`, `project-create`, `project-invite`,
+   `project-owner`). `signing.list` lists what waits. The method's call does not answer yet.
+2. The core confirms with `signing.confirm {id, decision: approve, proof, wrapKey}`, or refuses
+   with `decision: deny`. Only then is the key opened, used for that one request and dropped
+   (zeroized); the method then answers as before. `signing.resolved {id, kind, outcome}` says
+   `approved`, `denied` or `expired`.
+3. A request nobody confirmed within 90 s (`--signature-ttl-ms`; an enrolment's own expiry when
+   sooner) is refused with `signature-expired`; a refused one with `signature-denied`. A refused or
+   expired enrolment refuses the enrolment request too. At most 8 wait at once
+   (`too-many-pending`).
+
+**Who confirms.** Only the core that started the daemon:
+
+- **The capability** is 32 random bytes the core makes at every start and writes as the first line
+  of the daemon's stdin, a pipe only it holds: never an argument, the environment, a file or a log,
+  so no child of the core inherits it. A proof is HMAC-SHA256 under it of
+  `claudio-mesh/confirm\0<id>\0<decision>` (or `claudio-mesh/read-keys\0<seq>`, with `seq` larger
+  than any used before), so the secret never crosses the socket and a proof answers one request and
+  one decision.
+- **The peer's pid.** Every connection's peer pid (`SO_PEERCRED`, `LOCAL_PEEREPID` on macOS) goes
+  with its requests. A request to sign, a confirmation and `identity.readKeys` are refused unless it
+  is the daemon's parent's (`not-the-core`, `no-capability`), whatever proof they carry.
+- **Never over iroh, never forwarded.** No frame of any ALPN confirms anything, and a request
+  forwarded from another device reaches the core as `device:*`, whose gateway refuses the person's
+  confirmation routes.
+
+The core's side is `MeshService.signatures`, `approveSignature` and `denySignature`, served by
+`GET /me/signatures` and `POST /me/signatures/:id/approve|deny` ([people.md](people.md)) with the
+`mesh.signature` event.
 
 ## Enrolment over iroh
 
@@ -125,13 +182,14 @@ key, and only while the person is adding a device on it:
 4. The person **types the code the new device shows** on the approving device:
    `devices.enrolApprove {device, code}`. The daemon compares it in constant time with the code of
    that request; a wrong one is refused (`wrong-code`), and the third wrong one refuses the request.
-   Only a match signs the certificate. `devices.enrolDeny {device}` refuses it. **The UI must ask
+   A match queues the certificate's signature, which waits for the person's confirmation on this
+   device ([Signatures with the person key](#signatures-with-the-person-key)); only then is it signed. `devices.enrolDeny {device}` refuses it. **The UI must ask
    the person to type the code from the new device's screen**; it has no code to show, and pressing
    a button is not enough.
 5. The approving device appends the `enrol` entry, records the address the request came from, and
    hands back the certificate, its own certificate, the whole device list and, if asked
-   (`withPersonKey: true`), the person key. The new device checks all of it, stores it and dials at
-   once; the list and the address reach the person's other devices over their sessions.
+   (`withPersonKey: true`), the person key. The new device checks all of it, seals the person key at
+   once under a wrap key of its own, stores it and dials at once; the list and the address reach the person's other devices over their sessions.
 6. When the person leaves "add a device", the core calls `devices.enrolClose`: the window closes
    and the requests still waiting are refused.
 
@@ -149,8 +207,8 @@ can be added without changing the format, but it is not built.
 
 ## Revocation
 
-`devices.revoke {device, reason?}` on a device holding the person key appends a `revoke` entry and
-sends it to every connected device. Each device that learns it:
+`devices.revoke {device, reason?}` on a device holding the person key appends a `revoke` entry,
+once the person confirmed it there, and sends it to every connected device. Each device that learns it:
 
 - closes its live session with the revoked device at once (close code 4) and marks it offline;
 - refuses it from then on at admission, whatever certificate it shows;
@@ -161,14 +219,16 @@ The revoked device receives the entry before its session closes, so its own stat
 state that does not know it was revoked is refused by every device that does (`presence.refused`
 event). A device does not revoke itself.
 
-**Limit:** a revoked device that held the person key still holds it and could sign. Revocation
+**Limit:** a revoked device that held the person key still holds it, sealed, and could sign with a
+confirmation of its own core. Revocation
 protects against a lost device without the person key; a lost person key means a new person (plan
 §3.2), as before.
 
 ## Recovery
 
-**(a) The recovery file.** `identity.exportRecoveryFile {passphrase}` returns a JSON document; the
-core lets the person save it. `identity.recoverFromFile {file, passphrase, deviceName}` on a new
+**(a) The recovery file.** `identity.exportRecoveryFile {passphrase}` returns a JSON document once
+the person confirmed it on this device (the file carries the person key); the core lets the person
+save it. `identity.recoverFromFile {file, passphrase, deviceName}` on a new
 device restores the person key, the device list and the address book of export time, makes a new
 device key and issues the device its certificate. Opening a file takes about 0.2 s.
 
@@ -375,19 +435,22 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | Method | Params | Result |
 | --- | --- | --- |
 | `identity.status` | — | `state` (`new`, `locked`, `unenrolled`, `enrolling`, `enrolled`, `revoked`), `deviceId`, `deviceName`, `person`, `personName`, `holdsPersonKey`, `holdsProfileKey`, `addrs`, `relay`, `qr`, `enrol {state, code?, target?, reason?}` |
-| `identity.load` | `deviceKey`, `personKey?`, `profileKey?`, `deviceName?` | status |
-| `identity.createPerson` | `personName`, `deviceName` | status + `keys` |
-| `identity.recoverFromFile` | `file`, `passphrase`, `deviceName` | status + `keys` |
-| `identity.exportRecoveryFile` | `passphrase` | `{file}` |
+| `identity.load` | `deviceKey`, `profileKey?`, `deviceName?`; `personKey?` only from a vault of before the sealing, which seals it | status |
+| `identity.readKeys` | `seq`, `proof` (the capability's; the core's process only) | `{deviceKey, personWrapKey, profileKey, holdsPersonKey}`; `personWrapKey` once, after it was made |
+| `identity.createPerson` | `personName`, `deviceName` | status |
+| `identity.recoverFromFile` | `file`, `passphrase`, `deviceName` | status |
+| `identity.exportRecoveryFile` | `passphrase` | `{file}`, once the person confirmed it |
+| `signing.list` | — | `{requests: [{id, kind, summary, data, atMs, expiresMs}]}` |
+| `signing.confirm` | `id`, `decision` (`approve` or `deny`), `proof` (the capability's; the core's process only), `wrapKey` to approve | `{}` once signed, or the signing's error |
 | `devices.list` | — | `{person, personName, devices: [{device, name, enrolledMs, holdsPersonKey, revoked, self, online}]}` |
-| `devices.enrolStart` | `qr`, `deviceName` | `{code, deviceId, target, keys?}` |
+| `devices.enrolStart` | `qr`, `deviceName` | `{code, deviceId, target}` |
 | `devices.enrolOpen` | `ttlMs?` (5 min by default, 10 at most) | `{expiresMs}` |
 | `devices.enrolClose` | — | `{}` |
 | `devices.enrolPending` | — | `{requests: [{device, name, address, atMs, expiresMs}]}` |
-| `devices.enrolApprove` | `device`, `code` (typed by the person), `withPersonKey?`, `replaces?` | `{device, name}` |
+| `devices.enrolApprove` | `device`, `code` (typed by the person), `withPersonKey?`, `replaces?` | `{device, name}`, once the person confirmed it |
 | `devices.enrolDeny` | `device` | `{}` |
-| `devices.revoke` | `device`, `reason?` | `{}` |
-| `devices.rename` | `device`, `name` | `{}` |
+| `devices.revoke` | `device`, `reason?` | `{}`, once the person confirmed it |
+| `devices.rename` | `device`, `name` | `{}`, once the person confirmed it |
 | `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs, apiVersion, capacity}]}`; the last two are null while the device is off or its core has not said |
 | `presence.ping` | `device` | `{rttMs}` or `device-offline` |
 | `profile.read` | — | `{items: [{item, kind, on, value, source, shared, overrides, conflict}], switches}`: `value` is the effective one here (`source` `shared` or `override`, null when removed); `shared`, each of `overrides` (with `forDevice`) and `conflict` are `{op, device, atMs, origin, removed, value, base}` |
@@ -405,13 +468,18 @@ Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrol
 `no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
 `wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`,
 `no-profile-key` (the profile's methods before another device handed the profile key over).
+Signatures add `not-the-core` (a request to sign from another process than the core's),
+`no-capability` (a confirmation or a key read without the capability's proof, or from another
+process), `no-such-signature`, `wrong-wrap-key`, `signature-denied`, `signature-expired`,
+`signature-failed` and `too-many-pending`.
 Forwarding adds `device-revoked`, `bad-path` and `version-mismatch`, refused before any stream, and,
 as an `ERROR` frame inside the tunnel, `not-serving` (the device's core does not serve), `busy` (64
 requests already wait for it), `too-large`, `refused`, `bad-frame`, `forward-failed` and
 `target-failed`.
 
-Events (notifications whose method is the event's name): `identity.keys {deviceKey, personKey,
-profileKey}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
+Events (notifications whose method is the event's name): `identity.keys {}` (the keys changed: read
+them with `identity.readKeys`), `signing.pending {id, kind, summary, data, atMs, expiresMs}`,
+`signing.resolved {id, kind, outcome}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
 items here),
 `identity.revoked`, `devices.changed`, `enrol.request {device, name, address, expiresMs}`,
 `enrol.resolved {device, name, outcome}`, `enrol.completed {person, personName, device,
@@ -419,7 +487,7 @@ holdsPersonKey}`, `enrol.failed {reason}`, `presence.online {device, name}`,
 `presence.offline {device, name, reason}`, `presence.refused {device, reason}`, and
 `events.lagged {missed}` when a subscriber fell behind (re-read the lists).
 
-`identity.keys` carries secrets: only the core may hold the socket. `devices.enrolStart`,
+No event carries a key: any process of this user that reaches the socket may subscribe. `devices.enrolStart`,
 `devices.enrolOpen`, `devices.enrolClose`, `devices.enrolPending`, `devices.enrolDeny`,
 `presence.ping` and the `replaces` option are this build's additions to the list the task named;
 the core needs them to open and close "add a device", show a request, refuse one, check a device now
@@ -487,21 +555,29 @@ and replace a lost one.
 
 ### The service and the vault
 
-The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey`, `personKey` and
-`profileKey`, hex) and nowhere else:
+The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey`, `profileKey` and
+`personWrapKey`, hex), and the person key, sealed under the wrap key, in the daemon's data directory:
 
 - **Only a sealed vault.** When the vault writes plain values (an install without
   `CLAUDIO_SECRET_KEY` or a key file), `start` answers `unavailable: vault-unsealed` and starts
   nothing: the keys would sit on disk in clear. The desktop app and the Docker image have a key.
-- **Saved before the answer.** `createPerson`, `recoverFromFile` and `enrolStart` write the `keys`
-  of their result to the vault before they return, and an `identity.keys` event (an enrolment that
-  handed over the person key) is written as it arrives. The daemon always reports both keys, so the
-  entry is replaced whole; writes are chained, and an unchanged pair is not written again.
-- **Never passed on.** Results reach callers without `keys`, and `identity.keys` is not among the
-  events the service emits.
+- **The capability.** The supervisor makes 32 random bytes at every start of the daemon, runs it
+  with `--confirm-key-stdin` and writes them as stdin's first line; the service makes its proofs
+  with them (`node:crypto`'s HMAC-SHA256). They are never logged or passed on.
+- **Saved before the answer.** `createPerson`, `recoverFromFile` and `enrolStart` read the keys
+  (`identity.readKeys`) and write them to the vault before they return, and an `identity.keys` event
+  is answered the same way. A wrap key comes once, so one already kept stays while the daemon holds
+  the person key; writes are chained, and an unchanged entry is not written again.
+- **Never passed on.** No result carries a key, and `identity.keys` is not among the events the
+  service emits.
 - **Handed back at every connection.** The service reads `identity.status`; when the state is
   `locked` (or `new` while the vault holds keys: the daemon's state file was lost), it calls
-  `identity.load` with the vault's keys and the host name as the device name. Only then does the
+  `identity.load` with the device and profile keys and the host name as the device name, and the
+  person key only from a vault of before the sealing, then reads the keys back: the clear person key
+  is dropped from the vault once a wrap key replaces it.
+- **Signatures.** `signatures()`, `approveSignature(id)` (with the wrap key from the vault) and
+  `denySignature(id)`; the calls that sign (`exportRecoveryFile`, `enrolApprove`, `revoke`,
+  `rename`, and the shared projects' `project`) wait up to 120 s for the person's confirmation. Only then does the
   mesh read `running`, so no call races the load. A `locked` daemon whose keys the vault lacks, or
   refused them (`state-mismatch`), reads `keysMissing` with the refusal in `loadError`: the device
   can only be recovered or start over.
@@ -522,6 +598,7 @@ The keys live in the vault (`secrets.json`, entry `claudio-mesh`: `deviceKey`, `
 | `enrolStart(qr, deviceName)` → `{code, deviceId, target}` | `devices.enrolStart` |
 | `enrolOpen(ttlMs?)` → `{expiresMs}`, `enrolClose()` | `devices.enrolOpen`, `devices.enrolClose` |
 | `enrolPending()`, `enrolApprove(device, code, {withPersonKey?, replaces?})`, `enrolDeny(device)` | `devices.enrol*` |
+| `signatures()`, `approveSignature(id)`, `denySignature(id)` | `signing.list`, `signing.confirm` |
 | `revoke(device, reason?)`, `rename(device, name)` | `devices.revoke`, `devices.rename` |
 | `presence()`, `ping(device)` | `presence.list`, `presence.ping` |
 | `reportCapacity(reading)` | `capacity.report` |
@@ -593,6 +670,17 @@ Nothing mounts it yet: the routes, `MeshHost` and `Core`'s wiring belong to anot
   build took 3 min 42 s on PC-Yeyo.
 
 ## Tests and measurements
+
+`tests/signing.rs` adds five integration tests for the person key's signatures: two daemons, where
+enrolling a device waits for the confirmation and signs nothing before it; a confirmation without
+the capability refused (a wrong proof, another secret, a wrong wrap key) and a refused one signing
+nothing; a daemon started by `sh`, so that the test is not its parent, refusing to sign, confirm or
+hand over the keys even to the right secret; an expired request; and a person key in the clear
+sealed at the first start, with the recovery file still working. The daemon's unit tests
+(`daemon::tests`) check that nothing is signed before the core's confirmation, a denied or expired
+signature, the pending cap and the key reads; `personkey.rs` and `signing.rs` test the sealed file
+and the proofs. The integration harness confirms every signature from the test process unless a
+test turns that off.
 
 `tests/forward.rs` adds four integration tests for forwarding:
 
@@ -708,4 +796,4 @@ no `aarch64-apple-darwin` target were available when it was written.
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] · [[reports/mesh-forwarding.md]] · [[servers.md]] ·
-[[security-model.md]] · [[collaborators.md]]
+[[security-model.md]] · [[collaborators.md]] · [[decisions/mesh-person-key-sealed.md]]

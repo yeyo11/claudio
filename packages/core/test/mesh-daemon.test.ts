@@ -13,8 +13,9 @@ import { SecretVault } from '../src/secret-vault.ts';
 /*
  * The core's mesh service over the real `claudio-mesh` daemon (crates/claudio-mesh), built here with
  * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given or already built. Two
- * daemons on loopback with relays off: a person created on A, a recovery file exported, B enrolled by
- * the code A shows, both online, B restarted from its vault's keys, and C recovered from the file.
+ * daemons on loopback with relays off: a person created on A, a recovery file exported once the person
+ * confirmed it, B enrolled by the code typed on A and then the person's confirmation there, both
+ * online, B restarted from its vault's keys, and C recovered from the file.
  */
 
 const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', import.meta.url)));
@@ -76,12 +77,18 @@ test('create a person, export the recovery file, enrol a second daemon, restart 
   assert.equal(created.state, 'enrolled');
   assert.equal(created.holdsPersonKey, true);
   const aKeys = a.vault.get(MESH_VAULT_TOOL);
-  assert.ok(aKeys.deviceKey && aKeys.personKey, 'A keeps both keys in its vault');
+  assert.ok(aKeys.deviceKey && aKeys.personWrapKey, 'A keeps its device key and the wrap key of its person key');
+  assert.equal(aKeys.personKey, undefined, 'the person key stays sealed in the daemon');
 
+  // What the person key signs waits for the person: the recovery file once they confirmed it here
   const passphrase = 'correct horse battery staple';
-  const file = await a.service.exportRecoveryFile(passphrase);
+  const exported = a.service.exportRecoveryFile(passphrase);
+  const exportPending = await until('the export to wait', () => a.events.find((e) => e.event === 'signing.pending' && e.params.kind === 'recovery-export'));
+  assert.equal(exportPending.event, 'signing.pending');
+  if (exportPending.event === 'signing.pending') await a.service.approveSignature(exportPending.params.id);
+  const file = await exported;
   assert.doesNotThrow(() => JSON.parse(file), 'the recovery file is a JSON document');
-  assert.equal(file.includes(aKeys.personKey), false, 'the person key is sealed in the file');
+  assert.equal(file.includes(aKeys.personWrapKey), false, 'the wrap key is not in the file');
 
   const qr = await until('A to show its QR payload', async () => (await a.service.identity()).qr);
   assert.match(qr, /^claudio-mesh:v1:/);
@@ -102,7 +109,19 @@ test('create a person, export the recovery file, enrol a second daemon, restart 
   // The person types on A the code B shows; a wrong one is refused
   const wrong = started.code === '000000' ? '000001' : '000000';
   await assert.rejects(a.service.enrolApprove(started.deviceId, wrong), (error: unknown) => (error as { reason?: string }).reason === 'wrong-code');
-  const approved = await a.service.enrolApprove(started.deviceId, started.code);
+  // The code matches: B's certificate now waits for the person's confirmation on A, and nothing is signed before it
+  let answered = false;
+  const approving = a.service.enrolApprove(started.deviceId, started.code).finally(() => (answered = true));
+  const pending = await until('the enrolment to wait', () => a.events.find((e) => e.event === 'signing.pending' && e.params.kind === 'enrol'));
+  assert.ok(pending.event === 'signing.pending' && pending.params.data.name === 'B');
+  const listed = await a.service.signatures();
+  assert.equal(listed.length, 1);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(answered, false);
+  assert.equal((await b.service.identity()).state, 'enrolling');
+  assert.deepEqual((await a.service.devices()).devices.map((d) => d.name), ['A']);
+  await a.service.approveSignature(listed[0]?.id ?? '');
+  const approved = await approving;
   assert.equal(approved.name, 'B');
   await until('B enrolled', () => b.events.some((e) => e.event === 'enrol.completed'));
   await until('B online on A', async () => (await a.service.presence()).some((p) => p.device === started.deviceId && p.online));
@@ -131,6 +150,8 @@ test('create a person, export the recovery file, enrol a second daemon, restart 
   const recovered = await c.service.recoverFromFile(file, passphrase, 'C');
   assert.equal(recovered.state, 'enrolled');
   assert.equal(recovered.holdsPersonKey, true);
-  assert.equal(c.vault.get(MESH_VAULT_TOOL).personKey, aKeys.personKey);
+  const cKeys = c.vault.get(MESH_VAULT_TOOL);
+  assert.ok(cKeys.personWrapKey && cKeys.personWrapKey !== aKeys.personWrapKey, 'C sealed the person key under a wrap key of its own');
+  assert.equal(cKeys.personKey, undefined);
   await until('C online on A', async () => (await a.service.presence()).some((p) => p.device === recovered.deviceId && p.online));
 });

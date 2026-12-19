@@ -69,6 +69,9 @@ async function wrapper(device: FakeDevice): Promise<Wrapper> {
       CLAUDIO_SECRET_KEY: randomBytes(32).toString('hex'),
     }),
   );
+  // An injected request has no socket for the peer check to find, which `mode: none` refuses on
+  // the person key's routes (security.ts, PERSON_KEY_ROUTES): this process is the person here
+  core.terminals.peer.check = () => 'not-agent';
   const app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
   await app.ready();
   const created = await app.inject({ method: 'POST', url: '/api/security/token', payload: '{}', headers: { 'content-type': 'application/json' } });
@@ -152,6 +155,10 @@ test("routes that manage the person's identity, devices or keys are refused to a
     ['GET', '/api/devices/enrol/pending', undefined],
     ['GET', '/api/me/devices', undefined],
     ['POST', '/api/me/devices/update', undefined],
+    // The person confirms a signature with the person key on that device, never from another one
+    ['GET', '/api/me/signatures', undefined],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`, undefined],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`, undefined],
   ] as const) {
     const res = await a.call(method, `/api/forward/${B.device}${path}`, body);
     assert.equal(res.status, 403, `${method} ${path}: ${res.payload}`);

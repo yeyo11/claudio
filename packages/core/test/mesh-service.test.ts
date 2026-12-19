@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
@@ -11,9 +11,11 @@ import { SecretVault, VAULT_FILE } from '../src/secret-vault.ts';
 
 /*
  * The mesh's supervisor and service (docs/mesh-daemon.md, "The core side") over a fake daemon: a
- * Node script that speaks the daemon's socket protocol for the identity methods. What is checked is
- * the core's part: the binary missing, the vault unsealed, the keys kept sealed and handed back after
- * a crash, the daemon stopped with the service, and given up when it keeps dying.
+ * Node script that speaks the daemon's socket protocol for the identity methods and signatures. What
+ * is checked is the core's part: the binary missing, the vault unsealed, the keys kept sealed and
+ * handed back after a crash, the capability handed over on stdin and its proofs, a person key kept
+ * in the clear sealed at the first start, the daemon stopped with the service, and given up when it
+ * keeps dying.
  */
 
 const scratch = mkdtempSync(join(tmpdir(), 'mesh-service-'));
@@ -33,13 +35,24 @@ const log = (line) => fs.appendFileSync(path.join(dataDir, 'calls.log'), line + 
 const deviceOf = (key) => crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 let stored = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
 let keys = null;
+// The capability, from stdin's first line as the real daemon reads it
+let secret = null;
+let stdinRest = '';
+const proofOf = (message) => crypto.createHmac('sha256', secret).update(message).digest('hex');
+const checkProof = (message, proof) => { if (!secret || proofOf(message) !== proof) fail('no-capability', 'the proof is not the capability\\'s'); };
+let lastSeq = 0;
+// The wrap key made since the core last read the keys; the person key sealed under the kept one
+let unclaimed = null;
+const sealedWith = () => stored && stored.wrapKey;
+const seal = () => { unclaimed = crypto.randomBytes(32).toString('hex'); stored.wrapKey = unclaimed; fs.writeFileSync(stateFile, JSON.stringify(stored)); };
+const pending = new Map();
 const subscribers = new Set();
 const emit = (method, params) => { for (const s of subscribers) s.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\\n'); };
 const status = () => ({
   state: !stored ? 'new' : !keys ? 'locked' : 'enrolled',
   deviceId: stored ? stored.device : null, deviceName: stored ? stored.deviceName : null,
   person: stored ? stored.person : null, personName: stored ? stored.personName : null,
-  holdsPersonKey: !!(keys && keys.personKey), addrs: ['127.0.0.1:1'], relay: null, qr: null, enrol: { state: 'idle' },
+  holdsPersonKey: !!sealedWith(), addrs: ['127.0.0.1:1'], relay: null, qr: null, enrol: { state: 'idle' },
   holdsProfileKey: !!(keys && keys.profileKey),
 });
 const fail = (reason, message) => { const e = new Error(message); e.reason = reason; throw e; };
@@ -48,17 +61,45 @@ const methods = {
   'identity.load': (p) => {
     log('identity.load ' + JSON.stringify(p));
     if (!stored || deviceOf(p.deviceKey) !== stored.device) fail('state-mismatch', 'not this device');
-    keys = { deviceKey: p.deviceKey, personKey: p.personKey || null, profileKey: p.profileKey || null };
+    keys = { deviceKey: p.deviceKey, profileKey: p.profileKey || null };
+    // A person key in the clear, from a vault of before the sealing: sealed now
+    if (p.personKey) { seal(); emit('identity.keys', {}); }
     return status();
   },
   'identity.createPerson': (p) => {
-    keys = { deviceKey: crypto.randomBytes(32).toString('hex'), personKey: crypto.randomBytes(32).toString('hex'), profileKey: crypto.randomBytes(32).toString('hex') };
-    stored = { device: deviceOf(keys.deviceKey), deviceName: p.deviceName, person: deviceOf(keys.personKey), personName: p.personName };
-    fs.writeFileSync(stateFile, JSON.stringify(stored));
-    emit('identity.keys', keys);
+    keys = { deviceKey: crypto.randomBytes(32).toString('hex'), profileKey: crypto.randomBytes(32).toString('hex') };
+    stored = { device: deviceOf(keys.deviceKey), deviceName: p.deviceName, person: 'person-' + deviceOf(keys.deviceKey), personName: p.personName };
+    seal();
+    emit('identity.keys', {});
     emit('devices.changed', {});
-    return { ...status(), keys };
+    return status();
   },
+  'identity.readKeys': (p) => {
+    checkProof('claudio-mesh/read-keys\\0' + p.seq, p.proof);
+    if (p.seq <= lastSeq) fail('no-capability', 'used already');
+    lastSeq = p.seq;
+    const out = { deviceKey: keys && keys.deviceKey, personWrapKey: unclaimed, profileKey: keys && keys.profileKey, holdsPersonKey: !!sealedWith() };
+    unclaimed = null;
+    log('identity.readKeys');
+    return out;
+  },
+  'signing.list': () => ({ requests: [...pending.values()].map((w) => w.request) }),
+  'signing.confirm': (p) => {
+    checkProof('claudio-mesh/confirm\\0' + p.id + '\\0' + p.decision, p.proof);
+    const w = pending.get(p.id);
+    if (!w) fail('no-such-signature', 'none waits');
+    if (p.decision === 'approve' && p.wrapKey !== sealedWith()) fail('wrong-wrap-key', 'does not open it');
+    pending.delete(p.id);
+    emit('signing.resolved', { id: p.id, kind: w.request.kind, outcome: p.decision === 'approve' ? 'approved' : 'denied' });
+    w.settle(p.decision);
+    return {};
+  },
+  'devices.revoke': (p) => new Promise((resolve, reject) => {
+    const id = crypto.randomBytes(16).toString('hex');
+    const request = { id, kind: 'revoke', summary: 'Revoke the device', data: { device: p.device }, atMs: Date.now(), expiresMs: Date.now() + 90000 };
+    pending.set(id, { request, settle: (decision) => decision === 'approve' ? resolve({}) : reject(Object.assign(new Error('refused'), { reason: 'signature-denied' })) });
+    emit('signing.pending', request);
+  }),
   'devices.list': () => ({ person: stored && stored.person, personName: stored && stored.personName, devices: [] }),
 };
 try { fs.unlinkSync(socketPath); } catch {}
@@ -73,19 +114,26 @@ const server = net.createServer((socket) => {
     while ((nl = buffer.indexOf('\\n')) >= 0) {
       const req = JSON.parse(buffer.slice(0, nl));
       buffer = buffer.slice(nl + 1);
-      let out;
-      if (req.method === 'events.subscribe') { subscribers.add(socket); out = { result: {} }; }
-      else {
-        try { out = { result: methods[req.method](req.params) }; }
-        catch (e) { out = { error: { code: -32000, message: e.message, data: { reason: e.reason || 'bad-state' } } }; }
-      }
-      if (req.id !== undefined) socket.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, ...out }) + '\\n');
+      const answer = (out) => { if (req.id !== undefined) socket.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, ...out }) + '\\n'); };
+      const failed = (e) => answer({ error: { code: -32000, message: e.message, data: { reason: e.reason || 'bad-state' } } });
+      if (req.method === 'events.subscribe') { subscribers.add(socket); answer({ result: {} }); continue; }
+      try { Promise.resolve(methods[req.method](req.params)).then((result) => answer({ result }), failed); }
+      catch (e) { failed(e); }
     }
   });
 });
 server.listen(socketPath, () => process.stderr.write('fake claudio-mesh ready\\n'));
 const stop = () => { try { fs.unlinkSync(socketPath); } catch {} process.exit(0); };
 process.on('SIGTERM', stop);
+if (process.argv.includes('--confirm-key-stdin')) {
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    if (secret) return;
+    stdinRest += chunk;
+    const nl = stdinRest.indexOf('\\n');
+    if (nl >= 0) { secret = Buffer.from(stdinRest.slice(0, nl), 'hex'); log('capability ' + secret.length); }
+  });
+}
 if (process.argv.includes('--exit-with-stdin')) { process.stdin.on('end', stop); process.stdin.resume(); }
 `;
 
@@ -168,11 +216,12 @@ test('the keys go to the sealed vault, never to callers, and are handed back aft
   assert.equal('keys' in created, false, 'the keys stay inside the service');
   const kept = vault.get(MESH_VAULT_TOOL);
   assert.match(kept.deviceKey ?? '', /^[0-9a-f]{64}$/);
-  assert.match(kept.personKey ?? '', /^[0-9a-f]{64}$/);
+  assert.match(kept.personWrapKey ?? '', /^[0-9a-f]{64}$/);
+  assert.equal(kept.personKey, undefined, 'the person key itself never reaches the vault');
   assert.match(kept.profileKey ?? '', /^[0-9a-f]{64}$/);
   const onDisk = readFileSync(join(dataDir, VAULT_FILE), 'utf8');
   assert.equal(onDisk.includes(kept.deviceKey ?? '-'), false, 'the device key is sealed on disk');
-  assert.equal(onDisk.includes(kept.personKey ?? '-'), false, 'the person key is sealed on disk');
+  assert.equal(onDisk.includes(kept.personWrapKey ?? '-'), false, 'the wrap key is sealed on disk');
   assert.equal(onDisk.includes(kept.profileKey ?? '-'), false, 'the profile key is sealed on disk');
   await until('devices.changed', () => events.some((e) => e.event === 'devices.changed'));
   assert.equal(
@@ -191,7 +240,11 @@ test('the keys go to the sealed vault, never to callers, and are handed back aft
   assert.equal(back.keysMissing, false);
   assert.ok(events.some((e) => e.event === 'status' && e.params.availability === 'starting'));
   const calls = readFileSync(join(meshDir, 'calls.log'), 'utf8');
-  assert.ok(calls.includes(`"deviceKey":"${kept.deviceKey}"`) && calls.includes(`"personKey":"${kept.personKey}"`) && calls.includes(`"profileKey":"${kept.profileKey}"`), calls);
+  assert.ok(calls.includes(`"deviceKey":"${kept.deviceKey}"`) && calls.includes(`"profileKey":"${kept.profileKey}"`), calls);
+  assert.equal(calls.includes('personKey'), false, 'the person key is never handed over: it stays sealed in the daemon');
+  assert.equal(calls.includes(kept.personWrapKey ?? '-'), false, 'nor its wrap key, but with a confirmation');
+  // Each start had its capability on stdin
+  assert.equal(calls.split('\n').filter((l) => l === 'capability 32').length, 2, calls);
 
   // The core shuts down: the daemon goes with it
   const pid = service.pid;
@@ -208,6 +261,86 @@ test('the keys go to the sealed vault, never to callers, and are handed back aft
   const loaded = await again.ready();
   assert.equal(loaded.identity?.state, 'enrolled');
   assert.equal(loaded.identity?.personName, 'Jose');
+});
+
+test('a signature waits for the confirmation, proved with the capability handed over on stdin', async (t) => {
+  const { dataDir, vault } = setup();
+  const events: MeshServiceEvent[] = [];
+  const service = new MeshService({ dataDir: join(dataDir, 'mesh'), vault, binPath: fakeBin });
+  service.on((event) => events.push(event));
+  t.after(() => service.stop());
+  service.start();
+  await service.ready();
+  await service.createPerson('Jose', 'PC-Yeyo');
+
+  const device = 'b'.repeat(64);
+  let settled = false;
+  const revoked = service.revoke(device, 'lost').then(() => (settled = true));
+  const pending = await until('signing.pending', () => events.find((e) => e.event === 'signing.pending'));
+  assert.equal(pending.event === 'signing.pending' && pending.params.kind, 'revoke');
+  const listed = await service.signatures();
+  assert.equal(listed.length, 1);
+  const id = listed[0]?.id ?? '';
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(settled, false, 'nothing is signed before the confirmation');
+  // The daemon checks the proof against the secret it read on stdin, and the wrap key the vault keeps
+  await service.approveSignature(id);
+  await revoked;
+  assert.ok(events.some((e) => e.event === 'signing.resolved' && e.params.outcome === 'approved'));
+  await assert.rejects(service.approveSignature(id), (error: unknown) => error instanceof MeshError && error.reason === 'no-such-signature');
+
+  // Refused: the request that waited fails
+  // Watched from the start: the refusal can arrive before the denial's own answer
+  const refused = assert.rejects(service.revoke(device), (error: unknown) => error instanceof MeshError && error.reason === 'signature-denied');
+  await until('another pending', () => events.filter((e) => e.event === 'signing.pending').length === 2);
+  const [second] = await service.signatures();
+  assert.ok(second);
+  await service.denySignature(second.id);
+  await refused;
+
+  // Without the vault's wrap key nothing is sent to open the person key
+  const blank = setup();
+  const other = new MeshService({ dataDir: join(blank.dataDir, 'mesh'), vault: blank.vault, binPath: fakeBin });
+  t.after(() => other.stop());
+  other.start();
+  await other.ready();
+  await assert.rejects(other.approveSignature('0'.repeat(32)), (error: unknown) => error instanceof MeshError && error.reason === 'wrong-wrap-key');
+});
+
+test('a person key the vault kept in the clear is sealed at the first start, and the vault keeps its wrap key instead', async (t) => {
+  const { dataDir, vault } = setup();
+  const meshDir = join(dataDir, 'mesh');
+  // What a device of before the sealing holds: the daemon's state, and the three keys in the vault
+  const deviceKey = randomBytes(32).toString('hex');
+  const personKey = randomBytes(32).toString('hex');
+  const profileKey = randomBytes(32).toString('hex');
+  const device = createHash('sha256').update(deviceKey).digest('hex').slice(0, 16);
+  mkdirSync(meshDir, { recursive: true });
+  writeFileSync(join(meshDir, 'state.json'), JSON.stringify({ device, deviceName: 'PC-Yeyo', person: 'p', personName: 'Jose' }));
+  await vault.set(MESH_VAULT_TOOL, { deviceKey, personKey, profileKey });
+
+  const service = new MeshService({ dataDir: meshDir, vault, binPath: fakeBin });
+  t.after(() => service.stop());
+  service.start();
+  const ready = await service.ready();
+  assert.equal(ready.identity?.holdsPersonKey, true);
+  await until('the wrap key in the vault', () => vault.get(MESH_VAULT_TOOL).personWrapKey);
+  const kept = vault.get(MESH_VAULT_TOOL);
+  assert.equal(kept.personKey, undefined, 'the clear person key left the vault');
+  assert.equal(kept.deviceKey, deviceKey);
+  assert.equal(kept.profileKey, profileKey);
+  const calls = readFileSync(join(meshDir, 'calls.log'), 'utf8');
+  assert.ok(calls.includes(`"personKey":"${personKey}"`), 'handed over once, to be sealed');
+
+  // The next start hands over no person key: the sealed one stays, opened only by confirmations
+  await service.stop();
+  const again = new MeshService({ dataDir: meshDir, vault, binPath: fakeBin });
+  t.after(() => again.stop());
+  again.start();
+  assert.equal((await again.ready()).identity?.holdsPersonKey, true);
+  const later = readFileSync(join(meshDir, 'calls.log'), 'utf8').slice(calls.length);
+  assert.equal(later.includes('personKey'), false, later);
+  assert.equal(vault.get(MESH_VAULT_TOOL).personWrapKey, kept.personWrapKey);
 });
 
 test('a daemon state whose keys the vault lost reads as keysMissing', async (t) => {

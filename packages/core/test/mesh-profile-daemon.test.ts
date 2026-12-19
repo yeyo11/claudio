@@ -11,6 +11,7 @@ import { MESH_VAULT_TOOL, MeshService, type MeshServiceEvent } from '../src/mesh
 import { MESH_BIN_ENV } from '../src/mesh/supervisor.ts';
 import { SecretVault } from '../src/secret-vault.ts';
 import { account, canary, readJson, writeJson, type Account } from './mesh-profile-harness.ts';
+import { confirmEverySignature } from './mesh-confirm.ts';
 
 /*
  * The person's profile end to end (docs/mesh-profile.md): two real `claudio-mesh` daemons on loopback
@@ -60,6 +61,7 @@ function device(name: string, bin: string) {
   const service = new MeshService({ dataDir: join(dataDir, 'mesh'), vault, binPath: bin, args: ['--bind', '127.0.0.1:0', '--relay', 'off'], deviceName: name });
   const events: MeshServiceEvent[] = [];
   service.on((event) => events.push(event));
+  confirmEverySignature((listener) => service.on(listener), (id) => service.approveSignature(id));
   services.push(service);
   const acc = account(`daemon-${name}`);
   accounts.push(acc);

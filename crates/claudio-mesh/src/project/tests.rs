@@ -54,6 +54,7 @@ fn me(person: &SecretKey, name: &str, holds_person_key: bool) -> Me {
         cert,
         person: pk_hex(&person.public()),
         person_name: Some(name.into()),
+        holds_person_key,
         person_sk: holds_person_key.then(|| person.clone()),
         peers: Vec::new(),
     }
@@ -1411,7 +1412,7 @@ fn policy_intake_and_milestone_writes_are_checked_before_anything_is_signed() {
     let ok = || policy_req("owner", &[], true, "creator", &[]);
     assert_eq!(reason(pa.append_local(ana, vec![ok()], None, 10_000)), Some("not-owner"));
     assert_eq!(reason(p.append_local(owner, vec![ok()], Some("c".into()), 10_000)), Some("forbidden"));
-    let no_key = Me { person_sk: None, ..me(&SecretKey::generate(), "x", false) };
+    let no_key = Me { person_sk: None, holds_person_key: false, ..me(&SecretKey::generate(), "x", false) };
     let no_key = Me { person: owner.person.clone(), ..no_key };
     assert_eq!(reason(p.append_local(&no_key, vec![ok()], None, 10_000)), Some("not-owner"));
     for (req, why) in [

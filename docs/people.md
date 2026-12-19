@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-18T23:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - mesh
     - people
@@ -25,9 +25,11 @@ round. Everything here is reached through `/api/me`, `/api/devices` and `/api/pr
   is Jose's". The person's devices find and trust each other with nothing to paste.
 - **The device list** is signed by the person key: every enrolment, rename and revocation is an
   entry of it, and every device holds a copy.
-- **The keys** live in Claudio's vault (`secrets.json`, entry `claudio-mesh`), sealed with the
-  vault's key. They are handed to the daemon at every start and never leave the server: no route
-  and no event carries one.
+- **The keys.** The device and profile keys live in Claudio's vault (`secrets.json`, entry
+  `claudio-mesh`), sealed with the vault's key, and are handed to the daemon at every start. The
+  person key is sealed in the daemon's data directory under a wrap key only the vault keeps, and is
+  opened only to sign what the person confirmed on this device ([Signatures with the person
+  key](#signatures-with-the-person-key)). No route and no event carries a key.
 
 ## Running it
 
@@ -61,7 +63,8 @@ A new device joins by a six-digit code bound to both devices' ids (plan §7.6c):
 3. The enrolled device lists the request (`GET /devices/enrol/pending`, and `mesh.enrol` with
    `kind: requested`). It never shows the code: the person **types** it from the new device's screen
    into `POST /devices/enrol/approve {device, code}`. A wrong code answers `400 mesh-wrong-code`; the
-   third refuses the request. `POST /devices/enrol/deny` refuses one request, and
+   third refuses the request. A right one waits for the person's confirmation of the signature
+   (below) and answers once the device was enrolled. `POST /devices/enrol/deny` refuses one request, and
    `POST /devices/enrol/close` closes the window and refuses those still waiting.
 4. The new device receives its certificate and the device list: `mesh.enrol` with `kind: completed`
    on its stream, and `GET /me` reads `enrolled`.
@@ -74,8 +77,8 @@ recoveries; a headless box or a shared machine is enrolled without it.
 - `DELETE /devices/:id?reason=` appends a signed revocation. It is final: every other device stops
   answering the revoked one at once, and a machine enrolled again gets a new id.
 - `PATCH /devices/:id {name}` renames a device for every device.
-- Both need a device that holds the person key (`409 mesh-no-person-key` otherwise) and answer the
-  device list.
+- Both need a device that holds the person key (`409 mesh-no-person-key` otherwise), wait for the
+  person's confirmation of the signature, and answer the device list.
 
 ## Recovery
 
@@ -86,6 +89,35 @@ recoveries; a headless box or a shared machine is enrolled without it.
   download; nothing keeps a copy. On a device with no person, `POST /me/recover {file, passphrase,
   deviceName}` brings the person key back and enrols that device under it.
 - Without either, the person starts again under a new key.
+
+## Signatures with the person key
+
+Whatever the person key signs waits for the person's confirmation **on this device**
+([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)): the recovery file,
+renaming and revoking a device, approving an enrolment, and a shared project's creation, invites,
+membership and rules.
+
+- The route that asked waits (90 s at most). Meanwhile `GET /me/signatures` lists what waits, each
+  with its `kind`, `summary`, `data` and `expiresMs`, and `mesh.signature` (`kind: pending`) says it
+  on the owner's stream.
+- `POST /me/signatures/:id/approve` confirms it: the daemon opens the sealed person key with the
+  vault's wrap key, signs, and drops the key; the route that waited answers as before.
+  `POST /me/signatures/:id/deny` refuses it, and the route that waited answers
+  `409 mesh-signature-denied`; unconfirmed, it answers `409 mesh-signature-expired`.
+- Only this core confirms: it holds the capability the daemon was started with (on its stdin), and
+  the daemon checks that confirmations come from its process. A chat's token and another of the
+  person's devices (through the gateway, `device:*`) are refused on these routes.
+- Asking for a signature and confirming one are the person's, never an agent's, in every auth mode
+  (security review of 2026-12-19): on the routes that make a signature wait and on the three above, a
+  chat's token is refused even under `mode: none`, where it only labels a request
+  (`403 chat-forbidden`); a request from a chat's process or one it started is refused
+  (`403 from-agent`, the terminal's peer check); and under `mode: none` a request whose process
+  nobody can identify is refused (`403 needs-auth`). Another device's gateway is refused a shared
+  project's owner writes as it is the person's identity and devices (`403 forward.device-forbidden`).
+  This is defence in depth: what remains is in [mesh-devices.md](mesh-devices.md#threat-model).
+- **The screen waits for the design round**: until then a signature is confirmed through the route.
+- A device of before this change has its person key sealed at its first start, and the vault keeps
+  the wrap key instead of the key.
 
 ## Presence
 
@@ -113,7 +145,7 @@ A project shared with other people, their invites, joining from a ticket, member
 - **The person's only.** Every route here is class `person` in `apps/api/src/openapi/routes.ts`
   ([route access classes](decisions/route-access-classes.md)): a chat's token answers
   `403 chat-forbidden`, reads included.
-- **Events.** `mesh.status`, `mesh.devices`, `mesh.presence`, `mesh.enrol` and `mesh.profile` reach only a stream
+- **Events.** `mesh.status`, `mesh.devices`, `mesh.presence`, `mesh.enrol`, `mesh.signature` and `mesh.profile` reach only a stream
   opened with an owner credential (or with authentication off). A device that is enrolling carries
   its code in its status, and a chat has no business with the person's devices.
 - **Never logged.** Request bodies are not logged by the API, and the passphrase and the recovery
@@ -128,11 +160,15 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
 | Status | Codes |
 | --- | --- |
 | 400 | `mesh-bad-request` (checked before the daemon), `mesh-bad-params`, `mesh-wrong-code`, `mesh-wrong-passphrase`, `mesh-bad-file` |
-| 404 | `mesh-no-such-device`, `mesh-no-such-request` |
-| 409 | `mesh-bad-state`, `mesh-locked`, `mesh-state-mismatch`, `mesh-not-enrolled`, `mesh-no-person-key`, `mesh-device-offline`, `mesh-enrol-failed` |
-| 502 | `mesh-enrol-unreachable`, and any reason this list does not name |
+| 404 | `mesh-no-such-device`, `mesh-no-such-request`, `mesh-no-such-signature` |
+| 409 | `mesh-bad-state`, `mesh-locked`, `mesh-state-mismatch`, `mesh-not-enrolled`, `mesh-no-person-key`, `mesh-device-offline`, `mesh-enrol-failed`, `mesh-wrong-wrap-key`, `mesh-signature-denied`, `mesh-signature-expired`, `mesh-signature-failed` |
+| 429 | `mesh-too-many-pending` (8 signatures wait already) |
+| 502 | `mesh-enrol-unreachable`, `mesh-no-capability` and `mesh-not-the-core` (the core and its daemon disagree on the capability), and any reason this list does not name |
 | 503 | `mesh-unavailable` (not running, or the connection dropped), `mesh-bind-failed` |
 | 504 | `mesh-timeout` |
+
+The guard's own refusals on what signs with the person key come before the daemon: `403
+chat-forbidden`, `403 from-agent`, `403 needs-auth` ([above](#signatures-with-the-person-key)).
 
 ## Tests
 
@@ -141,17 +177,23 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
   binary from the setting before the environment; the daemon's events as `mesh.*` events; a core
   that starts the mesh and stops it in its shutdown.
 - `apps/api/test/me.test.ts`: without the binary, `GET /me` reads `no-binary` and every other route
-  answers `503 mesh-unavailable`; a chat's token is refused on all of them; the `mesh.*` events
+  answers `503 mesh-unavailable`; a chat's token is refused on all of them; under `mode: none` a
+  chat's label, a chat's process and a process nobody can identify are refused on every route that
+  asks for or confirms a signature with the person key, and the person's own process passes; the `mesh.*` events
   reach only the owner's stream; every route is documented as `person`.
 - `apps/api/test/me-mesh-daemon.test.ts`: three wrappers over the real daemon (built with `cargo
   build`, or `CLAUDIO_MESH_BIN`; skipped without cargo and in CI): a person created on A and its
-  recovery file downloaded, B enrolled by the code typed on A (a wrong code first), renamed and
-  revoked, and C recovered from the file (a wrong passphrase first).
+  recovery file downloaded, B enrolled by the code typed on A (a wrong code first), renamed (a
+  rename refused first) and revoked, every signature confirmed through `/me/signatures` while its
+  route waits, and C recovered from the file (a wrong passphrase first).
+- `apps/api/test/me.test.ts` and `mesh-devices.test.ts`: the signature routes refused to a chat's
+  token and to another device through the gateway; `mesh.signature` only on the owner's stream.
 - The profile's tests are listed in [mesh-profile.md](mesh-profile.md#tests-and-measurements).
 
 ## Known gaps
 
-- No screen: the *Me* page and the enrolment screens wait for their design round.
+- No screen: the *Me* page, the enrolment screens and the confirmation of a signature wait for their
+  design round.
 - No Settings row for `binPath`, `relay` and `bind`, so no Reset in the settings registry; they are
   set through `PUT /me/settings` until the *Me* page adds the row.
 - The daemon is not built or packaged by CI yet (plan §14, S3): without `CLAUDIO_MESH_BIN` or a
@@ -163,4 +205,4 @@ Every refusal of the daemon's carries `code: mesh-<reason>`:
 
 ## Related
 
-[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]
+[[mesh-daemon.md]] · [[decisions/mesh-person-key-sealed.md]] · [[mesh-shared-projects.md]] · [[plans/people-projects-mesh.md]] · [[rest-api.md]] · [[security-model.md]] · [[decisions/route-access-classes.md]] · [[decisions/remove-collaborators.md]]

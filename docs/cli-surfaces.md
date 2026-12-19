@@ -90,21 +90,24 @@ call the chat's own routes only (`ownChat`), so a chat reads and acts for itself
 | `mesh_post` | no | `POST /chats/:id/mesh/posts` |
 
 **The `claudio-mesh` daemon.** One Rust process per Claudio, spawned by the core's supervisor as
-`claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin [args]`, with only `PATH` and `HOME` of
-the server's environment, and spoken to over a JSON-RPC Unix socket. It holds the person's keys and the
-iroh transport between their devices; it never reaches Claude Code or an Anthropic endpoint. Its flags
+`claudio-mesh --socket <path> --data-dir <dir> --exit-with-stdin --confirm-key-stdin [args]`, with only
+`PATH` and `HOME` of the server's environment, and spoken to over a JSON-RPC Unix socket. It holds the
+iroh transport between the person's devices and their person key, sealed, opened only to sign what the
+person confirmed on that device ([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)); it never reaches Claude Code or an Anthropic endpoint. Its flags
 are in [mesh-daemon.md](mesh-daemon.md#running-it):
 
 | Flag | Meaning |
 | --- | --- |
 | `--socket <path>` | the JSON-RPC socket |
-| `--data-dir <dir>` | where `state.json` and the device's keys live |
+| `--data-dir <dir>` | where `state.json` and the sealed person key (`person-key.json`) live |
 | `--bind <ip:port>` (repeatable) | bind these addresses instead of every interface |
 | `--port <port>` | the UDP port on every interface |
 | `--relay n0\|off\|<url,...>` | relays for devices on other networks (default `n0`) |
 | `--heartbeat-ms <ms>`, `--offline-ms <ms>` | presence timing (1000 and 3000) |
 | `--forward-max-body <bytes>` | the largest request body forwarded between devices (64 MiB) |
 | `--exit-with-stdin` | stop when stdin closes, so a dead core leaves no daemon |
+| `--confirm-key-stdin` | read the confirmation capability from stdin's first line; only the parent process then confirms signatures with the person key |
+| `--signature-ttl-ms <ms>` | how long a signature waits for the person's confirmation (90000) |
 
 **Environment variables and settings the mesh reads.**
 

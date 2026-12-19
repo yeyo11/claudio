@@ -161,6 +161,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.devices': true,
   'mesh.presence': true,
   'mesh.enrol': true,
+  'mesh.signature': true,
   'mesh.profile': true,
   'mesh.project': true,
   'terminal.changed': true,
@@ -534,6 +535,7 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'mesh.devices':
     case 'mesh.presence':
     case 'mesh.enrol':
+    case 'mesh.signature':
     case 'mesh.profile':
     case 'mesh.project':
       // No page reads the mesh yet: the Me page (#268) and the shared board's screens add what each one refreshes

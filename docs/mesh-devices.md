@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-18T20:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - mesh
     - remote-access
@@ -145,8 +145,13 @@ request of its own:
     guards, or a reset of them), `/auth/credentials` and `/accounts/token` (Claude's credentials);
   - anything under `/me`, `/devices` and `/presence` but reading `GET /me`, `/me/profile`,
     `/me/settings`, `/devices` and `/presence`: creating or recovering the person, the recovery file,
+    the signatures waiting for the person's confirmation and the confirmation itself,
     the daemon's settings, the profile's switches and guard confirmations, enrolment, renaming and
-    revoking devices, and the views and updates below, which would fan out again.
+    revoking devices, and the views and updates below, which would fan out again;
+  - a shared project's owner writes, each signed by the person key: sharing a project
+    (`POST /projects/:id/sharing`), invites, members, the intake policy and the approval rule
+    (`/projects/:id/sharing/invites*`, `/members/*`, `/intake/policy`, `/approval`). Leaving the
+    project and this person's own intake sign nothing with the person key and stay open.
 
   Its event stream never carries a sign-in's URL or code (`login.updated` is redacted for it, as for
   a chat). These rules narrow what a device can do **through the gateway**. They are not a boundary
@@ -211,15 +216,31 @@ being the one `newer` is judged against.
 
 ## Threat model
 
-This is how it stands today, plan §7.5 and the daemon unchanged (whether the person key should leave
-a device's reach is a question for the owner):
+The owner's decision of 2026-12-19
+([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)): the person key is
+sealed at rest, and the daemon opens it only to sign what the person confirmed on that device.
 
 - **A compromised device is the person on every device it can reach; revocation is the defence.** A
   device actor runs code on the target through what the person may do there: a chat in
   `bypassPermissions`, an MCP server's command, a hook. That code runs as the same operating-system
-  user as the target's core, so it can reach the target's daemon socket, and through it the person
-  key wherever that device holds it. The deny list above closes the direct routes (credentials, auth,
-  exposure, mesh management), not this one.
+  user as the target's core.
+- **What the daemon holds to.** It takes a request to sign with the person key only from the core's
+  own process (its parent, checked by the socket's peer pid), and signs only after `signing.confirm`,
+  which needs the capability the core handed it on its stdin at start and the wrap key the core's
+  vault keeps. The keys leave it only through `identity.readKeys`, under the same capability; the
+  `identity.keys` event any subscriber sees carries none. No iroh frame confirms anything. A process
+  that reaches only the socket reads the device list and presence, and signs nothing.
+- **What the core holds to** (security review of 2026-12-19). Asking for a signature (the recovery
+  file, a device's enrolment, renaming or revocation, a shared project's owner writes) and listing,
+  confirming or refusing one are refused to a device actor (`forward.device-forbidden`), to a chat's
+  token in every auth mode, its label under `none` included (`chat-forbidden`), to a request from a
+  chat's process or one it started (`from-agent`, the terminal's peer check), and, under `none`, to a
+  process the peer check cannot identify (`needs-auth`). Each summary names what is signed, with the
+  rule's values and the start of every person's id, and a confirmation answers one request: the daemon
+  signs exactly the parameters it queued, checked again when confirmed.
+- **The person still confirms.** A confirmation shows what would be signed in words and data (`GET
+  /me/signatures`, `mesh.signature`); until its screen exists (design round), signatures are
+  confirmed through the route.
 - Revoking a device (`DELETE /devices/:id` on a device that holds the person key) closes its
   forwarding connections on every device that learns it, and the target checks the list again on
   every request ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)).
@@ -229,12 +250,54 @@ a device's reach is a question for the owner):
   `local`, `desktop`…) is refused at sign-in, so no identity provider's user can pass for another
   device or a hub in the audit or the one-hop rule.
 
+### What remains
+
+The review's threat model was a stolen or compromised device of the person running arbitrary code,
+as the person's operating-system user, on another device through the gateway or a chat. On Linux,
+that code can still do the following, and no change inside Claudio stops it:
+
+- **On a device that holds the person key, it takes the key, with no confirmation at all.** The
+  sealed file opens with the wrap key, which is in the vault. The vault's key is within the same
+  user's reach. On the desktop it sits in the core's environment (`CLAUDIO_SECRET_KEY`), and any
+  process of the same user reads that from `/proc/<pid>/environ`, because Yama guards tracing, not
+  that file. The keyring of an unlocked session also hands it to any process of the user. On a
+  server it is `secret.key` beside the data, or again the environment. With that key,
+  `secrets.json` gives `personWrapKey` and `person-key.json` opens. What limits the damage is the
+  person's own practice: hold the person key on few devices (enrol the others without it), and
+  revoke a lost device at once.
+- **The confirmation is not a boundary against the same user on that device.**
+  - The peer check recognises a chat's process by its ancestry and environment. A process that
+    leaves both (`systemd-run --user`, a double fork under `env -i`) passes as the person.
+  - Under `mode: none` such a process then asks for and confirms signatures as the person, since
+    the API is open to every local process.
+  - Under a token or OIDC it needs the person's credential, and it can read that from the browser's
+    or the desktop app's storage.
+  - A native confirmation prompt that the API cannot answer (the design round) would raise the bar,
+    but on X11 the same user can send input to it too.
+- **The capability is safe only with the parent-pid check.**
+  - A chat cannot read the core's or the daemon's memory under Yama `ptrace_scope` 1.
+  - A process of the same user can, however, open the daemon's stdin pipe through `/proc/<pid>/fd`
+    (Yama does not guard that either). It can then race the daemon for the secret when the daemon
+    starts, and it can force a start by killing the daemon, which the same user may do. The
+    parent-pid check still refuses every confirmation and key read from any process but the core.
+  - Under `ptrace_scope` 0, or as root, the core's memory and a key opened for a signature are
+    reachable.
+- **Names are what the request says.** An invitee's name and a new device's name are 1 to 64
+  characters without control characters, and they may hold bidirectional marks. The confirmation
+  screen must isolate them and show the ids.
+
+What the sealing and the confirmation do protect: copies of the data (a backup, a disk, a file
+sent by mistake); the daemon's and the core's memory between signatures; a process that reaches only
+the daemon's socket; an agent that drives Claudio's API with its token or from its own process; and
+another device through the gateway.
+
 ## Tests
 
 - `packages/core/test/mesh-gateway.test.ts`: the path rules (every spelling under `/api/`, encoded
   slashes, dots and backslashes, one hop), the header allowlists both ways, an untyped answer made a
   download and every answer sandboxed, `?token=` taken off, every daemon refusal's status and code, a
-  version mismatch naming the side, the device actor's deny list per route class, the audited reads,
+  version mismatch naming the side, the device actor's deny list per route class (a shared project's
+  owner writes included), the audited reads,
   and the device list.
 - `packages/core/test/mesh-device-views.test.ts`: the views over a fake caller (devices asked in
   parallel, off and out-of-range devices never asked, a hanging device given up at its deadline, the
@@ -269,4 +332,4 @@ a device's reach is a question for the owner):
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
-[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]]
+[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]] · [[decisions/mesh-person-key-sealed.md]]

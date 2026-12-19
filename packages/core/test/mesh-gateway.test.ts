@@ -85,6 +85,10 @@ test("a forwarded request never manages the person's identity, devices or keys, 
     ['PATCH', `/api/devices/${B}`],
     ['POST', '/api/devices/enrol/approve'],
     ['GET', '/api/devices/enrol/pending'],
+    // A signature with the person key is confirmed on the device itself, never through another
+    ['GET', '/api/me/signatures'],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`],
+    ['POST', `/api/me/signatures/${'a'.repeat(32)}/deny`],
   ]) {
     assert.equal(deviceForbidden(method ?? '', path ?? '')?.code, 'forward.device-forbidden', `${method} ${path}`);
   }
@@ -138,6 +142,34 @@ test('a device actor never issues, rotates or weakens credentials, auth, network
   }
   for (const path of ['/api/security/auth', '/api/lan', '/api/tunnel', '/api/terminal', '/api/settings/app', '/api/auth']) assert.equal(deviceForbidden('GET', path), null, path);
   for (const [method, path] of [['POST', '/api/projects'], ['POST', '/api/terminals'], ['POST', '/api/system/desktop-update']]) assert.equal(deviceForbidden(method ?? '', path ?? ''), null, `${method} ${path}`);
+});
+
+// Security review of the sealed person key: a stolen device would otherwise make a signature with the
+// person key wait on the target, a confirmation prompt the person there never asked for
+test("a device actor never asks for a shared project's owner signature: share, invites, members, policy, approval rule", () => {
+  for (const [method, path] of [
+    ['POST', '/api/projects/p1/sharing'],
+    ['POST', '/api/projects/p1/sharing/'],
+    ['POST', '/api/projects/p1/sharing/invites'],
+    ['DELETE', `/api/projects/p1/sharing/invites/${'a'.repeat(64)}`],
+    ['PATCH', `/api/projects/p1/sharing/members/${'a'.repeat(64)}`],
+    ['DELETE', `/api/projects/p1/sharing/members/${'a'.repeat(64)}`],
+    ['PUT', '/api/projects/p1/sharing/intake/policy'],
+    ['PUT', '/api/projects/p1/sharing/approval'],
+  ]) {
+    assert.equal(deviceForbidden(method ?? '', path ?? '')?.code, 'forward.device-forbidden', `${method} ${path}`);
+  }
+  // Reading them, leaving the project and this person's own intake sign nothing with the person key
+  for (const [method, path] of [
+    ['GET', '/api/projects/p1/sharing'],
+    ['GET', '/api/projects/p1/sharing/invites'],
+    ['GET', '/api/projects/p1/sharing/approval'],
+    ['GET', '/api/projects/p1/sharing/intake'],
+    ['DELETE', '/api/projects/p1/sharing'],
+    ['PUT', '/api/projects/p1/sharing/intake/mine'],
+  ]) {
+    assert.equal(deviceForbidden(method ?? '', path ?? ''), null, `${method} ${path}`);
+  }
 });
 
 test("another device's reads of transcripts, exports, accounts and Claude's sign-in are the audited ones", () => {

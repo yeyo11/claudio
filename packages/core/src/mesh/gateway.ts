@@ -243,7 +243,15 @@ const DEVICE_DENIED_WRITES: readonly RegExp[] = [
   // Claude's own credentials and API keys
   /^\/api\/auth\/credentials$/,
   /^\/api\/accounts\/token$/,
+  // What a shared project's owner signs with the person key: creating the share, invites, members,
+  // the intake policy and the approval rule. Each waits for a confirmation on the target, and each
+  // entry outlives a revocation or widens who gets in (docs/decisions/mesh-person-key-sealed.md)
+  /^\/api\/projects\/[^/]+\/sharing\/(?:invites|members)(?:\/|$)/,
+  /^\/api\/projects\/[^/]+\/sharing\/(?:intake\/policy|approval)\/?$/,
 ];
+
+/** Sharing a project creates it in the mesh, signed by the person key; leaving it (`DELETE`) does not sign */
+const DEVICE_DENIED_SHARE = /^\/api\/projects\/[^/]+\/sharing\/?$/;
 
 const DEVICE_REFUSAL = (what: string): ForwardRefusal => ({ status: 403, code: 'forward.device-forbidden', error: `${what} is changed on the device itself, never through another one` });
 
@@ -253,6 +261,7 @@ export function deviceForbidden(method: string, path: string): ForwardRefusal | 
   const read = method === 'GET' || method === 'HEAD';
   if (DEVICE_DENIED_ANY.some((re) => re.test(bare))) return DEVICE_REFUSAL('a credential');
   if (!read && DEVICE_DENIED_WRITES.some((re) => re.test(bare))) return DEVICE_REFUSAL('access to this device');
+  if (method === 'POST' && DEVICE_DENIED_SHARE.test(bare)) return DEVICE_REFUSAL('access to this device');
   if (!MESH_MANAGEMENT.test(bare)) return null;
   if (read && DEVICE_READS.has(bare.replace(/\/$/, ''))) return null;
   return DEVICE_REFUSAL("the person's identity, devices and keys");

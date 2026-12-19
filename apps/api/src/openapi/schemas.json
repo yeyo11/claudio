@@ -9124,6 +9124,9 @@
         "$ref": "#/components/schemas/MeshEnrolEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshSignatureEvent"
+      },
+      {
         "$ref": "#/components/schemas/MeshProfileEvent"
       },
       {
@@ -15016,6 +15019,120 @@
       }
     ],
     "description": "An enrolment moved: a new device asked (`requested`, on the approving device), a request was settled there (`resolved`: approved, denied, expired…), or this device's own enrolment `completed` or `failed`."
+  },
+  "MeshSignatureEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.signature"
+      },
+      "signature": {
+        "$ref": "#/components/schemas/MeshSignatureChange"
+      }
+    },
+    "required": [
+      "at",
+      "id",
+      "signature",
+      "title",
+      "type"
+    ]
+  },
+  "MeshSignatureChange": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "pending"
+          },
+          "request": {
+            "$ref": "#/components/schemas/MeshSignatureRequest"
+          }
+        },
+        "required": [
+          "kind",
+          "request"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resolved"
+          },
+          "id": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "denied",
+              "expired"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "signature",
+          "outcome"
+        ]
+      }
+    ],
+    "description": "A signature began to wait for the person (`pending`), or was confirmed, refused or expired (`resolved`)"
+  },
+  "MeshSignatureRequest": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "description": "One of `MeshSignatureKind`; a daemon of a later version may add others"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "data": {
+        "type": "object",
+        "additionalProperties": {}
+      },
+      "atMs": {
+        "type": "number"
+      },
+      "expiresMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "summary",
+      "data",
+      "atMs",
+      "expiresMs"
+    ],
+    "description": "`GET /me/signatures`: a signature with the person key waiting for the person's confirmation on this device. `summary` says it in English words; `data` holds what the screen shows in the person's language, by kind: `enrol` `{device, name, withPersonKey, replaces, replacesName}`, `revoke` `{device, name, reason}`, `rename` `{device, from, to}`, `recovery-export` `{}`, `project-create` `{name, remote}`, `project-invite` `{project, projectName, person, name, role}`, `project-owner` `{project, projectName, ops}`. Unconfirmed at `expiresMs` (epoch ms), it is refused."
   },
   "MeshProfileEvent": {
     "type": "object",

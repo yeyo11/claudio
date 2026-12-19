@@ -8,7 +8,7 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/core';
-import type { ClaudioEvent, MeshDeviceList, MeshEnrolRequest, MeshEnrolStarted, MeshPresence, MeshStatus } from '@claudio/shared';
+import type { ClaudioEvent, MeshDeviceList, MeshEnrolRequest, MeshEnrolStarted, MeshPresence, MeshSignatureRequest, MeshStatus } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
 
 /*
@@ -77,6 +77,9 @@ async function wrapper(name: string, bin: string): Promise<Wrapper> {
       CLAUDIO_SECRET_KEY: randomBytes(32).toString('hex'),
     }),
   );
+  // An injected request has no socket for the peer check to find, which `mode: none` refuses on
+  // the person key's routes (security.ts, PERSON_KEY_ROUTES): this process is the person here
+  core.terminals.peer.check = () => 'not-agent';
   const app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
   wrappers.push({ app, core });
   const events: ClaudioEvent[] = [];
@@ -102,6 +105,18 @@ async function wrapper(name: string, bin: string): Promise<Wrapper> {
 
 const code = (body: unknown): string | undefined => (body as { code?: string } | null)?.code;
 
+/**
+ * The person answers on that core what a request would sign with the person key, through the
+ * routes a confirmation screen calls, while the request waits for it.
+ */
+async function confirming(w: Wrapper, request: ReturnType<Wrapper['send']>, decision: 'approve' | 'deny' = 'approve'): ReturnType<Wrapper['send']> {
+  const waiting = await until('a signature waiting for the person', async () => (await w.get<MeshSignatureRequest[]>('/api/me/signatures'))[0]);
+  await until('announced on the stream', () => w.events.some((e) => e.type === 'mesh.signature' && e.signature.kind === 'pending' && e.signature.request.id === waiting.id));
+  const answer = await w.send('POST', `/api/me/signatures/${waiting.id}/${decision}`);
+  assert.equal(answer.status, 200, answer.text);
+  return request;
+}
+
 test('create a person, download and recover the file, enrol a second core by code, rename and revoke it', { timeout: BUILD_TIMEOUT_MS + 180_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
   if (!('bin' in found)) return;
   if (!process.env.CLAUDIO_MESH_TEST_BIN && !process.env[MESH_BIN_ENV]) {
@@ -122,7 +137,8 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.equal(code((await a.send('POST', '/api/me', { personName: 'Jose', deviceName: 'A' })).body), 'mesh-bad-state', 'one person per device');
   assert.equal((await a.send('POST', '/api/me/recovery-file', { passphrase: 'short' })).status, 400);
 
-  const download = await a.send('POST', '/api/me/recovery-file', { passphrase: PASSPHRASE });
+  // The recovery file holds the person key: made once the person confirmed it here
+  const download = await confirming(a, a.send('POST', '/api/me/recovery-file', { passphrase: PASSPHRASE }));
   assert.equal(download.status, 200, download.text);
   assert.match(String(download.headers['content-disposition']), /attachment/);
   const file = download.text;
@@ -147,7 +163,13 @@ test('create a person, download and recover the file, enrol a second core by cod
   const refused = await a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: wrong });
   assert.equal(refused.status, 400);
   assert.equal(code(refused.body), 'mesh-wrong-code');
-  const approved = await a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: started.code });
+  // The code matches: B's certificate waits for the person's confirmation on A
+  const approving = a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: started.code });
+  const waiting = await until('the enrolment to wait', async () => (await a.get<MeshSignatureRequest[]>('/api/me/signatures'))[0]);
+  assert.equal(waiting.kind, 'enrol');
+  assert.equal(waiting.data.name, 'B');
+  assert.equal((await b.get<MeshStatus>('/api/me')).identity?.state, 'enrolling', 'nothing signed before the confirmation');
+  const approved = await confirming(a, approving);
   assert.equal(approved.status, 200, approved.text);
   assert.equal((await a.send('POST', '/api/devices/enrol/close')).status, 200);
 
@@ -157,12 +179,15 @@ test('create a person, download and recover the file, enrol a second core by cod
   await until('A told the stream B is online', () => a.events.some((e) => e.type === 'mesh.presence' && e.device === started.deviceId && e.online));
 
   // ---- Renamed and revoked from A
-  const renamed = await a.send('PATCH', `/api/devices/${started.deviceId}`, { name: 'Laptop' });
+  const refusedRename = await confirming(a, a.send('PATCH', `/api/devices/${started.deviceId}`, { name: 'Stolen' }), 'deny');
+  assert.equal(refusedRename.status, 409);
+  assert.equal(code(refusedRename.body), 'mesh-signature-denied');
+  const renamed = await confirming(a, a.send('PATCH', `/api/devices/${started.deviceId}`, { name: 'Laptop' }));
   assert.equal(renamed.status, 200, renamed.text);
   assert.equal((renamed.body as MeshDeviceList).devices.find((d) => d.device === started.deviceId)?.name, 'Laptop');
   await until('the new name on B', async () => (await b.get<MeshDeviceList>('/api/devices')).devices.some((d) => d.name === 'Laptop'));
 
-  const revoked = await a.send('DELETE', `/api/devices/${started.deviceId}?reason=lost`);
+  const revoked = await confirming(a, a.send('DELETE', `/api/devices/${started.deviceId}?reason=lost`));
   assert.equal(revoked.status, 200, revoked.text);
   assert.equal((revoked.body as MeshDeviceList).devices.find((d) => d.device === started.deviceId)?.revoked?.reason, 'lost');
   await until('B offline on A', async () => !(await a.get<MeshPresence[]>('/api/presence')).some((p) => p.device === started.deviceId && p.online));
