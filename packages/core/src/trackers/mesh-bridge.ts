@@ -270,7 +270,7 @@ export class MeshTrackerSync {
         stale: owner?.stale ?? false,
       };
     });
-    return { projectId, meshProject, tracker, owners };
+    return { projectId, meshProject, tracker, owners, rateLimited: this.opts.items.rateLimitedIssues(projectId) };
   }
 
   /**

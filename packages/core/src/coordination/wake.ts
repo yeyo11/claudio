@@ -46,6 +46,8 @@ export interface WakeDeps {
   member: (project: string, person: string) => boolean;
   /** Whether the device was revoked */
   revoked: (device: string) => boolean;
+  /** A chat's inbox rows changed: a message arrived, or one was delivered or refused */
+  changed?: (chatId: string) => void;
   /** Wall clock in ms */
   now?: () => number;
   /** How often waiting messages are asked about again while any wait */
@@ -101,7 +103,9 @@ export class WakeService {
     };
     this.deps.outbox.put(message, iso(this.now()));
     const sent = await this.attempt(message);
-    return { id: sent ?? message.id, acked: sent !== null };
+    const id = sent ?? message.id;
+    this.deps.outbox.answered(message.id, id);
+    return { id, acked: sent !== null };
   }
 
   /** Sends again every message not acked yet, to one recipient or to all */
@@ -139,6 +143,7 @@ export class WakeService {
     const { duplicate } = this.deps.inbox.receive(message, signer, iso(this.now()));
     if (duplicate) return;
     this.evaluate(message.to.chat);
+    this.deps.changed?.(message.to.chat);
   }
 
   /** The chat finished a turn: what waits for it is asked about again */
@@ -158,11 +163,13 @@ export class WakeService {
   evaluate(chatId: string): WakeOutcome {
     const queued = this.deps.inbox.queued(chatId);
     let outcome: WakeOutcome = null;
+    let moved = false;
     for (const message of queued) {
       const decision = this.decide(message);
       outcome = { message, decision };
       if (decision.action === 'reject') {
         this.deps.inbox.rejected(message.id, decision.reason);
+        moved = true;
         continue;
       }
       if (decision.action === 'queue') {
@@ -171,9 +178,11 @@ export class WakeService {
         break;
       }
       outcome = { message, decision: this.deliver(chatId, message, decision) };
+      moved = moved || outcome.decision.action !== 'queue';
       break;
     }
     this.arm();
+    if (moved) this.deps.changed?.(chatId);
     return outcome;
   }
 

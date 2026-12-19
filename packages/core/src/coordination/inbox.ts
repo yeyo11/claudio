@@ -113,6 +113,27 @@ export class MeshInbox {
     return rows.map(messageOf);
   }
 
+  /**
+   * The person's chats with messages waiting, and who sent them: what the chats list and the composer's
+   * fold read (`GET /mesh/inbox/waiting`). The senders are distinct, in the order their first message
+   * arrived; the chats are in the order their first waiting message did.
+   */
+  waitingByChat(): Array<{ chatId: string; count: number; from: Array<{ person: string; name: string }> }> {
+    const rows = prepared(this.sql, "SELECT chat_id, sender_person, sender_person_name FROM mesh_inbox WHERE state = 'queued' ORDER BY rowid").all() as Array<{
+      chat_id: string;
+      sender_person: string;
+      sender_person_name: string;
+    }>;
+    const chats = new Map<string, { chatId: string; count: number; from: Array<{ person: string; name: string }> }>();
+    for (const r of rows) {
+      const chat = chats.get(r.chat_id) ?? { chatId: r.chat_id, count: 0, from: [] };
+      chat.count += 1;
+      if (!chat.from.some((f) => f.person === r.sender_person)) chat.from.push({ person: r.sender_person, name: r.sender_person_name });
+      chats.set(r.chat_id, chat);
+    }
+    return [...chats.values()];
+  }
+
   /** The chats with a message waiting */
   chatsWithQueued(): string[] {
     const rows = prepared(this.sql, "SELECT DISTINCT chat_id FROM mesh_inbox WHERE state = 'queued'").all() as Array<{ chat_id: string }>;
@@ -162,6 +183,15 @@ interface OutboxRow {
   attempts: number;
 }
 
+/** A message a chat sent, as its outbox row keeps it: what the chat card's delivery word is read from */
+export interface OutboxEntry {
+  /** The id `mesh_send` answered: the daemon's own when the log held it at once, else the row's */
+  id: string;
+  message: WakeMessage;
+  createdAt: string;
+  ackedAt: string | null;
+}
+
 /** A stored message read back, or null when the row is not one this version wrote */
 function wakeOf(json: string): WakeMessage | null {
   let value: unknown;
@@ -181,7 +211,33 @@ export class MeshOutbox {
 
   /** Keeps a message until the recipient acks it; the same id twice is kept once */
   put(message: WakeMessage, at: string): void {
-    prepared(this.sql, 'INSERT OR IGNORE INTO mesh_outbox (id, recipient, message, created_at) VALUES (?, ?, ?, ?)').run(message.id, message.to.person, JSON.stringify(message), at);
+    prepared(this.sql, 'INSERT OR IGNORE INTO mesh_outbox (id, recipient, message, created_at, chat_id) VALUES (?, ?, ?, ?, ?)').run(
+      message.id,
+      message.to.person,
+      JSON.stringify(message),
+      at,
+      message.from.chat,
+    );
+  }
+
+  /** The id `mesh_send` answered for the row, kept once: a later resend does not change what the transcript holds */
+  answered(id: string, answeredId: string): void {
+    prepared(this.sql, 'UPDATE mesh_outbox SET answered_id = ? WHERE id = ? AND answered_id IS NULL').run(answeredId, id);
+  }
+
+  /** What a chat sent, newest first */
+  ofChat(chatId: string, limit = 50): OutboxEntry[] {
+    const rows = prepared(this.sql, 'SELECT id, answered_id, message, created_at, acked_at FROM mesh_outbox WHERE chat_id = ? ORDER BY rowid DESC LIMIT ?').all(chatId, limit) as Array<{
+      id: string;
+      answered_id: string | null;
+      message: string;
+      created_at: string;
+      acked_at: string | null;
+    }>;
+    return rows.flatMap((r) => {
+      const message = wakeOf(r.message);
+      return message ? [{ id: r.answered_id ?? r.id, message, createdAt: r.created_at, ackedAt: r.acked_at }] : [];
+    });
   }
 
   sent(id: string, at: string): void {

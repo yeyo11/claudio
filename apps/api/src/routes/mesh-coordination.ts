@@ -4,6 +4,8 @@ import type {
   MeshClaimResult,
   MeshClaimsView,
   MeshInboxMessage,
+  MeshInboxWaiting,
+  MeshOutboxMessage,
   MeshPostResult,
   MeshPresenceView,
   MeshReleaseResult,
@@ -61,6 +63,15 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
     const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
     return mesh.inbox(req.params.id, limit !== undefined && Number.isFinite(limit) ? limit : undefined);
   });
+
+  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/chats/:id/mesh/outbox', (req): Promise<MeshOutboxMessage[]> => {
+    ownChat(req);
+    const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
+    return mesh.outbox(req.params.id, limit !== undefined && Number.isFinite(limit) ? limit : undefined);
+  });
+
+  // The person's, across their chats: never 503, so the chats list can always ask
+  app.get('/mesh/inbox/waiting', (): MeshInboxWaiting => mesh.inboxWaiting());
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/mesh/messages', async (req, reply) => {
     ownChat(req);

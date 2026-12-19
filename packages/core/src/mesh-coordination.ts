@@ -11,6 +11,8 @@ import {
   type MeshClaimTarget,
   type MeshClaimTargetView,
   type MeshInboxMessage,
+  type MeshInboxWaiting,
+  type MeshOutboxMessage,
   type MeshPostResult,
   type MeshPresenceView,
   type MeshReleaseResult,
@@ -443,6 +445,56 @@ export class MeshCoordination {
     return new MeshInbox(this.opts.db.connection).list(chatId, Math.min(Math.max(limit ?? 50, 1), 200));
   }
 
+  /**
+   * `GET /mesh/inbox/waiting`: every chat of this device with messages that wait for its wake policy,
+   * and who sent them. The person's; an empty list while the mesh does not run, so the chats list can
+   * always ask.
+   */
+  inboxWaiting(): MeshInboxWaiting {
+    if (!this.running) return { chats: [] };
+    return { chats: new MeshInbox(this.opts.db.connection).waitingByChat().filter((c) => this.opts.chats.exists(c.chatId)) };
+  }
+
+  /**
+   * `GET /chats/:id/mesh/outbox`: what the chat sent to other agents and people, newest first, each with
+   * where it stands as this device can know it (`MeshOutboxState`): its outbox row for a message to a
+   * chat, the shared log for one to a person, and the recipient's devices reachable now.
+   */
+  async outbox(chatId: string, limit = 50): Promise<MeshOutboxMessage[]> {
+    const { running, meshProject } = this.context(chatId);
+    const read = this.opts.shared.lastRead(meshProject);
+    const members = read?.members.members ?? [];
+    const presence = await this.presenceOf(running, meshProject).catch(() => [] as MeshPresenceMember[]);
+    const nameOf = (who: string) => members.find((m) => m.person === who)?.name ?? '';
+    const where = (who: string, inLog: boolean): Pick<MeshOutboxMessage, 'state' | 'offline'> => {
+      if (!inLog) return { state: 'queued', offline: [] };
+      const devices = presence.find((m) => m.person === who)?.devices ?? members.find((m) => m.person === who)?.devices.map((d) => ({ ...d, online: false })) ?? [];
+      return devices.some((d) => d.online) ? { state: 'delivered', offline: [] } : { state: 'sent', offline: devices.map((d) => ({ device: d.device, name: d.name })) };
+    };
+    const rows = new MeshOutbox(this.opts.db.connection).ofChat(chatId, Math.min(Math.max(limit, 1), 200));
+    const listed = new Set(rows.flatMap((r) => [r.id, r.message.id]));
+    const out: Array<MeshOutboxMessage & { atMs: number }> = rows.map((r) => ({
+      id: r.id,
+      to: { person: r.message.to.person, name: nameOf(r.message.to.person) },
+      toChat: r.message.to.chat,
+      text: r.message.text,
+      sentAt: r.createdAt,
+      ...where(r.message.to.person, r.ackedAt !== null),
+      atMs: Date.parse(r.createdAt),
+    }));
+    // The log's: a message to a person (no outbox row), and one whose row was pruned once acked
+    for (const m of read?.state.messages ?? []) {
+      if (m.by.chat !== chatId || m.by.device !== running.self.device) continue;
+      const id = m.toChat === null ? m.op : messageIdOf(m.op);
+      if (listed.has(id)) continue;
+      out.push({ id, to: { person: m.to, name: nameOf(m.to) }, toChat: m.toChat, text: m.text, sentAt: new Date(m.atMs).toISOString(), ...where(m.to, true), atMs: m.atMs });
+    }
+    return out
+      .sort((a, b) => b.atMs - a.atMs)
+      .slice(0, limit)
+      .map(({ atMs: _atMs, ...m }) => m);
+  }
+
   async send(chatId: string, raw: unknown): Promise<MeshSendResult> {
     const { running, meshProject } = this.context(chatId, true);
     const b = body(raw);
@@ -590,6 +642,7 @@ export class MeshCoordination {
       },
       member: (project, who) => this.opts.shared.isMember(project, who),
       revoked: (device) => this.revokedDevices.has(device),
+      changed: (chatId) => this.opts.emit?.({ type: 'mesh.inbox', title: 'Messages from other agents changed', chatId }),
     });
     this.running = { self, transport, keeper, wake };
     this.refreshDevices();

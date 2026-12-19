@@ -515,6 +515,7 @@ test("M4: a member's flapping column spends the owner's account within the item'
   assert.ok(s.jose.logs.some((l) => l.includes('refused, over budget') && l.includes(ANA)), 'the refusal names the member');
   assert.ok(s.jose.logs.some((l) => l.startsWith('tracker sync audit: writing move to in_progress') && l.includes(ANA)), 'each write names who asked for it');
   assert.equal(s.jose.items.get(s.joseItem).issues?.[0]?.syncReason, 'rate-limited');
+  assert.equal((await s.jose.bridge.view('p1')).rateLimited, 1, 'the Tracker tab can say the budget ran out, and on how many issues');
   await stopAll(s.both);
 });
 

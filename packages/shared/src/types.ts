@@ -10277,6 +10277,11 @@ export interface SharedTrackerSync {
   tracker: TrackerId | null;
   /** One per tracker some device syncs, and this device's own tracker even when nobody syncs it */
   owners: TrackerSyncOwner[];
+  /**
+   * Issues on the shared project's items whose last sync failed with `rate-limited`: the owner's
+   * account reached the call budget, and they wait for the next hour (docs/mesh-trackers.md)
+   */
+  rateLimited: number;
 }
 
 /**
@@ -10295,6 +10300,16 @@ export interface MeshProjectEvent extends ClaudioEventBase {
    * is not one.
    */
   change: 'shared' | 'joined' | 'left' | 'members' | 'board' | 'trackers' | 'live';
+}
+
+/**
+ * A chat's inbox of messages from other agents changed here: one arrived, or one that waited was
+ * delivered or refused (docs/mesh-coordination.md). Read `GET /mesh/inbox/waiting` again, and the
+ * chat's inbox if it is open. Like every `mesh.*` event it reaches only the owner's stream.
+ */
+export interface MeshInboxEvent extends ClaudioEventBase {
+  type: 'mesh.inbox';
+  chatId: string;
 }
 
 // ---------- Terminal: the person's own shell ----------
@@ -11319,6 +11334,7 @@ export type ClaudioEvent =
   | MeshSignatureEvent
   | MeshProfileEvent
   | MeshProjectEvent
+  | MeshInboxEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -12469,6 +12485,45 @@ export interface MeshInboxMessage {
   receivedAt: string;
   deliveredAt: string | null;
   woke: boolean;
+}
+
+/** One chat with messages from other agents waiting in its inbox (state `queued`) */
+export interface MeshInboxWaitingChat {
+  chatId: string;
+  /** Messages waiting */
+  count: number;
+  /** Who sent them, each person once, in the order their first waiting message arrived */
+  from: Array<{ person: string; name: string }>;
+}
+
+/**
+ * `GET /mesh/inbox/waiting`: every chat of this device with messages waiting for its wake policy, so the
+ * chats list and the composer can say "2 waiting". Empty while the mesh does not run.
+ */
+export interface MeshInboxWaiting {
+  chats: MeshInboxWaitingChat[];
+}
+
+/**
+ * Where a message a chat sent stands, as the sender can know it: `queued` while the outbox still holds
+ * it (not in the shared log yet); `sent` once the log holds it but none of the recipient's devices is
+ * reachable now; `delivered` once it is in the log and a device of theirs is reachable, which carries it
+ * live. Whether it woke their agent is the recipient's to know, and is shown as delivered.
+ */
+export type MeshOutboxState = 'queued' | 'sent' | 'delivered';
+
+/** `GET /chats/:id/mesh/outbox`: one message the chat sent to another agent or person */
+export interface MeshOutboxMessage {
+  /** The id `mesh_send` answered, so a transcript's tool call finds its row */
+  id: string;
+  to: { person: string; name: string };
+  /** The recipient chat; null for a message to the person, which waits in the log and wakes nothing */
+  toChat: string | null;
+  text: string;
+  sentAt: string;
+  state: MeshOutboxState;
+  /** With `sent`: the recipient's devices, none reachable now, so the card can say which is off */
+  offline: Array<{ device: string; name: string }>;
 }
 
 /** A claim's target as a chat of this device names it: the shared item with its local row, or a branch */

@@ -9133,6 +9133,9 @@
         "$ref": "#/components/schemas/MeshProjectEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshInboxEvent"
+      },
+      {
         "$ref": "#/components/schemas/TerminalChangedEvent"
       },
       {
@@ -15237,6 +15240,37 @@
       "type"
     ],
     "description": "A shared project changed here: shared, joined or left on this device, its members or roles, or its board from other members' operations (`board`, after the local rows were updated and their `workitem.*` events emitted). Read `GET /projects/:id/sharing` again."
+  },
+  "MeshInboxEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.inbox"
+      },
+      "chatId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "at",
+      "chatId",
+      "id",
+      "title",
+      "type"
+    ],
+    "description": "A chat's inbox of messages from other agents changed here: one arrived, or one that waited was delivered or refused (docs/mesh-coordination.md). Read `GET /mesh/inbox/waiting` again, and the chat's inbox if it is open. Like every `mesh.*` event it reaches only the owner's stream."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -25830,6 +25864,136 @@
     ],
     "description": "A message to a person rather than to one of their chats (`toChat` left out): it waits in the shared log and wakes nothing. `direction` is `in` for one to this person, `out` for one they (or an agent of theirs) sent; `id` is its id end to end, the one an inbox keys it by. `agent` is the sending chat's agent as the sender's Claudio named it, data like the text: null when none was named."
   },
+  "MeshInboxWaiting": {
+    "type": "object",
+    "properties": {
+      "chats": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshInboxWaitingChat"
+        }
+      }
+    },
+    "required": [
+      "chats"
+    ],
+    "description": "`GET /mesh/inbox/waiting`: every chat of this device with messages waiting for its wake policy, so the chats list and the composer can say \"2 waiting\". Empty while the mesh does not run."
+  },
+  "MeshInboxWaitingChat": {
+    "type": "object",
+    "properties": {
+      "chatId": {
+        "type": "string"
+      },
+      "count": {
+        "type": "number",
+        "description": "Messages waiting"
+      },
+      "from": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "person": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "person",
+            "name"
+          ]
+        },
+        "description": "Who sent them, each person once, in the order their first waiting message arrived"
+      }
+    },
+    "required": [
+      "chatId",
+      "count",
+      "from"
+    ],
+    "description": "One chat with messages from other agents waiting in its inbox (state `queued`)"
+  },
+  "MeshOutboxMessage": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The id `mesh_send` answered, so a transcript's tool call finds its row"
+      },
+      "to": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "name"
+        ]
+      },
+      "toChat": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The recipient chat; null for a message to the person, which waits in the log and wakes nothing"
+      },
+      "text": {
+        "type": "string"
+      },
+      "sentAt": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/MeshOutboxState"
+      },
+      "offline": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "device",
+            "name"
+          ]
+        },
+        "description": "With `sent`: the recipient's devices, none reachable now, so the card can say which is off"
+      }
+    },
+    "required": [
+      "id",
+      "to",
+      "toChat",
+      "text",
+      "sentAt",
+      "state",
+      "offline"
+    ],
+    "description": "`GET /chats/:id/mesh/outbox`: one message the chat sent to another agent or person"
+  },
+  "MeshOutboxState": {
+    "type": "string",
+    "enum": [
+      "queued",
+      "sent",
+      "delivered"
+    ],
+    "description": "Where a message a chat sent stands, as the sender can know it: `queued` while the outbox still holds it (not in the shared log yet); `sent` once the log holds it but none of the recipient's devices is reachable now; `delivered` once it is in the log and a device of theirs is reachable, which carries it live. Whether it woke their agent is the recipient's to know, and is shown as delivered."
+  },
   "SharedTrackerSync": {
     "type": "object",
     "properties": {
@@ -25856,13 +26020,18 @@
           "$ref": "#/components/schemas/TrackerSyncOwner"
         },
         "description": "One per tracker some device syncs, and this device's own tracker even when nobody syncs it"
+      },
+      "rateLimited": {
+        "type": "number",
+        "description": "Issues on the shared project's items whose last sync failed with `rate-limited`: the owner's account reached the call budget, and they wait for the next hour (docs/mesh-trackers.md)"
       }
     },
     "required": [
       "projectId",
       "meshProject",
       "tracker",
-      "owners"
+      "owners",
+      "rateLimited"
     ],
     "description": "`GET /projects/:id/sharing/trackers`: who syncs a shared project's trackers, and what this device could"
   },
