@@ -14,6 +14,7 @@ import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { NotificationPreferences } from './NotificationPreferences';
 import { useToast } from '@claudio/ui/components/Toast';
+import { OtherDevicesWaiting, type OtherWaiting } from './devices/OtherDevicesWaiting';
 
 function iconFor(n: AppNotification): LucideIcon {
   switch (n.kind) {
@@ -122,7 +123,7 @@ function Preferences() {
   );
 }
 
-export function NotificationPanel({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
+export function NotificationPanel({ id, anchor, onClose, others = [] }: { id: string; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void; others?: readonly OtherWaiting[] }) {
   const { t } = useTranslation('components');
   const items = useNotifications();
   const navigate = useNavigate();
@@ -201,8 +202,10 @@ export function NotificationPanel({ id, anchor, onClose }: { id: string; anchor:
             </span>
           </div>
 
+          {/* The person's other devices first: each request names its device (decision 3.4 A) */}
+          <OtherDevicesWaiting items={others} />
           {items.length === 0 ? (
-            <p className="muted small notif-empty">{t('notificationPanel.empty')}</p>
+            others.length > 0 ? null : <p className="muted small notif-empty">{t('notificationPanel.empty')}</p>
           ) : (
             <ul className="notif-list" onKeyDown={onListKey}>
               {items.map((n) => (

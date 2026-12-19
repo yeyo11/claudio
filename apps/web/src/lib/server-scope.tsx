@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, typ
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { Empty, Skeleton } from '@claudio/ui/components/ui';
-import { activeBase, activeServerId, HUB_API, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
+import { activeBase, activeDeviceId, activeServerId, deviceScopeId, HUB_API, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
+import { DeviceScopeGate } from '../components/devices/DeviceScopeGate';
 import { requestAt, requestResponseAt } from '../api';
 import { Unreachable } from '../components/Unreachable';
 import { serversApi, serversKeys } from './api/servers';
@@ -34,6 +35,8 @@ export interface ServerScope {
   base: string;
   /** A remote scope: pages that belong to the hub alone are not drawn (plan D7) */
   remote: boolean;
+  /** The other device of the person this page drives through the mesh gateway (`/d/<id>/…`); null otherwise */
+  deviceId: string | null;
   /**
    * Opens `serverId` after telling the hub it is being used: on the same page when it exists there
    * (a page that names a record, when that server has the record), else on the list the record
@@ -41,6 +44,12 @@ export interface ServerScope {
    * server is unknown).
    */
   switchTo: (serverId: string) => Promise<void>;
+  /**
+   * Opens another of the person's devices, or this one again with `null`: the same page when that
+   * device has it, as `switchTo` does. Nothing is asked of the hub first: the device list is the
+   * whole trust (docs/mesh-devices.md).
+   */
+  switchToDevice: (device: string | null) => Promise<void>;
 }
 
 const Context = createContext<ServerScope | null>(null);
@@ -59,7 +68,18 @@ export function ServerScopeProvider({ children }: { children: ReactNode }) {
     },
     [pathname],
   );
-  const value = useMemo<ServerScope>(() => ({ serverId, base: activeBase(), remote: serverId !== LOCAL_SERVER_ID, switchTo }), [serverId, switchTo]);
+  const switchToDevice = useCallback(
+    async (device: string | null) => {
+      const to = device === null ? LOCAL_SERVER_ID : deviceScopeId(device);
+      const page = await routeOnServer(pathname, to, recordExists);
+      window.location.assign(scopedHref(to, page));
+    },
+    [pathname],
+  );
+  const value = useMemo<ServerScope>(
+    () => ({ serverId, base: activeBase(), remote: serverId !== LOCAL_SERVER_ID, deviceId: activeDeviceId(), switchTo, switchToDevice }),
+    [serverId, switchTo, switchToDevice],
+  );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
@@ -76,14 +96,14 @@ export function useServerScope(): ServerScope {
  */
 export function useHubOnlyHidden(path: string = '/servers'): boolean {
   // The scope is the address and never changes under a mounted page, so no context is needed
-  return activeServerId() !== LOCAL_SERVER_ID && isHubOnly(path);
+  return activeServerId() !== LOCAL_SERVER_ID && isHubOnly(path, activeServerId());
 }
 
 /**
  * A state of the gate drawn with no shell around it, as `RouteError` is: its own landmark, on the page
  * the route error uses, and the tab named after the state. What it holds draws its own `Empty`.
  */
-function ScopeState({ title, children }: { title: string; children: ReactNode }) {
+export function ScopeState({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} · Claudio`;
   }, [title]);
@@ -101,6 +121,13 @@ function ScopeState({ title, children }: { title: string; children: ReactNode })
  * answer for the remote anyway), and while one of them shows the children render.
  */
 export function ServerScopeGate({ children }: { children: ReactNode }) {
+  const { deviceId } = useServerScope();
+  // Another of the person's devices has a gate of its own: the hub knows it from the mesh, not from Servers
+  if (deviceId) return <DeviceScopeGate device={deviceId}>{children}</DeviceScopeGate>;
+  return <ServersScopeGate>{children}</ServersScopeGate>;
+}
+
+function ServersScopeGate({ children }: { children: ReactNode }) {
   const { remote, serverId } = useServerScope();
   const { t } = useTranslation(['shell', 'serversPage']);
   const challenge = useAuthChallenge();

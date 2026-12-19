@@ -28,6 +28,7 @@ import enSchedules from './locales/en/schedules.json';
 import enServer from './locales/en/server.json';
 import enServersPage from './locales/en/serversPage.json';
 import enMe from './locales/en/me.json';
+import enDevices from './locales/en/devices.json';
 import enSetup from './locales/en/setup.json';
 import enShell from './locales/en/shell.json';
 import enSuggestion from './locales/en/suggestion.json';
@@ -65,6 +66,7 @@ import esSchedules from './locales/es/schedules.json';
 import esServer from './locales/es/server.json';
 import esServersPage from './locales/es/serversPage.json';
 import esMe from './locales/es/me.json';
+import esDevices from './locales/es/devices.json';
 import esSetup from './locales/es/setup.json';
 import esShell from './locales/es/shell.json';
 import esSuggestion from './locales/es/suggestion.json';
@@ -107,6 +109,7 @@ export const en = {
   server: enServer,
   serversPage: enServersPage,
   me: enMe,
+  devices: enDevices,
   setup: enSetup,
   shell: enShell,
   tasks: enTasks,
@@ -155,6 +158,7 @@ export const es = {
   server: esServer,
   serversPage: esServersPage,
   me: esMe,
+  devices: esDevices,
   setup: esSetup,
   shell: esShell,
   tasks: esTasks,

@@ -25,6 +25,7 @@ import { useTerminalBar } from '../terminal/terminal-bar';
 import { runningCount } from '../terminal/terminal-model';
 import { useTerminalList } from '../terminal/use-terminals';
 import { StatusBarServer } from './CurrentServer';
+import { StatusBarDevice } from '../devices/CurrentDevice';
 import { ProviderDots } from './ProviderDots';
 import { settingsHref } from '../../pages/config/settingsGroups';
 
@@ -345,6 +346,7 @@ export function StatusBar({ now, connection, agents }: { now: Now; connection: C
     <footer className="statusbar" aria-label={t('statusbar.label')}>
       {/* Inside a remote's scope the first thing the bar says is whose it is; on the hub it says nothing new */}
       <StatusBarServer />
+      <StatusBarDevice />
       <Tooltip content={[connection.title, connection.detail].filter(Boolean).join(' · ')} side="top">
         <NavLink to={settingsHref('claude-code', { section: 'sign-in' })} className="statusbar-item statusbar-conn">
           <StatusDot tone={connection.tone} live={connection.live} />

@@ -8,7 +8,7 @@ import { MoreActions } from '@claudio/ui/components/controls/MoreActions';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { useToast } from '@claudio/ui/components/Toast';
-import { activeServerId, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
+import { activeDeviceId, activeServerId, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
 import { useLocalServerName, useServers, useServersFeatureOn } from '../lib/api/servers';
 import { useServerScope } from '../lib/server-scope';
 import { RECENT_SERVERS, recentServers } from '../lib/servers-model';
@@ -30,7 +30,8 @@ export function ServerSelector() {
   const on = useServersFeatureOn();
   const servers = useServers({ enabled: on });
   const localName = useLocalServerName();
-  if (!on) return null;
+  // Inside another of the person's devices the switcher names the scope; Servers is one hop away (plan D7)
+  if (!on || activeDeviceId() !== null) return null;
   return <SelectorView servers={servers.data ?? []} current={activeServerId()} localName={localName} />;
 }
 

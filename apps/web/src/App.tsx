@@ -31,6 +31,8 @@ import type { MenuItem } from '@claudio/ui/components/controls/Menu';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { DetailHost } from './components/DetailHost';
 import { MoreServer } from './components/shell/CurrentServer';
+import { MoreDevice } from './components/devices/CurrentDevice';
+import { UpdateAllHost, VersionNotice } from './components/devices/UpdateAll';
 import { BrandMark, ICON, ICON_SM, ClaudioGlyph } from '@claudio/ui/components/icons';
 import { NotificationHost } from './components/Notifications';
 import { PageTransition, SlidingIndicator, StatusDot } from '@claudio/ui/components/motion';
@@ -197,6 +199,12 @@ function ScopedShell() {
   );
 }
 
+/** A page of this device asked for inside another device's scope: a full load to this device's own address */
+function ToThisDevice({ path }: { path: string }) {
+  useEffect(() => window.location.replace(path), [path]);
+  return null;
+}
+
 /** The terminal panel, docked above the status bar on every page; its code loads when it is first shown */
 function TerminalSlot() {
   const bar = useTerminalBar();
@@ -323,6 +331,9 @@ function Shell() {
   const meshStatus = useMeshStatus();
   const off = meshOff(meshStatus.data);
   const me: NavItem = { to: '/me', label: t('me:nav'), icon: UserRound, ...(off ? { off: t(`me:off.short.${off}`) } : {}) };
+  // Inside another device's scope the person's own page is this device's alone (decision 2.5 A)
+  const { deviceId } = useServerScope();
+  const meEntry = deviceId ? [] : [me];
   const settings: NavItem = {
     to: '/settings',
     label: t('nav.settings'),
@@ -333,7 +344,7 @@ function Shell() {
   // What a person does, then where it happens: the sidebar's two groups
   const groups = [
     { id: 'work', label: t('shell:nav.work'), items: [home, assistant, chats, tasks, orchestrations, schedules] },
-    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, accounts, usage, me, settings] },
+    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, accounts, usage, ...meEntry, settings] },
   ];
   const items = groups.flatMap((group) => group.items);
 
@@ -470,6 +481,7 @@ function Shell() {
 
         <ReloadBanner />
         <ServerSkewBanner />
+        <VersionNotice />
 
         <main id="main" ref={mainRef} tabIndex={-1} className="main">
           {/* Keyed by pathname only (Settings by its root): tab and scope switches must not replay the transition */}
@@ -501,7 +513,8 @@ function Shell() {
               <Route path="/schedules/new" element={<ScheduleEditor />} />
               <Route path="/schedules/:id/edit" element={<ScheduleEditor />} />
               <Route path="/usage" element={<Usage />} />
-              <Route path="/me" element={<Me />} />
+              {/* Tú is this device's page: an address of it inside another device's scope leaves for this one */}
+              <Route path="/me" element={deviceId ? <ToThisDevice path="/me" /> : <Me />} />
               {/* Connectors is a section of Settings → Connections now; its old address still lands there */}
               <Route path="/connectors" element={<Navigate to={settingsHref('connections', { section: 'connectors' })} replace />} />
               <Route path="/settings/:group?/:detail?" element={<Settings />} />
@@ -539,13 +552,14 @@ function Shell() {
             pathname={pathname}
             projectPage={projectPage}
             tabs={[home, chats, orchestrations]}
-            more={[assistant, tasks, ...serverEntry, projects, accounts, me, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
+            more={[assistant, tasks, ...serverEntry, projects, accounts, ...meEntry, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
             start={startEntries}
             account={<AccountCard now={now} connection={connection} />}
             connection={
               <>
                 {/* Inside a remote's scope, whose it is and the way back; nothing on the hub */}
                 <MoreServer />
+                <MoreDevice />
                 {connectionLink}
               </>
             }
@@ -560,6 +574,7 @@ function Shell() {
       )}
       <CommandPalette />
       <SignatureHost status={meshStatus.data} />
+      <UpdateAllHost />
       <NotificationHost />
       <DetailHost />
     </div>
