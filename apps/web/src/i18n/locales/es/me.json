@@ -337,5 +337,22 @@
       "andMore_one": "{{name}} y {{n}} más",
       "andMore_other": "{{name}} y {{n}} más"
     }
+  },
+  "advanced": {
+    "title": "Avanzado",
+    "relay": "Relé",
+    "inUse": "En uso:",
+    "token": "Token de acceso del relé",
+    "tokenHint": "Solo para un relé propio. Se guarda cifrado en este dispositivo.",
+    "tokenKept": "Guardado y cifrado. Claudio no vuelve a mostrarlo.",
+    "save": "Guardar cambios",
+    "forget": "Olvidar token",
+    "saved": "Relé guardado; la malla se reinicia",
+    "forgotten": "Token olvidado",
+    "failed": "No se ha podido guardar el relé",
+    "loadFailed": "No se han podido leer los ajustes del relé",
+    "saving": "Guardando…",
+    "forgetting": "Olvidando…",
+    "tokenNeedsKey": "Necesita una clave en el almacén (CLAUDIO_SECRET_KEY): sin ella el token se guardaría sin cifrar."
   }
 }

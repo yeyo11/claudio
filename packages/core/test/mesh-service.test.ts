@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { MeshError } from '../src/mesh/protocol.ts';
 import { MESH_VAULT_TOOL, MeshService, type MeshServiceEvent, type MeshServiceStatus } from '../src/mesh/service.ts';
-import { MESH_BIN_ENV, MeshSupervisor, meshSocketPath } from '../src/mesh/supervisor.ts';
+import { MESH_BIN_ENV, MeshSupervisor, RELAY_TOKEN_FILE, meshSocketPath } from '../src/mesh/supervisor.ts';
 import { SecretVault, VAULT_FILE } from '../src/secret-vault.ts';
 
 /*
@@ -32,6 +32,13 @@ const socketPath = arg('--socket');
 const dataDir = arg('--data-dir');
 const stateFile = path.join(dataDir, 'state.json');
 const log = (line) => fs.appendFileSync(path.join(dataDir, 'calls.log'), line + '\\n');
+// The relay's token, read at start as the real daemon reads it; the test checks what reached it, and how
+if (process.argv.includes('--relay-token-file')) {
+  const file = arg('--relay-token-file');
+  log('relay-token ' + fs.readFileSync(file, 'utf8').trim() + ' mode ' + (fs.statSync(file).mode & 0o777).toString(8));
+  log('env ' + JSON.stringify(process.env));
+}
+log('argv ' + JSON.stringify(process.argv.slice(2)));
 const deviceOf = (key) => crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
 let stored = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
 let keys = null;
@@ -409,6 +416,37 @@ test('a data directory too long for a socket path gets a private directory, neve
   assert.equal(supervisor.start(), null);
   await until('the daemon again', () => connected.length > 0);
   assert.equal(lstatSync(socketDir).mode & 0o777, 0o700);
+});
+
+test("the relay's token is handed over in a private file read at start, removed once the daemon answers, and never in an argument or the environment", async (t) => {
+  const token = 'relay-token-0c7e1d-for-the-daemon-only';
+  const meshDir = join(scratch, `data-${++dirs}`, 'mesh');
+  const connected: string[] = [];
+  let current: string | null = token;
+  const supervisor = new MeshSupervisor({ dataDir: meshDir, binPath: fakeBin, relayToken: () => current, listener: { connected: () => connected.push('up') } });
+  t.after(() => supervisor.stop());
+  assert.equal(supervisor.start(), null);
+  await until('the daemon', () => connected.length > 0);
+  const file = join(meshDir, RELAY_TOKEN_FILE);
+  const lines = readFileSync(join(meshDir, 'calls.log'), 'utf8').split('\n');
+  assert.ok(lines.includes(`relay-token ${token} mode 600`), lines.join('\n'));
+  const argvLine = lines.find((l) => l.startsWith('argv ')) ?? '';
+  const argv = JSON.parse(argvLine.slice('argv '.length)) as string[];
+  assert.equal(argv[argv.indexOf('--relay-token-file') + 1], file);
+  assert.ok(!argvLine.includes(token), 'never an argument');
+  const envLine = lines.find((l) => l.startsWith('env ')) ?? '';
+  assert.ok(envLine.length > 0 && !envLine.includes(token), 'never in the environment');
+  assert.equal(existsSync(file), false, 'removed once the daemon answered');
+
+  // Without a token (none kept, or a relay that must not get it) no file and no flag
+  await supervisor.stop();
+  current = null;
+  connected.length = 0;
+  assert.equal(supervisor.start(), null);
+  await until('the daemon again', () => connected.length > 0);
+  const last = readFileSync(join(meshDir, 'calls.log'), 'utf8').split('\n').filter((l) => l.startsWith('argv ')).at(-1) ?? '';
+  assert.ok(last.length > 0 && !last.includes('--relay-token-file'), last);
+  assert.equal(existsSync(file), false);
 });
 
 test('a daemon that keeps dying is given up as kept-dying', async () => {

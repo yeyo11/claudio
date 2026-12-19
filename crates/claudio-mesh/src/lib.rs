@@ -13,6 +13,7 @@ pub mod personkey;
 pub mod profile;
 pub mod project;
 pub mod recovery;
+pub mod relay;
 pub mod rpc;
 pub mod signing;
 pub mod state;

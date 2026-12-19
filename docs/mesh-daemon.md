@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-19T23:50:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -40,12 +40,15 @@ freeze to lift (plan §14, spike S3).
 claudio-mesh --socket <path> --data-dir <dir>
   [--bind <ip:port>]...       bind these addresses instead of every interface
   [--port <port>]             the UDP port on every interface (default: last one, else any)
-  [--relay n0|off|<url,...>]  relays for devices on other networks (default: n0)
+  [--relay n0|off|<url,...>]  relays for devices on other networks (default: n0, or the
+                              person's own relay with --relay-token-file)
+  [--relay-token-file <path>] the access token of the person's own relay, read once at start
   [--heartbeat-ms <ms>]       default 1000
   [--offline-ms <ms>]         default 3000
   [--forward-max-body <bytes>] the largest request body forwarded (default 64 MiB)
   [--relay-forward-rate <bytes/s>] forwarded bodies on a relay path are paced to this
-                              (default 65536; 0: not paced)
+                              (default 65536 through n0's relays, 4194304 through a relay
+                              named by URL; 0: not paced)
   [--relay-max-body <bytes>]  the largest body forwarded on a relay path (default 4 MiB)
   [--assume-relayed]          treat every path as a relay path (to try the relay rules on a LAN)
   [--git-sync-ms <ms>|off]    how often shared projects' git refs sync (default 60000)
@@ -62,7 +65,8 @@ claudio-mesh --socket <path> --data-dir <dir>
   daemon refuses to start otherwise ([The JSON-RPC API](#the-json-rpc-api)).
 - **Relays.** `n0` (the default) uses n0's public relays for devices that are not on the same
   network; `off` disables them; a comma-separated list sets custom relays. Tests run with `off` on
-  loopback.
+  loopback. With an access token, the default is the person's own relay
+  ([The person's own relay](#the-persons-own-relay)).
 - **No address lookup.** The daemon does not publish to n0's DNS (pkarr). Devices find each other
   through the addresses and relay URL each one announces to the others (below).
 - **The capability.** With `--confirm-key-stdin` the daemon reads 64 hex characters from the first
@@ -72,6 +76,34 @@ claudio-mesh --socket <path> --data-dir <dir>
   signed with the person key.
 - `SIGTERM` or `SIGINT` stops it gracefully: every peer sees the close at once. The socket file is
   removed on exit and a stale one is replaced at start.
+
+### The person's own relay
+
+The owner chose a self-hosted `iroh-relay` at `https://relay.josegarrido.dev`, on the owner's
+server, gated by a shared access token (plan §12 question 6). n0's public relays stay the default
+without a token, so nothing changes for a device that has none.
+
+- **The token** comes from `--relay-token-file <path>`, read once at start, trimmed, and checked to
+  be one word of printable ASCII (4 KiB at most). A missing, unreadable, empty or malformed file
+  stops the start with an error that names the file and the fault, never the content. The token is
+  never logged (its `Debug` is redacted), never an argument or a variable, so no child process (git)
+  sees it, and its memory is wiped on drop. iroh sends it as `Authorization: Bearer` on the relay's
+  WebSocket upgrade (`RelayMap::with_auth_token`, iroh 1.7).
+- **Only to the person's relays.** Without `--relay`, a token makes the relay
+  `https://relay.josegarrido.dev`; a relay named by URL gets the token too. With `--relay n0` or
+  `--relay off` a token is refused at start: it never goes to n0's relays.
+- **The pace.** Through a relay named by URL, forwarded bodies are paced to 4 MiB/s by default
+  (`relay::OWN_RELAY_RATE`): the owner's relay allows 8 MiB/s per client, and half of it leaves room
+  for the session's frames and the other direction. n0's public relays keep 64 KiB/s.
+  `--relay-forward-rate` still wins over either.
+- **The core's side.** The person sets the token on the *Me* page's *Advanced* fold (`PUT
+  /api/me/settings` with `relayToken`, the person's only: a chat and another device are refused).
+  It is sealed in the vault (`claudio-mesh-relay`), never in `mesh.json`, and no route answers it:
+  `GET /api/me/settings` says only `relayToken: true`, with the `effectiveRelay`. At each start the
+  supervisor writes it to `<data dir>/relay-token` (0600, in the daemon's 0700 directory), passes
+  `--relay-token-file`, and removes the file once the daemon answers on its socket (the daemon read it
+  before opening the socket), when it exits, and at stop. It is handed over only when the relay the
+  daemon runs with is named by URL.
 
 ## Identity
 
@@ -380,8 +412,8 @@ entry core --socket--> entry daemon ==forward/1==> target daemon --socket--> tar
   - **Paced.** What a daemon sends to the device is paced to `--relay-forward-rate` (64 KiB/s by
     default, half the measured rate; 0 turns it off), shared by every stream to that device. A body
     piece goes out in pieces of 16 KiB, each waiting its turn, so the device's session frames are
-    never queued behind a megabyte. A relay of the owner's own carries far more: the rate is raised
-    once the relay is chosen (§12 question 6).
+    never queued behind a megabyte. Through a relay named by URL (the person's own) the default
+    is 4 MiB/s ([The person's own relay](#the-persons-own-relay)).
   - **Large bodies refused.** A body over `--relay-max-body` (4 MiB by default, never above
     `--forward-max-body`) is refused with `too-large-for-relay`: a request body by both daemons, an
     answer by the target's daemon before the head when its `content-length` says so, else once it
@@ -600,6 +632,9 @@ and replace a lost one.
   host).
 - **Stop**: stdin closed and SIGTERM, SIGKILL after 3 s, and `stop` waits for the exit. The daemon
   removes its socket.
+- **The relay's token**, when one is to be sent, goes in `<data dir>/relay-token` (0600), written
+  just before each start and removed once the daemon answers, when it exits and at stop
+  ([The person's own relay](#the-persons-own-relay)).
 
 ### The service and the vault
 
@@ -828,6 +863,23 @@ the packaged folders, `CLAUDIO_MESH_BIN`, the `PATH`), so a downloaded `darwin-a
 that name, or pointed at by the setting or the variable. The macOS build was not run: no macOS machine and
 no `aarch64-apple-darwin` target were available when it was written.
 
+Where each artifact carries it, all of it found by `packagedMeshBinaries` without a setting:
+
+| Artifact | Path | Put there by |
+| --- | --- | --- |
+| Docker image | `/app/mesh/claudio-mesh`, next to the bundle in `/app` | the Dockerfile's `mesh` stage, copied after the bundle step (which clears `dist/mesh`) |
+| Server bundle (in-app update) | `mesh/claudio-mesh` in the tarball, `<version>/mesh` once unpacked | the bundle is cut from `apps/api/dist`, which holds the image's copy; the manifest hashes it and the execute bit survives `tar` |
+| Electron, .deb and AppImage | `<resources>/mesh/claudio-mesh` (`/opt/Claudio/resources/mesh` in the .deb), beside `<resources>/server` | `electron-builder.yml`'s `extraResources`, from `apps/api/dist/mesh`, which the bundle script stages from `CLAUDIO_MESH_BIN` |
+
+`desktop.yml` refuses a package without it (`test -x` on the unpacked tree, `dpkg-deb -c` for the .deb's
+mode) and `apps/api/test/packaging.test.ts` pins the whole chain: the staging, the image's stage and its
+copy order, the Rust version shared by the image and CI, the desktop entry and the workflow's checks. A
+local `pnpm --filter @claudio/api bundle` with `CLAUDIO_MESH_BIN` set to an executable stages
+`dist/mesh/claudio-mesh` with mode 0755 (run once to confirm; the Rust build itself and `docker build`
+were not run for this check). The image and the desktop packages are x64 only (the image is amd64 only, the
+AppImage and .deb have an `x64` target), so the linux arm64 and macOS arm64 binaries are release assets
+and nothing packages them.
+
 ## Not done yet
 
 - Wiring `MeshService` into `Core` (the setting for the binary's path, the start, the stop in the
@@ -835,8 +887,6 @@ no `aarch64-apple-darwin` target were available when it was written.
   round: "add a device" opens and closes the window, lists requests by name and asks the person to
   type the code from the new device's screen, [finding 5](#security-review)), and §7.6's profile
   questions at enrolment.
-- CI and packaging (S3): cross-compiling and shipping the binary in the .deb, AppImage, Docker
-  image and Electron.
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
   loopback; a device on another network is reached only through the relay URL it announced.
 - Cancelling a waiting `enrolStart` (it ends when the request expires or is denied).

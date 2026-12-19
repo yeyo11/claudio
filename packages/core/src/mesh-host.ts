@@ -44,6 +44,17 @@ export const PROFILE_LEDGER_FILE = 'mesh-profile-ledger.json';
 
 export const DEFAULT_MESH_SETTINGS: MeshSettings = { binPath: null, relay: null, bind: [] };
 
+/**
+ * The person's own relay (plan §12 question 6: the owner chose a self-hosted `iroh-relay` gated by
+ * a shared token). It becomes the default once its token is kept; without one nothing changes.
+ */
+export const OWN_RELAY_URL = 'https://relay.josegarrido.dev';
+/** The vault entry of the relay's access token: a secret of the daemon's, never a CLI's */
+export const MESH_RELAY_VAULT_TOOL = 'claudio-mesh-relay';
+const RELAY_TOKEN_KEY = 'token';
+/** The daemon's own limit: the token travels in an HTTP header */
+const MAX_RELAY_TOKEN = 4096;
+
 const MAX_PATH = 4096;
 const MAX_NAME = 64;
 /** The daemon's own floor (`MIN_PASSPHRASE_CHARS`): the passphrase is the only lock on the recovery file */
@@ -132,6 +143,17 @@ function parseRelay(value: unknown): string | null {
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') bad(`relay: '${url}' is not an http or https URL`);
   }
   return urls.join(',');
+}
+
+/** One word of printable ASCII, as the daemon takes it; null forgets the token */
+function parseRelayToken(value: unknown): string | null {
+  if (value === null) return null;
+  const token = text(value, 'relayToken', MAX_RELAY_TOKEN + 64).trim();
+  if (token === '') bad('relayToken cannot be empty; send null to forget it');
+  if (token.length > MAX_RELAY_TOKEN) bad(`relayToken is longer than ${MAX_RELAY_TOKEN} characters`);
+  // Never echoed: the message names the rule, not the value
+  if (!/^[\x21-\x7e]+$/.test(token)) bad('relayToken must be one word of printable ASCII');
+  return token;
 }
 
 function parseBind(value: unknown): string[] {
@@ -224,9 +246,24 @@ function sanitize(raw: unknown): MeshSettings {
   return settings;
 }
 
-/** The daemon's flags for these settings, on top of what the supervisor always passes */
-export function meshArgs(settings: MeshSettings): string[] {
-  return [...settings.bind.flatMap((address) => ['--bind', address]), ...(settings.relay ? ['--relay', settings.relay] : [])];
+/** The relays the daemon runs with: the setting, else the person's own once its token is kept, else n0's */
+export function effectiveRelay(settings: MeshSettings, hasToken: boolean): string {
+  return settings.relay ?? (hasToken ? OWN_RELAY_URL : 'n0');
+}
+
+/** Whether the token goes to the daemon: only to relays named by URL, never to n0's or with relays off */
+export function sendsRelayToken(settings: MeshSettings, hasToken: boolean): boolean {
+  const relay = effectiveRelay(settings, hasToken);
+  return hasToken && relay !== 'n0' && relay !== 'off';
+}
+
+/**
+ * The daemon's flags for these settings, on top of what the supervisor always passes. The token
+ * itself is never a flag: the supervisor hands it over in a file (`--relay-token-file`).
+ */
+export function meshArgs(settings: MeshSettings, hasToken = false): string[] {
+  const relay = settings.relay ?? (hasToken ? OWN_RELAY_URL : null);
+  return [...settings.bind.flatMap((address) => ['--bind', address]), ...(relay ? ['--relay', relay] : [])];
 }
 
 /** The ClaudioEvent a daemon event becomes, or null for one the stream does not carry */
@@ -280,7 +317,7 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
 export interface MeshHostOptions {
   /** Claudio's data directory: `mesh.json` and the daemon's `mesh/` live there */
   dataDir: string;
-  vault: Pick<SecretVault, 'get' | 'set' | 'sealed'>;
+  vault: Pick<SecretVault, 'get' | 'set' | 'clear' | 'sealed'>;
   emit(event: ClaudioEventInput): void;
   /** Where `CLAUDIO_MESH_BIN` is read; the process's environment by default */
   env?: NodeJS.ProcessEnv;
@@ -430,20 +467,33 @@ export class MeshHost {
       const fromEnv = meshBinary(null, env);
       if (fromEnv) binary = { path: fromEnv, source: 'env' };
     }
-    return { settings: { ...this.current, bind: [...this.current.bind] }, binary };
+    const relayToken = this.relayToken() !== null;
+    return { settings: { ...this.current, bind: [...this.current.bind] }, binary, relayToken, effectiveRelay: effectiveRelay(this.current, relayToken), ownRelay: OWN_RELAY_URL };
+  }
+
+  /** The relay's access token the vault keeps; it leaves the core only for the daemon */
+  private relayToken(): string | null {
+    return this.opts.vault.get(MESH_RELAY_VAULT_TOOL)[RELAY_TOKEN_KEY] ?? null;
   }
 
   /** Changes what is sent, writes `mesh.json`, and runs the daemon again with it when it was started */
   async updateSettings(raw: unknown): Promise<MeshSettingsView> {
     const change = body(raw);
     const next: MeshSettings = { ...this.current };
+    let token: string | null | undefined;
     for (const key of Object.keys(change)) {
-      if (key === 'binPath') next.binPath = parseBinPath(change[key]);
+      if (key === 'relayToken') token = parseRelayToken(change[key]);
+      else if (key === 'binPath') next.binPath = parseBinPath(change[key]);
       else if (key === 'relay') next.relay = parseRelay(change[key]);
       else if (key === 'bind') next.bind = parseBind(change[key]);
       else bad(`unknown setting '${key}'`);
     }
+    // A vault that would keep the token in clear refuses it, as it refuses the mesh's keys
+    if (typeof token === 'string' && !this.opts.vault.sealed) bad('the vault has no key (CLAUDIO_SECRET_KEY), so the relay token would be stored in clear');
     const run = this.changing.then(async () => {
+      // The token goes to the vault, never to mesh.json
+      if (token === null) await this.opts.vault.clear(MESH_RELAY_VAULT_TOOL);
+      else if (token !== undefined) await this.opts.vault.set(MESH_RELAY_VAULT_TOOL, { [RELAY_TOKEN_KEY]: token }, { replace: true });
       await writeAtomic(join(this.opts.dataDir, MESH_SETTINGS_FILE), `${JSON.stringify(next, null, 2)}\n`);
       this.current = next;
       const wasStarted = this.started;
@@ -769,7 +819,12 @@ export class MeshHost {
       binPath: this.current.binPath,
       // Only the variable the binary is looked up in: the supervisor gives the daemon PATH and HOME and drops this one
       env: { [MESH_BIN_ENV]: env[MESH_BIN_ENV] },
-      args: meshArgs(this.current),
+      args: meshArgs(this.current, this.relayToken() !== null),
+      // Read at each start, so a restart after a crash still has it; only relays named by URL get it
+      relayToken: () => {
+        const token = this.relayToken();
+        return token !== null && sendsRelayToken(this.current, true) ? token : null;
+      },
       ...(this.opts.deviceName ? { deviceName: this.opts.deviceName } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
