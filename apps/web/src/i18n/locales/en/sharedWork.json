@@ -1,0 +1,114 @@
+{
+  "settings": {
+    "panes": "Settings sections",
+    "general": "General",
+    "share": "Sharing"
+  },
+  "intake": {
+    "when": "When a task reaches me",
+    "mode": {
+      "manual": "By hand",
+      "flow": "With the flow",
+      "agent": "With an agent"
+    },
+    "thisDevice": "{{name}} (this device)",
+    "agent": "Agent",
+    "agentPick": "Choose an agent",
+    "noAgents": "No agents in this project",
+    "device": "On",
+    "devicePick": "Choose a device",
+    "joinedTitle": "You joined {{name}}",
+    "joinedLead": "How do you want its tasks to reach you? You can change it later in Settings · Sharing.",
+    "later": "Later",
+    "save": "Save",
+    "mineTitle": "My intake",
+    "saveMine": "Save my intake",
+    "means": {
+      "manual": "It waits for you in For you until you start it.",
+      "flow": "The project's flow picks it up by its column, as it does your own tasks.",
+      "agent": "A chat starts on it as that agent, on the device you choose."
+    }
+  },
+  "policy": {
+    "title": "Intake policy",
+    "removed": "You are no longer a member: nothing you change here counts.",
+    "nobodyElse": "Nobody else is a member yet.",
+    "ownerOnly": "Only {{owner}}, the owner, changes it.",
+    "create": "Who can create tasks",
+    "createMembers": "The members",
+    "createOwner": "Only me",
+    "somePeople": "Some people",
+    "arrival": "On arrival, assign to",
+    "arrivalNobody": "Nobody",
+    "arrivalCreator": "Whoever creates it",
+    "agents": "The members' agents can create too",
+    "save": "Save policy",
+    "createMeans": {
+      "members": "Anyone who writes in the project adds tasks.",
+      "owner": "Only you add tasks: the others' new tasks do not count.",
+      "people": "You and the people you choose add tasks."
+    },
+    "arrivalMeans": {
+      "nobody": "A new task arrives with nobody assigned.",
+      "creator": "A new task arrives assigned to whoever creates it.",
+      "people": "A new task arrives assigned to the people you choose."
+    }
+  },
+  "errors": {
+    "mesh-unavailable": "Your devices are not available right now: try again once they are.",
+    "mesh-not-owner": "Only the owner of the shared project changes this.",
+    "not-shared": "This project is no longer shared.",
+    "unread": "The shared project has not been read yet: try again in a moment.",
+    "starting": "The tracker sync is still starting: try again in a moment.",
+    "not-sync-owner": "Another member's device syncs this tracker.",
+    "sync-held": "Another member syncs this tracker for another scope or instance: only the owner of the shared project can move it.",
+    "no-tracker": "This device has no tracker set up and switched on for the project, so it cannot sync it.",
+    "viewer": "You can only read this shared project."
+  },
+  "board": {
+    "you": "You",
+    "someone": "A member",
+    "shared": "shared",
+    "sharedTitle": "Shared project: other people work on it too",
+    "assignedTo": "Assigned to {{names}}",
+    "more": "+{{count}}",
+    "claim": "{{name}} holds the claim",
+    "online": "online",
+    "offline": "offline",
+    "onlineCount_one": "{{names}} online",
+    "onlineCount_other": "{{count}} online: {{names}}",
+    "nobodyOnline": "nobody else online",
+    "readOnly": {
+      "removed": "{{owner}} removed you from this shared project: your tasks stay, but nothing you change counts.",
+      "viewer": "You can only read this shared project: {{owner}} made you a viewer.",
+      "meshOff": "Your devices are not available: this shared board cannot change until they are."
+    },
+    "filter": "Shared with others",
+    "youObject": "you"
+  },
+  "trackers": {
+    "title": "Tracker sync",
+    "nobody": "Nobody syncs it",
+    "syncs": "Synced by",
+    "thisDevice": "this device",
+    "since": "since {{when}}",
+    "stale": "not heard from in {{count}} h",
+    "staleNever": "not heard from",
+    "rateLimited_one": "{{count}} issue waits: the call limit was reached this hour.",
+    "rateLimited_other": "{{count}} issues wait: the call limit was reached this hour.",
+    "rateLimitedOf_one": "{{count}} issue waits: {{name}}'s account reached its call limit this hour.",
+    "rateLimitedOf_other": "{{count}} issues wait: {{name}}'s account reached its call limit this hour.",
+    "none": "The project has no tracker that a member syncs."
+  },
+  "chips": {
+    "forbidden": "not synced: outside {{name}}'s scope",
+    "forbiddenNobody": "not synced: outside the sync's scope",
+    "rateLimited": "call limit"
+  },
+  "refused": {
+    "title": "{{name}} syncs this project from {{device}}",
+    "titleSomeone": "Another member's device syncs this project",
+    "body": "Only their device imports and updates {{tracker}} issues.",
+    "take": "Take over the sync"
+  }
+}

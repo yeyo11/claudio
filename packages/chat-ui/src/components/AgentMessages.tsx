@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, CircleX, Info } from 'lucide-react';
+import { ArrowRight, Bot, CalendarClock, CircleCheck, CircleX, Info } from 'lucide-react';
 import { createContext, lazy, memo, Suspense, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import type { RemoteAgentEnd, SystemMessage } from '@claudio/shared';
@@ -6,10 +6,12 @@ import { useTranslation } from 'react-i18next';
 import { Collapsible } from '@claudio/ui/components/controls/Collapsible';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ClaudioGlyph, ICON_SM } from '@claudio/ui/components/icons';
+import { DeviceMark, MemberWord, PersonMark, type DeviceKind } from '@claudio/ui/components/marks';
 import { Tag } from '@claudio/ui/components/ui';
 import { formatClock, formatDateTime } from '@claudio/ui/lib/format';
 import { upperFirst } from '../lib/agent';
 import { isLeadAddress, type HarnessNote } from '../lib/agent-messages';
+import { deliveryWords, type MeshReceivedView, type MeshSentView } from '../lib/mesh-messages';
 
 /*
  * The messages agents send each other and the ones Claudio writes itself (docs/plans/agent-messages.md,
@@ -33,6 +35,26 @@ export interface AgentDirectory {
 const DirectoryContext = createContext<AgentDirectory | null>(null);
 export const AgentDirectoryScope = DirectoryContext.Provider;
 export const useAgentDirectory = (): AgentDirectory | null => useContext(DirectoryContext);
+
+/**
+ * What the page knows of the messages that crossed a device or a person (docs/mesh-agent-card.md):
+ * Claudio's records of the chat's inbox and outbox, keyed by the message's id, the person using it
+ * here (so another of their devices is told apart from another person), and each device's kind for
+ * its mark. The chat package reads none of it from a transcript's text.
+ */
+export interface MeshDirectory {
+  me: string | null;
+  received: (id: string) => MeshReceivedView | null;
+  sent: (id: string) => MeshSentView | null;
+  deviceKind: (device: string) => DeviceKind;
+}
+
+const MeshContext = createContext<MeshDirectory | null>(null);
+export const MeshScope = MeshContext.Provider;
+export const useMeshDirectory = (): MeshDirectory | null => useContext(MeshContext);
+
+/** Whether an end is another person's agent: their card takes the dashed rail (decision 10.2 A) */
+export const isTeammate = (end: AgentEnd, me: string | null): boolean => end.kind === 'remote' && end.person.id !== me;
 
 /**
  * One end of a message: the lead, the person, a subagent by id, a name the line gave, or an agent of
@@ -62,16 +84,68 @@ export function endName(end: AgentEnd, directory: AgentDirectory | null, t: T): 
       return directory?.name(end.id) ?? end.fallback ?? end.id;
     case 'named':
       return end.name;
-    // Its marks (person, device) are the card's to draw, in phase 4's design round; the name is the agent's or the person's
+    // Its marks (person, device) are `RemoteEndName`'s to draw; in words it is the agent, or the person
     case 'remote':
       return end.agent ?? end.person.name;
   }
 }
 
+/**
+ * An agent of another device or person, as Claudio recorded it. Another of my devices: its mark, the
+ * device named in a tooltip and to a screen reader, then the agent (decision 10.1 C). Another person:
+ * their round mark, the agent, "of Ana" and the quiet member word (10.2 A, X2 B); with no agent name,
+ * the person's name alone. `recipient`: the end a message went to, which carries no member word.
+ */
+function RemoteEndName({ end, recipient }: { end: RemoteAgentEnd; recipient: boolean }) {
+  const { t } = useTranslation('chat');
+  const mesh = useMeshDirectory();
+  const mine = mesh?.me !== null && mesh?.me !== undefined && end.person.id === mesh.me;
+  if (mine && end.device.id) {
+    const name = end.agent ?? end.device.name;
+    const where = t('agentMessage.mesh.onDevice', { device: end.device.name });
+    return (
+      <>
+        <Tooltip content={end.device.name}>
+          <span className="agent-msg-mark" role="img" aria-label={where} tabIndex={0}>
+            <DeviceMark device={end.device.id} name={end.device.name} kind={mesh?.deviceKind(end.device.id) ?? 'unknown'} size={18} />
+          </span>
+        </Tooltip>
+        <span className="agent-msg-name is-short" title={`${name} · ${end.device.name}`}>
+          {name}
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <PersonMark person={end.person.id} name={end.person.name} size={18} me={mine} className="agent-msg-mark" />
+      <span className="agent-msg-name is-short" title={end.agent ? t('agentMessage.mesh.agentOf', { agent: end.agent, person: end.person.name }) : end.person.name}>
+        {end.agent ?? end.person.name}
+      </span>
+      {end.agent && <span className="agent-msg-of">{t('agentMessage.mesh.of', { person: end.person.name })}</span>}
+      {!recipient && !mine && <MemberWord />}
+    </>
+  );
+}
+
+/** Where a message this chat sent stands, at the end of its head (10.3 A): never a colour alone */
+function DeliveryWord({ view }: { view: MeshSentView }) {
+  const { t } = useTranslation('chat');
+  const words = deliveryWords(view);
+  const Icon = words.tone === 'ok' ? CircleCheck : CalendarClock;
+  return (
+    <span className={`agent-msg-delivery ${words.tone === 'ok' ? 'tone-ok' : ''}`.trimEnd()} data-testid="agent-msg-delivery" data-state={view.state}>
+      <Icon {...ICON_SM} aria-hidden />
+      {words.key === 'queuedOff' ? t('agentMessage.mesh.queuedOff', { device: words.device }) : t(`agentMessage.mesh.${words.key}`)}
+    </span>
+  );
+}
+
 /** A name in a head: a subagent another view is about opens it; the one this view is about, the lead and the person stay text. */
-export function EndName({ end }: { end: AgentEnd }) {
+export function EndName({ end, recipient = false }: { end: AgentEnd; recipient?: boolean }) {
   const { t } = useTranslation('chat');
   const directory = useAgentDirectory();
+  if (end.kind === 'remote') return <RemoteEndName end={end} recipient={recipient} />;
   const name = endName(end, directory, t);
   const open = end.kind === 'agent' && directory?.open && directory.name(end.id) !== null ? directory.open : null;
   if (open && end.kind === 'agent') {
@@ -164,6 +238,7 @@ export const AgentMessageCard = memo(function AgentMessageCard({
   handback = false,
   notSent,
   notes = [],
+  delivery,
 }: {
   from: AgentEnd;
   to: AgentEnd;
@@ -175,15 +250,30 @@ export const AgentMessageCard = memo(function AgentMessageCard({
   notSent?: { reason: string };
   /** What Claude Code's own markers at the head of the words said, in the page's words (`readHarnessNotes`) */
   notes?: readonly HarnessNote[];
+  /** A message this chat sent over the mesh: where it stands, from the chat's outbox */
+  delivery?: MeshSentView | null;
 }) {
   const { t } = useTranslation('chat');
+  const mesh = useMeshDirectory();
+  const teammate = isTeammate(from, mesh?.me ?? null);
+  // A mark of its own leads the head of a message that crossed a device or a person; the robot only where none does
+  const glyph = from.kind !== 'remote';
+  const classes = ['agent-msg', notSent ? 'is-not-sent' : '', teammate ? 'is-teammate' : '', from.kind === 'remote' || to.kind === 'remote' ? 'is-mesh' : ''].filter(Boolean).join(' ');
   return (
-    <div className={`agent-msg ${notSent ? 'is-not-sent' : ''}`.trimEnd()}>
+    <div className={classes} data-testid={from.kind === 'remote' || to.kind === 'remote' ? 'agent-msg-mesh' : undefined}>
       <div className="agent-msg-head">
-        <Bot {...ICON_SM} className="agent-msg-glyph" aria-hidden />
+        {glyph && <Bot {...ICON_SM} className="agent-msg-glyph" aria-hidden />}
         <EndName end={from} />
         <ArrowRight size={12} strokeWidth={2} className="agent-msg-arrow" aria-label={t('agentMessage.to')} />
-        <EndName end={to} />
+        <EndName end={to} recipient />
+        {delivery && (
+          <>
+            <span className="agent-msg-sep" aria-hidden>
+              ·
+            </span>
+            <DeliveryWord view={delivery} />
+          </>
+        )}
         {handback && <Tag tone="info">{t('agentMessage.report')}</Tag>}
         {notSent && (
           <span className="agent-msg-not-sent">

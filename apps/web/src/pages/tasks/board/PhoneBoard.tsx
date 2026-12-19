@@ -17,6 +17,7 @@ import type { LiveSources } from './LiveLine';
 import { foldColumn } from './model';
 import { ColumnRole, useStripRuns } from './team';
 import { useMoveMenu } from './moveMenu';
+import { ClaimLines } from './shared';
 import { Assignee, CardContext, CardFacts, EpicProgress, hasFacts } from './WorkItemCard';
 import { WorkItemStrip } from './WorkItemStrip';
 
@@ -213,6 +214,7 @@ function PhoneRow({
             </div>
           )}
           <WorkItemStrip item={item} strip={strip} sources={live} />
+          <ClaimLines item={item} />
         </>
       )}
     </div>

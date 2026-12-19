@@ -16,6 +16,8 @@ import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { WorkItemKey } from '../../components/work-item-icons';
 import { importKeys, isSelectable, isTrackerBuilt, issueRef, toggleAll, toggleKey, trackerWords, TRIAGE_TONE } from '../../lib/trackers';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
+import { SyncRefused } from '../home/sharing/SyncRefused';
+import { sharedErrorCode } from '../home/sharing/words';
 
 const BADGE = { size: 11, strokeWidth: 2, 'aria-hidden': true } as const;
 
@@ -171,6 +173,9 @@ export function useImportForm(project: Project, tracker: ProjectTrackerSettings,
   const [pages, setPages] = useState(1);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [selecting, setSelecting] = useState(false);
+  // In a shared project another member's device may sync the tracker: the refusal says who, and only
+  // then offers to take the sync over (decision 11.2 B)
+  const [refused, setRefused] = useState(false);
   const list = useIssuePages(project.id, query, pages);
   const marked = list.issues.some((issue) => issue.triage !== null);
   const picks = narrow && !selecting ? [] : importKeys(list.issues, selected);
@@ -190,7 +195,10 @@ export function useImportForm(project: Project, tracker: ProjectTrackerSettings,
       toast.success(t('import.done', { count: result.imported.length }), skipped > 0 ? t('import.skipped', { count: skipped }) : undefined);
       onClose();
     },
-    onError: (error) => toast.error(t('import.error'), error),
+    onError: (error) => {
+      if (sharedErrorCode(error) === 'not-sync-owner') setRefused(true);
+      else toast.error(t('import.error'), error);
+    },
   });
 
   const title = t('import.title', { tracker: words.label });
@@ -214,6 +222,7 @@ export function useImportForm(project: Project, tracker: ProjectTrackerSettings,
         </button>
       </form>
       <span className="form-hint small muted">{t(`import.hint.${tracker.id}`)}</span>
+      {refused && <SyncRefused projectId={project.id} tracker={tracker.id} onTaken={() => setRefused(false)} />}
       <div className="addr-group">
         <div className="addr-bar">
           <span className="section-label">{t('import.open', { count: list.issues.length })}</span>

@@ -4,6 +4,8 @@ import { useListParams } from '../../../lib/list-params';
 import { ALL_PROJECTS, useProjectScope } from '../../../lib/project-scope';
 import { apiFilter, FILTER_PARAMS, filterChanges, filtersFromSearch, hasFilters, inProjects, type TaskFilters } from '../../../lib/work-items';
 import { NO_MILESTONE } from '../board/model';
+import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
+import { useSharedProjects } from '../../../lib/api/sharing';
 
 export interface TaskFilterState {
   filters: TaskFilters;
@@ -59,12 +61,16 @@ export function useTaskFilters(): TaskFilterState {
     return noMilestone || !milestoneId ? rest : { ...rest, milestoneId };
   }, [filters, noMilestone]);
 
+  // "Compartidos con otros" keeps the projects shared with other people (decision 6.3 C)
+  const onlyShared = filters.shared === '1';
+  const sharedList = useSharedProjects(isEnrolled(useMeshStatus(onlyShared).data) && onlyShared).data;
+  const sharedIds = useMemo(() => new Set((sharedList ?? []).map((s) => s.projectId)), [sharedList]);
   const narrow = useCallback(
     <T extends Pick<WorkItem, 'projectId' | 'milestoneId'>>(items: readonly T[]): T[] => {
-      const picked = inProjects(items, filters.projects);
+      const picked = inProjects(items, filters.projects).filter((item) => !onlyShared || sharedIds.has(item.projectId));
       return noMilestone ? picked.filter((item) => item.milestoneId === null) : picked;
     },
-    [filters.projects, noMilestone],
+    [filters.projects, noMilestone, onlyShared, sharedIds],
   );
 
   const facets = (Object.keys(filters) as Array<keyof TaskFilters>).filter((field) => field !== 'q').length;

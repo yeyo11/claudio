@@ -194,6 +194,8 @@ export const priorityMeta = (priority: WorkItemPriority): PriorityMeta =>
  */
 export interface TaskFilters extends Omit<WorkItemFilter, 'projectId'> {
   projects?: string[];
+  /** `1`: only the projects shared with other people ("Compartidos con otros"), applied by the client */
+  shared?: '1';
 }
 
 /** The address's names for each filter. `project` is left alone: it is the top bar's scope. */
@@ -207,6 +209,7 @@ export const FILTER_PARAMS = {
   epicId: 'epic',
   milestoneId: 'milestone',
   projects: 'projects',
+  shared: 'shared',
 } as const satisfies Record<keyof TaskFilters, string>;
 
 const list = (value: string | null): string[] =>
@@ -233,6 +236,7 @@ export function filtersFromSearch(params: URLSearchParams): TaskFilters {
   const projects = some(list(params.get(FILTER_PARAMS.projects)));
   const epicId = params.get(FILTER_PARAMS.epicId)?.trim();
   const milestoneId = params.get(FILTER_PARAMS.milestoneId)?.trim();
+  const shared = params.get(FILTER_PARAMS.shared) === '1';
   return {
     ...(q ? { q } : {}),
     ...(status ? { status } : {}),
@@ -243,6 +247,7 @@ export function filtersFromSearch(params: URLSearchParams): TaskFilters {
     ...(epicId ? { epicId } : {}),
     ...(milestoneId ? { milestoneId } : {}),
     ...(projects ? { projects } : {}),
+    ...(shared ? { shared: '1' as const } : {}),
   };
 }
 
@@ -285,7 +290,7 @@ export function searchBoxText(current: string, q: string, sent: string): string 
 
 /** What the API is asked for; `projects` stays behind for {@link inProjects}. */
 export function apiFilter(filters: TaskFilters): Omit<WorkItemFilter, 'projectId'> {
-  const { projects: _projects, ...rest } = filters;
+  const { projects: _projects, shared: _shared, ...rest } = filters;
   return rest;
 }
 

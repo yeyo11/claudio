@@ -1,0 +1,394 @@
+/* ==========================================================================
+   A shared project's board, its Compartir settings and tracker sync ownership
+   (docs/mesh-shared-board.md; decisions 6.x and 11.x in docs/design-system/mesh-previews/decisions.md).
+   People are round (.person-mark), devices are their kind's glyph in a tile (.device-mark). Nothing
+   here is an agent working, so nothing moves: presence is a word with a still dot, and every status
+   colour sits beside a word or an icon.
+   ========================================================================== */
+
+/* ---------- The board's cards ---------- */
+
+/* "compartido" beside the project: quiet, one step below the context line (6.3 C) */
+.shared-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+/* The first assignee and "+n" (6.1 C); on a phone the whole stack is a 44 px target */
+.shared-assignees {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: none;
+}
+
+.shared-assignees-more {
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+/* The phone's board rows */
+.workitem-mrow .shared-assignees {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: flex-end;
+}
+
+/* Who else holds it, the smaller second line under the strip (6.2 B, 6.8 A) */
+.shared-claims {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.shared-claim {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.shared-claim-lock {
+  color: var(--fg-3);
+  flex: none;
+}
+
+/* Who holds it is the line's point: their mark stays with the words, and a long name wraps, never cut */
+.shared-claim-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shared-claim-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shared-claim-since {
+  margin-left: auto;
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+
+/* Presence: a word, the dot only agrees with it */
+.shared-presence-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+
+.shared-presence-word.is-online {
+  color: var(--ok);
+}
+
+.shared-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  flex: none;
+}
+
+/* ---------- The board's head: who is in it, who is online ---------- */
+.shared-board-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  vertical-align: middle;
+}
+
+.shared-board-people {
+  display: inline-flex;
+  align-items: center;
+}
+
+.shared-board-person {
+  display: inline-flex;
+  margin-left: -4px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 2px var(--bg);
+  opacity: 0.55;
+}
+
+.shared-board-person:first-child {
+  margin-left: 0;
+}
+
+.shared-board-person.is-online {
+  opacity: 1;
+}
+
+.shared-board-online {
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.shared-phone-presence {
+  margin: 0 0 8px;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.shared-filter-row {
+  display: flex;
+  margin: 0 0 8px;
+}
+
+.shared-filter {
+  gap: 5px;
+}
+
+/* Why a shared board does not take writes now */
+.shared-readonly {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.shared-readonly svg {
+  color: var(--fg-3);
+  flex: none;
+}
+
+/* ---------- Issue chips of a shared item (11.4 B, 11.5 B) ---------- */
+.iss-sync.is-neutral {
+  color: var(--fg-2);
+}
+
+.iss-sync.is-warn {
+  color: var(--warn);
+}
+
+/* ---------- Project settings, Compartir ---------- */
+.shared-settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.shared-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.shared-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.shared-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shared-section-head h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+.shared-section-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.shared-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shared-field-label {
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.shared-field .segmented {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* What the choice above it does, in a line that follows the choice */
+.shared-consequence {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+/* A narrow tab stacks the choices: each is a whole row and a 44 px target, never cut */
+@container (max-width: 480px) {
+  .shared-field .segmented {
+    display: grid;
+    grid-auto-flow: row;
+    align-self: stretch;
+    overflow: visible;
+  }
+
+  .shared-field .segmented .segment {
+    min-height: var(--touch);
+    justify-content: flex-start;
+  }
+}
+
+.shared-intake-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.shared-intake-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@container (max-width: 520px) {
+  .shared-intake-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.shared-intake-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.shared-intake-dialog > p {
+  margin: 0;
+}
+
+.shared-device-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.shared-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shared-person-chip {
+  gap: 6px;
+}
+
+/* ---------- Who syncs each tracker (11.1 B, 11.3 A) ---------- */
+.shared-tracker-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shared-tracker-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  flex-wrap: wrap;
+}
+
+.shared-tracker-row + .shared-tracker-row {
+  border-top: 1px solid var(--line);
+}
+
+.shared-tracker-name {
+  min-width: 96px;
+}
+
+.shared-tracker-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+  color: var(--fg);
+}
+
+.shared-tracker-glyph {
+  color: var(--fg-3);
+}
+
+.shared-tracker-stale {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn);
+}
+
+.shared-rate-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--fs-small);
+}
+
+.shared-rate-line svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ---------- An import refused: who syncs it, and only here the way to take it over (11.2 B) ---------- */
+.shared-sync-refused {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.shared-sync-refused-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shared-sync-refused-body p {
+  margin: 0;
+}
+
+/* Settings' two panes: full targets on a phone, as every strip a thumb uses */
+@media (max-width: 900px) {
+  .shared-panes .tab {
+    min-height: var(--touch);
+  }
+}

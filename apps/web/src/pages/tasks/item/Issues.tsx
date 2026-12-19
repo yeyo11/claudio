@@ -8,6 +8,8 @@ import { Spinner } from '@claudio/ui/components/Spinner';
 import { useToast } from '@claudio/ui/components/Toast';
 import { timeAgo } from '@claudio/ui/lib/format';
 import { canSyncAgain, issueChipText, SYNC_TONE, trackerWords } from '../../../lib/trackers';
+import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
+import { useSharedProject, useTrackerSync } from '../../../lib/api/sharing';
 
 /** An issue's sync state as a dot and a word; the word is what says it, the colour only agrees. */
 export function SyncMark({ state }: { state: IssueSyncState }) {
@@ -21,6 +23,41 @@ export function SyncMark({ state }: { state: IssueSyncState }) {
   );
 }
 
+/**
+ * In a shared project an issue's failed sync can be a rule rather than a fault (decisions 11.4 B and
+ * 11.5 B): a link outside the syncing member's scope is said neutrally, "sin sincronizar: fuera del
+ * alcance de Ana", and a call limit in the warn tone, "límite de llamadas"; every other state as ever.
+ */
+export function SharedSyncMark({ issue, owner }: { issue: Pick<IssueRef, 'syncState' | 'syncReason'>; owner: string | null }) {
+  const { t } = useTranslation('sharedWork');
+  if (issue.syncState === 'failed' && issue.syncReason === 'forbidden')
+    return (
+      <span className="iss-sync is-neutral" data-testid="iss-sync-forbidden">
+        {owner ? t('chips.forbidden', { name: owner }) : t('chips.forbiddenNobody')}
+      </span>
+    );
+  if (issue.syncState === 'failed' && issue.syncReason === 'rate-limited')
+    return (
+      <span className="iss-sync is-warn" data-testid="iss-sync-rate-limited">
+        <i className="iss-dot" aria-hidden />
+        {t('chips.rateLimited')}
+      </span>
+    );
+  return <SyncMark state={issue.syncState} />;
+}
+
+/** Who syncs a shared project's tracker, as a chip names them; null for a project that is not shared */
+function useSyncOwnerName(projectId: string | undefined, tracker: IssueRef['tracker'] | undefined): { shared: boolean; owner: string | null } {
+  const { t } = useTranslation('sharedWork');
+  const running = isEnrolled(useMeshStatus().data);
+  const shared = useSharedProject(projectId ?? null, running && projectId !== undefined);
+  const sync = useTrackerSync(projectId ?? '', Boolean(shared) && tracker !== undefined).data;
+  if (!shared) return { shared: false, owner: null };
+  const owner = sync?.owners.find((o) => o.tracker === tracker && o.device !== null);
+  if (!owner) return { shared: true, owner: null };
+  return { shared: true, owner: owner.me ? t('board.you') : (owner.personName ?? null) };
+}
+
 /** The issues of the item grouped by tracker, in the order they were linked. */
 function byTracker(issues: readonly IssueRef[]): Array<[IssueRef['tracker'], IssueRef[]]> {
   const groups = new Map<IssueRef['tracker'], IssueRef[]>();
@@ -32,9 +69,10 @@ function byTracker(issues: readonly IssueRef[]): Array<[IssueRef['tracker'], Iss
  * One chip per issue under the title: its key in mono, where its sync stands and a link to the
  * tracker. The title of an issue is a stranger's text and never goes into the chip.
  */
-export function IssueChips({ item }: { item: Pick<WorkItemDetail, 'issues'> }) {
+export function IssueChips({ item }: { item: Pick<WorkItemDetail, 'issues'> & { projectId?: string } }) {
   const { t } = useTranslation('issues');
   const issues = item.issues ?? [];
+  const sync = useSyncOwnerName(item.projectId, issues[0]?.tracker);
   if (issues.length === 0) return null;
   return (
     <ul className="iss-chips" aria-label={t('chip.label')}>
@@ -45,7 +83,7 @@ export function IssueChips({ item }: { item: Pick<WorkItemDetail, 'issues'> }) {
         const inner = (
           <>
             <b className="iss-key">{issueChipText(issue)}</b>{' '}
-            <SyncMark state={issue.syncState} />
+            {sync.shared ? <SharedSyncMark issue={issue} owner={sync.owner} /> : <SyncMark state={issue.syncState} />}
             {issue.url && <ExternalLink {...ICON_SM} aria-hidden />}
           </>
         );

@@ -1,0 +1,556 @@
+/* ==========================================================================
+   Members and invites of a shared project (docs/mesh-members-screen.md; decisions 8.1–8.7 and 9.5 in
+   docs/design-system/mesh-previews/decisions.md): the project's Personas tab, the invite dialog, the
+   join page and the request code. Nothing here is an agent working, so no --live, no loop and no
+   energy border. People are round (PersonMark); the person's own mark is one of the screen's two
+   gradient surfaces, its primary action the other. Status colours always sit beside a word.
+   ========================================================================== */
+
+/* ---------- The Personas tab ---------- */
+.people-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  max-width: 760px;
+  container-type: inline-size;
+}
+
+.people-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.people-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.people-title {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-title);
+}
+
+.people-count {
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.people-note {
+  margin: 0;
+}
+
+/* One card, its rows split by a hairline: a person, their facts, their role */
+.people-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+  gap: 0;
+}
+
+.people-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.people-list > .people-row:first-child {
+  border-top: 0;
+}
+
+.people-who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* A name is a name, not a heading: the token weight, never the browser's bold */
+.people-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-strong);
+}
+
+.people-you {
+  color: var(--fg-3);
+  font-weight: var(--fw-regular);
+}
+
+.people-facts {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.people-role {
+  flex: none;
+  color: var(--fg-2);
+}
+
+/* The role as a select (decision 8.6 A): the select's own look, sized to its longest word. Two
+   classes: the controls' stylesheet loads later and gives a trigger its field's whole width */
+.select-trigger.people-role-trigger {
+  flex: none;
+  width: auto;
+  min-width: 120px;
+}
+
+/* An invite waiting to be redeemed: the same row, quieter */
+.people-row.is-invited .people-name {
+  color: var(--fg-2);
+  font-weight: var(--fw-regular);
+}
+
+.people-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.people-where > svg {
+  flex: none;
+}
+
+.people-leave {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.people-share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.people-share-reason {
+  max-width: 44ch;
+  margin: 0;
+  text-align: center;
+}
+
+/* A refusal or a warning in words, in reserved space so the layout never jumps */
+.people-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.people-problem.is-empty {
+  min-height: var(--lh-small);
+}
+
+.people-problem > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.people-problem.tone-warn {
+  color: var(--warn);
+}
+
+.people-problem.tone-bad {
+  color: var(--bad);
+}
+
+/* ---------- Aprobación de decisiones (decision 9.5 C) ---------- */
+.people-rule {
+  gap: 12px;
+}
+
+.people-rule .card-head h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-title);
+}
+
+.people-rule-read > p {
+  margin: 0;
+}
+
+.people-rule-read {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.people-rule-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.people-rule-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.people-rule-people {
+  display: flex;
+  align-self: stretch;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people-rule-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.people-rule-person > .people-name {
+  flex: 1 1 auto;
+  font-weight: var(--fw-regular);
+}
+
+.people-rule-required {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The value keeps its digits where the label beside it is long (a phone) */
+.people-rule-required .number-input {
+  flex: none;
+}
+
+.people-rule-required .number-input input {
+  min-width: 44px;
+}
+
+/* What waits for approvals, in the idle colour with its word */
+.people-rule-waiting {
+  color: var(--idle);
+  font-size: var(--fs-small);
+}
+
+.people-rule-required-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.people-rule-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ---------- Invitar (decisions 8.2 C and 8.3 C) ---------- */
+.people-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.people-invite-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.people-code-input {
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.people-invite-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.people-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.people-ticket-note {
+  margin: 0;
+}
+
+.people-ticket-panel {
+  min-width: 0;
+}
+
+/* The ticket is long text the person carries elsewhere: a sunken block, every character visible */
+.people-ticket-text {
+  max-height: 168px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.people-ticket-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.people-ticket-qr .qr {
+  width: min(240px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.people-ticket-qr > p {
+  margin: 0;
+}
+
+.people-ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Unirse a un proyecto compartido (decisions 8.4 C and 8.5 B) ---------- */
+.join-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 680px;
+}
+
+.join-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  min-height: 32px;
+}
+
+.join-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.join-card .card-head h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-title);
+}
+
+.join-card > p {
+  margin: 0;
+}
+
+.join-code {
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.join-request-code {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.join-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.join-project {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.join-project-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.join-project-name {
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+
+.join-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Two figures the person decides on: how many of their items join, how long the invite lasts */
+.join-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.join-figure {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+
+.join-figure > dd {
+  margin: 0;
+}
+
+.join-figure-value {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.join-items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.join-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.join-items > .join-item:first-child {
+  border-top: 0;
+}
+
+.join-item-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.join-item-more {
+  padding-top: 6px;
+}
+
+/* ---------- Tú: the whole person id, copied (decision 8.2 C) ---------- */
+.me-person-id-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* A narrow tab: the role and the stepper go under their words, which keep a whole line */
+@container (max-width: 360px) {
+  .people-row {
+    flex-wrap: wrap;
+  }
+
+  .people-row > .people-who {
+    flex-basis: calc(100% - 42px);
+  }
+
+  /* The choices stack, as the Compartir tab's do: each a whole 44 px row, never cut */
+  .people-rule-field .segmented {
+    display: grid;
+    grid-auto-flow: row;
+    align-self: stretch;
+    overflow: visible;
+  }
+
+  .people-rule-field .segmented .segment {
+    min-height: var(--touch);
+  }
+
+  .people-row > .people-role,
+  .people-row > .people-role-trigger,
+  .people-row > .btn {
+    margin-inline-start: 42px;
+  }
+
+  .people-rule-required {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ---------- Phone: 44 px targets, 16 px fields ---------- */
+@media (max-width: 900px) {
+  .people-row {
+    min-height: var(--touch);
+  }
+
+  .select-trigger.people-role-trigger,
+  .people-rule-person,
+  .join-back {
+    min-height: var(--touch);
+  }
+
+  .people-code-input,
+  .join-code,
+  .people-invite input {
+    font-size: var(--fs-input);
+  }
+
+  .join-actions > .btn,
+  .people-ticket-actions > .btn {
+    min-height: var(--touch);
+  }
+}

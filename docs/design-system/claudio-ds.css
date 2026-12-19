@@ -3175,3 +3175,58 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .sign-words { display: flex; flex-direction: column; gap: 6px; }
 .sign-name { font-weight: var(--fw-strong); }
 .sign-key { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: var(--fs-small); }
+
+/* ---------- A shared project's board (mesh-shared-board.md; decisions 6.1 C, 6.2 B, 6.3 C, 6.8 A) ---------- */
+/* "compartido" beside the project: quiet, never a badge */
+.shared-mark { display: inline-flex; align-items: center; gap: 3px; color: var(--fg-3); font-size: var(--fs-small); white-space: nowrap; }
+/* The first assignee and "+n"; a 44 px target on a phone row */
+.shared-assignees { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.shared-assignees-more { color: var(--fg-2); font-size: var(--fs-small); }
+.workitem-mrow .shared-assignees { min-width: 44px; min-height: 44px; justify-content: flex-end; }
+/* Someone else's claim: the second, smaller line under the strip; presence is a word with a still dot */
+.shared-claim { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: var(--fg-2); font-size: var(--fs-small); }
+.shared-presence-word { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); }
+.shared-presence-word.is-online { color: var(--ok); }
+.shared-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: currentColor; }
+.shared-board-person { margin-left: -4px; border-radius: var(--radius-pill); box-shadow: 0 0 0 2px var(--bg); opacity: 0.55; }
+.shared-board-person.is-online { opacity: 1; }
+.shared-readonly { display: flex; align-items: center; gap: 8px; color: var(--fg-2); font-size: var(--fs-small); }
+
+/* ---------- Settings → Compartir, and who syncs each tracker (decisions 6.4 A, 6.5 C, 11.1 B–11.5 B) ---------- */
+.shared-section { display: flex; flex-direction: column; gap: 14px; }
+.shared-field { display: flex; flex-direction: column; gap: 6px; }
+.shared-field-label { color: var(--fg-2); font-size: var(--fs-small); }
+.shared-intake-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.shared-tracker-row { display: flex; align-items: center; gap: 12px; min-height: 44px; flex-wrap: wrap; }
+.shared-tracker-row + .shared-tracker-row { border-top: 1px solid var(--line); }
+.shared-tracker-stale { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); }
+.shared-rate-line { display: flex; gap: 8px; color: var(--warn); font-size: var(--fs-small); }
+.iss-sync.is-neutral { color: var(--fg-2); }
+.iss-sync.is-warn { color: var(--warn); }
+
+/* ---------- Members and invites (mesh-members-screen.md; decisions 8.1–8.7, 9.5 C) ---------- */
+.people-list { display: flex; flex-direction: column; margin: 0; padding: 0 14px; list-style: none; }
+.people-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 56px; padding: 10px 0; border-top: 1px solid var(--line); }
+.people-list > .people-row:first-child { border-top: 0; }
+.people-name { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-strong); }
+.people-you { color: var(--fg-3); font-weight: var(--fw-regular); }
+.select-trigger.people-role-trigger { flex: none; width: auto; min-width: 120px; }
+.people-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-small); }
+.people-problem.tone-warn { color: var(--warn); }
+.people-problem.tone-bad { color: var(--bad); }
+.people-rule-waiting { color: var(--idle); font-size: var(--fs-small); }
+.people-ticket-text { max-height: 168px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: var(--r); background: var(--bg-1); overflow-wrap: anywhere; user-select: all; }
+.join-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 680px; }
+.join-figure-value { font-size: var(--fs-title); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
+
+/* ---------- Messages across devices and people (mesh-agent-card.md; decisions 10.1–10.7) ---------- */
+.agent-msg.is-teammate { border-left-style: dashed; }
+.agent-msg-mark { display: inline-flex; flex: none; }
+.agent-msg-of { color: var(--fg-2); }
+.agent-msg-delivery { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-2); white-space: nowrap; }
+.agent-msg-delivery.tone-ok { color: var(--ok); }
+.chat-part-of-claim, .composer-claim { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-2); }
+.composer-claim { flex: 0 0 auto; min-height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-full); font-size: var(--fs-small); }
+.chat-waiting-icon { color: var(--idle); }
+.crow-waiting { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-full); background: var(--idle-soft); color: var(--idle); font-variant-numeric: tabular-nums; }
+.me-wake-item { display: flex; align-items: center; gap: 12px; min-height: 48px; }

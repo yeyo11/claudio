@@ -304,5 +304,38 @@
     "wrong-wrap-key": "This device's vault cannot open your personal key.",
     "too-many-pending": "Too many signatures wait already: answer them first.",
     "timeout": "Your devices took too long to answer."
+  },
+  "wake": {
+    "title": "Who wakes my agents",
+    "body": "A message from another member's agent starts a turn in your chat only when this allows it; otherwise it waits in the chat.",
+    "loading": "Loading…",
+    "rowLabel": "{{project}}: {{rule}}. Change",
+    "editTitle": "Waking my agents in {{project}}",
+    "who": "Who may wake my agents",
+    "mode": {
+      "off": "Nobody",
+      "members": "The members",
+      "listed": "Some people"
+    },
+    "people": "People who may wake them",
+    "noMembers": "Nobody else is a member yet.",
+    "dailyCap": "Wakes a day",
+    "dailyCapHint": "After that, they wait until tomorrow",
+    "interval": "Between two wakes, at least",
+    "intervalHint": "In minutes",
+    "intervalLabel": "Minutes between two wakes, at least",
+    "quotaGuard": "Do not wake with the quota above {{percent}}",
+    "allowBypass": "Allow in chats with <mono>bypassPermissions</mono>",
+    "save": "Save",
+    "saving": "Saving…",
+    "failed": "The rule was not saved",
+    "summary": {
+      "off": "Nobody",
+      "members": "The members",
+      "nobodyListed": "Nobody chosen",
+      "perDay": "{{n}} a day",
+      "andMore_one": "{{name}} and {{n}} more",
+      "andMore_other": "{{name}} and {{n}} more"
+    }
   }
 }

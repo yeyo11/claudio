@@ -1,0 +1,114 @@
+{
+  "settings": {
+    "panes": "Secciones de los ajustes",
+    "general": "General",
+    "share": "Compartir"
+  },
+  "intake": {
+    "when": "Cuando me llega una tarea",
+    "mode": {
+      "manual": "A mano",
+      "flow": "Con el flujo",
+      "agent": "Con un agente"
+    },
+    "thisDevice": "{{name}} (este dispositivo)",
+    "agent": "Agente",
+    "agentPick": "Elegir un agente",
+    "noAgents": "No hay agentes en este proyecto",
+    "device": "En",
+    "devicePick": "Elegir un dispositivo",
+    "joinedTitle": "Te has unido a {{name}}",
+    "joinedLead": "¿Cómo quieres que te lleguen sus tareas? Lo puedes cambiar luego en Ajustes · Compartir.",
+    "later": "Más tarde",
+    "save": "Guardar",
+    "mineTitle": "Mi entrada",
+    "saveMine": "Guardar mi entrada",
+    "means": {
+      "manual": "Te espera en Para ti hasta que la empieces.",
+      "flow": "La recoge el flujo del proyecto según su columna, como tus propias tareas.",
+      "agent": "Se abre un chat con ese agente, en el dispositivo que elijas."
+    }
+  },
+  "policy": {
+    "title": "Política de entrada",
+    "removed": "Ya no eres miembro: nada de lo que cambies aquí cuenta.",
+    "nobodyElse": "Aún no hay más miembros.",
+    "ownerOnly": "Solo la cambia {{owner}}, la persona propietaria.",
+    "create": "Quién puede crear tareas",
+    "createMembers": "Los miembros",
+    "createOwner": "Solo yo",
+    "somePeople": "Algunas personas",
+    "arrival": "Al llegar, se asigna a",
+    "arrivalNobody": "Nadie",
+    "arrivalCreator": "Quien la crea",
+    "agents": "Los agentes de los miembros también pueden crear",
+    "save": "Guardar política",
+    "createMeans": {
+      "members": "Cualquiera que escriba en el proyecto añade tareas.",
+      "owner": "Solo tú añades tareas: las nuevas de los demás no cuentan.",
+      "people": "Tú y las personas que elijas añadís tareas."
+    },
+    "arrivalMeans": {
+      "nobody": "Una tarea nueva llega sin nadie asignado.",
+      "creator": "Una tarea nueva llega asignada a quien la crea.",
+      "people": "Una tarea nueva llega asignada a las personas que elijas."
+    }
+  },
+  "errors": {
+    "mesh-unavailable": "Tus dispositivos no están disponibles ahora: vuelve a intentarlo cuando lo estén.",
+    "mesh-not-owner": "Solo la persona propietaria del proyecto compartido cambia esto.",
+    "not-shared": "Este proyecto ya no está compartido.",
+    "unread": "El proyecto compartido aún no se ha leído: vuelve a intentarlo en un momento.",
+    "starting": "La sincronización de trackers aún está arrancando: vuelve a intentarlo en un momento.",
+    "not-sync-owner": "El dispositivo de otro miembro sincroniza este tracker.",
+    "sync-held": "Otro miembro sincroniza este tracker con otro alcance o instancia: solo la persona propietaria del proyecto compartido puede moverlo.",
+    "no-tracker": "Este dispositivo no tiene un tracker configurado y activado para el proyecto, así que no puede sincronizarlo.",
+    "viewer": "Solo puedes leer este proyecto compartido."
+  },
+  "board": {
+    "you": "Tú",
+    "someone": "Un miembro",
+    "shared": "compartido",
+    "sharedTitle": "Proyecto compartido: otras personas también trabajan en él",
+    "assignedTo": "Asignada a {{names}}",
+    "more": "+{{count}}",
+    "claim": "{{name}} tiene la reserva",
+    "online": "en línea",
+    "offline": "sin conexión",
+    "onlineCount_one": "{{names}} en línea",
+    "onlineCount_other": "{{count}} en línea: {{names}}",
+    "nobodyOnline": "nadie más en línea",
+    "readOnly": {
+      "removed": "{{owner}} te ha quitado de este proyecto compartido: tus tareas siguen, pero nada de lo que cambies cuenta.",
+      "viewer": "Solo puedes leer este proyecto compartido: {{owner}} te ha hecho lector.",
+      "meshOff": "Tus dispositivos no están disponibles: este tablero compartido no puede cambiar hasta que lo estén."
+    },
+    "filter": "Compartidos con otros",
+    "youObject": "ti"
+  },
+  "trackers": {
+    "title": "Sincronización de trackers",
+    "nobody": "Nadie lo sincroniza",
+    "syncs": "Sincroniza",
+    "thisDevice": "este dispositivo",
+    "since": "desde {{when}}",
+    "stale": "sin noticias desde hace {{count}} h",
+    "staleNever": "sin noticias",
+    "rateLimited_one": "{{count}} issue espera: se ha llegado al límite de llamadas de esta hora.",
+    "rateLimited_other": "{{count}} issues esperan: se ha llegado al límite de llamadas de esta hora.",
+    "rateLimitedOf_one": "{{count}} issue espera: la cuenta de {{name}} ha llegado al límite de llamadas de esta hora.",
+    "rateLimitedOf_other": "{{count}} issues esperan: la cuenta de {{name}} ha llegado al límite de llamadas de esta hora.",
+    "none": "El proyecto no tiene ningún tracker que sincronice un miembro."
+  },
+  "chips": {
+    "forbidden": "sin sincronizar: fuera del alcance de {{name}}",
+    "forbiddenNobody": "sin sincronizar: fuera del alcance de quien sincroniza",
+    "rateLimited": "límite de llamadas"
+  },
+  "refused": {
+    "title": "Este proyecto lo sincroniza {{name}} desde {{device}}",
+    "titleSomeone": "Este proyecto lo sincroniza el dispositivo de otro miembro",
+    "body": "Solo su dispositivo importa y actualiza issues de {{tracker}}.",
+    "take": "Encargarme yo de la sincronización"
+  }
+}

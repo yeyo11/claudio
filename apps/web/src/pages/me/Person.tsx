@@ -8,7 +8,7 @@ import { Dialog } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { PersonMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
-import { ErrorBox, Field } from '@claudio/ui/components/ui';
+import { CopyButton, ErrorBox, Field } from '@claudio/ui/components/ui';
 import { formatList } from '@claudio/ui/lib/format';
 import { meApi } from '../../lib/api/me';
 import { WaitLabel, waitStates } from './WaitLabel';
@@ -20,6 +20,7 @@ export const shortPerson = (person: string): string => person.slice(0, 8);
 /** Who the person is, and whether this device holds their key (and, if not, which devices do) */
 export function PersonCard({ identity, holders }: { identity: MeshIdentity; holders: string[] }) {
   const { t } = useTranslation('me');
+  const { t: tSharing } = useTranslation('sharing');
   const person = identity.person ?? '';
   const name = identity.personName ?? '';
   return (
@@ -28,11 +29,15 @@ export function PersonCard({ identity, holders }: { identity: MeshIdentity; hold
         <PersonMark person={person} name={name} size={40} me />
         <span className="me-person-who">
           <span className="me-person-name">{name}</span>
-          <Tooltip content={person}>
-            <span className="mono small muted me-person-id" tabIndex={0}>
-              {shortPerson(person)}
-            </span>
-          </Tooltip>
+          <span className="me-person-id-row">
+            <Tooltip content={person}>
+              <span className="mono small muted me-person-id" tabIndex={0}>
+                {shortPerson(person)}
+              </span>
+            </Tooltip>
+            {/* What someone who shares a project with this person needs (decision 8.2 C): the whole id */}
+            {person && <CopyButton text={person} label={tSharing('personId.copy')} className="me-person-id-copy" />}
+          </span>
         </span>
       </div>
       {identity.holdsPersonKey ? (

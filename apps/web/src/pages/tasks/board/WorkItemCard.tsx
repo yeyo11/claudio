@@ -15,17 +15,21 @@ import type { LiveSources } from './LiveLine';
 import { openBlockers, type NotSelectable } from './model';
 import { BounceFact, useStripRuns } from './team';
 import { WorkItemStrip } from './WorkItemStrip';
+import { ClaimLines, SharedAssignees, SharedMark, useSharedBoard } from './shared';
 
 const FACT = { size: 12, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 /** Who an item is assigned to: the person as a round monogram, a team role as its squircle. */
-export function Assignee({ item }: { item: Pick<WorkItem, 'assignee'> }) {
+export function Assignee({ item }: { item: Pick<WorkItem, 'assignee' | 'assignees' | 'projectId'> }) {
   const { t } = useTranslation('tasks');
   const roleName = useRoleName();
+  const shared = useSharedBoard().projects.get(item.projectId);
   const who = item.assignee;
   if (!who) return null;
+  // A shared project's people are told apart by their marks; the first one and how many more (6.1 C)
+  if (shared && item.assignees.some((a) => a.kind === 'person')) return <SharedAssignees item={item} shared={shared} />;
   if (who.kind === 'role') return <RoleAvatar role={who.role} size="sm" label={t('card.assignedTo', { role: roleName(who.role) })} />;
   const name = t('toolbar.person');
   const said = t('card.assignedToYou');
@@ -147,7 +151,7 @@ export function CardContext({
   trailing,
   phone = false,
 }: {
-  item: Pick<WorkItem, 'id' | 'type' | 'epic' | 'labels'>;
+  item: Pick<WorkItem, 'id' | 'type' | 'epic' | 'labels'> & { projectId?: string };
   project?: string | undefined;
   trailing?: ReactNode;
   /** A phone row names the project by its monogram, as MobileTareasTodos does */
@@ -157,7 +161,8 @@ export function CardContext({
   const labels = item.type === 'epic' ? [] : item.labels;
   const epic = item.type === 'epic' ? null : item.epic;
   const decided = useVisibleDecisions('work_item').get(item.id);
-  if (!project && !epic && labels.length === 0 && !trailing && !decided) return null;
+  const shared = useSharedBoard().projects.has(item.projectId ?? '');
+  if (!project && !epic && labels.length === 0 && !trailing && !decided && !shared) return null;
   return (
     <div className="workitem-context">
       {project && (
@@ -167,6 +172,7 @@ export function CardContext({
           <span className="ellipsis">{project}</span>
         </span>
       )}
+      {shared && <SharedMark />}
       {epic && (
         <span className="workitem-epic is-bare" style={{ '--hue': nameHue(epic.id) } as CSSProperties}>
           {epic.title}
@@ -344,6 +350,7 @@ export function WorkItemCard({
             </div>
           )}
           <WorkItemStrip item={item} strip={strip} sources={live} />
+          <ClaimLines item={item} />
         </>
       )}
     </div>

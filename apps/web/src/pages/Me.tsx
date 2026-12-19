@@ -11,6 +11,7 @@ import { DevicesCard, RenameDialog, RevokeDialog } from './me/DevicesCard';
 import { LinkDialog } from './me/LinkDialog';
 import { PersonCard, RecoveryCard, RecoveryDialog } from './me/Person';
 import { ProfileCard } from './me/ProfileCard';
+import { WakeCard } from './me/WakeCard';
 import { EnrollingView, LostView, MeshOffNote, StartView } from './me/Start';
 
 /**
@@ -152,6 +153,7 @@ function EnrolledView({ identity, recoveryAsked, onRecoveryDone }: { identity: M
             onApprove={(device) => setOpen({ kind: 'link', device })}
           />
           <ProfileCard profile={profile.data} error={profile.error} noKey={!identity.holdsProfileKey} thisDevice={thisDevice} />
+          <WakeCard />
         </div>
         <div className="me-column me-column-side">
           <PersonCard identity={identity} holders={keyHolders(list ?? [])} />

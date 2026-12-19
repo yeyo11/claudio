@@ -304,5 +304,38 @@
     "wrong-wrap-key": "El almacén de este dispositivo no puede abrir tu clave personal.",
     "too-many-pending": "Ya esperan demasiadas firmas: respóndelas antes.",
     "timeout": "Tus dispositivos han tardado demasiado en responder."
+  },
+  "wake": {
+    "title": "Quién despierta a mis agentes",
+    "body": "Un mensaje del agente de otro miembro empieza un turno en tu chat solo cuando esto lo permite; si no, espera en el chat.",
+    "loading": "Cargando…",
+    "rowLabel": "{{project}}: {{rule}}. Cambiar",
+    "editTitle": "Despertar a mis agentes en {{project}}",
+    "who": "Quién puede despertar a mis agentes",
+    "mode": {
+      "off": "Nadie",
+      "members": "Los miembros",
+      "listed": "Algunas personas"
+    },
+    "people": "Personas que pueden despertarlos",
+    "noMembers": "Todavía no hay más miembros.",
+    "dailyCap": "Despertares al día",
+    "dailyCapHint": "Después, esperan a mañana",
+    "interval": "Entre dos despertares, al menos",
+    "intervalHint": "En minutos",
+    "intervalLabel": "Minutos entre dos despertares, al menos",
+    "quotaGuard": "No despertar con la cuota por encima de {{percent}}",
+    "allowBypass": "Permitir en chats con <mono>bypassPermissions</mono>",
+    "save": "Guardar",
+    "saving": "Guardando…",
+    "failed": "No se ha guardado la regla",
+    "summary": {
+      "off": "Nadie",
+      "members": "Los miembros",
+      "nobodyListed": "Nadie elegido",
+      "perDay": "{{n}} al día",
+      "andMore_one": "{{name}} y {{n}} más",
+      "andMore_other": "{{name}} y {{n}} más"
+    }
   }
 }

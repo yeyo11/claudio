@@ -364,5 +364,30 @@
     "cancelFailed": "No se ha podido cancelar: {{error}}",
     "show": "Mostrar los turnos programados",
     "hide": "Ocultar los turnos programados"
+  },
+  "mesh": {
+    "claim": {
+      "someone": "Alguien",
+      "holds": "{{person}} tiene la reserva",
+      "holdsOf": "{{person}} tiene la reserva de {{key}}",
+      "yours": "Otro chat tuyo tiene la reserva",
+      "yoursOf": "Otro chat tuyo tiene la reserva de {{key}}"
+    },
+    "waiting": {
+      "title": "Mensajes que esperan",
+      "count_one": "{{n}} mensaje espera",
+      "count_other": "{{n}} mensajes esperan",
+      "see": "Ver",
+      "show": "Mostrar los mensajes que esperan",
+      "hide": "Ocultar los mensajes que esperan",
+      "agentOf": "{{agent}} de {{person}}",
+      "rule": "No despiertan a tu agente hasta que tu regla lo permita.",
+      "change": "Cambiar quién despierta a mis agentes",
+      "row_one": "{{n}} espera",
+      "row_other": "{{n}} esperan",
+      "rowLabel_one": "{{n}} mensaje de otro agente espera",
+      "rowLabel_other": "{{n}} mensajes de otros agentes esperan",
+      "hideWord": "Ocultar"
+    }
   }
 }

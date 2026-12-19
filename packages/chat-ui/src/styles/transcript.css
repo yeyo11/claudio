@@ -1682,6 +1682,62 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A message that crossed a device or a person (docs/mesh-agent-card.md). Another person's agent keeps
+ * the agents' violet, dashed (decision 10.2 A): the colour still says "an agent", the dash says "not
+ * one of mine". The marks lead their end of the head; the delivery word ends a sent one's head.
+ */
+.agent-msg.is-teammate {
+  border-left-style: dashed;
+}
+
+.agent-msg-mark {
+  display: inline-flex;
+  flex: none;
+  border-radius: var(--radius-sm);
+}
+
+.agent-msg-mark:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.agent-msg-of {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-msg-head > .member-word {
+  flex: none;
+}
+
+.agent-msg-sep {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.agent-msg-delivery {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.agent-msg-delivery > svg {
+  flex: none;
+}
+
+.agent-msg-delivery.tone-ok {
+  color: var(--ok);
+}
+
 .agent-msg-body {
   min-width: 0;
   font-size: var(--fs-body);

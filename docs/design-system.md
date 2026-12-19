@@ -2385,6 +2385,108 @@ restyles what exists. Classes: `.device-mark`, `.monogram-glyph`, `.person-mark`
   weight), the key line (`.sign-key`), the countdown, Rechazar and a confirm button named after the
   act (Revocar in the danger style).
 
+### A shared project's board, its Compartir tab and who syncs its trackers
+
+Decided in the mesh design round (decisions 6.1–6.8 and 11.1–11.5 in
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the screens are
+[mesh-shared-board.md](mesh-shared-board.md). They restyle the board's card and the settings' cards;
+classes in `shared-work.css` and `claudio-ds.css`: `.shared-mark`, `.shared-assignees`,
+`.shared-claims` / `.shared-claim`, `.shared-presence-word`, `.shared-board-presence`,
+`.shared-readonly`, `.shared-filter`, `.shared-section`, `.shared-field`, `.shared-tracker-row`,
+`.shared-tracker-stale`, `.shared-rate-line`, `.shared-sync-refused`, and the chip tones
+`.iss-sync.is-neutral` / `.is-warn`.
+
+- **Several assignees** (6.1 C): the first person's round `PersonMark` and "+n" in `--fg-2`
+  (`.shared-assignees`); every name in the tooltip and the accessible name ("Asignada a ti, Ana y
+  Rubén"). On a phone row the stack is a 44 px target. Roles stay squircles.
+- **"compartido"** (6.3 C): a link glyph and the word, `--fg-3`, small, beside the project on every card
+  of a shared project (`.shared-mark`), never a badge. "Compartidos con otros" is a toggle `.chip`
+  (`aria-pressed`) after the facet chips on All projects; on a phone it sits under the search.
+- **Who else works on it** (6.2 B, 6.8 A): a second, smaller line under the live strip
+  (`.shared-claim`): the holder's round mark, "Ana tiene la reserva", the presence word and how long; a
+  narrow column wraps it, and who holds the item is never cut. Presence is a word with a still dot (`.shared-presence-word`, ok when online, `--fg-3`
+  otherwise): nothing on the board moves for a person, only for an agent working. The person's own
+  claims are not repeated: the live strip says them.
+- **The board's head** of a shared project names who of the others is online (`.shared-board-presence`:
+  "compartido", up to four round marks, dimmed while offline, and "Ana en línea").
+- **Read only** (`.shared-readonly`): a viewer, a removed member and a board whose mesh is off get one
+  quiet line saying why, above the columns; never an alert, since nothing failed.
+- **Settings → Compartir** (6.4 A, 6.5 C, 11.1 B): a shared project's settings are two tabs, General
+  (as before) and Compartir. Under each choice a line in `--fg-2` says what it does
+  (`.shared-consequence`), and in a tab narrower than 480 px the choices stack as 44 px rows. Compartir holds three `.card.shared-section`s: Política de entrada
+  (segmented controls and a switch; a member sees it disabled with "Solo la cambia Ana, la persona
+  propietaria"), Mi entrada (A mano · Con el flujo · Con un agente, then the agent and the device that
+  acts, side by side until the tab is narrower than 520 px), and Sincronización de trackers. "Algunas
+  personas" opens a row of pressed chips with each member's mark. The agent intake says nothing of the
+  permission mode (6.6). Mi entrada is also the dialog asked right after joining ("Te has unido a
+  claudio", Más tarde · Guardar).
+- **Who syncs a tracker** (11.1 B, 11.3 A): one 44 px row per tracker (`.shared-tracker-row`): the
+  tracker, a sync glyph, the person's mark and name, the device's mark and name, "desde hace 3 h"; "Tú ·
+  este dispositivo"; or "Nadie lo sincroniza". An owner gone quiet is a warn icon and "sin noticias
+  desde hace 26 h" (`.shared-tracker-stale`), in hours.
+- **Taking the sync over** (11.2 B) is offered only where an import was refused: a `.callout` in the
+  import dialog, "Este proyecto lo sincroniza Ana desde PC-Rati", what that means, and "Encargarme yo de
+  la sincronización".
+- **An issue chip of a shared item** (11.4 B, 11.5 B): a link outside the syncing member's scope is
+  neutral, `--fg-2` and no dot, "sin sincronizar: fuera del alcance de Ana" (`.iss-sync.is-neutral`); a
+  call limit is warn with its dot, "límite de llamadas" (`.iss-sync.is-warn`), and the Compartir tab
+  adds a warn line naming whose account reached it (`.shared-rate-line`).
+
+### Members and invites: the Personas tab, the invite dialog and joining
+
+Decided in the mesh design round (8.1–8.7 and 9.5 in
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the screens are
+[mesh-members-screen.md](mesh-members-screen.md). Classes in `apps/web/src/styles/sharing.css` and
+`claudio-ds.css`: `.people-page`, `.people-list` / `.people-row`, `.people-role-trigger`,
+`.people-problem`, `.people-rule*`, `.people-invite*`, `.people-ticket*`, `.join-*`.
+
+- **The Personas tab** (8.1 B): the people in one card of rows split by a hairline
+  (`.people-row`, 56 px, 44 on a phone): the round `PersonMark` (the person's own on the gradient), the
+  name in `--fw-strong` with "(tú)" quiet, the facts in `--fs-small` muted, and the role at the end.
+  "Invitar" is the zone's one primary. Nothing on it moves.
+- **Roles** (8.6 A): the owner's role select is the controls' `.select-trigger` sized to its word
+  (`.select-trigger.people-role-trigger`), its menu Miembro · Lector and "Quitar del proyecto" in the
+  danger style at its foot. Everyone else reads the role as a word. Former members are not listed (8.7 B).
+- **A refusal or a warning** (`.people-problem`) is words with their tone (`.tone-warn`, `.tone-bad`)
+  in space reserved under the control (`.is-empty`), never a toast for a field.
+- **The approval rule** (9.5 C, `.people-rule`): a card under the people with a segmented "Quién aprueba"
+  and the approvals needed as a compact `NumberInput`; a rule nobody could meet is a warn line before it
+  is saved; what waits for approvals is a word in `--idle`.
+- **The invite dialog** (8.2 C, 8.3 C): two tabs, "Pegar su petición" and "Pegar su id de persona"; the
+  code and the id are literals, in mono, 16 px on a phone. The ticket is a sunken mono block
+  (`.people-ticket-text`, every character visible, selectable at once) or a QR on white, with "Copiar"
+  and, where the browser has one, "Compartir…".
+- **Joining** (8.4 C, 8.5 B): a page of its own (`.join-page`, at most 680 wide): the project, whom it
+  is from, the checkout (a path, mono), two figures in `--fs-title` tabular, the person's items that will
+  be shared in an `alert-warn` and listed with their keys, and Cancelar · Unirme. On Projects, "Unirse a
+  un proyecto compartido" is a plain button beside the primary New project.
+
+### Messages across devices and people, claims and waiting messages in a chat
+
+Decided in the mesh design round (10.1–10.7); the screens are [mesh-agent-card.md](mesh-agent-card.md).
+They restyle the agent message card and the scheduled turns' fold; classes in
+`packages/chat-ui/src/styles/transcript.css`, `chat.css`, `chats.css`, `apps/web/src/styles/me.css` and
+`claudio-ds.css`.
+
+- **Another of my devices** (10.1 C): its `DeviceMark` leads the head instead of the agent glyph
+  (`.agent-msg-mark`, focusable, the device's name in its tooltip and accessible name), then the agent.
+- **Another person's agent** (10.2 A): the same violet rail, dashed (`.agent-msg.is-teammate`): the
+  colour still says "an agent", the dash "not mine". Their round mark, the agent, "de Ana"
+  (`.agent-msg-of`, muted) and `MemberWord`.
+- **Where a sent message stands** (10.3 A, 10.4 B): the last word of the head before the time
+  (`.agent-msg-delivery`), an icon and a word: "En cola · PC-Ana apagado" muted, "Entregado" in `--ok`.
+- **Someone else's claim** (10.5): advisory, so never a status colour. At the end of "Trabaja en"
+  (`.chat-part-of-claim`) and as a chip in the composer's status row (`.composer-claim`, a pill with a
+  hairline, which keeps its width while the other chips give way): their mark and "Ana tiene la
+  reserva de AGN-12".
+- **Messages that wait** (10.7 A): the scheduled turns' fold over the composer (`.chat-branches.chat-waiting`)
+  with an idle icon, how many and from whom, and "Ver" in the accent; its rows (`.chat-waiting-row`) show
+  each sender's mark, name, time and two lines of text. On the chat row, `.crow-waiting`: an icon and "2
+  esperan" on `--idle-soft`.
+- **Who wakes my agents** (10.6 C): on Tú, a card of rows (`.me-wake-item`): the project and a select
+  trigger that says the rule ("Los miembros · 20 al día") and opens its editor, a `Dialog` (a `Sheet` on
+  a phone) with a segmented control, two `NumberInput`s and two switches.
+
 ## 3. Live states and motion
 
 | Situation | Pattern |

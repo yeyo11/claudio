@@ -310,6 +310,12 @@ One word each; never a second translation.
 | Member (another person, where their text reaches a transcript) | Miembro, the quiet word "· miembro" after their name |
 | What follows you (the person's profile) | Lo que te sigue |
 | Unavailable (the mesh off on this device) | No disponible |
+| My intake (what my Claudio does with an item assigned to me) | Mi entrada: "A mano", "Con el flujo", "Con un agente" |
+| Shared with others (the board's filter) | Compartidos con otros; "compartido" on a card |
+| Online / offline (a person's presence) | En línea / sin conexión |
+| Tracker sync (which member's device syncs a tracker) | Sincronización de trackers: "Sincroniza Ana · PC-Rati"; "Encargarme yo de la sincronización" |
+| Not heard from (a stale sync owner) | Sin noticias: "sin noticias desde hace 26 h" |
+| Call limit (a tracker's rate limit) | Límite de llamadas |
 
 ## Status names
 

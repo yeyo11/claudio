@@ -9,7 +9,8 @@ import { upperFirst, useAgentName, useRiskContext } from '../lib/agent';
 import { lensOf, toolHint, type ToolHint } from '../lib/tool-lens';
 import { isLeadRelay, listedAgents, readAgentEntry, readHarnessNotes, sentMessageOf, systemFolds, systemLabelKey, systemWords, type AgentEntry } from '../lib/agent-messages';
 import { withRelays, type ListedRow } from '../lib/relay-rows';
-import { AgentDirectoryScope, AgentMessageCard, LeadRelayRow, RelayRow, endName, endOf, SystemRow, useAgentDirectory, type AgentDirectory, type AgentEnd } from './AgentMessages';
+import { AgentDirectoryScope, AgentMessageCard, LeadRelayRow, RelayRow, endName, endOf, SystemRow, useAgentDirectory, useMeshDirectory, type AgentDirectory, type AgentEnd, type MeshDirectory } from './AgentMessages';
+import { MESH_SEND_TOOL, meshSentOf } from '../lib/mesh-messages';
 import { toolKindLabel } from '../lib/wire-words';
 import { editChips } from '../lib/edit-chips';
 import { holdsGuardBlock, readGuardResult, readNotices, type Notice, type NoticeKind } from '../lib/chat-notice';
@@ -337,11 +338,31 @@ function AgentEntryView({ entry, read }: { entry: TranscriptEntry; read: Exclude
       </div>
     );
   }
+  if (read.kind === 'mesh') return <MeshEntryView entry={entry} read={read} receiver={receiver} />;
   const from: AgentEnd = read.kind === 'peer' ? endOf(read.from, directory, read.fallbackName) : read.kind === 'from-lead' ? { kind: 'lead' } : { kind: 'named', name: read.plugin };
   return (
     <div data-entry-id={entry.uuid} className="msg msg-agent">
       <div className="msg-body">
         <AgentMessageCard from={from} to={receiver} body={read.body} at={entry.timestamp} handback={read.kind === 'peer' && read.handback} notes={read.notes} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A message from an agent of another device or person: the sender from Claudio's record of the chat's
+ * inbox, by the line's id, never from the envelope's header. Until the record is at hand the card says
+ * only that another agent wrote it.
+ */
+function MeshEntryView({ entry, read, receiver }: { entry: TranscriptEntry; read: Extract<AgentEntry, { kind: 'mesh' }>; receiver: AgentEnd }) {
+  const { t } = useTranslation('chat');
+  const mesh = useMeshDirectory();
+  const record = mesh?.received(read.id) ?? null;
+  const from: AgentEnd = record ? record.from : { kind: 'named', name: t('agentMessage.mesh.otherAgent') };
+  return (
+    <div data-entry-id={entry.uuid} className="msg msg-agent">
+      <div className="msg-body">
+        <AgentMessageCard from={from} to={receiver} body={record?.text ?? read.body} at={entry.timestamp} />
       </div>
     </div>
   );
@@ -442,11 +463,16 @@ export interface SubagentLink {
 }
 
 /** The row of a `SendMessage` says who it went to and what about; a `ListAgents`, how many it found. */
-function agentToolHint(call: StepCall, directory: AgentDirectory | null, t: TFunction<'chat'>): ToolHint | null {
+function agentToolHint(call: StepCall, directory: AgentDirectory | null, t: TFunction<'chat'>, mesh: MeshDirectory | null = null): ToolHint | null {
   if (call.name === 'SendMessage') {
     const sent = sentMessageOf(call.input, call.result);
     const to = endName(endOf(sent.to, directory), directory, t);
     return sent.summary ? { text: `→ ${to}`, aside: `· ${sent.summary}`, label: true } : { text: `→ ${to}`, label: true };
+  }
+  if (call.name === MESH_SEND_TOOL) {
+    const sent = meshSentOf(call.input, call.result);
+    const to = mesh?.sent(sent.id ?? '')?.to.name;
+    return to ? { text: `→ ${to}`, label: true } : null;
   }
   if (call.name === 'ListAgents' || call.name === 'ListPeers') {
     return { text: call.result && !call.result.isError ? t('agentMessage.listAgents', { count: listedAgents(call.result.content) }) : '', label: true };
@@ -463,13 +489,22 @@ const callTime = (row: Extract<TranscriptRow, { kind: 'step' }>, id: string): st
  * step keeps its one-line lens.
  */
 function SentMessages({ row }: { row: Extract<TranscriptRow, { kind: 'step' }> }) {
+  const { t } = useTranslation('chat');
   const directory = useAgentDirectory();
-  const calls = row.parts.flatMap((part) => (part.kind === 'call' && part.name === 'SendMessage' ? [part] : []));
+  const mesh = useMeshDirectory();
+  const calls = row.parts.flatMap((part) => (part.kind === 'call' && (part.name === 'SendMessage' || part.name === MESH_SEND_TOOL) ? [part] : []));
   if (calls.length === 0) return null;
   const sender: AgentEnd = row.isSidechain || directory?.self ? { kind: 'self' } : { kind: 'lead' };
   return (
     <>
       {calls.map((call) => {
+        if (call.name === MESH_SEND_TOOL) {
+          // Sent by this chat for the person, to a member of its shared project ("You → Ana", 10.3 A)
+          const sent = meshSentOf(call.input, call.result);
+          const view = sent.id ? (mesh?.sent(sent.id) ?? null) : null;
+          const to: AgentEnd = { kind: 'remote', person: { id: sent.to, name: view?.to.name ?? t('agentMessage.mesh.aMember') }, device: { id: '', name: '' }, agent: null, chat: sent.toChat ?? '', project: '' };
+          return <AgentMessageCard key={call.id} from={{ kind: 'you' }} to={to} body={sent.text} at={callTime(row, call.id)} delivery={view} notSent={sent.failed ? { reason: call.result?.content ?? '' } : undefined} />;
+        }
         const sent = sentMessageOf(call.input, call.result);
         return <AgentMessageCard key={call.id} from={sender} to={endOf(sent.to, directory)} body={sent.body} at={callTime(row, call.id)} notSent={sent.sent === false ? { reason: sent.reason } : undefined} />;
       })}
@@ -491,7 +526,8 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
   const agentId = subagents && isDelegation(call.name) ? subagents.find(call.input) : null;
   const { cwd } = useRiskContext();
   const directory = useAgentDirectory();
-  const hint = agentToolHint(call, directory, t) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || t('transcript.empty') });
+  const mesh = useMeshDirectory();
+  const hint = agentToolHint(call, directory, t, mesh) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || t('transcript.empty') });
   const hintId = useId();
   const hintText = hint.items !== undefined ? t('transcript.call.items', { count: hint.items }) : hint.findings !== undefined ? t('transcript.call.findingsCount', { count: hint.findings }) : hint.text;
   // Scored from the input, so a call still waiting for its result already shows it

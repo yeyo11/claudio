@@ -1,5 +1,5 @@
 import type { Project } from '@claudio/shared';
-import { BookText, ChevronRight, FileText, FolderX, GitFork, LayoutDashboard, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
+import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, LayoutDashboard, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
 import { ALL_PROJECTS_LAYOUT } from '@claudio/shared';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,12 +30,14 @@ const ProjectWorktrees = lazy(() => import('./home/ProjectWorktrees').then((m) =
 // The Tasks board itself: it reads the selected project, which on this page is the one shown
 const ProjectBoard = lazy(() => import('./tasks/Board').then((m) => ({ default: m.Board })));
 const ProjectTeam = lazy(() => import('./team/Team').then((m) => ({ default: m.ProjectTeam })));
+const ProjectPeople = lazy(() => import('./home/people/People').then((m) => ({ default: m.ProjectPeople })));
 
 type TabId = 'summary' | ProjectViewId;
 
 const TAB_ICON: Record<TabId, LucideIcon> = {
   summary: LayoutDashboard,
   board: SquareKanban,
+  people: Contact,
   team: Users,
   documents: FileText,
   memory: BookText,
@@ -157,6 +159,7 @@ function TabBody({ project, tab }: { project: Project; tab: ProjectViewId }) {
     <Suspense fallback={<Skeleton rows={4} height={18} />}>
       {tab === 'board' && <ProjectBoard />}
       {tab === 'team' && <ProjectTeam project={project} />}
+      {tab === 'people' && <ProjectPeople project={project} />}
       {tab === 'settings' && <ProjectSettings project={project} />}
       {tab === 'memory' && <ProjectMemory project={project} />}
       {tab === 'documents' && <ProjectDocuments project={project} />}

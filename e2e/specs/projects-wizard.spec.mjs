@@ -68,7 +68,7 @@ export default async ({ page, api, check, dirs }) => {
 
     // ---- the tabs follow the modules
     await page.waitFor(`return !!document.querySelector('main [role=tablist]')`, { label: 'the project tabs' });
-    check((await page.eval(tabsText)) === 'Overview,Board,Memory,Resources,Worktrees,Settings', `the tabs of a project with Board and Memory (${await page.eval(tabsText)})`);
+    check((await page.eval(tabsText)) === 'Overview,Board,People,Memory,Resources,Worktrees,Settings', `the tabs of a project with Board and Memory (${await page.eval(tabsText)})`);
     check((await page.text('main .project-head')).includes('WZ'), 'the header shows the key');
     await page.waitFor(`return !!document.querySelector('main .dashboard-grid')`, { label: 'Overview is the dashboard' });
     await page.click('main [role=tab]', 'Board', 800);
@@ -148,7 +148,7 @@ export default async ({ page, api, check, dirs }) => {
     check(phoneProject?.modules.length === 0, 'the Simple project has no modules');
     // Its tabs are cells, and without a Board there is none for it
     const cells = await page.eval(`return [...document.querySelectorAll('main .project-tab-cell .settings-cell-name')].map((c) => c.textContent).join(',')`);
-    check(cells === 'Resources,Worktrees,Settings', `the phone's tab cells follow the modules (${cells})`);
+    check(cells === 'People,Resources,Worktrees,Settings', `the phone's tab cells follow the modules (${cells})`);
     // The page heads itself (MobileProyecto): back, the monogram, the key and path, a "⋯" sheet, and
     // the assistant as a row above the sections
     check(await page.eval(`return !!document.querySelector('main .phone-head.project-phone-head .phone-head-lead .monogram')`), 'the phone project header leads with the monogram');
