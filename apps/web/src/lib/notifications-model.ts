@@ -44,6 +44,8 @@ export interface NotificationPrefs {
   level: NotificationLevel;
   /** Browser notifications for a hidden tab; only ever true after the person opted in */
   browser: boolean;
+  /** Ask the server not to push to this device while Claudio is open and in front here */
+  skipWhileOpen: boolean;
 }
 
 /** The shared mapping asks for its words here, so the page says them in the active language. */
@@ -98,7 +100,7 @@ export const waitingDrafts = (chat: Pick<ChatSummary, 'id' | 'title' | 'firstPro
 export const MAX_NOTIFICATIONS = 200;
 
 export function defaultPrefs(): NotificationPrefs {
-  return { kinds: Object.fromEntries(KINDS.map((kind) => [kind, true])) as Record<NotificationKind, boolean>, level: DEFAULT_LEVEL, browser: false };
+  return { kinds: Object.fromEntries(KINDS.map((kind) => [kind, true])) as Record<NotificationKind, boolean>, level: DEFAULT_LEVEL, browser: false, skipWhileOpen: true };
 }
 
 /**
@@ -107,7 +109,7 @@ export function defaultPrefs(): NotificationPrefs {
  */
 export function prefsChanged(prefs: NotificationPrefs): boolean {
   const defaults = defaultPrefs();
-  return prefs.level !== defaults.level || KINDS.some((kind) => prefs.kinds[kind] !== defaults.kinds[kind]);
+  return prefs.level !== defaults.level || prefs.skipWhileOpen !== defaults.skipWhileOpen || KINDS.some((kind) => prefs.kinds[kind] !== defaults.kinds[kind]);
 }
 
 /** The prefs after Reset: the defaults for the kinds and the level, the browser permission kept. */
@@ -224,6 +226,7 @@ function parsePrefs(value: unknown): NotificationPrefs {
   // takes the new default rather than `all`, which is what was found too loud
   else if (value.toasts === false) prefs.level = 'silent';
   if (typeof value.browser === 'boolean') prefs.browser = value.browser;
+  if (typeof value.skipWhileOpen === 'boolean') prefs.skipWhileOpen = value.skipWhileOpen;
   return prefs;
 }
 

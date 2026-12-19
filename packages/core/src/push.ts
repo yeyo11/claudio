@@ -226,7 +226,7 @@ function parseEndpoint(value: unknown): string {
 }
 
 /** Validates what a browser sent. A bad value is refused rather than replaced: a wrong key never delivers. */
-export function parseRegistration(input: unknown): Required<RegisterPushSubscriptionRequest> {
+export function parseRegistration(input: unknown): Required<Omit<RegisterPushSubscriptionRequest, 'skipWhileOpen'>> & { skipWhileOpen: boolean | undefined } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('a push subscription must be a JSON object');
   const body = input as Record<string, unknown>;
   const endpoint = parseEndpoint(body.endpoint);
@@ -245,7 +245,7 @@ export function parseRegistration(input: unknown): Required<RegisterPushSubscrip
   if (body.level !== undefined && !LEVELS.includes(body.level as NotificationLevel)) throw new Error(`level must be one of ${LEVELS.join(', ')}`);
   const level = (body.level as NotificationLevel | undefined) ?? DEFAULT_LEVEL;
   if (body.skipWhileOpen !== undefined && typeof body.skipWhileOpen !== 'boolean') throw new Error('skipWhileOpen must be a boolean');
-  const skipWhileOpen = body.skipWhileOpen ?? true;
+  const skipWhileOpen = body.skipWhileOpen as boolean | undefined;
   if (body.label !== undefined && typeof body.label !== 'string') throw new Error('label must be a string');
   const label = (typeof body.label === 'string' ? body.label : '').trim().slice(0, MAX_LABEL);
   return { endpoint, keys: { p256dh: p256dh.trim(), auth: auth.trim() }, kinds, level, skipWhileOpen, label: label || 'This device' };
@@ -352,7 +352,8 @@ export class PushService {
       auth: request.keys.auth,
       kinds: request.kinds,
       level: request.level,
-      skipWhileOpen: request.skipWhileOpen,
+      // A worker re-registering a rotated subscription says nothing of it: the person's choice stays
+      skipWhileOpen: request.skipWhileOpen ?? this.db.pushSubscription({ endpoint: request.endpoint })?.skipWhileOpen ?? true,
       label: request.label,
       createdAt: now,
       lastSeenAt: now,

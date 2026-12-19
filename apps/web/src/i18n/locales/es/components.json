@@ -353,6 +353,7 @@
     "jsonHint": "Descargar todos los chats con todos sus eventos en JSON"
   },
   "push": {
+    "skipWhileOpen": "No enviar avisos a este dispositivo mientras tenga Claudio abierto y en primer plano",
     "label": "Enviar también a este dispositivo",
     "hintOn": "Este dispositivo está registrado: lo que elijas abajo le llega aunque Claudio esté cerrado.",
     "hintOff": "Envía lo que elijas abajo a este dispositivo aunque Claudio esté cerrado. El navegador pedirá permiso.",

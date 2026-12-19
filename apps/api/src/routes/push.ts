@@ -20,5 +20,9 @@ export const pushRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
 
   app.delete<{ Body: unknown }>('/push/subscriptions', (req) => core.push.remove(req.body));
 
+  // Presence is a mark about the caller's own install, proven by holding its endpoint; a chat's token
+  // is refused by the 'person' access of its route doc
+  app.post<{ Body: unknown }>('/push/presence', (req) => core.push.markPresence(req.body));
+
   app.post<{ Body: unknown }>('/push/test', (req) => core.push.test(req.body));
 };
