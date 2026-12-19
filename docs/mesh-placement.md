@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T20:00:00Z
-updated_at: 2026-12-19T09:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - mesh
     - orchestration
@@ -87,6 +87,18 @@ whether it accepts tasks.
 
 Placement never touches a workflow graph, a graph without worktrees, a task with its own `cwd`, or
 the built-in browser-specs task.
+
+**The candidates, recorded.** A task placed on another device keeps, beside its one-line `reason`,
+the devices the policy weighed (`OrchestrationTaskPlacement.candidates`, from `weighCandidates`):
+the chosen one first, then this device, then the others by room, each with its room (`score`, 0 to 1,
+null without a reading) and why it lost, as a code and a line. The codes are the pin's reasons a
+device can have (`device-offline`, `version-mismatch`, `not-serving`, `unreachable`, `not-accepting`,
+`no-clone`), plus `no-room` (no free slot or too little memory), `outscored` (it could, but had less
+room than the winner, or than this device and so was not asked) and `not-asked` (more devices were
+worth asking than the three placement asks). A pinned task weighs its device only. The record is
+bounded: at most 16 devices (`MAX_PLACEMENT_CANDIDATES`), each reason at most 200 characters, so a
+person with many devices does not grow the orchestration's file. A task that stays here records
+nothing, as before, and a placement made before the field has none.
 
 ## Running a task on another device
 
@@ -211,7 +223,7 @@ task another device placed reads as `404 placement.not-found`. The codes are in
 
 - `packages/core/test/placement-policy.test.ts`: the policy (staying while there is room, the device
   with most room, every way a device is not a candidate, the fallback, pins by name and id and every
-  refusal, who is asked, headroom), the setting's file, and the target's refusals (only devices, off
+  refusal, who is asked, headroom, the candidates recorded with why each lost and their bounds), the setting's file, and the target's refusals (only devices, off
   with 409, a request checked field by field, limits held to a launch's checks, no clone, another
   device's task unknown, the bounds per device, no result instead of the base); only tightening
   guards travel; a remote status checked against the task asked about; a placed task's read
@@ -237,7 +249,8 @@ task another device placed reads as `404 placement.not-found`. The codes are in
 
 ## Not done yet
 
-- **The screens**: the setting's switch, where a task runs and why on the graph, a link to the
+- **The screens**: the setting's switch, where a task runs and why on the graph (the candidates are
+  recorded for a fuller why), a link to the
   task's chat on the other device through the gateway, the pin in the graph editor, and the lost
   state with its retry. They wait for the design round with the owner.
 - **Events**: the entry reads the target every 3 s; following the target's event stream through the

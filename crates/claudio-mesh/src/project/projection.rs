@@ -247,11 +247,21 @@ struct ClaimReg {
     claim: Option<(Option<String>, u64)>,
 }
 
+/// A message to a person, or to one of their chats; `agent` names the sending chat's agent when its op did
+#[derive(Clone, Debug)]
+struct MessageReg {
+    author: Author,
+    to: String,
+    to_chat: Option<String>,
+    text: String,
+    agent: Option<String>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Projection {
     items: BTreeMap<String, ItemAcc>,
     channel: BTreeMap<Key, (Author, String)>,
-    messages: BTreeMap<Key, (Author, String, Option<String>, String)>,
+    messages: BTreeMap<Key, MessageReg>,
     claims: BTreeMap<(String, String, Option<String>), ClaimReg>,
     milestones: BTreeMap<String, MilestoneAcc>,
     /// Per person
@@ -338,7 +348,25 @@ impl Projection {
                 None
             }
             Body::Message { to, to_chat, text } => {
-                self.messages.insert(key, (author, to.0.clone(), to_chat.clone(), text.clone()));
+                let reg = MessageReg {
+                    author,
+                    to: to.0.clone(),
+                    to_chat: to_chat.clone(),
+                    text: text.clone(),
+                    agent: None,
+                };
+                self.messages.insert(key, reg);
+                None
+            }
+            Body::AgentMessage { to, to_chat, text, agent } => {
+                let reg = MessageReg {
+                    author,
+                    to: to.0.clone(),
+                    to_chat: to_chat.clone(),
+                    text: text.clone(),
+                    agent: Some(agent.clone()),
+                };
+                self.messages.insert(key, reg);
                 None
             }
             Body::MilestoneCreate { fields } => {
@@ -628,8 +656,11 @@ impl Projection {
         let messages: Vec<Value> = self
             .messages
             .iter()
-            .map(|(k, (a, to, to_chat, t))| {
-                json!({"op": k.2, "by": a.json(), "to": to, "toChat": to_chat, "atMs": k.0.at_ms, "text": t})
+            .map(|(k, m)| {
+                json!({
+                    "op": k.2, "by": m.author.json(), "to": m.to, "toChat": m.to_chat, "atMs": k.0.at_ms,
+                    "text": m.text, "agent": m.agent,
+                })
             })
             .collect();
         let mut milestones: Vec<(&Key, Value)> = self

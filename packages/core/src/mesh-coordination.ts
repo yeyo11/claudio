@@ -17,11 +17,18 @@ import {
   type MeshSendResult,
   type MeshWakeMode,
   type MeshWakePolicy,
+  type MeshPresenceMember,
+  type SharedProjectAuthor,
+  type SharedProjectLive,
+  type SharedProjectMessagesPage,
+  type SharedProjectPostsPage,
 } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
-import { ClaimKeeper, DaemonTransport, DEFAULT_WAKE_POLICY, hlcIso, HybridClock, MeshInbox, MeshOutbox, WakeService, type ClaimLostNotice, type MeshSigner, type WakeHost } from './coordination/index.ts';
+import { CLAIM_GRACE_MS, ClaimKeeper, DaemonTransport, DEFAULT_WAKE_POLICY, hlcIso, HybridClock, MeshInbox, MeshOutbox, messageIdOf, WakeService, type ClaimLostNotice, type MeshSigner, type WakeHost } from './coordination/index.ts';
 import type { Db } from './db.ts';
-import type { MeshDeviceList, MeshServiceEvent, MeshService } from './mesh/index.ts';
+import type { ClaudioEventInput } from './events.ts';
+import type { MeshDeviceList, MeshProjectAuthor, MeshProjectMembers, MeshServiceEvent, MeshService } from './mesh/index.ts';
+import { isTrackerSyncPost } from './trackers/mesh-sync.ts';
 import { SharedProjectError, type SharedProjectRead, type SharedProjects } from './shared-projects.ts';
 import type { WorkItemService } from './work-items.ts';
 
@@ -55,6 +62,13 @@ const KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
 const MODES: readonly MeshWakeMode[] = ['off', 'members', 'listed'];
 /** The link roles that put a chat to work on its item: Work on it, an orchestration node and the flow's stages */
 const WORKING_ROLES = new Set(['work', 'refine', 'verify']);
+/** A page of the channel or of the messages without a chat */
+const PAGE = 50;
+const PAGE_MAX = 200;
+/** How long changes to the live claims and presence gather before one `mesh.project` `live` event per project */
+const LIVE_SETTLE_MS = 250;
+/** The longest agent name a message op's sender is believed with: the daemon's own bound on a tag */
+const MAX_AGENT = 256;
 
 interface WakeFile {
   v: 1;
@@ -72,6 +86,8 @@ export interface CoordinationChats {
   /** Every chat this device holds in memory */
   ids(): string[];
   notice(chatId: string, text: string, data: Record<string, unknown>): void;
+  /** The agent the chat runs as (`claude --agent`), what a message it sends names as its agent; null for none */
+  agentOf?(chatId: string): string | null;
   wakeHost: WakeHost;
 }
 
@@ -89,6 +105,8 @@ export interface MeshCoordinationOptions {
   chats: CoordinationChats;
   /** Every event: chats and orchestration nodes starting on items */
   observe(listener: (event: ClaudioEvent) => void): () => void;
+  /** Where a change to a shared project's live claims or presence is told (`mesh.project`, `live`) */
+  emit?(event: ClaudioEventInput): void;
   log?(message: string): void;
 }
 
@@ -163,11 +181,65 @@ function holderView(holder: MeshClaimHolder, personName: string | null): MeshCla
   return { ...holder, personName };
 }
 
+/** An agent's name as a message op gives it: believed only within the daemon's own bound on a tag, with no control character */
+export function agentNameOf(value: unknown): string | null {
+  if (typeof value !== 'string' || !value || value.length > MAX_AGENT || /\p{Cc}/u.test(value)) return null;
+  return value;
+}
+
+function pageLimit(value: unknown): number {
+  if (value === undefined || value === null || value === '') return PAGE;
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isInteger(n) || n < 1 || n > PAGE_MAX) bad(`limit must be a whole number from 1 to ${String(PAGE_MAX)}`);
+  return n;
+}
+
+/** Where a page ended: its last entry's time and op */
+function pageCursor(value: unknown): { atMs: number; op: string } | null {
+  if (value === undefined || value === null || value === '') return null;
+  try {
+    if (typeof value !== 'string') throw new Error('not text');
+    const parsed: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    if (Array.isArray(parsed) && typeof parsed[0] === 'number' && Number.isFinite(parsed[0]) && typeof parsed[1] === 'string') return { atMs: parsed[0], op: parsed[1] };
+  } catch {
+    // answered below
+  }
+  bad('cursor must be the nextCursor of the previous page');
+}
+
+/** Newest first, the op breaking a tie; one page from after `cursor` */
+function page<T extends { atMs: number; op: string }>(all: readonly T[], query: { limit?: unknown; cursor?: unknown }): { entries: T[]; nextCursor: string | null } {
+  const limit = pageLimit(query.limit);
+  const after = pageCursor(query.cursor);
+  const sorted = [...all].sort((a, b) => b.atMs - a.atMs || (a.op < b.op ? 1 : a.op > b.op ? -1 : 0));
+  const rest = after ? sorted.filter((e) => e.atMs < after.atMs || (e.atMs === after.atMs && e.op < after.op)) : sorted;
+  const entries = rest.slice(0, limit);
+  const last = entries[entries.length - 1];
+  return { entries, nextCursor: last && rest.length > limit ? Buffer.from(JSON.stringify([last.atMs, last.op])).toString('base64url') : null };
+}
+
+function authorOf(by: MeshProjectAuthor, members: MeshProjectMembers | undefined): SharedProjectAuthor {
+  const member = members?.members.find((m) => m.person === by.person);
+  return {
+    person: by.person,
+    personName: member?.name ?? '',
+    device: by.device,
+    deviceName: member?.devices.find((d) => d.device === by.device)?.name ?? '',
+    chat: by.chat,
+  };
+}
+
 export class MeshCoordination {
   private running: Running | null = null;
   private policies: Record<string, MeshWakePolicy>;
   private revokedDevices = new Set<string>();
   private offs: Array<() => void> = [];
+  /** Each shared project's live claims as last told, to tell only a change */
+  private readonly liveSeen = new Map<string, string>();
+  /** Shared projects whose presence changed since the last pass: told whatever their claims say */
+  private readonly liveForced = new Set<string>();
+  private liveTimer: NodeJS.Timeout | null = null;
+  private lapseTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly opts: MeshCoordinationOptions) {
     this.policies = this.read();
@@ -178,12 +250,23 @@ export class MeshCoordination {
     this.offs.push(this.opts.mesh.onEvent((event) => this.meshEvent(event)));
     this.offs.push(this.opts.observe((event) => this.observe(event)));
     this.offs.push(this.opts.shared.onRead((read) => this.projection(read)));
+    // A claim lapses quietly when its renewals stop: looked at again once a grace period
+    if (this.opts.emit) {
+      this.lapseTimer = setInterval(() => {
+        if (this.running?.keeper.table.list().length || this.liveSeen.size) this.liveChanged();
+      }, CLAIM_GRACE_MS);
+      this.lapseTimer.unref();
+    }
     this.up();
   }
 
   /** A graceful shutdown: every claim is released, then nothing more is sent */
   async stop(): Promise<void> {
     for (const off of this.offs.splice(0)) off();
+    if (this.lapseTimer) clearInterval(this.lapseTimer);
+    if (this.liveTimer) clearTimeout(this.liveTimer);
+    this.lapseTimer = null;
+    this.liveTimer = null;
     const running = this.running;
     this.running = null;
     if (!running) return;
@@ -214,6 +297,7 @@ export class MeshCoordination {
     const targets = this.targetsOf(chatId).filter((t) => !running.keeper.held(chatId).some((h) => sameTarget(h, t)));
     if (!targets.length) return;
     const outcome = running.keeper.claim(chatId, targets);
+    this.liveChanged();
     for (const { target, refusal } of outcome.refused) {
       this.opts.chats.notice(
         chatId,
@@ -225,7 +309,9 @@ export class MeshCoordination {
 
   /** The chat's process exited: its claims go at once */
   chatExited(chatId: string): void {
-    this.running?.keeper.released(chatId);
+    if (!this.running) return;
+    this.running.keeper.released(chatId);
+    this.liveChanged();
   }
 
   /** The chat finished a turn: a message waiting for it is asked about again */
@@ -254,6 +340,7 @@ export class MeshCoordination {
     const { running, meshProject } = this.context(chatId, true);
     const targets = this.requested(chatId, meshProject, raw);
     const outcome = running.keeper.claim(chatId, targets);
+    this.liveChanged();
     return {
       taken: outcome.taken.map((t) => this.view(t)),
       refused: outcome.refused.map(({ target, refusal }) => ({
@@ -271,27 +358,84 @@ export class MeshCoordination {
     if (b.item === undefined && b.branch === undefined) {
       const held = running.keeper.held(chatId);
       running.keeper.released(chatId);
+      this.liveChanged();
       return { released: held.map((t) => this.view(t)) };
     }
     const released = this.requested(chatId, meshProject, b).filter((t) => running.keeper.release(chatId, t));
+    this.liveChanged();
     return { released: released.map((t) => this.view(t)) };
   }
 
   async presence(chatId: string): Promise<MeshPresenceView> {
     const { running, projectId, meshProject } = this.context(chatId);
-    const read = this.opts.shared.lastRead(meshProject);
-    const status = await this.opts.mesh.projectService().project('project.syncStatus', { project: meshProject });
-    const online = new Set(status.live.map((p) => p.device));
-    const members = (read?.members.members ?? [])
-      .filter((m) => m.role !== null)
-      .map((m) => ({
-        person: m.person,
-        name: m.name,
-        role: m.role ?? 'member',
-        self: m.person === running.self.person,
-        devices: m.devices.map((d) => ({ device: d.device, name: d.name, online: d.device === running.self.device || online.has(d.device), self: d.device === running.self.device })),
-      }));
-    return { projectId, meshProject, members };
+    return { projectId, meshProject, members: await this.presenceOf(running, meshProject) };
+  }
+
+  /**
+   * `GET /projects/:id/sharing/live`: the board's view of a shared project now: every live claim in it
+   * (`mine` for any of this person's), and its current members with which of their devices are
+   * reachable. The person's: it is never asked for a chat.
+   */
+  async live(projectId: string): Promise<SharedProjectLive> {
+    const meshProject = this.sharedProject(projectId);
+    const running = this.running;
+    if (!running) throw new SharedProjectError('the mesh is not running on an enrolled device', 503, 'mesh-unavailable');
+    await this.opts.shared.projectRead(projectId);
+    const claims = running.keeper.table
+      .list()
+      .filter((e) => e.target.project === meshProject)
+      .map((e) => ({
+        target: this.view(e.target),
+        holder: holderView(e.holder, this.personName(meshProject, e.holder.person)),
+        since: hlcIso(e.since),
+        expiresInMs: Math.max(0, running.keeper.table.expiresInMs(e)),
+        mine: e.holder.person === running.self.person,
+      }))
+      .sort((a, b) => a.since.localeCompare(b.since));
+    return { projectId, meshProject, claims, members: await this.presenceOf(running, meshProject) };
+  }
+
+  /**
+   * `GET /projects/:id/sharing/channel`: the shared project's channel, newest first, from its last read.
+   * The posts that say which device syncs a tracker are left out unless `trackerSync` is `true`.
+   */
+  async channel(projectId: string, query: { limit?: unknown; cursor?: unknown; trackerSync?: unknown } = {}): Promise<SharedProjectPostsPage> {
+    this.sharedProject(projectId);
+    const withSync = flag(query.trackerSync, 'trackerSync');
+    const read = await this.opts.shared.projectRead(projectId);
+    const posts = read.state.channel.filter((p) => withSync || !isTrackerSyncPost(p.text));
+    const { entries, nextCursor } = page(posts, query);
+    return {
+      posts: entries.map((p) => ({ op: p.op, by: authorOf(p.by, read.members), at: new Date(p.atMs).toISOString(), text: p.text, trackerSync: isTrackerSyncPost(p.text) })),
+      nextCursor,
+    };
+  }
+
+  /**
+   * `GET /projects/:id/sharing/messages`: the messages to a person rather than to a chat, to this person
+   * or from them, newest first, from the shared project's last read. What other members sent each other
+   * is theirs, and is not listed.
+   */
+  async messages(projectId: string, query: { limit?: unknown; cursor?: unknown } = {}): Promise<SharedProjectMessagesPage> {
+    this.sharedProject(projectId);
+    const me = this.opts.shared.person();
+    if (!me) throw new SharedProjectError('the mesh is not running on an enrolled device', 503, 'mesh-unavailable');
+    const read = await this.opts.shared.projectRead(projectId);
+    const mine = read.state.messages.filter((m) => m.toChat === null && (m.to === me || m.by.person === me));
+    const { entries, nextCursor } = page(mine, query);
+    return {
+      messages: entries.map((m) => ({
+        id: messageIdOf(m.op),
+        op: m.op,
+        direction: m.to === me ? ('in' as const) : ('out' as const),
+        by: authorOf(m.by, read.members),
+        to: { person: m.to, name: read.members.members.find((p) => p.person === m.to)?.name ?? '' },
+        agent: agentNameOf(m.agent),
+        at: new Date(m.atMs).toISOString(),
+        text: m.text,
+      })),
+      nextCursor,
+    };
   }
 
   async inbox(chatId: string, limit?: number): Promise<MeshInboxMessage[]> {
@@ -305,15 +449,17 @@ export class MeshCoordination {
     const to = person(b.to, 'to');
     const message = text(b.text, 'text', MAX_TEXT);
     if (!this.opts.shared.isMember(meshProject, to)) throw new SharedProjectError('to: that person is not a member of this shared project', 409, 'not-a-member');
+    // The chat's agent as Claudio started it, never a name the agent chose: data the receiver shows and quotes
+    const agent = agentNameOf(this.opts.chats.agentOf?.(chatId) ?? null);
     if (b.toChat === undefined) {
       // To the person, not one of their chats: it waits in the log for them, and wakes nothing
-      const answer = await this.opts.mesh.projectService().project('project.append', { project: meshProject, ops: [{ type: 'message', to, text: message }], chat: chatId });
+      const answer = await this.opts.mesh.projectService().project('project.append', { project: meshProject, ops: [{ type: 'message', to, text: message, ...(agent ? { agent } : {}) }], chat: chatId });
       const op = answer.ops[0]?.op;
       if (!op) throw new SharedProjectError('the daemon wrote no message', 503, 'mesh-unavailable');
       return { id: op, acked: true };
     }
     const toChat = text(b.toChat, 'toChat', 256);
-    return running.wake.send({ project: meshProject, to: { person: to, chat: toChat }, from: { chat: chatId, agent: null }, text: message });
+    return running.wake.send({ project: meshProject, to: { person: to, chat: toChat }, from: { chat: chatId, agent }, text: message });
   }
 
   async post(chatId: string, raw: unknown): Promise<MeshPostResult> {
@@ -340,6 +486,59 @@ export class MeshCoordination {
   }
 
   // ---------- Inside ----------
+
+  /** The current members of a shared project, each device `online` when a live session with it is open now (this device always is) */
+  private async presenceOf(running: Running, meshProject: string): Promise<MeshPresenceMember[]> {
+    const read = this.opts.shared.lastRead(meshProject);
+    const status = await this.opts.mesh.projectService().project('project.syncStatus', { project: meshProject });
+    const online = new Set(status.live.map((p) => p.device));
+    return (read?.members.members ?? [])
+      .filter((m) => m.role !== null)
+      .map((m) => ({
+        person: m.person,
+        name: m.name,
+        role: m.role ?? 'member',
+        self: m.person === running.self.person,
+        devices: m.devices.map((d) => ({ device: d.device, name: d.name, online: d.device === running.self.device || online.has(d.device), self: d.device === running.self.device })),
+      }));
+  }
+
+  /**
+   * The live claims or presence may have changed: once the changes settle, each shared project whose
+   * holders did (or whose presence did, `forced`) is told with one `mesh.project` `live` event
+   */
+  private liveChanged(forced: readonly string[] = []): void {
+    if (!this.opts.emit) return;
+    for (const p of forced) this.liveForced.add(p);
+    if (this.liveTimer) return;
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = null;
+      this.tellLive();
+    }, LIVE_SETTLE_MS);
+    this.liveTimer.unref();
+  }
+
+  private tellLive(): void {
+    const running = this.running;
+    const forced = new Set(this.liveForced);
+    this.liveForced.clear();
+    const byProject = new Map<string, string[]>();
+    for (const e of running?.keeper.table.list() ?? []) {
+      const target = e.target.kind === 'item' ? `item:${e.target.id}` : `branch:${e.target.name}`;
+      byProject.set(e.target.project, [...(byProject.get(e.target.project) ?? []), `${target}|${e.holder.person}|${e.holder.device}|${e.holder.chat}`]);
+    }
+    for (const meshProject of new Set([...byProject.keys(), ...this.liveSeen.keys(), ...forced])) {
+      const now = (byProject.get(meshProject) ?? []).sort().join('\n');
+      const before = this.liveSeen.get(meshProject) ?? '';
+      if (now) this.liveSeen.set(meshProject, now);
+      else this.liveSeen.delete(meshProject);
+      if (now === before && !forced.has(meshProject)) continue;
+      const projectId = this.opts.shared.localProjectOf(meshProject);
+      if (!projectId) continue;
+      const name = this.opts.shared.lastRead(meshProject)?.state.name ?? projectId;
+      this.opts.emit?.({ type: 'mesh.project', title: `Who works on ${name} now changed`, projectId, meshProject, change: 'live' });
+    }
+  }
 
   private up(): void {
     const status = this.opts.mesh.status;
@@ -430,6 +629,17 @@ export class MeshCoordination {
       this.up();
       return;
     }
+    if (event.event === 'project.signal') {
+      // The keeper applies it as the transport hands it on: what it changed is looked at once it settles
+      this.liveChanged();
+      return;
+    }
+    if (event.event === 'project.peer') {
+      // A member's device came or went: each shared project they are in is told
+      const person = event.params.person;
+      this.liveChanged(this.opts.shared.linked().flatMap(({ meshProject }) => (this.opts.shared.isMember(meshProject, person) ? [meshProject] : [])));
+      return;
+    }
     if (event.event === 'devices.changed' || event.event === 'identity.revoked') this.refreshDevices();
   }
 
@@ -459,6 +669,7 @@ export class MeshCoordination {
     if (!running) return;
     // A person removed, or made a viewer, holds nothing from now on, rather than until their claims lapse
     running.keeper.table.retain((e) => e.target.project !== read.meshProject || this.writes(read.meshProject, e.holder.person));
+    this.liveChanged();
     running.transport.messages(read.meshProject, read.state.messages, read.members);
   }
 
@@ -556,6 +767,12 @@ export class MeshCoordination {
       return {};
     }
   }
+}
+
+function flag(value: unknown, field: string): boolean {
+  if (value === undefined || value === null || value === '' || value === false || value === 'false') return false;
+  if (value === true || value === 'true') return true;
+  bad(`${field} must be true or false`);
 }
 
 function sameTarget(a: MeshClaimTarget, b: MeshClaimTarget): boolean {

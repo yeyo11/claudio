@@ -21,6 +21,7 @@ import {
   type SharedProjectCheckout,
   type SharedProjectGivenRole,
   type SharedProjectInvite,
+  type SharedProjectInvites,
   type SharedProjectMember,
   type SharedProjectTicket,
   type SharedProjectView,
@@ -272,6 +273,17 @@ export class SharedProjects {
       .prepare('SELECT item_id, mesh_item FROM shared_items WHERE item_id IN (SELECT value FROM json_each(?))')
       .all(JSON.stringify(itemIds)) as Array<{ item_id: string; mesh_item: string }>;
     return new Map(rows.map((r) => [r.item_id, r.mesh_item]));
+  }
+
+  /** Every local project shared here, with its shared project */
+  linked(): Array<{ projectId: string; meshProject: string }> {
+    return Object.entries(this.links).map(([projectId, link]) => ({ projectId, meshProject: link.meshProject }));
+  }
+
+  /** The last read of a shared project, reading it first when there is none: `404 not-shared`, `503 unread` */
+  projectRead(projectId: string): Promise<{ state: MeshProjectState; members: MeshProjectMembers }> {
+    this.mustLink(projectId);
+    return this.knownOf(projectId);
   }
 
   /** Whether a local project is shared here */
@@ -574,8 +586,64 @@ export class SharedProjects {
     const answer = await this.opts.mesh
       .projectService()
       .project('project.invite', { project: link.meshProject, person, name, role, ...(typeof ttl === 'number' ? { ttlMs: ttl } : {}) });
+    const expiresAt = new Date(answer.expiresMs).toISOString();
+    // The owner's record of it: the ticket itself is the invitee's, and is not kept. Invited again,
+    // the person keeps one row with the latest dates; a revoked one starts afresh
+    this.sql
+      .prepare(
+        `INSERT INTO mesh_invites (mesh_project, person, name, role, issued_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL)
+         ON CONFLICT (mesh_project, person) DO UPDATE SET name = excluded.name, role = excluded.role, issued_at = excluded.issued_at,
+           expires_at = CASE WHEN mesh_invites.revoked_at IS NULL AND mesh_invites.expires_at > excluded.expires_at THEN mesh_invites.expires_at ELSE excluded.expires_at END,
+           revoked_at = NULL`,
+      )
+      .run(link.meshProject, person, name, role, new Date().toISOString(), expiresAt);
     await this.readNow(projectId);
-    return { ticket: answer.ticket, person, name, role, expiresAt: new Date(answer.expiresMs).toISOString() };
+    return { ticket: answer.ticket, person, name, role, expiresAt };
+  }
+
+  /**
+   * The owner's invites issued on this device that nobody redeemed yet: the invitee is still a member,
+   * no device of theirs has joined (a device that joins writes its certificate to the log at once), and
+   * the ticket has not expired. Soonest to expire first.
+   */
+  async invites(projectId: string): Promise<SharedProjectInvites> {
+    const link = this.mustLink(projectId);
+    const known = await this.knownOf(projectId);
+    if (known.state.role !== 'owner') throw new SharedProjectError("only the project's owner invites, so only the owner has invites to list", 403, 'mesh-not-owner');
+    const now = new Date().toISOString();
+    const rows = this.sql
+      .prepare('SELECT person, name, role, issued_at, expires_at FROM mesh_invites WHERE mesh_project = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY expires_at, person')
+      .all(link.meshProject, now) as Array<{ person: string; name: string; role: string; issued_at: string; expires_at: string }>;
+    const invites = rows.flatMap((r) => {
+      const member = known.members.members.find((m) => m.person === r.person);
+      if (!member || member.role === null || member.role === 'owner' || member.devices.length) return [];
+      const role: SharedProjectGivenRole = r.role === 'viewer' ? 'viewer' : 'member';
+      return [{ person: r.person, name: member.name || r.name, role, issuedAt: r.issued_at, expiresAt: r.expires_at }];
+    });
+    return { projectId, meshProject: link.meshProject, invites };
+  }
+
+  /**
+   * The owner takes back an invite nobody redeemed: the daemon cannot void a signed ticket, so the
+   * invitee is removed from the membership chain (as `DELETE …/members/:person` does), and a device that
+   * joins with the ticket later is a removed member as soon as it reads the owner's chain. `404
+   * no-pending-invite` for a person with no invite here; `409 invite-redeemed` once a device of theirs
+   * joined (remove the member instead).
+   */
+  async revokeInvite(projectId: string, rawPerson: string): Promise<SharedProject> {
+    const link = this.mustLink(projectId);
+    const person = personId(rawPerson, 'person');
+    const known = await this.knownOf(projectId);
+    if (known.state.role !== 'owner') throw new SharedProjectError("only the project's owner revokes an invite", 403, 'mesh-not-owner');
+    const row = this.sql.prepare('SELECT person FROM mesh_invites WHERE mesh_project = ? AND person = ? AND revoked_at IS NULL').get(link.meshProject, person);
+    const member = known.members.members.find((m) => m.person === person);
+    if (!row || !member || member.role === null) throw new SharedProjectError('this device issued no invite to that person that still stands', 404, 'no-pending-invite');
+    if (member.devices.length) throw new SharedProjectError(`${member.name || 'the invitee'} already joined: remove the member instead`, 409, 'invite-redeemed');
+    await this.opts.mesh.projectService().project('project.append', { project: link.meshProject, ops: [{ type: 'member.remove', person }] });
+    this.sql.prepare('UPDATE mesh_invites SET revoked_at = ? WHERE mesh_project = ? AND person = ?').run(new Date().toISOString(), link.meshProject, person);
+    await this.readNow(projectId);
+    this.announce(projectId, 'members');
+    return this.view(projectId);
   }
 
   /** The owner changes a member's role */

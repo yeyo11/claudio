@@ -54,6 +54,11 @@ export function messageIdOf(op: string): string {
 
 const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID;
 
+/** A peer's agent name, believed only within the daemon's own bound on a tag and with no control character */
+function agentName(value: unknown): string | null {
+  return id(value) && !/\p{Cc}/u.test(value) ? value : null;
+}
+
 function isTarget(value: unknown): value is MeshClaimTarget {
   if (!isRecord(value) || !id(value.project)) return false;
   if (value.kind === 'item') return id(value.id);
@@ -123,7 +128,7 @@ export class DaemonTransport implements MeshTransport {
   async send(to: { person: string }, message: WakeMessage): Promise<string> {
     const answer = await this.deps.call('project.append', {
       project: message.project,
-      ops: [{ type: 'message', to: to.person, toChat: message.to.chat, text: message.text }],
+      ops: [{ type: 'message', to: to.person, toChat: message.to.chat, text: message.text, ...(message.from.agent ? { agent: message.from.agent } : {}) }],
       ...(message.from.chat ? { chat: message.from.chat } : {}),
     });
     const op = answer.ops[0]?.op;
@@ -173,7 +178,8 @@ export class DaemonTransport implements MeshTransport {
         id: messageIdOf(m.op),
         project,
         to: { person: m.to, chat: m.toChat },
-        from: { chat: m.by.chat ?? '', agent: null },
+        // The agent's name is the sender's data, as their Claudio named it; the envelope quotes and escapes it
+        from: { chat: m.by.chat ?? '', agent: agentName(m.agent) },
         text: m.text,
         hlc: { wall: m.atMs, counter: 0, node: m.by.device },
       };

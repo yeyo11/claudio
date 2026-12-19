@@ -53,12 +53,13 @@ const ROOT_TYPES = [
   // Shared projects (docs/mesh-shared-projects.md)
   'SharedProject', 'SharedProjectView', 'ShareProjectRequest', 'InviteToSharedProjectRequest', 'SharedProjectInvite', 'UpdateSharedProjectMemberRequest',
   'SharedProjectTicketRequest', 'JoinSharedProjectRequest', 'SharedProjectTicket', 'JoinSharedProjectResult',
-  'SharedProjectIntake', 'UpdateSharedIntakePolicyRequest', 'UpdatePersonIntakeRequest', 'ForYouPage',
+  'SharedProjectIntake', 'UpdateSharedIntakePolicyRequest', 'UpdatePersonIntakeRequest', 'ForYouPage', 'SharedProjectInvites',
   // Shared project memory (docs/mesh-shared-memory.md)
   'SharedProjectApproval', 'SetSharedProjectApprovalRequest',
   // Mesh coordination (docs/mesh-coordination.md)
   'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
   'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
+  'SharedProjectLive', 'SharedProjectPostsPage', 'SharedProjectMessagesPage',
   // Trackers of shared projects (docs/mesh-trackers.md)
   'SharedTrackerSync', 'TrackerSyncOwner',
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',

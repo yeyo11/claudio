@@ -1951,6 +1951,18 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      entry_id     TEXT NOT NULL UNIQUE REFERENCES journal_entries (id) ON DELETE CASCADE,
      PRIMARY KEY (mesh_project, mesh_entry)
    );`,
+  // The owner's invites to a shared project (docs/mesh-shared-projects.md), one row per invitee with
+  // the latest ticket's dates: what the pending-invite list reads. The ticket itself is not kept.
+  `CREATE TABLE mesh_invites (
+     mesh_project TEXT NOT NULL,
+     person       TEXT NOT NULL,
+     name         TEXT NOT NULL,
+     role         TEXT NOT NULL,
+     issued_at    TEXT NOT NULL,
+     expires_at   TEXT NOT NULL,
+     revoked_at   TEXT,
+     PRIMARY KEY (mesh_project, person)
+   );`,
 ];
 
 /**

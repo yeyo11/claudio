@@ -1,13 +1,27 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { chatActor, type Core } from '@claudio/core';
-import type { MeshClaimResult, MeshClaimsView, MeshInboxMessage, MeshPostResult, MeshPresenceView, MeshReleaseResult, MeshSendResult, MeshWakePolicy } from '@claudio/shared';
+import type {
+  MeshClaimResult,
+  MeshClaimsView,
+  MeshInboxMessage,
+  MeshPostResult,
+  MeshPresenceView,
+  MeshReleaseResult,
+  MeshSendResult,
+  MeshWakePolicy,
+  SharedProjectLive,
+  SharedProjectMessagesPage,
+  SharedProjectPostsPage,
+} from '@claudio/shared';
 import { meshErrors } from './me.ts';
 
 /*
  * Coordination in a shared project (docs/mesh-coordination.md, plan §5.2): what Claudio's MCP tools
  * `mesh_claim`, `mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post` and
  * `mesh_presence` call, under the chat they act for. A chat's token acts for its own chat only; the
- * person may act for any of theirs. The wake policy is the person's.
+ * person may act for any of theirs. The wake policy, and a shared project's live claims, presence,
+ * channel and messages without a chat (`/projects/:id/sharing/*`), are the person's: `person` routes,
+ * so a chat's token is refused there, reads included.
  */
 
 /** A chat's token speaks for its own chat, never for a sibling's claims or inbox */
@@ -61,6 +75,18 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
   });
 
   app.get<{ Params: { id: string } }>('/projects/:id/sharing/wake', (req): MeshWakePolicy => mesh.wakePolicy(req.params.id));
+
+  app.get<{ Params: { id: string } }>('/projects/:id/sharing/live', (req): Promise<SharedProjectLive> => mesh.live(req.params.id));
+
+  app.get<{ Params: { id: string }; Querystring: { limit?: string; cursor?: string; trackerSync?: string } }>(
+    '/projects/:id/sharing/channel',
+    (req): Promise<SharedProjectPostsPage> => mesh.channel(req.params.id, req.query),
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { limit?: string; cursor?: string } }>(
+    '/projects/:id/sharing/messages',
+    (req): Promise<SharedProjectMessagesPage> => mesh.messages(req.params.id, req.query),
+  );
 
   app.put<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/wake', (req): Promise<MeshWakePolicy> => mesh.setWakePolicy(req.params.id, req.body));
 };

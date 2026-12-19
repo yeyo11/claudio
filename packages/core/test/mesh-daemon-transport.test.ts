@@ -172,6 +172,30 @@ test("the projection's messages to this person's chats here, in the shared proje
   assert.deepEqual(got.message.hlc, { wall: T0, counter: 0, node: ANA.device });
 });
 
+test("a message names its sending chat's agent in the op, and a peer's name is taken only within the daemon's bounds", async () => {
+  const { transport, calls, received } = rig();
+  const message: WakeMessage = { v: COORDINATION_VERSION, type: 'wake', id: 'local-id', project: PROJECT, to: { person: ANA.person, chat: 'c-ana' }, from: { chat: 'c-jose', agent: 'backend' }, text: 'hello', hlc: hlc(T0, JOSE.device) };
+  await transport.send({ person: ANA.person }, message);
+  assert.deepEqual(calls[0]?.params.ops, [{ type: 'message', to: ANA.person, toChat: 'c-ana', text: 'hello', agent: 'backend' }]);
+  const members: MeshProjectMembers = { project: PROJECT, owner: JOSE.person, head: 'h', members: [], entries: [], offChain: 0 };
+  const from = { person: ANA.person, device: ANA.device, chat: 'c-ana' };
+  transport.messages(
+    PROJECT,
+    [
+      { op: '1'.repeat(64), by: from, atMs: T0, text: 'a', to: JOSE.person, toChat: 'c-jose', agent: 'reviewer' },
+      { op: '2'.repeat(64), by: from, atMs: T0, text: 'b', to: JOSE.person, toChat: 'c-jose', agent: 'two\nlines' },
+      { op: '3'.repeat(64), by: from, atMs: T0, text: 'c', to: JOSE.person, toChat: 'c-jose', agent: 'x'.repeat(257) },
+      // From a daemon older than the field
+      { op: '4'.repeat(64), by: from, atMs: T0, text: 'd', to: JOSE.person, toChat: 'c-jose' },
+    ],
+    members,
+  );
+  assert.deepEqual(
+    received.map((r) => (r.message.type === 'wake' ? r.message.from.agent : 'not a wake')),
+    ['reviewer', null, null, null],
+  );
+});
+
 test('a message a handler failed to take is handed again at the next read', () => {
   const { transport } = rig();
   let fail = true;

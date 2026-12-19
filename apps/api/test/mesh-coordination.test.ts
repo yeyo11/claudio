@@ -66,6 +66,28 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
   assert.equal(wake.statusCode, 404);
   assert.equal(wake.json<{ code?: string }>().code, 'not-shared');
   assert.equal((await inject('PUT', `/api/projects/${project.id}/sharing/wake`, { mode: 'members' })).statusCode, 404);
+  // The board's live view, the channel and the messages without a chat are a shared project's only
+  for (const path of ['live', 'channel', 'messages', 'channel?trackerSync=true&limit=10']) {
+    const res = await inject('GET', `/api/projects/${project.id}/sharing/${path}`);
+    assert.equal(res.statusCode, 404, `${path}: ${res.body}`);
+    assert.equal(res.json<{ code?: string }>().code, 'not-shared', path);
+  }
+});
+
+test("a chat's token is refused the board's live view, the channel and the messages, reads included", async () => {
+  const created = await app.inject({ method: 'POST', url: '/api/security/token', payload: '{}', headers: { 'content-type': 'application/json' } });
+  const { token } = created.json<{ token: string }>();
+  assert.equal((await inject('PUT', '/api/security/auth', { mode: 'token' })).statusCode, 200);
+  try {
+    const chat = core.security.chatTokens.mint('chat-7');
+    for (const path of ['live', 'channel', 'messages', 'wake']) {
+      const res = await app.inject({ method: 'GET', url: `/api/projects/${project.id}/sharing/${path}`, headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
+      assert.equal(res.statusCode, 403, path);
+      assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', path);
+    }
+  } finally {
+    await app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'none' }), headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` } });
+  }
 });
 
 test('the wake policy takes only the fields it knows, in range, and keeps the rest', () => {
@@ -78,13 +100,12 @@ test('the wake policy takes only the fields it knows, in range, and keeps the re
 
 test("every coordination route is documented under its tag; the chat's writes take only their fields, and the policy is the person's", () => {
   const docs = ROUTE_DOCS as Record<string, { tags: string[]; access?: string; workFields?: readonly string[] }>;
-  const routes = Object.keys(docs).filter((r) => r.includes('/mesh/') || r.endsWith('/sharing/wake'));
-  assert.equal(routes.length, 9);
+  const routes = Object.keys(docs).filter((r) => r.includes('/mesh/') || /\/sharing\/(?:wake|live|channel|messages)$/.test(r));
+  assert.equal(routes.length, 12);
   for (const route of routes) assert.deepEqual(docs[route]?.tags, ['Mesh coordination'], route);
   for (const route of routes.filter((r) => r.startsWith('POST /chats/'))) {
     assert.equal(docs[route]?.access, 'work', route);
     assert.ok(docs[route]?.workFields?.length, route);
   }
-  assert.equal(docs['GET /projects/:id/sharing/wake']?.access, 'person');
-  assert.equal(docs['PUT /projects/:id/sharing/wake']?.access, 'person');
+  for (const route of routes.filter((r) => r.includes('/sharing/'))) assert.equal(docs[route]?.access, 'person', route);
 });
