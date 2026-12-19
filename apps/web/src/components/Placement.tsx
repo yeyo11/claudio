@@ -7,9 +7,10 @@ import { ICON_SM } from '@claudio/ui/components/icons';
 import { DeviceMark } from '@claudio/ui/components/marks';
 import { Field, Segmented } from '@claudio/ui/components/ui';
 import { formatPercent } from '@claudio/ui/lib/format';
-import { isEnrolled, useMeshDevices, useMeshStatus } from '../lib/api/me';
+import { isEnrolled, useMeshDevices, useMeshStatus, useMyDevices } from '../lib/api/me';
 import { usePlacementSetting } from '../lib/api/mesh-projects';
-import { selfKind } from '../pages/me/DevicesCard';
+import type { MeshDeviceKind } from '@claudio/shared';
+import { kindOf } from '../lib/me-model';
 
 /*
  * Where a graph's tasks run (docs/mesh-placement.md; decisions 5.1–5.6 in
@@ -69,6 +70,9 @@ export function PlacementWhy({ placement }: { placement: OrchestrationTaskPlacem
   const { t } = useTranslation('mesh');
   const word = useCandidateWord();
   const candidates = placement.candidates ?? [];
+  // Each candidate's kind, from the person's own device list (the placement record names no kind)
+  const { devices } = useMyMeshDevices();
+  const kinds = new Map(devices.map((d) => [d.device, d.kind] as const));
   return (
     <Collapsible className="fold placement-why" title={t('placement.why.title', { name: placement.deviceName })}>
       {/* A lost task already says it in its status box */}
@@ -77,7 +81,7 @@ export function PlacementWhy({ placement }: { placement: OrchestrationTaskPlacem
         <ul className="placement-candidates">
           {candidates.map((candidate) => (
             <li key={candidate.device} className={`placement-candidate ${candidate.chosen ? 'is-chosen' : ''}`.trim()}>
-              <DeviceMark device={candidate.device} name={candidate.name} kind={candidate.self ? selfKind() : 'unknown'} size={18} />
+              <DeviceMark device={candidate.device} name={candidate.name} kind={kinds.get(candidate.device) ?? 'unknown'} size={18} />
               <FullText className="placement-candidate-name">
                 {candidate.name}
                 {candidate.self && <span className="muted"> · {t('placement.thisDevice')}</span>}
@@ -101,7 +105,9 @@ function useMyMeshDevices(enabled = true) {
   const status = useMeshStatus(enabled);
   const enrolled = isEnrolled(status.data);
   const devices = useMeshDevices(enabled && enrolled);
-  const list = (devices.data?.devices ?? []).filter((d) => !d.revoked);
+  // Each device's kind comes from GET /me/devices, the list the device mark reads everywhere
+  const mine = useMyDevices(enabled && enrolled);
+  const list = (devices.data?.devices ?? []).filter((d) => !d.revoked).map((d) => ({ ...d, kind: kindOf(d, mine.data) }));
   return { devices: list, usable: enrolled && list.length > 1 };
 }
 
@@ -146,10 +152,10 @@ export function RunOnField({ value, onChange, taskLabel }: { value: string | und
   const known = devices.some((d) => d.device === value || d.name === value);
   const options = [
     { value: '', label: t('placement.runOn.auto') },
-    ...(self ? [{ value: self.device, label: <DeviceOption device={self.device} name={t('placement.thisDevice')} kind={selfKind()} /> }] : []),
+    ...(self ? [{ value: self.device, label: <DeviceOption device={self.device} name={t('placement.thisDevice')} kind={self.kind} /> }] : []),
     ...others.map((d) => ({
       value: d.device,
-      label: <DeviceOption device={d.device} name={d.name} />,
+      label: <DeviceOption device={d.device} name={d.name} kind={d.kind} />,
       hint: d.online ? undefined : t('placement.runOn.off'),
       disabled: !d.online && d.device !== value,
     })),
@@ -165,7 +171,7 @@ export function RunOnField({ value, onChange, taskLabel }: { value: string | und
   );
 }
 
-function DeviceOption({ device, name, kind = 'unknown' }: { device: string; name: string; kind?: 'unknown' | ReturnType<typeof selfKind> }) {
+function DeviceOption({ device, name, kind = 'unknown' }: { device: string; name: string; kind?: MeshDeviceKind | 'unknown' }) {
   return (
     <span className="placement-option">
       <DeviceMark device={device} name={name} kind={kind} size={16} />
