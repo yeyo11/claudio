@@ -41,6 +41,9 @@ before(async () => {
       CLAUDIO_SECRET_KEY: randomBytes(32).toString('hex'),
     }),
   );
+  // An injected request has no socket for the peer check to find, which `mode: none` refuses on
+  // the person key's routes (security.ts, PERSON_KEY_ROUTES): this process is the person here
+  core.terminals.peer.check = () => 'not-agent';
   app = await buildApp(core, { logLevel: 'silent', webDist: join(root, 'no-ui') });
   const repo = join(root, 'board');
   mkdirSync(repo);

@@ -355,6 +355,48 @@ const CHAT_FORBIDDEN_TERMINAL = new Set([
 ]);
 
 /**
+ * What the person key signs, and the person's confirmation of it (docs/decisions/mesh-person-key-sealed.md):
+ * the routes that make a signature wait for the person (a device's enrolment, renaming or revocation,
+ * the recovery file, a shared project's owner entries) and the three that list, confirm and refuse
+ * one. They are the person's, never an agent's, in every mode: under `mode: none` any local process
+ * passes the guard, so a chat could otherwise both ask for a signature and confirm it, or export the
+ * person key under a passphrase it chose. A chat's token is refused, its label included; from this
+ * machine, the terminal's peer check refuses a chat's process and, under `mode: none`, a process it
+ * cannot identify. It is defence in depth, not a boundary: a process that leaves the chat's tree and
+ * environment escapes the check (docs/mesh-devices.md, "Threat model"). Device actors never get here:
+ * the gateway refuses them first (`deviceForbidden`).
+ */
+const PERSON_KEY_ROUTES = new Set([
+  `POST ${API_PREFIX}/me/recovery-file`,
+  `GET ${API_PREFIX}/me/signatures`,
+  `POST ${API_PREFIX}/me/signatures/:id/approve`,
+  `POST ${API_PREFIX}/me/signatures/:id/deny`,
+  `PATCH ${API_PREFIX}/devices/:id`,
+  `DELETE ${API_PREFIX}/devices/:id`,
+  `POST ${API_PREFIX}/devices/enrol/approve`,
+  `POST ${API_PREFIX}/projects/:id/sharing`,
+  `POST ${API_PREFIX}/projects/:id/sharing/invites`,
+  `DELETE ${API_PREFIX}/projects/:id/sharing/invites/:person`,
+  `PATCH ${API_PREFIX}/projects/:id/sharing/members/:person`,
+  `DELETE ${API_PREFIX}/projects/:id/sharing/members/:person`,
+  `PUT ${API_PREFIX}/projects/:id/sharing/intake/policy`,
+  `PUT ${API_PREFIX}/projects/:id/sharing/approval`,
+]);
+
+async function personKeyRefusal(core: Core, req: FastifyRequest, mode: AuthMode): Promise<{ error: string; code: string } | null> {
+  if (req.actor?.startsWith('chat:')) return { error: "a chat's token cannot ask for or confirm a signature with the person key: that is the person's", code: 'chat-forbidden' };
+  const address = req.socket.remoteAddress;
+  if (address === undefined || !LOOPBACK.test(address)) return null;
+  const verdict = await core.terminals.peer.verdict({ address, port: req.socket.remotePort ?? 0, serverPort: req.socket.localPort ?? 0 });
+  if (verdict === 'agent') return { error: "this request came from a chat's process: a signature with the person key is the person's, never an agent's", code: 'from-agent' };
+  // With nothing guarding the API, a client nobody could identify is refused rather than trusted
+  if (verdict === 'unknown' && mode === 'none') {
+    return { error: 'this machine cannot tell which process made the request: turn on token authentication in Settings → Access & safety to sign with the person key', code: 'needs-auth' };
+  }
+  return null;
+}
+
+/**
  * The `claudio-bridge` mod's routes (docs/agent-messages.md): only the chat's own token, from this
  * machine, in every mode. A person's session, the owner's token and another chat's token are all
  * refused, so a chat's prompt-injected model can at most read its own pending messages early: it can
@@ -917,6 +959,14 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
       const id = (req.params as { id?: unknown } | undefined)?.id;
       if (typeof id === 'string' && req.actor === chatActor(id)) {
         void reply.status(403).send({ error: "a chat's token cannot write to its own subagents as the person: message them with SendMessage", code: 'chat-not-self' });
+        return reply;
+      }
+    }
+
+    if (PERSON_KEY_ROUTES.has(key)) {
+      const refusal = await personKeyRefusal(core, req, mode);
+      if (refusal) {
+        void reply.status(403).send(refusal);
         return reply;
       }
     }

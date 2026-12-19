@@ -929,12 +929,27 @@ impl Daemon {
                 ps.get(&project).map(|x| (x.chain().name().to_string(), x.chain().members_json()))
             })
             .unwrap_or_default();
-        let member = |person: &str| {
-            members
-                .iter()
-                .find(|m| m["person"] == json!(person))
-                .and_then(|m| m["name"].as_str().map(str::to_string))
-                .unwrap_or_else(|| person.chars().take(8).collect())
+        // A person by name and the start of their id: two members may share a name, and an invitee's
+        // name is only what the request says, so the id is what tells them apart
+        let short = |person: &str| person.chars().take(8).collect::<String>();
+        let member = |person: &str| match members
+            .iter()
+            .find(|m| m["person"] == json!(person))
+            .and_then(|m| m["name"].as_str())
+        {
+            Some(name) => format!("{name} ({})", short(person)),
+            None => short(person),
+        };
+        let people = |v: &Value| {
+            let names: Vec<String> =
+                v.as_array().map(|a| a.iter().map(|p| member(&text(p))).collect()).unwrap_or_default();
+            names.join(", ")
+        };
+        let rule = |kind: &Value, named: &Value| match kind.as_str() {
+            Some("members") => "every member".to_string(),
+            Some("owner") => "only you".to_string(),
+            Some("people") => format!("you and {}", people(named)),
+            other => other.unwrap_or_default().to_string(),
         };
         match method {
             "project.create" => {
@@ -950,7 +965,10 @@ impl Daemon {
                 let role = p["role"].as_str().unwrap_or("member").to_string();
                 (
                     "project-invite",
-                    format!("Invite {name} to \u{201c}{project_name}\u{201d} as {role}"),
+                    format!(
+                        "Invite {name} (person {}) to \u{201c}{project_name}\u{201d} as {role}",
+                        short(&text(&p["person"]))
+                    ),
                     json!({"project": project, "projectName": project_name, "person": p["person"], "name": name, "role": role}),
                 )
             }
@@ -981,8 +999,25 @@ impl Daemon {
                         Some("member.role") => {
                             format!("make {} {}", member(&text(&o["person"])), text(&o["role"]))
                         }
-                        Some("project.policy") => "change who creates items".to_string(),
-                        _ => "change the approval rule of shared memory".to_string(),
+                        // The rule's values, not only that it changes: "who creates items" alone
+                        // reads the same for every member and for one person the request names
+                        Some("project.policy") => {
+                            let who = rule(&o["create"], &o["creators"]);
+                            let agents =
+                                if o["agents"].as_bool() == Some(false) { "no agent" } else { "agents too" };
+                            let arrival = match o["arrival"].as_str() {
+                                Some("people") => people(&o["arrivalPeople"]),
+                                Some("creator") => "their creator".to_string(),
+                                _ => "nobody".to_string(),
+                            };
+                            format!("let {who} create items, {agents}; assigned items go to {arrival}")
+                        }
+                        _ => {
+                            let who = rule(&o["approvers"], &o["people"]);
+                            let required = o["required"].as_u64().unwrap_or(1);
+                            let s = if required == 1 { "" } else { "s" };
+                            format!("let {who} approve shared memory, {required} approval{s} binding")
+                        }
                     })
                     .collect();
                 (
@@ -3088,6 +3123,25 @@ mod tests {
         assert_eq!(e.reason, Some("no-capability"));
         let again = t.d.call_as("identity.readKeys", read(2, &t.secret), &CORE).await.unwrap();
         assert!(again["personWrapKey"].is_null(), "handed over once: {again}");
+    }
+
+    /// Security review of the sealed person key: a summary says what the owner's key would set and
+    /// whom it names by id, so a request cannot pass a rule or an invitee off as another
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_owner_signature_says_what_it_sets_and_whom() {
+        let t = signer("summary", Duration::from_secs(5));
+        let (ana, bea) = ("a1".repeat(32), "b2".repeat(32));
+        let policy = json!({"project": "p", "ops": [{"type": "project.policy", "create": "people", "creators": [ana], "agents": false, "arrival": "people", "arrivalPeople": [bea]}]});
+        let (_, words, _) = t.d.project_signature("project.append", &policy);
+        assert!(words.contains("you and a1a1a1a1 create items, no agent"), "{words}");
+        assert!(words.contains("assigned items go to b2b2b2b2"), "{words}");
+        let approval = json!({"project": "p", "ops": [{"type": "project.approval", "approvers": "owner", "required": 3}]});
+        let (_, words, _) = t.d.project_signature("project.append", &approval);
+        assert!(words.contains("let only you approve shared memory, 3 approvals binding"), "{words}");
+        let invite = json!({"project": "p", "person": ana, "name": "Bob", "role": "viewer"});
+        let (_, words, data) = t.d.project_signature("project.invite", &invite);
+        assert!(words.contains("Invite Bob (person a1a1a1a1)"), "{words}");
+        assert_eq!(data["person"], json!(ana));
     }
 
     /// Security review, finding 3: a device revoked between its admission and the registration of

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T12:00:00Z
-updated_at: 2026-12-19T12:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - decision
     - mesh
@@ -109,13 +109,44 @@ rule).
   setting.
 - **The same user reading files.** On a server the vault's key sits beside the vault (`secret.key`)
   or in the environment, and the daemon's data directory is readable by the same user: who reads both
-  has the person key, as before. On the desktop the vault's key needs the keyring, which an unlocked
-  session hands to the same user. The sealing protects copies (a backup, a disk, a file sent by
-  mistake) and keeps the key out of the daemon's and the core's memory; the confirmation protects
-  against what only reaches the socket.
+  has the person key, as before. On the desktop the vault's key is in the core's environment
+  (`CLAUDIO_SECRET_KEY`), which the same user reads in `/proc/<pid>/environ` (Yama guards tracing,
+  not that file), and the keyring hands it to the same user on an unlocked session. The sealing
+  protects copies (a backup, a disk, a file sent by mistake) and keeps the key out of the daemon's and
+  the core's memory; the confirmation protects against what only reaches the socket or drives the API.
 - **A person who confirms without reading.** A process that reaches the socket cannot even queue a
   request (`not-the-core`); one that drives the core's routes with the person's own credential can,
   so the confirmation screen must show what is signed. It waits for the design round.
+
+## Security review (2026-12-19)
+
+An adversarial review of this change, with the threat model "a stolen or compromised device of the
+person running arbitrary code as the person's operating-system user on another device, through the
+gateway or a chat", found and fixed:
+
+- **Under `mode: none` a chat confirmed its own signatures.** The guard lets every local process in
+  under `none`, and a chat's token only labels a request there, so a chat could export the recovery
+  file under a passphrase it chose and confirm it, or approve its own device's enrolment with the
+  person key. The routes that ask for a signature and the three under `/me/signatures` now refuse a
+  chat's token in every mode, a request from a chat's process (the terminal's peer check,
+  `from-agent`), and, under `none`, a process the check cannot identify (`needs-auth`)
+  (`apps/api/src/security.ts`, `PERSON_KEY_ROUTES`; `apps/api/test/me.test.ts`).
+- **A stolen device could make a shared project's owner signature wait on another device**, a
+  confirmation prompt the person there never asked for. The gateway now refuses a device actor the
+  owner writes (share, invites, members, intake policy, approval rule) as it refuses the person's
+  identity and devices (`deviceForbidden`; `packages/core/test/mesh-gateway.test.ts`).
+- **A summary hid what an owner entry sets.** "Change who creates items" read the same for every
+  member and for one named person, and an invite named the invitee only by the name the request
+  gave. Summaries now carry the rule's values and the start of every person's id
+  (`an_owner_signature_says_what_it_sets_and_whom` in `crates/claudio-mesh/src/daemon.rs`).
+
+Checked and found to hold: a proof answers one request and one decision, and one `readKeys` number;
+a confirmation signs exactly the parameters the daemon queued, checked again; the daemon refuses
+every confirmation and key read from a process other than its parent, so a capability raced off the
+stdin pipe (`/proc/<pid>/fd`, which Yama does not guard) is useless; a chat cannot read the core's or
+the daemon's memory under `ptrace_scope` 1. What remains, plainly, is in
+[mesh-devices.md](../mesh-devices.md#what-remains): on a device that holds the person key, code
+running as the person's user takes it.
 - **The confirmation screen** is not built: until it is, signatures are confirmed through
   `POST /me/signatures/:id/approve`.
 
