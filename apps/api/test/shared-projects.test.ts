@@ -68,6 +68,8 @@ const calls = (): Array<[string, string, unknown]> => [
   ['POST', `/api/projects/${withRemote.id}/sharing/invites`, { person: PERSON, name: 'Ana' }],
   ['PATCH', `/api/projects/${withRemote.id}/sharing/members/${PERSON}`, { role: 'viewer' }],
   ['DELETE', `/api/projects/${withRemote.id}/sharing/members/${PERSON}`, undefined],
+  ['GET', `/api/projects/${withRemote.id}/sharing/invites`, undefined],
+  ['DELETE', `/api/projects/${withRemote.id}/sharing/invites/${PERSON}`, undefined],
   ['GET', `/api/projects/${withRemote.id}/sharing/intake`, undefined],
   ['PUT', `/api/projects/${withRemote.id}/sharing/intake/policy`, { create: 'owner' }],
   ['PUT', `/api/projects/${withRemote.id}/sharing/intake/mine`, { mode: 'manual' }],

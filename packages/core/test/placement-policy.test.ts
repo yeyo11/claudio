@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { MyDevice, Orchestration, OrchestrationSpec, PlacementCapacity } from '@claudio/shared';
-import { choosePlacement, headroom, MAX_PLACED_IN_FLIGHT, MAX_PLACED_KEPT, MAX_PROBES, parsePlaceTask, placedStatusOf, PLACEMENT_SETTINGS_FILE, PlacementEntry, PlacementError, PlacementSettingsStore, PlacementTarget, publicUrlOf, tighteningOnly, worthAsking, type PlacementCandidate, type PlacementDecision } from '../src/placement/index.ts';
+import { MAX_PLACEMENT_CANDIDATE_REASON, MAX_PLACEMENT_CANDIDATES, type MyDevice, type Orchestration, type OrchestrationSpec, type PlacementCapacity } from '@claudio/shared';
+import { choosePlacement, headroom, weighCandidates, MAX_PLACED_IN_FLIGHT, MAX_PLACED_KEPT, MAX_PROBES, parsePlaceTask, placedStatusOf, PLACEMENT_SETTINGS_FILE, PlacementEntry, PlacementError, PlacementSettingsStore, PlacementTarget, publicUrlOf, tighteningOnly, worthAsking, type PlacementCandidate, type PlacementDecision } from '../src/placement/index.ts';
 import { sensitiveRead } from '../src/mesh/gateway.ts';
 
 const B_ID = 'b'.repeat(64);
@@ -55,6 +55,51 @@ test('a device with no free slot or too little memory is not chosen unpinned, an
   const decision = choosePlacement([here(room({ runsActive: 8, load1: 16 })), full, tight], { pinned: null });
   assert.equal(where(decision), 'here');
   assert.match(decision.kind === 'here' ? decision.reason : '', /no other device of yours can take it/);
+});
+
+test('a placement records every device it weighed, the chosen one first, each with why it lost', () => {
+  const decision = choosePlacement(
+    [
+      here(busy),
+      device('Rati', { capacity: room({ load1: 6 }), asked: true }),
+      device('Lab', { asked: true }),
+      device('NoClone', { clone: false, asked: true }),
+      device('Off', { online: false }),
+      device('Full', { capacity: room({ runsActive: 8 }) }),
+      device('Quiet', { accepts: null, clone: null, asked: true }),
+      device('Later', { accepts: null, clone: null }),
+    ],
+    { pinned: null },
+  );
+  assert.equal(where(decision), 'Lab');
+  const rows = decision.kind === 'device' ? (decision.candidates ?? []) : [];
+  assert.deepEqual(
+    rows.map((c) => [c.name, c.chosen, c.code]),
+    [
+      ['Lab', true, null],
+      ['Here', false, 'outscored'],
+      ['Later', false, 'not-asked'],
+      ['NoClone', false, 'no-clone'],
+      ['Off', false, 'device-offline'],
+      ['Quiet', false, 'unreachable'],
+      ['Rati', false, 'outscored'],
+      ['Full', false, 'no-room'],
+    ].sort((a, b) => (a[1] === b[1] ? 0 : a[1] ? -1 : 1)),
+  );
+  assert.match(rows[0]?.reason ?? '', /^Lab has the most room/);
+  assert.match(rows.find((c) => c.name === 'Here')?.reason ?? '', /for staying, against Lab's/);
+  assert.match(rows.find((c) => c.name === 'Rati')?.reason ?? '', /^Rati's room 0\.\d\d against Lab's/);
+  assert.ok(rows.every((c) => c.score === null || (c.score >= 0 && c.score <= 1)));
+});
+
+test("a placement's record is bounded in rows and in each reason, and a pinned task weighs its device only", () => {
+  const many = Array.from({ length: MAX_PLACEMENT_CANDIDATES + 10 }, (_, i) => device(`D${String(i).padStart(2, '0')}${'x'.repeat(300)}`, { online: false }));
+  const rows = weighCandidates([here(busy), device('Lab'), ...many], device('Lab').device, false);
+  assert.equal(rows.length, MAX_PLACEMENT_CANDIDATES);
+  assert.equal(rows[0]?.name, 'Lab');
+  assert.ok(rows.every((c) => c.reason.length <= MAX_PLACEMENT_CANDIDATE_REASON));
+  const pinned = choosePlacement([here(), device('Rati'), device('Lab')], { pinned: 'Rati' });
+  assert.deepEqual(pinned.kind === 'device' ? pinned.candidates?.map((c) => [c.name, c.chosen, c.reason]) : null, [['Rati', true, 'pinned to Rati']]);
 });
 
 test('a pinned task goes to its device by name or id, even full, and to nothing else', () => {

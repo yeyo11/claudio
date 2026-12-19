@@ -1798,6 +1798,7 @@ export class Orchestrator {
       lastSeenAt: null,
       failures: 0,
       refsCleared: false,
+      ...(decision.candidates?.length ? { candidates: decision.candidates } : {}),
     };
     // What an earlier placement still owes is kept until it is done
     if (previous && this.owesUpkeep(previous)) task.previousPlacements = [...(task.previousPlacements ?? []), previous];

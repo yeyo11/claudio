@@ -215,6 +215,8 @@ export interface MeshProjectPost {
 export interface MeshProjectMessage extends MeshProjectPost {
   to: string;
   toChat: string | null;
+  /** The sending chat's agent, as the sender's Claudio named it; null (or absent, from an older daemon) when none */
+  agent?: string | null;
 }
 
 /** An active claim; `expiresMs` is shown, not applied: a reader past it treats the claim as gone */
@@ -496,7 +498,7 @@ export type MeshProjectAppend =
   | { type: 'claim'; item: string; branch?: string; ttlMs?: number }
   | { type: 'release'; item: string }
   | { type: 'post'; text: string }
-  | { type: 'message'; to: string; toChat?: string; text: string }
+  | { type: 'message'; to: string; toChat?: string; text: string; agent?: string }
   | { type: 'member.remove'; person: string }
   | { type: 'member.role'; person: string; role: MeshProjectGivenRole }
   | { type: 'milestone.create'; fields: Record<string, unknown> }
@@ -890,7 +892,7 @@ const isProjectState = shape<MeshProjectState>({
   items: arrayOf(isProjectItem),
   channel: arrayOf(isProjectPost),
   messages: arrayOf(
-    shape<MeshProjectMessage>({ op: isString, by: isProjectAuthor, atMs: isNumber, text: isString, to: isString, toChat: nullable(isString) }),
+    shape<MeshProjectMessage>({ op: isString, by: isProjectAuthor, atMs: isNumber, text: isString, to: isString, toChat: nullable(isString), agent: optional(nullable(isString)) }),
   ),
   milestones: arrayOf(shape<MeshProjectMilestone>({ id: isString, fields: isUnknownMap, createdBy: isProjectAuthor, createdMs: isNumber, updatedMs: isNumber })),
   intake: (value): value is Record<string, MeshProjectIntake> =>

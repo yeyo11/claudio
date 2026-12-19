@@ -188,7 +188,12 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
             Some(item) => AppendReq::Release { item },
             None => AppendReq::Post { text: "no items".into() },
         },
-        7 => AppendReq::Message { to: w.devices[2].person.clone(), to_chat: chat.clone(), text: "hi".into() },
+        7 => AppendReq::Message {
+            to: w.devices[2].person.clone(),
+            to_chat: chat.clone(),
+            text: "hi".into(),
+            agent: rng.chance(50).then(|| "backend".into()),
+        },
         8 => match milestones.get(rng.below(milestones.len().max(1))) {
             Some(m) if rng.chance(70) => AppendReq::MilestoneSet {
                 milestone: m.clone(),
@@ -746,6 +751,16 @@ fn an_invite_is_joined_by_its_person_only_and_both_sides_converge() {
     let (joined, _) = pa.call("project.join", json!({"ticket": ticket}), Ok(&a), 3_000).unwrap();
     assert_eq!(joined["role"], json!("member"));
     assert_eq!(joined["remote"], json!("/tmp/x.git"));
+    // Joining writes the device's certificate at once: the members see Ana's device before she writes
+    let (members, _) = pa.call("project.members", json!({"project": project}), Ok(&a), 3_000).unwrap();
+    let ana_row = members["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["person"] == json!(a.person))
+        .unwrap()
+        .clone();
+    assert_eq!(ana_row["devices"][0]["device"], json!(a.device));
     // Ana writes before any op of Jose's has reached her
     let (out, _) = pa
         .call(
@@ -765,6 +780,26 @@ fn an_invite_is_joined_by_its_person_only_and_both_sides_converge() {
         )
         .unwrap();
     assert!(ch.is_some());
+    // A message names its sending agent when Claudio gives one, as data of its own
+    pj.call(
+        "project.append",
+        json!({"project": project, "chat": "c1", "ops": [
+            {"type": "message", "to": a.person, "text": "from the agent", "agent": "backend"},
+            {"type": "message", "to": a.person, "toChat": "c9", "text": "no agent"},
+        ]}),
+        Ok(&j),
+        4_200,
+    )
+    .unwrap();
+    let err = pj
+        .call(
+            "project.append",
+            json!({"project": project, "ops": [{"type": "message", "to": a.person, "text": "x", "agent": "a\nb"}]}),
+            Ok(&j),
+            4_300,
+        )
+        .unwrap_err();
+    assert_eq!(err.reason, Some("bad-params"));
     // Each side hands the other what it lacks
     let (ja, aj) = (pj.get(&project).unwrap().clone(), pa.get(&project).unwrap().clone());
     pj.get_mut(&project).unwrap().ingest(aj.missing_for(&BTreeMap::new()));
@@ -775,6 +810,12 @@ fn an_invite_is_joined_by_its_person_only_and_both_sides_converge() {
     assert_eq!(state["items"][0]["id"], json!(item));
     assert_eq!(state["items"][0]["createdBy"]["person"], json!(a.person));
     assert_eq!(state["channel"][0]["text"], json!("hello"));
+    let (seen, _) = pa.call("project.state", json!({"project": project}), Ok(&a), 5_000).unwrap();
+    assert_eq!(seen["messages"][0]["agent"], json!("backend"));
+    assert_eq!(seen["messages"][0]["text"], json!("from the agent"));
+    assert_eq!(seen["messages"][0]["by"]["chat"], json!("c1"));
+    assert_eq!(seen["messages"][1]["agent"], json!(null));
+    assert_eq!(seen["messages"][1]["toChat"], json!("c9"));
     let (members, _) = pj.call("project.members", json!({"project": project}), Ok(&j), 5_000).unwrap();
     assert_eq!(members["members"].as_array().unwrap().len(), 2);
     assert_eq!(members["members"][1]["devices"][0]["device"], json!(a.device));

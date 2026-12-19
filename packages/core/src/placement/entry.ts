@@ -235,6 +235,7 @@ export class PlacementEntry implements TaskPlacer {
     if (!pinned && (await this.isPublic(remote))) return { kind: 'here', reason: "the project's origin is public, and placing would publish its unpushed work" };
     await Promise.all(
       ask.map(async (candidate) => {
+        candidate.asked = true;
         try {
           const probe = await this.get<PlacementProbe>(candidate.device, `/api/placement/probe?remote=${encodeURIComponent(remote)}`);
           candidate.accepts = probe.accepts === true;

@@ -9711,6 +9711,50 @@ export interface OrchestrationTaskPlacement {
   stopOwed?: boolean;
   /** Its refs were deleted from the remote; until then each end of the task tries again */
   refsCleared?: boolean;
+  /**
+   * The devices placement weighed, the chosen one first, each with why it won or lost: the fuller
+   * "why" behind `reason`. At most {@link MAX_PLACEMENT_CANDIDATES}; absent on a placement made before
+   * it was recorded.
+   */
+  candidates?: OrchestrationPlacementCandidate[];
+}
+
+/** The most candidates a placement records, and the longest reason each keeps */
+export const MAX_PLACEMENT_CANDIDATES = 16;
+export const MAX_PLACEMENT_CANDIDATE_REASON = 200;
+
+/**
+ * Why a device did not get a task: `device-offline`, `version-mismatch`, `not-serving` (its core
+ * serves no forwarded requests), `unreachable` (it did not answer about the project), `not-accepting`
+ * (its placement setting is off), `no-clone` (no clone of the project's repository), `no-room` (no free
+ * run slot or too little memory), `outscored` (it could, but another device, or this one, had more
+ * room) and `not-asked` (more devices were worth asking than placement asks).
+ */
+export type OrchestrationPlacementCandidateCode =
+  | 'device-offline'
+  | 'version-mismatch'
+  | 'not-serving'
+  | 'unreachable'
+  | 'not-accepting'
+  | 'no-clone'
+  | 'no-room'
+  | 'outscored'
+  | 'not-asked';
+
+/** One device placement weighed for a task */
+export interface OrchestrationPlacementCandidate {
+  device: string;
+  name: string;
+  /** This device, where the task was launched */
+  self: boolean;
+  /** The device the task went to */
+  chosen: boolean;
+  /** Null for the chosen device */
+  code: OrchestrationPlacementCandidateCode | null;
+  /** Its room from 0 to 1 when it reported a capacity (this device's without the preference for staying); null otherwise */
+  score: number | null;
+  /** Why, in a line */
+  reason: string;
 }
 
 /** An orchestration that another of the person's devices placed here: one task, run for that device */
@@ -9932,6 +9976,27 @@ export interface SharedProjectInvite {
   name: string;
   role: SharedProjectGivenRole;
   expiresAt: string;
+}
+
+/**
+ * An invite this device issued that nobody has redeemed yet: the invitee is still a member by the
+ * membership chain, none of their devices has joined the project, and the ticket has not expired.
+ * Several invites of one person are one row, with the latest ticket's dates. The ticket itself is not
+ * kept: a new invite makes a new one.
+ */
+export interface SharedProjectPendingInvite {
+  person: string;
+  name: string;
+  role: SharedProjectGivenRole;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+/** `GET /projects/:id/sharing/invites`: the owner's pending invites, issued on this device, soonest to expire first */
+export interface SharedProjectInvites {
+  projectId: string;
+  meshProject: string;
+  invites: SharedProjectPendingInvite[];
 }
 
 /** `PATCH /projects/:id/sharing/members/:person`: the owner changes someone's role */
@@ -10161,8 +10226,13 @@ export interface MeshProjectEvent extends ClaudioEventBase {
   type: 'mesh.project';
   projectId: string;
   meshProject: string;
-  /** `trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md) */
-  change: 'shared' | 'joined' | 'left' | 'members' | 'board' | 'trackers';
+  /**
+   * `trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md).
+   * `live`: who holds a claim in it, or which member's device is reachable, changed: read
+   * `GET /projects/:id/sharing/live` again (docs/mesh-coordination.md). A renewal that changes nothing
+   * is not one.
+   */
+  change: 'shared' | 'joined' | 'left' | 'members' | 'board' | 'trackers' | 'live';
 }
 
 // ---------- Terminal: the person's own shell ----------
@@ -12302,7 +12372,9 @@ export interface MeshWakePolicy {
 /**
  * The far end of a message that crossed a device or a person, as Claudio recorded it when the
  * message arrived (the sender's signing device, its person, the chat tag and the shared project),
- * never as the text claims. `agent` is the sending chat's agent or role, null when it has none.
+ * never as the text claims. `agent` is the sending chat's agent (`claude --agent`) as the sender's
+ * Claudio named it in the message op: data of the sender's, null when the chat runs as no agent or the
+ * sender's daemon is older than the field.
  */
 export interface RemoteAgentEnd {
   kind: 'remote';
@@ -12424,6 +12496,86 @@ export interface MeshPresenceView {
   projectId: string;
   meshProject: string;
   members: MeshPresenceMember[];
+}
+
+/**
+ * A live claim of a shared project as the board shows it: `mine` when this person holds it, on any of
+ * their devices and from any of their chats (the chat route's `mine` is that one chat's).
+ */
+export interface SharedProjectClaim {
+  target: MeshClaimTargetView;
+  holder: MeshClaimHolderView;
+  since: string;
+  expiresInMs: number;
+  mine: boolean;
+}
+
+/**
+ * `GET /projects/:id/sharing/live`: who works on what in a shared project now, and which members'
+ * devices are reachable, for its board. The claims are this device's live table (advisory, renewed every
+ * minute); the members are the current ones, as `mesh_presence` lists them for a chat.
+ */
+export interface SharedProjectLive {
+  projectId: string;
+  meshProject: string;
+  claims: SharedProjectClaim[];
+  members: MeshPresenceMember[];
+}
+
+/**
+ * Who wrote a post or a message, as the signed op and the membership chain say: the person and device
+ * with their names (empty when the chain does not name them), and the chat when an agent wrote it.
+ */
+export interface SharedProjectAuthor {
+  person: string;
+  personName: string;
+  device: string;
+  deviceName: string;
+  chat: string | null;
+}
+
+/**
+ * A post of a shared project's channel. Third-party text: a screen shows it as the author's words, never
+ * as Claudio's. `trackerSync` marks the posts a device writes to say it syncs one of the project's
+ * trackers (docs/mesh-trackers.md), which the list leaves out unless asked.
+ */
+export interface SharedProjectPost {
+  op: string;
+  by: SharedProjectAuthor;
+  at: string;
+  text: string;
+  trackerSync: boolean;
+}
+
+/** `GET /projects/:id/sharing/channel`: newest first */
+export interface SharedProjectPostsPage {
+  posts: SharedProjectPost[];
+  /** Opaque: pass as `cursor` for the next page; null on the last */
+  nextCursor: string | null;
+}
+
+/**
+ * A message to a person rather than to one of their chats (`toChat` left out): it waits in the shared
+ * log and wakes nothing. `direction` is `in` for one to this person, `out` for one they (or an agent of
+ * theirs) sent; `id` is its id end to end, the one an inbox keys it by. `agent` is the sending chat's
+ * agent as the sender's Claudio named it, data like the text: null when none was named.
+ */
+export interface SharedProjectMessage {
+  id: string;
+  op: string;
+  direction: 'in' | 'out';
+  by: SharedProjectAuthor;
+  to: { person: string; name: string };
+  agent: string | null;
+  at: string;
+  text: string;
+}
+
+/** `GET /projects/:id/sharing/messages`: newest first */
+export interface SharedProjectMessagesPage {
+  messages: SharedProjectMessage[];
+  /** Opaque: pass as `cursor` for the next page; null on the last */
+  nextCursor: string | null;
 }
 
 /** `PUT /projects/:id/sharing/wake`: the fields that change; the rest stay */

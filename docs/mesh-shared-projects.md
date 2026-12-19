@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-19T09:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -212,6 +212,22 @@ Claudio is left out.
   project's own items are sent to the shared board as well (`itemsShared`), and the shared items are
   written into its rows. `POST /shared-projects/inspect` answers the same reading without joining,
   with the checkouts found.
+- **Pending invites** (`GET /projects/:id/sharing/invites`). Inviting adds the person to the
+  membership chain at once; the ticket is what lets their device join. The owner's core keeps one row
+  per invitee and shared project (`mesh_invites`: name, role, when the latest ticket was issued and
+  when it expires; never the ticket), and lists the invites nobody redeemed: the invitee is still a
+  member, no device of theirs has joined, and the ticket has not expired. **A device that joins writes
+  its certificate to the log at once** (the daemon's `project.join`, both when it joins first and when
+  another of the person's devices joins), so the owner sees it joined before it writes anything else.
+  The list is the owner's (`403 mesh-not-owner` for anyone else) and this device's: an invite issued
+  on another of the owner's devices is listed there.
+- **Revoking an invite** (`DELETE /projects/:id/sharing/invites/:person`). The daemon cannot void a
+  ticket it signed, and a ticket carries the chain that makes its invitee a member. So revoking
+  removes the invitee from the membership chain (`member.remove`, as removing a member does) and marks
+  the row revoked: a device that joins with the ticket afterwards is a removed member as soon as it
+  reads the owner's chain, and its ops count nowhere. `404 no-pending-invite` when this device issued
+  no standing invite to that person; `409 invite-redeemed` once a device of theirs joined (remove
+  the member instead). Inviting the person again starts afresh.
 - **Members** (`PATCH` and `DELETE /projects/:id/sharing/members/:person`). The owner changes a
   role or removes a member, as entries of the membership chain (`member.role`, `member.remove`).
 - **Intake** (`GET /projects/:id/sharing/intake`, `PUT .../intake/policy` for the owner,
@@ -275,6 +291,11 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   project's folder does not know ends as a `failed` arrival with `agent-unknown`.
 - **A cycle of relations** made by two members at once is broken on each device by the edge it read
   last, so two devices may keep different edges of the cycle until someone edits one.
+- **A revoked invite is voided by removal, not by the ticket.** A device that joins with it before
+  it reads the owner's chain sees itself a member, and writes ops nobody else counts, until it does.
+  Inviting the person again makes every earlier ticket of theirs good again until it expires.
+- **Pending invites are per device**: those issued on another of the owner's devices are listed
+  there. One issued before the list existed has no row and is not listed.
 - **For you's mentions** match the person's name only: a mention by person id, or of a team role, is
   not a reason yet.
 - **History of a write made on another device** names the member who wrote the newest of the fields

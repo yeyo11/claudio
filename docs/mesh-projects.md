@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-19T09:00:00Z
+updated_at: 2026-12-19T18:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -127,6 +127,7 @@ version byte and a domain (`claudio-mesh/project-op`), JSON only on the RPC.
 | `claim {item, branch?, ttlMs}`, `release {item}` | Who works on an item, per device and chat |
 | `post {text}` | The channel |
 | `message {to, toChat?, text}` | To a person, or to one of their agents |
+| `message {to, toChat?, text, agent}` | The same, naming the sending chat's agent (data the receiver shows and quotes, 1 to 256 bytes, no control character). A body of its own (`AgentMessage`), added after the others, so a message without an agent keeps the encoding older daemons read; its JSON `type` is `message` too, and every message's JSON carries `agent` (null without one) |
 | `milestone.create {fields}` | A new milestone; its id is this op's id |
 | `milestone.set {milestone, field, value}` | One field of a milestone |
 | `intake {mode, agent?, device?}` | The writer's own intake (plan §3.1): `manual`, `flow` or `agent`, the agent definition when `agent`, and the device it runs on |
@@ -317,8 +318,10 @@ replicas once every pair has met.
 - that the invitee is this person (`not-invitee`);
 - the expiry (`ticket-expired`).
 
-It then stores the project, and the device can write at once: the owner's devices take its ops,
-since they hold the invitee's `add` they wrote. **A ticket admits only its invitee**, so a
+It then stores the project and writes the device's certificate (its `device` op) at once, so the
+members see the device joined before it writes anything else, and the device can write at once: the
+owner's devices take its ops, since they hold the invitee's `add` they wrote. Another device of a
+person already in writes its certificate the same way when it joins. **A ticket admits only its invitee**, so a
 leaked ticket lets no one else in. The invitee's person id reaches the owner out of band (the core
 shows it); how is the next round's.
 
@@ -365,7 +368,7 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 - `claim {item, branch?, ttlMs?}`: 15 minutes by default;
 - `release {item}`;
 - `post {text}`;
-- `message {to, toChat?, text}`;
+- `message {to, toChat?, text, agent?}`: with `agent`, the `AgentMessage` body;
 - `member.remove {person}` and `member.role {person, role}`: the owner's person key, no chat;
 - `milestone.create {fields}`: answers `{type, op, milestone}`, the milestone's id being the op's;
 - `milestone.set {milestone, field, value}`: `no-such-milestone` for a milestone not created here;

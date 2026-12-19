@@ -2042,9 +2042,11 @@ export class Core {
         live: (id) => this.runtime.live(id),
         ids: () => this.runtime.list().map((chat) => chat.id),
         notice: (id, text, data) => this.runtime.notice(id, text, data),
+        agentOf: (id) => this.runtime.executionExtrasOf(id).agent ?? null,
         wakeHost: chatWakeHost(this.runtime),
       },
       observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
     });
     // A chat's process gone: its claims go at once, not after the TTL

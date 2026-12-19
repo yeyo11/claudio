@@ -1,4 +1,10 @@
-import type { PlacementCapacity } from '@claudio/shared';
+import {
+  MAX_PLACEMENT_CANDIDATE_REASON,
+  MAX_PLACEMENT_CANDIDATES,
+  type OrchestrationPlacementCandidate,
+  type OrchestrationPlacementCandidateCode,
+  type PlacementCapacity,
+} from '@claudio/shared';
 
 /*
  * Where a task of a graph runs (plan §7.5, "Resources"; docs/mesh-placement.md). A pure function
@@ -25,6 +31,8 @@ export interface PlacementCandidate {
   clone: boolean | null;
   /** Its own placement setting is on; null when it was not asked or did not answer */
   accepts: boolean | null;
+  /** It was asked about the project (`GET /placement/probe`), whatever it answered */
+  asked?: boolean;
 }
 
 export type PlacementRefusalCode =
@@ -44,7 +52,7 @@ export type PlacementRefusalCode =
 
 export type PlacementDecision =
   | { kind: 'here'; reason: string }
-  | { kind: 'device'; device: string; name: string; pinned: boolean; reason: string }
+  | { kind: 'device'; device: string; name: string; pinned: boolean; reason: string; candidates?: OrchestrationPlacementCandidate[] }
   | { kind: 'refused'; code: PlacementRefusalCode; reason: string };
 
 /** Below this a device is not offered a task, whatever its slots say: a worker and its tools need room */
@@ -147,7 +155,7 @@ export function choosePlacement(candidates: readonly PlacementCandidate[], opts:
     if (target.self) return { kind: 'here', reason: 'pinned to this device' };
     const why = unfit(target);
     if (why) return { kind: 'refused', ...why };
-    return { kind: 'device', device: target.device, name: target.name, pinned: true, reason: `pinned to ${target.name}` };
+    return { kind: 'device', device: target.device, name: target.name, pinned: true, reason: `pinned to ${target.name}`, candidates: weighCandidates(candidates, target.device, true) };
   }
   const stay = selfScore(candidates);
   const best = candidates
@@ -164,5 +172,62 @@ export function choosePlacement(candidates: readonly PlacementCandidate[], opts:
     name: best.c.name,
     pinned: false,
     reason: `${best.c.name} has more room (${score(best.score)} against ${score(stay - SELF_PREFERENCE)} here, ${String(free)} free slot${free === 1 ? '' : 's'})`,
+    candidates: weighCandidates(candidates, best.c.device, false),
   };
+}
+
+const CANDIDATE_CODES: ReadonlySet<string> = new Set<OrchestrationPlacementCandidateCode>(['device-offline', 'version-mismatch', 'not-serving', 'unreachable', 'not-accepting', 'no-clone']);
+
+function candidateCode(code: PlacementRefusalCode): OrchestrationPlacementCandidateCode {
+  return CANDIDATE_CODES.has(code) ? (code as OrchestrationPlacementCandidateCode) : 'unreachable';
+}
+
+/** Why one device lost to `chosen` */
+function verdictOf(c: PlacementCandidate, chosen: PlacementCandidate, stay: number): { code: OrchestrationPlacementCandidateCode; reason: string } {
+  const theirs = chosen.capacity ? score(headroom(chosen.capacity)) : 'unknown';
+  if (c.self) return { code: 'outscored', reason: `this device's room ${score(stay - SELF_PREFERENCE)}, with ${score(SELF_PREFERENCE)} for staying, against ${chosen.name}'s ${theirs}` };
+  const reach = unreachable(c);
+  if (reach) return { code: candidateCode(reach.code), reason: reach.reason };
+  if (!c.asked && c.accepts === null && c.clone === null) {
+    // Left out before anything about the project was asked (`worthAsking`)
+    if (c.capacity && !hasRoom(c)) return { code: 'no-room', reason: `${c.name} has no free run slot or too little memory` };
+    if (c.capacity && headroom(c.capacity) <= stay) return { code: 'outscored', reason: `${c.name} had less room than this device (${score(headroom(c.capacity))}), so it was not asked` };
+    return { code: 'not-asked', reason: `${c.name} was not asked: placement asks at most ${String(MAX_PROBES)} devices, the roomiest first` };
+  }
+  const why = unfit(c);
+  if (why) return { code: candidateCode(why.code), reason: why.reason };
+  if (!hasRoom(c)) return { code: 'no-room', reason: `${c.name} has no free run slot or too little memory` };
+  return { code: 'outscored', reason: `${c.name}'s room ${c.capacity ? score(headroom(c.capacity)) : 'unknown'} against ${chosen.name}'s ${theirs}` };
+}
+
+const cut = (text: string): string => (text.length > MAX_PLACEMENT_CANDIDATE_REASON ? `${text.slice(0, MAX_PLACEMENT_CANDIDATE_REASON - 1)}…` : text);
+
+/**
+ * The devices a placement weighed, for the task's record: the chosen one first, then this device, then
+ * the others by room, each with why it lost. A pinned task weighs only its device. Bounded to
+ * `MAX_PLACEMENT_CANDIDATES` rows and `MAX_PLACEMENT_CANDIDATE_REASON` characters a reason.
+ */
+export function weighCandidates(candidates: readonly PlacementCandidate[], chosenDevice: string, pinned: boolean): OrchestrationPlacementCandidate[] {
+  const chosen = candidates.find((c) => c.device === chosenDevice);
+  if (!chosen) return [];
+  const room = (c: PlacementCandidate): number | null => (c.capacity ? Math.round(headroom(c.capacity) * 100) / 100 : null);
+  const first: OrchestrationPlacementCandidate = {
+    device: chosen.device,
+    name: chosen.name,
+    self: chosen.self,
+    chosen: true,
+    code: null,
+    score: room(chosen),
+    reason: cut(pinned ? `pinned to ${chosen.name}` : `${chosen.name} has the most room (${chosen.capacity ? score(headroom(chosen.capacity)) : 'unknown'})`),
+  };
+  if (pinned) return [first];
+  const stay = selfScore(candidates);
+  const rest = candidates
+    .filter((c) => c.device !== chosen.device)
+    .sort((a, b) => Number(b.self) - Number(a.self) || (room(b) ?? -1) - (room(a) ?? -1) || a.device.localeCompare(b.device))
+    .map((c): OrchestrationPlacementCandidate => {
+      const { code, reason } = verdictOf(c, chosen, stay);
+      return { device: c.device, name: c.name, self: c.self, chosen: false, code, score: room(c), reason: cut(reason) };
+    });
+  return [first, ...rest].slice(0, MAX_PLACEMENT_CANDIDATES);
 }

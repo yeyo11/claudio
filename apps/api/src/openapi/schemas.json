@@ -5508,6 +5508,13 @@
       "refsCleared": {
         "type": "boolean",
         "description": "Its refs were deleted from the remote; until then each end of the task tries again"
+      },
+      "candidates": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OrchestrationPlacementCandidate"
+        },
+        "description": "The devices placement weighed, the chosen one first, each with why it won or lost: the fuller \"why\" behind `reason`. At most  {@link  MAX_PLACEMENT_CANDIDATES } ; absent on a placement made before it was recorded."
       }
     },
     "required": [
@@ -5539,6 +5546,72 @@
       "returned"
     ],
     "description": "Where a task of a graph runs when placement sent it to another of the person's devices:\n- `starting`: the base is being pushed and the device asked to take it;\n- `running`: the device runs it, and this one follows it;\n- `delivering`: it finished there, and its result is being brought back;\n- `delivered`: its result is on the task's branch here;\n- `failed`, `stopped`: it ended there that way;\n- `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a   retry runs it here;\n- `returned`: it runs on this device after all: a retry after `lost`, or a device that could not take it."
+  },
+  "OrchestrationPlacementCandidate": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean",
+        "description": "This device, where the task was launched"
+      },
+      "chosen": {
+        "type": "boolean",
+        "description": "The device the task went to"
+      },
+      "code": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationPlacementCandidateCode"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null for the chosen device"
+      },
+      "score": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Its room from 0 to 1 when it reported a capacity (this device's without the preference for staying); null otherwise"
+      },
+      "reason": {
+        "type": "string",
+        "description": "Why, in a line"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "chosen",
+      "code",
+      "score",
+      "reason"
+    ],
+    "description": "One device placement weighed for a task"
+  },
+  "OrchestrationPlacementCandidateCode": {
+    "type": "string",
+    "enum": [
+      "device-offline",
+      "version-mismatch",
+      "not-serving",
+      "unreachable",
+      "not-accepting",
+      "no-clone",
+      "no-room",
+      "outscored",
+      "not-asked"
+    ],
+    "description": "Why a device did not get a task: `device-offline`, `version-mismatch`, `not-serving` (its core serves no forwarded requests), `unreachable` (it did not answer about the project), `not-accepting` (its placement setting is off), `no-clone` (no clone of the project's repository), `no-room` (no free run slot or too little memory), `outscored` (it could, but another device, or this one, had more room) and `not-asked` (more devices were worth asking than placement asks)."
   },
   "OrchestrationIntegration": {
     "type": "object",
@@ -15031,9 +15104,10 @@
           "left",
           "members",
           "board",
-          "trackers"
+          "trackers",
+          "live"
         ],
-        "description": "`trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md)"
+        "description": "`trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md). `live`: who holds a claim in it, or which member's device is reachable, changed: read `GET /projects/:id/sharing/live` again (docs/mesh-coordination.md). A renewal that changes nothing is not one."
       }
     },
     "required": [
@@ -24720,6 +24794,57 @@
     ],
     "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`."
   },
+  "SharedProjectInvites": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "invites": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SharedProjectPendingInvite"
+        }
+      }
+    },
+    "required": [
+      "projectId",
+      "meshProject",
+      "invites"
+    ],
+    "description": "`GET /projects/:id/sharing/invites`: the owner's pending invites, issued on this device, soonest to expire first"
+  },
+  "SharedProjectPendingInvite": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "role": {
+        "$ref": "#/components/schemas/SharedProjectGivenRole"
+      },
+      "issuedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "person",
+      "name",
+      "role",
+      "issuedAt",
+      "expiresAt"
+    ],
+    "description": "An invite this device issued that nobody has redeemed yet: the invitee is still a member by the membership chain, none of their devices has joined the project, and the ticket has not expired. Several invites of one person are one row, with the latest ticket's dates. The ticket itself is not kept: a new invite makes a new one."
+  },
   "SharedProjectApproval": {
     "type": "object",
     "properties": {
@@ -25195,7 +25320,7 @@
       "chat",
       "project"
     ],
-    "description": "The far end of a message that crossed a device or a person, as Claudio recorded it when the message arrived (the sender's signing device, its person, the chat tag and the shared project), never as the text claims. `agent` is the sending chat's agent or role, null when it has none."
+    "description": "The far end of a message that crossed a device or a person, as Claudio recorded it when the message arrived (the sender's signing device, its person, the chat tag and the shared project), never as the text claims. `agent` is the sending chat's agent (`claude --agent`) as the sender's Claudio named it in the message op: data of the sender's, null when the chat runs as no agent or the sender's daemon is older than the field."
   },
   "MeshInboxState": {
     "type": "string",
@@ -25344,6 +25469,228 @@
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
+  },
+  "SharedProjectLive": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SharedProjectClaim"
+        }
+      },
+      "members": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshPresenceMember"
+        }
+      }
+    },
+    "required": [
+      "projectId",
+      "meshProject",
+      "claims",
+      "members"
+    ],
+    "description": "`GET /projects/:id/sharing/live`: who works on what in a shared project now, and which members' devices are reachable, for its board. The claims are this device's live table (advisory, renewed every minute); the members are the current ones, as `mesh_presence` lists them for a chat."
+  },
+  "SharedProjectClaim": {
+    "type": "object",
+    "properties": {
+      "target": {
+        "$ref": "#/components/schemas/MeshClaimTargetView"
+      },
+      "holder": {
+        "$ref": "#/components/schemas/MeshClaimHolderView"
+      },
+      "since": {
+        "type": "string"
+      },
+      "expiresInMs": {
+        "type": "number"
+      },
+      "mine": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "target",
+      "holder",
+      "since",
+      "expiresInMs",
+      "mine"
+    ],
+    "description": "A live claim of a shared project as the board shows it: `mine` when this person holds it, on any of their devices and from any of their chats (the chat route's `mine` is that one chat's)."
+  },
+  "SharedProjectPostsPage": {
+    "type": "object",
+    "properties": {
+      "posts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SharedProjectPost"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Opaque: pass as `cursor` for the next page; null on the last"
+      }
+    },
+    "required": [
+      "posts",
+      "nextCursor"
+    ],
+    "description": "`GET /projects/:id/sharing/channel`: newest first"
+  },
+  "SharedProjectPost": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": "string"
+      },
+      "by": {
+        "$ref": "#/components/schemas/SharedProjectAuthor"
+      },
+      "at": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "trackerSync": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "op",
+      "by",
+      "at",
+      "text",
+      "trackerSync"
+    ],
+    "description": "A post of a shared project's channel. Third-party text: a screen shows it as the author's words, never as Claudio's. `trackerSync` marks the posts a device writes to say it syncs one of the project's trackers (docs/mesh-trackers.md), which the list leaves out unless asked."
+  },
+  "SharedProjectAuthor": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string"
+      },
+      "personName": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "chat": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "person",
+      "personName",
+      "device",
+      "deviceName",
+      "chat"
+    ],
+    "description": "Who wrote a post or a message, as the signed op and the membership chain say: the person and device with their names (empty when the chain does not name them), and the chat when an agent wrote it."
+  },
+  "SharedProjectMessagesPage": {
+    "type": "object",
+    "properties": {
+      "messages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SharedProjectMessage"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Opaque: pass as `cursor` for the next page; null on the last"
+      }
+    },
+    "required": [
+      "messages",
+      "nextCursor"
+    ],
+    "description": "`GET /projects/:id/sharing/messages`: newest first"
+  },
+  "SharedProjectMessage": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "op": {
+        "type": "string"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "in",
+          "out"
+        ]
+      },
+      "by": {
+        "$ref": "#/components/schemas/SharedProjectAuthor"
+      },
+      "to": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "name"
+        ]
+      },
+      "agent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "at": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "op",
+      "direction",
+      "by",
+      "to",
+      "agent",
+      "at",
+      "text"
+    ],
+    "description": "A message to a person rather than to one of their chats (`toChat` left out): it waits in the shared log and wakes nothing. `direction` is `in` for one to this person, `out` for one they (or an agent of theirs) sent; `id` is its id end to end, the one an inbox keys it by. `agent` is the sending chat's agent as the sender's Claudio named it, data like the text: null when none was named."
   },
   "SharedTrackerSync": {
     "type": "object",
