@@ -461,6 +461,11 @@ impl Node {
         line.split_whitespace().nth(1)?.parse().ok()
     }
 
+    /// The daemon's process id, while it runs
+    pub fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
+    }
+
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.dir.join("log")).unwrap_or_default()
     }

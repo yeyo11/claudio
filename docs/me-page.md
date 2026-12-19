@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T13:00:00Z
-updated_at: 2026-12-19T13:00:00Z
+updated_at: 2026-12-19T22:00:00Z
 tags:
     - mesh
     - people
@@ -153,8 +153,10 @@ entrada, and "Tú". Strings are in the `me` namespace (`apps/web/src/i18n/locale
   on the new device's "Tú".
 - **A device's kind** is known only for this device (the desktop app draws a screen); the others have
   not said, so their mark is the generic screen. The daemon's presence would have to carry it.
-- **The advanced network settings** (binary path, relay, bind; question 1.9) are not decided and not
-  on the page; `PUT /me/settings` still sets them.
+- **Avanzado** (decision 1.9 A) is a fold at the end of the page with the relay and the access token
+  of the person's own relay ([mesh-daemon.md](mesh-daemon.md#the-persons-own-relay)). The token is
+  write-only: the field stays empty, says it is kept, and "Forget token" removes it. The binary path
+  and the bind addresses are not on the page; `PUT /me/settings` still sets them.
 - Whether a recovery file exists is not known (nothing keeps it), so the page never says "no recovery
   file yet".
 - Deleting a revoked device is local to the device it was deleted on.
