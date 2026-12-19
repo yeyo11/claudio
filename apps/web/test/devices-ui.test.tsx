@@ -48,6 +48,7 @@ const device = (id: string, name: string, extra: Partial<MyDevice> = {}): MyDevi
   lastSeenMs: Date.now(),
   rttMs: 12,
   apiVersion: { current: 1, min: 1 },
+  kind: null,
   serves: true,
   fit: 'ok',
   ...extra,
