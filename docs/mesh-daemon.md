@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-19T23:50:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -863,6 +863,23 @@ the packaged folders, `CLAUDIO_MESH_BIN`, the `PATH`), so a downloaded `darwin-a
 that name, or pointed at by the setting or the variable. The macOS build was not run: no macOS machine and
 no `aarch64-apple-darwin` target were available when it was written.
 
+Where each artifact carries it, all of it found by `packagedMeshBinaries` without a setting:
+
+| Artifact | Path | Put there by |
+| --- | --- | --- |
+| Docker image | `/app/mesh/claudio-mesh`, next to the bundle in `/app` | the Dockerfile's `mesh` stage, copied after the bundle step (which clears `dist/mesh`) |
+| Server bundle (in-app update) | `mesh/claudio-mesh` in the tarball, `<version>/mesh` once unpacked | the bundle is cut from `apps/api/dist`, which holds the image's copy; the manifest hashes it and the execute bit survives `tar` |
+| Electron, .deb and AppImage | `<resources>/mesh/claudio-mesh` (`/opt/Claudio/resources/mesh` in the .deb), beside `<resources>/server` | `electron-builder.yml`'s `extraResources`, from `apps/api/dist/mesh`, which the bundle script stages from `CLAUDIO_MESH_BIN` |
+
+`desktop.yml` refuses a package without it (`test -x` on the unpacked tree, `dpkg-deb -c` for the .deb's
+mode) and `apps/api/test/packaging.test.ts` pins the whole chain: the staging, the image's stage and its
+copy order, the Rust version shared by the image and CI, the desktop entry and the workflow's checks. A
+local `pnpm --filter @claudio/api bundle` with `CLAUDIO_MESH_BIN` set to an executable stages
+`dist/mesh/claudio-mesh` with mode 0755 (run once to confirm; the Rust build itself and `docker build`
+were not run for this check). The image and the desktop packages are x64 only (the image is amd64 only, the
+AppImage and .deb have an `x64` target), so the linux arm64 and macOS arm64 binaries are release assets
+and nothing packages them.
+
 ## Not done yet
 
 - Wiring `MeshService` into `Core` (the setting for the binary's path, the start, the stop in the
@@ -870,8 +887,6 @@ no `aarch64-apple-darwin` target were available when it was written.
   round: "add a device" opens and closes the window, lists requests by name and asks the person to
   type the code from the new device's screen, [finding 5](#security-review)), and §7.6's profile
   questions at enrolment.
-- CI and packaging (S3): cross-compiling and shipping the binary in the .deb, AppImage, Docker
-  image and Electron.
 - Runs across networks: relays and NAT traversal are configured but only tested with relays off on
   loopback; a device on another network is reached only through the relay URL it announced.
 - Cancelling a waiting `enrolStart` (it ends when the request expires or is denied).
