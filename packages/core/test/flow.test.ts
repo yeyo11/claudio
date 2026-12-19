@@ -1041,10 +1041,19 @@ test('the cap holds against another process claiming at the same moment', async 
      db.close();`,
     { eval: true, workerData: { file, signal } },
   );
-  Atomics.wait(signal, 0, 0, 5000);
+  // Listening from the start: the worker exits 300 ms after it signals, and on a loaded machine that
+  // can fall inside the awaits below, where an 'exit' listener added after them never hears it and the
+  // test waits out its whole timeout
+  const exited = new Promise<void>((resolve, reject) => {
+    worker.once('error', reject);
+    worker.once('exit', () => resolve());
+  });
+  // Booting a worker is as slow as the machine is busy: the claim must be there before the dispatch, so
+  // this waits for it for as long as a worker can take, not for a few seconds
+  assert.notEqual(Atomics.wait(signal, 0, 0, 120_000), 'timed-out', 'the other process never took its place');
   s.flow.recover();
   await s.flow.settled();
-  await new Promise((r) => worker.once('exit', r));
+  await exited;
   assert.equal(running(s).length, 1, 'two runs hold one place');
   assert.equal(queued(s).length, 1);
 });
