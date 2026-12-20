@@ -1228,12 +1228,17 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     relay presence test closed the daemon's stdin before killing it, which the daemon takes as a graceful
     stop: when its goodbye beat the signal, the device went offline in 1 ms instead of by the heartbeat
     (#320). The tracker sync test read the second device before it had heard who owns the sync (#326).
-  - **#320 is ready**: `main`'s work merged in, every gate, the daemon's tests and the whole CI pass.
-  - **Waiting on the owner:**
-    - trying "Continue here" on the two laptops, and the same pages from the phone, then merging #320;
-    - the relay's token on the apps server, before the approved relay is deployed;
-    - the final alpha→`main` pull request;
-    - deleting the private `claudio-mesh-scratch` repositories.
+  - **"Continue here" tried on the two real PCs**, at phone size, over Tailscale, by the coordinator at the
+    owner's request, with PC-Rati off: its chats listed as off, read from the copy, and the dialog said
+    what stayed behind (1 unpushed commit, 1 uncommitted file), which was exact. The copy remembered the
+    conversation and worked in a worktree of its own. PC-Rati back on, its chat said it had gone on on
+    PC-Yeyo, with a link, and its commit and file were untouched. One defect found and fixed: the copy
+    took the CLI's generated name as its title instead of the first prompt.
+  - **Servers is removed**: #320 merged after that run.
+  - **The relay is left for later** (owner): the feature is built, its deployment is planned in the infra
+    repository, and nothing in §13 needs it.
+  - **Waiting on the owner:** the final alpha→`main` pull request, and deleting the private
+    `claudio-mesh-scratch` repositories.
 
 ## Related
 

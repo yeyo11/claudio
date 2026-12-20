@@ -5,6 +5,7 @@ import { chmod, copyFile, mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
+  displayTitle,
   isEffort,
   isRecord,
   MODEL_RE,
@@ -190,6 +191,13 @@ function clean(text: string, max: number): string {
 
 /** A string field of another device's summary; anything else reads as empty */
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/**
+ * The title the person reads on the origin. The name Claudio gives the CLI (`<dir>-<id prefix>`) carries
+ * the origin's id, so under the new chat's id it would pass for a name somebody chose.
+ */
+const titleOf = (summary: ChatSummary, chatId: string): string =>
+  clean(displayTitle({ id: chatId, title: text(summary.title), firstPrompt: text(summary.firstPrompt) }), 200);
 
 /** A folder `inside` names under `root`, kept there: null when it would leave it or does not exist */
 function within(root: string, inside: string): string | null {
@@ -441,7 +449,7 @@ export class CopyContinuer {
           prompt: `${body.prompt}\n\n${note}`,
           cwd,
           // The title becomes the CLI's `--name`: never something that starts like a flag
-          title: clean(text(entry.summary.title), 200).replace(/^-+\s*/, '') || chatId,
+          title: titleOf(entry.summary, chatId).replace(/^-+\s*/, '') || chatId,
           ...(body.model !== undefined ? { model: body.model } : {}),
           ...(body.effort !== undefined ? { effort: body.effort } : {}),
           ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
@@ -590,7 +598,7 @@ export class CopyContinuer {
     const plan: DeviceContinuePlan = {
       device: { id: device, name: this.deviceName(device) },
       chatId,
-      title: clean(text(summary.title), 200) || chatId,
+      title: titleOf(summary, chatId) || chatId,
       here,
       projects,
       projectId: project?.record.id ?? null,

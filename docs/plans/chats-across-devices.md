@@ -13,8 +13,8 @@ tags:
 
 **Status, 2026-12-20: built.** All five tasks are merged (#325): the server side
 (reviewed for security), the screens, and the browser spec of the whole path. What it does now is
-described in [chats-across-devices.md](../chats-across-devices.md); this plan stays as the record. What
-is left: the owner's run on the two PCs (task 5's last line) and spike 6. The departures from the
+described in [chats-across-devices.md](../chats-across-devices.md); this plan stays as the record. The run
+on the two PCs went well the same day; what is left is spike 6. The departures from the
 plan are [listed](#departures-found-while-building). The owner's answers are
 [below](#the-owners-answers-2026-12-20).
 
