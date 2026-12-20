@@ -812,6 +812,7 @@ export const ROUTE_DOCS: Record<string, RouteDoc> = {
     ok: ref('Terminal'),
   }),
 
+  'POST /push/presence': d('Push', "Say this install's page is open and in front", { access: 'person', description: "Sent about every 15 s by a page that is visible and focused, and once with `present: false` when it leaves the front. While the mark is fresh (30 s, in memory, never stored) no push goes to this install if its `skipWhileOpen` is on; other installs still get it, and a test push is always sent. Only the install that holds the `endpoint` can mark it, so an id read from the list is not enough. `marked: false` for an endpoint nobody registered. Refused to a chat's token with 403.", body: ref('PushPresenceRequest'), ok: obj({ marked: { type: 'boolean' } }, ['marked']) }),
   'DELETE /push/subscriptions': d('Push', 'Unregister a subscription', { access: 'person', description: 'By `endpoint` (what a browser turning the switch off knows) or by `id` (what the Settings list shows). `removed: false` when no such install was registered.', body: ref('RemovePushSubscriptionRequest'), ok: obj({ removed: { type: 'boolean' } }, ['removed']) }),
   'POST /push/test': d('Push', 'Send one test notification', { access: 'person', description: 'Proves push works without waiting for a chat to stop. Aimed at one install by `endpoint` or `id`, or at every registered one when the body names none. An endpoint the push service reports as gone (404/410) is deleted and counted in `removed`.', body: ref('SendTestPushRequest'), ok: ref('PushSendResult') }),
 

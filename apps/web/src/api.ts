@@ -224,6 +224,7 @@ import type {
   ReviewRoleInfo,
   AcceptReviewRequest,
   VerifyOrchestrationRequest,
+  PushPresenceRequest,
   RemovePushSubscriptionRequest,
   ResourceKind,
   ResumeChatRequest,
@@ -1316,6 +1317,7 @@ export function createApi(base: string | (() => string)) {
     pushKey: () => request<PushKeyInfo>('/push/key'),
     pushSubscriptions: () => request<PushSubscriptionSummary[]>('/push/subscriptions'),
     registerPush: (body: RegisterPushSubscriptionRequest) => request<PushSubscriptionSummary>('/push/subscriptions', { method: 'POST', body }),
+    pushPresence: (body: PushPresenceRequest) => request<{ marked: boolean }>('/push/presence', { method: 'POST', body }),
     removePush: (body: RemovePushSubscriptionRequest) => request<{ removed: boolean }>('/push/subscriptions', { method: 'DELETE', body }),
     /** No body at all means every registered install; `{ id }` the one row a person aimed at */
     testPush: (body: SendTestPushRequest = {}) => request<PushSendResult>('/push/test', { method: 'POST', body }),

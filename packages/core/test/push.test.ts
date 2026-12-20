@@ -10,7 +10,7 @@ import { decisionPoint } from '../src/decisions/points.ts';
 import { DecisionCredentialStore, DecisionSettingsStore, DEFAULT_DECISION_SETTINGS } from '../src/decisions/settings.ts';
 import { EventBus, type ClaudioEventInput } from '../src/events.ts';
 import type { ToolCall } from '../src/health.ts';
-import { PushService, absoluteOn, idOfEndpoint, privateEndpoint, riskLine, truncateEndpoint, type PushTransport } from '../src/push.ts';
+import { PRESENCE_TTL_MS, PushService, absoluteOn, idOfEndpoint, privateEndpoint, riskLine, truncateEndpoint, type PushTransport } from '../src/push.ts';
 import { readinessFromStatus } from '../src/tunnel.ts';
 import { tempConfig } from './helpers.ts';
 
@@ -38,11 +38,11 @@ function fakeTransport(fail: Map<string, Error> = new Map()): { transport: PushT
   return { transport, sent };
 }
 
-function harness(transport?: PushTransport) {
+function harness(transport?: PushTransport, now?: () => number) {
   const config = tempConfig();
   const db = new Db(config);
   const events = new EventBus();
-  const push = new PushService({ config, db, events, ...(transport ? { transport } : {}) });
+  const push = new PushService({ config, db, events, ...(transport ? { transport } : {}), ...(now ? { now } : {}) });
   const logged: string[] = [];
   push.log = (line) => logged.push(line);
   return { config, db, events, push, logged };
@@ -537,4 +537,91 @@ test('notification.urgency is at state version 2 and lists risk, so a consent fo
   };
   assert.equal(await asks(1), 0, 'the earlier consent is not enough for the new preview');
   assert.equal(await asks(2), 1);
+});
+
+/** A clock the test moves by hand, to age a presence mark without waiting for it. */
+function clock() {
+  let at = 1_000_000;
+  return { now: () => at, advance: (ms: number) => void (at += ms) };
+}
+
+test('a push is held back for an install whose page is open and in front, and only for that one', async () => {
+  const { transport, sent } = fakeTransport();
+  const time = clock();
+  const { push, events } = harness(transport, time.now);
+  push.register({ endpoint: ENDPOINT, keys, level: 'all' });
+  push.register({ endpoint: OTHER, keys, level: 'all' });
+  assert.deepEqual(push.markPresence({ endpoint: ENDPOINT }), { marked: true });
+
+  events.emit(waitingEvent);
+  await push.idle();
+  assert.deepEqual(sent.map((s) => s.endpoint), [OTHER], 'the device being looked at is skipped, the other still gets it');
+});
+
+test('a push goes out again once the mark is stale, which is a page that died without saying so', async () => {
+  const { transport, sent } = fakeTransport();
+  const time = clock();
+  const { push, events } = harness(transport, time.now);
+  push.register({ endpoint: ENDPOINT, keys, level: 'all' });
+  push.markPresence({ endpoint: ENDPOINT });
+  time.advance(PRESENCE_TTL_MS + 1);
+
+  events.emit(waitingEvent);
+  await push.idle();
+  assert.equal(sent.length, 1);
+});
+
+test('a renewed mark keeps holding pushes back, and saying the page left ends it at once', async () => {
+  const { transport, sent } = fakeTransport();
+  const time = clock();
+  const { push, events } = harness(transport, time.now);
+  push.register({ endpoint: ENDPOINT, keys, level: 'all' });
+  push.markPresence({ endpoint: ENDPOINT });
+  time.advance(PRESENCE_TTL_MS - 1000);
+  push.markPresence({ endpoint: ENDPOINT });
+  time.advance(PRESENCE_TTL_MS - 1000);
+  events.emit(waitingEvent);
+  await push.idle();
+  assert.equal(sent.length, 0, 'the second beat extended the mark');
+
+  push.markPresence({ endpoint: ENDPOINT, present: false });
+  events.emit(endedEvent);
+  await push.idle();
+  assert.equal(sent.length, 1, 'leaving the front does not wait for the mark to expire');
+});
+
+test('an install that turned the preference off is pushed to even while its page reports it is in front', async () => {
+  const { transport, sent } = fakeTransport();
+  const { push, events } = harness(transport);
+  const summary = push.register({ endpoint: ENDPOINT, keys, level: 'all', skipWhileOpen: false });
+  assert.equal(summary.skipWhileOpen, false);
+  push.markPresence({ endpoint: ENDPOINT });
+  events.emit(waitingEvent);
+  await push.idle();
+  assert.equal(sent.length, 1);
+});
+
+test('the preference is on by default and survives a re-registration that does not mention it', () => {
+  const { push } = harness();
+  assert.equal(push.register({ endpoint: ENDPOINT, keys }).skipWhileOpen, true);
+  push.register({ endpoint: ENDPOINT, keys, skipWhileOpen: false });
+  assert.equal(push.register({ endpoint: ENDPOINT, keys }).skipWhileOpen, false, 'a worker re-registering a rotated subscription must not undo the choice');
+  assert.throws(() => push.register({ endpoint: ENDPOINT, keys, skipWhileOpen: 'no' }), /skipWhileOpen must be a boolean/);
+});
+
+test('a test push is always sent, even to an install being looked at', async () => {
+  const { transport, sent } = fakeTransport();
+  const { push } = harness(transport);
+  push.register({ endpoint: ENDPOINT, keys });
+  push.markPresence({ endpoint: ENDPOINT });
+  const result = await push.test({ endpoint: ENDPOINT });
+  assert.equal(result.sent, 1);
+  assert.equal(sent.length, 1);
+});
+
+test('presence is only taken for an endpoint that is registered, and the id is not enough', () => {
+  const { push } = harness();
+  push.register({ endpoint: ENDPOINT, keys });
+  assert.deepEqual(push.markPresence({ endpoint: OTHER }), { marked: false });
+  assert.throws(() => push.markPresence({ id: idOfEndpoint(ENDPOINT) }), /endpoint is required/);
 });
