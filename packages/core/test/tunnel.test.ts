@@ -9,6 +9,7 @@ import type { AuthMode, TunnelStatus } from '@claudio/shared';
 import { RuntimeHosts } from '../src/app-settings.ts';
 import type { ClaudioEventInput } from '../src/events.ts';
 import { parseTailscaleVersion, readinessFromStatus, servePortUse, TunnelManager, TunnelRefusedError, type TunnelDeps, type TunnelTiming } from '../src/tunnel.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 const FAKE_TAILSCALE = fileURLToPath(new URL('./fixtures/fake-tailscale.mjs', import.meta.url));
 const NODE = 'claudio-test.tail0000.ts.net';
@@ -108,7 +109,7 @@ function rig(t: TestContext, options: { mode?: AuthMode; enabled?: boolean; mana
     }
   });
   if (options.attach !== false) manager.attach(8787);
-  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { argv: string[] }).argv.join(' ')) : []);
+  const calls = () => jsonLog<{ argv: string[] }>(log).map((l) => l.argv.join(' '));
   const node = () => JSON.parse(readFileSync(stateFile, 'utf8')) as Required<Pick<FakeNode, 'serve'>> & FakeNode;
   const setNode = (next: FakeNode) => writeState({ ...node(), ...next });
   return { root, manager, hosts, events, audit, security, calls, node, setNode, record: join(root, 'data', 'tunnel', 'serve-rule.json') };
