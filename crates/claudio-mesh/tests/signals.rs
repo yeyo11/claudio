@@ -70,9 +70,10 @@ fn a_signal_reaches_current_members_live_and_never_the_log() {
     assert_eq!(peer["person"], json!(jose_person));
     assert_eq!(peer["name"], json!("J"));
 
-    // A device writes its certificate to the log as it joins, and a live session may open before that op
-    // crosses: both must be here before counting, or one arriving later reads as the signal's
-    until("Jose holds both certificates", 10 * SECOND, || ops_held(&mut jose, &project) == 2);
+    // A device writes its certificate to the log as it creates or joins, and a live session may open
+    // before that op crosses: all three must be here before counting, or one arriving later reads as
+    // the signal's
+    until("Jose holds the three certificates", 10 * SECOND, || ops_held(&mut jose, &project) == 3);
     let ops_before = ops_held(&mut jose, &project);
     let t = Instant::now();
     let sent = ana.call("project.signal", json!({"project": project, "payload": "{\"type\":\"claim\"}"}));
