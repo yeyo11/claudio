@@ -73,6 +73,10 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
     assert.equal(res.statusCode, 404, `${path}: ${res.body}`);
     assert.equal(res.json<{ code?: string }>().code, 'not-shared', path);
   }
+  // Writing to a member as the person is a shared project's only too
+  const write = await inject('POST', `/api/projects/${project.id}/sharing/messages`, { to: '2'.repeat(64), text: 'hello' });
+  assert.equal(write.statusCode, 404, write.body);
+  assert.equal(write.json<{ code?: string }>().code, 'not-shared');
 });
 
 test('the chats with messages waiting answer an empty list while the mesh does not run, never 503', async () => {
@@ -92,6 +96,18 @@ test("a chat's token is refused the board's live view, the channel and the messa
       assert.equal(res.statusCode, 403, path);
       assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', path);
     }
+    // Nor may it write to a member as the person: a reply of For you is the person's own words
+    const write = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${project.id}/sharing/messages`,
+      payload: JSON.stringify({ to: '2'.repeat(64), text: 'from an agent' }),
+      headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}`, 'content-type': 'application/json' },
+    });
+    assert.equal(write.statusCode, 403, write.body);
+    assert.equal(write.json<{ code: string }>().code, 'chat-forbidden');
+    // A chat's token never reads For you, where the person's messages are
+    const forYou = await app.inject({ method: 'GET', url: '/api/for-you', headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
+    assert.equal(forYou.statusCode, 403);
     // Which chats have messages waiting is the person's, across their chats
     const waiting = await app.inject({ method: 'GET', url: '/api/mesh/inbox/waiting', headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
     assert.equal(waiting.statusCode, 403);
@@ -116,7 +132,7 @@ test('the wake policy takes only the fields it knows, in range, and keeps the re
 test("every coordination route is documented under its tag; the chat's writes take only their fields, and the policy is the person's", () => {
   const docs = ROUTE_DOCS as Record<string, { tags: string[]; access?: string; workFields?: readonly string[] }>;
   const routes = Object.keys(docs).filter((r) => r.includes('/mesh/') || /\/sharing\/(?:wake|live|channel|messages)$/.test(r));
-  assert.equal(routes.length, 14);
+  assert.equal(routes.length, 15);
   for (const route of routes) assert.deepEqual(docs[route]?.tags, ['Mesh coordination'], route);
   for (const route of routes.filter((r) => r.startsWith('POST /chats/'))) {
     assert.equal(docs[route]?.access, 'work', route);

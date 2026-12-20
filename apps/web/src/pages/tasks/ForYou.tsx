@@ -6,7 +6,8 @@ import { formatNumber } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { useForYou } from '../../lib/api/mesh-projects';
 import { ForYouGroups } from './for-you/ForYouList';
-import { GROUPINGS, isGrouping, type ForYouGrouping } from './for-you/model';
+import { MessageDialog } from './for-you/MessageDialog';
+import { GROUPINGS, isGrouping, MESSAGE_PARAM, type ForYouGrouping } from './for-you/model';
 import { PhoneTasksHeader, TasksHeader } from './toolbar/TasksHeader';
 
 /** How many entries a read asks for, and how many more "Show more" adds */
@@ -16,7 +17,8 @@ const GROUP_PARAM = 'group';
 /**
  * `/tasks/for-you` (decisions 7.1 C, 7.2, 7.5 A): everything that waits for the person, across every
  * project, shared or not, grouped by the action owed (the default), by project or as one list by
- * time. The grouping lives in the address so a link keeps it.
+ * time. The grouping lives in the address so a link keeps it, and so does an open message
+ * (`?message=<id>`), which the bell and the Home widget link to.
  */
 export function ForYou() {
   const { t } = useTranslation('mesh');
@@ -29,6 +31,17 @@ export function ForYou() {
   const entries = page.data?.entries ?? [];
   const total = page.data?.total ?? 0;
   const snoozed = page.data?.snoozed ?? 0;
+  const messageId = params.get(MESSAGE_PARAM);
+  const opened = messageId ? entries.find((e) => e.message?.id === messageId) : undefined;
+  const closeMessage = () =>
+    setParams(
+      (old) => {
+        const query = new URLSearchParams(old);
+        query.delete(MESSAGE_PARAM);
+        return query;
+      },
+      { replace: true },
+    );
 
   const setGrouping = (next: ForYouGrouping) =>
     setParams(
@@ -91,6 +104,7 @@ export function ForYou() {
     <div className="tasks-page for-you-page">
       {phone ? <PhoneTasksHeader view="for-you" title={t('forYou.title')} subtitle={subtitle} /> : <TasksHeader view="for-you" subtitle={subtitle} actions={null} />}
       {body}
+      {opened?.message && <MessageDialog entry={opened} message={opened.message} onClose={closeMessage} />}
     </div>
   );
 }

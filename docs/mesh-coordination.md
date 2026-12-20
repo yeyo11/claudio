@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-20T00:30:00Z
+updated_at: 2026-12-20T23:30:00Z
 tags:
     - mesh
     - agents
@@ -44,7 +44,8 @@ the mesh established it.
   A closed connection frees nothing.
 
 Messages carry `v: 1`. Three kinds: `claim` (`op` claim, renew or release), `claim-refused` and
-`wake`.
+`wake`. A fourth, `chats` (a device's open chats, [below](#open-chats)), travels on the daemon's
+transport beside them and never reaches the keeper or the wake service.
 
 ## Claims
 
@@ -201,7 +202,8 @@ chat's model and the CLI retried on another, possibly for the session): the chat
 | A claim, its renewals, its release, a refusal | `project.signal`, the daemon's new method: the message as JSON to the live sessions of the project's current members, never logged and never relayed |
 | Taking and releasing an **item's** claim | also a `claim {item, ttlMs}` or `release {item}` op of the shared log, tagged with the chat: the durable record of who started work on what, which the projection shows. A renewal is never an op |
 | A message to another agent or person | a `message {to, toChat, text, agent?}` op of the shared log, tagged with the sending chat; with `agent`, the daemon signs it as its own body (`AgentMessage`), so a message without one keeps the encoding every daemon reads |
-| A session that opens | the daemon's `project.peer` event (`up`), on which the keeper renews every claim at once and the outbox sends again |
+| A session that opens | the daemon's `project.peer` event (`up`), on which the keeper renews every claim at once, the outbox sends again and this device says its open chats |
+| A device's open chats | `project.signal` with a `chats` payload, like a claim: live, never logged, renewed every minute ([Open chats](#open-chats)) |
 
 - **Who sent it.** A signal reaches the core as the daemon's `project.signal` event with the person
   and device of the session it came through: the iroh handshake proved the device's key, and its
@@ -261,6 +263,68 @@ outbox again.
 - **Membership** is the last read of the membership chain (`SharedProjects.isMember`);
   **revocation** is this person's device list, read at start and on `devices.changed`.
 
+## Messages to a person
+
+A `mesh_send` without `toChat` is a message to the person, not to an agent (defect 1 of
+[plans/mesh-two-people-run.md](plans/mesh-two-people-run.md)). It wakes no chat; the person reads it
+where what waits for them is:
+
+- **For you** (`forYouMessages()`, read by `GET /for-you` as the reason `message`, key
+  `message:<id>`): every message to this person without a chat, across the shared projects of the
+  last reads, newer than 90 days (`MESSAGE_DAYS`, as a mention), until it is **answered**: this person
+  wrote to its sender after it, in the same project, to their person or to one of their chats, as
+  the person or from any chat of theirs. Derived from the log every time, so nothing is stored and
+  every device of the person agrees. Snoozing works as for any entry; past 90 days it leaves anyway.
+  A message the person's own agent wrote to them counts too; a note they wrote to themselves does not.
+- **The bell**: each read of a projection hands `personMessagesIn` its messages; one to or from this
+  person without a chat that was not there before is told as **`mesh.message`** (`direction`,
+  `messageId`, `from`, `agent`, the first 280 characters as `excerpt`), owner stream only. The first
+  read of a project since Claudio started only learns what is there, so a restart rings nothing; a
+  message that arrives with the first read after a start (sent while this device was off and synced
+  before that read) is in For you without a bell. `notificationsFor` makes an `in` one a notification of
+  the new kind `message` (priority high, so a toast and a push at the default level), which links to
+  `/tasks/for-you?message=<id>`.
+- **Reply** (`POST /projects/:id/sharing/messages`, `sendAsPerson`, the person's route): the person's
+  answer goes back to the sender as a message to their person, an op appended as the person with no
+  chat, so it waits in the sender's For you and bell in turn. Never to the sending chat: the envelope
+  speaks of another agent, and a person's words are not an agent's. After the append the project is
+  read again, so the answered message leaves For you at once.
+- **A chat about it**: For you opens a new chat in the local project seeded with the sender's words
+  quoted, every `@` written `\u0040` as in any third-party text Claudio hands the CLI. The person
+  edits it before sending.
+
+Only the recipient sees their messages: For you and the routes are `person` routes, refused to a
+chat's token, and a message between two other members is never listed or told.
+
+## Open chats
+
+`mesh_presence` lists, for each member, the chats they have open in the shared project now, so an
+agent can address one with `toChat` rather than guessing from `mesh_claims`, which only names chats
+that hold a claim.
+
+- **What travels**: each device publishes a `chats` signal (`coordination/chat-directory.ts`,
+  `DaemonTransport.publishChats`) for every shared project its person writes in: up to 32 chats of
+  the mapped local project (`MAX_PEER_CHATS`), each with its id, its title as the person reads it
+  (the first prompt or a chosen name, cut to 200 characters) and `live` when its process runs; those
+  whose process runs first, then the newest, leaving out a chat untouched for 7 days that does not run.
+- **When**: when the mesh comes up, when a session with another device opens, a second after a
+  chat is created, changes state, ends or is removed, and every minute (`CHATS_RENEW_MS`).
+- **Why a signal**: it is what claims already use. The session is authenticated by the device's key
+  and its certificate names the person, so the list is believed as that device's and never as what the
+  payload says, and the daemon passes on only a current writer's signal. No new op: a list renewed every
+  minute would grow the log by about 1,500 ops a day per device, and who has which chat open now is
+  not history. No change to the daemon either.
+- **Receiving** (`ChatDirectory`): a list counts for three minutes (`CHATS_TTL_MS`) on this device's
+  monotonic clock, is replaced by the device's next one, and is dropped when the device's session
+  closes (`project.peer` down) or its person stops writing in the project. A list for another project
+  than the session's, a malformed one, or a viewer's is dropped; titles lose their control characters.
+  At most 4,096 device lists are kept.
+- **Reading**: `presenceOf` adds `chats` to each member (`MeshPresenceChat`: `chat`, `title`, `live`,
+  `device`): this device's own read locally, the others from the directory. The board's live view
+  carries them too. A change to a list is told as `mesh.project` `live`.
+- Titles reach every writer of the project, as the owner decided (2026-12-20); a chat in a project
+  that is not shared is never listed.
+
 ## What the screens read of a shared project
 
 Four reads serve a shared project to its screens rather than to a chat. They are the person's
@@ -284,7 +348,8 @@ route), and `404 not-shared` for a project that is not shared.
   `trackerSync` when listed.
 - **Messages without a chat** (`GET /projects/:id/sharing/messages`): the `message` ops with no
   `toChat`, to this person (`in`) or sent by them (`out`), newest first, with their id end to end and
-  the sending agent's name. They wait in the log and wake nothing. What other members sent each other
+  the sending agent's name. They wake no chat; For you and the bell show them ([Messages to a
+  person](#messages-to-a-person)). What other members sent each other
   is in every member's projection, but it is theirs, and not listed.
 
 Both lists page as `GET /for-you` does: `limit` (50 by default, 200 at most) and an opaque
@@ -321,7 +386,7 @@ are the person's.
 | --- | --- |
 | `mesh_claims` (read) | `GET /chats/:id/mesh/claims` |
 | `mesh_inbox` (read) | `GET /chats/:id/mesh/inbox` |
-| `mesh_presence` (read) | `GET /chats/:id/mesh/presence` |
+| `mesh_presence` (read): members, devices online, and each member's open chats | `GET /chats/:id/mesh/presence` |
 | `mesh_claim` | `POST /chats/:id/mesh/claims` |
 | `mesh_release` | `POST /chats/:id/mesh/claims/release` |
 | `mesh_send` | `POST /chats/:id/mesh/messages` |
@@ -350,6 +415,13 @@ a chat Claudio started. Like every write, the four writes are never allowed ahea
   `mesh-coordination.test.ts` also: the chats with messages waiting and the `mesh.inbox` event, and a
   chat's sent messages read as delivered while the recipient is reachable and as sent naming their
   devices while not.
+- `mesh-coordination.test.ts` also: a message to the person waits in For you until they write back
+  to its sender (and not past 90 days), one arriving after the first read is told once as
+  `mesh.message` and the first read tells nothing, the person's reply goes to the sender's person with
+  no chat and only to another member, and `mesh_presence` lists this device's chats of the project and
+  what other members' devices said, never a viewer's or another project's, dropped when the device
+  goes; this device says its chats of the shared project only. `for-you-messages.test.ts`: the message
+  as an entry of For you, snoozed by its key.
 - `apps/api/test/mesh-coordination.test.ts`: without the daemon, the refusals and the policy's
   parsing, the four reads `404 not-shared` for a project that is not shared and refused to a chat's
   token, the waiting list empty rather than `503` and refused to a chat's token, and another chat's
@@ -384,8 +456,10 @@ a chat Claudio started. Like every write, the four writes are never allowed ahea
   A message from a chat with no agent keeps the old encoding.
 - **A lost answer of `project.append`** (the daemon took the message, the answer never came) sends it
   again from the outbox as a second op with another id.
-- **A message to a person without a chat** waits in the log and wakes nothing; the person reads it
-  through `GET /projects/:id/sharing/messages`, and no agent is told it is there.
+- **A message to a person** wakes no agent, and the person's reply reaches the sender's person, not
+  the sending agent: an agent that asked learns the answer only once its person brings it in.
+- **A bell after a restart**: a message that arrived while this device was off and is in the first
+  read after a start rings nothing; For you has it.
 - **The channel and the messages are read whole** from the last read of the projection, then paged:
   fine for the sizes a shared project reaches, not for years of posts.
 - **Claims across a core shutdown**: a graceful shutdown releases them, and a process that survives
@@ -395,8 +469,8 @@ a chat Claudio started. Like every write, the four writes are never allowed ahea
   to ask. It is this device's view: a claim whose signal has not reached it is not there.
 - Counting a safeguard fallback against the sender's wake budget.
 - The daily cap across the recipient's devices: today each device counts its own wakes.
-- The card's UI and the screens for the wake policy, claims, presence, the channel and the messages
-  without a chat wait for phase 4's design round (the mesh screens' brief).
+- The channel's screen waits for its own design round (defect 2 of
+  [plans/mesh-two-people-run.md](plans/mesh-two-people-run.md)).
 
 ## Related
 

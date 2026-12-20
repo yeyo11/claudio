@@ -78,7 +78,8 @@
     "bellUnread_other": "Notifications, {{count}} unread",
     "bellUnreadUrgent_one": "Notifications, {{count}} unread, some need you",
     "bellUnreadUrgent_other": "Notifications, {{count}} unread, some need you",
-    "answer": "Answer"
+    "answer": "Answer",
+    "reply": "Reply"
   },
   "notificationPanel": {
     "title": "Notifications",
@@ -115,6 +116,7 @@
     },
     "kinds": {
       "waiting": "A run is waiting for me",
+      "message": "A member writes to me",
       "run": "A run finished or failed",
       "orchestration": "An orchestration finished or failed",
       "conflict": "An integration conflict",
@@ -335,7 +337,9 @@
       "plan": "Its plan is spent; the turn is paid from its credits.",
       "amount": "Its plan is spent; the turn is paid from its credits. {{used}} of {{limit}} this month.",
       "used": "Its plan is spent; the turn is paid from its credits. {{used}} this month."
-    }
+    },
+    "meshMessage": "{{name}} wrote to you",
+    "meshMessageAgent": "{{name}}'s agent {{agent}} wrote to you"
   },
   "projectExport": {
     "title": "Export {{name}}",

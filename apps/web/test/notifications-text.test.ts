@@ -88,6 +88,9 @@ const EVENTS: ClaudioEvent[] = [
   { type: 'account.credits', ...base('credits'), account: 'acc-1', label: 'work', day: '2026-01-01', usedMinor: 320, limitMinor: 4000, currency: 'USD', exponent: 2 },
   { type: 'account.credits', ...base('credits'), account: 'acc-1', label: 'work', day: '2026-01-01', usedMinor: 320, limitMinor: null, currency: 'EUR', exponent: 2 },
   { type: 'account.credits', ...base('credits'), account: 'acc-1', label: 'work', day: '2026-01-01' },
+  // A member wrote to the person, and an agent of theirs did
+  { type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-1', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: null, excerpt: 'Can you look?' },
+  { type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-2', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: 'backend', excerpt: 'Done.' },
 ];
 
 for (const [index, event] of EVENTS.entries()) {
@@ -121,4 +124,14 @@ test('a sentence the server wrote is left alone when this build has no key for i
     signals: ['loop'],
   };
   assert.deepEqual(notificationsFor(unknown), englishDraftsFor(unknown));
+});
+
+test('a message to the person rings the bell with a way to answer it, and their own message does not', () => {
+  const message = (direction: 'in' | 'out'): ClaudioEvent => ({ type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction, messageId: 'id-3', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: null, excerpt: 'Can you look?' });
+  const [drafted] = notificationsFor(message('in'));
+  assert.equal(drafted?.kind, 'message');
+  assert.equal(drafted?.title, 'Ana wrote to you');
+  assert.equal(drafted?.body, 'Can you look?');
+  assert.equal(drafted?.href, '/tasks/for-you?message=id-3');
+  assert.deepEqual(notificationsFor(message('out')), []);
 });

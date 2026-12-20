@@ -9207,6 +9207,9 @@
         "$ref": "#/components/schemas/MeshInboxEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshMessageEvent"
+      },
+      {
         "$ref": "#/components/schemas/TerminalChangedEvent"
       },
       {
@@ -15342,6 +15345,84 @@
       "type"
     ],
     "description": "A chat's inbox of messages from other agents changed here: one arrived, or one that waited was delivered or refused (docs/mesh-coordination.md). Read `GET /mesh/inbox/waiting` again, and the chat's inbox if it is open. Like every `mesh.*` event it reaches only the owner's stream."
+  },
+  "MeshMessageEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.message"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "meshProject": {
+        "type": "string"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "in",
+          "out"
+        ]
+      },
+      "messageId": {
+        "type": "string",
+        "description": "The message's id end to end, as `SharedProjectMessage.id` and its *For you* key name it"
+      },
+      "from": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "name"
+        ],
+        "description": "Who wrote it, as the membership chain names them"
+      },
+      "agent": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The sending chat's agent as the sender's Claudio named it; null for none"
+      },
+      "excerpt": {
+        "type": "string",
+        "description": "The first 280 characters of the text: third-party words, shown as theirs"
+      }
+    },
+    "required": [
+      "agent",
+      "at",
+      "direction",
+      "excerpt",
+      "from",
+      "id",
+      "meshProject",
+      "messageId",
+      "projectId",
+      "title",
+      "type"
+    ],
+    "description": "A message to a person rather than to a chat (`mesh_send` without `toChat`, or a person's reply) reached this device's projection of a shared project, to this person (`in`) or sent by them (`out`), after the first read since Claudio started: read `GET /for-you` again. The bell tells of an `in` one. Like every `mesh.*` event it reaches only the owner's stream (docs/mesh-coordination.md)."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -23558,7 +23639,7 @@
     "properties": {
       "key": {
         "type": "string",
-        "description": "What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, or `entry:<journalEntryId>` for a proposed decision this person may approve (reason `approve`)"
+        "description": "What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, `entry:<journalEntryId>` for a proposed decision this person may approve (reason `approve`), or `message:<messageId>` for a message to this person (reason `message`)"
       },
       "item": {
         "anyOf": [
@@ -23569,7 +23650,7 @@
             "type": "null"
           }
         ],
-        "description": "The work item; null for a decision to approve"
+        "description": "The work item; null for a decision to approve and for a message"
       },
       "entry": {
         "anyOf": [
@@ -23580,7 +23661,22 @@
             "type": "null"
           }
         ],
-        "description": "The proposed journal entry (reason `approve`); null for a work item"
+        "description": "The proposed journal entry (reason `approve`); null otherwise"
+      },
+      "message": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SharedProjectMessage"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The message to this person (reason `message`, always `direction: 'in'`); null otherwise"
+      },
+      "projectId": {
+        "type": "string",
+        "description": "The local project the entry belongs to"
       },
       "projectName": {
         "type": "string"
@@ -23605,6 +23701,8 @@
       "key",
       "item",
       "entry",
+      "message",
+      "projectId",
       "projectName",
       "shared",
       "reasons",
@@ -24693,6 +24791,96 @@
     ],
     "description": "One approval of an entry: who gave it and when"
   },
+  "SharedProjectMessage": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "op": {
+        "type": "string"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "in",
+          "out"
+        ]
+      },
+      "by": {
+        "$ref": "#/components/schemas/SharedProjectAuthor"
+      },
+      "to": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "name"
+        ]
+      },
+      "agent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "at": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "op",
+      "direction",
+      "by",
+      "to",
+      "agent",
+      "at",
+      "text"
+    ],
+    "description": "A message to a person rather than to one of their chats (`toChat` left out): it waits in the shared log and wakes nothing. `direction` is `in` for one to this person, `out` for one they (or an agent of theirs) sent; `id` is its id end to end, the one an inbox keys it by. `agent` is the sending chat's agent as the sender's Claudio named it, data like the text: null when none was named."
+  },
+  "SharedProjectAuthor": {
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "string"
+      },
+      "personName": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "chat": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "person",
+      "personName",
+      "device",
+      "deviceName",
+      "chat"
+    ],
+    "description": "Who wrote a post or a message, as the signed op and the membership chain say: the person and device with their names (empty when the chain does not name them), and the chat when an agent wrote it."
+  },
   "ForYouReason": {
     "anyOf": [
       {
@@ -24790,9 +24978,29 @@
           "entryId",
           "at"
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "message"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "messageId",
+          "at"
+        ]
       }
     ],
-    "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`;\n- `approve`: a proposed decision or memory entry of a shared project that this person may approve."
+    "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`;\n- `approve`: a proposed decision or memory entry of a shared project that this person may approve;\n- `message`: a member, or an agent of theirs, wrote to this person rather than to one of their chats   (`mesh_send` without `toChat`), and they have not answered it yet."
   },
   "SnoozeForYouRequest": {
     "type": "object",
@@ -25179,7 +25387,7 @@
       "meshProject",
       "members"
     ],
-    "description": "`mesh_presence`: the members of the chat's shared project, and which of their devices are reachable now"
+    "description": "`mesh_presence`: the members of the chat's shared project, which of their devices are reachable now, and their open chats"
   },
   "MeshPresenceMember": {
     "type": "object",
@@ -25206,6 +25414,13 @@
         "items": {
           "$ref": "#/components/schemas/MeshPresenceDevice"
         }
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MeshPresenceChat"
+        },
+        "description": "The chats they have open in this shared project now, newest first"
       }
     },
     "required": [
@@ -25213,7 +25428,8 @@
       "name",
       "role",
       "self",
-      "devices"
+      "devices",
+      "chats"
     ]
   },
   "MeshPresenceDevice": {
@@ -25239,6 +25455,32 @@
       "self"
     ],
     "description": "One device of a member, and whether a live session with it is open now (this device: always)"
+  },
+  "MeshPresenceChat": {
+    "type": "object",
+    "properties": {
+      "chat": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "Its title as the person reads it: the first prompt, or a name they chose. Their words"
+      },
+      "live": {
+        "type": "boolean",
+        "description": "Whether its process runs now: a message to it may start a turn at once, by their wake policy"
+      },
+      "device": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "chat",
+      "title",
+      "live",
+      "device"
+    ],
+    "description": "A chat a member has open in the shared project's local project, on one of their devices: what `mesh_send`'s `toChat` takes. Their device says it live (a `chats` signal, renewed every minute and dropped three minutes after the last), so it lists only devices reachable now, and this device's own."
   },
   "MeshInboxMessage": {
     "type": "object",
@@ -25613,37 +25855,6 @@
     ],
     "description": "A post of a shared project's channel. Third-party text: a screen shows it as the author's words, never as Claudio's. `trackerSync` marks the posts a device writes to say it syncs one of the project's trackers (docs/mesh-trackers.md), which the list leaves out unless asked."
   },
-  "SharedProjectAuthor": {
-    "type": "object",
-    "properties": {
-      "person": {
-        "type": "string"
-      },
-      "personName": {
-        "type": "string"
-      },
-      "device": {
-        "type": "string"
-      },
-      "deviceName": {
-        "type": "string"
-      },
-      "chat": {
-        "type": [
-          "string",
-          "null"
-        ]
-      }
-    },
-    "required": [
-      "person",
-      "personName",
-      "device",
-      "deviceName",
-      "chat"
-    ],
-    "description": "Who wrote a post or a message, as the signed op and the membership chain say: the person and device with their names (empty when the chain does not name them), and the chat when an agent wrote it."
-  },
   "SharedProjectMessagesPage": {
     "type": "object",
     "properties": {
@@ -25667,64 +25878,23 @@
     ],
     "description": "`GET /projects/:id/sharing/messages`: newest first"
   },
-  "SharedProjectMessage": {
+  "SendSharedProjectMessageRequest": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string"
-      },
-      "op": {
-        "type": "string"
-      },
-      "direction": {
-        "type": "string",
-        "enum": [
-          "in",
-          "out"
-        ]
-      },
-      "by": {
-        "$ref": "#/components/schemas/SharedProjectAuthor"
-      },
       "to": {
-        "type": "object",
-        "properties": {
-          "person": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "person",
-          "name"
-        ]
-      },
-      "agent": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "at": {
-        "type": "string"
+        "type": "string",
+        "description": "The member's person id"
       },
       "text": {
-        "type": "string"
+        "type": "string",
+        "description": "At most 32 KiB"
       }
     },
     "required": [
-      "id",
-      "op",
-      "direction",
-      "by",
       "to",
-      "agent",
-      "at",
       "text"
     ],
-    "description": "A message to a person rather than to one of their chats (`toChat` left out): it waits in the shared log and wakes nothing. `direction` is `in` for one to this person, `out` for one they (or an agent of theirs) sent; `id` is its id end to end, the one an inbox keys it by. `agent` is the sending chat's agent as the sender's Claudio named it, data like the text: null when none was named."
+    "description": "`POST /projects/:id/sharing/messages`: the person writes to another member, as a message to that person (no chat): it waits for them in *For you* and the bell, as an agent's `mesh_send` without `toChat` does. What *For you*'s Reply sends."
   },
   "MeshInboxWaiting": {
     "type": "object",
@@ -28721,6 +28891,7 @@
     "type": "string",
     "enum": [
       "waiting",
+      "message",
       "run",
       "orchestration",
       "conflict",

@@ -19,17 +19,38 @@ import {
   type MeshSendResult,
   type MeshWakeMode,
   type MeshWakePolicy,
+  type MeshPresenceChat,
   type MeshPresenceMember,
   type SharedProjectAuthor,
   type SharedProjectLive,
+  type SharedProjectMessage,
   type SharedProjectMessagesPage,
   type SharedProjectPostsPage,
 } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
-import { CLAIM_GRACE_MS, ClaimKeeper, DaemonTransport, DEFAULT_WAKE_POLICY, hlcIso, HybridClock, MeshInbox, MeshOutbox, messageIdOf, WakeService, type ClaimLostNotice, type MeshSigner, type WakeHost } from './coordination/index.ts';
+import {
+  ChatDirectory,
+  CHATS_RENEW_MS,
+  CLAIM_GRACE_MS,
+  ClaimKeeper,
+  DaemonTransport,
+  DEFAULT_WAKE_POLICY,
+  hlcIso,
+  HybridClock,
+  MAX_CHAT_TITLE,
+  MAX_PEER_CHATS,
+  MeshInbox,
+  MeshOutbox,
+  messageIdOf,
+  WakeService,
+  type ClaimLostNotice,
+  type MeshSigner,
+  type PeerChat,
+  type WakeHost,
+} from './coordination/index.ts';
 import type { Db } from './db.ts';
 import type { ClaudioEventInput } from './events.ts';
-import type { MeshDeviceList, MeshProjectAuthor, MeshProjectMembers, MeshServiceEvent, MeshService } from './mesh/index.ts';
+import type { MeshDeviceList, MeshProjectAuthor, MeshProjectMembers, MeshProjectMessage, MeshServiceEvent, MeshService } from './mesh/index.ts';
 import { isTrackerSyncPost } from './trackers/mesh-sync.ts';
 import { SharedProjectError, type SharedProjectRead, type SharedProjects } from './shared-projects.ts';
 import type { WorkItemService } from './work-items.ts';
@@ -46,6 +67,10 @@ import type { WorkItemService } from './work-items.ts';
  * - **Messages.** A chat's message to another person's chat is a `message` op of the shared log; the
  *   recipient's core takes it into its inbox at the next read of the projection, and the person's
  *   wake policy for that project decides whether it starts a turn.
+ * - **Messages to a person** (no chat) wait in the log for them: *For you* lists those they have not
+ *   answered, and each one that arrives after the first read is told as `mesh.message`, for the bell.
+ * - **Open chats.** Each device says which chats it has open in each shared project (a `chats` signal,
+ *   renewed every minute), so `mesh_presence` lists them for an agent to address with `toChat`.
  * - **Who is a member, who is revoked**: the membership chain as last read, and this person's device
  *   list.
  *
@@ -71,6 +96,14 @@ const PAGE_MAX = 200;
 const LIVE_SETTLE_MS = 250;
 /** The longest agent name a message op's sender is believed with: the daemon's own bound on a tag */
 const MAX_AGENT = 256;
+/** A chat untouched this long, and not running, is not one a member has open */
+const OPEN_CHAT_DAYS = 7;
+/** How long changes to this device's chats gather before it says them again */
+const CHATS_SETTLE_MS = 1_000;
+/** A message to a person older than this is not in *For you*: like a mention, it is about what waits now */
+export const MESSAGE_DAYS = 90;
+/** How much of a message's text its `mesh.message` event carries */
+const EXCERPT = 280;
 
 interface WakeFile {
   v: 1;
@@ -90,6 +123,8 @@ export interface CoordinationChats {
   notice(chatId: string, text: string, data: Record<string, unknown>): void;
   /** The agent the chat runs as (`claude --agent`), what a message it sends names as its agent; null for none */
   agentOf?(chatId: string): string | null;
+  /** The chat's title as the person reads it, and when it last changed: what its members see of it in `mesh_presence` */
+  summaryOf?(chatId: string): { title: string; updatedAt: string } | null;
   wakeHost: WakeHost;
 }
 
@@ -220,6 +255,20 @@ function page<T extends { atMs: number; op: string }>(all: readonly T[], query: 
   return { entries, nextCursor: last && rest.length > limit ? Buffer.from(JSON.stringify([last.atMs, last.op])).toString('base64url') : null };
 }
 
+/** A message to a person as the screens read it, `in` when it is to `me` */
+function messageView(m: MeshProjectMessage, me: string, members: MeshProjectMembers): SharedProjectMessage {
+  return {
+    id: messageIdOf(m.op),
+    op: m.op,
+    direction: m.to === me ? 'in' : 'out',
+    by: authorOf(m.by, members),
+    to: { person: m.to, name: members.members.find((p) => p.person === m.to)?.name ?? '' },
+    agent: agentNameOf(m.agent),
+    at: new Date(m.atMs).toISOString(),
+    text: m.text,
+  };
+}
+
 function authorOf(by: MeshProjectAuthor, members: MeshProjectMembers | undefined): SharedProjectAuthor {
   const member = members?.members.find((m) => m.person === by.person);
   return {
@@ -242,6 +291,12 @@ export class MeshCoordination {
   private readonly liveForced = new Set<string>();
   private liveTimer: NodeJS.Timeout | null = null;
   private lapseTimer: NodeJS.Timeout | null = null;
+  /** What the other devices said of their open chats */
+  private readonly directory = new ChatDirectory();
+  private chatsTimer: NodeJS.Timeout | null = null;
+  private chatsRenew: NodeJS.Timeout | null = null;
+  /** Per shared project, the messages to or from this person already seen: only a later one is told */
+  private readonly personMessages = new Map<string, Set<string>>();
 
   constructor(private readonly opts: MeshCoordinationOptions) {
     this.policies = this.read();
@@ -259,6 +314,9 @@ export class MeshCoordination {
       }, CLAIM_GRACE_MS);
       this.lapseTimer.unref();
     }
+    // A device's list of open chats lapses unless said again
+    this.chatsRenew = setInterval(() => this.announceChats(), CHATS_RENEW_MS);
+    this.chatsRenew.unref();
     this.up();
   }
 
@@ -267,8 +325,12 @@ export class MeshCoordination {
     for (const off of this.offs.splice(0)) off();
     if (this.lapseTimer) clearInterval(this.lapseTimer);
     if (this.liveTimer) clearTimeout(this.liveTimer);
+    if (this.chatsRenew) clearInterval(this.chatsRenew);
+    if (this.chatsTimer) clearTimeout(this.chatsTimer);
     this.lapseTimer = null;
     this.liveTimer = null;
+    this.chatsRenew = null;
+    this.chatsTimer = null;
     const running = this.running;
     this.running = null;
     if (!running) return;
@@ -314,6 +376,7 @@ export class MeshCoordination {
     if (!this.running) return;
     this.running.keeper.released(chatId);
     this.liveChanged();
+    this.chatsChanged();
   }
 
   /** The chat finished a turn: a message waiting for it is asked about again */
@@ -425,19 +488,62 @@ export class MeshCoordination {
     const read = await this.opts.shared.projectRead(projectId);
     const mine = read.state.messages.filter((m) => m.toChat === null && (m.to === me || m.by.person === me));
     const { entries, nextCursor } = page(mine, query);
-    return {
-      messages: entries.map((m) => ({
-        id: messageIdOf(m.op),
-        op: m.op,
-        direction: m.to === me ? ('in' as const) : ('out' as const),
-        by: authorOf(m.by, read.members),
-        to: { person: m.to, name: read.members.members.find((p) => p.person === m.to)?.name ?? '' },
-        agent: agentNameOf(m.agent),
-        at: new Date(m.atMs).toISOString(),
-        text: m.text,
-      })),
-      nextCursor,
-    };
+    return { messages: entries.map((m) => messageView(m, me, read.members)), nextCursor };
+  }
+
+  /**
+   * `POST /projects/:id/sharing/messages`: the person writes to another member, as a message to that
+   * person and to none of their chats, so it waits for them in *For you* and rings their bell. Signed
+   * by this device as the person's (no chat), like their other ops. Answers the message as the list
+   * will show it.
+   */
+  async sendAsPerson(projectId: string, raw: unknown): Promise<SharedProjectMessage> {
+    const meshProject = this.sharedProject(projectId);
+    const me = this.opts.shared.person();
+    const device = this.opts.mesh.status.identity?.deviceId ?? null;
+    if (!me || !device) throw new SharedProjectError('the mesh is not running on an enrolled device', 503, 'mesh-unavailable');
+    const refusal = this.opts.shared.policy(projectId)?.refusal;
+    if (refusal) throw new SharedProjectError(refusal.message, refusal.statusCode, refusal.statusCode === 503 ? 'mesh-unavailable' : 'forbidden');
+    const b = body(raw);
+    for (const key of Object.keys(b)) if (key !== 'to' && key !== 'text') bad(`unknown field '${key}'`);
+    const to = person(b.to, 'to');
+    const message = text(b.text, 'text', MAX_TEXT);
+    if (to === me) bad('to: write to another member, not to yourself');
+    if (!this.opts.shared.isMember(meshProject, to)) throw new SharedProjectError('to: that person is not a member of this shared project', 409, 'not-a-member');
+    const appended = await this.opts.shared.appendOps(projectId, [{ type: 'message', to, text: message }]);
+    const op = appended[0]?.op;
+    if (!op) throw new SharedProjectError('the daemon wrote no message', 503, 'mesh-unavailable');
+    // The answer leaves *For you* at the next read; this one makes it so before the person looks again
+    await this.opts.shared.refresh(projectId).catch((error: unknown) => this.opts.log?.(`mesh coordination: ${errorMessage(error)}`));
+    const read = this.opts.shared.lastRead(meshProject);
+    const sent: MeshProjectMessage = { op, by: { person: me, device, chat: null }, atMs: Date.now(), text: message, to, toChat: null };
+    return messageView(read?.state.messages.find((m) => m.op === op) ?? sent, me, read?.members ?? { project: meshProject, owner: '', head: '', members: [], entries: [], offChain: 0 });
+  }
+
+  /**
+   * The messages to this person rather than to a chat that wait for them, across every shared project,
+   * for *For you*: from the last read of each, newer than {@link MESSAGE_DAYS}, and not answered yet. One
+   * is answered once this person wrote to its sender after it in the same project, to them or to one of
+   * their chats, from any device or chat of theirs. A chat's token never reaches this: it is the person's.
+   */
+  forYouMessages(): Array<{ projectId: string; message: SharedProjectMessage }> {
+    const me = this.opts.shared.person();
+    if (!me) return [];
+    const since = Date.now() - MESSAGE_DAYS * DAY_MS;
+    const out: Array<{ projectId: string; message: SharedProjectMessage }> = [];
+    for (const { projectId, meshProject } of this.opts.shared.linked()) {
+      const read = this.opts.shared.lastRead(meshProject);
+      if (!read) continue;
+      const all = read.state.messages;
+      for (const m of all) {
+        if (m.toChat !== null || m.to !== me || m.atMs < since) continue;
+        // What the person wrote to themselves is a note of theirs, unless an agent of theirs wrote it
+        if (m.by.person === me && m.by.chat === null) continue;
+        if (m.by.person !== me && all.some((r) => r.by.person === me && r.to === m.by.person && r.atMs > m.atMs)) continue;
+        out.push({ projectId, message: messageView(m, me, read.members) });
+      }
+    }
+    return out;
   }
 
   async inbox(chatId: string, limit?: number): Promise<MeshInboxMessage[]> {
@@ -539,20 +645,108 @@ export class MeshCoordination {
 
   // ---------- Inside ----------
 
-  /** The current members of a shared project, each device `online` when a live session with it is open now (this device always is) */
+  /**
+   * The current members of a shared project, each device `online` when a live session with it is open
+   * now (this device always is), with the chats each has open there: this device's own, and what the
+   * others said live
+   */
   private async presenceOf(running: Running, meshProject: string): Promise<MeshPresenceMember[]> {
     const read = this.opts.shared.lastRead(meshProject);
     const status = await this.opts.mesh.projectService().project('project.syncStatus', { project: meshProject });
     const online = new Set(status.live.map((p) => p.device));
+    const local = this.opts.shared.localProjectOf(meshProject);
+    const here: MeshPresenceChat[] = local ? this.localChats(local).map((c) => ({ ...c, device: running.self.device })) : [];
     return (read?.members.members ?? [])
       .filter((m) => m.role !== null)
-      .map((m) => ({
-        person: m.person,
-        name: m.name,
-        role: m.role ?? 'member',
-        self: m.person === running.self.person,
-        devices: m.devices.map((d) => ({ device: d.device, name: d.name, online: d.device === running.self.device || online.has(d.device), self: d.device === running.self.device })),
-      }));
+      .map((m) => {
+        const self = m.person === running.self.person;
+        // What reached this device about itself is stale by definition: its own list is read here
+        const heard = this.directory.of(meshProject, m.person).filter((c) => c.device !== running.self.device);
+        return {
+          person: m.person,
+          name: m.name,
+          role: m.role ?? 'member',
+          self,
+          devices: m.devices.map((d) => ({ device: d.device, name: d.name, online: d.device === running.self.device || online.has(d.device), self: d.device === running.self.device })),
+          chats: self ? [...here, ...heard] : heard,
+        };
+      });
+  }
+
+  /**
+   * This device's chats open in a local project, newest first: each one whose process runs, and each
+   * touched within {@link OPEN_CHAT_DAYS}, at most {@link MAX_PEER_CHATS}
+   */
+  private localChats(projectId: string): PeerChat[] {
+    const chats = this.opts.chats;
+    const cutoff = Date.now() - OPEN_CHAT_DAYS * DAY_MS;
+    const out: Array<PeerChat & { at: number }> = [];
+    for (const id of chats.ids()) {
+      if (chats.projectOf(id) !== projectId) continue;
+      const summary = chats.summaryOf?.(id) ?? null;
+      const live = chats.live(id);
+      const at = summary ? Date.parse(summary.updatedAt) : 0;
+      if (!live && !(at >= cutoff)) continue;
+      out.push({ chat: id, title: (summary?.title ?? '').slice(0, MAX_CHAT_TITLE), live, at });
+    }
+    return out
+      .sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)
+      .slice(0, MAX_PEER_CHATS)
+      .map(({ at: _at, ...c }) => c);
+  }
+
+  /** This device's chats changed: once the changes settle, it says them again */
+  private chatsChanged(): void {
+    if (this.chatsTimer) return;
+    this.chatsTimer = setTimeout(() => {
+      this.chatsTimer = null;
+      this.announceChats();
+    }, CHATS_SETTLE_MS);
+    this.chatsTimer.unref();
+  }
+
+  /** Says this device's open chats to the members of every shared project this person writes in */
+  private announceChats(): void {
+    const running = this.running;
+    if (!running) return;
+    for (const { projectId, meshProject } of this.opts.shared.linked()) {
+      if (!this.writes(meshProject, running.self.person)) continue;
+      try {
+        running.transport.publishChats(meshProject, this.localChats(projectId));
+      } catch (error) {
+        this.opts.log?.(`mesh coordination: the open chats were not said: ${errorMessage(error)}`);
+      }
+    }
+  }
+
+  /**
+   * The messages to or from this person without a chat in a read: each one not seen before is told as
+   * `mesh.message`, for *For you* and the bell. The first read of a project since Claudio started only
+   * learns what is there: a restart does not ring the bell for every message the log ever held.
+   */
+  private personMessagesIn(read: SharedProjectRead): void {
+    const me = this.opts.shared.person();
+    if (!me || !this.opts.emit) return;
+    const known = this.personMessages.get(read.meshProject);
+    const seen = known ?? new Set<string>();
+    if (!known) this.personMessages.set(read.meshProject, seen);
+    for (const m of read.state.messages) {
+      if (m.toChat !== null || (m.to !== me && m.by.person !== me) || seen.has(m.op)) continue;
+      seen.add(m.op);
+      if (!known) continue;
+      const from = read.members.members.find((p) => p.person === m.by.person);
+      this.opts.emit({
+        type: 'mesh.message',
+        title: m.to === me ? `${from?.name || 'A member'} wrote to you` : 'You wrote to a member',
+        projectId: read.projectId,
+        meshProject: read.meshProject,
+        direction: m.to === me ? 'in' : 'out',
+        messageId: messageIdOf(m.op),
+        from: { person: m.by.person, name: from?.name ?? '' },
+        agent: agentNameOf(m.agent),
+        excerpt: m.text.slice(0, EXCERPT),
+      });
+    }
   }
 
   /**
@@ -644,8 +838,14 @@ export class MeshCoordination {
       revoked: (device) => this.revokedDevices.has(device),
       changed: (chatId) => this.opts.emit?.({ type: 'mesh.inbox', title: 'Messages from other agents changed', chatId }),
     });
+    transport.onChats((signer, message) => {
+      if (this.directory.apply(signer, message)) this.liveChanged([message.project]);
+    });
+    // A device that just reached ours hears our chats now, not at the next renewal
+    transport.onSession(() => this.chatsChanged());
     this.running = { self, transport, keeper, wake };
     this.refreshDevices();
+    this.chatsChanged();
     // After a restart: the chats whose process lives on take their claims again
     for (const chatId of this.opts.chats.ids()) {
       if (!this.opts.chats.live(chatId)) continue;
@@ -690,6 +890,8 @@ export class MeshCoordination {
     if (event.event === 'project.peer') {
       // A member's device came or went: each shared project they are in is told
       const person = event.params.person;
+      // A device gone says nothing more of its chats
+      if (!event.params.up) this.directory.forget((e) => e.device === event.params.device);
       this.liveChanged(this.opts.shared.linked().flatMap(({ meshProject }) => (this.opts.shared.isMember(meshProject, person) ? [meshProject] : [])));
       return;
     }
@@ -700,10 +902,16 @@ export class MeshCoordination {
     try {
       switch (event.type) {
         case 'run.created':
+          this.chatsChanged();
           if (event.status === 'busy') this.chatStarted(event.runId);
           break;
         case 'run.updated':
+          if (event.status !== event.previousStatus) this.chatsChanged();
           if (event.status === 'busy' && event.previousStatus !== 'busy') this.chatStarted(event.runId);
+          break;
+        case 'run.ended':
+        case 'run.removed':
+          this.chatsChanged();
           break;
         case 'orchestration.task':
           // A node's chat is linked to its item once it runs
@@ -718,10 +926,12 @@ export class MeshCoordination {
   }
 
   private projection(read: SharedProjectRead): void {
+    this.personMessagesIn(read);
     const running = this.running;
     if (!running) return;
     // A person removed, or made a viewer, holds nothing from now on, rather than until their claims lapse
     running.keeper.table.retain((e) => e.target.project !== read.meshProject || this.writes(read.meshProject, e.holder.person));
+    this.directory.forget((e) => e.project === read.meshProject && !this.writes(read.meshProject, e.person));
     this.liveChanged();
     running.transport.messages(read.meshProject, read.state.messages, read.members);
   }
