@@ -111,7 +111,7 @@ export class Continuations {
     for (;;) {
       await this.round();
       if (this.others?.every((device) => this.answered.has(device)) || Date.now() >= until || this.stopped) return;
-      await new Promise((resolve) => setTimeout(resolve, FIRST_RETRY_MS).unref());
+      await new Promise((resolve) => setTimeout(resolve, FIRST_RETRY_MS));
     }
   }
 
