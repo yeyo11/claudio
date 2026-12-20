@@ -259,6 +259,8 @@ export function foldEvent(host: ChatHost, chat: LiveChat, event: DriverEvent): v
         const opened = !chat.turnOpen;
         chat.turnOpen = true;
         if (opened) {
+          // Nothing of ours is in it: what a limit would make go on is the session, not our last message
+          if (chat.turnOver) chat.unwrittenTurn = true;
           host.persist(chat);
           // The CLI goes on with the account it was launched on, whose plan may be spent by now
           host.turnOpenedByAgent(chat);

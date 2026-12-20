@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-20T00:30:00Z
+updated_at: 2026-12-20T07:00:00Z
 tags:
     - plan
     - people
@@ -1189,13 +1189,23 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     - #313, the daemon pinned into every artifact, and the intermittent parked and flow tests fixed.
     - #315, the device switcher, other devices' pages, lists across devices, Update all my devices and
       its schedule.
-  - **Built, in verification:**
-    - `feat/mesh-screens-projects`: where a task runs, *For you*, and a shared project's decisions.
-    - `feat/mesh-screens-collab`: the shared board, the Personas and Compartir tabs, agent messages and
-      claims in chats, and tracker sync. The approval rule was built twice; the Personas tab's stays.
+    - #318, where a task runs, *For you*, and a shared project's decisions. Its UI review found three
+      blockers, fixed and reviewed again.
+    - #319, the shared board, the Personas and Compartir tabs, agent messages and claims in chats, and
+      tracker sync. Its UI review found eight blockers and then three, all fixed. The approval rule had
+      been built twice; the Personas tab's stays. It also closes #278, the last of Collaborators.
+    Every screen of the plan is in alpha. The reviews used fixtures for other devices and people.
+  - **Intermittent tests fixed at their cause:** the signals test counted the log before both
+    certificates had crossed; a refused dial may end empty before it closes; two daemon tests removed
+    their directories before stopping the daemons; the accounts links test and the `for-you` and
+    `health-actions` specs read too early or counted another process. Open: the relay presence test
+    failed once in 25 runs under load and never in 196 more; #320 makes it say why.
+  - **Servers' removal is built and waits** in #320, a draft: every gate and the whole e2e suite pass.
+    What a person loses with it is in that pull request, for the owner to decide.
   - **Waiting on the owner:**
+    - the run phone → PC-Yeyo → PC-Rati with one PC off, then merging #320;
     - the relay's token on the apps server, before the approved relay is deployed;
-    - the run phone → PC-Yeyo → PC-Rati with one PC off, then removing Servers;
+    - the fixes for `main` in #314, #316 and #317, which reach alpha with the next merge of `main`;
     - the final alpha→`main` pull request;
     - deleting the private `claudio-mesh-scratch` repositories.
 
