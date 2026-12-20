@@ -3291,16 +3291,13 @@ a.attachment-chip:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
   color: var(--fg-2);
 }
 
 .chat-part-of-sep {
   flex: none;
   color: var(--fg-3);
-}
-
-.chat-part-of-claim {
-  overflow: hidden;
 }
 
 .chat-claim-marks {

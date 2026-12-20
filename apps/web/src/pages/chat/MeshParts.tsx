@@ -195,7 +195,7 @@ function WaitingText({ text, clamp }: { text: string; clamp: boolean }) {
   const clamped = clamp && !open;
   return (
     <>
-      <p ref={box} className={`chat-waiting-text ${clamped ? 'is-clamped' : ''}`.trimEnd()}>
+      <p ref={box} className={`chat-waiting-text ${clamped ? 'is-clamped' : ''}`.trimEnd()} title={clamped ? text : undefined}>
         {text}
       </p>
       {clamp && (long || open) && (
