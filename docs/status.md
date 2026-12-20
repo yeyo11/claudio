@@ -143,7 +143,7 @@ From 2026-11-07 to 2026-11-11:
 - **Servers** (#99, #105): one Claudio, the hub, drives others through a gateway, each server keeping
   its own accounts, chats and settings. #99 is the engine (pairing, the gateway, the scope of every
   request); #105 completed it with the selector, the Servers page, the pairing dialogs, five engine
-  gaps and the e2e specs. It is off by default ([servers.md](servers.md),
+  gaps and the e2e specs. It is off by default ([decisions/remove-servers.md](decisions/remove-servers.md), where its removal is recorded;
   [plans/claudio-servers.md](plans/claudio-servers.md)).
 - **Remote, passwordless updates** (#100): the desktop updates through a systemd unit and a polkit rule
   instead of a password prompt, a Restart action and a restarting screen, kept asset builds against
