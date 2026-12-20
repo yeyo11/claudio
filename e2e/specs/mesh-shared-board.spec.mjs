@@ -104,7 +104,7 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await page.viewport(1440, 900);
   await page.goto(`/?project=${projects.ana.id}&view=settings&pane=share`, 1500);
   await page.waitFor(`return (document.querySelector('[data-testid=shared-policy]')?.innerText ?? '').includes('Only Yeyo')`, { label: "Ana reads the owner's policy" });
-  check(await page.eval(`return [...document.querySelectorAll('[data-testid=shared-policy] [role=radio]')].every((r) => r.disabled)`), "a member cannot change the owner's policy");
+  check(await page.eval(`return !!document.querySelector('[data-testid=shared-policy-read]') && !document.querySelector('[data-testid=shared-policy] [role=radio], [data-testid=shared-policy-save]')`), "a member reads the owner's policy as a sentence, with no control of their own");
   await page.click('[data-testid=shared-intake-mine-section] [role=radio]', 'With the flow', 300);
   await page.click('[data-testid=shared-intake-mine-save]', undefined, 800);
   await until(async () => (await ana.api.get(`/projects/${projects.ana.id}/sharing/intake`)).body?.mine?.mode === 'flow', "Ana's intake saved as the flow");

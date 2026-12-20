@@ -11,7 +11,7 @@ import { CopyButton, Field, TabPanel, Tabs, useTabGroup } from '@claudio/ui/comp
 import { formatNumber } from '@claudio/ui/lib/format';
 import { QrCode } from '../../../components/QrCode';
 import { sharingApi, sharingKeys } from '../../../lib/api/sharing';
-import { daysUntil, decodeRequest, isPersonId, sharingErrorWords } from '../../sharing/codes';
+import { daysUntil, decodeRequest, isPersonId, sharingRefusal } from '../../sharing/codes';
 
 /*
  * "Invitar a <proyecto>" (decisions 8.2 C and 8.3 C): the invitee is named by their request code or by
@@ -92,7 +92,7 @@ function InviteForm({ project, onInvited }: { project: Project; onInvited: (invi
   };
   const requestProblem = tried || request.trim() ? (request.trim() && !decoded ? t('invite.badRequest') : tried && !decoded ? t('invite.needRequest') : null) : null;
   const idProblem = tried || personId.trim() ? (personId.trim() && !isPersonId(personId) ? t('invite.badId') : tried && !name.trim() ? t('invite.needName') : tried && !personId.trim() ? t('invite.needId') : null) : null;
-  const refusal = make.error ? (sharingErrorWords(t, make.error) ?? make.error.message) : null;
+  const refusal = make.error ? sharingRefusal(t, make.error) : null;
   return (
     <form id={FORM_ID} className="people-invite" onSubmit={submit} noValidate>
       <Tabs

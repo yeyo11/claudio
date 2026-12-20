@@ -52,6 +52,25 @@
       "nobody": "A new task arrives with nobody assigned.",
       "creator": "A new task arrives assigned to whoever creates it.",
       "people": "A new task arrives assigned to the people you choose."
+    },
+    "pickSomeone": "Choose at least one person for “Some people”.",
+    "read": {
+      "you": "you",
+      "youObject": "you",
+      "create": {
+        "members": "Members create tasks",
+        "owner": "Only {{owner}} creates tasks",
+        "you": "Only you create tasks",
+        "people": "{{names}} create tasks"
+      },
+      "arrival": {
+        "nobody": "a new one arrives with nobody assigned",
+        "creator": "a new one arrives assigned to whoever creates it",
+        "people": "a new one arrives assigned to {{names}}"
+      },
+      "sentence": "{{create}}, and {{arrival}}.",
+      "agents": "Members' agents can create them too.",
+      "noAgents": "Members' agents do not create them."
     }
   },
   "errors": {
@@ -91,7 +110,7 @@
     "nobody": "Nobody syncs it",
     "syncs": "Synced by",
     "thisDevice": "this device",
-    "since": "since {{when}}",
+    "since": "for {{duration}}",
     "stale": "not heard from in {{count}} h",
     "staleNever": "not heard from",
     "rateLimited_one": "{{count}} issue waits: the call limit was reached this hour.",

@@ -52,6 +52,25 @@
       "nobody": "Una tarea nueva llega sin nadie asignado.",
       "creator": "Una tarea nueva llega asignada a quien la crea.",
       "people": "Una tarea nueva llega asignada a las personas que elijas."
+    },
+    "pickSomeone": "Elige al menos una persona en «Algunas personas».",
+    "read": {
+      "you": "tú",
+      "youObject": "ti",
+      "create": {
+        "members": "Crean tareas los miembros",
+        "owner": "Solo crea tareas {{owner}}",
+        "you": "Solo creas tareas tú",
+        "people": "Crean tareas {{names}}"
+      },
+      "arrival": {
+        "nobody": "una nueva llega sin nadie asignado",
+        "creator": "una nueva llega asignada a quien la crea",
+        "people": "una nueva llega asignada a {{names}}"
+      },
+      "sentence": "{{create}}, y {{arrival}}.",
+      "agents": "Los agentes de los miembros también pueden crearlas.",
+      "noAgents": "Los agentes de los miembros no las crean."
     }
   },
   "errors": {
@@ -91,7 +110,7 @@
     "nobody": "Nadie lo sincroniza",
     "syncs": "Sincroniza",
     "thisDevice": "este dispositivo",
-    "since": "desde {{when}}",
+    "since": "desde hace {{duration}}",
     "stale": "sin noticias desde hace {{count}} h",
     "staleNever": "sin noticias",
     "rateLimited_one": "{{count}} issue espera: se ha llegado al límite de llamadas de esta hora.",

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { DeviceMark, PersonMark } from '@claudio/ui/components/marks';
 import { Skeleton } from '@claudio/ui/components/ui';
-import { timeAgo } from '@claudio/ui/lib/format';
+import { formatDuration } from '@claudio/ui/lib/format';
 import { useTrackerSync } from '../../../lib/api/sharing';
 import { trackerWords } from '../../../lib/trackers';
 import { IntakePolicySection, MyIntakeSection, SharedSection } from './Intake';
@@ -28,6 +28,11 @@ export function ShareTab({ shared }: { shared: SharedProject }) {
 /** Whole hours since the owner last said it syncs: "sin noticias desde hace 26 h" reads in hours, past a day too */
 export function quietHours(since: string, now: number = Date.now()): number {
   return Math.max(1, Math.floor((now - Date.parse(since)) / 3_600_000));
+}
+
+/** How long the owner has synced, to the minute: "desde hace 13 min", "for 2 h 5 min"; never seconds */
+export function syncedFor(since: string, now: number = Date.now()): string {
+  return formatDuration(Math.max(60_000, Math.floor((now - Date.parse(since)) / 60_000) * 60_000));
 }
 
 /** The name a sync owner goes by here: "Tú" for this person on any of their devices */
@@ -67,7 +72,7 @@ export function TrackerOwnerRow({ owner, shared }: { owner: TrackerSyncOwner; sh
               <span>{owner.deviceName}</span>
             </>
           )}
-          {owner.since && !owner.stale && <span className="muted">{t('trackers.since', { when: timeAgo(owner.since) })}</span>}
+          {owner.since && !owner.stale && <span className="muted">{t('trackers.since', { duration: syncedFor(owner.since) })}</span>}
           {owner.stale && (
             <span className="shared-tracker-stale" data-testid="shared-tracker-stale">
               <TriangleAlert {...ICON_SM} aria-hidden />
@@ -97,13 +102,14 @@ export function RateLimitLine({ sync, shared }: { sync: SharedTrackerSync; share
 
 function TrackerSyncSection({ shared }: { shared: SharedProject }) {
   const { t } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
   const sync = useTrackerSync(shared.projectId, true);
   return (
     <SharedSection title={t('trackers.title')} testId="shared-trackers">
       {sync.isLoading ? (
         <Skeleton rows={2} height={20} />
       ) : sync.error ? (
-        <p className="muted small">{sharedErrorWords(t, sync.error)}</p>
+        <p className="muted small">{sharedErrorWords(t, sharing, sync.error)}</p>
       ) : sync.data && sync.data.owners.length > 0 ? (
         <>
           <ul className="shared-tracker-list">

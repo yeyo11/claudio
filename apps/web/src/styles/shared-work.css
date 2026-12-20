@@ -246,6 +246,18 @@
   font-size: var(--fs-small);
 }
 
+/* The owner's policy as a member reads it: one sentence, then who sets it */
+.shared-policy-read {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.shared-policy-read > p {
+  margin: 0;
+}
+
 /* A narrow tab stacks the choices: each is a whole row and a 44 px target, never cut */
 @container (max-width: 480px) {
   .shared-field .segmented {

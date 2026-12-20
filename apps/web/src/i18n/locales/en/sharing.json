@@ -43,7 +43,8 @@
     "starting": "starting",
     "noPersonTitle": "Create your person first",
     "noPersonBody": "A project is shared from person to person. Create yours, or link this device, on your Tú page.",
-    "goToMe": "Go to Tú"
+    "goToMe": "Go to Tú",
+    "invitedExpired": "Invited as {{role}} · expired"
   },
   "rule": {
     "title": "Decision approval",
@@ -56,8 +57,7 @@
       "people": "Some people"
     },
     "whoWord": {
-      "members": "the members",
-      "owner": "the owner"
+      "members": "the members"
     },
     "peopleLabel": "Who approves besides you",
     "approves": "{{name}} approves",
@@ -70,10 +70,16 @@
     "save": "Save the rule",
     "saving": "Saving…",
     "saved": "Approval rule saved",
-    "sentence_one": "Approved by {{who}}; {{n}} approval makes a decision binding.",
-    "sentence_other": "Approved by {{who}}; {{n}} approvals make a decision binding.",
     "youApprove": "You approve decisions here.",
-    "ownerSets": "{{owner}} sets this rule."
+    "ownerSets": "{{owner}} sets this rule.",
+    "you": "you",
+    "readApprovers_one": "Approved by {{who}}",
+    "readApprovers_other": "Approved by {{who}}",
+    "readNeeded_one": "{{n}} approval makes a decision binding.",
+    "readNeeded_other": "{{n}} approvals make a decision binding.",
+    "readSentence": "{{approvers}}; {{needed}}",
+    "pickSomeone": "Choose at least one person, or another way of approving.",
+    "readYou": "Approved by you"
   },
   "invite": {
     "title": "Invite to {{name}}",
@@ -154,7 +160,8 @@
       "joined": "You already joined this project on this device.",
       "no-checkout": "No project here is a copy of its repository ({{remote}}). Add your clone in Projects first, then open the invite again.",
       "not-enrolled": "Create your person on Tú first."
-    }
+    },
+    "fromExpired": "From {{owner}} · you would join as {{role}}"
   },
   "palette": {
     "join": "Join {{name}}",
@@ -183,6 +190,26 @@
     "mesh-signature-denied": "You refused the signature: nothing changed.",
     "mesh-signature-expired": "Nobody confirmed the signature in time: nothing changed.",
     "not-shared": "This project is not shared.",
-    "unread": "The shared project has not been read on this device yet: try again in a moment."
+    "unread": "The shared project has not been read on this device yet: try again in a moment.",
+    "mesh-bad-ticket": "This invite cannot be read: ask the owner to send it again.",
+    "mesh-bad-answer": "Your devices answered something unexpected: nothing changed. Try again in a moment.",
+    "mesh-bad-remote": "That remote cannot carry the shared board: share through another one.",
+    "mesh-forbidden": "Your role in this shared project does not let you do this.",
+    "forbidden": "Your role in this shared project does not let you do this.",
+    "mesh-not-a-member": "That person is not a member of this project.",
+    "mesh-ticket-expired": "This invite expired: ask the owner for a new one.",
+    "mesh-not-invitee": "This invite is for another person.",
+    "mesh-no-remote": "This project's repository has no remote to carry the shared board: add one (upstream or origin) and share again.",
+    "no-such-remote": "The repository has no remote with that name.",
+    "mesh-git-failed": "Git could not reach the project's remote: nothing changed. Try again once it answers.",
+    "mesh-no-such-project": "This device does not know that shared project.",
+    "no-such-project": "This project no longer exists here.",
+    "mesh-no-profile-key": "This device has not received your profile yet: try again in a moment.",
+    "mesh-signature-failed": "The signature failed: nothing changed.",
+    "mesh-too-many-pending": "Too many signatures are waiting for your confirmation: answer those first.",
+    "mesh-wrong-wrap-key": "This device could not open your personal key: nothing changed.",
+    "mesh-timeout": "Your devices took too long to answer: nothing changed. Try again in a moment.",
+    "bad-request": "Something in the request was not valid: nothing changed.",
+    "fallback": "That did not work and nothing changed: try again in a moment."
   }
 }

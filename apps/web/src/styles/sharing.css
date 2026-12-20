@@ -276,6 +276,19 @@
   justify-content: flex-end;
 }
 
+/* A button whose words change while it works keeps one width: both labels share one cell, the one
+   not said holds its space unseen */
+.people-stable-label {
+  display: inline-grid;
+}
+
+.people-stable-label > * {
+  grid-area: 1 / 1;
+}
+
+.people-stable-label > [aria-hidden] {
+  visibility: hidden;
+}
 /* ---------- Invitar (decisions 8.2 C and 8.3 C) ---------- */
 .people-invite {
   display: flex;
@@ -319,12 +332,11 @@
   min-width: 0;
 }
 
-/* The ticket is long text the person carries elsewhere: a sunken block, every character visible */
+/* The ticket is long text the person carries elsewhere: a sunken block, whole, every character visible
+   and none behind a scroll a keyboard cannot reach */
 .people-ticket-text {
-  max-height: 168px;
   margin: 0;
   padding: 10px 12px;
-  overflow: auto;
   border-radius: var(--radius);
   background: var(--bg-sunken);
   overflow-wrap: anywhere;
@@ -550,7 +562,9 @@
   }
 
   .join-actions > .btn,
-  .people-ticket-actions > .btn {
+  .people-ticket-actions > .btn,
+  .people-invite .tab,
+  .people-ticket .tab {
     min-height: var(--touch);
   }
 }

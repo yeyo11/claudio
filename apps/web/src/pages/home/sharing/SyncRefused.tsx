@@ -14,6 +14,7 @@ import { sharedErrorWords } from './words';
  */
 export function SyncRefused({ projectId, tracker, onTaken }: { projectId: string; tracker: TrackerId; onTaken: () => void }) {
   const { t } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
   const client = useQueryClient();
   const sync = useTrackerSync(projectId, true).data;
   const owner = sync?.owners.find((o) => o.tracker === tracker && o.device !== null);
@@ -33,7 +34,7 @@ export function SyncRefused({ projectId, tracker, onTaken }: { projectId: string
           <b>{owner?.personName && owner.deviceName ? t('refused.title', { name: owner.personName, device: owner.deviceName }) : t('refused.titleSomeone')}</b>
         </p>
         <p className="small">{t('refused.body', { tracker: label })}</p>
-        {take.error && <p className="small field-error">{sharedErrorWords(t, take.error)}</p>}
+        {take.error && <p className="small field-error">{sharedErrorWords(t, sharing, take.error)}</p>}
         <div>
           <button type="button" className="btn btn-small" data-testid="shared-sync-take" disabled={take.isPending} onClick={() => take.mutate()}>
             {t('refused.take')}

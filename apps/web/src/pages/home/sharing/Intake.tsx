@@ -1,14 +1,16 @@
 import type { PersonIntakeMode, SharedIntakeArrival, SharedIntakeCreate, SharedProject, SharedProjectIntake, SharedProjectIntakePolicy, UpdatePersonIntakeRequest } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '@claudio/ui/components/Dialog';
 import { Select, type SelectOption } from '@claudio/ui/components/controls/Select';
 import { Switch } from '@claudio/ui/components/controls/Toggle';
 import { DeviceMark, PersonMark } from '@claudio/ui/components/marks';
 import { Segmented, Skeleton } from '@claudio/ui/components/ui';
+import { formatList } from '@claudio/ui/lib/format';
 import { useTeam } from '../../../api';
-import { useMyDevices } from '../../../lib/api/me';
+import { useMeshStatus, useMyDevices } from '../../../lib/api/me';
 import { sharingApi, sharingKeys, useSharingIntake } from '../../../lib/api/sharing';
 import { sharedErrorWords } from './words';
 
@@ -141,6 +143,7 @@ function useSaveMine(projectId: string) {
  */
 export function MyIntakeDialog({ projectId, projectName, open, onClose }: { projectId: string; projectName: string; open: boolean; onClose: () => void }) {
   const { t } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
   const intake = useSharingIntake(projectId, open);
   const here = useMyDevices(open).data?.find((d) => d.self)?.device ?? null;
   const [draft, setDraft] = useState<IntakeDraft | null>(null);
@@ -174,7 +177,7 @@ export function MyIntakeDialog({ projectId, projectName, open, onClose }: { proj
         {intake.isLoading ? <Skeleton rows={2} height={20} /> : <MyIntakeFields projectId={projectId} value={value} onChange={setDraft} />}
         {save.error && (
           <p className="field-error" role="alert">
-            {sharedErrorWords(t, save.error)}
+            {sharedErrorWords(t, sharing, save.error)}
           </p>
         )}
       </div>
@@ -185,6 +188,7 @@ export function MyIntakeDialog({ projectId, projectName, open, onClose }: { proj
 /** "Mi entrada" in the Compartir tab: the same fields, saved with their own button */
 export function MyIntakeSection({ shared }: { shared: SharedProject }) {
   const { t } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
   const projectId = shared.projectId;
   const intake = useSharingIntake(projectId, true);
   const here = useMyDevices(true).data?.find((d) => d.self)?.device ?? null;
@@ -206,7 +210,7 @@ export function MyIntakeSection({ shared }: { shared: SharedProject }) {
             <div className="shared-section-actions">
               {save.error && (
                 <span className="field-error" role="alert">
-                  {sharedErrorWords(t, save.error)}
+                  {sharedErrorWords(t, sharing, save.error)}
                 </span>
               )}
               <button
@@ -239,10 +243,12 @@ export function SharedSection({ title, testId, children, aside }: { title: strin
   );
 }
 
-/** The members a policy may name: everyone but the owner, who always may */
-function PeoplePicker({ shared, value, onChange, label, disabled }: { shared: SharedProject; value: string[]; onChange: (next: string[]) => void; label: string; disabled: boolean }) {
+/** The members a policy may name: those who write, but the owner, who always may; a viewer never writes */
+export const nameable = (shared: SharedProject) => shared.members.filter((m) => m.role === 'member' && m.person !== shared.owner);
+
+function PeoplePicker({ shared, value, onChange, label, disabled }: { shared: SharedProject; value: string[]; onChange: (next: string[]) => void; label: string; disabled?: boolean }) {
   const { t } = useTranslation('sharedWork');
-  const people = shared.members.filter((m) => m.role !== null && m.person !== shared.owner);
+  const people = nameable(shared);
   if (people.length === 0) return <p className="muted small">{t('policy.nobodyElse')}</p>;
   return (
     <div className="shared-people" role="group" aria-label={label}>
@@ -268,17 +274,74 @@ function PeoplePicker({ shared, value, onChange, label, disabled }: { shared: Sh
 
 const samePolicy = (a: SharedProjectIntakePolicy, b: SharedProjectIntakePolicy) => JSON.stringify(a) === JSON.stringify(b);
 
+/** "Some people" with nobody chosen is no policy at all: it waits for a person before it is saved */
+export const policyReady = (policy: SharedProjectIntakePolicy): boolean =>
+  (policy.create !== 'people' || policy.creators.length > 0) && (policy.arrival !== 'people' || policy.arrivalPeople.length > 0);
+
+/**
+ * The owner's policy as everyone else reads it (as the approval rule reads): one sentence naming the
+ * people, the owner by name and the reader as "tú", and whether the members' agents create too.
+ */
+export function policySentence(t: TFunction<'sharedWork'>, policy: SharedProjectIntakePolicy, shared: SharedProject): string {
+  // The reader goes last, as one says it: "Ana y tú"
+  const named = (people: readonly string[], you: string) =>
+    formatList(
+      people
+        .map((person) => shared.members.find((m) => m.person === person))
+        .filter((m) => m !== undefined)
+        .sort((a, b) => Number(a.me) - Number(b.me))
+        .map((m) => (m.me ? you : m.name)),
+    );
+  const ownerIsMe = shared.members.find((m) => m.person === shared.owner)?.me === true;
+  const creators = [shared.owner, ...policy.creators.filter((p) => p !== shared.owner)];
+  const create =
+    policy.create === 'members'
+      ? t('policy.read.create.members')
+      : policy.create === 'owner' || creators.length === 1
+        ? ownerIsMe
+          ? t('policy.read.create.you')
+          : t('policy.read.create.owner', { owner: shared.ownerName })
+        : t('policy.read.create.people', { names: named(creators, t('policy.read.you')) });
+  const arrival = policy.arrival === 'people' ? t('policy.read.arrival.people', { names: named(policy.arrivalPeople, t('policy.read.youObject')) }) : t(`policy.read.arrival.${policy.arrival}`);
+  return `${t('policy.read.sentence', { create, arrival })} ${policy.agents ? t('policy.read.agents') : t('policy.read.noAgents')}`;
+}
+
 /**
  * "Política de entrada", the owner's (decision 6.4 A): who may create items, who a new item arrives
- * assigned to, and whether the members' agents may create too. A member sees it read-only, with why.
+ * assigned to, and whether the members' agents may create too. Everyone else reads it as a sentence
+ * with who sets it; so does the owner on a device without the person key, which cannot sign a
+ * change, with where to make it.
  */
 export function IntakePolicySection({ shared }: { shared: SharedProject }) {
   const { t } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
+  const intake = useSharingIntake(shared.projectId, true);
+  const holdsKey = useMeshStatus().data?.identity?.holdsPersonKey === true;
+  const policy = intake.data?.policy;
+  const edits = shared.role === 'owner' && holdsKey;
+  const why = shared.role === null ? t('policy.removed') : shared.role === 'owner' ? sharing('people.needsKey') : t('policy.ownerOnly', { owner: shared.ownerName });
+  return (
+    <SharedSection title={t('policy.title')} testId="shared-policy">
+      {!policy ? (
+        <Skeleton rows={edits ? 7 : 2} height={24} />
+      ) : edits ? (
+        <PolicyEditor shared={shared} stored={policy} />
+      ) : (
+        <div className="shared-policy-read" data-testid="shared-policy-read">
+          <p>{policySentence(t, policy, shared)}</p>
+          <p className="small muted">{why}</p>
+        </div>
+      )}
+    </SharedSection>
+  );
+}
+
+function PolicyEditor({ shared, stored }: { shared: SharedProject; stored: SharedProjectIntakePolicy }) {
+  const { t } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
   const projectId = shared.projectId;
   const client = useQueryClient();
-  const intake = useSharingIntake(projectId, true);
   const [draft, setDraft] = useState<SharedProjectIntakePolicy | null>(null);
-  const owner = shared.role === 'owner';
   const save = useMutation({
     mutationFn: (policy: SharedProjectIntakePolicy) =>
       sharingApi.setPolicy(projectId, {
@@ -293,68 +356,62 @@ export function IntakePolicySection({ shared }: { shared: SharedProject }) {
       setDraft(null);
     },
   });
-  const stored = intake.data?.policy;
   const value = draft ?? stored;
-  const set = (patch: Partial<SharedProjectIntakePolicy>) => value && setDraft({ ...value, ...patch });
-  const changed = Boolean(draft && stored && !samePolicy(draft, stored));
+  const set = (patch: Partial<SharedProjectIntakePolicy>) => setDraft({ ...value, ...patch });
+  const changed = draft !== null && !samePolicy(draft, stored);
+  const ready = policyReady(value);
   return (
-    <SharedSection title={t('policy.title')} testId="shared-policy">
-      {!value ? (
-        <Skeleton rows={7} height={24} />
-      ) : (
-        <>
-          {!owner && <p className="muted small">{t('policy.ownerOnly', { owner: shared.ownerName })}</p>}
-          <div className="shared-field">
-            <span className="shared-field-label">{t('policy.create')}</span>
-            <Segmented<SharedIntakeCreate>
-              label={t('policy.create')}
-              value={value.create}
-              disabled={!owner}
-              onChange={(create) => set({ create })}
-              options={[
-                { value: 'members', label: t('policy.createMembers') },
-                { value: 'owner', label: t('policy.createOwner') },
-                { value: 'people', label: t('policy.somePeople') },
-              ]}
-            />
-            <p className="shared-consequence">{t(`policy.createMeans.${value.create}`)}</p>
-            {value.create === 'people' && <PeoplePicker shared={shared} label={t('policy.create')} value={value.creators} disabled={!owner} onChange={(creators) => set({ creators })} />}
-          </div>
-          <div className="shared-field">
-            <span className="shared-field-label">{t('policy.arrival')}</span>
-            <Segmented<SharedIntakeArrival>
-              label={t('policy.arrival')}
-              value={value.arrival}
-              disabled={!owner}
-              onChange={(arrival) => set({ arrival })}
-              options={[
-                { value: 'nobody', label: t('policy.arrivalNobody') },
-                { value: 'creator', label: t('policy.arrivalCreator') },
-                { value: 'people', label: t('policy.somePeople') },
-              ]}
-            />
-            <p className="shared-consequence">{t(`policy.arrivalMeans.${value.arrival}`)}</p>
-            {value.arrival === 'people' && (
-              <PeoplePicker shared={shared} label={t('policy.arrival')} value={value.arrivalPeople} disabled={!owner} onChange={(arrivalPeople) => set({ arrivalPeople })} />
-            )}
-          </div>
-          <Switch className="check shared-switch" checked={value.agents} disabled={!owner} onChange={(agents) => set({ agents })}>
-            {t('policy.agents')}
-          </Switch>
-          {owner && (
-            <div className="shared-section-actions">
-              {save.error && (
-                <span className="field-error" role="alert">
-                  {sharedErrorWords(t, save.error)}
-                </span>
-              )}
-              <button type="button" className="btn" data-testid="shared-policy-save" disabled={!changed || save.isPending} onClick={() => draft && save.mutate(draft)}>
-                {t('policy.save')}
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </SharedSection>
+    <>
+      <div className="shared-field">
+        <span className="shared-field-label">{t('policy.create')}</span>
+        <Segmented<SharedIntakeCreate>
+          label={t('policy.create')}
+          value={value.create}
+          onChange={(create) => set({ create })}
+          options={[
+            { value: 'members', label: t('policy.createMembers') },
+            { value: 'owner', label: t('policy.createOwner') },
+            { value: 'people', label: t('policy.somePeople') },
+          ]}
+        />
+        <p className="shared-consequence">{t(`policy.createMeans.${value.create}`)}</p>
+        {value.create === 'people' && <PeoplePicker shared={shared} label={t('policy.create')} value={value.creators} onChange={(creators) => set({ creators })} />}
+      </div>
+      <div className="shared-field">
+        <span className="shared-field-label">{t('policy.arrival')}</span>
+        <Segmented<SharedIntakeArrival>
+          label={t('policy.arrival')}
+          value={value.arrival}
+          onChange={(arrival) => set({ arrival })}
+          options={[
+            { value: 'nobody', label: t('policy.arrivalNobody') },
+            { value: 'creator', label: t('policy.arrivalCreator') },
+            { value: 'people', label: t('policy.somePeople') },
+          ]}
+        />
+        <p className="shared-consequence">{t(`policy.arrivalMeans.${value.arrival}`)}</p>
+        {value.arrival === 'people' && (
+          <PeoplePicker shared={shared} label={t('policy.arrival')} value={value.arrivalPeople} onChange={(arrivalPeople) => set({ arrivalPeople })} />
+        )}
+      </div>
+      <Switch className="check shared-switch" checked={value.agents} onChange={(agents) => set({ agents })}>
+        {t('policy.agents')}
+      </Switch>
+      <div className="shared-section-actions">
+        {!ready && (
+          <span className="shared-consequence" role="status" data-testid="shared-policy-pick">
+            {t('policy.pickSomeone')}
+          </span>
+        )}
+        {save.error && (
+          <span className="field-error" role="alert">
+            {sharedErrorWords(t, sharing, save.error)}
+          </span>
+        )}
+        <button type="button" className="btn" data-testid="shared-policy-save" disabled={!changed || !ready || save.isPending} onClick={() => draft && save.mutate(draft)}>
+          {t('policy.save')}
+        </button>
+      </div>
+    </>
   );
 }
