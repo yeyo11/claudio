@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { ProviderMove } from '@claudio/shared';
-import { LIMIT_CONTINUE_TEXT } from '@claudio/shared';
+import { LIMIT_RESET_TEXT } from '@claudio/shared';
 import type { ChatWork } from '../src/chat-service.ts';
 import { RunSlotRefusal } from '../src/chat-errors.ts';
 import { ChatManager, limitedTailAt } from '../src/chats.ts';
@@ -137,7 +137,7 @@ test('a chat whose last turn went through is not at a limit after a restart', as
   }
 });
 
-test('a resume the runtime refuses leaves the chat at its limit and is retried as the turn it was', async (t) => {
+test('a resume the runtime refuses leaves the chat at its limit and is continued once there is room', async (t) => {
   const p = boot({ claimMs: 50 });
   try {
     const id = await p.limited();
@@ -159,8 +159,8 @@ test('a resume the runtime refuses leaves the chat at its limit and is retried a
     await waitFor(() => p.db.providerMove(wait.id)?.state === 'resumed');
     await waitFor(() => (p.chats.get(id)?.executions.length ?? 0) >= 2);
     const texts = sent.mock.calls.map((call) => call.arguments[1]);
-    assert.ok(texts.includes(LIMITED), 'the turn that died was sent again');
-    assert.ok(!texts.includes(LIMIT_CONTINUE_TEXT), 'and not the nudge a counted replay falls back to');
+    assert.deepEqual([...new Set(texts)], [LIMIT_RESET_TEXT], 'every try continued the session, none sent the message again');
+    assert.equal(sent.mock.calls.filter((call) => !call.error).length, 1, 'and one went through');
   } finally {
     p.close();
   }

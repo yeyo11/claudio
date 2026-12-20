@@ -188,7 +188,7 @@ test('a waiting chat says what it waits for, offers Stop waiting and Run now, an
   const html = render(<LimitBanner chat={chat()} state={state('waiting', wait())} />, seeded());
   const words = text(html);
   assert.match(words, /Waiting for Claude Code/);
-  assert.match(words, /Then your last message is sent again in this same chat/);
+  assert.match(words, /Then the agent continues where it left off in this same chat, without sending your message again/);
   assert.match(words, /Stop waiting/);
   assert.match(words, /Run now/);
   assert.doesNotMatch(words, /Move now/);

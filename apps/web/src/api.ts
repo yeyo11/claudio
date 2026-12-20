@@ -1370,7 +1370,7 @@ export function createApi(base: string | (() => string)) {
     /** Open waits for a limit to reset, and the history of waits; `state` narrows them */
     limitWaits: (query: { chatId?: string; projectId?: string; state?: ProviderMove['state']; limit?: number } = {}, o: ReadOptions = {}) =>
       request<ProviderMove[]>(`/limits/waits${qs({ chatId: query.chatId, projectId: query.projectId, state: query.state, limit: query.limit === undefined ? undefined : String(query.limit) })}`, o),
-    /** A person's click: the turn that hit the limit is sent again when the provider's limit resets */
+    /** A person's click: the turn that hit the limit goes on when the provider's limit resets */
     waitForLimit: (id: string) => request<ProviderMove>(`/chats/${enc(id)}/wait`, { method: 'POST' }),
     /** Closes an open wait as cancelled: a chat that waited stays as it is, a flow run or a task that waited ends stopped */
     cancelLimitWait: (id: string) => request<ProviderMove>(`/limits/waits/${enc(id)}/cancel`, { method: 'POST' }),

@@ -4587,7 +4587,7 @@ export interface LimitWait {
   moveId: string;
   /** ISO time the wait looks again (its reset, or the next probe of an unknown one); null when due now */
   nextLookAt?: string | null;
-  /** `resuming` while the turn is being sent again; `waiting` otherwise. Absent on a wait an older Claudio served */
+  /** `resuming` while the turn is being continued; `waiting` otherwise. Absent on a wait an older Claudio served */
   state?: 'waiting' | 'resuming';
   /** The project's rule, when it is why no account had room; absent otherwise */
   rule?: NoRoomRule;
