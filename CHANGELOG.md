@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/yeyo11/claudio/compare/v0.21.3...v0.22.0) (2026-12-20)
+
+
+### Features
+
+* **push:** hold a push back on the device where Claudio is open and in front ([#317](https://github.com/yeyo11/claudio/issues/317)) ([5dbddb4](https://github.com/yeyo11/claudio/commit/5dbddb475fad7d33bdb2d87bb194380b4f716ca0))
+
 ## [0.21.3](https://github.com/yeyo11/claudio/compare/v0.21.2...v0.21.3) (2026-12-20)
 
 

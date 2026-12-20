@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-20T20:00:00Z
+updated_at: 2026-12-20T21:00:00Z
 tags:
     - plan
     - people
@@ -1213,8 +1213,19 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - **`main` merged into alpha** up to #317 and 0.21.3 (#288, #314, #316, #317). `main`'s migration goes
     before alpha's own, so an install of 0.21.3 or later upgrades in order.
   - **Servers goes:** the owner agreed to what is lost with it, once the run below has gone well.
+- **2026-12-20, the owner's run between two real laptops.** With alpha on PC-Yeyo and PC-Rati, each with
+  data of its own: linked by code, a chat started on PC-Rati and seen from PC-Yeyo, PC-Rati off and on
+  again with no new link. It found five things, all in alpha:
+  - #324: no splash on the web or the installed app (it replayed on every move between devices, about
+    4 s); one screen when a device goes off with its pages open, instead of an error per panel; each
+    device's own glyph everywhere; an empty list that no longer speaks for a device that did not answer.
+  - #325: the owner did not want the chats of an off device to vanish. They stay listed, can be read, and
+    continue on another device as a copy ([chats-across-devices.md](chats-across-devices.md)). This amends
+    §2 and §7.6 for the person's own devices. A security review's fourteen findings were fixed first.
+  - Asked for next, after this plan: searching inside every chat from the list and the assistant.
+  - **`main` merged into alpha** up to 0.22.0 and #322.
   - **Waiting on the owner:**
-    - the run phone → PC-Yeyo → PC-Rati with one PC off, then merging #320;
+    - trying "Continue here" on the two laptops, and the same pages from the phone, then merging #320;
     - the relay's token on the apps server, before the approved relay is deployed;
     - the final alpha→`main` pull request;
     - deleting the private `claudio-mesh-scratch` repositories.

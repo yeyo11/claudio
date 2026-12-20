@@ -401,6 +401,8 @@ test('one device syncs the tracker: its import reaches the other member, and the
   hub.clock = () => Date.now() + ana.offsetMs;
   hub.changed();
   await until('Ana to own the sync', () => ana.bridge.route('p1')?.here, both);
+  // Ana reads the claim as hers a moment before it reaches Jose's device, which has to hear it too
+  await until('Jose to hear it', () => jose.bridge.route('p1')?.here === false, both);
   const josesView = await jose.bridge.view('p1');
   assert.deepEqual(josesView.owners.map((o) => [o.me, o.personName]), [[false, 'Ana']], 'both devices read the same owner');
   const second = await ana.importer.importIssues('p1', ['PROJ-2']);

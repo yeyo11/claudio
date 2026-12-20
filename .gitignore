@@ -16,6 +16,8 @@ e2e-shots
 .ui-captures/
 .claude/skills/claudio-ui/references/components.md
 .pando
+# A machine's own pando configuration (models, embedding endpoint, index paths)
+.pando.toml
 __pycache__/
 
 # Playwright MCP session output (screenshots, console logs)
