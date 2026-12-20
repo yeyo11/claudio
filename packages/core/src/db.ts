@@ -1969,6 +1969,28 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      device       TEXT PRIMARY KEY,
      forgotten_at TEXT NOT NULL
    );`,
+  // The scheduled runs of Update all my devices (docs/mesh-devices.md, "Automatic updates"): one row
+  // per run, the newest 50 kept. `devices` is the per-device answer, read whole and never queried.
+  `CREATE TABLE device_auto_update_runs (
+     id      INTEGER PRIMARY KEY AUTOINCREMENT,
+     at_ms   INTEGER NOT NULL,
+     version TEXT NOT NULL,
+     skipped TEXT,
+     devices TEXT NOT NULL
+   );`,
+  // Who withdrew a proposed memory entry of a shared project, and when (JSON, a journal approval's shape;
+  // NULL unless its status is 'withdrawn'): a copy of what the shared log's projection says.
+  `ALTER TABLE journal_entries ADD COLUMN withdrawal TEXT;`,
+  // What a person snoozed in "For you" (docs/mesh-shared-projects.md): per person, so two people on one
+  // device keep their own; '' stands for a device that has no person yet. A row past `until` is dead and is
+  // pruned when it is next read.
+  `CREATE TABLE for_you_snoozes (
+     person     TEXT NOT NULL,
+     key        TEXT NOT NULL,
+     until      TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (person, key)
+   );`,
   // The chat card of a message an agent sent (docs/mesh-coordination.md, "Delivery to the sender"):
   // which chat sent each outbox row, and the id `mesh_send` answered for it, the daemon's own once the
   // log held it at once, so the transcript's tool call finds its row.

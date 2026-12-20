@@ -23,7 +23,7 @@ import {
   type MeshProjectTicket,
   type MeshServiceEvent,
 } from '../src/mesh/index.ts';
-import { forYou } from '../src/for-you.ts';
+import { forYou, snoozeForYou, unsnoozeForYou } from '../src/for-you.ts';
 import { IntakeService } from '../src/intake.ts';
 import { JournalService } from '../src/journal.ts';
 import { SharedMemory } from '../src/shared-memory.ts';
@@ -73,12 +73,12 @@ const approves = (p: { owner: string; approval?: MeshProjectApproval }, person: 
 function memoryOf(p: FakeProject): MeshProjectMemoryEntry[] {
   const memory = structuredClone(p.memory ?? []).map((e): MeshProjectMemoryEntry => ({
     ...e,
-    status: e.fields.kind === 'note' || e.approvals.length >= e.required ? 'approved' : 'proposed',
+    status: e.withdrawal ? 'withdrawn' : e.fields.kind === 'note' || e.approvals.length >= e.required ? 'approved' : 'proposed',
     supersededBy: [],
   }));
   for (const e of memory) {
     const old = memory.find((x) => x.id === e.fields.supersedes && x.fields.kind === 'decision');
-    if (e.fields.kind !== 'decision' || e.status !== 'approved' || !old) continue;
+    if (e.fields.kind !== 'decision' || e.status !== 'approved' || !old || old.status === 'withdrawn') continue;
     old.supersededBy.push(e.id);
     old.status = 'superseded';
   }
@@ -197,13 +197,21 @@ class FakeDaemon {
         if (by.chat) return { op: id };
         const note = op.fields.kind === 'note';
         const mine = !note && approves(p, by.person) ? [{ person: by.person, device: by.device, atMs: p.seq, op: id }] : [];
-        (p.memory ??= []).push({ id, fields: { ...op.fields }, createdBy: by, createdMs: p.seq, status: 'proposed', required: note ? 0 : (p.approval ?? OPEN_RULE).required, approvals: mine, supersededBy: [] });
+        (p.memory ??= []).push({ id, fields: { ...op.fields }, createdBy: by, createdMs: p.seq, status: 'proposed', required: note ? 0 : (p.approval ?? OPEN_RULE).required, approvals: mine, supersededBy: [], withdrawal: null });
         return { op: id, entry: id };
       }
       case 'entry.approve': {
         const e = p.memory?.find((x) => x.id === op.entry);
         if (!e) throw new MeshError('no-such-entry', 'no such entry');
         if (!by.chat && approves(p, by.person) && !e.approvals.some((a) => a.person === by.person)) e.approvals.push({ person: by.person, device: by.device, atMs: p.seq, op: id });
+        return { op: id, entry: op.entry };
+      }
+      case 'entry.withdraw': {
+        const e = p.memory?.find((x) => x.id === op.entry);
+        if (!e) throw new MeshError('no-such-entry', 'no such entry');
+        // The daemon's pre-sign check: an entry that binds, or was withdrawn, is not a proposal any more
+        if (e.withdrawal || e.fields.kind === 'note' || e.approvals.length >= e.required) throw new MeshError('not-proposed', 'the entry is no longer a proposal');
+        e.withdrawal = { person: by.person, device: by.device, atMs: p.seq, op: id };
         return { op: id, entry: op.entry };
       }
       case 'member.remove': {
@@ -309,7 +317,7 @@ class FakeDaemon {
             if (p.owner !== ME || chat) throw new MeshError('not-owner', "only the owner's person key sets the policy");
             continue;
           }
-          if ((op.type === 'entry.create' || op.type === 'entry.approve') && chat) throw new MeshError('forbidden', 'an agent does not write memory');
+          if ((op.type === 'entry.create' || op.type === 'entry.approve' || op.type === 'entry.withdraw') && chat) throw new MeshError('forbidden', 'an agent does not write memory');
           if (op.type === 'entry.approve' && !approves(p, ME)) throw new MeshError('forbidden', 'not an approver');
           if (op.type === 'intake' && chat) throw new MeshError('forbidden', "an agent does not set its person's intake");
           const done = (op.type === 'item.set' && op.field === 'status' && op.value === 'done') || (op.type === 'item.move' && op.status === 'done') || (op.type === 'item.create' && op.fields?.status === 'done');
@@ -1029,6 +1037,7 @@ test('For you gathers, across projects shared and not, what is assigned to the p
         isShared: (id) => shared.isShared(id),
         person: () => ME,
         names: () => ['Jose Antonio', 'Jose'],
+        approvals: () => [],
       },
       query,
     );
@@ -1056,7 +1065,7 @@ test('For you gathers, across projects shared and not, what is assigned to the p
   items.comment(mine.id, { body: 'Note to self, @Jose' });
 
   const page = view();
-  const byTitle = new Map(page.entries.map((e) => [e.item.title, e.reasons.map((r) => r.kind)]));
+  const byTitle = new Map(page.entries.map((e) => [e.item?.title, e.reasons.map((r) => r.kind)]));
   assert.deepEqual(Object.fromEntries(byTitle), {
     Mine: ['assigned'],
     'To review': ['review'],
@@ -1064,7 +1073,7 @@ test('For you gathers, across projects shared and not, what is assigned to the p
     'Assigned to me': ['assigned'],
     'Talked about': ['mention'],
   });
-  const mention = page.entries.find((e) => e.item.title === 'Talked about');
+  const mention = page.entries.find((e) => e.item?.title === 'Talked about');
   assert.equal(mention?.shared, true);
   assert.equal(mention?.projectName, 'Project p1');
   assert.deepEqual(mention?.reasons[0]?.kind === 'mention' ? mention.reasons[0].by : null, { kind: 'person', role: null, person: ANA });
@@ -1077,13 +1086,140 @@ test('For you gathers, across projects shared and not, what is assigned to the p
   do {
     const next = view({ limit: 2, ...(cursor ? { cursor } : {}) });
     assert.ok(next.entries.length <= 2);
-    seen.push(...next.entries.map((e) => e.item.id));
+    seen.push(...next.entries.map((e) => e.key));
     cursor = next.nextCursor;
   } while (cursor);
-  assert.deepEqual(seen, page.entries.map((e) => e.item.id));
+  assert.deepEqual(seen, page.entries.map((e) => e.key));
   assert.throws(() => view({ limit: 0 }), refusedWith(400));
   assert.throws(() => view({ cursor: 'not-a-cursor' }), refusedWith(400));
 });
+
+test('For you lists the proposals this person may approve, and a snooze hides an entry until its time, per person, with an undo', async () => {
+  const { db, items, journal, shared, daemon, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  place('p2', {});
+  let me: string | null = ME;
+  const view = (query: { limit?: unknown; cursor?: unknown } = {}) =>
+    forYou(
+      {
+        db,
+        items,
+        projectName: (id) => (id === 'p1' || id === 'p2' ? `Project ${id}` : null),
+        isShared: (id) => shared.isShared(id),
+        person: () => me,
+        names: () => [],
+        approvals: () => journal.awaitingApproval(),
+      },
+      query,
+    );
+  const snoozing = { db, person: () => me };
+  const inDays = (days: number): string => new Date(Date.now() + days * 24 * 60 * 60_000).toISOString();
+
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setApproval(meshProject, { approvers: 'members', required: 2 });
+  daemon.setRole(meshProject, ANA, 'member');
+  const proposal = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Use FTS5', decided: 'BM25 in SQLite', text: 'Use FTS5' } });
+  const memory = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'memory', text: 'The mesh daemon owns the log' } });
+  // Not for approval: a note, an entry this person approved already, one of a project that is not shared
+  daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'note', text: 'A note binds when written' } });
+  const approvedByMe = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Mine too', decided: 'x', text: 'Mine too' } });
+  daemon.remote(meshProject, { type: 'entry.approve', entry: approvedByMe ?? '' }, { person: ME, device: DEVICE, chat: null });
+  journal.create('p2', { kind: 'decision', text: 'Ship on Fridays' });
+  const task = items.create('p2', { title: 'Mine', assignee: { kind: 'person' } });
+  await settle();
+
+  const page = view();
+  const approve = page.entries.filter((e) => e.reasons.some((r) => r.kind === 'approve'));
+  assert.equal(approve.length, 2, 'the decision and the memory entry, nothing else');
+  const decision = approve.find((e) => e.entry?.sharedId === proposal);
+  assert.ok(decision?.entry && memory);
+  assert.equal(decision.item, null);
+  assert.equal(decision.key, `entry:${decision.entry.id}`);
+  assert.equal(decision.shared, true);
+  assert.equal(decision.projectName, 'Project p1');
+  assert.deepEqual(decision.reasons, [{ kind: 'approve', entryId: decision.entry.id, at: decision.entry.createdAt }]);
+  assert.equal(decision.at, decision.entry.createdAt);
+  assert.equal(decision.entry.mayApprove, true);
+  const own = page.entries.find((e) => e.item?.id === task.id);
+  assert.equal(own?.key, `item:${task.id}`);
+  assert.equal(own?.entry, null);
+  assert.equal(page.total, 3);
+  assert.equal(page.snoozed, 0);
+
+  // A cursor works on the key, whatever mix of items and entries the pages hold
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const next = view({ limit: 1, ...(cursor ? { cursor } : {}) });
+    seen.push(...next.entries.map((e) => e.key));
+    cursor = next.nextCursor;
+  } while (cursor);
+  assert.deepEqual(seen, page.entries.map((e) => e.key));
+
+  // Once someone else's approval binds it, or it is withdrawn, it is no longer for this person
+  await memory_withdrawn(journal, decision.entry.id, daemon, meshProject, settle);
+  assert.equal(view().entries.some((e) => e.key === decision.key), false);
+
+  // A snooze hides the entry and counts it; a time already past, or more than 90 days away, is refused
+  const { snooze, created } = snoozeForYou(snoozing, { key: `item:${task.id}`, until: inDays(1) });
+  assert.equal(created, true);
+  assert.equal(snooze.key, `item:${task.id}`);
+  const hidden = view();
+  assert.equal(hidden.entries.some((e) => e.key === `item:${task.id}`), false);
+  assert.equal(hidden.snoozed, 1);
+  assert.equal(hidden.total, page.total - 2, 'the snoozed item and the withdrawn decision are out of the count');
+  assert.equal(snoozeForYou(snoozing, { key: `item:${task.id}`, until: inDays(2) }).created, false, 'a second snooze moves the first');
+  assert.equal(view().snoozed, 1);
+  for (const body of [
+    null,
+    [],
+    { key: 'item:x' },
+    { key: 'task:x', until: inDays(1) },
+    { key: 'item:', until: inDays(1) },
+    { key: 'item:a b', until: inDays(1) },
+    { key: 5, until: inDays(1) },
+    { key: 'item:x', until: 'tomorrow' },
+    { key: 'item:x', until: 12 },
+    { key: 'item:x', until: inDays(-1) },
+    { key: 'item:x', until: inDays(91) },
+  ]) {
+    assert.throws(() => snoozeForYou(snoozing, body), refusedWith(400), JSON.stringify(body));
+  }
+  assert.equal(snoozeForYou(snoozing, { key: 'entry:gone', until: inDays(90) }).created, true, '90 days is the most');
+
+  // Another person on this device has their own snoozes, and a device without a person keeps its own too
+  me = ANA;
+  assert.equal(view().snoozed, 0);
+  me = null;
+  snoozeForYou(snoozing, { key: `item:${task.id}`, until: inDays(1) });
+  assert.equal(db.connection.prepare("SELECT COUNT(*) AS n FROM for_you_snoozes WHERE person = ''").get()?.n, 1);
+  me = ME;
+
+  // The undo, which is idempotent, and a snooze that ran out is pruned when read
+  unsnoozeForYou(snoozing, `item:${task.id}`);
+  unsnoozeForYou(snoozing, `item:${task.id}`);
+  const back = view();
+  assert.equal(back.snoozed, 0);
+  assert.equal(back.entries.some((e) => e.key === `item:${task.id}`), true);
+  snoozeForYou(snoozing, { key: `item:${task.id}`, until: inDays(1) }, Date.now() - 2 * 24 * 60 * 60_000);
+  db.connection.prepare('UPDATE for_you_snoozes SET until = ? WHERE person = ?').run(new Date(Date.now() - 1000).toISOString(), ME);
+  const expired = view();
+  assert.equal(expired.snoozed, 0);
+  assert.equal(expired.entries.some((e) => e.key === `item:${task.id}`), true, 'it is back once its time passed');
+  assert.equal(db.connection.prepare('SELECT COUNT(*) AS n FROM for_you_snoozes WHERE person = ?').get(ME)?.n, 0, 'and the row is gone');
+});
+
+/** Withdraws the proposal through the shared memory, as a member who writes does */
+async function memory_withdrawn(journal: JournalService, entryId: string, daemon: FakeDaemon, meshProject: string, settle: () => Promise<void>): Promise<void> {
+  const sharedId = journal.find(entryId)?.sharedId;
+  assert.ok(sharedId);
+  daemon.remote(meshProject, { type: 'entry.withdraw', entry: sharedId }, { person: ANA, device: ANA_DEVICE, chat: null });
+  await settle();
+  assert.equal(journal.find(entryId)?.status, 'withdrawn');
+}
 
 test('joining writes the items already assigned to the person without starting anything, then new ones arrive', async () => {
   const { db, items, shared, daemon, place, settle, observe } = setup();
@@ -1128,7 +1264,7 @@ test('joining writes the items already assigned to the person without starting a
 
 // ---------- Shared project memory (docs/mesh-shared-memory.md) ----------
 
-const entryOps = (daemon: FakeDaemon) => daemon.appends.flatMap((a) => a.ops).filter((o) => o.type === 'entry.create' || o.type === 'entry.approve');
+const entryOps = (daemon: FakeDaemon) => daemon.appends.flatMap((a) => a.ops).filter((o) => o.type === 'entry.create' || o.type === 'entry.approve' || o.type === 'entry.withdraw');
 
 test('a decision written in a shared project travels as an entry op with its structure, and binds once the rule\'s approvals are in', async () => {
   const { journal, shared, daemon, events, place, settle } = memorySetup();
@@ -1230,6 +1366,64 @@ test("another member's decision arrives as theirs, waits for this person's appro
   assert.match(text, /decision \(by a teammate; superseded: do not act on it\): Use FTS5/);
   assert.ok(text.indexOf('Use Tantivy') < text.indexOf('Use FTS5'), 'the superseded decision comes last');
 });
+
+test('any member with write access withdraws a proposal, an approved entry cannot be, and a withdrawn one binds nothing and leaves the handoff', async () => {
+  const { journal, memory, shared, daemon, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  place('p2', {});
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  // Two approvals needed, so what Ana writes stays a proposal
+  daemon.setApproval(meshProject, { approvers: 'people', people: [ANA], required: 2 });
+  daemon.setRole(meshProject, ANA, 'member');
+  const first = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Use FTS5', decided: 'BM25 in SQLite', text: 'Use FTS5' } });
+  await settle();
+  const theirs = journal.page('p1').entries.find((e) => e.sharedId === first);
+  assert.ok(theirs && first);
+  assert.equal(theirs.status, 'proposed');
+  assert.equal(theirs.mayWithdraw, true, 'a member who writes may withdraw');
+  assert.equal(theirs.withdrawal, null);
+
+  const withdrawn = await memory.withdraw(theirs.id);
+  assert.equal(withdrawn.status, 'withdrawn');
+  assert.deepEqual(withdrawn.withdrawal?.by, { kind: 'person', role: null }, 'this person is the one without a `person`');
+  assert.equal(withdrawn.mayWithdraw, false);
+  assert.equal(withdrawn.mayApprove, false);
+  assert.deepEqual(entryOps(daemon), [{ type: 'entry.withdraw', entry: first }]);
+  assert.ok(journal.page('p1').entries.some((e) => e.id === theirs.id), 'the rows keep it as a record');
+  assert.equal(journal.handoff('p1').text.includes('Use FTS5'), false, 'a run is not handed what never bound');
+  assert.deepEqual(journal.marks([theirs.id]).get(theirs.id), { status: 'withdrawn', teammate: true });
+  await assert.rejects(memory.withdraw(theirs.id), sharedRefusal('not-proposed'));
+  await assert.rejects(memory.approve(theirs.id), sharedRefusal('not-proposed'));
+
+  // An approved entry is not withdrawn; a note is no proposal
+  daemon.setApproval(meshProject, { approvers: 'members', required: 1 });
+  const mine = journal.create('p1', { kind: 'decision', title: 'Keep rows', decided: 'Rows are a copy' });
+  await settle();
+  assert.equal(journal.find(mine.id)?.status, 'approved');
+  await assert.rejects(memory.withdraw(mine.id), sharedRefusal('not-proposed'));
+  const note = journal.create('p1', { kind: 'note', text: 'Asked on the channel' });
+  await assert.rejects(memory.withdraw(note.id), sharedRefusal('bad-request'));
+  // A project that is not shared has nothing to withdraw
+  const local = journal.create('p2', { kind: 'decision', text: 'Ship on Fridays' });
+  await assert.rejects(memory.withdraw(local.id), sharedRefusal('not-shared'));
+  await assert.rejects(memory.withdraw('nope'), sharedRefusal('not-found'));
+
+  // A viewer cannot, and `mayWithdraw` says so before they try
+  daemon.setApproval(meshProject, { approvers: 'people', people: [ANA], required: 2 });
+  const second = daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Use Tantivy', decided: 'A second index', text: 'Use Tantivy' } });
+  await settle();
+  const proposal = journal.page('p1').entries.find((e) => e.sharedId === second);
+  assert.ok(proposal);
+  assert.equal(proposal.mayWithdraw, true);
+  daemon.setRole(meshProject, ME, 'viewer');
+  await settle();
+  assert.equal(journal.find(proposal.id)?.mayWithdraw, false);
+  await assert.rejects(memory.withdraw(proposal.id), (err: unknown) => err instanceof SharedProjectError && err.statusCode === 403);
+});
+
 
 test("a note binds when written, an entry of a project that is not shared needs no approval, and the shared memory keeps its entries", async () => {
   const { journal, memory, shared, daemon, place, settle } = memorySetup();

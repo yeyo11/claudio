@@ -385,6 +385,8 @@ export class MemoryProposalService {
     if (!project) throw new WorkItemError('its project is not imported: import the directory again to write its memory', 409);
     const previewOf = (input as Partial<ApproveMemoryProposalRequest> | undefined)?.previewOf;
     if (previewOf !== undefined && previewOf !== null && typeof previewOf !== 'string') throw new WorkItemError('previewOf must be the sha256 of the preview', 400);
+    const decisionGiven = (input as Partial<ApproveMemoryProposalRequest> | undefined)?.decision;
+    if (decisionGiven !== undefined && decisionGiven !== null && before.target.kind !== 'journal') throw new WorkItemError('only a proposal for the journal can be written as a decision', 400);
     // A lesson goes into CLAUDE.md only after the person saw the diff; a flow run's proposal may skip it, for older clients
     if (before.target.kind === 'instructions' && !previewOf && this.row(proposalId)?.lesson_id) {
       throw new WorkItemError('previewOf is required to approve a lesson into CLAUDE.md: preview it first', 400);
@@ -397,7 +399,19 @@ export class MemoryProposalService {
     const fromLesson = before.target.kind === 'instructions' ? this.row(proposalId)?.lesson_id : null;
     const retired = fromLesson ? (this.lessons?.retireForInstructions(fromLesson, decidedBy) ?? false) : false;
     try {
-      if (before.target.kind === 'journal') {
+      const asDecision = (input as Partial<ApproveMemoryProposalRequest> | undefined)?.decision;
+      if (before.target.kind === 'journal' && asDecision !== undefined && asDecision !== null) {
+        if (typeof asDecision !== 'object' || Array.isArray(asDecision)) throw new WorkItemError('decision must be the structure of a decision', 400);
+        // The person's own decision, with the person's guards: a viewer of a shared project is refused here as on the journal's route
+        const entry = this.deps.journal.create(before.projectId, {
+          ...asDecision,
+          kind: 'decision',
+          text,
+          itemId: before.itemId,
+          ...(before.source?.chatId ? { chats: [before.source.chatId] } : {}),
+        });
+        this.sql.prepare('UPDATE memory_proposals SET journal_entry_id = ? WHERE id = ?').run(entry.id, proposalId);
+      } else if (before.target.kind === 'journal') {
         const entry = this.deps.journal.add(before.projectId, {
           kind: 'memory',
           text,

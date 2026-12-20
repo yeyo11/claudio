@@ -68,6 +68,7 @@ export const WIDGETS: readonly WidgetDefinition[] = [
   { type: 'resources', titleKey: 'widgets.resources.title', sizes: ['s', 'm'], defaultSize: 's', scope: 'project', area: 'side', component: project('ResourcesWidget') },
   { type: 'flows', titleKey: 'widgets.flows.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project', area: 'main', needs: ['team', 'board'], component: lazy(() => import('./widgets/flows').then((m) => ({ default: m.FlowsWidget }))) },
   { type: 'documents', titleKey: 'widgets.documents.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project', area: 'main', needs: ['documents'], component: lazy(() => import('./widgets/documents').then((m) => ({ default: m.DocumentsWidget }))) },
+  { type: 'forYou', titleKey: 'widgets.forYou.title', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'both', area: 'main', component: lazy(() => import('./widgets/forYou').then((m) => ({ default: m.ForYouWidget }))) },
   { type: 'export', titleKey: 'widgets.export.title', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'project', area: 'main', component: project('ExportWidget') },
 ];
 
@@ -84,9 +85,11 @@ export const missingModules = (definition: WidgetDefinition, project: Project | 
  * Orchestrations are part of "In progress" now, so their own widget is only for a stored layout;
  * so is Quick start, since the header's New chat and the phone's FAB already start a chat here.
  */
+// For you (decision 7.1 A) is among the first things seen: it leads the wide column, just under the
+// stat tiles and above "In progress"; it draws nothing while nothing waits, so a Home with nothing owed looks as it did
 const DEFAULT_TYPES: Record<DashboardScope, readonly WidgetType[]> = {
-  project: ['now', 'pickUp', 'flows', 'documents', 'export', 'kpis', 'limits', 'machine', 'today', 'schedules', 'memory', 'worktrees', 'resources'],
-  global: ['now', 'pickUp', 'kpis', 'limits', 'machine', 'today', 'projects', 'schedules'],
+  project: ['forYou', 'now', 'pickUp', 'flows', 'documents', 'export', 'kpis', 'limits', 'machine', 'today', 'schedules', 'memory', 'worktrees', 'resources'],
+  global: ['forYou', 'now', 'pickUp', 'kpis', 'limits', 'machine', 'today', 'projects', 'schedules'],
 };
 
 /** The areas in the order the page draws them: the figures on top, then the two columns. */

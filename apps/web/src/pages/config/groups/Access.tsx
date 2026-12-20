@@ -27,6 +27,10 @@ export function Access({ detail }: GroupScreenProps<'access'>) {
   const hideAccess = useHubOnlyHidden('/settings/access#access');
   const hideRemote = useHubOnlyHidden('/settings/access#remote');
   const hideServers = useHubOnlyHidden('/settings/access#servers');
+  // Inside another device's scope its door, guards and terminal policy are its own (decision 2.5 A)
+  const hideHosts = useHubOnlyHidden('/settings/access#hosts');
+  const hideGuards = useHubOnlyHidden('/settings/access#guards');
+  const hideTerminal = useHubOnlyHidden('/settings/access#terminal');
 
   if (detail === 'audit') {
     return (
@@ -53,9 +57,11 @@ export function Access({ detail }: GroupScreenProps<'access'>) {
         <p className="small muted">{t('security.footnote')}</p>
       </SettingsSection>
       )}
+      {!hideHosts && (
       <SettingsSection id="hosts" title={t(sectionLabel('hosts'))}>
         <HostsSettings />
       </SettingsSection>
+      )}
       {!hideRemote && (
       <SettingsSection id="remote" title={t(sectionLabel('remote'))}>
         {/* The tab marks its own blocks: `lan.*` on the local network card's rows, `remote.tunnel` on the tunnel's */}
@@ -72,16 +78,20 @@ export function Access({ detail }: GroupScreenProps<'access'>) {
           <SecretsCard />
         </div>
       </SettingsSection>
+      {!hideGuards && (
       <SettingsSection id="guards" title={t(sectionLabel('guards'))}>
         <div className="settings-block" data-setting="guards.rules">
           <GuardsCard readOnly={auth.data?.readOnly ?? false} />
         </div>
       </SettingsSection>
+      )}
+      {!hideTerminal && (
       <SettingsSection id="terminal" title={t(sectionLabel('terminal'))}>
         <div className="settings-block" data-setting="terminal.enabled">
           <TerminalCard />
         </div>
       </SettingsSection>
+      )}
       <SettingsSection id="audit" title={t(sectionLabel('audit'))}>
         <AuditLatest />
       </SettingsSection>

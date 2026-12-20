@@ -101,7 +101,7 @@ export function Unreachable({
    * server's name, a Retry of its own and the way back. The hub's reachability says nothing about it,
    * so the hub's countdown and its retry are not used, and the words name the server.
    */
-  remote?: { name: string; address: string | null; retrying: boolean; onRetry: () => void; actions: ReactNode };
+  remote?: { name: string; address: string | null; retrying: boolean; onRetry: () => void; actions: ReactNode; title?: string; body?: ReactNode };
 }) {
   const { t } = useTranslation(['shell', 'serversPage']);
   const { offline, nextAttemptAt, probing, restarting } = useReachability();
@@ -115,7 +115,7 @@ export function Unreachable({
   }, [nextAttemptAt]);
 
   // A restart the person asked for is a live verb, not a failure: the same screen, in the words of what is happening
-  const title = remote ? t('serversPage:remote.offline.title', { name: remote.name }) : restarting ? t('unreachable.restartingTitle') : offline ? t('unreachable.offlineTitle') : t('unreachable.title');
+  const title = remote ? (remote.title ?? t('serversPage:remote.offline.title', { name: remote.name })) : restarting ? t('unreachable.restartingTitle') : offline ? t('unreachable.offlineTitle') : t('unreachable.title');
   // The tab says what the screen says while it shows. The page behind it (one opened during the
   // outage mounts after this screen) still writes its own title, so each write is remembered and
   // answered with the screen's, and the last one written is what comes back when the screen goes.
@@ -155,7 +155,9 @@ export function Unreachable({
           }
         >
           <p className="unreachable-text" id={textId} data-testid="unreachable-text">
-            {remote.address ? (
+            {remote.body ? (
+              remote.body
+            ) : remote.address ? (
               <Trans t={t} i18nKey="serversPage:remote.offline.body" values={{ name: remote.name, address: remote.address }} components={{ mono: <span className="mono" /> }} />
             ) : (
               t('serversPage:remote.offline.bodyNoAddress', { name: remote.name })

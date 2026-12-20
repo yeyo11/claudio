@@ -40,6 +40,14 @@ export const journalRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { c
     return core.sharedMemory.approve(entry.id);
   });
 
+  // A member with write access takes a proposal back before it binds
+  app.post<{ Params: { entryId: string } }>('/journal/:entryId/withdraw', async (req) => {
+    const entry = core.journal.find(req.params.entryId);
+    if (!entry) throw new WorkItemError('journal entry not found', 404);
+    await core.memoryProject(entry.projectId, 'write');
+    return core.sharedMemory.withdraw(entry.id);
+  });
+
   app.delete<{ Params: { entryId: string } }>('/journal/:entryId', async (req) => {
     const entry = core.journal.find(req.params.entryId);
     if (!entry) throw new WorkItemError('journal entry not found', 404);

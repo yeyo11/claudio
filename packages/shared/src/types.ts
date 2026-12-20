@@ -3672,9 +3672,10 @@ export type JournalEntryKind = 'closed' | 'decision' | 'memory' | 'note';
  * Whether an entry binds (docs/mesh-shared-memory.md): `proposed`, a decision or a memory entry of a
  * shared project that still waits for the approvals its approval rule asks for; `approved`, binding
  * (every entry of a project that is not shared, every note); `superseded`, a decision an approved one
- * replaced, still searchable but ranked down and marked.
+ * replaced, still searchable but ranked down and marked; `withdrawn`, a proposal a member with write access
+ * withdrew before it bound (`POST /journal/:entryId/withdraw`): it never binds, and stays as a record.
  */
-export type JournalEntryStatus = 'proposed' | 'approved' | 'superseded';
+export type JournalEntryStatus = 'proposed' | 'approved' | 'superseded' | 'withdrawn';
 
 /** An option a decision weighed and rejected, and why */
 export interface JournalRejectedOption {
@@ -3741,6 +3742,10 @@ export interface JournalEntry {
   approvalsNeeded: number;
   /** Whether this person may approve it now: it is proposed, they are an approver and have not approved it yet */
   mayApprove: boolean;
+  /** Whether this person may withdraw it now: it is a proposal of a shared project and they are a member with write access */
+  mayWithdraw: boolean;
+  /** Who withdrew it and when; null unless `withdrawn` */
+  withdrawal: JournalApproval | null;
   /**
    * In a shared project, the entry's id in the shared log, the same on every member's device; null for
    * an entry that stays on this device (a closed item, which each device writes when the item reaches done)
@@ -3986,7 +3991,13 @@ export interface ApproveMemoryProposalRequest {
   /** For an `instructions` target: the heading to write under instead of the proposed one; empty for the end of the file */
   section?: string;
   /** For a `rule` target: the rule file to write instead of the proposed one, when that name is taken by a rule with other paths */
-  file?: string;
+  file?: string;  /**
+   * For a `journal` target: write it as a decision with this structure instead of a memory entry. The
+   * person proposes it as their own (decision 9.4 C: the agent drafts, a person proposes), so in a shared
+   * project it travels as theirs and waits for the approval rule like any decision. The chat it came
+   * from is kept in `chats`.
+   */
+  decision?: Pick<CreateJournalEntryRequest, 'title' | 'context' | 'decided' | 'rejected' | 'supersedes'>;
 }
 
 /** What approving an `instructions` proposal would do to `CLAUDE.md`, shown as a diff before anything is written. */
@@ -4671,8 +4682,17 @@ export interface OrchestrationSpec {
   verification?: VerificationSpec;
   /** Guard override for this graph's runs; kept by templates, relaunch and resume. Absent inherits the global settings */
   guards?: GuardOverride;
+  /**
+   * Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of
+   * the person's devices that has room, whatever this device's placement setting. Absent follows the
+   * setting (`GET /me/placement`). A pinned task goes to its device either way.
+   */
+  placement?: OrchestrationPlacementMode;
   tasks: OrchestrationTaskSpec[];
 }
+
+/** The launch form's switch: "Only here" or "On my devices" */
+export type OrchestrationPlacementMode = 'here' | 'devices';
 
 /**
  * `failed` is final: the task's attempts ran out (or it failed in a way a retry cannot mend), and a
@@ -4844,6 +4864,8 @@ export interface Orchestration {
    * placed on another device, and it may pin none (docs/mesh-placement.md)
    */
   noPlacement?: boolean;
+  /** The launch's choice of where its tasks may run; absent follows this device's placement setting */
+  placement?: OrchestrationPlacementMode;
 }
 
 /** A task as a list shows it: its prompt and its result are left out, and the graph's own page has them. */
@@ -9654,11 +9676,41 @@ export interface MyDeviceUpdate {
   message: string | null;
 }
 
-/** `POST /me/devices/update` */
+/** `POST /me/devices/update`, and `GET /me/devices/update`: the same answer, as a plan that asked nothing to change */
 export interface MyDevicesUpdate {
   /** The version this device runs, against which `newer` is judged */
   version: string;
   devices: MyDeviceUpdate[];
+}
+
+/** `GET /me/devices/auto-update` → settings; kept in `device-auto-update.json`, off by default */
+export interface DeviceAutoUpdateSettings {
+  /** This device runs Update all my devices on its own, on a schedule; it never downgrades and applies only when nothing runs */
+  enabled: boolean;
+}
+
+/** `PUT /me/devices/auto-update`: what is sent is changed */
+export type UpdateDeviceAutoUpdateRequest = Partial<DeviceAutoUpdateSettings>;
+
+/** One scheduled run of Update all my devices, as recorded */
+export interface DeviceAutoUpdateRun {
+  id: number;
+  /** When it ran, epoch ms */
+  atMs: number;
+  /** The version this device ran then */
+  version: string;
+  /** Why the run asked no device, as a code (`forward.needs-auth`, `mesh-unavailable`, `mesh-not-enrolled`…); null when it ran */
+  skipped: string | null;
+  devices: MyDeviceUpdate[];
+}
+
+/** `GET /me/devices/auto-update` and the answer of `PUT` */
+export interface DeviceAutoUpdateView {
+  settings: DeviceAutoUpdateSettings;
+  /** When the next run is due, epoch ms; null while it is off */
+  nextRunMs: number | null;
+  /** The last runs, newest first, 20 at most */
+  runs: DeviceAutoUpdateRun[];
 }
 
 // ---------- Placing orchestration tasks on my devices (docs/mesh-placement.md) ----------
@@ -10233,16 +10285,26 @@ export interface SharedProjectIntake {
  * - `assigned`: the person is one of its assignees and it is not done;
  * - `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);
  * - `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;
- * - `mention`: a comment someone else (or an agent) wrote names them with `@`.
+ * - `mention`: a comment someone else (or an agent) wrote names them with `@`;
+ * - `approve`: a proposed decision or memory entry of a shared project that this person may approve.
  */
 export type ForYouReason =
   | { kind: 'assigned'; at: string }
   | { kind: 'decision'; waiting: WorkItemWaitReason; at: string }
   | { kind: 'review'; at: string }
-  | { kind: 'mention'; commentId: string; by: WorkItemActor; at: string };
+  | { kind: 'mention'; commentId: string; by: WorkItemActor; at: string }
+  | { kind: 'approve'; entryId: string; at: string };
 
 export interface ForYouEntry {
-  item: WorkItem;
+  /**
+   * What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, or `entry:<journalEntryId>`
+   * for a proposed decision this person may approve (reason `approve`)
+   */
+  key: string;
+  /** The work item; null for a decision to approve */
+  item: WorkItem | null;
+  /** The proposed journal entry (reason `approve`); null for a work item */
+  entry: JournalEntry | null;
   projectName: string;
   /** Whether the item's project is shared */
   shared: boolean;
@@ -10259,6 +10321,22 @@ export interface ForYouPage {
   total: number;
   /** Opaque: pass as `cursor` for the next page; null on the last */
   nextCursor: string | null;
+  /** Entries this person snoozed that are still snoozed, left out of `entries` and `total` */
+  snoozed: number;
+}
+
+/** `POST /for-you/snooze`: hide an entry of *For you* from this person until a time */
+export interface SnoozeForYouRequest {
+  /** The entry's `key` */
+  key: string;
+  /** ISO time in the future, at most 90 days ahead */
+  until: string;
+}
+
+/** A snooze, as `POST /for-you/snooze` answers it */
+export interface ForYouSnooze {
+  key: string;
+  until: string;
 }
 
 export interface ForYouQuery {

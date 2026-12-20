@@ -1,0 +1,172 @@
+{
+  "placement": {
+    "runsOn": "Se ejecuta en {{name}}",
+    "pinnedTo": "Fijada en {{name}}",
+    "pinned": "fijada",
+    "thisDevice": "Este dispositivo",
+    "from": "desde {{name}}",
+    "lostRow": "Interrumpida · {{name}} se apagó a mitad de la tarea.",
+    "lost": "{{name}} se apagó a mitad de la tarea.",
+    "retryHere": "Reintentar aquí",
+    "why": {
+      "title": "Por qué {{name}}",
+      "chosen": "Elegido",
+      "chosenRoom": "Elegido: {{room}} libre",
+      "chosenPinned": "Elegido: la tarea está fijada en él",
+      "outscored": "menos hueco",
+      "outscoredRoom": "menos hueco: {{room}} libre",
+      "noCandidates": "Se colocó antes de que Claudio guardara los dispositivos que sopesó.",
+      "code": {
+        "device-offline": "apagado",
+        "version-mismatch": "otra versión",
+        "not-serving": "no atiende peticiones",
+        "unreachable": "no respondió",
+        "not-accepting": "no acepta tareas",
+        "no-clone": "sin clon del repositorio",
+        "no-room": "sin hueco libre",
+        "not-asked": "no se le preguntó"
+      }
+    },
+    "state": {
+      "starting": "Pasándosela a {{name}}…",
+      "running": "En marcha en {{name}}.",
+      "delivering": "Terminada en {{name}}; trayendo aquí su resultado.",
+      "delivered": "Se ejecutó en {{name}}; su resultado está en la rama de la tarea aquí.",
+      "failed": "Falló en {{name}}.",
+      "stopped": "Se detuvo en {{name}}.",
+      "lost": "{{name}} se apagó a mitad de la tarea.",
+      "returned": "Se ejecuta en este dispositivo al final."
+    },
+    "switch": {
+      "label": "Dónde se ejecutan las tareas",
+      "here": "Solo aquí",
+      "devices": "En mis dispositivos",
+      "hint": "Parte del ajuste de este dispositivo. Una tarea fijada va siempre a su dispositivo."
+    },
+    "runOn": {
+      "label": "Ejecutar en",
+      "labelOf": "Ejecutar {{task}} en",
+      "auto": "Automático",
+      "off": "apagado",
+      "hint": "Si ese dispositivo no puede, la tarea falla y dice por qué; no se va a otro."
+    }
+  },
+  "forYou": {
+    "title": "Para ti",
+    "summary_one": "{{n}} cosa te espera en todos los proyectos",
+    "summary_other": "{{n}} cosas te esperan en todos los proyectos",
+    "snoozedCount_one": "{{n}} pospuesta",
+    "snoozedCount_other": "{{n}} pospuestas",
+    "groupBy": "Agrupar por",
+    "grouping": {
+      "reason": "Motivo",
+      "time": "Tiempo",
+      "project": "Proyecto"
+    },
+    "group": {
+      "approve": "Aprobar",
+      "decision": "Decidir",
+      "review": "Revisar",
+      "mention": "Te mencionan",
+      "assigned": "Asignadas"
+    },
+    "reason": {
+      "approve": "Aprobar decisión",
+      "decision": "Decidir",
+      "review": "Revisar",
+      "mention": "Te mencionan",
+      "mentionBy": "Te menciona {{name}}",
+      "assigned": "Asignada"
+    },
+    "action": {
+      "decide": "Decidir",
+      "review": "Revisar",
+      "reply": "Responder",
+      "read": "Leer"
+    },
+    "snooze": {
+      "label": "Posponer",
+      "moreOf": "Acciones de «{{title}}»",
+      "labelOf": "Posponer «{{title}}»",
+      "tomorrow": "Hasta mañana",
+      "monday": "Hasta el lunes",
+      "week": "Una semana",
+      "undo": "Deshacer",
+      "failed": "No se ha podido posponer",
+      "done": {
+        "tomorrow": "Pospuesta hasta mañana",
+        "monday": "Pospuesta hasta el lunes",
+        "week": "Pospuesta una semana"
+      }
+    },
+    "shared": "compartido",
+    "more": "+{{n}}",
+    "emptyTitle": "Nada te espera",
+    "emptyBody": "No hay decisiones, revisiones, menciones ni tareas asignadas esperando. Las nuevas aparecen aquí cuando llegan.",
+    "emptyBodySnoozed_one": "No hay nada más. {{n}} cosa pospuesta vuelve cuando se cumpla su plazo.",
+    "emptyBodySnoozed_other": "No hay nada más. {{n}} cosas pospuestas vuelven cuando se cumpla su plazo.",
+    "showMore": "Mostrar más",
+    "heroRunning_one": "Todo en marcha, <grad>{{n}} cosa te espera</grad>",
+    "heroRunning_other": "Todo en marcha, <grad>{{n}} cosas te esperan</grad>",
+    "seeAll": "Ver todo"
+  },
+  "memory": {
+    "toApprove": "Para aprobar",
+    "waitsForYou_one": "{{n}} te espera",
+    "waitsForYou_other": "{{n}} te esperan",
+    "decided": "Decidido",
+    "context": "Contexto",
+    "rejected": "Opciones descartadas",
+    "contextAndRejected": "Ver el contexto y las descartadas",
+    "status": {
+      "approved": "Aprobada",
+      "withdrawn": "Retirada"
+    },
+    "approvedBy": "por {{names}} · {{when}}",
+    "withdrawnBy": "por {{name}} · {{when}}",
+    "missing_one": "Falta {{n}} aprobación",
+    "missing_other": "Faltan {{n}} aprobaciones",
+    "progress": "{{have}} de {{need}}",
+    "proposedBy": "{{name}} la propuso {{when}}",
+    "proposedByYou": "la propusiste {{when}}",
+    "waitsForOthers": "Espera a otros aprobadores",
+    "replaces_one": "Sustituye a {{n}} decisión anterior",
+    "replaces_other": "Sustituye a {{n}} decisiones anteriores",
+    "replacedOn": "Sustituida el {{when}}",
+    "supersedesOne": "Sustituye a una decisión anterior",
+    "approve": "Aprobar",
+    "approvedNow": "Aprobada: la decisión ya obliga",
+    "approvedWaits": "Aprobada: aún espera otras aprobaciones",
+    "approveFailed": "No se ha podido aprobar",
+    "withdraw": "Retirar",
+    "withdrawTitle": "¿Retirar esta propuesta?",
+    "withdrawBody": "No llegará a obligar y queda en el diario como retirada. Todos los miembros la ven retirada.",
+    "withdrawn": "Propuesta retirada",
+    "withdrawFailed": "No se ha podido retirar",
+    "supersede": "Proponer otra que la sustituya",
+    "supersedeLocal": "Sustituirla por otra",
+    "decidedAndWhy": "Ver lo decidido y el porqué",
+    "supersedeTitle": "Una decisión que sustituye a otra",
+    "replacesTitle": "Sustituye a «{{title}}». La anterior sigue en el diario, plegada bajo esta, cuando esta obligue.",
+    "replacesTitleLocal": "Sustituye a «{{title}}», que sigue en el diario, plegada bajo esta.",
+    "fromChatTitle": "Proponer como decisión",
+    "asDecision": "Proponer como decisión",
+    "propose": "Proponer",
+    "agent": "Un agente",
+    "someMember": "Un miembro",
+    "you": "ti",
+    "form": {
+      "title": "Título",
+      "titleHint": "Si lo dejas vacío, su primera línea.",
+      "option": "Opción {{n}}",
+      "optionPlaceholder": "Opción",
+      "why": "Por qué se descartó la opción {{n}}",
+      "whyPlaceholder": "Por qué no",
+      "removeOption": "Quitar la opción {{n}}",
+      "addOption": "Añadir otra",
+      "decidedHint": "Necesario: lo que se decidió.",
+      "addStructure": "Añadir estructura",
+      "proposeHint": "Markdown. Obliga cuando se cumple la regla de aprobación del proyecto."
+    }
+  }
+}

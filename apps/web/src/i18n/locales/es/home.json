@@ -92,6 +92,10 @@
     "widgetFailed": "No se ha podido mostrar el widget {{title}}"
   },
   "widgets": {
+    "forYou": {
+      "title": "Para ti",
+      "about": "Lo que te espera en todos los proyectos: decisiones, revisiones, menciones y lo que tienes asignado."
+    },
     "kpis": {
       "title": "Cifras",
       "about": "El día en cifras: agentes trabajando, respuestas pendientes y lo que ha costado hoy."
@@ -255,7 +259,7 @@
     "working_other": "{{n}} agentes trabajando en {{where}}.",
     "nothingWorking": "Ningún agente está trabajando ahora.",
     "waitingNone": "Ningún permiso ni pregunta pendiente.",
-    "waitingSome": "Lo que te espera está arriba, en En marcha.",
+    "waitingSome": "Lo que te espera está en Para ti y arriba, en En marcha.",
     "newOrchestration": "Nueva orquestación",
     "newChat": "Nuevo chat"
   },

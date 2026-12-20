@@ -9,6 +9,7 @@ import { PersonMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Segmented, Skeleton } from '@claudio/ui/components/ui';
 import { formatList, formatNumber } from '@claudio/ui/lib/format';
+import { meshProjectKeys } from '../../../lib/api/mesh-projects';
 import { sharingApi, sharingKeys, useSharingApproval } from '../../../lib/api/sharing';
 import { approversOf, MAX_REQUIRED, sharingErrorWords } from '../../sharing/codes';
 
@@ -63,6 +64,8 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
     mutationFn: () => sharingApi.setApproval(project.id, { approvers: draft.approvers, required: draft.required, ...(draft.approvers === 'people' ? { people: draft.people } : {}) }),
     onSuccess: (next) => {
       client.setQueryData(sharingKeys.approval(project.id), next);
+      // Who may approve decides what waits for the person
+      void client.invalidateQueries({ queryKey: meshProjectKeys.forYou });
       toast.success(t('rule.saved'));
     },
   });

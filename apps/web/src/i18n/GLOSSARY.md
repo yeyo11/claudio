@@ -308,8 +308,19 @@ One word each; never a second translation.
 | Claim (who works on an item now) | Reserva: "Ana tiene la reserva" |
 | Intake (how items arrive at a shared project) | Entrada: "política de entrada" |
 | Member (another person, where their text reaches a transcript) | Miembro, the quiet word "· miembro" after their name |
+| This device / all my devices (the lists' choice) | "Este dispositivo · Todos mis dispositivos" |
+| Off (a device) / online | Apagado ("Portátil está apagado · visto hace 2 h") / En línea |
+| Update all my devices | "Actualizar todos mis dispositivos" in menus, "Actualizar todos" on a button |
+| Keep my devices up to date (automatic updates) | "Mantener mis dispositivos al día" |
+| Back to (this device) | "Volver a PC-Yeyo" |
 | What follows you (the person's profile) | Lo que te sigue |
 | Unavailable (the mesh off on this device) | No disponible |
+| Placement (a graph's tasks on the person's other devices) | "Dónde se ejecutan las tareas": "Solo aquí" · "En mis dispositivos"; a pin is "Ejecutar en"; "Reintentar aquí" |
+| For you (what waits for the person) | Para ti |
+| Snooze (a row of For you) | Posponer: "Hasta mañana", "Hasta el lunes", "Una semana" |
+| Propose / approve / withdraw (a decision of a shared project) | Proponer / Aprobar / Retirar; never "rechazar" for withdrawing |
+| Supersede (a decision replacing another) | Sustituir: "Sustituye a 1 decisión anterior", "Sustituida el 19 dic" |
+| Approval rule | Regla de aprobación: "Aprobación de decisiones", "Aprobaciones necesarias" |
 | My intake (what my Claudio does with an item assigned to me) | Mi entrada: "A mano", "Con el flujo", "Con un agente" |
 | Shared with others (the board's filter) | Compartidos con otros; "compartido" on a card |
 | Online / offline (a person's presence) | En línea / sin conexión |

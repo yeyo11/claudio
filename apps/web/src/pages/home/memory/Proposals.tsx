@@ -1,6 +1,6 @@
 import type { MemoryProposal, MemoryProposalTarget } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, Pencil, X } from 'lucide-react';
+import { ArrowRight, Check, GitCommitVertical, Pencil, X } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { taskPath } from '../../../lib/work-items';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
+import { AddJournalDialog } from './JournalForm';
 
 const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
@@ -210,7 +211,7 @@ function LessonProposalEdit({ lesson, busy, onCancel, onSubmit }: { lesson: { tr
 }
 
 function ProposalRow({ proposal, phone }: { proposal: MemoryProposal; phone: boolean }) {
-  const { t } = useTranslation(['home', 'common']);
+  const { t } = useTranslation(['home', 'common', 'mesh']);
   const roleName = useRoleName();
   const qc = useQueryClient();
   const toast = useToast();
@@ -219,6 +220,9 @@ function ProposalRow({ proposal, phone }: { proposal: MemoryProposal; phone: boo
   const [renaming, setRenaming] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [diffing, setDiffing] = useState(false);
+  // A chat's draft for the journal, proposed by the person as a decision of their own (decision 9.4 C)
+  const [asDecision, setAsDecision] = useState(false);
+  const toJournal = proposal.target.kind === 'journal';
   const isLesson = proposal.target.kind === 'lesson';
   useDirty(`proposal:${proposal.id}`, editing !== null && editing !== proposal.text);
 
@@ -258,6 +262,7 @@ function ProposalRow({ proposal, phone }: { proposal: MemoryProposal; phone: boo
   const overlays = (
     <>
       {diffing && <InstructionsDiffDialog proposal={proposal} onClose={() => setDiffing(false)} />}
+      {asDecision && <AddJournalDialog projectId={proposal.projectId} proposal={{ id: proposal.id, text: proposal.text }} onClose={() => setAsDecision(false)} />}
       {choosing && <LessonChoice proposal={proposal} busy={busy} onClose={() => setChoosing(false)} onApprove={(req) => approve.mutate(req)} />}
     </>
   );
@@ -347,7 +352,10 @@ function ProposalRow({ proposal, phone }: { proposal: MemoryProposal; phone: boo
             <span className="doc-fill" />
             <MoreActions
               label={t('memoryTab.proposals.more')}
-              entries={[{ id: 'edit', label: t('memoryTab.proposals.edit'), icon: Pencil, onSelect: () => setEditing(proposal.text) }]}
+              entries={[
+                { id: 'edit', label: t('memoryTab.proposals.edit'), icon: Pencil, onSelect: () => setEditing(proposal.text) },
+                ...(toJournal ? [{ id: 'decision', label: t('mesh:memory.asDecision'), icon: GitCommitVertical, onSelect: () => setAsDecision(true) }] : []),
+              ]}
             />
           </div>
         )}
@@ -374,6 +382,12 @@ function ProposalRow({ proposal, phone }: { proposal: MemoryProposal; phone: boo
               <Pencil {...ICON_SM} />
               {t('memoryTab.proposals.edit')}
             </button>
+            {toJournal && (
+              <button type="button" className="btn doc-quiet btn-small memory-as-decision" disabled={busy} onClick={() => setAsDecision(true)}>
+                <GitCommitVertical {...ICON_SM} />
+                {t('mesh:memory.asDecision')}
+              </button>
+            )}
             <button type="button" className="btn btn-small memory-approve" disabled={busy} onClick={start}>
               <Check {...ICON_SM} />
               {t('memoryTab.proposals.approve')}

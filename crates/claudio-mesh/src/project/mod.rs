@@ -841,11 +841,16 @@ impl Project {
                         self.may_create(&me.person, op::by_agent(chat.as_deref()))?;
                     }
                     if chat.is_some()
-                        && matches!(other, AppendReq::EntryCreate { .. } | AppendReq::EntryApprove { .. })
+                        && matches!(
+                            other,
+                            AppendReq::EntryCreate { .. }
+                                | AppendReq::EntryApprove { .. }
+                                | AppendReq::EntryWithdraw { .. }
+                        )
                     {
                         return Err(RpcError::app(
                             "forbidden",
-                            "an agent proposes memory to a person, and never writes or approves it in the log",
+                            "an agent proposes memory to a person, and never writes, approves or withdraws it in the log",
                         ));
                     }
                     if matches!(other, AppendReq::EntryApprove { .. })
@@ -924,6 +929,9 @@ impl Project {
                 AppendReq::EntryApprove { entry } => {
                     Body::EntryApprove { entry: H::new(self.entry_param(&entry)?) }
                 }
+                AppendReq::EntryWithdraw { entry } => {
+                    Body::EntryWithdraw { entry: H::new(self.entry_param(&entry)?) }
+                }
                 AppendReq::ItemCreate { fields } => {
                     let status = fields.get("status").and_then(Value::as_str).map(str::to_string);
                     let rank = match self.proj.column(status.as_deref()).last() {
@@ -993,7 +1001,7 @@ impl Project {
             };
             let entry = match &op.body {
                 Body::EntryCreate { .. } => Some(id.clone()),
-                Body::EntryApprove { entry } => Some(entry.0.clone()),
+                Body::EntryApprove { entry } | Body::EntryWithdraw { entry } => Some(entry.0.clone()),
                 _ => None,
             };
             self.take_own(op, &mut rep)?;
@@ -1238,6 +1246,8 @@ pub enum AppendReq {
     },
     #[serde(rename = "entry.approve")]
     EntryApprove { entry: String },
+    #[serde(rename = "entry.withdraw")]
+    EntryWithdraw { entry: String },
     #[serde(rename = "project.approval")]
     ProjectApproval(ApprovalReq),
 }
@@ -1287,6 +1297,7 @@ impl AppendReq {
             AppendReq::ProjectPolicy(_) => "project.policy",
             AppendReq::EntryCreate { .. } => "entry.create",
             AppendReq::EntryApprove { .. } => "entry.approve",
+            AppendReq::EntryWithdraw { .. } => "entry.withdraw",
             AppendReq::ProjectApproval(_) => "project.approval",
         }
     }
@@ -1401,6 +1412,15 @@ impl AppendReq {
                 let entry = p.entry_param(entry)?;
                 if p.proj.entry_kind(&entry).as_deref() == Some("note") {
                     return Err(RpcError::params("entry: a note needs no approval"));
+                }
+            }
+            AppendReq::EntryWithdraw { entry } => {
+                let entry = p.entry_param(entry)?;
+                if p.proj.entry_kind(&entry).as_deref() == Some("note") {
+                    return Err(RpcError::params("entry: a note is not a proposal"));
+                }
+                if let Some(why) = p.proj.entry_unwithdrawable(&entry) {
+                    return Err(RpcError::app("not-proposed", why));
                 }
             }
             AppendReq::MemberRemove { .. }

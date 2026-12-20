@@ -14,6 +14,7 @@ import { PersonCard, RecoveryCard, RecoveryDialog } from './me/Person';
 import { ProfileCard } from './me/ProfileCard';
 import { WakeCard } from './me/WakeCard';
 import { EnrollingView, LostView, MeshOffNote, StartView } from './me/Start';
+import { UpdateResults } from '../components/devices/UpdateAll';
 
 /**
  * Tú (docs/me-page.md): who the person is in the mesh, which devices are theirs, linking and revoking
@@ -145,6 +146,8 @@ function EnrolledView({ identity, recoveryAsked, onRecoveryDone }: { identity: M
       />
       <div className="me-layout">
         <div className="me-column me-column-main">
+          {/* What Update all my devices did, until the person closes it (decision 4.3 A) */}
+          <UpdateResults />
           <DevicesCard
             devices={list}
             devicesError={devices.error}

@@ -1,0 +1,172 @@
+{
+  "placement": {
+    "runsOn": "Runs on {{name}}",
+    "pinnedTo": "Pinned to {{name}}",
+    "pinned": "pinned",
+    "thisDevice": "This device",
+    "from": "from {{name}}",
+    "lostRow": "Interrupted · {{name}} went off in the middle of the task.",
+    "lost": "{{name}} went off in the middle of the task.",
+    "retryHere": "Retry here",
+    "why": {
+      "title": "Why {{name}}",
+      "chosen": "Chosen",
+      "chosenRoom": "Chosen: {{room}} free",
+      "chosenPinned": "Chosen: the task is pinned to it",
+      "outscored": "less room",
+      "outscoredRoom": "less room: {{room}} free",
+      "noCandidates": "Placed before Claudio kept the devices it weighed.",
+      "code": {
+        "device-offline": "off",
+        "version-mismatch": "another version",
+        "not-serving": "takes no requests",
+        "unreachable": "did not answer",
+        "not-accepting": "takes no tasks",
+        "no-clone": "no clone of the repository",
+        "no-room": "no free slot",
+        "not-asked": "not asked"
+      }
+    },
+    "state": {
+      "starting": "Handing it to {{name}}…",
+      "running": "Running on {{name}}.",
+      "delivering": "Finished on {{name}}; bringing its result here.",
+      "delivered": "Ran on {{name}}; its result is on the task's branch here.",
+      "failed": "Failed on {{name}}.",
+      "stopped": "Stopped on {{name}}.",
+      "lost": "{{name}} went off in the middle of the task.",
+      "returned": "Runs on this device after all."
+    },
+    "switch": {
+      "label": "Where the tasks run",
+      "here": "Only here",
+      "devices": "On my devices",
+      "hint": "Starts from this device's setting. A pinned task always goes to its device."
+    },
+    "runOn": {
+      "label": "Run on",
+      "labelOf": "Run {{task}} on",
+      "auto": "Automatic",
+      "off": "off",
+      "hint": "If that device cannot take it, the task fails and says why; it never goes to another one."
+    }
+  },
+  "forYou": {
+    "title": "For you",
+    "summary_one": "{{n}} thing waits for you across every project",
+    "summary_other": "{{n}} things wait for you across every project",
+    "snoozedCount_one": "{{n}} snoozed",
+    "snoozedCount_other": "{{n}} snoozed",
+    "groupBy": "Group by",
+    "grouping": {
+      "reason": "Reason",
+      "time": "Time",
+      "project": "Project"
+    },
+    "group": {
+      "approve": "Approve",
+      "decision": "Decide",
+      "review": "Review",
+      "mention": "Mentioned",
+      "assigned": "Assigned"
+    },
+    "reason": {
+      "approve": "Approve decision",
+      "decision": "Decide",
+      "review": "Review",
+      "mention": "Mentions you",
+      "mentionBy": "{{name}} mentions you",
+      "assigned": "Assigned"
+    },
+    "action": {
+      "decide": "Decide",
+      "review": "Review",
+      "reply": "Reply",
+      "read": "Read"
+    },
+    "snooze": {
+      "label": "Snooze",
+      "moreOf": "Actions for “{{title}}”",
+      "labelOf": "Snooze “{{title}}”",
+      "tomorrow": "Until tomorrow",
+      "monday": "Until Monday",
+      "week": "For a week",
+      "undo": "Undo",
+      "failed": "Could not snooze it",
+      "done": {
+        "tomorrow": "Snoozed until tomorrow",
+        "monday": "Snoozed until Monday",
+        "week": "Snoozed for a week"
+      }
+    },
+    "shared": "shared",
+    "more": "+{{n}}",
+    "emptyTitle": "Nothing waits for you",
+    "emptyBody": "No decision, review, mention or assigned task is waiting. New ones show up here as they arrive.",
+    "emptyBodySnoozed_one": "Nothing else waits. {{n}} snoozed thing comes back when its time is up.",
+    "emptyBodySnoozed_other": "Nothing else waits. {{n}} snoozed things come back when their time is up.",
+    "showMore": "Show more",
+    "heroRunning_one": "All running, <grad>{{n}} thing waits for you</grad>",
+    "heroRunning_other": "All running, <grad>{{n}} things wait for you</grad>",
+    "seeAll": "See all"
+  },
+  "memory": {
+    "toApprove": "To approve",
+    "waitsForYou_one": "{{n}} waits for you",
+    "waitsForYou_other": "{{n}} wait for you",
+    "decided": "Decided",
+    "context": "Context",
+    "rejected": "Options rejected",
+    "contextAndRejected": "See the context and the options rejected",
+    "status": {
+      "approved": "Approved",
+      "withdrawn": "Withdrawn"
+    },
+    "approvedBy": "by {{names}} · {{when}}",
+    "withdrawnBy": "by {{name}} · {{when}}",
+    "missing_one": "{{n}} approval missing",
+    "missing_other": "{{n}} approvals missing",
+    "progress": "{{have}} of {{need}}",
+    "proposedBy": "{{name}} proposed it {{when}}",
+    "proposedByYou": "you proposed it {{when}}",
+    "waitsForOthers": "Waits for other approvers",
+    "replaces_one": "Replaces {{n}} earlier decision",
+    "replaces_other": "Replaces {{n}} earlier decisions",
+    "replacedOn": "Replaced on {{when}}",
+    "supersedesOne": "Replaces an earlier decision",
+    "approve": "Approve",
+    "approvedNow": "Approved: the decision binds now",
+    "approvedWaits": "Approved: it still waits for other approvals",
+    "approveFailed": "Could not approve it",
+    "withdraw": "Withdraw",
+    "withdrawTitle": "Withdraw this proposal?",
+    "withdrawBody": "It will never bind, and stays in the journal as withdrawn. Every member sees it withdrawn.",
+    "withdrawn": "Proposal withdrawn",
+    "withdrawFailed": "Could not withdraw it",
+    "supersede": "Propose one that replaces it",
+    "supersedeLocal": "Replace it with another",
+    "decidedAndWhy": "See what was decided and why",
+    "supersedeTitle": "A decision that replaces another",
+    "replacesTitle": "Replaces “{{title}}”. The earlier one stays in the journal, folded under this one, once this one binds.",
+    "replacesTitleLocal": "Replaces “{{title}}”, which stays in the journal, folded under this one.",
+    "fromChatTitle": "Propose as a decision",
+    "asDecision": "Propose as a decision",
+    "propose": "Propose",
+    "agent": "An agent",
+    "someMember": "A member",
+    "you": "you",
+    "form": {
+      "title": "Title",
+      "titleHint": "Its first line when left empty.",
+      "option": "Option {{n}}",
+      "optionPlaceholder": "Option",
+      "why": "Why option {{n}} was rejected",
+      "whyPlaceholder": "Why not",
+      "removeOption": "Remove option {{n}}",
+      "addOption": "Add another",
+      "decidedHint": "Needed: what was decided.",
+      "addStructure": "Add structure",
+      "proposeHint": "Markdown. It binds once the project's approval rule is met."
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Flag, Kanban, List, Plus, SquareCheck } from 'lucide-react';
+import { Check, ChevronDown, Flag, Inbox, Kanban, List, Plus, SquareCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -7,20 +7,28 @@ import { ProjectSelector } from '../../../components/ProjectSelector';
 import { PhoneHeader } from '../../../components/shell/PhoneHeader';
 import { ICON_SM, ClaudioGlyph } from '@claudio/ui/components/icons';
 import { Segmented, usePageTitle } from '@claudio/ui/components/ui';
-import { MILESTONES_PATH, TASKS_PATH, VIEW_PARAM } from '../../../lib/work-items';
+import { FOR_YOU_PATH, MILESTONES_PATH, TASKS_PATH, VIEW_PARAM } from '../../../lib/work-items';
+import { useForYou } from '../../../lib/api/mesh-projects';
+import { formatNumber } from '@claudio/ui/lib/format';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 
-export type TasksViewName = 'board' | 'list' | 'milestones';
+export type TasksViewName = 'board' | 'list' | 'milestones' | 'for-you';
 
-/** Board, List and Milestones: three views of one Tasks, so one control switches them, keeping the filters. */
+/**
+ * Board, List, Milestones and For you: views of one Tasks, so one control switches them, keeping the
+ * filters between the board and the list. For you carries how many things wait (decision 7.5 A).
+ */
 export function ViewSwitch({ view, wide = false }: { view: TasksViewName; wide?: boolean }) {
-  const { t } = useTranslation('tasks');
+  const { t } = useTranslation(['tasks', 'mesh']);
+  // The same read as the For you page's first one, so switching to it shows what is cached
+  const waiting = useForYou(50).data?.total ?? 0;
   const navigate = useNavigate();
   const { search } = useLocation();
   const go = (next: TasksViewName) => {
     if (next === 'milestones') return navigate(MILESTONES_PATH);
-    // The filters travel between the board and the list; the milestones page has none
-    const params = new URLSearchParams(view === 'milestones' ? '' : search);
+    if (next === 'for-you') return navigate(FOR_YOU_PATH);
+    // The filters travel between the board and the list; the milestones and For you pages have none
+    const params = new URLSearchParams(view === 'milestones' || view === 'for-you' ? '' : search);
     if (next === 'list') params.set(VIEW_PARAM, 'list');
     else params.delete(VIEW_PARAM);
     const query = params.toString();
@@ -31,13 +39,14 @@ export function ViewSwitch({ view, wide = false }: { view: TasksViewName; wide?:
     label: (
       <span className="workitem-view-option">
         {!wide && <Icon {...ICON_SM} />}
-        {t(`views.${value}`)}
+        {value === 'for-you' ? t('mesh:forYou.title') : t(`views.${value}`)}
+        {value === 'for-you' && waiting > 0 && <span className="segment-count tnum">{formatNumber(waiting)}</span>}
       </span>
     ),
   });
   return (
     <div className={`workitem-views ${wide ? 'is-wide' : ''}`.trim()}>
-      <Segmented value={view} label={t('header.view')} onChange={go} options={[option('board', Kanban), option('list', List), option('milestones', Flag)]} />
+      <Segmented value={view} label={t('header.view')} onChange={go} options={[option('board', Kanban), option('list', List), option('milestones', Flag), option('for-you', Inbox)]} />
     </div>
   );
 }

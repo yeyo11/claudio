@@ -4,6 +4,7 @@ import type {
   GuardOverride,
   OrchestrationSummary as OrchestrationRecord,
   OrchestrationEngine,
+  OrchestrationPlacementMode,
   OrchestrationSpec,
   OrchestrationTemplate,
   OrchestrationTaskSpec,
@@ -12,7 +13,7 @@ import type {
   WorkItemOrchestrationDraft,
 } from '@claudio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -30,6 +31,7 @@ import { BoardStatusBadge } from '../components/OrchestrationBoard';
 import { SaveTemplateDialog, TemplatesList } from '../components/OrchestrationTemplates';
 import { ProgressBar } from '@claudio/ui/components/ProgressBar';
 import { removeTaskAt, renameTask, TaskEditor, validateGraph } from '../components/TaskEditor';
+import { PlacedFromLine, PlacementSwitch } from '../components/Placement';
 import { Card, Empty, ErrorBox, Field, Loading, PageHeader, Segmented, Tag } from '@claudio/ui/components/ui';
 import { EffortField } from '../components/EffortPicker';
 import { GuardRow } from '../components/GuardControls';
@@ -42,6 +44,8 @@ import { ALL_PROJECTS, inProject, useProjectScope } from '../lib/project-scope';
 import { layerTasks, liveTask, orchestrationProgress } from '../lib/orchestration-steps';
 import { canResume } from '../lib/orchestration-board';
 import { cleanTask, draftOfVerification, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { AllDevicesOrchestrations, DevicesChoice } from '../components/devices/DevicesLists';
+import { useDevicesChoice } from '../lib/devices-choice';
 
 type Mode = 'auto' | 'manual';
 
@@ -82,6 +86,8 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const [maxAttempts, setMaxAttempts] = useState(seed?.maxAttempts ?? 2);
   const [synthesize, setSynthesize] = useState(seed?.synthesize ?? true);
   const [worktree, setWorktree] = useState(seed?.worktree ?? true);
+  // Null follows this device's setting; the switch sets it for this graph only (5.1 C)
+  const [placement, setPlacement] = useState<OrchestrationPlacementMode | null>(seed?.placement ?? null);
   const [engine, setEngine] = useState<OrchestrationEngine>(seed?.engine ?? 'graph');
   const [engineReason, setEngineReason] = useState<string | null>(seed?.engineReason ?? null);
   const [allowedTools, setAllowedTools] = useState(seed?.allowedTools?.join(',') ?? 'Bash,Read,Write,Edit,Glob,Grep');
@@ -196,6 +202,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
     ...(limits ? { limits } : {}),
     ...(verificationOf(verification) ? { verification: verificationOf(verification) } : {}),
     ...(guards ? { guards } : {}),
+    ...(placement && engine === 'graph' && worktree ? { placement } : {}),
     tasks: tasks.map(cleanTask),
   });
 
@@ -421,6 +428,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
                   onRemove={() => removeTask(i)}
                   engine={engine}
                   orchestrationModel={model}
+                  pinnable={engine === 'graph' && worktree}
                 />
               ))}
             </div>
@@ -430,6 +438,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
                 {localError}
               </div>
             )}
+            {engine === 'graph' && worktree && <PlacementSwitch value={placement} onChange={setPlacement} />}
             <ErrorBox error={create.error} title={t('config:orchestration.launchFailed')} />
             <div className="form-actions">
               <button type="button" className="btn btn-primary" disabled={create.isPending} onClick={launch}>
@@ -603,6 +612,7 @@ function OrchestrationCard({ orch, energy }: { orch: OrchestrationRecord; energy
             )}
             {[t('list.parallel', { n: orch.concurrency }), timeAgo(orch.createdAt)].join(' · ')}
           </FullText>
+          {orch.placedFrom && <PlacedFromLine device={orch.placedFrom.device} name={orch.placedFrom.deviceName} />}
         </div>
         <BoardStatusBadge status={orch.status} />
       </div>
@@ -677,7 +687,28 @@ function OrchestrationCard({ orch, energy }: { orch: OrchestrationRecord; energy
   );
 }
 
+/**
+ * Orchestrations, of this device or of all the person's devices (decision 3.1 A, docs/devices-ui.md)
+ */
 export function Orchestration() {
+  const choice = useDevicesChoice();
+  return choice.all ? <AllOrchestrations onChoice={choice.set} /> : <ThisDeviceOrchestrations choice={choice.offered ? <DevicesChoice all={false} onChange={choice.set} /> : null} />;
+}
+
+function AllOrchestrations({ onChoice }: { onChoice: (all: boolean) => void }) {
+  const { t } = useTranslation('orchestration');
+  return (
+    <>
+      <PageHeader title={t('list.title')} />
+      <div className="stack">
+        <DevicesChoice all onChange={onChoice} />
+        <AllDevicesOrchestrations />
+      </div>
+    </>
+  );
+}
+
+function ThisDeviceOrchestrations({ choice }: { choice: ReactNode }) {
   const { t } = useTranslation(['orchestration', 'config']);
   const { data, error, isLoading: loadingList } = useOrchestrations();
   const { project, projectId, settled } = useProjectScope();
@@ -792,6 +823,7 @@ export function Orchestration() {
           </section>
         ) : (
           <>
+            {choice}
             <ListToolbar<StatusTab>
               tabs={{
                 value: status,

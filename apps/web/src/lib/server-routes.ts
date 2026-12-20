@@ -1,4 +1,4 @@
-import { apiBase, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
+import { activeServerId, apiBase, deviceOfScope, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
 
 /*
  * Which pages and surfaces exist in which scope, and where a route goes when the person switches
@@ -21,6 +21,7 @@ const SHARED_PAGES: ReadonlySet<string> = new Set([
   '/projects/new',
   '/tasks',
   '/tasks/milestones',
+  '/tasks/for-you',
   '/orchestration',
   '/accounts',
   '/schedules',
@@ -37,6 +38,22 @@ const HUB_ONLY_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
   'access',
   // The switch of Servers itself: the hub's list, and one hop only (plan D7)
   'servers',
+]);
+
+/**
+ * What another of the person's devices refuses to a device actor (docs/mesh-devices.md,
+ * `deviceForbidden`), on top of the hub-only surfaces: those pages and sections are not drawn inside
+ * its scope (decision 2.5 A), rather than drawn and failing. The person's own page (Tú) and the
+ * terminal (decision 2.6 B: not offered through the switcher) are this device's alone.
+ */
+const DEVICE_FORBIDDEN_PAGES: readonly string[] = ['/me', '/terminals'];
+const DEVICE_FORBIDDEN_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
+  // The allowed hosts, the guards and the terminal's policy are written through refused routes
+  'hosts',
+  'guards',
+  'terminal',
+  // Claude's credentials (`/auth/credentials`, `/accounts/token`)
+  'sign-in',
 ]);
 
 /**
@@ -93,16 +110,18 @@ const trimmed = (pathname: string): string => (pathname.length > 1 ? pathname.re
  * `/settings/access#remote`. The desktop shell's IPC and the desktop app's own updates are hub-only
  * too, but they are not addresses: they are gated with `useHubOnlyHidden` where they are drawn.
  */
-export function isHubOnly(path: string): boolean {
+export function isHubOnly(path: string, scope: string = activeServerId()): boolean {
   const hash = path.includes('#') ? path.slice(path.indexOf('#') + 1) : '';
   const pathname = trimmed(path.replace(/[?#].*$/, ''));
+  const device = deviceOfScope(scope) !== null;
   if (pathname === '/servers' || pathname.startsWith('/servers/')) return true;
-  if (pathname === '/settings' || pathname.startsWith('/settings/')) return HUB_ONLY_SETTINGS_SECTIONS.has(hash);
+  if (device && DEVICE_FORBIDDEN_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`))) return true;
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) return HUB_ONLY_SETTINGS_SECTIONS.has(hash) || (device && DEVICE_FORBIDDEN_SETTINGS_SECTIONS.has(hash));
   return false;
 }
 
 /** A Settings section, by its anchor id, that a remote scope does not show */
-export const isHubOnlySection = (sectionId: string): boolean => isHubOnly(`/settings#${sectionId}`);
+export const isHubOnlySection = (sectionId: string, scope: string = activeServerId()): boolean => isHubOnly(`/settings#${sectionId}`, scope);
 
 /**
  * The page of `path` on another server, without asking it: the same one when it names no record and
@@ -113,7 +132,7 @@ export const isHubOnlySection = (sectionId: string): boolean => isHubOnly(`/sett
  */
 export function mapRoute(path: string, to: string): string {
   const pathname = trimmed(path.replace(/[?#].*$/, ''));
-  if (to !== LOCAL_SERVER_ID && isHubOnly(pathname)) return '/';
+  if (to !== LOCAL_SERVER_ID && isHubOnly(pathname, to)) return '/';
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return pathname;
   if (SHARED_PAGES.has(pathname)) return pathname;
   return recordOf(pathname)?.list ?? '/';

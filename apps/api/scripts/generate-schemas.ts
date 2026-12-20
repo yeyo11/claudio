@@ -53,7 +53,7 @@ const ROOT_TYPES = [
   // Shared projects (docs/mesh-shared-projects.md)
   'SharedProject', 'SharedProjectView', 'ShareProjectRequest', 'InviteToSharedProjectRequest', 'SharedProjectInvite', 'UpdateSharedProjectMemberRequest',
   'SharedProjectTicketRequest', 'JoinSharedProjectRequest', 'SharedProjectTicket', 'JoinSharedProjectResult',
-  'SharedProjectIntake', 'UpdateSharedIntakePolicyRequest', 'UpdatePersonIntakeRequest', 'ForYouPage', 'SharedProjectInvites',
+  'SharedProjectIntake', 'UpdateSharedIntakePolicyRequest', 'UpdatePersonIntakeRequest', 'ForYouPage', 'SnoozeForYouRequest', 'ForYouSnooze', 'SharedProjectInvites',
   // Shared project memory (docs/mesh-shared-memory.md)
   'SharedProjectApproval', 'SetSharedProjectApprovalRequest',
   // Mesh coordination (docs/mesh-coordination.md)
@@ -63,6 +63,7 @@ const ROOT_TYPES = [
   // Trackers of shared projects (docs/mesh-trackers.md)
   'SharedTrackerSync', 'TrackerSyncOwner',
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
+  'DeviceAutoUpdateSettings', 'UpdateDeviceAutoUpdateRequest', 'DeviceAutoUpdateRun', 'DeviceAutoUpdateView',
   'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',

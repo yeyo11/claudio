@@ -250,7 +250,7 @@ test('two cores share a project, edit the same item at once and converge', { tim
   });
   assert.equal(jose.core.sharedProjects.intakeOf(josesProject.id, anaPerson).mode, 'flow', "Ana's intake reached Jose's replica");
   const forYou = await ana.get<ForYouPage>('/api/for-you');
-  assert.ok(forYou.entries.some((e) => e.item.id === arrived?.id && e.shared && e.reasons.some((r) => r.kind === 'assigned')), JSON.stringify(forYou.entries.map((e) => e.item.title)));
+  assert.ok(forYou.entries.some((e) => e.item?.id === arrived?.id && e.shared && e.reasons.some((r) => r.kind === 'assigned')), JSON.stringify(forYou.entries.map((e) => e.item?.title)));
 
   // ---- Shared memory (docs/mesh-shared-memory.md): Jose asks for two approvals, so Ana's decision waits for his
   const rule = await jose.send('PUT', `/api/projects/${josesProject.id}/sharing/approval`, { approvers: 'members', required: 2 });
@@ -302,6 +302,40 @@ test('two cores share a project, edit the same item at once and converge', { tim
   assert.equal(hit.status, 'superseded');
   assert.equal(hit.teammate, true);
   assert.equal((await ana.send('DELETE', `/api/journal/${anasDecision.id}`)).status, 409, "a shared project's memory keeps its entries");
+
+  // Jose proposes one more: it waits in Ana's For you, she snoozes it and brings it back, then withdraws it
+  const tentative = await jose.send('POST', `/api/projects/${josesProject.id}/journal`, { kind: 'decision', title: 'Drop the rows', decided: 'Read from the log' });
+  assert.equal(tentative.status, 201, tentative.text);
+  assert.equal((tentative.body as JournalEntry).status, 'proposed');
+  const tentativeOnAna = await until("Jose's proposal in Ana's journal", async () => (await journalOf(ana, anasProject.id)).find((e) => e.sharedId === (tentative.body as JournalEntry).sharedId));
+  assert.equal(tentativeOnAna.mayApprove, true);
+  assert.equal(tentativeOnAna.mayWithdraw, true);
+  assert.equal(tentativeOnAna.withdrawal, null);
+  const waiting = (await ana.get<ForYouPage>('/api/for-you')).entries.find((e) => e.entry?.id === tentativeOnAna.id);
+  assert.ok(waiting, 'a proposal she may approve is in her For you');
+  assert.equal(waiting.item, null);
+  assert.equal(waiting.key, `entry:${tentativeOnAna.id}`);
+  assert.deepEqual(waiting.reasons.map((r) => r.kind), ['approve']);
+  const until90 = new Date(Date.now() + 60 * 60_000).toISOString();
+  const snoozed = await ana.send('POST', '/api/for-you/snooze', { key: waiting.key, until: until90 });
+  assert.equal(snoozed.status, 201, snoozed.text);
+  assert.deepEqual(snoozed.body, { key: waiting.key, until: until90 });
+  const hiddenPage = await ana.get<ForYouPage>('/api/for-you');
+  assert.equal(hiddenPage.entries.some((e) => e.key === waiting.key), false);
+  assert.ok(hiddenPage.snoozed >= 1);
+  assert.equal((await ana.send('DELETE', `/api/for-you/snooze/${encodeURIComponent(waiting.key)}`)).status, 204);
+  assert.ok((await ana.get<ForYouPage>('/api/for-you')).entries.some((e) => e.key === waiting.key), 'the undo brings it back');
+  const withdrawn = await ana.send('POST', `/api/journal/${tentativeOnAna.id}/withdraw`);
+  assert.equal(withdrawn.status, 200, withdrawn.text);
+  const gone = withdrawn.body as JournalEntry;
+  assert.equal(gone.status, 'withdrawn');
+  assert.equal(gone.withdrawal?.by.person, undefined, 'hers: no person on her own side');
+  assert.equal(gone.mayWithdraw, false);
+  assert.equal(code((await ana.send('POST', `/api/journal/${tentativeOnAna.id}/withdraw`)).body), 'not-proposed');
+  const onJosesSide = await until("Ana's withdrawal on Jose's side", async () => (await journalOf(jose, josesProject.id)).find((e) => e.id === (tentative.body as JournalEntry).id && e.status === 'withdrawn'));
+  assert.equal(onJosesSide.withdrawal?.by.person, anaPerson);
+  assert.equal(code((await jose.send('POST', `/api/journal/${onJosesSide.id}/approve`)).body), 'not-proposed', 'a withdrawn proposal is not approved');
+  assert.equal((await ana.get<ForYouPage>('/api/for-you')).entries.some((e) => e.key === waiting.key), false);
 
   // ---- Ana leaves on her device and keeps her items; Jose removes her
   const left = await ana.send('DELETE', `/api/projects/${anasProject.id}/sharing`);

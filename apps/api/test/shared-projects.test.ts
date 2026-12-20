@@ -81,7 +81,7 @@ const calls = (): Array<[string, string, unknown]> => [
 ];
 
 /** The person's own routes of this tag that need no shared project */
-const personal = (): Array<[string, string, unknown]> => [['GET', '/api/for-you', undefined]];
+const personal = (): Array<[string, string, unknown]> => [['GET', '/api/for-you', undefined], ['POST', '/api/for-you/snooze', { key: 'item:x', until: '2999-01-01T00:00:00Z' }], ['DELETE', '/api/for-you/snooze/:key', undefined]];
 
 test('a project that is not shared reads so without the daemon, and its items keep their rules', async () => {
   const view = await inject('GET', `/api/projects/${withRemote.id}/sharing`, undefined);
@@ -105,12 +105,29 @@ test('a project that is not shared reads so without the daemon, and its items ke
   assert.equal(forYou.statusCode, 200);
   const page = forYou.json<ForYouPage>();
   assert.deepEqual(
-    page.entries.map((e) => [e.item.title, e.projectName, e.shared, e.reasons.map((r) => r.kind)]),
+    page.entries.map((e) => [e.item?.title, e.projectName, e.shared, e.reasons.map((r) => r.kind)]),
     [['Local item', 'Board', false, ['assigned']]],
   );
   assert.equal(page.nextCursor, null);
   assert.equal((await inject('GET', '/api/for-you?limit=0', undefined)).statusCode, 400);
   assert.equal((await inject('GET', '/api/for-you?cursor=nope', undefined)).statusCode, 400);
+  assert.equal(page.snoozed, 0);
+
+  // Snooze: hides the entry until a time, answers 201 then 200 when it only moves, and the delete undoes it
+  const key = `item:${created.json<WorkItem>().id}`;
+  const hour = (n: number) => new Date(Date.now() + n * 60 * 60_000).toISOString();
+  const snooze = await inject('POST', '/api/for-you/snooze', { key, until: hour(1) });
+  assert.equal(snooze.statusCode, 201, snooze.body);
+  assert.equal(snooze.json<{ key: string }>().key, key);
+  const hidden = (await inject('GET', '/api/for-you', undefined)).json<ForYouPage>();
+  assert.deepEqual([hidden.entries.length, hidden.total, hidden.snoozed], [0, 0, 1]);
+  assert.equal((await inject('POST', '/api/for-you/snooze', { key, until: hour(2) })).statusCode, 200);
+  for (const body of [{ key: 'nope', until: hour(1) }, { key, until: 'soon' }, { key, until: hour(-1) }, { key, until: hour(24 * 91) }, { key }, 'x']) {
+    assert.equal((await inject('POST', '/api/for-you/snooze', body)).statusCode, 400, JSON.stringify(body));
+  }
+  assert.equal((await inject('DELETE', `/api/for-you/snooze/${encodeURIComponent(key)}`, undefined)).statusCode, 204);
+  assert.equal((await inject('DELETE', `/api/for-you/snooze/${encodeURIComponent(key)}`, undefined)).statusCode, 204, 'idempotent');
+  assert.equal((await inject('GET', '/api/for-you', undefined)).json<ForYouPage>().entries.length, 1);
   const removed = await inject('DELETE', `/api/work-items/${created.json<WorkItem>().id}`, undefined);
   assert.equal(removed.statusCode, 200);
 });

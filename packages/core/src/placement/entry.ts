@@ -204,16 +204,17 @@ export class PlacementEntry implements TaskPlacer {
 
   private async choose(query: PlaceQuery): Promise<PlacementDecision> {
     const pinned = query.pinned?.trim() || null;
+    const on = query.wanted ?? this.enabled();
     let listing: { devices: MyDevice[]; presence: MeshPresence[] };
     try {
       listing = await this.opts.devices();
     } catch (error) {
-      if (!this.enabled()) return pinned ? this.off() : { kind: 'here', reason: 'placement is off' };
+      if (!on) return pinned ? this.off() : { kind: 'here', reason: 'placement is off' };
       return pinned ? { kind: 'refused', code: 'mesh-unavailable', reason: `your devices cannot be reached: ${errorMessage(error)}` } : { kind: 'here', reason: 'the mesh is not running' };
     }
     const candidates = this.candidates(listing);
     const target = pinned ? resolvePinned(candidates, pinned) : null;
-    if (!this.enabled()) {
+    if (!on) {
       // A task pinned to this device runs here, placement or not
       return target && 'self' in target && target.self ? { kind: 'here', reason: 'pinned to this device' } : pinned ? this.off() : { kind: 'here', reason: 'placement is off' };
     }

@@ -181,7 +181,7 @@ export function hidesTabBar(pathname: string, search = ''): boolean {
   // The project assistant, which the wizard hands off to, ends in its own bar ("Ir al proyecto")
   if (/^\/projects\/[^/]+\/assistant\/?$/.test(pathname)) return true;
   // A work item's page on a phone ends in its own bar ("Work on it", or the comment box)
-  if (/^\/tasks\/[^/]+\/?$/.test(pathname) && !/^\/tasks\/milestones\/?$/.test(pathname)) return true;
+  if (/^\/tasks\/[^/]+\/?$/.test(pathname) && !/^\/tasks\/(?:milestones|for-you)\/?$/.test(pathname)) return true;
   // The review of a chat's, a task's or the integration branch's changes is a detail screen too:
   // a file's own screen has a bar of its own at the bottom
   if (/^\/chats\/[^/]+\/changes\/?$/.test(pathname)) return true;

@@ -1,0 +1,558 @@
+/*
+ * The person's devices in the shell (docs/devices-ui.md, design system "Devices across the shell"):
+ * the switcher crumb, the lists across devices, the bell's other devices and Update all my devices.
+ * Tokens only; the marks are `.device-mark` (packages/ui), restyling `.monogram`.
+ */
+
+/* ---------- The switcher: the project selector's button, its mark inside ---------- */
+.topbar .select-trigger.project-selector.device-switcher {
+  padding-left: 8px;
+}
+
+.device-switcher-value,
+.device-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.device-item {
+  gap: 8px;
+  max-width: 100%;
+}
+
+.device-switcher-name,
+.device-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * An off or out-of-range device stays listed, greyed by the menu as any item that cannot be chosen,
+ * with its reason as the second line. The phone's sheet dims such a row whole, which would take the
+ * reason below readable contrast: there the quiet ink does it instead.
+ */
+.sheet-actions .btn.is-disabled:has(.device-item.is-off) {
+  opacity: 1;
+  color: var(--fg-3);
+}
+
+.device-switcher .device-mark {
+  flex: none;
+}
+
+.device-item.is-off .device-mark {
+  opacity: 0.55;
+}
+
+/* A device's state under its name: an icon and a word, in its tone (the menu's second line is quiet otherwise) */
+.device-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.device-state > svg {
+  flex: none;
+}
+
+.device-state.tone-ok {
+  color: var(--ok);
+}
+
+.device-state.tone-warn {
+  color: var(--warn);
+}
+
+/* In the phone's sheet a tooltip cannot open on touch: a long name takes two lines there instead */
+.sheet .device-item-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The mesh cannot run here (decision X5 B): the crumb stays, quiet, with the off glyph */
+.device-switcher.is-unavailable {
+  color: var(--fg-3);
+}
+
+.device-switcher-off {
+  flex: none;
+  color: var(--fg-3);
+}
+
+/* ---------- "This device · All my devices" over Chats and Orchestrations ---------- */
+.devices-choice {
+  align-self: flex-start;
+}
+
+.drow-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.drow-list {
+  /* "hace 59 min", the longest relative time in either language, fits the last column */
+  --drow-cols: 18px minmax(0, 1fr) minmax(0, 160px) 88px;
+  --drow-pad-x: 18px;
+  container: drow-list / inline-size;
+  gap: 0;
+  padding: 0;
+  overflow: clip;
+}
+
+.drow-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drow-cols {
+  display: grid;
+  grid-template-columns: var(--drow-cols);
+  column-gap: 16px;
+  align-items: center;
+  padding: 10px var(--drow-pad-x);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+}
+
+.drow-cols .is-end {
+  text-align: right;
+}
+
+.drow {
+  position: relative;
+  transition: background var(--dur-fast);
+}
+
+.drow + .drow {
+  border-top: 1px solid var(--border);
+}
+
+.drow.live-rail {
+  padding-left: 0;
+  background: linear-gradient(90deg, var(--live-soft), transparent 40%);
+}
+
+.drow:hover {
+  background: var(--bg-hover);
+}
+
+.drow-link {
+  display: grid;
+  grid-template-columns: var(--drow-cols);
+  column-gap: 16px;
+  align-items: center;
+  min-height: 44px;
+  padding: 12px var(--drow-pad-x);
+  color: var(--text);
+}
+
+.drow-link:hover {
+  text-decoration: none;
+}
+
+.drow-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  min-height: 18px;
+}
+
+/* An orchestration's state is a badge on its second line, so its rows have no column for a mark */
+.drow-list.is-orchestrations {
+  --drow-cols: minmax(0, 1fr) minmax(0, 160px) 88px;
+}
+
+.drow-sub > .badge {
+  flex: none;
+}
+
+.drow-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drow-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drow-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.drow-place {
+  min-width: 0;
+}
+
+.drow-progress {
+  flex: 1 1 80px;
+  min-width: 0;
+  max-width: 260px;
+}
+
+.drow-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.drow-time {
+  color: var(--text-faint);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.drow-time.is-live {
+  color: var(--live);
+}
+
+/* A narrow list (decision 3.2 A): the device's mark stays on every row, its name goes, the heads go */
+@container drow-list (max-width: 560px) {
+  /* A container query styles what is inside it, so the narrow columns go on the rows themselves */
+  .drow-link {
+    grid-template-columns: 18px minmax(0, 1fr) auto auto;
+    column-gap: 12px;
+  }
+
+  .is-orchestrations .drow-link {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .drow-cols {
+    display: none;
+  }
+
+  /* Only out of sight: the mark is decoration to a screen reader, so the name still says the device */
+  .drow-device-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+/* What the view could not read, one line a device, after what arrived (decision 3.3 A) */
+.drow-missing {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.drow-missing-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px var(--drow-pad-x, 18px);
+  font-size: var(--fs-small);
+}
+
+.drow-missing-line + .drow-missing-line {
+  border-top: 1px solid var(--border);
+}
+
+.drow-missing-line.is-off .device-mark {
+  opacity: 0.55;
+}
+
+.drow-missing-text {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.drow-missing-text > svg {
+  flex: none;
+}
+
+.drow-missing-name {
+  color: var(--fg);
+  font-weight: var(--fw-strong);
+}
+
+.drow-missing-text.tone-warn .drow-missing-name {
+  color: inherit;
+}
+
+/* ---------- The bell: the person's other devices ---------- */
+.notif-devices {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border);
+}
+
+.notif-devices-title {
+  margin: 0;
+  padding: 10px 12px 2px;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+}
+
+.notif-devices .notif-list {
+  flex: none;
+  max-height: 320px;
+}
+
+.notif-device-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  /* The warn rail says it waits on the person; the surface stays the panel's, which its text is tuned for */
+  box-shadow: inset var(--rail-w) 0 0 var(--warn);
+}
+
+.notif-device-detail,
+.notif-device-detail.mono {
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.notif-device-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notif-device-item .notif-title {
+  color: var(--text);
+}
+
+.notif-device-item .notif-actions {
+  padding: 0 0 0 38px;
+}
+
+/* ---------- Update all my devices ---------- */
+.me-devices-actions {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.update-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+
+.update-device {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 0;
+}
+
+/* In the dialog a row keeps its height while the plan is asked and after: a name, the sentence, the versions */
+.update-dialog .update-device {
+  min-height: 84px;
+}
+
+.update-start.is-reserved {
+  visibility: hidden;
+}
+
+.update-dialog-note {
+  margin: 0;
+  line-height: var(--lh-small);
+}
+
+.update-device + .update-device {
+  border-top: 1px solid var(--border);
+}
+
+.update-device-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.update-device-name {
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-strong);
+}
+
+.update-device-word {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.update-device-word > svg,
+.update-device-word > .spinner {
+  flex: none;
+  margin-top: 2px;
+}
+
+.update-device-word.muted {
+  color: var(--fg-2);
+}
+
+.update-device-word.tone-ok {
+  color: var(--ok);
+}
+
+.update-device-word.tone-warn {
+  color: var(--warn);
+}
+
+.update-device-word.tone-bad {
+  color: var(--bad);
+}
+
+/* The start button names how many devices it changes: its width must not jump while it starts */
+.update-start {
+  min-width: 13em;
+  justify-content: center;
+}
+
+.update-result .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-result .card-head h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+/* "Keep my devices up to date": a settings row at the foot of the device list (decision 4.4 B) */
+.update-auto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.update-auto-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.update-auto-title {
+  font-weight: var(--fw-strong);
+}
+
+@media (max-width: 900px) {
+  /* The switcher's name stays on a phone: the bar alone says which machine the page writes to */
+  .topbar .project-scope.device-scope {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .topbar .select-trigger.project-selector.device-switcher {
+    max-width: 11rem;
+    font-size: var(--fs-body);
+    font-weight: var(--fw-regular);
+  }
+
+  /* The mark is all that may be left of the value: it is never squeezed */
+  .topbar .select-trigger.project-selector .select-value.device-switcher-value {
+    min-width: 20px;
+  }
+
+  .topbar .select-trigger.project-selector {
+    min-width: 44px;
+  }
+
+  .topbar .project-scope.device-scope:not(:has([data-remote])) {
+    flex: none;
+  }
+
+  /* Inside another device the bar's first job is to name it: the project's name gives way first */
+  .topbar .crumbs:has(.device-switcher[data-remote]) .project-scope:not(.device-scope) {
+    /* So much more than the name's that the name loses not even the fraction of a pixel that cuts it */
+    flex-shrink: 9999;
+    min-width: 44px;
+  }
+
+  /* On this device the mark is enough beside the project; on another one its name is what the bar says */
+  .device-switcher:not([data-remote]) .device-switcher-name {
+    display: none;
+  }
+
+
+  .update-auto {
+    align-items: flex-start;
+  }
+
+  .update-start {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  /* A narrow dialog wraps a sentence over three lines: the row reserves them */
+  .update-dialog .update-device {
+    min-height: 104px;
+  }
+
+  /* And the note under the rows over two: the plan arriving changes its words, not its height */
+  .update-dialog-note {
+    min-height: calc(2 * var(--lh-small));
+  }
+}
+
+/* The narrowest phones: the few pixels a short name needs come out of the button's own padding */
+@media (max-width: 360px) {
+  .topbar .select-trigger.project-selector.device-switcher[data-remote] {
+    gap: 2px;
+    padding: 0 2px;
+  }
+}
+
+/* The sheet draws its rows as strong buttons: a device's state stays the quiet second line there too */
+.sheet .device-state {
+  font-weight: var(--fw-regular);
+}
