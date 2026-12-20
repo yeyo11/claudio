@@ -57,12 +57,13 @@ function daemonBinary(): { bin: string; build: boolean } | { skip: string } {
 
 const found = daemonBinary();
 const scratch = mkdtempSync(join(tmpdir(), 'mfd-'));
-after(() => rmSync(scratch, { recursive: true, force: true }));
 const services: MeshService[] = [];
 const servers: ForwardServer[] = [];
+// The daemons stop before their directories go (see mesh-daemon.test.ts)
 after(async () => {
   for (const s of servers) s.stop();
   await Promise.all(services.map((s) => s.stop()));
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
 async function until<T>(what: string, probe: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 15_000): Promise<T> {
