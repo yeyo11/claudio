@@ -279,7 +279,16 @@
       "person": "Their person: <mono>{{id}}</mono>…"
     },
     "projectOwner": {
-      "what": "Change the members or the rules of the shared project <name>{{project}}</name>:"
+      "what": "Change the members or the rules of the shared project <name>{{project}}</name>:",
+      "remove": "Remove {{person}} from the project.",
+      "role": "Make {{person}} a {{role}}.",
+      "roles": { "member": "member", "viewer": "viewer" },
+      "who": { "members": "every member", "owner": "only you", "people": "you and {{people}}" },
+      "agents": { "yes": "agents too", "no": "no agent" },
+      "arrival": { "creator": "their creator", "nobody": "nobody" },
+      "policy": "Let {{who}} create items, {{agents}}; assigned items go to {{arrival}}.",
+      "approval_one": "Let {{who}} approve shared memory: {{n}} approval binding.",
+      "approval_other": "Let {{who}} approve shared memory: {{n}} approvals binding."
     }
   },
   "errors": {
