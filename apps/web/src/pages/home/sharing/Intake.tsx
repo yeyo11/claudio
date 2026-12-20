@@ -338,6 +338,20 @@ export function IntakePolicySection({ shared }: { shared: SharedProject }) {
   );
 }
 
+/**
+ * Whether the members' agents may create too. The name is set on the switch itself as well as shown
+ * beside it: the label around it did not reach the accessibility tree of a Radix switch.
+ */
+export function AgentsSwitch({ create, checked, onChange }: { create: SharedIntakeCreate; checked: boolean; onChange: (checked: boolean) => void }) {
+  const { t } = useTranslation('sharedWork');
+  const label = t(create === 'members' ? 'policy.agents' : 'policy.theirAgents');
+  return (
+    <Switch className="check shared-switch" checked={checked} onChange={onChange} aria-label={label}>
+      {label}
+    </Switch>
+  );
+}
+
 function PolicyEditor({ shared, stored }: { shared: SharedProject; stored: SharedProjectIntakePolicy }) {
   const { t } = useTranslation('sharedWork');
   const { t: sharing } = useTranslation('sharing');
@@ -396,9 +410,7 @@ function PolicyEditor({ shared, stored }: { shared: SharedProject; stored: Share
           <PeoplePicker shared={shared} label={t('policy.arrival')} value={value.arrivalPeople} onChange={(arrivalPeople) => set({ arrivalPeople })} />
         )}
       </div>
-      <Switch className="check shared-switch" checked={value.agents} onChange={(agents) => set({ agents })}>
-        {t(value.create === 'members' ? 'policy.agents' : 'policy.theirAgents')}
-      </Switch>
+      <AgentsSwitch create={value.create} checked={value.agents} onChange={(agents) => set({ agents })} />
       <div className="shared-section-actions">
         {!ready && (
           <span className="shared-consequence" role="status" data-testid="shared-policy-pick">

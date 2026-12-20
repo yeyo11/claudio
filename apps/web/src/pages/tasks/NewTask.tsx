@@ -1,5 +1,5 @@
 import type { WorkItem, WorkItemStatus, WorkItemType } from '@claudio/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { FileText, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import { useSharedBoard } from './board/shared';
 import { FullScreen } from './FullScreen';
 import { CriterionInput, LabelsInput, RemoveCriterion } from './new-task/Fields';
 import { blank, type Draft } from './new-task/model';
+import { sharingApi, sharingKeys } from '../../lib/api/sharing';
 import { refusalCode } from '../sharing/codes';
 import { sharedErrorWords } from '../home/sharing/words';
 import { useNewTaskPickers } from './new-task/pickers';
@@ -33,6 +34,24 @@ export interface NewTaskProps {
   status?: WorkItemStatus;
   onClose: () => void;
   onCreated?: (item: WorkItem) => void;
+}
+
+/** The projects of `boards` that the intake policy lets this person create in: the dialog offers only those */
+export function creatableBoards<P extends { id: string }>(boards: readonly P[], refused: ReadonlySet<string>): P[] {
+  return boards.filter((p) => !refused.has(p.id));
+}
+
+/**
+ * The shared projects whose intake policy does not let this person create items now. Read from the
+ * server's own `mayCreate`; a project whose answer is still loading or failed is not counted, so the
+ * server's refusal on submit stays the backstop.
+ */
+function useCreateRefused(shared: Iterable<string>): Set<string> {
+  const ids = [...shared];
+  const reads = useQueries({
+    queries: ids.map((id) => ({ queryKey: sharingKeys.intake(id), queryFn: ({ signal }: { signal: AbortSignal }) => sharingApi.intake(id, { signal }), retry: false, staleTime: 30_000 })),
+  });
+  return new Set(ids.filter((_, i) => reads[i]?.data?.mayCreate === false));
 }
 
 /**
@@ -51,8 +70,15 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
   const qc = useQueryClient();
   const projects = useProjects(false);
   const sharedBoard = useSharedBoard();
-  // A shared project that takes no writes is not offered: everything filled in would be refused
-  const boards = (projects.data ?? []).filter((p) => p.modules.includes('board') && !sharedBoard.readOnly.has(p.id));
+  // A shared project that takes no writes, or whose intake policy keeps this person from creating, is
+  // not offered: everything filled in would be refused. The entry points stay; a project asked for by
+  // one of them says why it is missing, above the choice
+  const noCreate = useCreateRefused([...sharedBoard.projects.keys()].filter((id) => !sharedBoard.readOnly.has(id)));
+  const boards = creatableBoards(
+    (projects.data ?? []).filter((p) => p.modules.includes('board') && !sharedBoard.readOnly.has(p.id)),
+    noCreate,
+  );
+  const askedRefused = projectId !== null && noCreate.has(projectId);
   // A project whose Board is off (the palette and the FAB open the form on the top bar's) asks for one
   const fixed = newTaskProject(projectId, boards, projects.isSuccess);
   const [chosen, setChosen] = useState<string>('');
@@ -145,6 +171,11 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
   const projectControl =
     fixed === null ? (
       <div className="form-row">
+        {askedRefused && (
+          <p className="shared-consequence" role="status" data-testid="newtask-create-rule">
+            {ts('errors.createRule')}
+          </p>
+        )}
         <span className="section-label">{t('newTask.project')}</span>
         <Select
           aria-label={t('newTask.project')}

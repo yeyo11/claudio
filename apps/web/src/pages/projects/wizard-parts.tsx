@@ -295,7 +295,7 @@ export function Summary({ draft, wizard, onChange }: { draft: Draft; wizard: Wiz
 export function ProposeSwitch({ draft, set }: { draft: Draft; set: (patch: Partial<Draft>) => void }) {
   const { t } = useTranslation('assistant');
   return (
-    <Switch checked={draft.propose} onChange={(propose) => set({ propose })} className="check wizard-propose">
+    <Switch checked={draft.propose} onChange={(propose) => set({ propose })} className="check wizard-propose" aria-label={t('wizard.propose')}>
       <span className="wizard-propose-text">
         <span className="wizard-propose-title">{t('wizard.propose')}</span>
         <span className="small muted">{t('wizard.proposeHint')}</span>
