@@ -54,7 +54,7 @@ import { Spinner } from '@claudio/ui/components/Spinner';
 import { useToast } from '@claudio/ui/components/Toast';
 import { RichText } from '@claudio/chat-ui/components/Transcript';
 import { ErrorBox, Field, statusText } from '@claudio/ui/components/ui';
-import { PlacementMark, PlacementWhy, placedElsewhere } from './Placement';
+import { lostPlacement, PlacementMark, PlacementWhy, placedElsewhere, useLostWords } from './Placement';
 
 /**
  * A status is always its icon and its word, never a colour alone. `held` is the synthesis waiting on
@@ -208,7 +208,7 @@ function useTaskActions(orch: Orchestration, task: OrchestrationTaskState): { bu
   });
   const name = task.name || task.id;
   // Its device went off mid-task (5.5 A): the way back is to run it here, from its base
-  const lost = task.status === 'interrupted' && task.placement?.state === 'lost';
+  const lost = lostPlacement(task);
   const behind = orch.tasks.filter((t) => t.status === 'blocked').length;
   // The task itself is not counted among what depends on it
   const dependants = dependantsOf(orch.tasks, task.id).length - 1;
@@ -391,6 +391,7 @@ function TaskWaitLine({ wait }: { wait: LimitWait }) {
 function TaskStatusBox({ orch, task }: { orch: Orchestration; task: OrchestrationTaskState }) {
   const { t } = useTranslation(['orchestration', 'primitives', 'components', 'mesh']);
   const attempt = attemptLabel(orch, task);
+  const lostWords = useLostWords();
   const behind = task.status === 'blocked' ? blockedBy(orch, task) : [];
   const providerLabel = useProviderLabel();
   switch (task.status) {
@@ -454,7 +455,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
       return (
         <div className="task-box is-warn">
           {task.status === 'stopped' ? <Square {...ICON_SM} /> : <Zap {...ICON_SM} />}
-          <span>{task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lostRow', { name: task.placement.deviceName }) : t(`board.box.${task.status}`)}</span>
+          <span>{lostPlacement(task) ? lostWords(task.placement) : t(`board.box.${task.status}`)}</span>
         </div>
       );
     case 'pending':
@@ -491,7 +492,8 @@ function TaskBody({ orch, task, inspected, onInspect }: { orch: Orchestration; t
           </div>
         </div>
       )}
-      {task.error && task.status !== 'running' && task.status !== 'failed' && (
+      {/* A lost placement says it above, in the person's words and as the warning it is */}
+      {task.error && task.status !== 'running' && task.status !== 'failed' && !lostPlacement(task) && (
         <div className="alert alert-bad small">
           <CircleAlert className="alert-icon" {...ICON_SM} />
           <div className="alert-body">{task.error}</div>
@@ -606,6 +608,7 @@ export function TaskCard({
 function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: OrchestrationTaskState }) {
   const { t } = useTranslation(['orchestration', 'primitives', 'components', 'mesh']);
   const attempt = attemptLabel(orch, task);
+  const lostWords = useLostWords();
   const providerLabel = useProviderLabel();
   if (task.status === 'running' && task.waiting) return <span className="task-row-summary is-warn">{t('components:limitWait.title', { name: providerLabel(task.waiting.provider) })}</span>;
   if (task.status === 'running')
@@ -635,11 +638,11 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
     case 'stopped':
     case 'interrupted':
       tone = 'warn';
-      text = task.status === 'interrupted' && task.placement?.state === 'lost' ? t('mesh:placement.lostRow', { name: task.placement.deviceName }) : t(`board.box.${task.status}`);
+      text = lostPlacement(task) ? lostWords(task.placement) : t(`board.box.${task.status}`);
       break;
   }
   // A device's loss says why in a sentence: it wraps on a phone, where the line is the only place it is read
-  const long = task.status === 'interrupted' && task.placement?.state === 'lost';
+  const long = lostPlacement(task);
   return <span className={`task-row-summary is-${tone}${long ? ' is-wrap' : ''}`}>{text}</span>;
 }
 

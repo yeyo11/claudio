@@ -6,6 +6,7 @@
     "thisDevice": "This device",
     "from": "from {{name}}",
     "lostRow": "Interrupted · {{name}} went off in the middle of the task.",
+    "handOverRow": "Interrupted · a restart cut the hand-over to {{name}}.",
     "lost": "{{name}} went off in the middle of the task.",
     "retryHere": "Retry here",
     "why": {

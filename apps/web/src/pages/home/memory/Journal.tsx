@@ -7,13 +7,14 @@ import { Link } from 'react-router-dom';
 import { api, keys, useJournal } from '../../../api';
 import { useConfirm } from '@claudio/ui/components/Dialog';
 import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
+import { MemberWord, PersonMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
 import { ErrorBox, Skeleton } from '@claudio/ui/components/ui';
 import { formatDate, formatDateTime, formatHour, formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { taskPath } from '../../../lib/work-items';
 import { usePersonName } from '../../tasks/item/hooks';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
-import { DecisionCard } from './DecisionCard';
+import { DecisionCard, useActorView } from './DecisionCard';
 import { dayGroups, journalShape } from './model';
 
 const KIND_ICON: Record<JournalEntryKind, LucideIcon> = { closed: Check, decision: GitCommitVertical, memory: BookText, note: StickyNote };
@@ -26,20 +27,27 @@ type Say = (key: string, values?: Record<string, string>) => string;
 /** Who wrote an entry and who approved it, in one small line: "Product Owner · from AGN-12 · approved by you". */
 function useCause() {
   const { t } = useTranslation('home');
+  const { t: tp } = useTranslation('primitives');
   const roleName = useRoleName();
+  const view = useActorView();
   const say = t as unknown as Say;
   // `named`: the person is already named beside the line ("Tú"), so "written by you" would say it twice
   return (entry: JournalEntry, named = false): string => {
     const parts: string[] = [];
     if (entry.kind === 'closed') {
-      parts.push(entry.approvedBy?.kind === 'person' || !entry.approvedBy ? say('memoryTab.journal.approvedDone') : say('memoryTab.journal.closedBy'));
+      const by = entry.approvedBy;
+      if (by?.kind === 'person' && by.person) parts.push(say('memoryTab.journal.approvedDoneBy', { name: view(by).name }));
+      else parts.push(by?.kind === 'person' || !by ? say('memoryTab.journal.approvedDone') : say('memoryTab.journal.closedBy'));
       return parts.join(' · ');
     }
     if (entry.author.kind === 'agent') parts.push(entry.author.role ? roleName(entry.author.role) : say('memoryTab.journal.agent'));
+    // An author with a person id is another member of a shared project: never "you"
+    else if (entry.author.person && !named) parts.push(view(entry.author).name, tp('marks.member'));
     else if ((entry.kind === 'note' || entry.kind === 'decision') && !named) parts.push(say('memoryTab.journal.byYou'));
     if (entry.documentPath) parts.push(entry.documentPath.split('/').pop() ?? entry.documentPath);
     if (entry.item) parts.push(say('memoryTab.journal.fromItem', { key: entry.item.key }));
-    if (entry.approvedBy?.kind === 'person' && entry.author.kind !== 'person') parts.push(say('memoryTab.journal.approvedByYou'));
+    if (entry.approvedBy?.kind === 'person' && entry.author.kind !== 'person')
+      parts.push(entry.approvedBy.person ? say('memoryTab.journal.approvedByName', { name: view(entry.approvedBy).name }) : say('memoryTab.journal.approvedByYou'));
     return parts.join(' · ');
   };
 }
@@ -94,10 +102,19 @@ function DeleteEntry({ entry }: { entry: JournalEntry }) {
 /** Whether a phone's entry is marked as the person's: anything no role wrote. */
 const byPerson = (entry: JournalEntry): boolean => !(entry.author.kind === 'agent' && entry.author.role);
 
-/** The mark of who wrote an entry on a phone: the role, or the person with "You" beside, as the reference writes it. */
+/** The mark of who wrote an entry on a phone: the role, another member by name, or the person with "You" beside, as the reference writes it. */
 function Author({ entry, person }: { entry: JournalEntry; person: string }) {
   const { t } = useTranslation('home');
+  const view = useActorView()(entry.author);
   if (entry.author.kind === 'agent' && entry.author.role) return <RoleAvatar role={entry.author.role} size="sm" />;
+  if (view.member)
+    return (
+      <>
+        <PersonMark person={view.person ?? ''} name={view.name} size={22} />
+        <span className="journal-card-you">{view.name}</span>
+        <MemberWord />
+      </>
+    );
   return (
     <>
       <Monogram name={person} size={22} />
@@ -211,7 +228,8 @@ export function Journal({ projectId, phone = false, onSupersede }: { projectId: 
                     <EntryText entry={entry} />
                     <span className="history-cause">{cause(entry)}</span>
                   </span>
-                  <DeleteEntry entry={entry} />
+                  {/* A shared entry is in the project's signed log: it is withdrawn there, never deleted here */}
+                  {!entry.sharedId && <DeleteEntry entry={entry} />}
                   <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
                     {timeAgo(entry.createdAt)}
                   </time>

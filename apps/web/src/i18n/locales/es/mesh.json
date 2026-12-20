@@ -6,6 +6,7 @@
     "thisDevice": "Este dispositivo",
     "from": "desde {{name}}",
     "lostRow": "Interrumpida · {{name}} se apagó a mitad de la tarea.",
+    "handOverRow": "Interrumpida · un reinicio cortó el traspaso a {{name}}.",
     "lost": "{{name}} se apagó a mitad de la tarea.",
     "retryHere": "Reintentar aquí",
     "why": {
@@ -41,7 +42,7 @@
       "label": "Dónde se ejecutan las tareas",
       "here": "Solo aquí",
       "devices": "En mis dispositivos",
-      "hint": "Parte del ajuste de este dispositivo. Una tarea fijada va siempre a su dispositivo."
+      "hint": "Empieza con el ajuste de este dispositivo. Una tarea fijada va siempre a su dispositivo."
     },
     "runOn": {
       "label": "Ejecutar en",

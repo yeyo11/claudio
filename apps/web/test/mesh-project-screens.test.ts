@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ForYouEntry, ForYouReason, JournalEntry, SharedProject } from '@claudio/shared';
-import { groupEntries, inProjectOf, leadReason, snoozeUntil } from '../src/pages/tasks/for-you/model';
+import { groupEntries, inProjectOf, leadReason, snoozeChoices, snoozeUntil } from '../src/pages/tasks/for-you/model';
 import { journalShape } from '../src/pages/home/memory/model';
 import { journalRequest } from '../src/pages/home/memory/JournalForm';
 import { approversOf } from '../src/pages/home/sharing/ApprovalRule';
@@ -68,7 +68,10 @@ test('a snooze ends tomorrow at nine, next Monday at nine, or seven days on', ()
   assert.deepEqual([monday.getDay(), monday.getDate(), monday.getHours()], [1, 21, 9]);
   // On a Monday, the next one
   assert.equal(snoozeUntil('monday', new Date(2026, 11, 21, 8)).getDate(), 28);
-  assert.equal(snoozeUntil('week', now).getTime() - now.getTime(), 7 * 24 * 3_600_000);
+  const week = snoozeUntil('week', now);
+  assert.deepEqual([week.getDate() - now.getDate(), week.getHours(), week.getMinutes()], [7, 9, 0]);
+  // On a Sunday tomorrow is Monday: one of the two is enough
+  assert.deepEqual(snoozeChoices(new Date(2026, 11, 20, 8)), ['tomorrow', 'week']);
 });
 
 function journal(id: string, status: JournalEntry['status'], supersededBy: string[] = []): JournalEntry {

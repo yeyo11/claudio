@@ -16,6 +16,7 @@ import { ToastProvider } from '@claudio/ui/components/Toast';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import i18n from '../src/i18n';
 import { TaskRow } from '../src/components/OrchestrationBoard';
+import { decisionsOn } from '../src/lib/orchestration-board';
 import { PlacedFromLine } from '../src/components/Placement';
 
 const RATI = 'c'.repeat(64);
@@ -79,10 +80,26 @@ test('a task that stayed here shows no device, one that left shows its mark and 
 
 test('a task whose device went off is interrupted, says so, and offers to retry it here', async () => {
   await i18n.changeLanguage('es');
-  const lost = task({ status: 'interrupted', placement: placement({ state: 'lost' }) });
+  const lost = task({ status: 'interrupted', error: 'PC-Rati went off mid-task; retry it to run it here', placement: placement({ state: 'lost' }) });
   const html = text(render(<TaskRow orch={orch([lost])} task={lost} />));
   assert.ok(html.includes('PC-Rati se apagó a mitad de la tarea.'), html);
   assert.ok(html.includes('Reintentar aquí'));
+  assert.ok(!html.includes('went off mid-task'), 'the core\'s own line is not repeated under the notice');
+});
+
+test('a hand-over a restart cut does not say the device went off', async () => {
+  await i18n.changeLanguage('es');
+  const cut = task({ status: 'interrupted', placement: placement({ state: 'lost', remoteOrchestrationId: null }) });
+  const html = text(render(<TaskRow orch={orch([cut])} task={cut} />));
+  assert.ok(html.includes('un reinicio cortó el traspaso a PC-Rati.'), html);
+  assert.ok(!html.includes('se apagó'));
+});
+
+test('a task running on another device is offered no hint: it has no chat here to take one', () => {
+  const away = task({ placement: placement({}) });
+  assert.equal(decisionsOn(orch([away]), away).hint, false);
+  const here = task({});
+  assert.equal(decisionsOn(orch([here]), here).hint, true);
 });
 
 test('a graph another device placed here says where it came from', async () => {

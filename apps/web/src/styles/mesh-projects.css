@@ -52,6 +52,15 @@
   white-space: nowrap;
 }
 
+/* On a desktop the device's name stays readable beside a long task name, which is cut instead (5.2 A) */
+@media (min-width: 901px) {
+  .placement-mark,
+  .placement-mark.is-pinned {
+    flex-shrink: 0;
+    max-width: 10em;
+  }
+}
+
 .placement-why-state {
   margin: 0 0 8px;
 }
@@ -189,8 +198,9 @@
   padding-top: 1px;
 }
 
-.for-you-key:empty {
-  min-width: 0;
+/* A decision has no key: its title still lines up with the rows around it, unless none of them has one */
+.for-you-list:not(:has(.workitem-key)) .for-you-key {
+  display: none;
 }
 
 .for-you-main {
@@ -250,9 +260,6 @@
 .for-you-reasons .badge {
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Every reason waits for the person: idle, with its word */

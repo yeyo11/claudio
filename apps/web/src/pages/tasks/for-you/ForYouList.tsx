@@ -17,7 +17,7 @@ import { keys } from '../../../api';
 import { meshProjectKeys, meshProjectsApi, useMemberName } from '../../../lib/api/mesh-projects';
 import { taskPath } from '../../../lib/work-items';
 import { useRoleName } from '../../team/RoleAvatar';
-import { groupEntries, leadReason, SNOOZE_CHOICES, snoozeUntil, type ForYouGroup, type ForYouGrouping, type ForYouReasonKind, type SnoozeChoice } from './model';
+import { groupEntries, leadReason, snoozeChoices, snoozeUntil, type ForYouGroup, type ForYouGrouping, type ForYouReasonKind, type SnoozeChoice } from './model';
 
 /*
  * The rows of *For you* (decisions 7.1–7.5 and 9.2 C), the same in the Tasks tab and the Home widget:
@@ -113,7 +113,7 @@ function useSnooze(entry: ForYouEntry) {
     onError: (error) => toast.error(t('forYou.snooze.failed'), error),
   });
   // Each choice says when the row comes back
-  const items: MenuItem[] = SNOOZE_CHOICES.map((choice) => ({ id: choice, label: t(`forYou.snooze.${choice}`), meta: snoozeWhen(snoozeUntil(choice)), onSelect: () => snooze.mutate(choice) }));
+  const items: MenuItem[] = snoozeChoices().map((choice) => ({ id: choice, label: t(`forYou.snooze.${choice}`), meta: snoozeWhen(snoozeUntil(choice)), onSelect: () => snooze.mutate(choice) }));
   return { items, pending: snooze.isPending };
 }
 
@@ -195,7 +195,7 @@ export function ForYouRow({
             {showReason && (
               // The tag sits beside the meta, as the preview draws it, so a row stays two lines tall
               <span className="for-you-reasons">
-                {reasonShown && <span className={`badge for-you-reason is-${lead.lead.kind}`}>{label(lead.lead)}</span>}
+                {reasonShown && <span className={`badge for-you-reason is-${lead.lead.kind}`}><FullText className="ellipsis">{label(lead.lead)}</FullText></span>}
                 {lead.more > 0 && (
                   // Inside the row's link, so not a control of its own: the tooltip for a pointer, the words for a screen reader
                   <Tooltip content={entry.reasons.map(label).join(' · ')}>
@@ -237,7 +237,12 @@ function Group({ group }: { group: ForYouGroup }) {
       {named && (
         <h2 id={headingId} className="section-label for-you-group-label">
           <FullText className="ellipsis">{group.kind === 'reason' ? t(`forYou.group.${group.id as ForYouReasonKind}`) : group.label}</FullText>
-          {group.shared && <span className="for-you-shared">{t('forYou.shared')}</span>}
+          {group.shared && (
+            <span className="for-you-shared">
+              <Link2 {...ICON_SM} aria-hidden />
+              {t('forYou.shared')}
+            </span>
+          )}
           <span className="tnum">{formatNumber(group.entries.length)}</span>
         </h2>
       )}
