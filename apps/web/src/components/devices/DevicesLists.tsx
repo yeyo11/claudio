@@ -7,7 +7,6 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FullText } from '@claudio/ui/components/FullText';
 import { ICON_SM } from '@claudio/ui/components/icons';
-import { DeviceMark } from '@claudio/ui/components/marks';
 import { ProgressBar } from '@claudio/ui/components/ProgressBar';
 import { Spinner } from '@claudio/ui/components/Spinner';
 import { Card, Empty, ErrorBox, Segmented, Skeleton } from '@claudio/ui/components/ui';
@@ -19,8 +18,8 @@ import { codeKey, deviceHref, knownCode, missingDevices } from '../../lib/device
 import { useMinute } from '../../lib/minute';
 import { orchestrationProgress } from '../../lib/orchestration-steps';
 import { BoardStatusBadge } from '../OrchestrationBoard';
-import { thisDeviceKind } from './kind';
 import { openUpdateAll } from './update-store';
+import { MyDeviceMark } from './MyDeviceMark';
 
 /** "Este dispositivo · Todos mis dispositivos", above the list it chooses */
 export function DevicesChoice({ all, onChange }: { all: boolean; onChange: (all: boolean) => void }) {
@@ -43,7 +42,7 @@ export function DevicesChoice({ all, onChange }: { all: boolean; onChange: (all:
 function RowDevice({ device, name, self }: { device: string; name: string; self: boolean }) {
   return (
     <span className="drow-device">
-      <DeviceMark device={device} name={name} kind={self ? thisDeviceKind() : 'unknown'} size={20} />
+      <MyDeviceMark device={device} name={name} size={20} />
       <FullText className="drow-device-name ellipsis">{name}</FullText>
     </span>
   );
@@ -89,7 +88,7 @@ export function MissingDevices({ devices, lastSeen }: { devices: readonly MyDevi
         }
         return (
           <li key={device.device} className={`drow-missing-line is-${device.status}`} data-testid="devices-missing-line" data-device={device.device} data-status={device.status}>
-            <DeviceMark device={device.device} name={device.name} size={20} />
+            <MyDeviceMark device={device.device} name={device.name} size={20} />
             <span className={`drow-missing-text ${device.status === 'version-mismatch' ? 'tone-warn' : 'muted'}`}>
               <Icon {...ICON_SM} aria-hidden />
               <span>{text}</span>

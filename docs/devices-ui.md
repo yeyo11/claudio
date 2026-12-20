@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T22:00:00Z
-updated_at: 2026-12-19T22:00:00Z
+updated_at: 2026-12-20T09:00:00Z
 tags:
     - mesh
     - devices
@@ -135,8 +135,8 @@ server's message otherwise. The vocabulary is in [GLOSSARY.md](../apps/web/src/i
 
 - **A device too old for this one** cannot be updated from here: the gateway refuses it before any
   route. The notice and the confirmation say to update it on itself.
-- **A device's kind** is known for this device only (me-page.md), so the others wear the generic
-  screen glyph.
+- **A device's kind** comes from its own core, through `GET /me/devices`: `MyDeviceMark` draws it in the
+  switcher, the lists, the bell, the status bar and Update all, as Tú's list does.
 - **The lists** read the views once per refresh; a row moves only on the next read.
 - "Novedades de <versión>" in the confirmation (the preview's link) is not drawn: the release notes of
   another device's target are not known here.
