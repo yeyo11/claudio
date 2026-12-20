@@ -1978,6 +1978,19 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      skipped TEXT,
      devices TEXT NOT NULL
    );`,
+  // Who withdrew a proposed memory entry of a shared project, and when (JSON, a journal approval's shape;
+  // NULL unless its status is 'withdrawn'): a copy of what the shared log's projection says.
+  `ALTER TABLE journal_entries ADD COLUMN withdrawal TEXT;`,
+  // What a person snoozed in "For you" (docs/mesh-shared-projects.md): per person, so two people on one
+  // device keep their own; '' stands for a device that has no person yet. A row past `until` is dead and is
+  // pruned when it is next read.
+  `CREATE TABLE for_you_snoozes (
+     person     TEXT NOT NULL,
+     key        TEXT NOT NULL,
+     until      TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (person, key)
+   );`,
 ];
 
 /**

@@ -39,6 +39,8 @@ import { fixStage, type FixStage } from './change-requests';
 
 export const TASKS_PATH = '/tasks';
 export const MILESTONES_PATH = '/tasks/milestones';
+/** *For you*, a view of Tasks: what waits for the person across every project (docs/for-you-screen.md) */
+export const FOR_YOU_PATH = '/tasks/for-you';
 /** The wizard that creates or imports a project (web-projects) */
 export const NEW_PROJECT_PATH = '/projects/new';
 /**

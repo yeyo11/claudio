@@ -41,6 +41,7 @@ import type {
 import { activeBase } from '@claudio/ui/lib/server-scope';
 import { keys } from '../api';
 import { meKeys } from './api/me';
+import { meshProjectKeys } from './api/mesh-projects';
 import { withToken } from './auth';
 import { reachability } from './reachability';
 import { dispatchEvent, dispatchResync, setFeedState, useFeedState, type FeedState } from './feed';
@@ -269,6 +270,8 @@ const workItemViews = (projectId: string): Target[] => [
   [keys.milestones(projectId), NOW],
   [keys.milestoneEach, NOW],
   [keys.flowRunsOf(projectId), NOW],
+  // For you reads every project's items
+  [meshProjectKeys.forYou, NOW],
 ];
 
 /** What another item's page shows of this one: its chip (key, title, type) and the relation itself. */
@@ -484,7 +487,8 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // A member is an agent file too, which the project's Resources list, and the template writes them
       return [[keys.team(event.projectId), NOW], [keys.resources({ projectId: event.projectId }, 'agents'), NOW]];
     case 'journal.changed':
-      return [[keys.journal(event.projectId), NOW]];
+      // A proposed decision to approve is in For you, and the rule's count of what waits
+      return [[keys.journal(event.projectId), NOW], [meshProjectKeys.forYou, NOW], [meshProjectKeys.approval(event.projectId), NOW]];
     // The Lessons card, its handed count (in the journal's page) and the proposals waiting on a lesson
     case 'lesson.changed':
       // A global lesson is in every project's list, so its change reaches them all
@@ -551,8 +555,8 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'mesh.profile':
       return [[meKeys.profile, NOW]];
     case 'mesh.project':
-      // The shared board's screens add what they refresh
-      return [];
+      // The shared board's screens add what they refresh: a project's sharing and its approval rule
+      return [[meshProjectKeys.sharingAll, NOW]];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];

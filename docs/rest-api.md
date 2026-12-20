@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-19T22:00:00Z
+updated_at: 2026-12-19T23:45:00Z
 tags:
     - rest-api
     - api
@@ -218,7 +218,9 @@ core's own a plain `code`.
 | PUT | `/projects/:id/sharing/intake/mine` | `{ mode, agent?, device? }`: this person's intake, an op only they write |
 | GET | `/projects/:id/sharing/approval` | `{ projectId, rule, mayApprove, proposed }`: the owner's approval rule for the project's memory (who approves a decision or a memory entry, and how many approvals bind one), whether this person approves, and how many entries wait ([mesh-shared-memory.md](mesh-shared-memory.md)) |
 | PUT | `/projects/:id/sharing/approval` | `{ approvers, people?, required? }`: the owner replaces the approval rule, a signed entry every member's daemon applies. `403 mesh-not-owner` |
-| GET | `/for-you` | `?limit&cursor`: across every project, shared or not, what is assigned to the person, waits for their decision or review, or mentions them, each item with its `reasons`, newest first, a page at a time |
+| GET | `/for-you` | `?limit&cursor`: across every project, shared or not, what is assigned to the person, waits for their decision or review, or mentions them, and the proposed decisions they may approve (`reason.kind: approve`, `item: null`, the journal `entry`), each with its `key` and `reasons`, newest first, a page at a time; what the person snoozed is left out and counted in `snoozed` |
+| POST | `/for-you/snooze` | `{ key, until }`: hide an entry (`item:<id>` or `entry:<id>`) from this person until a future ISO time, at most 90 days ahead; `201`, or `200` when it moved a snooze; `400` otherwise |
+| DELETE | `/for-you/snooze/:key` | Show it again; `204`, idempotent |
 
 ## Shared trackers
 
@@ -1067,10 +1069,11 @@ project's Memory module on.
 | --- | --- | --- |
 | GET | `/projects/:id/journal?limit=&before=` | The journal, newest first, paged, with what a flow run is handed |
 | POST | `/projects/:id/journal` | Write a decision or a note by hand — body `{ text, kind?, itemId?, documentPath? }`, and for a decision its structure `{ title?, context?, decided?, rejected?, items?, chats?, files?, supersedes? }`. In a shared project it joins the shared memory, and a decision waits as `proposed` until the approval rule's approvals are in ([mesh-shared-memory.md](mesh-shared-memory.md)) |
+| POST | `/journal/:entryId/withdraw` | Withdraw a proposed decision or memory entry of a shared project, as any member with write access: answers the entry (`status: withdrawn`, `withdrawal`); `409 not-shared`, `409 not-proposed`, `403` for a viewer |
 | POST | `/journal/:entryId/approve` | Approve a proposed decision or memory entry of a shared project, as an approver of its rule: answers the entry with its `status` and `approvals` |
 | DELETE | `/journal/:entryId` | Delete a journal entry; `409` for an entry of a shared project's memory |
 | GET | `/projects/:id/memory/proposals?status=` | The team's memory proposals, newest first, by status |
-| POST | `/memory-proposals/:proposalId/approve` | Approve a proposal, optionally with edited `text` (and, for a `rule` target, another `file`), and write it to its target: `CLAUDE.md`, a memory file, the journal, or a path-scoped rule in `.claude/rules/<file>` (new, appended when its paths are the same, 409 when they differ); a chat's token gets 403 |
+| POST | `/memory-proposals/:proposalId/approve` | Approve a proposal, optionally with edited `text` (and, for a `rule` target, another `file`), and write it to its target: `CLAUDE.md`, a memory file, the journal, or a path-scoped rule in `.claude/rules/<file>` (new, appended when its paths are the same, 409 when they differ); for a `journal` target, `decision` (`title`, `context`, `decided`, `rejected`, `supersedes`) writes it as the person's own decision instead of a memory entry (400 on any other target); a chat's token gets 403 |
 | POST | `/memory-proposals/:proposalId/reject` | Reject a proposal, with an optional `reason`; nothing is written; a chat's token gets 403 |
 | GET | `/projects/:id/lessons?status=` | A project's lessons (`active` by default, or `proposed`, `retired`, `rejected`, `superseded`, `all`) and what a run is handed now (`handed`) |
 | GET | `/projects/:id/lessons/export` | Every lesson of the project, any status, as a JSON download (accepts `?token=`); nothing reads lessons back in |

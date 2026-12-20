@@ -169,6 +169,12 @@ pub enum Body {
         text: String,
         agent: String,
     },
+    /// A person withdraws a proposed decision or memory entry before it binds. Appended last so the
+    /// ids of every earlier op stay stable. Whether it takes effect is worked out when read: only if
+    /// the approvals before it did not reach the rule's `required`.
+    EntryWithdraw {
+        entry: H,
+    },
 }
 
 impl Body {
@@ -189,6 +195,7 @@ impl Body {
             Body::EntryCreate { .. } => "entry.create",
             Body::EntryApprove { .. } => "entry.approve",
             Body::AgentMessage { .. } => "message",
+            Body::EntryWithdraw { .. } => "entry.withdraw",
         }
     }
 }
@@ -589,7 +596,7 @@ impl Op {
                 }
             }
             Body::EntryCreate { fields } => check_entry_fields(fields)?,
-            Body::EntryApprove { entry } => entry.check("entry")?,
+            Body::EntryApprove { entry } | Body::EntryWithdraw { entry } => entry.check("entry")?,
         }
         Ok(())
     }
@@ -616,7 +623,7 @@ impl Op {
             Body::MilestoneSet { field, value, .. } => field.len() + value.len(),
             Body::Intake { mode, agent, .. } => mode.len() + agent.as_ref().map_or(0, String::len),
             Body::EntryCreate { fields } => fields.iter().map(|(f, v)| f.len() + v.len() + 48).sum::<usize>(),
-            Body::EntryApprove { .. } => 0,
+            Body::EntryApprove { .. } | Body::EntryWithdraw { .. } => 0,
         };
         // The fixed fields (ids, keys, the signature) as hex strings, and the containers around them
         1024 + self.chat.as_ref().map_or(0, String::len) + body
@@ -700,7 +707,7 @@ impl Op {
                 "entry": id,
                 "fields": fields.iter().map(|(f, v)| (f.clone(), parse(v))).collect::<serde_json::Map<_, _>>(),
             }),
-            Body::EntryApprove { entry } => json!({"entry": entry.0}),
+            Body::EntryApprove { entry } | Body::EntryWithdraw { entry } => json!({"entry": entry.0}),
         };
         if let (Some(o), Value::Object(b)) = (out.as_object_mut(), body) {
             o.extend(b);
@@ -992,6 +999,12 @@ mod tests {
         o.check_shape().unwrap();
         assert_eq!(o.to_json("x")["entry"], json!(id));
         o.body = Body::EntryApprove { entry: H::new("ab") };
+        assert!(o.check_shape().is_err());
+        o.body = Body::EntryWithdraw { entry: H::new(id.clone()) };
+        o.check_shape().unwrap();
+        assert_eq!(o.to_json("x")["entry"], json!(id));
+        assert_eq!(o.to_json("x")["type"], json!("entry.withdraw"));
+        o.body = Body::EntryWithdraw { entry: H::new("ab") };
         assert!(o.check_shape().is_err());
         // The new bodies round-trip, and the old ones keep their place
         o.body = entry(json!({"kind": "note", "text": "kept"}));

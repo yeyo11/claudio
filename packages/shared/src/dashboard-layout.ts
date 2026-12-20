@@ -32,7 +32,8 @@ export type WidgetType =
   | 'resources'
   | 'export'
   | 'documents'
-  | 'flows';
+  | 'flows'
+  | 'forYou';
 
 export interface LayoutWidget {
   /** Unique within a layout: two widgets of one type can live side by side with different configs */
@@ -78,6 +79,7 @@ export const WIDGET_RULES: readonly (WidgetRule & { type: WidgetType })[] = [
   { type: 'export', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'project' },
   { type: 'documents', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project' },
   { type: 'flows', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project' },
+  { type: 'forYou', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'both' },
 ];
 
 /** More than a Home can hold; a larger layout is a mistake, not a design. */

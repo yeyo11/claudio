@@ -345,12 +345,14 @@ export interface MeshProjectMemoryEntry {
   fields: Record<string, unknown>;
   createdBy: MeshProjectAuthor;
   createdMs: number;
-  status: 'proposed' | 'approved' | 'superseded';
+  status: 'proposed' | 'approved' | 'superseded' | 'withdrawn';
   /** Approvals the rule at its entry asks for; 0 for a note */
   required: number;
   approvals: MeshProjectApprovalMark[];
   /** The approved decisions that supersede it */
   supersededBy: string[];
+  /** Who withdrew it, when its status is `withdrawn` */
+  withdrawal: MeshProjectApprovalMark | null;
 }
 
 /** `project.state`: the projection, the same on every device that holds the same ops */
@@ -540,6 +542,7 @@ export type MeshProjectAppend =
   | ({ type: 'project.policy' } & Partial<MeshProjectPolicy> & Pick<MeshProjectPolicy, 'create'>)
   | { type: 'entry.create'; fields: Record<string, unknown> }
   | { type: 'entry.approve'; entry: string }
+  | { type: 'entry.withdraw'; entry: string }
   | ({ type: 'project.approval' } & Partial<MeshProjectApproval> & Pick<MeshProjectApproval, 'approvers'>);
 
 /** `project.ticket`: what an invite holds, checked as `project.join` checks it, without joining */
@@ -975,10 +978,11 @@ const isProjectState = shape<MeshProjectState>({
       fields: isUnknownMap,
       createdBy: isProjectAuthor,
       createdMs: isNumber,
-      status: oneOf('proposed', 'approved', 'superseded'),
+      status: oneOf('proposed', 'approved', 'superseded', 'withdrawn'),
       required: isNumber,
       approvals: arrayOf(shape<MeshProjectApprovalMark>({ person: isString, device: isString, atMs: isNumber, op: isString })),
       supersededBy: arrayOf(isString),
+      withdrawal: nullable(shape<MeshProjectApprovalMark>({ person: isString, device: isString, atMs: isNumber, op: isString })),
     }),
   ),
   approval: shape<MeshProjectApproval>({ approvers: oneOf('members', 'owner', 'people'), people: arrayOf(isString), required: isNumber }),
@@ -1079,6 +1083,7 @@ const isProjectAppended = shape<MeshProjectAppended>({
     'project.policy',
     'entry.create',
     'entry.approve',
+    'entry.withdraw',
     'project.approval',
   ),
   op: optional(isString),

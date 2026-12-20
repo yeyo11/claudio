@@ -44,3 +44,25 @@ export function memoryDir(files: readonly Pick<MemoryFile, 'path'>[]): string | 
 export function sortMemoryFiles<T extends Pick<MemoryFile, 'name' | 'isIndex'>>(files: readonly T[]): T[] {
   return [...files].sort((a, b) => Number(b.isIndex) - Number(a.isIndex) || a.name.localeCompare(b.name));
 }
+
+/**
+ * The journal's timeline (decisions 9.1 C, 9.2 C and 9.3 B): what waits for approvals goes to its own
+ * section above; a superseded decision folds under the one that replaced it when that one is on the
+ * page, and stays in place, marked, when it is not; everything else is the timeline.
+ */
+export function journalShape<T extends Pick<JournalEntry, 'id' | 'status' | 'decision'>>(entries: readonly T[]): { proposed: T[]; timeline: T[]; replaced: Map<string, T[]> } {
+  const ids = new Set(entries.map((e) => e.id));
+  const replaced = new Map<string, T[]>();
+  const proposed: T[] = [];
+  const timeline: T[] = [];
+  for (const entry of entries) {
+    if (entry.status === 'proposed') {
+      proposed.push(entry);
+      continue;
+    }
+    const by = entry.status === 'superseded' ? entry.decision?.supersededBy.find((id) => ids.has(id)) : undefined;
+    if (by) replaced.set(by, [...(replaced.get(by) ?? []), entry]);
+    else timeline.push(entry);
+  }
+  return { proposed, timeline, replaced };
+}

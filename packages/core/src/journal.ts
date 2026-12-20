@@ -85,6 +85,7 @@ export interface SharedEntrySnapshot {
   status: JournalEntryStatus;
   approvals: JournalApproval[];
   approvalsNeeded: number;
+  withdrawal: JournalApproval | null;
 }
 
 export interface JournalServiceDeps {
@@ -174,10 +175,11 @@ interface EntryRow {
   approvals: string;
   approvals_needed: number;
   author_person: string | null;
+  withdrawal: string | null;
 }
 
 const KINDS: Record<JournalEntryKind, true> = { closed: true, decision: true, memory: true, note: true };
-const STATUSES: Record<JournalEntryStatus, true> = { proposed: true, approved: true, superseded: true };
+const STATUSES: Record<JournalEntryStatus, true> = { proposed: true, approved: true, superseded: true, withdrawn: true };
 /** What a decision's structure is made of in a request: any of these makes its text written out from them */
 const STRUCTURE = ['title', 'context', 'decided', 'rejected'] as const;
 const DECISION_ONLY = [...STRUCTURE, 'items', 'chats', 'files', 'supersedes'] as const;
@@ -221,6 +223,15 @@ export class JournalService {
       handed: { entries: handoff.entries, bytes: handoff.bytes, lessons: handoff.lessons, lessonBytes: handoff.lessonBytes },
       nextBefore: rows.length > limit && last ? String(last.seq) : null,
     };
+  }
+
+  /**
+   * The proposals this person may approve now, in every project: what *For you* lists. Only a shared
+   * project has any, and only the rows still proposed are looked at.
+   */
+  awaitingApproval(): JournalEntry[] {
+    const rows = this.sql.prepare("SELECT * FROM journal_entries WHERE status = 'proposed' AND kind IN ('decision', 'memory') ORDER BY seq").all() as unknown as EntryRow[];
+    return rows.map((r) => this.entryOf(r)).filter((e) => e.mayApprove);
   }
 
   find(entryId: string): JournalEntry | null {
@@ -304,7 +315,7 @@ export class JournalService {
     if (!ids.length) return null;
     // The index is derived and may lag a removal: only rows that still exist, and of this project
     const found = this.sql
-      .prepare(`SELECT * FROM journal_entries WHERE project_id = ? AND id IN (${ids.map(() => '?').join(', ')})`)
+      .prepare(`SELECT * FROM journal_entries WHERE project_id = ? AND status <> 'withdrawn' AND id IN (${ids.map(() => '?').join(', ')})`)
       .all(projectId, ...ids) as unknown as EntryRow[];
     if (!found.length) return null;
     const byId = new Map(found.map((row) => [row.id, row]));
@@ -317,7 +328,7 @@ export class JournalService {
   private recent(projectId: string): EntryRow[] {
     // No entry renders under 16 bytes, so no more than this many can ever fit the cap
     const most = Math.ceil(JOURNAL_HANDOFF_BYTES / 16);
-    return this.sql.prepare(`SELECT * FROM journal_entries WHERE project_id = ? ORDER BY seq DESC LIMIT ${String(most)}`).all(projectId) as unknown as EntryRow[];
+    return this.sql.prepare(`SELECT * FROM journal_entries WHERE project_id = ? AND status <> 'withdrawn' ORDER BY seq DESC LIMIT ${String(most)}`).all(projectId) as unknown as EntryRow[];
   }
 
   /**
@@ -423,7 +434,7 @@ export class JournalService {
         projectId,
         { kind: snap.kind, text: snap.text, itemId: snap.itemId, author: snap.author, documentPath: snap.documentPath, decision },
         false,
-        { status: snap.status, approvals: snap.approvals, approvalsNeeded: snap.approvalsNeeded, createdAt: snap.createdAt },
+        { status: snap.status, approvals: snap.approvals, approvalsNeeded: snap.approvalsNeeded, createdAt: snap.createdAt, withdrawal: snap.withdrawal },
       );
       const entry = this.find(id);
       if (!entry) throw new Error('the journal entry was not persisted');
@@ -439,12 +450,20 @@ export class JournalService {
       approvals: JSON.stringify(snap.approvals),
       approvals_needed: snap.approvalsNeeded,
       item_id: snap.itemId,
+      withdrawal: snap.withdrawal ? JSON.stringify(snap.withdrawal) : null,
     };
-    const same = row.status === next.status && row.decision === next.decision && row.supersedes === next.supersedes && row.approvals === next.approvals && row.approvals_needed === next.approvals_needed && row.item_id === next.item_id;
+    const same =
+      row.status === next.status &&
+      row.decision === next.decision &&
+      row.supersedes === next.supersedes &&
+      row.approvals === next.approvals &&
+      row.approvals_needed === next.approvals_needed &&
+      row.item_id === next.item_id &&
+      row.withdrawal === next.withdrawal;
     if (!same) {
       this.sql
-        .prepare('UPDATE journal_entries SET status = ?, decision = ?, supersedes = ?, approvals = ?, approvals_needed = ?, item_id = ? WHERE id = ?')
-        .run(next.status, next.decision, next.supersedes, next.approvals, next.approvals_needed, next.item_id, entryId);
+        .prepare('UPDATE journal_entries SET status = ?, decision = ?, supersedes = ?, approvals = ?, approvals_needed = ?, item_id = ?, withdrawal = ? WHERE id = ?')
+        .run(next.status, next.decision, next.supersedes, next.approvals, next.approvals_needed, next.item_id, next.withdrawal, entryId);
     }
     const entry = this.find(entryId);
     if (!entry) throw new Error('the journal entry is gone');
@@ -571,15 +590,15 @@ export class JournalService {
     projectId: string,
     input: JournalWrite,
     ignoreDuplicate: boolean,
-    state: { status: JournalEntryStatus; approvals: JournalApproval[]; approvalsNeeded: number; createdAt?: string } = { status: 'approved', approvals: [], approvalsNeeded: 0 },
+    state: { status: JournalEntryStatus; approvals: JournalApproval[]; approvalsNeeded: number; createdAt?: string; withdrawal?: JournalApproval | null } = { status: 'approved', approvals: [], approvalsNeeded: 0 },
   ): boolean {
     const decision = input.decision ?? null;
     const result = this.sql
       .prepare(
         `INSERT ${ignoreDuplicate ? 'OR IGNORE ' : ''}INTO journal_entries (id, project_id, kind, text, item_id, author_kind, author_role,
            approved_by_kind, approved_by_role, proposal_id, document_path, sources, created_at,
-           status, decision, supersedes, approvals, approvals_needed, author_person)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           status, decision, supersedes, approvals, approvals_needed, author_person, withdrawal)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -601,6 +620,7 @@ export class JournalService {
         JSON.stringify(state.approvals),
         state.approvalsNeeded,
         input.author.person ?? null,
+        state.withdrawal ? JSON.stringify(state.withdrawal) : null,
       );
     return Number(result.changes) > 0;
   }
@@ -630,6 +650,9 @@ export class JournalService {
       approvalsNeeded: row.approvals_needed,
       // This person's approval carries no `person`: it is theirs
       mayApprove: Boolean(policy && !policy.refusal && policy.approver && sharedId && !approvals.some((a) => a.by.kind === 'person' && !a.by.person)),
+      // Anyone who writes the project's memory may withdraw a proposal: the rule's approvers are not asked
+      mayWithdraw: Boolean(policy && !policy.refusal && sharedId),
+      withdrawal: status === 'withdrawn' ? approvalOf(row.withdrawal) : null,
       sharedId,
     };
   }
@@ -638,7 +661,7 @@ export class JournalService {
   private decisionFrom(row: EntryRow): JournalDecision {
     const stored = parseDecision(row.decision) ?? decisionOfText(row.text);
     const by = this.sql
-      .prepare("SELECT id FROM journal_entries WHERE supersedes = ? AND kind = 'decision' AND status <> 'proposed' ORDER BY seq")
+      .prepare("SELECT id FROM journal_entries WHERE supersedes = ? AND kind = 'decision' AND status NOT IN ('proposed', 'withdrawn') ORDER BY seq")
       .all(row.id) as unknown as Array<{ id: string }>;
     return { ...stored, supersededBy: by.map((r) => r.id) };
   }
@@ -655,6 +678,7 @@ export class JournalService {
       ...(entry.author.person ? ['by a teammate'] : []),
       ...(entry.status === 'proposed' ? ['proposed, not binding yet'] : []),
       ...(entry.status === 'superseded' ? ['superseded: do not act on it'] : []),
+      ...(entry.status === 'withdrawn' ? ['withdrawn: never binding'] : []),
     ];
     const who = marks.length ? ` (${marks.join('; ')})` : '';
     const doc = entry.documentPath ? ` [${entry.documentPath}]` : '';
@@ -736,6 +760,18 @@ function sourcesOf(json: string): WorkItemSource[] {
 
 function statusOf(value: string): JournalEntryStatus {
   return STATUSES[value as JournalEntryStatus] ? (value as JournalEntryStatus) : 'approved';
+}
+
+/** The one approval-shaped record a column holds (who withdrew an entry, when), or null */
+function approvalOf(json: string | null): JournalApproval | null {
+  if (!json) return null;
+  try {
+    const a = JSON.parse(json) as unknown;
+    if (!isRecord(a) || !isRecord(a.by) || typeof a.at !== 'string') return null;
+    return { by: actorOf(typeof a.by.kind === 'string' ? a.by.kind : null, null, typeof a.by.person === 'string' ? a.by.person : null), at: a.at };
+  } catch {
+    return null;
+  }
 }
 
 function approvalsOf(json: string): JournalApproval[] {

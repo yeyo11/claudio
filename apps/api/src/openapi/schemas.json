@@ -4768,6 +4768,10 @@
       "noPlacement": {
         "type": "boolean",
         "description": "Launched by a chat's token or by another device through the gateway: none of its tasks is ever placed on another device, and it may pin none (docs/mesh-placement.md)"
+      },
+      "placement": {
+        "$ref": "#/components/schemas/OrchestrationPlacementMode",
+        "description": "The launch's choice of where its tasks may run; absent follows this device's placement setting"
       }
     },
     "required": [
@@ -6691,6 +6695,14 @@
     ],
     "description": "An orchestration that another of the person's devices placed here: one task, run for that device"
   },
+  "OrchestrationPlacementMode": {
+    "type": "string",
+    "enum": [
+      "here",
+      "devices"
+    ],
+    "description": "The launch form's switch: \"Only here\" or \"On my devices\""
+  },
   "OrchestrationSummary": {
     "type": "object",
     "properties": {
@@ -6924,6 +6936,10 @@
       "noPlacement": {
         "type": "boolean",
         "description": "Launched by a chat's token or by another device through the gateway: none of its tasks is ever placed on another device, and it may pin none (docs/mesh-placement.md)"
+      },
+      "placement": {
+        "$ref": "#/components/schemas/OrchestrationPlacementMode",
+        "description": "The launch's choice of where its tasks may run; absent follows this device's placement setting"
       },
       "tasks": {
         "type": "array",
@@ -7358,6 +7374,10 @@
       "guards": {
         "$ref": "#/components/schemas/GuardOverride",
         "description": "Guard override for this graph's runs; kept by templates, relaunch and resume. Absent inherits the global settings"
+      },
+      "placement": {
+        "$ref": "#/components/schemas/OrchestrationPlacementMode",
+        "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
       },
       "tasks": {
         "type": "array",
@@ -8450,9 +8470,10 @@
     "enum": [
       "proposed",
       "approved",
-      "superseded"
+      "superseded",
+      "withdrawn"
     ],
-    "description": "Whether an entry binds (docs/mesh-shared-memory.md): `proposed`, a decision or a memory entry of a shared project that still waits for the approvals its approval rule asks for; `approved`, binding (every entry of a project that is not shared, every note); `superseded`, a decision an approved one replaced, still searchable but ranked down and marked."
+    "description": "Whether an entry binds (docs/mesh-shared-memory.md): `proposed`, a decision or a memory entry of a shared project that still waits for the approvals its approval rule asks for; `approved`, binding (every entry of a project that is not shared, every note); `superseded`, a decision an approved one replaced, still searchable but ranked down and marked; `withdrawn`, a proposal a member with write access withdrew before it bound (`POST /journal/:entryId/withdraw`): it never binds, and stays as a record."
   },
   "MemoryEntry": {
     "type": "object",
@@ -21606,6 +21627,10 @@
             "$ref": "#/components/schemas/GuardOverride",
             "description": "Guard override for this graph's runs; kept by templates, relaunch and resume. Absent inherits the global settings"
           },
+          "placement": {
+            "$ref": "#/components/schemas/OrchestrationPlacementMode",
+            "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -24000,20 +24025,48 @@
           "null"
         ],
         "description": "Opaque: pass as `cursor` for the next page; null on the last"
+      },
+      "snoozed": {
+        "type": "number",
+        "description": "Entries this person snoozed that are still snoozed, left out of `entries` and `total`"
       }
     },
     "required": [
       "entries",
       "total",
-      "nextCursor"
+      "nextCursor",
+      "snoozed"
     ],
     "description": "`GET /for-you`: what waits for the person across every project, shared or not, a page at a time"
   },
   "ForYouEntry": {
     "type": "object",
     "properties": {
+      "key": {
+        "type": "string",
+        "description": "What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, or `entry:<journalEntryId>` for a proposed decision this person may approve (reason `approve`)"
+      },
       "item": {
-        "$ref": "#/components/schemas/WorkItem"
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItem"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The work item; null for a decision to approve"
+      },
+      "entry": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JournalEntry"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The proposed journal entry (reason `approve`); null for a work item"
       },
       "projectName": {
         "type": "string"
@@ -24035,7 +24088,9 @@
       }
     },
     "required": [
+      "key",
       "item",
+      "entry",
       "projectName",
       "shared",
       "reasons",
@@ -24872,6 +24927,258 @@
     ],
     "description": "Why a call to a code host did not do what was asked: one taxonomy for every phase. The web words each code; the host's first line travels beside it as the detail."
   },
+  "JournalEntry": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/JournalEntryKind"
+      },
+      "text": {
+        "type": "string",
+        "description": "Markdown; for `closed`, the item's title as it was"
+      },
+      "itemId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "item": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemRef"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Filled in when read; null when there is no item or it is gone"
+      },
+      "author": {
+        "$ref": "#/components/schemas/WorkItemActor",
+        "description": "Who wrote or proposed it: the person, or the agent and its role"
+      },
+      "approvedBy": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkItemActor"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Who approved it: the move to `done` for `closed`, the proposal for `memory`; null for what a person wrote"
+      },
+      "proposalId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The proposal it came from"
+      },
+      "documentPath": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A document it refers to (an architecture decision), relative to the project"
+      },
+      "sources": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkItemSource"
+        },
+        "description": "For `closed`: the chats and orchestration tasks that worked on the item"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/JournalEntryStatus"
+      },
+      "decision": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JournalDecision"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "A decision's structure; null for any other kind"
+      },
+      "approvals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/JournalApproval"
+        },
+        "description": "In a shared project, who approved a decision or a memory entry, oldest first"
+      },
+      "approvalsNeeded": {
+        "type": "number",
+        "description": "Approvals it needs before it binds; 0 when it needs none (a note, a closed item, a project that is not shared)"
+      },
+      "mayApprove": {
+        "type": "boolean",
+        "description": "Whether this person may approve it now: it is proposed, they are an approver and have not approved it yet"
+      },
+      "mayWithdraw": {
+        "type": "boolean",
+        "description": "Whether this person may withdraw it now: it is a proposal of a shared project and they are a member with write access"
+      },
+      "withdrawal": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JournalApproval"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Who withdrew it and when; null unless `withdrawn`"
+      },
+      "sharedId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "In a shared project, the entry's id in the shared log, the same on every member's device; null for an entry that stays on this device (a closed item, which each device writes when the item reaches done)"
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "kind",
+      "text",
+      "itemId",
+      "item",
+      "author",
+      "approvedBy",
+      "proposalId",
+      "documentPath",
+      "sources",
+      "createdAt",
+      "status",
+      "decision",
+      "approvals",
+      "approvalsNeeded",
+      "mayApprove",
+      "mayWithdraw",
+      "withdrawal",
+      "sharedId"
+    ],
+    "description": "One entry of a project's journal, Claudio's own record of decisions and closed items. The newest are handed to every flow run with `--append-system-prompt`."
+  },
+  "JournalDecision": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "context": {
+        "type": "string",
+        "description": "Why it came up"
+      },
+      "decided": {
+        "type": "string",
+        "description": "What was decided"
+      },
+      "rejected": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/JournalRejectedOption"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Other work items it is about, besides `itemId`: those that are here"
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Chats it came from: ids of the device that wrote it"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Files it is about, relative to the project"
+      },
+      "supersedes": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The decision it replaces"
+      },
+      "supersededBy": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The approved decisions that replaced it"
+      }
+    },
+    "required": [
+      "title",
+      "context",
+      "decided",
+      "rejected",
+      "items",
+      "chats",
+      "files",
+      "supersedes",
+      "supersededBy"
+    ],
+    "description": "A decision's structure (plan §6.2); `JournalEntry.text` is it written out"
+  },
+  "JournalRejectedOption": {
+    "type": "object",
+    "properties": {
+      "option": {
+        "type": "string"
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "option",
+      "why"
+    ],
+    "description": "An option a decision weighed and rejected, and why"
+  },
+  "JournalApproval": {
+    "type": "object",
+    "properties": {
+      "by": {
+        "$ref": "#/components/schemas/WorkItemActor"
+      },
+      "at": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "by",
+      "at"
+    ],
+    "description": "One approval of an entry: who gave it and when"
+  },
   "ForYouReason": {
     "anyOf": [
       {
@@ -24949,9 +25256,63 @@
           "by",
           "at"
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "approve"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entryId",
+          "at"
+        ]
       }
     ],
-    "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`."
+    "description": "Why an item is in *For you*:\n- `assigned`: the person is one of its assignees and it is not done;\n- `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);\n- `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;\n- `mention`: a comment someone else (or an agent) wrote names them with `@`;\n- `approve`: a proposed decision or memory entry of a shared project that this person may approve."
+  },
+  "SnoozeForYouRequest": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "description": "The entry's `key`"
+      },
+      "until": {
+        "type": "string",
+        "description": "ISO time in the future, at most 90 days ahead"
+      }
+    },
+    "required": [
+      "key",
+      "until"
+    ],
+    "description": "`POST /for-you/snooze`: hide an entry of *For you* from this person until a time"
+  },
+  "ForYouSnooze": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "until": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "key",
+      "until"
+    ],
+    "description": "A snooze, as `POST /for-you/snooze` answers it"
   },
   "SharedProjectInvites": {
     "type": "object",
@@ -31685,241 +32046,6 @@
     ],
     "description": "`GET /projects/:id/journal?limit=&before=`, newest first."
   },
-  "JournalEntry": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "projectId": {
-        "type": "string"
-      },
-      "kind": {
-        "$ref": "#/components/schemas/JournalEntryKind"
-      },
-      "text": {
-        "type": "string",
-        "description": "Markdown; for `closed`, the item's title as it was"
-      },
-      "itemId": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "item": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemRef"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Filled in when read; null when there is no item or it is gone"
-      },
-      "author": {
-        "$ref": "#/components/schemas/WorkItemActor",
-        "description": "Who wrote or proposed it: the person, or the agent and its role"
-      },
-      "approvedBy": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/WorkItemActor"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Who approved it: the move to `done` for `closed`, the proposal for `memory`; null for what a person wrote"
-      },
-      "proposalId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The proposal it came from"
-      },
-      "documentPath": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "A document it refers to (an architecture decision), relative to the project"
-      },
-      "sources": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/WorkItemSource"
-        },
-        "description": "For `closed`: the chats and orchestration tasks that worked on the item"
-      },
-      "createdAt": {
-        "type": "string"
-      },
-      "status": {
-        "$ref": "#/components/schemas/JournalEntryStatus"
-      },
-      "decision": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/JournalDecision"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "A decision's structure; null for any other kind"
-      },
-      "approvals": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/JournalApproval"
-        },
-        "description": "In a shared project, who approved a decision or a memory entry, oldest first"
-      },
-      "approvalsNeeded": {
-        "type": "number",
-        "description": "Approvals it needs before it binds; 0 when it needs none (a note, a closed item, a project that is not shared)"
-      },
-      "mayApprove": {
-        "type": "boolean",
-        "description": "Whether this person may approve it now: it is proposed, they are an approver and have not approved it yet"
-      },
-      "sharedId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "In a shared project, the entry's id in the shared log, the same on every member's device; null for an entry that stays on this device (a closed item, which each device writes when the item reaches done)"
-      }
-    },
-    "required": [
-      "id",
-      "projectId",
-      "kind",
-      "text",
-      "itemId",
-      "item",
-      "author",
-      "approvedBy",
-      "proposalId",
-      "documentPath",
-      "sources",
-      "createdAt",
-      "status",
-      "decision",
-      "approvals",
-      "approvalsNeeded",
-      "mayApprove",
-      "sharedId"
-    ],
-    "description": "One entry of a project's journal, Claudio's own record of decisions and closed items. The newest are handed to every flow run with `--append-system-prompt`."
-  },
-  "JournalDecision": {
-    "type": "object",
-    "properties": {
-      "title": {
-        "type": "string"
-      },
-      "context": {
-        "type": "string",
-        "description": "Why it came up"
-      },
-      "decided": {
-        "type": "string",
-        "description": "What was decided"
-      },
-      "rejected": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/JournalRejectedOption"
-        }
-      },
-      "items": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "Other work items it is about, besides `itemId`: those that are here"
-      },
-      "chats": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "Chats it came from: ids of the device that wrote it"
-      },
-      "files": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "Files it is about, relative to the project"
-      },
-      "supersedes": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "The decision it replaces"
-      },
-      "supersededBy": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "The approved decisions that replaced it"
-      }
-    },
-    "required": [
-      "title",
-      "context",
-      "decided",
-      "rejected",
-      "items",
-      "chats",
-      "files",
-      "supersedes",
-      "supersededBy"
-    ],
-    "description": "A decision's structure (plan §6.2); `JournalEntry.text` is it written out"
-  },
-  "JournalRejectedOption": {
-    "type": "object",
-    "properties": {
-      "option": {
-        "type": "string"
-      },
-      "why": {
-        "type": [
-          "string",
-          "null"
-        ]
-      }
-    },
-    "required": [
-      "option",
-      "why"
-    ],
-    "description": "An option a decision weighed and rejected, and why"
-  },
-  "JournalApproval": {
-    "type": "object",
-    "properties": {
-      "by": {
-        "$ref": "#/components/schemas/WorkItemActor"
-      },
-      "at": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "by",
-      "at"
-    ],
-    "description": "One approval of an entry: who gave it and when"
-  },
   "CreateJournalEntryRequest": {
     "type": "object",
     "properties": {
@@ -32473,6 +32599,48 @@
       "file": {
         "type": "string",
         "description": "For a `rule` target: the rule file to write instead of the proposed one, when that name is taken by a rule with other paths"
+      },
+      "decision": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A decision's title: its first line when absent"
+          },
+          "context": {
+            "type": "string"
+          },
+          "decided": {
+            "type": "string"
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "option": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "option"
+              ]
+            }
+          },
+          "supersedes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The decision of this project it replaces"
+          }
+        }
       }
     }
   },

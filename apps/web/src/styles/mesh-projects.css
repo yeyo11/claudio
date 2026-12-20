@@ -1,0 +1,610 @@
+/* ==========================================================================
+   The mesh's project screens (decisions 5.x, 7.x and 9.x in docs/design-system/mesh-previews/decisions.md):
+   where a graph's task runs, For you, and a shared project's decisions. Nothing here is an agent
+   working, so no --live, no loop and no energy border: a placed task keeps the board's own rail and
+   spinner. Status colours always sit beside a word and an icon (ok approved, idle waits for a person,
+   warn a device that went off). A device or a person wears its mark's hue, never a status hue.
+   ========================================================================== */
+
+/* ---------- placement: the device a task left for (5.2 A), its why (5.3 B), the pin (5.4 A) ---------- */
+
+.placement-mark {
+  display: inline-flex;
+  /* The row's name comes first: the mark gives way before it does */
+  flex: 0 4 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 18px;
+  max-width: 14em;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.placement-mark.is-pinned {
+  /* The mark, the lock and the two gaps around the name, which may shrink to nothing */
+  min-width: 44px;
+}
+
+/* A phone's one-line task row keeps its width for the task's name: the mark alone, the device's name
+   in its tooltip and in words for a screen reader */
+.task-row.is-summary .placement-mark-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.task-row.is-summary .placement-mark,
+.task-row.is-summary .placement-mark.is-pinned {
+  flex: none;
+}
+
+.placement-mark > svg {
+  flex: none;
+}
+
+.placement-mark-name {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A stage card keeps both names readable (5.2 A): where the card is too narrow for the task's name and
+   the device's side by side, the device and the numbers take the line below */
+.task-row:not(.is-summary) .task-row-head:has(.placement-mark) {
+  flex-wrap: wrap;
+}
+
+.task-row:not(.is-summary) .task-row-head:has(.placement-mark) > .task-row-name {
+  flex: 1 1 12em;
+}
+
+.task-row:not(.is-summary) .placement-mark {
+  flex-shrink: 0;
+  max-width: 10em;
+}
+
+.placement-why-state {
+  margin: 0 0 8px;
+}
+
+.placement-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.placement-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.placement-candidate-name {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placement-candidate-why {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.placement-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.placement-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+/* ---------- For you: rows (7.3 A, 7.4), groups (7.2), the widget (7.1 A) ---------- */
+
+.for-you-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.for-you-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.for-you-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.for-you-group-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.for-you-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+
+.card.for-you-list {
+  gap: 0;
+  overflow: hidden;
+}
+
+.for-you-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 14px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.for-you-row:first-child {
+  border-top: 0;
+}
+
+.for-you-open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 12px 0 12px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.for-you-open:hover {
+  text-decoration: none;
+}
+
+.for-you-open:hover .for-you-title {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.for-you-key {
+  flex: none;
+  min-width: 4.5em;
+  padding-top: 1px;
+}
+
+/* A decision has no key: its title still lines up with the rows around it, unless none of them has one */
+.for-you-list:not(:has(.workitem-key:not(:empty))) .for-you-key {
+  display: none;
+}
+
+.for-you-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.for-you-title {
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+  color: var(--fg);
+}
+
+.for-you-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+/* The tag wraps under the meta rather than squeezing the project's name to nothing */
+.for-you-meta > .ellipsis {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.for-you-shared {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+  color: var(--fg-3);
+}
+
+.for-you-reasons {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* A hint that keeps its room while it is not shown, so the form below does not jump when it appears */
+.field-hint-reserved {
+  visibility: hidden;
+}
+
+.for-you-reasons .badge {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Every reason waits for the person: idle, with its word */
+.for-you-reason {
+  --tone: var(--idle);
+  --tone-soft: var(--idle-soft);
+  color: var(--idle);
+  background: var(--idle-soft);
+  border-color: transparent;
+}
+
+.for-you-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.for-you-chevron {
+  flex: none;
+  align-self: center;
+  margin-right: 4px;
+  color: var(--fg-3);
+}
+
+.for-you-widget .for-you-row {
+  padding-right: 10px;
+}
+
+.for-you-more {
+  align-self: center;
+  margin-top: 12px;
+}
+
+/* A narrow list folds the actions into one trailing sheet button, so a row keeps the height of its text */
+@container (max-width: 560px) {
+  .for-you-open {
+    padding-right: 4px;
+  }
+
+  .for-you-actions .btn {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .for-you-snooze-word {
+    display: none;
+  }
+}
+
+/* ---------- shared memory: the decision card (9.1 C), to approve (9.2 C), replaced (9.3 B) ---------- */
+
+.journal-entry.is-decision {
+  align-items: flex-start;
+}
+
+.journal-entry.is-decision > .history-icon {
+  padding-top: 10px;
+}
+
+.decision-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  font-size: var(--fs-body);
+  color: var(--fg);
+}
+
+/* On a phone the card is the journal card itself, not a card inside it */
+.journal-card.is-decision .decision-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.decision-card.is-proposed {
+  border-color: var(--idle-soft);
+}
+
+.decision-card.is-withdrawn .decision-card-title,
+.decision-card.is-withdrawn .decision-card-text {
+  color: var(--fg-3);
+}
+
+.decision-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.decision-card-top time,
+.decision-author .member-word {
+  flex: none;
+  white-space: nowrap;
+}
+
+.decision-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.decision-card-title {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+
+.decision-card-part {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.decision-card-label {
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  color: var(--fg-2);
+}
+
+.decision-card-text {
+  margin: 0;
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision-more .decision-card-part + .decision-card-part {
+  margin-top: 8px;
+}
+
+.decision-rejected {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.decision-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.decision-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: var(--fw-strong);
+}
+
+.decision-missing {
+  --tone: var(--idle);
+  color: var(--idle);
+  background: var(--idle-soft);
+}
+
+.decision-supersedes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.decision-replaced-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decision-replaced-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* A replaced decision is read, not followed: dimmed in its fold, never struck through */
+.decision-replaced-title {
+  color: var(--fg-3);
+}
+
+.decision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.journal-to-approve {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 4px;
+}
+
+.journal-to-approve.is-phone {
+  padding: 0 0 12px;
+}
+
+.journal-to-approve-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.journal-to-approve-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- writing a decision (9.4) ---------- */
+
+.journal-form-replaces {
+  margin: 0;
+}
+
+.journal-form-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+/* The form grows when "Add structure" opens it: anchored at the top, it grows down instead of jumping */
+.overlay-modal:has(.journal-form) {
+  align-items: flex-start;
+}
+
+.journal-form-add-option,
+.journal-form-structure {
+  align-self: flex-start;
+}
+
+/* ---------- the approval rule (9.5 C), mounted on the Personas tab ---------- */
+
+.approval-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.approval-rule-title {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+.approval-rule-read {
+  margin: 0;
+}
+
+.approval-rule-people {
+  flex-wrap: wrap;
+}
+
+.approval-rule-unmet {
+  margin: 0;
+}
+
+/* Phone: every control reaches 44 px */
+@media (max-width: 900px) {
+  .decision-actions .btn,
+  .journal-form-structure,
+  .journal-form-add-option,
+  .approval-rule-people .chip,
+  .placement-retry-here {
+    min-height: 44px;
+  }
+
+  /* The option across the row, then its reason beside the button that takes the whole line away */
+  .journal-form-option {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .journal-form-option input:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Tasks' four views on a phone (For you joined Board, List and Milestones): each segment as wide as its
+   words, the group scrolling within itself rather than the labels running into each other */
+.workitem-views.is-wide .segment {
+  flex: 1 0 auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+/* The phone's journal is a timeline (9.1 C): a rail down the entries, a dot at each, the decisions' in the accent */
+.journal-cards.is-timeline .journal-card {
+  position: relative;
+  padding-left: 30px;
+}
+
+.journal-cards.is-timeline .journal-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 15px;
+  width: 1px;
+  background: var(--line);
+}
+
+.journal-cards.is-timeline .journal-card::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  left: 12px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--fg-3);
+}
+
+.journal-cards.is-timeline .journal-card.is-decision::after {
+  background: var(--accent);
+}

@@ -5,15 +5,17 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { api, keys, useJournal } from '../../../api';
-import { useConfirm, Dialog } from '@claudio/ui/components/Dialog';
+import { useConfirm } from '@claudio/ui/components/Dialog';
 import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
+import { MemberWord, PersonMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
-import { ErrorBox, Segmented, Skeleton } from '@claudio/ui/components/ui';
+import { ErrorBox, Skeleton } from '@claudio/ui/components/ui';
 import { formatDate, formatDateTime, formatHour, formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { taskPath } from '../../../lib/work-items';
 import { usePersonName } from '../../tasks/item/hooks';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
-import { dayGroups } from './model';
+import { DecisionCard, useActorView } from './DecisionCard';
+import { dayGroups, journalShape } from './model';
 
 const KIND_ICON: Record<JournalEntryKind, LucideIcon> = { closed: Check, decision: GitCommitVertical, memory: BookText, note: StickyNote };
 
@@ -25,20 +27,27 @@ type Say = (key: string, values?: Record<string, string>) => string;
 /** Who wrote an entry and who approved it, in one small line: "Product Owner · from AGN-12 · approved by you". */
 function useCause() {
   const { t } = useTranslation('home');
+  const { t: tp } = useTranslation('primitives');
   const roleName = useRoleName();
+  const view = useActorView();
   const say = t as unknown as Say;
   // `named`: the person is already named beside the line ("Tú"), so "written by you" would say it twice
   return (entry: JournalEntry, named = false): string => {
     const parts: string[] = [];
     if (entry.kind === 'closed') {
-      parts.push(entry.approvedBy?.kind === 'person' || !entry.approvedBy ? say('memoryTab.journal.approvedDone') : say('memoryTab.journal.closedBy'));
+      const by = entry.approvedBy;
+      if (by?.kind === 'person' && by.person) parts.push(named ? say('memoryTab.journal.approvedDoneNamed') : say('memoryTab.journal.approvedDoneBy', { name: view(by).name }));
+      else parts.push(by?.kind === 'person' || !by ? say('memoryTab.journal.approvedDone') : say('memoryTab.journal.closedBy'));
       return parts.join(' · ');
     }
     if (entry.author.kind === 'agent') parts.push(entry.author.role ? roleName(entry.author.role) : say('memoryTab.journal.agent'));
+    // An author with a person id is another member of a shared project: never "you"
+    else if (entry.author.person && !named) parts.push(view(entry.author).name, tp('marks.member'));
     else if ((entry.kind === 'note' || entry.kind === 'decision') && !named) parts.push(say('memoryTab.journal.byYou'));
     if (entry.documentPath) parts.push(entry.documentPath.split('/').pop() ?? entry.documentPath);
     if (entry.item) parts.push(say('memoryTab.journal.fromItem', { key: entry.item.key }));
-    if (entry.approvedBy?.kind === 'person' && entry.author.kind !== 'person') parts.push(say('memoryTab.journal.approvedByYou'));
+    if (entry.approvedBy?.kind === 'person' && entry.author.kind !== 'person')
+      parts.push(entry.approvedBy.person ? say('memoryTab.journal.approvedByName', { name: view(entry.approvedBy).name }) : say('memoryTab.journal.approvedByYou'));
     return parts.join(' · ');
   };
 }
@@ -93,10 +102,21 @@ function DeleteEntry({ entry }: { entry: JournalEntry }) {
 /** Whether a phone's entry is marked as the person's: anything no role wrote. */
 const byPerson = (entry: JournalEntry): boolean => !(entry.author.kind === 'agent' && entry.author.role);
 
-/** The mark of who wrote an entry on a phone: the role, or the person with "You" beside, as the reference writes it. */
+/** The mark of who wrote an entry on a phone: the role, another member by name, or the person with "You" beside, as the reference writes it. */
 function Author({ entry, person }: { entry: JournalEntry; person: string }) {
   const { t } = useTranslation('home');
+  // A closed item is marked by whoever approved it: its author is Claudio itself
+  const approver = entry.kind === 'closed' && entry.approvedBy?.kind === 'person' && entry.approvedBy.person ? entry.approvedBy : null;
+  const view = useActorView()(approver ?? entry.author);
   if (entry.author.kind === 'agent' && entry.author.role) return <RoleAvatar role={entry.author.role} size="sm" />;
+  if (view.member)
+    return (
+      <>
+        <PersonMark person={view.person ?? ''} name={view.name} size={22} />
+        <span className="journal-card-you">{view.name}</span>
+        <MemberWord />
+      </>
+    );
   return (
     <>
       <Monogram name={person} size={22} />
@@ -109,15 +129,18 @@ function Author({ entry, person }: { entry: JournalEntry; person: string }) {
  * The project journal (decision 32): decisions taken and items closed, newest first, grouped by
  * day. The newest of it is handed to every flow run; the header says how much.
  */
-export function Journal({ projectId, phone = false }: { projectId: string; phone?: boolean }) {
-  const { t } = useTranslation('home');
+export function Journal({ projectId, phone = false, onSupersede }: { projectId: string; phone?: boolean; onSupersede?: (entry: JournalEntry) => void }) {
+  const { t } = useTranslation(['home', 'mesh']);
   const [limit, setLimit] = useState(PAGE);
   const journal = useJournal(projectId, { limit });
   const cause = useCause();
   const person = usePersonName();
   const page = journal.data;
   // Newest first by when it happened: an entry written late about an earlier day still sorts by its day
-  const groups = dayGroups([...(page?.entries ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), new Date());
+  const sorted = [...(page?.entries ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // What waits for approvals is read above the timeline, and a replaced decision under its replacement
+  const shape = journalShape(sorted);
+  const groups = dayGroups(shape.timeline, new Date());
   const say = t as unknown as Say;
   const dayLabel = (day: string) => (day === 'today' ? t('memoryTab.journal.today') : day === 'yesterday' ? t('memoryTab.journal.yesterday') : formatDate(day));
 
@@ -131,15 +154,20 @@ export function Journal({ projectId, phone = false }: { projectId: string; phone
     <Skeleton rows={4} height={16} />
   ) : journal.error ? (
     <ErrorBox error={journal.error} />
-  ) : groups.length === 0 ? (
+  ) : groups.length === 0 && shape.proposed.length === 0 ? (
     <p className="small muted memory-none">{t('memoryTab.journal.none')}</p>
   ) : phone ? (
     <>
       {groups.map((group) => (
         <section key={group.day} className="journal-day">
           <h2 className="section-label">{dayLabel(group.day)}</h2>
-          <ul className="card journal-cards">
-            {group.entries.map((entry) => (
+          <ul className="card journal-cards is-timeline">
+            {group.entries.map((entry) =>
+              entry.kind === 'decision' || entry.status === 'withdrawn' ? (
+                <li key={entry.id} className="journal-card is-decision">
+                  <DecisionCard entry={entry} replaced={shape.replaced.get(entry.id)} onSupersede={onSupersede} compact phoneCard />
+                </li>
+              ) : (
               <li key={entry.id} className="journal-card">
                 <div className="journal-card-top">
                   <span className="badge journal-kind">
@@ -161,7 +189,8 @@ export function Journal({ projectId, phone = false }: { projectId: string; phone
                   <span>{byPerson(entry) ? [cause(entry, true)].filter(Boolean).map((text) => `· ${text}`) : cause(entry)}</span>
                 </div>
               </li>
-            ))}
+              ),
+            )}
           </ul>
         </section>
       ))}
@@ -175,6 +204,21 @@ export function Journal({ projectId, phone = false }: { projectId: string; phone
           <ul className="journal-entries">
             {group.entries.map((entry) => {
               const Icon = KIND_ICON[entry.kind];
+              if (entry.kind === 'decision' || entry.status === 'withdrawn')
+                return (
+                  <li key={entry.id} className="history-entry journal-entry is-decision">
+                    <span className="history-icon" aria-hidden>
+                      <span>
+                        <Icon size={11} strokeWidth={2} />
+                      </span>
+                    </span>
+                    <DecisionCard entry={entry} replaced={shape.replaced.get(entry.id)} onSupersede={onSupersede} className="journal-decision" compact cause={cause(entry)} />
+                    {!entry.sharedId && <DeleteEntry entry={entry} />}
+                    <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
+                      {timeAgo(entry.createdAt)}
+                    </time>
+                  </li>
+                );
               return (
                 <li key={entry.id} className="history-entry journal-entry">
                   <span className="history-icon" aria-hidden>
@@ -186,7 +230,8 @@ export function Journal({ projectId, phone = false }: { projectId: string; phone
                     <EntryText entry={entry} />
                     <span className="history-cause">{cause(entry)}</span>
                   </span>
-                  <DeleteEntry entry={entry} />
+                  {/* A shared entry is in the project's signed log: it is withdrawn there, never deleted here */}
+                  {!entry.sharedId && <DeleteEntry entry={entry} />}
                   <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
                     {timeAgo(entry.createdAt)}
                   </time>
@@ -201,10 +246,12 @@ export function Journal({ projectId, phone = false }: { projectId: string; phone
   );
 
   const total = page?.total ?? 0;
+  const toApprove = shape.proposed.length > 0 && <ToApprove entries={shape.proposed} phone={phone} />;
   if (phone) {
     return (
       <>
         <p className="small muted memory-phone-intro">{t('memoryTab.journal.phoneIntro', { n: formatNumber(page?.handed.entries ?? 0) })}</p>
+        {toApprove}
         {body}
       </>
     );
@@ -216,58 +263,36 @@ export function Journal({ projectId, phone = false }: { projectId: string; phone
         <span className="doc-fill" />
         <span className="small muted tnum">{t('memoryTab.journal.summary', { count: total, n: formatNumber(total) })}</span>
       </div>
+      {toApprove}
       {body}
     </section>
   );
 }
 
-/** "Add to the journal": a decision taken or a note, written by the person. */
-export function AddJournalDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const { t } = useTranslation(['home', 'common']);
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [kind, setKind] = useState<'decision' | 'note'>('decision');
-  const [text, setText] = useState('');
-  const add = useMutation({
-    mutationFn: () => api.addJournalEntry(projectId, { kind, text: text.trim() }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.journal(projectId) });
-      onClose();
-    },
-    onError: (error) => toast.error(t('memoryTab.journal.addFailed'), error),
-  });
+/**
+ * "To approve" (decision 9.2 C): the proposals of a shared project that wait for approvals, above the
+ * timeline, with how many of them wait for this person.
+ */
+function ToApprove({ entries, phone }: { entries: JournalEntry[]; phone: boolean }) {
+  const { t } = useTranslation('mesh');
+  const mine = entries.filter((e) => e.mayApprove).length;
+  // On a phone the journal has no h2 above this, so it is the first heading level
+  const Heading = phone ? 'h2' : 'h3';
   return (
-    <Dialog
-      title={t('memoryTab.journal.addTitle')}
-      onClose={onClose}
-      width={520}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            {t('common:actions.cancel')}
-          </button>
-          <button type="button" className="btn btn-primary" disabled={!text.trim() || add.isPending} onClick={() => add.mutate()}>
-            {t('memoryTab.journal.add')}
-          </button>
-        </>
-      }
-    >
-      <div className="form">
-        <Segmented<'decision' | 'note'>
-          label={t('memoryTab.journal.kindLabel')}
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'decision', label: t('memoryTab.journal.kind.decision') },
-            { value: 'note', label: t('memoryTab.journal.kind.note') },
-          ]}
-        />
-        <label className="field">
-          <span className="field-label">{kind === 'decision' ? t('memoryTab.journal.decisionLabel') : t('memoryTab.journal.noteLabel')}</span>
-          <textarea data-autofocus rows={4} value={text} onChange={(e) => setText(e.target.value)} />
-          <span className="field-hint">{t('memoryTab.journal.addHint')}</span>
-        </label>
-      </div>
-    </Dialog>
+    <section className={`journal-to-approve ${phone ? 'is-phone' : ''}`.trim()} aria-labelledby="journal-to-approve-title">
+      <Heading id="journal-to-approve-title" className="section-label journal-to-approve-label">
+        {t('memory.toApprove')}
+        <span className="doc-fill" />
+        {mine > 0 && <span className="badge badge-idle">{t('memory.waitsForYou', { count: mine, n: formatNumber(mine) })}</span>}
+      </Heading>
+      <ul className="journal-to-approve-list">
+        {entries.map((entry) => (
+          <li key={entry.id}>
+            <DecisionCard entry={entry} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
+

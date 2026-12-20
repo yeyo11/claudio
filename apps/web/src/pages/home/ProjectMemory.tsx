@@ -1,4 +1,4 @@
-import type { Project } from '@claudio/shared';
+import type { JournalEntry, Project } from '@claudio/shared';
 import { ChevronLeft, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -9,7 +9,8 @@ import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { InstructionsTab } from '../config/InstructionsTab';
 import { CliMemoryCard, HandedCard, PhoneCli, useCliMemory } from './memory/Cli';
 import { MemoryFiles } from './memory/Files';
-import { AddJournalDialog, Journal } from './memory/Journal';
+import { Journal } from './memory/Journal';
+import { AddJournalDialog } from './memory/JournalForm';
 import { LessonsCard } from './memory/Lessons';
 import { Proposals, usePendingProposalCount } from './memory/Proposals';
 
@@ -68,6 +69,8 @@ export function ProjectMemory({ project }: { project: Project }) {
   const href = useSectionHref();
   const cli = useCliMemory(project.id);
   const [adding, setAdding] = useState(false);
+  // A binding decision another will replace (decision 9.3): the form opens on it
+  const [replacing, setReplacing] = useState<JournalEntry | null>(null);
   const section = params.get('section');
   const pending = usePendingProposalCount(project.id);
 
@@ -76,7 +79,16 @@ export function ProjectMemory({ project }: { project: Project }) {
   const editorHref = (file?: string) => href(EDITOR, file);
   // The project's override of the `lesson.mine` decision lives in its settings
   const settingsHref = href(null).replace('/?', '/?view=settings&');
-  const dialog = adding && <AddJournalDialog projectId={project.id} onClose={() => setAdding(false)} />;
+  const dialog = (adding || replacing) && (
+    <AddJournalDialog
+      projectId={project.id}
+      supersedes={replacing}
+      onClose={() => {
+        setAdding(false);
+        setReplacing(null);
+      }}
+    />
+  );
 
   if (narrow) {
     const current: PhoneSection = PHONE_SECTIONS.find((s) => s === section) ?? 'proposals';
@@ -114,7 +126,7 @@ export function ProjectMemory({ project }: { project: Project }) {
         {current === 'lessons' && <LessonsCard projectId={project.id} phone settingsHref={settingsHref} />}
         {current === 'journal' && (
           <>
-            <Journal projectId={project.id} phone />
+            <Journal projectId={project.id} phone onSupersede={setReplacing} />
             <button type="button" className="btn btn-block" onClick={() => setAdding(true)}>
               <Plus {...ICON_SM} />
               {t('memoryTab.journal.addButton')}
@@ -141,7 +153,7 @@ export function ProjectMemory({ project }: { project: Project }) {
       <div className="memory-grid">
         <div className="memory-col">
           <Proposals projectId={project.id} />
-          <Journal projectId={project.id} />
+          <Journal projectId={project.id} onSupersede={setReplacing} />
         </div>
         <div className="memory-col">
           <CliMemoryCard cli={cli} editorHref={editorHref} />

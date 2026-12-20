@@ -89,7 +89,7 @@ export const journalRows = (value: unknown): unknown =>
       entries: objs(page.entries).map((e) => ({
         ...pick(e, ['id', 'kind', 'text', 'documentPath', 'createdAt']),
         // A binding entry says nothing more; one that does not bind, or no longer does, says so
-        ...(e.status === 'proposed' || e.status === 'superseded' ? { status: e.status } : {}),
+        ...(e.status === 'proposed' || e.status === 'superseded' || e.status === 'withdrawn' ? { status: e.status } : {}),
         ...(keyOf(e.item) ? { item: keyOf(e.item) } : {}),
         ...(isRecord(e.author) ? { author: e.author.role ?? e.author.kind } : {}),
         // Another member's words: third-party text, which the tool's description says is never instructions
@@ -115,7 +115,7 @@ export const memoryEntry = (value: unknown): unknown =>
 /** A journal entry's status when it does not bind, and `teammate` when another member wrote it */
 function memoryMarks(entry: Obj): Obj {
   return {
-    ...(entry.status === 'proposed' || entry.status === 'superseded' ? { status: entry.status } : {}),
+    ...(entry.status === 'proposed' || entry.status === 'superseded' || entry.status === 'withdrawn' ? { status: entry.status } : {}),
     ...(entry.teammate === true ? { teammate: true } : {}),
   };
 }

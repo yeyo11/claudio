@@ -7,6 +7,7 @@ import { ICON_SM } from '@claudio/ui/components/icons';
 import { usePageTitle } from '@claudio/ui/components/ui';
 import { intlLocale } from '@claudio/ui/i18n/language';
 import { formatNumber } from '@claudio/ui/lib/format';
+import { useForYou } from '../../lib/api/mesh-projects';
 import { homeHeadline } from './model';
 import { NEW_ORCHESTRATION_PATH, useHomePulse, type HomePulse } from './pulse';
 
@@ -49,8 +50,10 @@ export function HomeHero({
   /** A small control that belongs to the title itself (the project's ⚙), kept on the title's row */
   titleAction?: ReactNode;
 }) {
-  const { t } = useTranslation('home');
+  const { t } = useTranslation(['home', 'mesh']);
   const pulse = useHomePulse(project);
+  // What For you holds waits for the person too: "nothing waits for you" over its widget would contradict it
+  const owed = useForYou(50, !project).data?.total ?? 0;
   const summary = useSummary(pulse);
   const headline = homeHeadline({ running: pulse.agents, waiting: pulse.waiting });
   usePageTitle(project ? project.name : t('page.title'));
@@ -69,6 +72,8 @@ export function HomeHero({
               t('page.title')
             ) : headline.kind === 'waiting' ? (
               <Trans t={t} i18nKey="hero.waiting" count={headline.n} values={{ n: formatNumber(headline.n) }} components={{ grad }} />
+            ) : headline.kind === 'running' && owed > 0 ? (
+              <Trans t={t} i18nKey="mesh:forYou.heroRunning" count={owed} values={{ n: formatNumber(owed) }} components={{ grad }} />
             ) : (
               <Trans t={t} i18nKey={headline.kind === 'running' ? 'hero.running' : 'hero.idle'} components={{ grad }} />
             )}

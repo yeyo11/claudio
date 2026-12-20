@@ -167,6 +167,7 @@
     "test/limited-tail.test.ts": 0.5,
     "test/live-chat-guards.test.ts": 5.8,
     "test/live-chat-stream-position.test.ts": 0.5,
+    "test/memory-proposal-decision.test.ts": 1.5,
     "test/memory-proposals-lesson.test.ts": 2.5,
     "test/memory-search.test.ts": 1.4,
     "test/memory.test.ts": 0.6,

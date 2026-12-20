@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-19T22:00:00Z
+updated_at: 2026-12-19T23:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -183,7 +183,21 @@ reasons, newest first, a page at a time (`limit`, default 50, at most 200; `next
 - `review`: it is in review with nothing working on it, in a project of theirs alone or, in a shared
   project, assigned to them;
 - `mention`: a comment by another member or an agent in the last 90 days names them with `@` and
-  their person's name (or its first word), as a whole word in any case.
+  their person's name (or its first word), as a whole word in any case;
+- `approve`: a proposed decision or memory entry of a shared project that this person may approve now
+  ([mesh-shared-memory.md](mesh-shared-memory.md)). Such an entry has `item: null` and carries the
+  journal `entry` (as `GET /projects/:id/journal` reads it); its `at` is when it was written.
+
+Every entry has a `key`: `item:<work item id>` or `entry:<journal entry id>`. Paging runs by `at`, then
+by `key`, and the cursor holds both.
+
+**Snooze.** `POST /for-you/snooze` with `{ key, until }` hides an entry from this person until `until`
+(an ISO time in the future, at most 90 days ahead; `400` otherwise, as for a `key` of another shape);
+`201` for a new snooze, `200` when it moved one. `DELETE /for-you/snooze/:key` undoes it (`204`, even
+when there was nothing). The snoozes are rows of `for_you_snoozes` per person (a device without a
+person keeps its own under `''`), so two people on one device keep theirs. `GET /for-you` leaves out
+what is snoozed to a time still ahead, from `entries` and `total`, and counts it in `snoozed`; a row
+whose time passed is deleted when it is next read. A chat's token is refused, as on `GET /for-you`.
 
 It is read from the rows every time, so it needs no mesh, and an item of a project no longer in
 Claudio is left out.

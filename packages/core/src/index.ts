@@ -75,6 +75,7 @@ import type {
   RelaunchOrchestrationRequest,
   WorkflowDefinition,
   ForYouPage,
+  ForYouSnooze,
   WorkItem,
   WorkItemRef,
   WorkItemCause,
@@ -125,7 +126,7 @@ import { MeshHost } from './mesh-host.ts';
 import { SharedProjects } from './shared-projects.ts';
 import { SharedMemory } from './shared-memory.ts';
 import { IntakeService } from './intake.ts';
-import { forYou } from './for-you.ts';
+import { forYou, snoozeForYou, unsnoozeForYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
 import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
@@ -2522,7 +2523,7 @@ export class Core {
     const hits = result.hits.map((hit) => {
       const mark = hit.ref.startsWith(JOURNAL_REF) ? marks.get(hit.ref.slice(JOURNAL_REF.length)) : undefined;
       if (!mark) return hit;
-      return { ...hit, status: mark.status, teammate: mark.teammate, score: mark.status === 'superseded' ? hit.score * SUPERSEDED_WEIGHT : hit.score };
+      return { ...hit, status: mark.status, teammate: mark.teammate, score: mark.status === 'superseded' || mark.status === 'withdrawn' ? hit.score * SUPERSEDED_WEIGHT : hit.score };
     });
     // Stable: equal scores keep the index's order
     hits.sort((a, b) => b.score - a.score);
@@ -3738,9 +3739,20 @@ export class Core {
           const name = this.mesh.status.identity?.personName?.trim() ?? '';
           return name ? [name, name.split(/\s+/)[0] ?? name] : [];
         },
+        approvals: () => this.journal.awaitingApproval(),
       },
       query,
     );
+  }
+
+  /** `POST /for-you/snooze` */
+  snoozeForYou(body: unknown): { snooze: ForYouSnooze; created: boolean } {
+    return snoozeForYou({ db: this.db, person: () => this.mesh.status.identity?.person ?? null }, body);
+  }
+
+  /** `DELETE /for-you/snooze/:key` */
+  unsnoozeForYou(key: string): void {
+    unsnoozeForYou({ db: this.db, person: () => this.mesh.status.identity?.person ?? null }, key);
   }
 
   async workItemAccess(itemId: string, access: 'read' | 'write'): Promise<WorkItem> {

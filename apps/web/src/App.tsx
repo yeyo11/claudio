@@ -95,6 +95,7 @@ const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry'
 const AssistantPage = lazyPage(() => import('./pages/assistant/Assistant').then((m) => m.AssistantPage));
 const TasksBoard = lazyPage(() => import('./pages/tasks/Board').then((m) => m.Board));
 const Milestones = lazyPage(() => import('./pages/tasks/Milestones').then((m) => m.Milestones));
+const ForYou = lazyPage(() => import('./pages/tasks/ForYou').then((m) => m.ForYou));
 const WorkItemPage = lazyPage(() => import('./pages/tasks/WorkItem').then((m) => m.WorkItemPage));
 const RunWorkflowDialog = lazyPage(
   () => import('./components/RunWorkflowDialog').then((m) => m.RunWorkflowDialog),
@@ -502,6 +503,7 @@ function Shell() {
               <Route path="/projects/:id/assistant" element={<AssistantPage />} />
               <Route path="/tasks" element={<TasksBoard />} />
               <Route path="/tasks/milestones" element={<Milestones />} />
+              <Route path="/tasks/for-you" element={<ForYou />} />
               <Route path="/tasks/:key" element={<WorkItemPage />} />
               <Route path="/tasks/:key/changes" element={<WorkItemChangesReview />} />
               <Route path="/orchestration" element={<Orchestration />} />

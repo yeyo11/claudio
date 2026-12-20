@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Core } from '@claudio/core';
-import type { ForYouPage, JoinSharedProjectResult, SharedProject, SharedProjectApproval, SharedProjectIntake, SharedProjectInvite, SharedProjectInvites, SharedProjectTicket, SharedProjectView } from '@claudio/shared';
+import type { ForYouPage, ForYouSnooze, JoinSharedProjectResult, SharedProject, SharedProjectApproval, SharedProjectIntake, SharedProjectInvite, SharedProjectInvites, SharedProjectTicket, SharedProjectView, SnoozeForYouRequest } from '@claudio/shared';
 import { meshErrors } from './me.ts';
 
 /*
@@ -68,4 +68,16 @@ export const sharedProjectRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
 
   // For you: across every project, shared or not
   app.get<{ Querystring: { limit?: string; cursor?: string } }>('/for-you', (req): ForYouPage => core.forYou(req.query));
+
+  // Hide an entry from this person until a time; the delete is the undo
+  app.post<{ Body: SnoozeForYouRequest }>('/for-you/snooze', (req, reply): ForYouSnooze => {
+    const { snooze, created } = core.snoozeForYou(req.body);
+    void reply.status(created ? 201 : 200);
+    return snooze;
+  });
+
+  app.delete<{ Params: { key: string } }>('/for-you/snooze/:key', (req, reply) => {
+    core.unsnoozeForYou(req.params.key);
+    return reply.status(204).send();
+  });
 };

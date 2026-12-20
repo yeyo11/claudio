@@ -206,6 +206,7 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
         9 => AppendReq::Intake { mode: ["manual", "flow"][rng.below(2)].into(), agent: None, device: None },
         10 => match decisions.get(rng.below(decisions.len().max(1))) {
             Some(d) if rng.chance(50) => AppendReq::EntryApprove { entry: d.clone() },
+            Some(d) if rng.chance(30) => AppendReq::EntryWithdraw { entry: d.clone() },
             Some(d) => AppendReq::EntryCreate {
                 fields: fields(
                     json!({"kind": "decision", "title": format!("d{}", rng.below(9)), "supersedes": d}),
@@ -227,7 +228,10 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
     // Only the person sets their intake and writes memory: the step does not ask an agent to
     let personal = matches!(
         req,
-        AppendReq::Intake { .. } | AppendReq::EntryCreate { .. } | AppendReq::EntryApprove { .. }
+        AppendReq::Intake { .. }
+            | AppendReq::EntryCreate { .. }
+            | AppendReq::EntryApprove { .. }
+            | AppendReq::EntryWithdraw { .. }
     );
     let chat = if personal { None } else { chat };
     // A move after the item itself is refused by the daemon; so is a move whose `after` is in another column
@@ -237,6 +241,7 @@ fn step(w: &mut World, rng: &mut Rng, d: usize, now: u64) {
         Ok(_) => {}
         Err(e) if e.reason == Some("forbidden") => assert_eq!(d, BEA, "{req:?}"),
         Err(e) if e.reason == Some("not-a-member") => assert_eq!(d, CARL, "{req:?}"),
+        Err(e) if e.reason == Some("not-proposed") => {}
         Err(e) => assert_eq!(e.reason, Some("no-such-item"), "{d} {req:?}: {e:?}"),
     }
 }
@@ -1862,4 +1867,141 @@ fn naming_an_entry_before_the_owners_rules_does_not_bring_the_old_rules_back() {
         .clone();
     let heads = policy["heads"].as_array().unwrap();
     assert!(heads.iter().any(|h| h["device"] == json!(carl.device) && h["seq"] == json!(2)), "{heads:?}");
+}
+
+/// Every replica hears everything the others hold
+fn meet_all(replicas: &mut [Project]) {
+    for _ in 0..2 {
+        let all: Vec<Project> = replicas.to_vec();
+        for to in replicas.iter_mut() {
+            for other in &all {
+                sync(other, to);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_withdrawal_counts_only_before_the_approvals_that_bind_and_every_order_agrees() {
+    let mut rng = Rng(41);
+    let mut w = world(&mut rng);
+    let (owner, ana, bea, carl) = (&w.devices[OWNER_A], &w.devices[2], &w.devices[BEA], &w.devices[CARL]);
+    // Two approvals needed, so what Ana writes stays a proposal until the owner approves it
+    w.replicas[OWNER_A]
+        .append_local(owner, vec![approval_req("members", &[], Some(2))], None, 11_000)
+        .unwrap();
+    meet_all(&mut w.replicas);
+    let (out, _) = w.replicas[2]
+        .append_local(
+            ana,
+            vec![
+                entry_req(json!({"kind": "decision", "title": "approved first"})),
+                entry_req(json!({"kind": "decision", "title": "withdrawn first"})),
+                entry_req(json!({"kind": "decision", "title": "left proposed"})),
+                entry_req(json!({"kind": "note", "text": "a note"})),
+            ],
+            None,
+            12_000,
+        )
+        .unwrap();
+    let ids: Vec<String> = out.iter().map(|o| o["entry"].as_str().unwrap().to_string()).collect();
+    let (d1, d2, d3, note) = (&ids[0], &ids[1], &ids[2], &ids[3]);
+    meet_all(&mut w.replicas);
+    // A decision that would supersede d1 if it ever bound
+    let (out, _) = w.replicas[2]
+        .append_local(
+            ana,
+            vec![entry_req(json!({"kind": "decision", "title": "reverses the first", "supersedes": d1}))],
+            None,
+            12_500,
+        )
+        .unwrap();
+    let d4 = out[0]["entry"].as_str().unwrap().to_string();
+    meet_all(&mut w.replicas);
+
+    // The owner approves d1 before Carl's withdrawal of it: it binds, the withdrawal is left out
+    w.replicas[OWNER_A]
+        .append_local(owner, vec![AppendReq::EntryApprove { entry: d1.clone() }], None, 13_000)
+        .unwrap();
+    meet_all(&mut w.replicas);
+    let late = w.replicas[CARL]
+        .append_local(carl, vec![AppendReq::EntryWithdraw { entry: d1.clone() }], None, 14_000)
+        .unwrap_err();
+    assert_eq!(late.reason, Some("not-proposed"), "an approved entry cannot be withdrawn");
+    // A device that skips the check: the projection still does not let it undo an approval
+    let forced =
+        raw(&mut w.replicas[CARL], carl, None, Body::EntryWithdraw { entry: H::new(d1.clone()) }, 14_100);
+
+    // The checks before anything is signed
+    let devices = &w.devices;
+    let replicas = &mut w.replicas;
+    let mut refuse = |d: usize, entry: &str, chat: Option<&str>| {
+        replicas[d]
+            .append_local(
+                &devices[d],
+                vec![AppendReq::EntryWithdraw { entry: entry.into() }],
+                chat.map(str::to_string),
+                14_200,
+            )
+            .unwrap_err()
+            .reason
+    };
+    assert_eq!(refuse(BEA, d2, None), Some("forbidden"), "a viewer writes nothing");
+    assert_eq!(refuse(CARL, d2, Some("chat-1")), Some("forbidden"), "never a chat");
+    assert_eq!(refuse(CARL, note, None), Some("bad-params"), "a note is no proposal");
+    assert_eq!(refuse(CARL, &"ab".repeat(32), None), Some("no-such-entry"));
+    // The same ops from a device that skips the checks are kept in the log and left out
+    let viewers =
+        raw(&mut w.replicas[BEA], bea, None, Body::EntryWithdraw { entry: H::new(d2.clone()) }, 14_300);
+    let chats = raw(
+        &mut w.replicas[CARL],
+        carl,
+        Some("chat-1"),
+        Body::EntryWithdraw { entry: H::new(d2.clone()) },
+        14_301,
+    );
+
+    // Carl withdraws d2 and d4; the owner approves d2 afterwards, which no longer counts
+    w.replicas[CARL]
+        .append_local(
+            carl,
+            vec![
+                AppendReq::EntryWithdraw { entry: d2.clone() },
+                AppendReq::EntryWithdraw { entry: d4.clone() },
+            ],
+            None,
+            15_000,
+        )
+        .unwrap();
+    let twice = w.replicas[CARL].append_local(
+        carl,
+        vec![AppendReq::EntryWithdraw { entry: d2.clone() }],
+        None,
+        15_100,
+    );
+    assert_eq!(twice.unwrap_err().reason, Some("not-proposed"), "already withdrawn");
+    let from = w.replicas[CARL].clone();
+    sync(&from, &mut w.replicas[OWNER_A]);
+    w.replicas[OWNER_A]
+        .append_local(owner, vec![AppendReq::EntryApprove { entry: d2.clone() }], None, 16_000)
+        .unwrap();
+    meet_all(&mut w.replicas);
+
+    for p in [delivered_twice(&w, &mut rng), delivered_twice(&w, &mut rng)] {
+        assert_eq!(p.verdict_of(&forced), Verdict::Effective, "a valid op whose effect the clocks decide");
+        assert_eq!(p.verdict_of(&viewers), Verdict::Excluded("viewer"));
+        assert_eq!(p.verdict_of(&chats), Verdict::Excluded("withdrawal-by-a-chat"));
+        let state = p.state_json(None);
+        let first = memory(&state, d1);
+        assert_eq!(first["status"], json!("approved"), "approved before the withdrawal");
+        assert_eq!(first["supersededBy"], json!([]), "a withdrawn decision supersedes nothing");
+        assert_eq!(first["withdrawal"], Value::Null);
+        let second = memory(&state, d2);
+        assert_eq!(second["status"], json!("withdrawn"));
+        assert_eq!(second["withdrawal"]["person"], json!(carl.person));
+        assert_eq!(approvers_of(second), vec![ana.person.clone()], "the approval after it does not count");
+        assert_eq!(memory(&state, &d4)["status"], json!("withdrawn"));
+        assert_eq!(memory(&state, d3)["status"], json!("proposed"));
+        assert_eq!(memory(&state, note)["status"], json!("approved"));
+    }
 }

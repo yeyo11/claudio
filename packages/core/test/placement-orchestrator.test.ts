@@ -10,7 +10,7 @@ import { ChatManager } from '../src/chats.ts';
 import { Db } from '../src/db.ts';
 import { MeshError } from '../src/mesh/protocol.ts';
 import { Orchestrator } from '../src/orchestrator.ts';
-import type { PlacementDecision, TaskPlacer } from '../src/placement/index.ts';
+import type { PlacementDecision, PlaceQuery, TaskPlacer } from '../src/placement/index.ts';
 import { tempConfig } from './helpers.ts';
 
 /*
@@ -37,13 +37,18 @@ function repo(): string {
 /** A placer that would send every task to B, and records what it was asked */
 class RecordingPlacer implements TaskPlacer {
   readonly calls: string[] = [];
+  /** What each decision was asked */
+  readonly queries: PlaceQuery[] = [];
+  /** This device's placement setting */
+  on = true;
   /** What each stop answers, in turn; past the list, it is acknowledged */
   stops: Array<Error | null> = [];
   enabled(): boolean {
-    return true;
+    return this.on;
   }
-  async decide(): Promise<PlacementDecision> {
+  async decide(query: PlaceQuery): Promise<PlacementDecision> {
     this.calls.push('decide');
+    this.queries.push(query);
     return { kind: 'device', device: B, name: 'B', pinned: false, reason: 'test' };
   }
   async start(): Promise<{ status: PlacedTaskStatus; baseCommit: string }> {
@@ -130,6 +135,24 @@ test('a graph a chat or another device launched pins nothing and is never placed
   const done = await settled(orchestrator, launched.id);
   assert.equal(done.status, 'completed', String(done.tasks[0]?.error));
   assert.deepEqual(placer.calls, []);
+  orchestrator.close();
+  db.close();
+});
+
+test("the launch's switch overrides this device's setting for its own tasks: 'here' asks nobody, 'devices' places with the setting off", async () => {
+  const { orchestrator, placer, db, cwd } = rig();
+  const here = orchestrator.create({ ...spec(cwd, [{ id: 't', name: 't', prompt: 'FAKE-WRITE t.txt here' }]), placement: 'here' });
+  assert.equal(here.placement, 'here');
+  assert.equal((await settled(orchestrator, here.id)).status, 'completed');
+  assert.deepEqual(placer.calls, [], "'here' never asks the placer");
+  assert.equal(orchestrator.specOf(here.id).placement, 'here', 'a relaunch keeps the choice');
+
+  placer.on = false;
+  const devices = orchestrator.create({ ...spec(cwd, [{ id: 't', name: 't', prompt: 'FAKE-WRITE t.txt here' }]), placement: 'devices' });
+  await settled(orchestrator, devices.id);
+  assert.equal(placer.queries[0]?.wanted, true, "'devices' asks with the setting off");
+
+  assert.throws(() => orchestrator.create({ ...spec(cwd, [{ id: 't', name: 't', prompt: 'p' }]), placement: 'anywhere' as never }), /placement must be/);
   orchestrator.close();
   db.close();
 });

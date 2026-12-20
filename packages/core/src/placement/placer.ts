@@ -14,6 +14,8 @@ export interface PlaceQuery {
   pinned: string | null;
   /** Merging the task's dependencies left a conflict in its worktree, which a worker here resolves */
   mergePending: boolean;
+  /** The graph's own choice overrides this device's setting: true places even with it off (`placement: devices`) */
+  wanted?: boolean;
 }
 
 export interface RemoteStart {
