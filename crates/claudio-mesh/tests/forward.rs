@@ -770,8 +770,12 @@ fn on_a_relay_path_a_device_silent_for_5_s_stays_online() {
     assert!(still, "offline after 5 s of silence on a relay path");
     std::thread::sleep(SECOND);
     assert!(online(&mut a, &b_id));
+    let seen = a.events.drain(Duration::from_millis(100));
     assert!(
-        a.events.drain(Duration::from_millis(100)).iter().all(|e| e["method"] != json!("presence.offline"))
+        seen.iter().all(|e| e["method"] != json!("presence.offline")),
+        "{seen:?}\nA: {}\nB: {}",
+        a.log(),
+        b.log()
     );
     assert!(a.call("presence.ping", json!({"device": b_id}))["rttMs"].is_number());
 }
