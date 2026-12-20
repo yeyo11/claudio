@@ -10,6 +10,7 @@ import { MemberWord, PersonMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
 import { formatDate, formatDateTime, formatHour, formatList, formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { meshProjectKeys, meshProjectsApi, useMemberName } from '../../../lib/api/mesh-projects';
+import { sharingKeys } from '../../../lib/api/sharing';
 import { usePersonName } from '../../tasks/item/hooks';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
 
@@ -116,7 +117,7 @@ export function useEntryActions(entry: JournalEntry) {
   const settle = () => {
     void queryClient.invalidateQueries({ queryKey: keys.journal(entry.projectId) });
     void queryClient.invalidateQueries({ queryKey: meshProjectKeys.forYou });
-    void queryClient.invalidateQueries({ queryKey: meshProjectKeys.approval(entry.projectId) });
+    void queryClient.invalidateQueries({ queryKey: sharingKeys.approval(entry.projectId) });
   };
   const approve = useMutation({
     mutationFn: () => meshProjectsApi.approveEntry(entry.id),

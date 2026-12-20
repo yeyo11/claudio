@@ -206,7 +206,7 @@ Decided in the mesh design round (decisions 9.1–9.6 of
 [design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the look is in
 [design-system.md](design-system.md), "Where a task runs, For you, and a shared project's decisions".
 Code: `apps/web/src/pages/home/memory/` (`DecisionCard.tsx`, `Journal.tsx`, `JournalForm.tsx`,
-`Proposals.tsx`) and `pages/home/sharing/ApprovalRule.tsx`.
+`Proposals.tsx`) and `pages/home/people/ApprovalRule.tsx`.
 
 - **9.1 C, a timeline.** The journal stays a timeline by day; a decision on it is a card: kind, date,
   author (round mark, "· member" for another person), title, "Decided", a fold with the context and

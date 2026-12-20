@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T01:00:00Z
-updated_at: 2026-12-19T09:00:00Z
+updated_at: 2026-12-20T00:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -181,7 +181,7 @@ needed:
 
 | Method | Route | |
 | --- | --- | --- |
-| GET | `/projects/:id/sharing/trackers` | `SharedTrackerSync`: this device's own `tracker` (configured and switched on, or null), and per tracker the owner's device and person with their names, `me`, `since` and `stale` |
+| GET | `/projects/:id/sharing/trackers` | `SharedTrackerSync`: this device's own `tracker` (configured and switched on, or null), per tracker the owner's device and person with their names, `me`, `since` and `stale`, and `rateLimited`: the issues on the project's items whose last sync failed with `rate-limited`, so the Tracker tab can say the owner's call budget ran out (decision 11.5 B) |
 | POST | `/projects/:id/sharing/trackers/owner` | Takes the sync of this device's tracker: same scope and instance, or anywhere for the shared project's owner. `409 no-tracker`, `409 sync-held` |
 
 Both are class `person` (a chat's token gets `403 chat-forbidden`, the read included), tag

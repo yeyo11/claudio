@@ -55,6 +55,7 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
     ['POST', '/api/chats/nope/mesh/claims/release'],
     ['GET', '/api/chats/nope/mesh/presence'],
     ['GET', '/api/chats/nope/mesh/inbox'],
+    ['GET', '/api/chats/nope/mesh/outbox'],
     ['POST', '/api/chats/nope/mesh/messages'],
     ['POST', '/api/chats/nope/mesh/posts'],
   ] as const) {
@@ -74,6 +75,12 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
   }
 });
 
+test('the chats with messages waiting answer an empty list while the mesh does not run, never 503', async () => {
+  const res = await inject('GET', '/api/mesh/inbox/waiting');
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual(res.json(), { chats: [] });
+});
+
 test("a chat's token is refused the board's live view, the channel and the messages, reads included", async () => {
   const created = await app.inject({ method: 'POST', url: '/api/security/token', payload: '{}', headers: { 'content-type': 'application/json' } });
   const { token } = created.json<{ token: string }>();
@@ -85,6 +92,14 @@ test("a chat's token is refused the board's live view, the channel and the messa
       assert.equal(res.statusCode, 403, path);
       assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', path);
     }
+    // Which chats have messages waiting is the person's, across their chats
+    const waiting = await app.inject({ method: 'GET', url: '/api/mesh/inbox/waiting', headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
+    assert.equal(waiting.statusCode, 403);
+    assert.equal(waiting.json<{ code: string }>().code, 'chat-forbidden');
+    // A chat reads its own outbox only
+    const other = await app.inject({ method: 'GET', url: '/api/chats/chat-8/mesh/outbox', headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
+    assert.equal(other.statusCode, 403);
+    assert.equal(other.json<{ code: string }>().code, 'chat-not-own');
   } finally {
     await app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'none' }), headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` } });
   }
@@ -101,11 +116,11 @@ test('the wake policy takes only the fields it knows, in range, and keeps the re
 test("every coordination route is documented under its tag; the chat's writes take only their fields, and the policy is the person's", () => {
   const docs = ROUTE_DOCS as Record<string, { tags: string[]; access?: string; workFields?: readonly string[] }>;
   const routes = Object.keys(docs).filter((r) => r.includes('/mesh/') || /\/sharing\/(?:wake|live|channel|messages)$/.test(r));
-  assert.equal(routes.length, 12);
+  assert.equal(routes.length, 14);
   for (const route of routes) assert.deepEqual(docs[route]?.tags, ['Mesh coordination'], route);
   for (const route of routes.filter((r) => r.startsWith('POST /chats/'))) {
     assert.equal(docs[route]?.access, 'work', route);
     assert.ok(docs[route]?.workFields?.length, route);
   }
-  for (const route of routes.filter((r) => r.includes('/sharing/'))) assert.equal(docs[route]?.access, 'person', route);
+  for (const route of routes.filter((r) => r.includes('/sharing/') || r === 'GET /mesh/inbox/waiting')) assert.equal(docs[route]?.access, 'person', route);
 });

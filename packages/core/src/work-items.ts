@@ -827,6 +827,12 @@ export class WorkItemService {
     return this.issueRows(itemId).map(issueRefOf);
   }
 
+  /** Issues on the project's items whose last sync failed because the tracker's call budget ran out (`rate-limited`) */
+  rateLimitedIssues(projectId: string): number {
+    const row = this.sql.prepare("SELECT COUNT(*) AS n FROM work_item_issues WHERE project_id = ? AND sync_state = 'failed' AND sync_reason = 'rate-limited'").get(projectId) as { n: number } | undefined;
+    return row?.n ?? 0;
+  }
+
   /** The item an issue of this scope was imported or linked as in a project; null when it is not. The same number in another scope is another issue. */
   findIssue(projectId: string, tracker: TrackerId, scope: string, key: string): { itemId: string; issue: IssueRef } | null {
     const row = this.sql.prepare('SELECT * FROM work_item_issues WHERE project_id = ? AND tracker = ? AND scope = ? AND key = ?').get(projectId, tracker, scope, key) as IssueRow | undefined;

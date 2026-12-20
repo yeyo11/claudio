@@ -17,6 +17,7 @@ import type { LiveSources } from './LiveLine';
 import { foldColumn } from './model';
 import { ColumnRole, useStripRuns } from './team';
 import { useMoveMenu } from './moveMenu';
+import { ClaimLines, useSharedBoard } from './shared';
 import { Assignee, CardContext, CardFacts, EpicProgress, hasFacts } from './WorkItemCard';
 import { WorkItemStrip } from './WorkItemStrip';
 
@@ -49,6 +50,8 @@ export function PhoneBoard({
   const { t } = useTranslation('tasks');
   const runs = useStripRuns();
   const moveEntries = useMoveMenu(columns);
+  // A card of a project that takes no writes now offers no move
+  const readOnly = useSharedBoard().readOnly;
   const byStatus = new Map(columns.map((column) => [column.status, column]));
   // The first column with work in it: an empty Backlog is not where a phone should open
   const first = WORK_ITEM_STATUSES.find((status) => (byStatus.get(status)?.items.length ?? 0) > 0) ?? 'backlog';
@@ -147,7 +150,7 @@ export function PhoneBoard({
                   selection ? (
                     <SelectRow key={item.id} item={item} selection={selection} project={projectNames?.get(item.projectId)} />
                   ) : (
-                    <PhoneRow key={item.id} item={item} project={projectNames?.get(item.projectId)} epic={epics.get(item.id)} live={live} strip={workItemStrip(item, runs)} more={moveEntries(item)} />
+                    <PhoneRow key={item.id} item={item} project={projectNames?.get(item.projectId)} epic={epics.get(item.id)} live={live} strip={workItemStrip(item, runs)} more={readOnly.has(item.projectId) ? undefined : moveEntries(item)} />
                   ),
                 )}
                 {status === 'done' && doneLoading && hidden > 0 ? (
@@ -183,7 +186,7 @@ function PhoneRow({
   epic?: { done: number; total: number } | undefined;
   live: LiveSources;
   strip: ReturnType<typeof workItemStrip>;
-  more: MenuEntry[];
+  more: MenuEntry[] | undefined;
 }) {
   const { t } = useTranslation('tasks');
   const done = item.status === 'done';
@@ -197,7 +200,7 @@ function PhoneRow({
         <WorkItemKey value={item.key} />
         <span className="grow" />
         {!done && <PriorityMark priority={item.priority} />}
-        <MoreActions entries={more} label={t('card.actions', { key: item.key })} title={t('move.title', { key: item.key })} className="workitem-mrow-more" />
+        {more && <MoreActions entries={more} label={t('card.actions', { key: item.key })} title={t('move.title', { key: item.key })} className="workitem-mrow-more" />}
       </div>
       <Link to={taskPath(item.key)} className="workitem-mrow-title">
         {item.title}
@@ -213,6 +216,7 @@ function PhoneRow({
             </div>
           )}
           <WorkItemStrip item={item} strip={strip} sources={live} />
+          <ClaimLines item={item} />
         </>
       )}
     </div>

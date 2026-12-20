@@ -856,6 +856,16 @@
       "others-content": "Relays content other people wrote, as data.",
       "scanned": "Claude Code flagged parts that read like instructions.",
       "marker": "Carries a marker of Claude Code's own."
+    },
+    "mesh": {
+      "onDevice": "From your device {{device}}",
+      "agentOf": "{{agent}}, of {{person}}",
+      "of": "of {{person}}",
+      "queued": "Queued",
+      "queuedOff": "Queued · {{device}} off",
+      "delivered": "Delivered",
+      "otherAgent": "Another agent",
+      "aMember": "A member"
     }
   },
   "system": {

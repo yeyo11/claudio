@@ -28,7 +28,8 @@
     "removeLabel": "Quitar la etiqueta {{label}}",
     "labelPlaceholder": "etiqueta",
     "created": "Creada",
-    "createdBy": "{{when}} · {{who}}"
+    "createdBy": "{{when}} · {{who}}",
+    "noLabels": "Sin etiquetas"
   },
   "actor": {
     "agent": "Agente",
@@ -85,6 +86,7 @@
   },
   "changes": {
     "title": "Cambios en su worktree",
+    "noneReadOnly": "Todavía no ha trabajado nadie en ella en un worktree.",
     "none": "Todavía no ha trabajado nadie en ella en un worktree. «Trabajar en ella» crea uno, en su propia rama.",
     "nothingYet": "Su rama todavía no tiene cambios.",
     "detached": "sin rama",
@@ -117,7 +119,6 @@
     "unassigned": "Responsable quitado",
     "assignedRole": "Asignada a",
     "assignedPerson": "Asignada a",
-    "assignees": "Personas asignadas cambiadas",
     "assigneesCleared": "Personas asignadas quitadas",
     "epic": "Añadida a la épica",
     "epicRemoved": "Sacada de la épica",

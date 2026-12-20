@@ -48,6 +48,7 @@ import { QueuedCards } from '@claudio/chat-ui/composer/QueuedCards';
 import { HISTORY_LIMIT } from '@claudio/chat-ui/composer/history';
 import { useStickToBottom } from '@claudio/chat-ui/composer/stick-to-bottom';
 import { useChatItemLinks, WorkItemPartOf } from './chat/WorkItemLinks';
+import { ChatMeshScope, ClaimChip, PartOfClaim, WaitingMessages, useChatMesh } from './chat/MeshParts';
 
 /** How long the entry a link opened the chat at stays marked */
 const AT_MARK_MS = 2400;
@@ -290,6 +291,8 @@ export function ChatView() {
   const projects = useProjects(false);
   const itemLinks = useChatItemLinks(id);
   const chatProject = chat?.project ?? null;
+  // A chat of a shared project: its mesh messages, claims and waiting inbox (docs/mesh-agent-card.md)
+  const mesh = useChatMesh({ id, project: chatProject });
   const project = chatProject ? projects.data?.find((p) => p.id === chatProject.id) : undefined;
   const { mutate: createTask } = useMutation({
     mutationFn: (text: string) => api.workItemFromMessage(id, { text }),
@@ -392,6 +395,7 @@ export function ChatView() {
 
   return (
     <AgentScope chat={chat}>
+    <ChatMeshScope mesh={mesh}>
     <ContextControlProvider chat={chat}>
     <div className={`run-layout ${inspector.rail ? 'has-inspector' : ''}`.trim()}>
       <section className="run-main" aria-label={t('view.conversation')}>
@@ -419,7 +423,7 @@ export function ChatView() {
         )}
         {chat.orchestration && <PartOf link={chat.orchestration} />}
         {itemLinks.map((link) => (
-          <WorkItemPartOf key={link.item.id} link={link} chatId={chat.id} />
+          <WorkItemPartOf key={link.item.id} link={link} chatId={chat.id} aside={<PartOfClaim mesh={mesh} itemId={link.item.id} />} />
         ))}
         <FindBar find={find} />
 
@@ -493,6 +497,7 @@ export function ChatView() {
 
         {children && <LiveBranches branches={children} alive={chat.alive} onOpen={openBranch} />}
         {chat.alive && <ScheduledTurns chatId={chat.id} fires={chat.scheduled} />}
+        <WaitingMessages mesh={mesh} />
         {composer === 'fork' && (
           <div className="chat-fork" role="group" aria-label={t('chat:sessionView.continueCopy')}>
             <div className="chat-fork-head">
@@ -554,6 +559,7 @@ export function ChatView() {
               if (sent.receipt) queueMessage(sent.receipt, sent.text, sent.attachments);
             }}
             interrupt={composer === 'send' ? { run: () => interruptChat(), pending: interrupting } : undefined}
+            statusExtra={<ClaimChip mesh={mesh} items={itemLinks.map((link) => link.item)} />}
           />
         )}
       </section>
@@ -561,6 +567,7 @@ export function ChatView() {
       <Inspector chat={chat} entries={transcript.items} state={inspector} />
     </div>
     </ContextControlProvider>
+    </ChatMeshScope>
     </AgentScope>
   );
 }

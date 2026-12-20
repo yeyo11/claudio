@@ -321,6 +321,12 @@ One word each; never a second translation.
 | Propose / approve / withdraw (a decision of a shared project) | Proponer / Aprobar / Retirar; never "rechazar" for withdrawing |
 | Supersede (a decision replacing another) | Sustituir: "Sustituye a 1 decisión anterior", "Sustituida el 19 dic" |
 | Approval rule | Regla de aprobación: "Aprobación de decisiones", "Aprobaciones necesarias" |
+| My intake (what my Claudio does with an item assigned to me) | Mi entrada: "A mano", "Con el flujo", "Con un agente" |
+| Shared with others (the board's filter) | Compartidos con otros; "compartido" on a card |
+| Online / offline (a person's presence) | En línea / sin conexión |
+| Tracker sync (which member's device syncs a tracker) | Sincronización de trackers: "Sincroniza Ana · PC-Rati"; "Encargarme yo de la sincronización" |
+| Not heard from (a stale sync owner) | Sin noticias: "sin noticias desde hace 26 h" |
+| Call limit (a tracker's rate limit) | Límite de llamadas |
 
 ## Status names
 

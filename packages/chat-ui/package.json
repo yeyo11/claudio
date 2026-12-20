@@ -29,6 +29,7 @@
     "./lib/context": "./src/lib/context.tsx",
     "./lib/edit-chips": "./src/lib/edit-chips.ts",
     "./lib/liveness": "./src/lib/liveness.ts",
+    "./lib/mesh-messages": "./src/lib/mesh-messages.ts",
     "./lib/permission-param": "./src/lib/permission-param.ts",
     "./lib/smooth-text": "./src/lib/smooth-text.ts",
     "./lib/tool-risk-tag": "./src/lib/tool-risk-tag.ts",

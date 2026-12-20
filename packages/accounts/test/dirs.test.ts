@@ -144,11 +144,15 @@ describe('the store keeps the links in sync', () => {
     writeFileSync(join(dataDir, 'accounts.json'), JSON.stringify(stored));
 
     const second = store(defaultDir, dataDir);
-    await new Promise((r) => setTimeout(r, 50));
+    // The store writes the record in the background, and nothing awaits it: wait for the file, not a fixed time
+    const recorded = (): boolean => {
+      const { accounts } = JSON.parse(readFileSync(join(dataDir, 'accounts.json'), 'utf8')) as { accounts: { links: string[] }[] };
+      return accounts[0]?.links.includes('CLAUDE.md') ?? false;
+    };
+    for (let waited = 0; !recorded() && waited < 10_000; waited += 20) await new Promise((r) => setTimeout(r, 20));
     const dir = second.ref(a.id).dir;
     assert.ok(isLink(join(dir, 'agents')), 'the missing link is made at start-up');
-    const after = JSON.parse(readFileSync(join(dataDir, 'accounts.json'), 'utf8')) as { accounts: { links: string[] }[] };
-    assert.ok(after.accounts[0]?.links.includes('CLAUDE.md'), 'the hand-made link is recorded');
+    assert.ok(recorded(), 'the hand-made link is recorded');
   });
 
   it('says once that a real file is in the way, and leaves it', async () => {

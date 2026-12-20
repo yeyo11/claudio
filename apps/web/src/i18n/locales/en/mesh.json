@@ -169,31 +169,5 @@
       "addStructure": "Add structure",
       "proposeHint": "Markdown. It binds once the project's approval rule is met."
     }
-  },
-  "approvalRule": {
-    "title": "Approval of decisions",
-    "who": "Who approves decisions",
-    "members": "The members",
-    "owner": "Only me",
-    "people": "Some people",
-    "pickPeople": "People who approve, besides you",
-    "noOthers": "No other member writes in this project yet.",
-    "required": "Approvals needed",
-    "requiredHint_one": "Of {{n}} member who can approve",
-    "requiredHint_other": "Of {{n}} members who can approve",
-    "unmet_one": "Only {{n}} member can approve: decisions will stay proposed until more can.",
-    "unmet_other": "Only {{n}} members can approve: decisions will stay proposed until more can.",
-    "waiting_one": "{{n}} decision waits for approvals.",
-    "waiting_other": "{{n}} decisions wait for approvals.",
-    "youApprove": "you approve",
-    "saveFailed": "Could not change the rule",
-    "read": {
-      "members_one": "Any member who writes approves decisions; {{n}} approval makes one binding.",
-      "members_other": "Any member who writes approves decisions; {{n}} approvals make one binding.",
-      "owner_one": "Only the owner approves decisions; {{n}} approval makes one binding.",
-      "owner_other": "Only the owner approves decisions; {{n}} approvals make one binding.",
-      "people_one": "The owner and the people they named approve decisions; {{n}} approval makes one binding.",
-      "people_other": "The owner and the people they named approve decisions; {{n}} approvals make one binding."
-    }
   }
 }

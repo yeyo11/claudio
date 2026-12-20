@@ -91,6 +91,7 @@ const TerminalScreen = lazyPage(() => import('./pages/Terminals').then((m) => m.
 const Projects = lazyPage(() => import('./pages/Projects').then((m) => m.Projects));
 const Servers = lazyPage(() => import('./pages/Servers').then((m) => m.Servers));
 const NewProject = lazyPage(() => import('./pages/projects/NewProject').then((m) => m.NewProject));
+const JoinSharedProject = lazyPage(() => import('./pages/sharing/JoinPage').then((m) => m.JoinPage));
 const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry').then((m) => m.ClaudioAssistant));
 const AssistantPage = lazyPage(() => import('./pages/assistant/Assistant').then((m) => m.AssistantPage));
 const TasksBoard = lazyPage(() => import('./pages/tasks/Board').then((m) => m.Board));
@@ -500,6 +501,7 @@ function Shell() {
               <Route path="/terminals" element={<Terminals />} />
               <Route path="/terminals/:id" element={<TerminalScreen />} />
               <Route path="/projects/new" element={<NewProject />} />
+              <Route path="/projects/join" element={<JoinSharedProject />} />
               <Route path="/projects/:id/assistant" element={<AssistantPage />} />
               <Route path="/tasks" element={<TasksBoard />} />
               <Route path="/tasks/milestones" element={<Milestones />} />

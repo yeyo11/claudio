@@ -345,3 +345,36 @@ test("a chat's message names its agent from Claudio's record of the chat, as dat
     await r.close();
   }
 });
+
+test('the chats with messages waiting say how many and who sent them, and the arrival is told as mesh.inbox', async () => {
+  const r = rig();
+  try {
+    r.read([message('1', 'c-in'), message('2', 'c-in')]);
+    await settled();
+    assert.deepEqual(r.coordination.inboxWaiting(), { chats: [{ chatId: 'c-in', count: 2, from: [{ person: ANA, name: 'Ana' }] }] });
+    assert.ok(r.events.some((e) => e.type === 'mesh.inbox' && e.chatId === 'c-in'));
+  } finally {
+    await r.close();
+  }
+});
+
+test("a chat's sent messages read as delivered while the recipient is reachable, and as sent naming their devices while not", async () => {
+  const r = rig();
+  try {
+    const T = Date.parse('2026-12-19T10:00:00Z');
+    // A message to Bea herself (no chat): only the log holds it, under its op
+    r.read([{ op: '9'.repeat(64), by: { person: JOSE, device: 'dj', chat: 'c-in' }, atMs: T, text: 'for Bea', to: BEA, toChat: null }]);
+    const sent = await r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'for your chat' });
+    const outbox = await r.coordination.outbox('c-in');
+    assert.deepEqual(
+      outbox.map((m) => [m.id, m.to.name, m.toChat, m.state, m.offline]),
+      [
+        [sent.id, 'Ana', 'c-ana', 'delivered', []],
+        ['9'.repeat(64), 'Bea', null, 'sent', [{ device: 'db', name: 'Bea-PC' }]],
+      ],
+    );
+    assert.deepEqual(await r.coordination.outbox('c-other').catch((e: SharedProjectError) => e.statusCode), 409, 'a chat of a project that is not shared');
+  } finally {
+    await r.close();
+  }
+});

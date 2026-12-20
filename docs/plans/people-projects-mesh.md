@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-19T22:00:00Z
+updated_at: 2026-12-20T00:30:00Z
 tags:
     - plan
     - people
@@ -1177,6 +1177,27 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - The scratch repositories' claudio refs were deleted. Their `main` with the CI probes stays, for
     the owner to delete.
   - Both machines' automatic-shutdown timers were removed, and no spike process was left.
+- **2026-12-19 and 20, the screens.**
+  - **The design round is finished.** The owner answered every question; the choices are in
+    [design-system/mesh-previews/decisions.md](../design-system/mesh-previews/decisions.md).
+  - **Merged into alpha:**
+    - #306 and #308, the remote spikes and the ref, presence and relay fixes they asked for.
+    - #307, the person key sealed at rest, with every signature confirmed on the device.
+    - #309, the Tú page, with the device and person marks and the signature dialog.
+    - #311, a device's kind, and the approver's choice of what a new device takes.
+    - #312, the person's own relay with its access token.
+    - #313, the daemon pinned into every artifact, and the intermittent parked and flow tests fixed.
+    - #315, the device switcher, other devices' pages, lists across devices, Update all my devices and
+      its schedule.
+  - **Built, in verification:**
+    - `feat/mesh-screens-projects`: where a task runs, *For you*, and a shared project's decisions.
+    - `feat/mesh-screens-collab`: the shared board, the Personas and Compartir tabs, agent messages and
+      claims in chats, and tracker sync. The approval rule was built twice; the Personas tab's stays.
+  - **Waiting on the owner:**
+    - the relay's token on the apps server, before the approved relay is deployed;
+    - the run phone → PC-Yeyo → PC-Rati with one PC off, then removing Servers;
+    - the final alpha→`main` pull request;
+    - deleting the private `claudio-mesh-scratch` repositories.
 
 ## Related
 

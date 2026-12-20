@@ -1,7 +1,7 @@
 /**
  * What the mesh's project screens read and change (docs/mesh-placement.md, docs/mesh-shared-memory.md,
- * docs/mesh-shared-projects.md): placement's setting, *For you* and its snoozes, a project's sharing
- * and its approval rule, and approving or withdrawing a proposed journal entry. Unlike `me.ts`, these
+ * docs/mesh-shared-projects.md): placement's setting, *For you* and its snoozes, a project's sharing,
+ * and approving or withdrawing a proposed journal entry. Unlike `me.ts`, these
  * go to the page's server: For you and a project's memory are that server's own.
  *
  * Every query is keyed under `'mesh-projects'`; `lib/events.ts` marks them stale on the `workitem.*`,
@@ -14,9 +14,7 @@ import type {
   ForYouSnooze,
   JournalEntry,
   PlacementSettings,
-  SetSharedProjectApprovalRequest,
   SharedProject,
-  SharedProjectApproval,
   SharedProjectView,
   SnoozeForYouRequest,
 } from '@claudio/shared';
@@ -34,9 +32,6 @@ export const meshProjectsApi = {
   unsnooze: (key: string) => request<void>(`/for-you/snooze/${enc(key)}`, { method: 'DELETE' }),
   sharedProjects: (o: ReadOptions = {}) => request<SharedProject[]>('/shared-projects', o),
   sharing: (projectId: string, o: ReadOptions = {}) => request<SharedProjectView>(`/projects/${enc(projectId)}/sharing`, o),
-  approval: (projectId: string, o: ReadOptions = {}) => request<SharedProjectApproval>(`/projects/${enc(projectId)}/sharing/approval`, o),
-  setApproval: (projectId: string, body: SetSharedProjectApprovalRequest) =>
-    request<SharedProjectApproval>(`/projects/${enc(projectId)}/sharing/approval`, { method: 'PUT', body }),
   approveEntry: (entryId: string) => request<JournalEntry>(`/journal/${enc(entryId)}/approve`, { method: 'POST' }),
   withdrawEntry: (entryId: string) => request<JournalEntry>(`/journal/${enc(entryId)}/withdraw`, { method: 'POST' }),
 };
@@ -49,7 +44,6 @@ export const meshProjectKeys = {
   sharingAll: ['mesh-projects', 'sharing'] as const,
   sharedProjects: ['mesh-projects', 'sharing', 'list'] as const,
   sharing: (projectId: string) => ['mesh-projects', 'sharing', projectId] as const,
-  approval: (projectId: string) => ['mesh-projects', 'sharing', projectId, 'approval'] as const,
 };
 
 /** This device's placement setting: the launch form's switch starts from it */
@@ -71,10 +65,6 @@ export function useSharing(projectId: string | null) {
     staleTime: 30_000,
     retry: false,
   });
-}
-
-export function useApprovalRule(projectId: string, enabled = true) {
-  return useQuery({ queryKey: meshProjectKeys.approval(projectId), queryFn: ({ signal }) => meshProjectsApi.approval(projectId, { signal }), enabled, retry: false });
 }
 
 /**

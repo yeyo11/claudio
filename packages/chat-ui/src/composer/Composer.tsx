@@ -210,9 +210,12 @@ export function Composer({
   onSending,
   writing = false,
   onOpenEnvironment,
+  statusExtra,
 }: {
   chat: Chat;
   kind: ComposerKind;
+  /** What the app adds to the status line after the chips: another person's claim on the chat's item (docs/mesh-agent-card.md) */
+  statusExtra?: ReactNode;
   /** The message left for the chat, with how the server took it (a message to a live chat): the page holds it until the agent reads it */
   onSent: (sent: { text: string; attachments: ChatPendingAttachment[]; receipt: ChatMessageReceipt | null }) => void;
   /** While the chat works, an empty box's button stops the turn instead of sending */
@@ -449,7 +452,12 @@ export function Composer({
           )
         }
         send={sendable ? { name: sendName, icon: <Icon {...ICON_SM} />, disabled: empty || files.uploading || submit.isPending } : null}
-        status={<StatusLine chat={chat} kind={kind} choices={choices} onChoices={setChoices} open={options} setOpen={setOptions} buttonRef={statusButton} onOpenServers={() => setServersRequested(true)} onOpenEnvironment={onOpenEnvironment} />}
+        status={
+          <>
+            <StatusLine chat={chat} kind={kind} choices={choices} onChoices={setChoices} open={options} setOpen={setOptions} buttonRef={statusButton} onOpenServers={() => setServersRequested(true)} onOpenEnvironment={onOpenEnvironment} />
+            {statusExtra}
+          </>
+        }
         error={<ErrorBox error={submit.error} title={kind === 'send' ? t('runView.notSent') : kind === 'resume' ? t('composer.couldNotResume') : t('composer.couldNotFork')} />}
       />
     </AgentScope>

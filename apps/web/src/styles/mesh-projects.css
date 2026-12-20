@@ -525,37 +525,11 @@
 
 /* ---------- the approval rule (9.5 C), mounted on the Personas tab ---------- */
 
-.approval-rule {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.approval-rule-title {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: var(--fw-strong);
-}
-
-.approval-rule-read {
-  margin: 0;
-}
-
-.approval-rule-people {
-  flex-wrap: wrap;
-}
-
-.approval-rule-unmet {
-  margin: 0;
-}
-
 /* Phone: every control reaches 44 px */
 @media (max-width: 900px) {
   .decision-actions .btn,
   .journal-form-structure,
   .journal-form-add-option,
-  .approval-rule-people .chip,
   .placement-retry-here {
     min-height: 44px;
   }

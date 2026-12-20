@@ -1991,6 +1991,13 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      created_at TEXT NOT NULL,
      PRIMARY KEY (person, key)
    );`,
+  // The chat card of a message an agent sent (docs/mesh-coordination.md, "Delivery to the sender"):
+  // which chat sent each outbox row, and the id `mesh_send` answered for it, the daemon's own once the
+  // log held it at once, so the transcript's tool call finds its row.
+  `ALTER TABLE mesh_outbox ADD COLUMN chat_id TEXT;
+   ALTER TABLE mesh_outbox ADD COLUMN answered_id TEXT;
+   UPDATE mesh_outbox SET chat_id = json_extract(message, '$.from.chat') WHERE json_valid(message);
+   CREATE INDEX mesh_outbox_chat ON mesh_outbox (chat_id) WHERE chat_id IS NOT NULL;`,
 ];
 
 /**

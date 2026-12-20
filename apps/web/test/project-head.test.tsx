@@ -11,6 +11,8 @@ import { monogramLetters } from '@claudio/ui/components/icons';
 import i18n from '../src/i18n';
 import { PhoneAssistantRow, PhoneHead, PhoneViewHead, phoneViewMore, ProjectHead } from '../src/pages/home/ProjectHead';
 import { projectViews } from '../src/pages/dashboard/views';
+import { meKeys } from '../src/lib/api/me';
+import { sharingKeys } from '../src/lib/api/sharing';
 import { WorktreesWidget } from '../src/pages/dashboard/widgets/project';
 
 // Gap 8 of orchestration 6: once a project had a team, nothing on its page led to its assistant.
@@ -108,4 +110,20 @@ test("the header counts the linked worktrees: the main checkout heading the list
   const checkout = { path: '/tmp/shop', cwd: '/tmp/shop', name: null, branch: 'main', main: true, detached: false, locked: null, chatCount: 0, lastActivity: null, createdBy: null };
   const repo = { commonDir: '/tmp/shop/.git', mainCheckout: '/tmp/shop', subdir: '', remote: null, bare: false };
   assert.match(wrap(<ProjectHead project={{ ...project, repo, worktrees: [checkout] }} primaryTask={false} />), /0 worktrees/);
+});
+
+test('a shared project the person only reads offers no New task in its head, desktop or phone', () => {
+  const client = new QueryClient();
+  client.setQueryData(meKeys.status, { availability: 'running', identity: { state: 'enrolled', person: 'a'.repeat(64) } });
+  client.setQueryData(sharingKeys.list, [{ projectId: project.id, role: 'viewer', members: [] }]);
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ProjectHead project={project} primaryTask />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  assert.doesNotMatch(html, /Nueva tarea/);
+  assert.match(html, /Nuevo chat aquí/);
+  assert.ok(!phoneViewMore(project, 'board' as never, i18n.getFixedT('es', 'projects'), () => undefined, false).some((entry) => entry.id === 'task'));
 });

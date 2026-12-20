@@ -21,17 +21,17 @@ import type { Draft, SetDraft } from './model';
 export type PickerTrigger = (label: string, value: ReactNode) => ReactElement;
 
 /** The form's column, priority, assignee, epic and milestone pickers, built for a trigger. */
-export function useNewTaskPickers(draft: Draft, set: SetDraft, person: string, projectId: string | null) {
+export function useNewTaskPickers(draft: Draft, set: SetDraft, projectId: string | null) {
   const { t } = useTranslation('workItem');
   const { t: tt } = useTranslation('tasks');
   const statuses = useStatusOptions();
   const priorities = usePriorityOptions();
-  const assignees = useAssigneeOptions(person, draft.assignee, projectId);
+  const assignees = useAssigneeOptions(draft.assignee ? [draft.assignee] : [], projectId);
   const epics = useEpicOptions(projectId);
   const milestones = useMilestoneOptions(projectId, draft.milestoneId);
   const epic = epics.epics.find((e) => e.id === draft.epicId) ?? null;
   const milestone = milestones.milestones.find((m) => m.id === draft.milestoneId) ?? null;
-  const assigneeName = useAssigneeName(person)(draft.assignee);
+  const assigneeName = useAssigneeName()(draft.assignee);
 
   // The same pickers in both forms; only their trigger differs
   return (trigger: PickerTrigger) => ({
@@ -74,7 +74,7 @@ export function useNewTaskPickers(draft: Draft, set: SetDraft, person: string, p
         trigger={trigger(
           t('fields.assignee'),
           <>
-            <AssigneeMark assignee={draft.assignee} person={person} />
+            <AssigneeMark assignee={draft.assignee} />
             <span className={draft.assignee ? '' : 'muted'}>{assigneeName}</span>
           </>,
         )}

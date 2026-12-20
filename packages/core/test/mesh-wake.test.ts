@@ -91,6 +91,7 @@ function rig(opts: { policy?: MeshWakePolicy; view?: Partial<WakeChatView>; memb
   let wall = T0;
   const view: WakeChatView = { state: 'idle', permissionMode: 'manual', admission: { room: true }, quota: { account: 'acc-1', utilization: 0.2, out: false }, ...opts.view };
   const delivered: Array<{ chatId: string; text: string; messageId: string; words: string }> = [];
+  const changed: string[] = [];
   const host: WakeHost = {
     view: (chatId) => (chatId === 'c1' ? view : null),
     deliver: (chatId, text, messageId, words) => {
@@ -109,6 +110,7 @@ function rig(opts: { policy?: MeshWakePolicy; view?: Partial<WakeChatView>; memb
       policy: () => opts.policy ?? MEMBERS,
       member: () => opts.member ?? true,
       revoked: () => false,
+      changed: (chatId) => changed.push(`${person}:${chatId}`),
       now: () => wall,
       tickMs: 3_600_000,
     });
@@ -125,7 +127,7 @@ function rig(opts: { policy?: MeshWakePolicy; view?: Partial<WakeChatView>; memb
     joseDb.close();
     anaDb.close();
   };
-  return { mesh, jose, ana, inbox, outbox, view, delivered, send, close, advance: (ms: number) => (wall += ms) };
+  return { mesh, jose, ana, inbox, outbox, view, delivered, changed, send, close, advance: (ms: number) => (wall += ms) };
 }
 
 test('an allowed message is delivered as its own turn, in the envelope, under its id', async () => {
@@ -222,6 +224,62 @@ test('a message sent while the recipient is away is kept in the outbox and sent 
     r.view.state = 'idle';
     await r.send('are you there', id);
     assert.equal(r.delivered.length, 1);
+  } finally {
+    r.close();
+  }
+});
+
+test('the waiting messages are counted per chat, each sender once in the order they first wrote', () => {
+  const db = new Db(tempConfig());
+  try {
+    const inbox = new MeshInbox(db.connection);
+    const at = new Date(T0).toISOString();
+    inbox.receive(wake('m-1', 'one'), signer('ana', 'd2'), at);
+    inbox.receive(wake('m-2', 'two', 'c2'), signer('ruben', 'd3'), at);
+    inbox.receive(wake('m-3', 'three'), signer('ruben', 'd3'), at);
+    inbox.receive(wake('m-4', 'four'), signer('ana', 'd2'), at);
+    inbox.receive(wake('m-5', 'five'), signer('ana', 'd2'), at);
+    inbox.delivered('m-5', at, true);
+    assert.deepEqual(inbox.waitingByChat(), [
+      { chatId: 'c1', count: 3, from: [{ person: 'ana', name: 'ANA' }, { person: 'ruben', name: 'RUBEN' }] },
+      { chatId: 'c2', count: 1, from: [{ person: 'ruben', name: 'RUBEN' }] },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test("the sender's outbox lists what a chat sent under the id mesh_send answered, before and after the ack", async () => {
+  const r = rig();
+  try {
+    r.mesh.cut('d1');
+    const { id, acked } = await r.send('are you there');
+    assert.equal(acked, false);
+    const [queued] = r.outbox.ofChat('c-ana');
+    assert.equal(queued?.id, id);
+    assert.equal(queued?.ackedAt, null);
+    assert.equal(queued?.message.to.chat, 'c1');
+    r.mesh.restore('d1');
+    await new Promise((resolve) => setImmediate(resolve));
+    const [sent] = r.outbox.ofChat('c-ana');
+    assert.equal(sent?.id, id, 'a resend keeps the id the transcript holds');
+    assert.ok(sent?.ackedAt);
+    assert.deepEqual(r.outbox.ofChat('c1'), [], "another chat's list is its own");
+  } finally {
+    r.close();
+  }
+});
+
+test('an arriving message, and one delivered later, each tell which chat inbox changed', async () => {
+  const r = rig({ view: { state: 'busy' }, policy: { ...MEMBERS, minIntervalMs: 0 } });
+  try {
+    await r.send('one');
+    assert.deepEqual(r.changed, ['jose:c1'], 'the arrival');
+    r.view.state = 'idle';
+    r.jose.idle('c1');
+    assert.deepEqual(r.changed, ['jose:c1', 'jose:c1'], 'the delivery');
+    r.jose.idle('c1');
+    assert.equal(r.changed.length, 2, 'nothing moved, nothing told');
   } finally {
     r.close();
   }

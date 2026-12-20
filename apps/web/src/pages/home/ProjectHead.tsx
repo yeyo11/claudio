@@ -11,6 +11,7 @@ import { PhoneHeader } from '../../components/shell/PhoneHeader';
 import { formatNumber } from '@claudio/ui/lib/format';
 import { NEW_TASK_PATH } from '../../lib/work-items';
 import { assistantPath, pendingProposalCount, projectPath } from '../assistant/model';
+import { useSharedAccess } from '../tasks/board/shared';
 import type { ProjectViewId } from '../dashboard/views';
 
 /** The main checkout heads `worktrees`, but it is the project itself, not one of its worktrees. */
@@ -45,7 +46,9 @@ export function ProjectHead({
 }) {
   const { t } = useTranslation(['home', 'projects', 'common']);
   const template = useProjectSettings(project.id).data?.template ?? null;
-  const board = project.modules.includes('board');
+  // A shared project that takes no writes from the person here offers no New task: its board would refuse it
+  const writes = useSharedAccess(project.id).why === null;
+  const board = project.modules.includes('board') && writes;
   // Only where a shell can be opened from this page; Settings says why it cannot
   return (
     <header className="page-header project-head">
@@ -107,10 +110,11 @@ export function ProjectHead({
 export function PhoneHead({ project, onEditHome }: { project: Project; onEditHome?: () => void }) {
   const { t } = useTranslation(['projects', 'home']);
   const navigate = useNavigate();
+  const writes = useSharedAccess(project.id).why === null;
   const more: MenuEntry[] = [
     ...(onEditHome ? [{ id: 'edit-home', label: t('home:edit.enter'), icon: Pencil, onSelect: onEditHome }] : []),
     { id: 'chat', label: t('worktrees.newChatHere'), icon: MessageCircle, disabled: !project.exists, onSelect: () => navigate(newChatPath(project)) },
-    ...(project.modules.includes('board') ? [{ id: 'task', label: t('head.newTask'), icon: Plus, onSelect: () => navigate(NEW_TASK_PATH) }] : []),
+    ...(project.modules.includes('board') && writes ? [{ id: 'task', label: t('head.newTask'), icon: Plus, onSelect: () => navigate(NEW_TASK_PATH) }] : []),
   ];
   return (
     <PhoneHeader
@@ -160,13 +164,13 @@ export function assistantEntry(project: Pick<Project, 'id' | 'exists'>, label: s
  * project, as the project's own head has them. Ajustes is a form with its own Save, and Recursos has
  * its "+" in its toolbar, so they offer the assistant alone.
  */
-export function phoneViewMore(project: Project, view: ProjectViewId, t: TFunction<'projects'>, go: (path: string) => void): MenuEntry[] {
+export function phoneViewMore(project: Project, view: ProjectViewId, t: TFunction<'projects'>, go: (path: string) => void, writes = true): MenuEntry[] {
   const assistant = assistantEntry(project, t('head.assistant'), go);
   if (view === 'settings' || view === 'resources') return [assistant];
   return [
     assistant,
     { id: 'chat', label: t('worktrees.newChatHere'), icon: MessageCircle, disabled: !project.exists, onSelect: () => go(newChatPath(project)) },
-    ...(project.modules.includes('board') ? [{ id: 'task', label: t('head.newTask'), icon: Plus, onSelect: () => go(NEW_TASK_PATH) }] : []),
+    ...(project.modules.includes('board') && writes ? [{ id: 'task', label: t('head.newTask'), icon: Plus, onSelect: () => go(NEW_TASK_PATH) }] : []),
   ];
 }
 
@@ -179,6 +183,7 @@ export function PhoneViewHead({ project, view }: { project: Project; view: Proje
   const { t } = useTranslation(['home', 'projects']);
   const { t: tp } = useTranslation('projects');
   const navigate = useNavigate();
+  const writes = useSharedAccess(project.id).why === null;
   const root = useDocuments(view === 'documents' ? project.id : null).data?.root;
   const where = view === 'documents' && root ? `${root.replace(/\/?$/, '/')}` : view === 'resources' ? '.claude/' : null;
   return (
@@ -187,7 +192,7 @@ export function PhoneViewHead({ project, view }: { project: Project; view: Proje
       title={t(`tabs.${view}`)}
       subtitle={where ? `${project.name} · ${where}` : project.name}
       back={{ label: t('dashboard.back'), fallback: projectPath(project.id) }}
-      more={phoneViewMore(project, view, tp, (path) => navigate(path))}
+      more={phoneViewMore(project, view, tp, (path) => navigate(path), writes)}
     />
   );
 }

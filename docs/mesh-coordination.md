@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-19T22:00:00Z
+updated_at: 2026-12-20T00:30:00Z
 tags:
     - mesh
     - agents
@@ -290,6 +290,26 @@ route), and `404 not-shared` for a project that is not shared.
 Both lists page as `GET /for-you` does: `limit` (50 by default, 200 at most) and an opaque
 `nextCursor`, here the last entry's time and op id.
 
+Two more reads serve the chat screens (decisions 10.3, 10.4 and 10.7 of the mesh design round,
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)):
+
+- **Messages waiting** (`GET /mesh/inbox/waiting`, the person's): every chat of this device with
+  inbox rows still `queued`, how many and who sent them (each person once, in the order their first
+  waiting message arrived), so the chats list can say "2 esperan" and the composer can fold them.
+  Unlike the others it answers `{ chats: [] }`, never `503`, while the mesh does not run, so the chats
+  list can always ask. The wake service tells every change of a chat's inbox (a message arrived, one
+  was delivered or refused) as **`mesh.inbox`** with the chat's id, owner stream only.
+- **Delivery to the sender** (`GET /chats/:id/mesh/outbox`, the chat's own or the person's): what
+  the chat sent, newest first, under the id `mesh_send` answered, so the transcript's tool call finds
+  its row. The outbox row now keeps the sending chat (`chat_id`) and that answered id
+  (`answered_id`: the daemon's own when the log held the message at once, else the row's, kept once
+  so a later resend changes nothing). A message to a person, which has no outbox row, and one whose
+  row was pruned once acked, are read from the shared log instead. Each is `queued` while the outbox
+  holds it, `sent` once the log holds it and none of the recipient's devices is reachable (`offline`
+  names them: "En cola · PC-Ana apagado"), and `delivered` once a device of theirs is reachable,
+  which carries it live. Whether it woke their agent is the recipient's to know and is shown as
+  delivered (decision 10.4 B); the sender cannot see their inbox.
+
 ## Routes and MCP tools
 
 [rest-api.md](rest-api.md#mesh-coordination) lists the routes. The `/chats/:id/mesh/*` routes act
@@ -324,9 +344,16 @@ a chat Claudio started. Like every write, the four writes are never allowed ahea
   posts left out and paged, the messages without a chat this person's only with the agent's name, and
   a chat's message naming its agent from Claudio's record. `mesh-daemon-transport.test.ts` also
   checks the agent in the op and a peer's name taken only within bounds.
+- `packages/core/test/mesh-wake.test.ts` also: the waiting messages counted per chat with each
+  sender once, the sender's outbox listing what a chat sent under the id `mesh_send` answered before
+  and after the ack, and the arrival and a later delivery each telling which chat's inbox changed.
+  `mesh-coordination.test.ts` also: the chats with messages waiting and the `mesh.inbox` event, and a
+  chat's sent messages read as delivered while the recipient is reachable and as sent naming their
+  devices while not.
 - `apps/api/test/mesh-coordination.test.ts`: without the daemon, the refusals and the policy's
   parsing, the four reads `404 not-shared` for a project that is not shared and refused to a chat's
-  token.
+  token, the waiting list empty rather than `503` and refused to a chat's token, and another chat's
+  outbox refused to a chat's token.
 - `apps/api/test/mesh-coordination-daemon.test.ts`: two cores, two real daemons on loopback, the
   fake CLI behind the chats. Jose's Work on it claims the item, his chat claims a branch; Ana's
   chat sees both live and is refused the branch, while her own claim on the item is taken (per

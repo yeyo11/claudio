@@ -62,6 +62,7 @@ import { SETTINGS_INDEX } from '../pages/config/settingsIndex';
 import { entryHref, revealState } from '../pages/config/search/reveal';
 import { translator } from '../pages/config/search/match';
 import { createPaletteReporter, MAX_RECENT, MAX_RESULTS, MOTION_LEVELS, readRecent, RECENT_KEY, score, type Command, type Group } from './palette-model';
+import { invitePasted, usePastedInvite } from './palette-invite';
 import { scopedKey } from '@claudio/ui/lib/server-scope';
 
 /** Each settings group's mark in the palette, so a result says where it lives before its hint does. */
@@ -263,7 +264,7 @@ export function CommandPalette() {
     return () => window.clearTimeout(timer);
   }, [intentOn, trimmed]);
   const intentCommands = useMemo(() => commands.filter((c) => INTENT_GROUPS.includes(c.group)).map((c) => ({ id: c.id, title: c.title })), [commands]);
-  const wantsIntent = intentOn && settled !== '' && settled === trimmed && (ranked[0]?.rank ?? 0) < INTENT_FLOOR;
+  const wantsIntent = intentOn && !invitePasted(trimmed) && settled !== '' && settled === trimmed && (ranked[0]?.rank ?? 0) < INTENT_FLOOR;
   const intent = useQuery({
     queryKey: ['decisions', 'palette', settled, intentCommands.length],
     queryFn: ({ signal }) => api.decisionPalette(settled, intentCommands, { signal }),
@@ -281,6 +282,8 @@ export function CommandPalette() {
     if (!open) report(decisionRef.current, null);
   }, [open, report]);
   const proposed = proposedId ? commands.find((c) => c.id === proposedId) : undefined;
+  // A pasted invite is opened, never searched for nor sent to the intent point (decision 8.4 C)
+  const joinCommand = usePastedInvite(query, open, navigate);
 
   const results = useMemo(() => {
     const q = query.trim();
@@ -292,10 +295,11 @@ export function CommandPalette() {
       const rest = commands.filter((c) => !idle.has(c.group) && !recent.includes(c.id));
       return [...recents, ...rest].slice(0, MAX_RESULTS);
     }
+    if (joinCommand) return [joinCommand];
     const local = ranked.map((r) => r.command);
     // The proposed command leads; whatever the local search found follows
     return (proposed ? [proposed, ...local.filter((c) => c.id !== proposed.id)] : local).slice(0, MAX_RESULTS);
-  }, [commands, query, recent, ranked, proposed]);
+  }, [commands, query, recent, ranked, proposed, joinCommand]);
 
   // While searching, results are ranked globally; grouping only applies to the idle list
   const grouped = !query.trim();

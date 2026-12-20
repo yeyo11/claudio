@@ -4,11 +4,10 @@
 // decision's form makes.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ForYouEntry, ForYouReason, JournalEntry, SharedProject } from '@claudio/shared';
+import type { ForYouEntry, ForYouReason, JournalEntry } from '@claudio/shared';
 import { groupEntries, inProjectOf, leadReason, snoozeChoices, snoozeUntil } from '../src/pages/tasks/for-you/model';
 import { journalShape } from '../src/pages/home/memory/model';
 import { journalRequest } from '../src/pages/home/memory/JournalForm';
-import { approversOf } from '../src/pages/home/sharing/ApprovalRule';
 
 const at = '2026-12-19T10:00:00.000Z';
 
@@ -98,18 +97,3 @@ test("a decision's form sends free text, or its structure with the options rejec
   );
 });
 
-test('the members who approve under each rule are writers only', () => {
-  const shared = {
-    owner: 'own',
-    members: [
-      { person: 'own', role: 'owner' },
-      { person: 'ana', role: 'member' },
-      { person: 'rui', role: 'member' },
-      { person: 'vic', role: 'viewer' },
-      { person: 'old', role: null },
-    ],
-  } as unknown as SharedProject;
-  assert.deepEqual(approversOf({ approvers: 'members', people: [] }, shared), ['own', 'ana', 'rui']);
-  assert.deepEqual(approversOf({ approvers: 'owner', people: [] }, shared), ['own']);
-  assert.deepEqual(approversOf({ approvers: 'people', people: ['ana', 'vic'] }, shared), ['own', 'ana']);
-});

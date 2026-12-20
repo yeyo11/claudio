@@ -11,6 +11,7 @@ import { columnMeta } from '../../../lib/work-items';
 import type { LiveSources } from './LiveLine';
 import { dropSlot, foldColumn, isSamePlace, keyboardDrop, placeInGroup, type Drop, type NotSelectable } from './model';
 import { useMoveMenu } from './moveMenu';
+import { useSharedBoard } from './shared';
 import { ColumnRole } from './team';
 import { useMoveWorkItem } from './useMoveWorkItem';
 import { WorkItemCard } from './WorkItemCard';
@@ -68,6 +69,9 @@ export function BoardColumns({
   const { t } = useTranslation('tasks');
   const move = useMoveWorkItem();
   const moveEntries = useMoveMenu(columns);
+  // A card of a project that takes no writes now is read, not moved: no drag, no keyboard grab, no menu
+  const readOnly = useSharedBoard().readOnly;
+  const locked = (item: Pick<WorkItem, 'projectId'>) => readOnly.has(item.projectId);
   // A finger gets the card's "⋯": the browser's drag and drop is a mouse's
   const coarse = useMediaQuery(COARSE);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -200,7 +204,7 @@ export function BoardColumns({
     if (event.key === 'Enter') {
       event.preventDefault();
       onOpen(item);
-    } else if (event.key === ' ') {
+    } else if (event.key === ' ' && !locked(item)) {
       event.preventDefault();
       const column = byStatus.get(item.status)?.items ?? [];
       const origin = { status: item.status, index: column.findIndex((entry) => entry.id === item.id) };
@@ -292,8 +296,8 @@ export function BoardColumns({
                     }
                     grabbed={grab?.id === item.id}
                     dragging={dragId === item.id}
-                    draggable={!selection}
-                    more={coarse && !selection ? moveEntries(item) : undefined}
+                    draggable={!selection && !locked(item)}
+                    more={coarse && !selection && !locked(item) ? moveEntries(item) : undefined}
                     onOpen={() => onOpen(item)}
                     onKeyDown={cardKeys(item)}
                     onBlur={cardBlur(item)}

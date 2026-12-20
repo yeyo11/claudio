@@ -1,5 +1,6 @@
 import type { FlowStep, WorkItemDetail } from '@claudio/shared';
 import { useQueries } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { api, keys, useChatWorkItems, useWorkItemRuns } from '../../api';
@@ -61,9 +62,10 @@ function useFlowPart(item: WorkItemDetail, chatId: string) {
  * orchestration: "Works on AGN-28 *title* · In progress · criteria 2/5". The title is the link and
  * its box covers the row, so the whole line opens the item. A chat an item was created from says so
  * instead, in the same row. A flow run's chat leads with its role's squircle and names the step
- * ("Verification of AGN-26"), and when its run failed the banner under it says why.
+ * ("Verification of AGN-26"), and when its run failed the banner under it says why. `aside` ends the
+ * row: in a shared project, another person's claim on the item ("· Ana has the claim").
  */
-export function WorkItemPartOf({ link, chatId }: { link: ChatItemLink; chatId: string }) {
+export function WorkItemPartOf({ link, chatId, aside }: { link: ChatItemLink; chatId: string; aside?: ReactNode }) {
   const { t } = useTranslation(['chat', 'tasks']);
   const { item, role } = link;
   const criteria = criteriaProgress(item);
@@ -86,6 +88,7 @@ export function WorkItemPartOf({ link, chatId }: { link: ChatItemLink; chatId: s
           {t(`tasks:${columnMeta(item.status).label}`)}
         </span>
         {criteria.total > 0 && <span className="chat-part-of-where tnum chat-part-of-criteria">{t('view.workItem.criteria', criteria)}</span>}
+        {aside}
       </div>
       {flow && <FailedFlowRunNote item={item} run={flow.failed} chatId={chatId} />}
     </>

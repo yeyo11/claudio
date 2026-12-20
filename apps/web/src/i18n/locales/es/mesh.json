@@ -169,31 +169,5 @@
       "addStructure": "Añadir estructura",
       "proposeHint": "Markdown. Obliga cuando se cumple la regla de aprobación del proyecto."
     }
-  },
-  "approvalRule": {
-    "title": "Aprobación de decisiones",
-    "who": "Quién aprueba las decisiones",
-    "members": "Los miembros",
-    "owner": "Solo yo",
-    "people": "Algunas personas",
-    "pickPeople": "Quién aprueba, además de ti",
-    "noOthers": "Todavía ningún otro miembro escribe en este proyecto.",
-    "required": "Aprobaciones necesarias",
-    "requiredHint_one": "De {{n}} miembro que puede aprobar",
-    "requiredHint_other": "De {{n}} miembros que pueden aprobar",
-    "unmet_one": "Solo {{n}} miembro puede aprobar: las decisiones se quedarán propuestas hasta que puedan más.",
-    "unmet_other": "Solo {{n}} miembros pueden aprobar: las decisiones se quedarán propuestas hasta que puedan más.",
-    "waiting_one": "{{n}} decisión espera aprobaciones.",
-    "waiting_other": "{{n}} decisiones esperan aprobaciones.",
-    "youApprove": "tú apruebas",
-    "saveFailed": "No se ha podido cambiar la regla",
-    "read": {
-      "members_one": "Cualquier miembro que escribe aprueba las decisiones; {{n}} aprobación hace que obligue.",
-      "members_other": "Cualquier miembro que escribe aprueba las decisiones; {{n}} aprobaciones hacen que obligue.",
-      "owner_one": "Solo el propietario aprueba las decisiones; {{n}} aprobación hace que obligue.",
-      "owner_other": "Solo el propietario aprueba las decisiones; {{n}} aprobaciones hacen que obligue.",
-      "people_one": "El propietario y las personas que nombró aprueban las decisiones; {{n}} aprobación hace que obligue.",
-      "people_other": "El propietario y las personas que nombró aprueban las decisiones; {{n}} aprobaciones hacen que obligue."
-    }
   }
 }

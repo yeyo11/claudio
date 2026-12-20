@@ -17,11 +17,9 @@ import { DecisionMark } from '../../../components/DecisionMark';
 import { Description, Title } from './Description';
 import { ItemDocuments } from './Documents';
 import {
-  AssigneeMark,
+  AssigneesValue,
   NONE,
-  assigneeOf,
-  assigneeValue,
-  useAssigneeName,
+  useAssigneesPick,
   useAssigneeOptions,
   useEpicOptions,
   useMilestoneOptions,
@@ -29,7 +27,7 @@ import {
   useStatusOptions,
   useTypeOptions,
 } from './fields';
-import { useItemActions, useMoveItem, usePersonName, type ItemActions } from './hooks';
+import { useItemActions, useMoveItem, type ItemActions } from './hooks';
 import { IssueChips, Issues } from './Issues';
 import { Links } from './Links';
 import { Picker } from './Picker';
@@ -40,12 +38,13 @@ import { Relations } from './Relations';
 import { RunState } from './RunState';
 import { WaitingBadge, WaitingState } from './Waiting';
 import { CopyLink, ItemMenu, StatusBadge, useBackPath, useItemButtons, type ItemVariant } from './ViewHead';
+import { ReadOnlyLine, ReadOnlyProvider, useSharedAccess, type SharedAccess } from '../board/shared';
 
 export type { ItemVariant } from './ViewHead';
 
 // ---------- desktop: the page and the panel ----------
 
-function Wide({ item, actions, person, variant }: { item: WorkItemDetail; actions: ItemActions; person: string; variant: ItemVariant }) {
+function Wide({ item, actions, variant, access }: { item: WorkItemDetail; actions: ItemActions; variant: ItemVariant; access: SharedAccess }) {
   const { t } = useTranslation('workItem');
   const buttons = useItemButtons(item, actions);
   const back = useBackPath();
@@ -74,6 +73,7 @@ function Wide({ item, actions, person, variant }: { item: WorkItemDetail; action
   const main = (
     <>
       {head}
+      <ReadOnlyLine access={access} />
       {buttons.refusal}
       <WaitingState item={item} actions={actions} />
       <RunState item={item} />
@@ -84,7 +84,7 @@ function Wide({ item, actions, person, variant }: { item: WorkItemDetail; action
         <IssueChips item={item} />
         <Description item={item} actions={actions} />
       </div>
-      <Criteria item={item} actions={actions} person={person} />
+      <Criteria item={item} actions={actions} />
       <Relations
         itemId={item.id}
         projectId={item.projectId}
@@ -96,7 +96,7 @@ function Wide({ item, actions, person, variant }: { item: WorkItemDetail; action
   );
   const side = (
     <>
-      <Properties item={item} actions={actions} person={person} />
+      <Properties item={item} actions={actions} />
       <Links item={item} />
       <ItemDocuments item={item} />
       <Changes item={item} />
@@ -107,7 +107,7 @@ function Wide({ item, actions, person, variant }: { item: WorkItemDetail; action
       <div className="workitem-layout is-panel">
         {main}
         <div className="workitem-side">{side}</div>
-        <Activity item={item} actions={actions} person={person} />
+        <Activity item={item} actions={actions} />
         {buttons.dialog}
       </div>
     );
@@ -116,7 +116,7 @@ function Wide({ item, actions, person, variant }: { item: WorkItemDetail; action
     <div className="workitem-layout">
       <div className="workitem-main">
         {main}
-        <Activity item={item} actions={actions} person={person} />
+        <Activity item={item} actions={actions} />
       </div>
       <aside className="workitem-side" aria-label={t('props.label')}>
         {side}
@@ -130,7 +130,7 @@ function Wide({ item, actions, person, variant }: { item: WorkItemDetail; action
 
 type Section = 'detail' | 'activity' | 'changes';
 
-function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: ItemActions; person: string }) {
+function Narrow({ item, actions, access }: { item: WorkItemDetail; actions: ItemActions; access: SharedAccess }) {
   const { t } = useTranslation('workItem');
   const { t: tt } = useTranslation('tasks');
   const [section, setSection] = useState<Section>('detail');
@@ -140,14 +140,14 @@ function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: Item
   const statuses = useStatusOptions();
   const priorities = usePriorityOptions();
   const types = useTypeOptions(undefined, item.type);
-  const assignees = useAssigneeOptions(person, item.assignee, item.projectId);
+  const assignees = useAssigneeOptions(item.assignees, item.projectId);
+  const assigneesPick = useAssigneesPick(item.assignees);
   const epics = useEpicOptions(item.projectId, item.id);
   const milestones = useMilestoneOptions(item.projectId, item.milestoneId);
   const milestone = milestones.milestones.find((m) => m.id === item.milestoneId) ?? null;
   const changes = useWorkItemChanges(item.id);
   const summary = changes.data?.summary;
   const changed = summary ? new Set([...summary.files, ...summary.uncommitted].map((f) => f.path)).size : 0;
-  const assigneeName = useAssigneeName(person)(item.assignee);
   const { retries } = useItemRuns(item);
 
   return (
@@ -173,6 +173,7 @@ function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: Item
         <ItemMenu item={item} variant="page" withCopy />
       </header>
       <div className="workitem-mbody">
+        <ReadOnlyLine access={access} />
         <Title item={item} actions={actions} />
         <IssueChips item={item} />
         <div className="workitem-chips">
@@ -204,14 +205,14 @@ function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: Item
           />
           <Picker
             label={t('fields.assignee')}
-            value={assigneeValue(item.assignee)}
+            value={null}
+            checked={assigneesPick.checked}
             options={assignees}
-            onPick={(value) => actions.update.mutate({ assignee: assigneeOf(value) })}
+            onPick={(value) => actions.update.mutate({ assignees: assigneesPick.next(value) })}
             trigger={
               <button type="button" className="chip workitem-chip">
                 <FieldName field={t('fields.assignee')} />
-                <AssigneeMark assignee={item.assignee} person={person} />
-                {assigneeName}
+                <AssigneesValue assignees={item.assignees} />
               </button>
             }
           />
@@ -277,7 +278,7 @@ function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: Item
             <PullRequestState item={item} />
             <Issues item={item} />
             <Description item={item} actions={actions} />
-            <Criteria item={item} actions={actions} person={person} compact />
+            <Criteria item={item} actions={actions} compact />
             <Relations
               itemId={item.id}
               projectId={item.projectId}
@@ -290,19 +291,22 @@ function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: Item
             <ItemDocuments item={item} />
           </>
         )}
-        {section === 'activity' && <Activity item={item} actions={actions} person={person} compact />}
+        {section === 'activity' && <Activity item={item} actions={actions} compact />}
         {section === 'changes' && <Changes item={item} compact />}
       </div>
-      <div className="workitem-mfoot">
-        {section === 'activity' ? (
-          <CommentBox actions={actions} compact />
-        ) : (
-          <>
-            {buttons.done}
-            {buttons.work}
-          </>
-        )}
-      </div>
+      {/* An item that takes no writes now may leave the foot with nothing to hold */}
+      {(section === 'activity' ? !access.why : Boolean(buttons.done || buttons.work)) && (
+        <div className="workitem-mfoot">
+          {section === 'activity' ? (
+            <CommentBox actions={actions} compact />
+          ) : (
+            <>
+              {buttons.done}
+              {buttons.work}
+            </>
+          )}
+        </div>
+      )}
       {buttons.dialog}
     </div>
   );
@@ -316,8 +320,13 @@ function Narrow({ item, actions, person }: { item: WorkItemDetail; actions: Item
 export function WorkItemView({ item, variant }: { item: WorkItemDetail; variant: ItemVariant }) {
   const narrow = useMediaQuery(NARROW);
   const actions = useItemActions(item);
-  const person = usePersonName();
   useRefreshPullRequestOnOpen(item);
-  if (narrow) return <Narrow item={item} actions={actions} person={person} />;
-  return <Wide item={item} actions={actions} person={person} variant={variant} />;
+  // A shared item that takes no writes now (a viewer, a removed member, the mesh off): every control
+  // the server would refuse is hidden below, and one line says why
+  const access = useSharedAccess(item.projectId, item.sharedId !== undefined);
+  return (
+    <ReadOnlyProvider value={access.why}>
+      {narrow ? <Narrow item={item} actions={actions} access={access} /> : <Wide item={item} actions={actions} variant={variant} access={access} />}
+    </ReadOnlyProvider>
+  );
 }

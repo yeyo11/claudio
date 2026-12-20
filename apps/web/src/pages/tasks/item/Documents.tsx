@@ -1,3 +1,4 @@
+import { useReadOnly } from '../board/shared';
 import type { DocumentKind, WorkItemDetail, WorkItemLink } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link2, Search, X } from 'lucide-react';
@@ -30,6 +31,7 @@ function DocumentRow({ link, itemId, projectId, title }: { link: WorkItemLink; i
   const roleName = useRoleName();
   const qc = useQueryClient();
   const toast = useToast();
+  const readOnly = useReadOnly() !== null;
   const path = link.documentPath ?? '';
   const who = link.teamRole ? roleName(link.teamRole) : t('tied.byHand');
   const untie = useMutation({
@@ -54,11 +56,13 @@ function DocumentRow({ link, itemId, projectId, title }: { link: WorkItemLink; i
         </span>
         {link.teamRole && <RoleAvatar role={link.teamRole} size="sm" />}
       </Link>
-      <Tooltip content={t('item.untie', { path })}>
-        <button type="button" className="icon-btn workitem-doc-untie" aria-label={t('item.untie', { path })} disabled={untie.isPending} onClick={() => untie.mutate()}>
-          <X {...ICON_SM} />
-        </button>
-      </Tooltip>
+      {!readOnly && (
+        <Tooltip content={t('item.untie', { path })}>
+          <button type="button" className="icon-btn workitem-doc-untie" aria-label={t('item.untie', { path })} disabled={untie.isPending} onClick={() => untie.mutate()}>
+            <X {...ICON_SM} />
+          </button>
+        </Tooltip>
+      )}
     </li>
   );
 }
@@ -124,6 +128,7 @@ export function ItemDocuments({ item }: { item: WorkItemDetail }) {
   const { t } = useTranslation('documents');
   const { projects } = useProjectScope();
   const [tying, setTying] = useState(false);
+  const readOnly = useReadOnly() !== null;
   const links = documentLinks(item.links);
   // The folder's tree names each file by its first heading, which the link does not carry
   const docs = useDocuments(links.length > 0 ? item.projectId : null);
@@ -137,7 +142,7 @@ export function ItemDocuments({ item }: { item: WorkItemDetail }) {
           {t('item.title')}
         </h2>
         <span className="count">{links.length}</span>
-        {moduleOn && (
+        {moduleOn && !readOnly && (
           <button type="button" className="btn btn-small workitem-add" onClick={() => setTying(true)}>
             <Link2 {...ICON_SM} />
             {t('item.tie')}
