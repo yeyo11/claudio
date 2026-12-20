@@ -141,12 +141,23 @@ function showSplash(): void {
 }
 
 /**
- * Lets the splash finish before the UI replaces it: its intro always plays to the end, pauses on the
+ * The intro opens the app: it is played through once, when this app is what starts the server. A window
+ * opened on a server already running, and a server that starts again after an update, go straight to
+ * the UI: there it would only be a wait (the owner, 2026-12-20).
+ */
+let introOwed = false;
+let served = false;
+
+/**
+ * Lets the splash finish before the UI replaces it: its intro plays to the end, pauses on the
  * finished lockup and fades out. The server never waits on it (it started alongside), and the UI
  * waits at most SPLASH_HANDOFF_MAX_MS, even if the page never answers.
  */
 async function handOffSplash(): Promise<void> {
-  if (!win) return;
+  const owed = introOwed;
+  introOwed = false;
+  served = true;
+  if (!win || !owed) return;
   const finished = win.webContents.executeJavaScript('window.claudioSplash?.handOff()', true).catch(() => undefined);
   await Promise.race([finished, new Promise((resolve) => setTimeout(resolve, SPLASH_HANDOFF_MAX_MS))]);
 }
@@ -224,6 +235,7 @@ async function connectDaemon(): Promise<void> {
   let client = await reachDaemon();
   if (client) desktopLog.line('attaching to the running daemon');
   else {
+    introOwed = !served;
     const how = await startDaemon(
       {
         userManager: hasUserManager(),

@@ -644,7 +644,6 @@
   "smooth-text [SmoothReveal, useSmoothText]",
   "source [LIVE_REFRESH_MS, ReviewSource, liveRefresh, useLiveRefresh]",
   "spend-cap [SPEND_OVERRIDE_HEADER, SpendCapAsk, SpendTone, SpendView, acknowledgeSpend, askSpendCap, localDay, setSpendCapAsk, spendAcknowledged, spendResetTime, spendScope, spendView, waitingForSpend]",
-  "splash [SplashHandOff]",
   "steps-model [ScrubDot, conversationHref, currentStep, entryParam, intentParts, patchSpan, plainIntent, riskySteps, sameFileWindow, scrubDots, stepBeside, stepKey, stepPaths, swipeOf]",
   "stick-to-bottom [EndScroller, ScrollVerdict, goToEnd, scrollVerdict, useStickToBottom]",
   "system-messages [AGENT_MESSAGE_AUTO_PREFIX, AGENT_MESSAGE_PERSON_PREFIX, AGENT_MESSAGE_SUPERVISOR_PREFIX, AUTO_CANCEL_NOTICE_PREFIX, AUTO_HINT_PREFIX, CANCEL_NOTICE_PREFIX, CHAT_HINT_PREFIX, CONTINUATION_PREFIX, FLOW_RESTART_PREFIX, LIMIT_CONTINUE_TEXT, LIMIT_MOVED_TEXT, LIMIT_RESET_TEXT, NOTE_PREFIX, NUDGE_PREFIXES, ORCHESTRATION_HINT_PREFIX, PERSON_HINT_PREFIXES, RELAY_PERSON_HEAD, RELAY_PERSON_TAIL, RELAY_SUPERVISOR_HEAD, RELAY_SUPERVISOR_TAIL, RESTART_CONTINUE_TEXT, RESUME_PROMPT, RelayTarget, SCHEDULE_CANCEL_PREFIX, SCHEDULE_CANCEL_PROMPT, SIGN_IN_CONTINUE_TEXT, SUPERVISOR_HINT_PREFIX, SystemMessage, SystemMessageKind, SystemMessageSource, readSystemMessage, relayToSubagent, scheduleCancelText]",
