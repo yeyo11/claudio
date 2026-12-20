@@ -1087,3 +1087,56 @@ test('monitor: an event opens a turn whose result carries the task-notification 
     rmSync(config, { recursive: true, force: true });
   }
 });
+
+test('a fork with a transcript kept starts its file with the parent’s lines under the new id', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'claudio-fake-cli-config-'));
+  const parentLines = [
+    { type: 'user', uuid: 'p-1', parentUuid: null, sessionId: 'parent-session', message: { role: 'user', content: 'what came before' } },
+    { type: 'assistant', uuid: 'p-2', parentUuid: 'p-1', sessionId: 'parent-session', message: { role: 'assistant', content: [{ type: 'text', text: 'an earlier answer' }] } },
+  ];
+  const c = chat(
+    { CLAUDIO_FAKE_CLI_TRANSCRIPT: '1', CLAUDE_CONFIG_DIR: config },
+    {
+      args: ['--resume', 'parent-session', '--fork-session'],
+      setup: (dir) => {
+        mkdirSync(sessionDir(config, dir), { recursive: true });
+        writeFileSync(join(sessionDir(config, dir), 'parent-session.jsonl'), `${parentLines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+      },
+    },
+  );
+  try {
+    c.say('go on');
+    await c.next((e) => e.type === 'result');
+    const lines = jsonl(join(sessionDir(config, c.dir), 'fake-session.jsonl'));
+    assert.deepEqual(
+      lines.slice(0, 2).map((l) => [l.uuid, l.sessionId]),
+      [
+        ['p-1', 'fake-session'],
+        ['p-2', 'fake-session'],
+      ],
+    );
+    // The fork goes on from the parent's last line
+    assert.equal(lines.find((l) => l.type === 'user' && l.uuid !== 'p-1')?.parentUuid, 'p-2');
+    // The parent's file is left as it was
+    assert.equal(jsonl(join(sessionDir(config, c.dir), 'parent-session.jsonl'))[0].sessionId, 'parent-session');
+    const fork = c.log().find((l) => l.event === 'fork');
+    assert.deepEqual([fork?.from, fork?.found, fork?.lines], ['parent-session', true, 2]);
+  } finally {
+    await c.done();
+    rmSync(config, { recursive: true, force: true });
+  }
+});
+
+test('a fork whose parent is not in the folder starts empty and says so in the log', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'claudio-fake-cli-config-'));
+  const c = chat({ CLAUDIO_FAKE_CLI_TRANSCRIPT: '1', CLAUDE_CONFIG_DIR: config }, { args: ['--resume', 'nowhere', '--fork-session'] });
+  try {
+    c.say('go on');
+    await c.next((e) => e.type === 'result');
+    const fork = c.log().find((l) => l.event === 'fork');
+    assert.deepEqual([fork?.found, fork?.lines], [false, 0]);
+  } finally {
+    await c.done();
+    rmSync(config, { recursive: true, force: true });
+  }
+});

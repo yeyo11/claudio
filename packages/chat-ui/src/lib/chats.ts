@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { TRANSCRIPT_PAGE_MAX } from '@claudio/shared';
 import { onBackForwardCache } from '@claudio/ui/lib/page-cache';
 import type { Account, AgentTranscript, Chat, ChatDetail, RunEvent, TranscriptEntry } from '@claudio/shared';
-import { evictRuns, joinRun, joinToPage, trimRun, type Run } from './chat-pages';
+import { evictRuns, joinRun, joinToPage, RUN_TAG, trimRun, type Run } from './chat-pages';
 import { scheduledFiresOf, scheduleEventOf, withScheduledFires, withScheduleEvent } from './schedule-rows';
 import { accountSwitchText, configCrossing, creditsNotice, creditsText, noRoomNotice, noRoomText, switchedAccount, switchedByRotation, switchedFrom } from './chat-notice';
 import { appendStreamed, applyPartial, ChatStreamStore, spliceTail, streamedHeight, streamMark, type StreamingPartial, type StreamSnapshot } from './chat-stream';
@@ -188,6 +188,29 @@ export function useChatTranscript(id: string) {
   const page = query.data ? { items: query.data.entries, from: query.data.from, total: query.data.total } : undefined;
   const chat: Chat | undefined = query.data?.chat;
   const slot = useMemo(() => keys.chatEarlier(id), [id]);
+  return { query, chat, ...usePages(page, fetchBefore, slot) };
+}
+
+/**
+ * A transcript that is not one of this device's chats: a copy of a chat of another of my devices
+ * (docs/plans/chats-across-devices.md, D5). The same pages and reading back as `useChatTranscript`,
+ * under the caller's keys and through the caller's read, and never read again by itself: nothing on
+ * this device writes to it, so no event or interval would find anything new.
+ */
+export function useStaticTranscript(key: QueryKey, read: (page?: { limit?: number; before?: number }) => Promise<ChatDetail>) {
+  // The read is the caller's and may be a new function each render; the key says what it reads
+  const reader = useRef(read);
+  reader.current = read;
+  const owner = hashKey(key);
+  const query = useQuery({ queryKey: key, queryFn: () => reader.current(), retry: false, staleTime: Infinity });
+  const fetchBefore = useCallback(
+    (before: number, limit?: number) => reader.current({ before, limit }).then((d) => ({ items: d.entries, from: d.from, total: d.total })),
+    [],
+  );
+  const page = query.data ? { items: query.data.entries, from: query.data.from, total: query.data.total } : undefined;
+  const chat: Chat | undefined = query.data?.chat;
+  // Rebuilt only when the key says another transcript: the caller hands a new array each render
+  const slot = useMemo(() => [...key, RUN_TAG] as const, [owner]);
   return { query, chat, ...usePages(page, fetchBefore, slot) };
 }
 

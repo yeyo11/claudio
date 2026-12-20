@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T22:00:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - mesh
     - accounts
@@ -85,7 +85,12 @@ refuses a received API key (`failed`), since the CLI would pick between the two.
   (`token`, `key`, `secret`, `password`, `auth`, `credential`, `cookie`), in MCP servers and in
   `settings:env`, travel as `{"$withheld": true}`. On apply a withheld field takes this device's own
   value; without one the item is reported `needs-secret` and not written.
-- Usage history, transcripts, the CLI's caches and its state file as a whole.
+- Usage history, the CLI's caches and its state file as a whole.
+- **Transcripts, in the profile.** They do reach my other devices, by another path: each device pulls
+  the chats of the others through the gateway and keeps them as copies, so a chat of a device that is
+  off can be read and continued elsewhere ([chats-across-devices.md](chats-across-devices.md)). The
+  profile's log is for small facts with several writers; a transcript has one writer and grows to tens
+  of megabytes.
 
 ## Switches
 
@@ -314,4 +319,5 @@ apart converged 0.28 s after one restarted, the restart included.
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-daemon.md]] · [[accounts.md]] ·
-[[plans/account-configuration-and-project-rules.md]] · [[cli-surfaces.md]]
+[[plans/account-configuration-and-project-rules.md]] · [[cli-surfaces.md]] ·
+[[chats-across-devices.md]]

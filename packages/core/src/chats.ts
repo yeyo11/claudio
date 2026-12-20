@@ -61,7 +61,7 @@ import { cliProcessOf, commandRoots, descendantsOf, processTable, terminateTree,
 import { ClaudeCodeDriver } from './providers/claude-code/driver.ts';
 import type { BranchTracker, DriverEvent, DriverSession, InterruptReceipt, ModelUsage, ProviderDriver, SessionAdoption, SessionLaunch } from './providers/driver.ts';
 import { providerLimitOf } from './providers/limits.ts';
-import { noTotals } from './session-totals.ts';
+import { noTotals, type SessionTotals } from './session-totals.ts';
 import { classOfChat, classOfStart, InteractiveHold, QUEUE_YIELD_PREFIX, type StartClass } from './admission-queue.ts';
 import type { WakeChatView } from './coordination/wake.ts';
 import type { WakeChatState } from './coordination/wake-policy.ts';
@@ -315,6 +315,20 @@ interface SavedChat {
  * Each LiveChat is a live conversation: it accepts multiple turns over stdin and, if the
  * process already exited, it is respawned with `--resume` when a new message arrives.
  */
+/**
+ * A fork of another of my devices' chat, from its copy (docs/plans/chats-across-devices.md, D6): the
+ * source is no chat of this manager's, so what a plain fork reads from the source comes from here.
+ */
+export interface ForkFromCopy {
+  /** The new chat's id, chosen by the caller so the row that tracks it exists before the fork */
+  id: string;
+  device: { id: string; name: string };
+  /** The totals the origin last reported: the copy's first result reports them plus its own turn */
+  reported: SessionTotals | null;
+  /** Told once whether the CLI made the copy, or the execution ended before it did */
+  settled: (created: boolean) => void;
+}
+
 export class ChatManager extends EventEmitter {
   /** Working and lately ended chats in memory, the rest retired to their summary and woken from their row (`ChatTable`) */
   private readonly chats = new ChatTable((id) => this.wake(id));
@@ -1398,26 +1412,29 @@ export class ChatManager extends EventEmitter {
    * The copy's id is chosen here and imposed on the CLI (`--session-id` beside `--fork-session`), so
    * the chat exists under its final id from the first instant and no other row can stand for it.
    */
-  fork(sourceId: string, request: ResumeChatRequest & ResolvedTools & Pick<ExecutionExtras, 'handBack' | 'purpose' | 'guards'>, source: AdoptedChat): ChatRuntime {
+  fork(sourceId: string, request: ResumeChatRequest & ResolvedTools & Pick<ExecutionExtras, 'handBack' | 'purpose' | 'guards'>, source: AdoptedChat, copy?: ForkFromCopy): ChatRuntime {
     if (!request.prompt?.trim() && !request.attachments?.length) throw new ChatRefusal('prompt is required');
-    const known = this.chats.get(sourceId);
+    if (copy && this.chats.has(copy.id)) throw new ChatRefusal('a chat with that id exists already', 409);
+    // Another device's chat is nothing of this one's: no mode, account, tools or marker of a local chat may carry over
+    const known = copy ? undefined : this.chats.get(sourceId);
     if (known?.opts.apiPolicy) throw new ChatRefusal('a confined API chat cannot be forked: start a new chat with the policy it needs', 409);
     const driver = known?.driver ?? this.driverFor(request.provider);
     const room = this.admit(request, driver, classOfStart({ purpose: request.purpose }), source.cwd);
     const attachments = this.resolveAttachments(request.attachments);
     const chat = new LiveChat(
-      randomUUID(),
+      copy?.id ?? randomUUID(),
       {
         prompt: request.prompt,
         cwd: source.cwd,
-        name: `${source.name} (fork)`.slice(0, 60),
+        // A continuation goes on under the origin's title: it is the same conversation, carried here
+        name: (copy ? source.name : `${source.name} (fork)`).slice(0, 60),
         ...(source.model ? { model: source.model } : {}),
         // A fork thinks as hard as its source did, unless the request says otherwise
         ...(known?.effort ? { effort: known.effort } : {}),
       },
       {},
       'claudio',
-      { chatId: sourceId, at: now() },
+      { chatId: sourceId, at: now(), ...(copy ? { device: copy.device } : {}) },
       this.chatDefaults(),
       driver,
     );
@@ -1436,8 +1453,38 @@ export class ChatManager extends EventEmitter {
       // The copy's first result reports the source's totals plus its own turn: only the turn is its
       chat.reported = known.reported;
     }
+    // The same for a continuation, from the totals the origin last reported
+    if (copy?.reported) chat.reported = copy.reported;
     this.applyStartOptions(chat, request);
-    return this.begin(chat, request.prompt, attachments, room);
+    const started = this.begin(chat, request.prompt, attachments, room);
+    if (copy) this.watchCopy(chat, copy.settled);
+    return started;
+  }
+
+  /**
+   * Tells a continuation once whether the CLI made its copy: its first `init` (where `forkFrom` is
+   * cleared) says it did; an execution that ended before one says it did not. Either way the staged
+   * source file is no longer needed (spike 1 of docs/plans/chats-across-devices.md).
+   */
+  private watchCopy(chat: LiveChat, settled: (created: boolean) => void): void {
+    let done = false;
+    const finish = (created: boolean): void => {
+      if (done) return;
+      done = true;
+      chat.emitter.off('event', onEvent);
+      this.off('chat-context', onContext);
+      settled(created);
+    };
+    const onEvent = (): void => {
+      if (chat.created) finish(true);
+    };
+    const onContext = (id: string, signal: ContextSignal): void => {
+      if (id === chat.id && signal.kind === 'ended') finish(chat.created);
+    };
+    chat.emitter.on('event', onEvent);
+    this.on('chat-context', onContext);
+    // An init read before the listeners were on (never today: the process answers on a later tick)
+    if (chat.created) finish(true);
   }
 
   /**

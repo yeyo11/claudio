@@ -437,6 +437,8 @@
   "transcript": {
     "thinking": "Thinking",
     "thinkingNow": "Thinking…",
+    "continuedFrom": "Continuado desde {{name}}: lo que Claudio le dijo al agente",
+    "continuedFromDevice": "Continuado desde otro dispositivo: lo que Claudio le dijo al agente",
     "toolError": "Error de la herramienta",
     "toolResult": "Resultado de la herramienta",
     "empty": "(vacío)",

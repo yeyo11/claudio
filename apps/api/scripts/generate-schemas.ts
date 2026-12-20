@@ -65,6 +65,8 @@ const ROOT_TYPES = [
   'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
   'DeviceAutoUpdateSettings', 'UpdateDeviceAutoUpdateRequest', 'DeviceAutoUpdateRun', 'DeviceAutoUpdateView',
   'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
+  // The chats of my devices that are off (docs/plans/chats-across-devices.md)
+  'DeviceCopyManifest', 'DeviceContinuation', 'DeviceCopiesView', 'UpdateDeviceCopiesRequest', 'DeviceContinuePlan', 'ContinueDeviceChatRequest',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets

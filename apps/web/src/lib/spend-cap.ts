@@ -19,6 +19,8 @@ export function spendScope(method: string, path: string): string | null {
   if (clean === '/orchestrations' || /^\/orchestrations\/templates\/[^/]+\/launch$/.test(clean)) return 'launch';
   if (clean === '/orchestrations/plan' || clean === '/orchestrations/plan/start') return 'plan';
   if (clean === '/assistant/chats') return 'assistant';
+  // Continuing another device's chat here starts a chat here, so the cap asks as for a new one
+  if (/^\/me\/device-copies\/[^/]+\/chats\/[^/]+\/continue$/.test(clean)) return 'new-chat';
   const chat = /^\/chats\/([^/]+)\/(messages|resume|fork)$/.exec(clean);
   if (chat) return id(chat[1]);
   const graph = /^\/orchestrations\/([^/]+)\/(resume|relaunch|verify|tasks\/[^/]+\/(retry|retry-clean|rerun))$/.exec(clean);

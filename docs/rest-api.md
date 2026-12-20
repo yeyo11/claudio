@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-19T23:45:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - rest-api
     - api
@@ -176,7 +176,7 @@ and, under `none`, `403 needs-auth` for a process the peer check cannot identify
 | POST | `/devices/enrol/start` | On the new device, `{ qr, deviceName }`: dials the enrolled device and answers `{ code, deviceId, target }`, the code to show; the outcome arrives as `mesh.enrol` |
 | GET | `/presence` | The person's other devices: `online`, since when, last seen, round trip and addresses |
 | GET | `/me/devices` | This device first, then the person's others: presence, `apiVersion`, `serves`, `fit` (`ok`, `device-too-old`, `this-too-old`, `unknown`) and `kind` (`desktop`, `laptop`, `server`, null when the device never said) ([mesh-devices.md](mesh-devices.md)) |
-| GET | `/me/devices/chats` | The chats of every device of mine that is on, `{ devices, items }`: each item `{ device, chat }`, each device `ok`, `off`, `version-mismatch` (with `update`) or `error` (with `code`); `limit`, `state`. Off devices are never waited on, each other has 5 s, and a view reads at most 16 MiB. `403 forward.needs-auth` while this device's auth mode is `none` (also on the other views and the update) |
+| GET | `/me/devices/chats` | The chats of every device of mine that is on, `{ devices, items }`: each item `{ device, chat }`, each device `ok`, `off`, `version-mismatch` (with `update`) or `error` (with `code`); `limit`, `state`. Off devices are never waited on, each other has 5 s, and a view reads at most 16 MiB. A device that does not answer (or is revoked, status `revoked`) keeps its items from the rows this device pulled while it was on, each with `lastKnown: { seenAtMs, state, copy }` and served as stale (`alive: false`, `state: idle`) ([chats-across-devices.md](chats-across-devices.md)). `403 forward.needs-auth` while this device's auth mode is `none` (also on the other views and the update) |
 | GET | `/me/devices/orchestrations` | As `/me/devices/chats`, for orchestrations: `{ device, orchestration }` items |
 | GET | `/me/devices/notifications` | What waits for me on every device that is on: `{ device, chat, requests }`, the waiting chats with their pending requests, oldest first |
 | GET | `/me/devices/update` | What Update all my devices would do, as `{ version, devices }` like the POST but asking nothing to change: each device's `outcome` is the one its POST would produce. Same refusals as the POST |
@@ -191,6 +191,18 @@ and, under `none`, `403 needs-auth` for a process the peer check cannot identify
 | GET | `/placement/tasks/:id` | A placed task's status here: orchestration, chat, status, result or error, cost (`404 placement.not-found` for another device's) |
 | POST | `/placement/tasks/:id/deliver` | Pushes the finished task's branch to `refs/claudio/placement/<id>/result` on origin (`409 placement.not-done`, `placement.no-result`, `502 placement.push-failed`) |
 | POST | `/placement/tasks/:id/stop` | Stops a placed task's orchestration here |
+| GET | `/device-copies/manifest` | For another of my devices, through the gateway: the newest 300 chats of this device's list active in 30 days (summary, last totals, git reading, offered files) and its 50 newest orchestrations; `ETag`, `304`. `503 copies.unavailable` when the transcripts folder cannot be read, `403 copies.devices-only` for anyone else, the owner included ([plans/chats-across-devices.md](plans/chats-across-devices.md)) |
+| GET | `/device-copies/chats/:id/file` | For another of my devices: a piece (1 MiB at most) of one of a chat's files, `?path=` its manifest name and `?check=` the SHA-256 of the copy's last 64 bytes; `Range: bytes=<n>-` answers `206` from `n` when `check` matches, else `200` from byte 0. A `.jsonl` never ends in half a line. `404 copies.not-found`, `416 copies.bad-range` |
+| GET | `/device-copies/continuations` | For another of my devices: the chats of other devices this one continued in the last 90 days, ids and times |
+| GET | `/me/device-copies` | What this device keeps of my other devices: `{ settings: { keep }, defaultKeep, devices, totalBytes, limitBytes, freeBytes, lowDisk }`. `403 forward.needs-auth` under auth mode `none` (also on every `/me/device-copies` route) |
+| PUT | `/me/device-copies` | `{ keep }`: keep my other devices' chats here or not; answers the same view (`400 copies.bad-request`) |
+| DELETE | `/me/device-copies/:device` | Deletes every file and row kept of that device here, its continuations aside |
+| GET | `/me/device-copies/:device/chats/:id` | A chat of another of my devices from its copy here, read only: a `ChatDetail`, paged (`limit`, `before`, `sidechains`) |
+| GET | `/me/device-copies/:device/chats/:id/search` | Searches that copy, as `GET /chats/:id/search` |
+| GET | `/me/device-copies/:device/chats/:id/subagents/:agentId` | One subagent of that copy, as `GET /chats/:id/subagents/:agentId` |
+| GET | `/me/device-copies/:device/orchestrations/:id` | An orchestration of another of my devices as last seen: its summary |
+| GET | `/me/device-copies/:device/chats/:id/continue` | The plan of continuing that chat here: projects, branch, start commit, what was left behind, earlier continuations; starts nothing |
+| POST | `/me/device-copies/:device/chats/:id/continue` | Continues it here as a fork of the copy, with the person's first message; `201` with the new chat (`409 copies.already-here`, `spend-cap`) |
 
 ## Shared projects
 

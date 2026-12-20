@@ -197,6 +197,16 @@ export function formatBytes(bytes: number): string {
   return `${decimal(bytes / 1024 / 1024, 1)} MB`;
 }
 
+/**
+ * A size on disk the person weighs against a cap of gigabytes (the copies of my other devices'
+ * chats): `formatBytes`, and from a gigabyte up in GB, so 1 GiB reads "1.0 GB" and not "1024.0 MB".
+ */
+export function formatStorage(bytes: number): string {
+  const gib = 1024 * 1024 * 1024;
+  if (bytes < gib) return formatBytes(bytes);
+  return `${formatNumber(bytes / gib, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} GB`;
+}
+
 export function shortPath(path: string, max = 48): string {
   if (path.length <= max) return path;
   const parts = path.split('/').filter(Boolean);

@@ -1,5 +1,5 @@
 import type { ChatChildren, ChatScheduleEvent, ContentBlock, EditStep, SentToAgent, TranscriptEntry } from '@claudio/shared';
-import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, ArrowUpRight, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +22,7 @@ import { CompactionDivider, type CompactionActions } from './CompactionDivider';
 import { BranchCard } from './LiveBranches';
 import { branchesOfStep, type Branch } from '../lib/chat-branches';
 import { AttachedFiles, MediaBlock, splitAttached } from './Attachments';
+import { splitContinued } from '../lib/continued-note';
 import { RiskTag, useToolRisk } from './RiskTag';
 import { ToolBody } from './ToolBody';
 import { Collapsible } from '@claudio/ui/components/controls/Collapsible';
@@ -73,15 +74,36 @@ function ThinkingFold({ text }: { text: string }) {
   );
 }
 
+/** What Claudio told the agent of a chat continued from another device: folded under the person's words */
+function ContinuedFold({ note, origin }: { note: string; origin: string | null }) {
+  const { t } = useTranslation('chat');
+  return (
+    <Collapsible
+      className="fold fold-continued"
+      title={
+        <>
+          <ArrowUpRight {...ICON_SM} className="fold-icon" aria-hidden />
+          <span>{origin ? t('transcript.continuedFrom', { name: origin }) : t('transcript.continuedFromDevice')}</span>
+        </>
+      }
+    >
+      <div className="prose muted fold-body">{note}</div>
+    </Collapsible>
+  );
+}
+
 function Block({ block, role, streaming = false }: { block: ContentBlock; role: 'user' | 'assistant'; streaming?: boolean }) {
   const { t } = useTranslation('chat');
   switch (block.type) {
     case 'text': {
-      const { text, files } = splitAttached(block.text);
+      // The note Claudio adds to a chat continued from another device is the agent's, drawn folded
+      const continued = role === 'user' ? splitContinued(block.text) : null;
+      const { text, files } = splitAttached(continued ? continued.text : block.text);
       return (
         <>
           {/* What a person typed is shown as typed, the way chat apps do; Claude's answers are markdown */}
           {text.trim() && (role === 'user' ? <div className="prose">{text.trim()}</div> : <RichText text={text} streaming={streaming} />)}
+          {continued?.note && <ContinuedFold note={continued.note} origin={continued.origin} />}
           <AttachedFiles files={files} />
         </>
       );
@@ -241,7 +263,7 @@ export interface MessageActions {
 /** A message's words as it was written, without the files listed after them: what copying it or making a task of it takes. */
 function messageText(blocks: readonly ContentBlock[]): string {
   return blocks
-    .flatMap((block) => (block.type === 'text' ? [splitAttached(block.text).text.trim()] : []))
+    .flatMap((block) => (block.type === 'text' ? [splitAttached(splitContinued(block.text).text).text.trim()] : []))
     .filter(Boolean)
     .join('\n\n');
 }
