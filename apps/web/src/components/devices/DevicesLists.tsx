@@ -232,8 +232,8 @@ export function AllDevicesChats() {
       </div>
       {items.length === 0 ? (
         <Card>
-          <Empty illustration="chats" size="sm" title={t('lists.empty')}>
-            {t('lists.emptyBody')}
+          <Empty illustration="chats" size="sm" title={t(answered < devices.length ? 'lists.emptySome' : 'lists.empty')}>
+            {t(answered < devices.length ? 'lists.emptySomeBody' : 'lists.emptyBody')}
           </Empty>
           <MissingDevices devices={devices} lastSeen={lastSeen} />
         </Card>
@@ -270,8 +270,8 @@ export function AllDevicesOrchestrations() {
       </div>
       {items.length === 0 ? (
         <Card>
-          <Empty illustration="orchestrations" size="sm" title={t('lists.emptyOrchestrations')}>
-            {t('lists.emptyOrchestrationsBody')}
+          <Empty illustration="orchestrations" size="sm" title={t(answered < devices.length ? 'lists.emptySomeOrchestrations' : 'lists.emptyOrchestrations')}>
+            {t(answered < devices.length ? 'lists.emptySomeBody' : 'lists.emptyOrchestrationsBody')}
           </Empty>
           <MissingDevices devices={devices} lastSeen={lastSeen} />
         </Card>

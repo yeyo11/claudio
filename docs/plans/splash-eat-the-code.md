@@ -12,7 +12,7 @@ tags:
 ---
 # Plan: the "Eat the code" splash
 
-Every full load of Claudio opens on a four-second brand intro: the desktop window while its server
+Claudio opens on a four-second brand intro (since 2026-12-20 once per tab or app window, no longer on every full load): the desktop window while its server
 starts, and the web page and the installed PWA while the bundle loads and the first screen renders. The logo's C, whose
 open side faces right, comes alive as a restrained Pac-Man. The cursor feeds it two bits of code; it
 takes them in two deliberate bites, and a last small bite settles it back into its exact silhouette.

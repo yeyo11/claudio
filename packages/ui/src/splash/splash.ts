@@ -185,6 +185,7 @@ type PageWindow = {
   requestAnimationFrame(callback: (now: number) => void): number;
   setTimeout(callback: () => void, ms: number): unknown;
   localStorage?: { getItem(key: string): string | null };
+  sessionStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   navigator?: { languages?: readonly string[]; language?: string };
   claudioDesktop?: unknown;
   __claudioNoSplash?: boolean;
@@ -213,7 +214,18 @@ function intro(options: IntroOptions, page: PageWindow): void {
     if (root) root.inert = false;
   };
   // The desktop shell already played the intro in its own first page, and a test harness opts out
-  if (overlay && (page.claudioDesktop || page.__claudioNoSplash)) {
+  // It opens the app, not each page: going to another device, or a reload, is a full load too, and four
+  // seconds of intro there is only a wait. The tab's (or the installed app's) own storage ends with it
+  const playedAlready = (() => {
+    try {
+      if (page.sessionStorage?.getItem('claudio-splash-played')) return true;
+      page.sessionStorage?.setItem('claudio-splash-played', '1');
+    } catch {
+      // blocked storage: it plays, as on a first start
+    }
+    return false;
+  })();
+  if (overlay && (page.claudioDesktop || page.__claudioNoSplash || playedAlready)) {
     finish();
     return;
   }

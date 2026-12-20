@@ -1,6 +1,6 @@
 import './lib/boot'; // first of all: the boot guard in index.html waits for this module to run
 import './lib/legacy-storage-init'; // before the modules below, which read their stored keys as they load
-import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
@@ -29,16 +29,29 @@ import './styles.css';
 import '@claudio/ui/controls.css';
 import './observe.css';
 import './usage-history.css';
+import { meKeys } from './lib/api/me';
+import { deviceGone } from './lib/devices-model';
+import { SERVER_META_KEY } from './lib/server-meta';
 
 // Before anything lazy is asked for: the first chunk a stale page misses may be the first it loads
 watchChunkErrors();
 // Before the first render, so a guarded wrapper opens on its sign-in screen and not on the shell
 void probeAuth();
 
+// Inside another device's pages, a device that goes off refuses every read: the gate asks the device
+// list and the device again, and puts its one screen in place of an error per panel
+const askAgainIfGone = (error: unknown, key?: readonly unknown[]): void => {
+  if (!deviceGone(error)) return;
+  void queryClient.invalidateQueries({ queryKey: meKeys.myDevices });
+  if (key?.[0] !== SERVER_META_KEY[0]) void queryClient.invalidateQueries({ queryKey: SERVER_META_KEY });
+};
+
 const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: (error, query) => askAgainIfGone(error, query.queryKey) }),
   // Any save may change a row's "Changed" state or a project's override; only a Settings screen that
   // shows them has an active observer, so elsewhere this marks the reads stale and costs no request
   mutationCache: new MutationCache({
+    onError: (error) => askAgainIfGone(error),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.settingsState });
       void queryClient.invalidateQueries({ queryKey: keys.settingOverrides });

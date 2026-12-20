@@ -113,3 +113,17 @@ test('it speaks the language the app will open in', () => {
   assert.equal(run({ extra: { navigator: { languages: ['es-ES', 'en'] } } }).node('splash-still').textContent, 'Iniciando…');
   assert.equal(run({ extra: { navigator: { languages: ['fr-FR'] } } }).node('splash-status').textContent, 'Starting Claudio…');
 });
+
+test('it plays once per tab: another device\'s pages or a reload go straight to the app', async () => {
+  const kept = new Map<string, string>();
+  const sessionStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  assert.equal(run({ extra: { sessionStorage } }).frames, 1);
+  const again = run({ extra: { sessionStorage } });
+  assert.equal(again.frames, 0);
+  assert.equal(again.node(SPLASH_ID).removed, true);
+  assert.equal(again.node('root').inert, false);
+  await again.window.claudioSplash?.handOff();
+  // Blocked storage: it plays, as on a first start
+  const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.equal(run({ extra: { sessionStorage: blocked } }).frames, 1);
+});

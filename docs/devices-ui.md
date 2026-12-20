@@ -131,6 +131,14 @@ server's message otherwise. The vocabulary is in [GLOSSARY.md](../apps/web/src/i
   all's confirmation with every device's sentence and (with the answers stubbed, since the sandbox
   offers no release) its result card until Close, and the automatic updates switch.
 
+## A device that goes off while its pages are open
+
+`DeviceScopeGate` reads the device list every 5 s while it is mounted, and a read that the gateway
+refuses because the device is not there (`deviceGone`) asks at once (`main.tsx`). Its pages give way to
+the one screen that says it is off, with the way back, and return by themselves when it answers; what
+was refused meanwhile is asked again. The lists across devices do not say "none on any" while a device
+has not answered.
+
 ## Known gaps
 
 - **A device too old for this one** cannot be updated from here: the gateway refuses it before any

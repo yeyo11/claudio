@@ -305,8 +305,8 @@ The phone is the top bar, the page and a tab bar.
 
 ### The splash
 
-Every full load of the app opens on the brand intro: the desktop window, the web page and the
-installed PWA. The design and its timings are in
+The app opens on the brand intro once: the desktop window, a browser tab or the installed PWA as it
+starts. A later full load in the same tab does not play it. The design and its timings are in
 [plans/splash-eat-the-code.md](plans/splash-eat-the-code.md).
 
 - **What it is.**
@@ -323,6 +323,8 @@ installed PWA. The design and its timings are in
 - **Motion levels.** Under `subtle`, `off` or `prefers-reduced-motion`, it is the still lockup, and
   it goes the moment the app is ready. It pauses in a hidden tab.
 - **Where it does not play.**
+  - Again in the same tab or app window: going to another device and reloading are full loads, and the
+    intro would only be a wait (the owner, 2026-12-20).
   - Inside the desktop window's web page: the shell already played it.
   - Under the e2e driver, which sets `window.__claudioNoSplash` on every document.
 
