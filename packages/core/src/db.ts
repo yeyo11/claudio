@@ -1969,6 +1969,15 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      device       TEXT PRIMARY KEY,
      forgotten_at TEXT NOT NULL
    );`,
+  // The scheduled runs of Update all my devices (docs/mesh-devices.md, "Automatic updates"): one row
+  // per run, the newest 50 kept. `devices` is the per-device answer, read whole and never queried.
+  `CREATE TABLE device_auto_update_runs (
+     id      INTEGER PRIMARY KEY AUTOINCREMENT,
+     at_ms   INTEGER NOT NULL,
+     version TEXT NOT NULL,
+     skipped TEXT,
+     devices TEXT NOT NULL
+   );`,
 ];
 
 /**

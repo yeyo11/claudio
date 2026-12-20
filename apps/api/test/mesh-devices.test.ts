@@ -9,7 +9,7 @@ import test, { after, before } from 'node:test';
 import { WebSocket } from 'ws';
 import type { FastifyInstance } from 'fastify';
 import { API_VERSION } from '@claudio/shared';
-import type { MyDevice, Terminal, TerminalTicket, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
+import type { DeviceAutoUpdateView, MyDevice, Terminal, TerminalTicket, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
 import { Core, loadConfig, MESH_SETTINGS_FILE } from '@claudio/core';
 import { fakeMesh, type FakeDevice } from '../../../packages/core/test/mesh-fake-pair.ts';
 import { buildApp } from '../src/app.ts';
@@ -157,6 +157,9 @@ test("routes that manage the person's identity, devices or keys are refused to a
     ['GET', '/api/devices/enrol/pending', undefined],
     ['GET', '/api/me/devices', undefined],
     ['POST', '/api/me/devices/update', undefined],
+    ['GET', '/api/me/devices/update', undefined],
+    ['GET', '/api/me/devices/auto-update', undefined],
+    ['PUT', '/api/me/devices/auto-update', { enabled: true }],
     // The person confirms a signature with the person key on that device, never from another one
     ['GET', '/api/me/signatures', undefined],
     ['POST', `/api/me/signatures/${'a'.repeat(32)}/approve`, undefined],
@@ -225,6 +228,59 @@ test('update all my devices asks each device that is on through its own update r
     ],
   );
   assert.equal(update.version, a.core.identity.meta.version);
+});
+
+test('GET /me/devices/update plans the update the POST would run and changes nothing', async () => {
+  const res = await a.call('GET', '/api/me/devices/update');
+  assert.equal(res.status, 200, res.payload);
+  const plan = res.json() as MyDevicesUpdate;
+  assert.equal(plan.version, a.core.identity.meta.version);
+  const real = (await a.call('POST', '/api/me/devices/update')).json() as MyDevicesUpdate;
+  assert.deepEqual(plan, real, 'the plan says what each device would do');
+  assert.equal((await a.call('GET', `/api/forward/${B.device}/api/me/devices/update`)).status, 403, 'a device is not reached through another');
+});
+
+test("the keep-up-to-date setting is the person's: off by default, validated, and answered as one view with the last runs", async () => {
+  const first = (await a.call('GET', '/api/me/devices/auto-update')).json() as DeviceAutoUpdateView;
+  assert.deepEqual(first, { settings: { enabled: false }, nextRunMs: null, runs: [] });
+
+  for (const body of [{ enabled: 'yes' }, { frequency: 1 }, []]) {
+    const refused = await a.call('PUT', '/api/me/devices/auto-update', body);
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.equal((refused.json() as { code: string }).code, 'device-auto-update.bad-request');
+  }
+
+  const on = await a.call('PUT', '/api/me/devices/auto-update', { enabled: true });
+  assert.equal(on.status, 200, on.payload);
+  const view = on.json() as DeviceAutoUpdateView;
+  assert.equal(view.settings.enabled, true);
+  assert.ok(typeof view.nextRunMs === 'number' && view.nextRunMs > Date.now(), 'the first run is armed');
+  assert.deepEqual(view.runs, []);
+  assert.deepEqual(((await a.call('GET', '/api/me/devices/auto-update')).json() as DeviceAutoUpdateView).settings, { enabled: true });
+
+  const run = a.core.deviceAutoUpdate.runs.add({ atMs: 5, version: '1.0.0', skipped: 'mesh-unavailable', devices: [] });
+  const listed = ((await a.call('GET', '/api/me/devices/auto-update')).json() as DeviceAutoUpdateView).runs;
+  assert.deepEqual(listed, [run]);
+
+  const off = (await a.call('PUT', '/api/me/devices/auto-update', { enabled: false })).json() as DeviceAutoUpdateView;
+  assert.deepEqual([off.settings.enabled, off.nextRunMs], [false, null], 'off cancels the timer');
+});
+
+test("a chat's token cannot read or change the keep-up-to-date setting", async () => {
+  const token = a.core.security.chatTokens.mint('chat-42');
+  for (const [method, payload] of [['GET', undefined], ['PUT', '{"enabled":true}'], ['GET', undefined]] as const) {
+    const res = await a.app.inject({
+      method,
+      url: '/api/me/devices/auto-update',
+      remoteAddress: '127.0.0.1',
+      ...(payload === undefined ? {} : { payload }),
+      headers: { host: '127.0.0.1:34331', 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.statusCode, 403, `${method}: ${res.payload}`);
+    assert.equal(res.json<{ code: string }>().code, 'chat-forbidden');
+  }
+  const plan = await a.app.inject({ method: 'GET', url: '/api/me/devices/update', remoteAddress: '127.0.0.1', headers: { host: '127.0.0.1:34331', authorization: `Bearer ${token}` } });
+  assert.equal(plan.statusCode, 403);
 });
 
 test('a socket through the gateway opens only with a ticket the entry saw minted', async () => {
@@ -371,6 +427,7 @@ test('with authentication off, this device reaches no other device and gathers n
       ['GET', '/api/me/devices/chats'],
       ['GET', '/api/me/devices/notifications'],
       ['POST', '/api/me/devices/update'],
+      ['GET', '/api/me/devices/update'],
     ] as const) {
       const res = await a.app.inject({ method, url, headers: { host: 'localhost' }, ...(method === 'POST' ? { payload: '{}', headers: { host: 'localhost', 'content-type': 'application/json' } } : {}) });
       assert.equal(res.statusCode, 403, `${method} ${url}: ${res.payload}`);

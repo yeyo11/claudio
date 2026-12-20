@@ -314,6 +314,7 @@
   "PUT /hosts/settings": "Cambiar los ajustes de los hosts de código",
   "PUT /lan/settings": "Cambiar los ajustes de la red local",
   "PUT /lessons/settings": "Cambiar los ajustes de las lecciones",
+  "PUT /me/devices/auto-update": "Activar o desactivar mantener mis dispositivos al día",
   "PUT /me/placement": "Activar o desactivar el reparto de tareas entre mis dispositivos",
   "PUT /me/profile/switches": "Cambiar qué partes del perfil se aplican en este dispositivo",
   "PUT /me/settings": "Cambiar cómo se ejecuta el daemon de la malla",

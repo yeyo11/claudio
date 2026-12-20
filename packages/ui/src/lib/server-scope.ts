@@ -18,6 +18,16 @@ export const HUB_API = '/api';
 /** First path segment of every route of a remote scope */
 export const SCOPE_SEGMENT = 's';
 
+/**
+ * First path segment of every route of another of the person's devices, reached through this one's
+ * mesh gateway (docs/devices-ui.md, decision 2.3 A: `/d/<device id>/…`). Its scope id is
+ * `d:<device id>`: the colon never appears in a server id, so the two kinds of scope cannot meet in a
+ * storage key or a cache hash.
+ */
+export const DEVICE_SEGMENT = 'd';
+
+const DEVICE_PREFIX = 'd:';
+
 // What `servers.json` ids look like. Narrow on purpose: the id goes into a path and a storage key,
 // and an address like `/s/..%2f..` must not become a base that points somewhere else.
 const SERVER_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -27,24 +37,52 @@ export function isRemoteServerId(value: string | null | undefined): value is str
   return typeof value === 'string' && value !== LOCAL_SERVER_ID && SERVER_ID.test(value);
 }
 
-/** `/s/<id>/rest` → the id and the path inside that scope; null for any address outside a remote scope */
-export function parseScopedPath(pathname: string): { serverId: string; path: string } | null {
-  const parts = pathname.split('/');
-  if (parts[1] !== SCOPE_SEGMENT) return null;
-  const serverId = parts[2];
-  if (!isRemoteServerId(serverId)) return null;
-  const rest = parts.slice(3).join('/');
-  return { serverId, path: `/${rest}` };
+// A device's id is its public key in hex (docs/mesh-devices.md); nothing else may name one in a path
+const DEVICE_ID = /^[0-9a-f]{16,128}$/;
+
+/** A device's id as the mesh writes it: lower-case hex, nothing that could climb out of a path */
+export function isDeviceId(value: string | null | undefined): value is string {
+  return typeof value === 'string' && DEVICE_ID.test(value);
 }
 
-/** The API a scope talks to: the hub's own, or a remote's through the hub's gateway */
+/** The scope id of another of the person's devices */
+export function deviceScopeId(deviceId: string): string {
+  return `${DEVICE_PREFIX}${deviceId}`;
+}
+
+/** The device a scope id names, or null for this server's scope and a Servers remote's */
+export function deviceOfScope(scopeId: string): string | null {
+  if (!scopeId.startsWith(DEVICE_PREFIX)) return null;
+  const device = scopeId.slice(DEVICE_PREFIX.length);
+  return isDeviceId(device) ? device : null;
+}
+
+/**
+ * `/s/<id>/rest` or `/d/<device>/rest` → the scope id and the path inside that scope; null for any
+ * address outside a remote scope
+ */
+export function parseScopedPath(pathname: string): { serverId: string; path: string } | null {
+  const parts = pathname.split('/');
+  const id = parts[2];
+  const rest = `/${parts.slice(3).join('/')}`;
+  if (parts[1] === SCOPE_SEGMENT) return isRemoteServerId(id) ? { serverId: id, path: rest } : null;
+  if (parts[1] === DEVICE_SEGMENT) return isDeviceId(id) ? { serverId: deviceScopeId(id), path: rest } : null;
+  return null;
+}
+
+/** The API a scope talks to: the hub's own, a remote's through the hub's gateway, or a device's through the mesh gateway */
 export function apiBase(serverId: string): string {
-  return serverId === LOCAL_SERVER_ID ? HUB_API : `${HUB_API}/servers/${encodeURIComponent(serverId)}/api`;
+  if (serverId === LOCAL_SERVER_ID) return HUB_API;
+  const device = deviceOfScope(serverId);
+  if (device) return `${HUB_API}/forward/${device}/api`;
+  return `${HUB_API}/servers/${encodeURIComponent(serverId)}/api`;
 }
 
 /** The router's basename for a scope; `undefined` for the local one, whose routes are unprefixed */
 export function routerBasename(serverId: string): string | undefined {
-  return serverId === LOCAL_SERVER_ID ? undefined : `/${SCOPE_SEGMENT}/${serverId}`;
+  if (serverId === LOCAL_SERVER_ID) return undefined;
+  const device = deviceOfScope(serverId);
+  return device ? `/${DEVICE_SEGMENT}/${device}` : `/${SCOPE_SEGMENT}/${serverId}`;
 }
 
 /** Where a path of a scope lives in the browser's address bar */
@@ -78,6 +116,11 @@ export function activeServerId(): string {
 /** The API base of this page's scope */
 export function activeBase(): string {
   return apiBase(activeServerId());
+}
+
+/** The other device this page drives through the mesh gateway, or null on this device and in a Servers scope */
+export function activeDeviceId(): string | null {
+  return deviceOfScope(activeServerId());
 }
 
 /** For tests: pins the scope, or with `null` makes the next read detect it again */

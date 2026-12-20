@@ -44,6 +44,8 @@ new device), revoked, enrolled. An enrolled device shows two columns that become
   tone ("Necesita actualizarse"), whether it holds the person key and when it was linked, and a "⋯"
   with Cambiar el nombre and Revocar (not on this device). Only a device holding the person key gets
   the "⋯" and Vincular un dispositivo. Devices waiting to join show at the top with Aprobar.
+- **Update all my devices** sits in the list's header ("Actualizar todos"), its result card above the
+  list, and "Mantener mis dispositivos al día" at its foot ([devices-ui.md](devices-ui.md)).
 - **Revocados** (decision 1.6): a fold under the list with the date and the reason of each revoked
   device, and **Eliminar**, which deletes it from this device's list for good (below).
 - **Lo que te sigue** (decision 1.7 B): every item of the profile, its name as the CLI calls it (mono),
@@ -173,4 +175,4 @@ entrada, and "Tú". Strings are in the `me` namespace (`apps/web/src/i18n/locale
 
 ## Related
 
-[[people.md]] · [[mesh-profile.md]] · [[mesh-devices.md]] · [[decisions/mesh-person-key-sealed.md]] · [[mesh-shared-projects.md]] · [[plans/mesh-screens-design-round.md]] · [[plans/people-projects-mesh.md]] · [[design-system.md]] · [[rest-api.md]]
+[[people.md]] · [[mesh-profile.md]] · [[mesh-devices.md]] · [[devices-ui.md]] · [[decisions/mesh-person-key-sealed.md]] · [[mesh-shared-projects.md]] · [[plans/mesh-screens-design-round.md]] · [[plans/people-projects-mesh.md]] · [[design-system.md]] · [[rest-api.md]]

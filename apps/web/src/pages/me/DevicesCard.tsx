@@ -18,6 +18,7 @@ import { fitOf, kindOf, presenceOf, secondsUntil, splitDevices, type Presence } 
 import { useNow } from './LinkDialog';
 import { WaitLabel, waitStates } from './WaitLabel';
 import { meErrorWords } from './words';
+import { AutoUpdateRow, UpdateAllButton } from '../../components/devices/UpdateAll';
 
 /** Online with its round trip, off with when it was last seen: the word, its icon and its tone */
 export function PresenceWord({ presence }: { presence: Presence }) {
@@ -160,6 +161,10 @@ export function DevicesCard({
       <div className="card-head">
         <h2 id="me-devices-title">{t('devices.title')}</h2>
         {devices && <span className="me-count tnum">{formatNumber(active.length)}</span>}
+        {/* Update all my devices, where the versions it changes are listed (decision 4.1 C) */}
+        <span className="me-devices-actions">
+          <UpdateAllButton devices={mine} />
+        </span>
       </div>
       {devicesError ? <ErrorBox error={devicesError} title={meErrorWords(t, devicesError) ?? t('devices.failed')} /> : null}
       {!devices && !devicesError && <Skeleton rows={3} height={18} />}
@@ -180,6 +185,7 @@ export function DevicesCard({
           </ul>
         </Collapsible>
       )}
+      {devices && <AutoUpdateRow />}
     </section>
   );
 }

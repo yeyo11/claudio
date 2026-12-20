@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
-import { activeBase, activeServerId, apiBase, isRemoteServerId, parseScopedPath, routerBasename, scopedHref, scopedKey, setActiveServer } from '../src/lib/server-scope';
+import { activeBase, activeDeviceId, activeServerId, apiBase, deviceOfScope, isDeviceId, isRemoteServerId, parseScopedPath, routerBasename, scopedHref, scopedKey, setActiveServer } from '../src/lib/server-scope';
 
 afterEach(() => setActiveServer(null));
 
@@ -39,4 +39,27 @@ test('the page scope is read from the address once and stays', () => {
   // No window in this runtime: the local one
   assert.equal(activeServerId(), 'local');
   assert.equal(scopedKey('k'), 'k');
+});
+
+const DEVICE = 'ab'.repeat(32);
+
+test('another device is reached through the mesh gateway under /d/<device id>', () => {
+  const scope = `d:${DEVICE}`;
+  assert.deepEqual(parseScopedPath(`/d/${DEVICE}/chats/c1`), { serverId: scope, path: '/chats/c1' });
+  assert.deepEqual(parseScopedPath(`/d/${DEVICE}`), { serverId: scope, path: '/' });
+  assert.equal(apiBase(scope), `/api/forward/${DEVICE}/api`);
+  assert.equal(routerBasename(scope), `/d/${DEVICE}`);
+  assert.equal(scopedHref(scope, '/'), `/d/${DEVICE}`);
+  assert.equal(scopedKey('claudio:project', scope), `claudio:project:${scope}`);
+  assert.equal(deviceOfScope(scope), DEVICE);
+  assert.equal(deviceOfScope('srv_1'), null);
+  setActiveServer(scope);
+  assert.equal(activeDeviceId(), DEVICE);
+});
+
+test('a device path that is not a hex id stays on this device', () => {
+  for (const bad of ['..', 'local', 'srv_1', 'AB'.repeat(32), `${DEVICE}%2f..`, 'ab']) {
+    assert.equal(parseScopedPath(`/d/${bad}/chats`), null, bad);
+    assert.equal(isDeviceId(bad), false, bad);
+  }
 });

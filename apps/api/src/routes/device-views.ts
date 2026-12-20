@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { MeshError, devicesChats, devicesNotifications, devicesOrchestrations, readJsonAnswer, updateDevices, type Core, type DeviceAnswer, type DeviceCall, type DeviceCaller } from '@claudio/core';
-import type { MyDevice, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
+import { DeviceAutoUpdater, DeviceAutoUpdateError, MeshError, devicesChats, devicesNotifications, devicesOrchestrations, readJsonAnswer, updateDevices, type Core, type DeviceAnswer, type DeviceCall, type DeviceCaller } from '@claudio/core';
+import type { DeviceAutoUpdateView, MyDevice, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
 import { gatewayCallerRefusal } from './forward.ts';
 import { askHere, type InProcessClaimStore } from './forwarded.ts';
 import { meshErrors } from './me.ts';
@@ -71,9 +71,8 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
 
   const coalesced = new Coalesced();
 
-  /** Asks each device as the person who called: this one in-process, the others through the gateway */
-  const callerFor = (req: FastifyRequest): DeviceCaller => {
-    const actor = req.actor ?? 'local';
+  /** Asks each device as `actor`, the person: this one in-process, the others through the gateway */
+  const callerAs = (actor: string): DeviceCaller => {
     const fetch = async (device: MyDevice, call: DeviceCall, signal: AbortSignal): Promise<DeviceAnswer> => {
       if (device.self) return askHere(root, claims, actor, { ...call, signal });
       const res = await mesh.forwardClient().request(device.device, {
@@ -91,6 +90,26 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
       return coalesced.get([actor, device.device, call.path, String(call.maxBytes)].join('\u0000'), call.signal, (signal) => fetch(device, call, signal));
     };
   };
+
+  const callerFor = (req: FastifyRequest): DeviceCaller => callerAs(req.actor ?? 'local');
+
+  /**
+   * The scheduled run is the person through this device, as a forwarded request would be: the
+   * target's guard accepts `device:<id>` as the owner and its audit names the device. It asks this
+   * device in-process, so that is the id it signs as; before the mesh runs the run is skipped anyway.
+   */
+  const updater = new DeviceAutoUpdater({
+    settings: core.deviceAutoUpdate.settings,
+    runs: core.deviceAutoUpdate.runs,
+    devices: () => mesh.myDevices(),
+    caller: () => callerAs(`device:${mesh.status.identity?.deviceId ?? ''}`),
+    authMode: () => core.security.mode,
+    version: core.identity.meta.version,
+    log: (line) => console.warn(line),
+  });
+  app.addHook('onReady', () => updater.start());
+  // No timer outlives the app
+  app.addHook('onClose', () => updater.stop());
 
   /** A view or an update fans out: never for a device's forwarded request or a hub's token (one hop) */
   const refused = (req: FastifyRequest, reply: FastifyReply): FastifyReply | null => {
@@ -116,6 +135,29 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
     if (refused(req, reply)) return reply;
     const answer: MyDevicesNotifications = await devicesNotifications(await mesh.myDevices(), callerFor(req), { limit: limitOf(req.query.limit) });
     return answer;
+  });
+
+  /** What Update all my devices would do now, asking nothing to change */
+  app.get('/me/devices/update', async (req, reply) => {
+    if (refused(req, reply)) return reply;
+    const version = core.identity.meta.version;
+    const answer: MyDevicesUpdate = { version, devices: await updateDevices(await mesh.myDevices(), callerFor(req), { version, dryRun: true }) };
+    return answer;
+  });
+
+  const autoUpdateView = (): DeviceAutoUpdateView => updater.view();
+
+  app.get('/me/devices/auto-update', (): DeviceAutoUpdateView => autoUpdateView());
+
+  app.put<{ Body: unknown }>('/me/devices/auto-update', async (req, reply): Promise<DeviceAutoUpdateView | FastifyReply> => {
+    try {
+      await core.deviceAutoUpdate.settings.update(req.body);
+    } catch (error) {
+      if (!(error instanceof DeviceAutoUpdateError)) throw error;
+      return reply.status(error.statusCode).send({ error: error.message, code: error.code });
+    }
+    updater.refresh();
+    return autoUpdateView();
   });
 
   app.post('/me/devices/update', async (req, reply) => {

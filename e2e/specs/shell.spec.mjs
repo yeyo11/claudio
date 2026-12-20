@@ -38,9 +38,9 @@ export default async ({ page, api, check, dirs }) => {
     await page.goto('/', 0);
 
     // ---- the top bar: one row, no preferences in it ----
-    await page.waitFor(`return !!document.querySelector('.topbar .select-trigger')`, { label: 'the top bar and its project select' });
-    const bar = await page.eval(`const b = document.querySelector('.topbar'); return { text: b.innerText, height: b.getBoundingClientRect().height, selects: b.querySelectorAll('.select-trigger').length }`);
-    check(bar.selects === 1, `the top bar has one select, the project (got ${bar.selects})`);
+    await page.waitFor(`return !!document.querySelector('.topbar .select-trigger:not(.device-switcher)') && !!document.querySelector('.topbar .device-switcher')`, { label: 'the top bar, its device switcher and its project select' });
+    const bar = await page.eval(`const b = document.querySelector('.topbar'); return { text: b.innerText, height: b.getBoundingClientRect().height, selects: b.querySelectorAll('.select-trigger:not(.device-switcher)').length, devices: b.querySelectorAll('.device-switcher').length }`);
+    check(bar.selects === 1 && bar.devices === 1, `the top bar has the device switcher and one select, the project (got ${bar.devices} and ${bar.selects})`);
     check(!/theme/i.test(await page.eval(`return [...document.querySelectorAll('.topbar [aria-label]')].map((e) => e.getAttribute('aria-label')).join('|')`)), 'the theme toggle left the top bar');
     check(bar.height <= 60, `the top bar is one row (${bar.height}px)`);
     // The palette is the sidebar's search field on a desktop, not a second one in the bar
@@ -296,7 +296,7 @@ export default async ({ page, api, check, dirs }) => {
     check(await until(`return document.querySelector('main .phone-head h1')?.textContent.trim() === 'e2e-shell-phone-head' && !document.querySelector('main .orch-summary')`), '[390px an orchestration] PhoneHeader carries its name, in place of the desktop summary');
     // Schedules follows the project scope, so its selector comes into its own header
     await page.goto('/schedules', 1200);
-    check(await until(`return !!document.querySelector('main .phone-head .project-selector')?.getClientRects().length`), '[390px /schedules] the project scope is in the header');
+    check(await until(`return !!document.querySelector('main .phone-head .project-selector:not(.device-switcher)')?.getClientRects().length`), '[390px /schedules] the project scope is in the header');
     // Settings is list → group → detail on a phone, and back is a step up, not through history
     await page.goto('/settings', 1200);
     await page.waitFor(`return document.querySelectorAll('main .settings-cells .settings-cell').length === 8`, { label: '[390px /settings] the list of the eight groups' });
@@ -350,7 +350,7 @@ export default async ({ page, api, check, dirs }) => {
     check(await until(`const b = document.querySelector('main a[href="/projects"] svg.lucide-x, main button svg.lucide-x'); return !!b && b.closest('a, button').getBoundingClientRect().top < 80`), '[390px /projects/new] its header closes it, at the top');
     // Tasks keeps the project scope, in its own header
     await page.goto('/tasks', 0);
-    await page.waitFor(`return !!document.querySelector('main .tasks-phone-head .project-selector')?.getClientRects().length`, { label: '[390px /tasks] the project scope is in the header' });
+    await page.waitFor(`return !!document.querySelector('main .tasks-phone-head .project-selector:not(.device-switcher)')?.getClientRects().length`, { label: '[390px /tasks] the project scope is in the header' });
     for (const path of ['/chats', '/orchestration', '/orchestration?new=1', '/?project=all', '/nowhere']) {
       await page.goto(path, 0);
       await page.waitFor(topBarShown, { label: `[390px ${path}] the top bar stays` });

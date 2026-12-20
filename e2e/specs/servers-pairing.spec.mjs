@@ -47,7 +47,7 @@ export default async ({ page, api, check, peers: { remote }, capture }) => {
     check(
       await page.eval(`
         const selector = document.querySelector('.server-selector');
-        const project = document.querySelector('.project-selector:not(.server-selector)');
+        const project = document.querySelector('.project-selector:not(.server-selector):not(.device-switcher)');
         return !!selector && (!project || !!(selector.compareDocumentPosition(project) & Node.DOCUMENT_POSITION_FOLLOWING))`),
       "the server selector comes before the project's",
     );

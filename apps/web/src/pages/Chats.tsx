@@ -1,7 +1,7 @@
 import type { ChatState, ChatSummary } from '@claudio/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Download, GitBranch, GitFork, Lock, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react';
-import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, keys, useChats, useProjects } from '../api';
@@ -54,6 +54,8 @@ import { ALL_PROJECTS, useProjectScope } from '../lib/project-scope';
 import { chatBusy } from '@claudio/chat-ui/lib/liveness';
 import { badOutcome, chatStateWord } from '../lib/chat-state-word';
 import i18n from '../i18n';
+import { AllDevicesChats, DevicesChoice } from '../components/devices/DevicesLists';
+import { useDevicesChoice } from '../lib/devices-choice';
 
 /*
  * Paging stays instead of `VirtualList`: that list is built for a transcript (anchored to its end,
@@ -406,7 +408,27 @@ function exportMarkdown(chats: ChatSummary[]) {
 /** `removed` is the chats that ran in a worktree since deleted; anything else is one worktree's path. */
 const worktreeMatches = (chat: ChatSummary, filter: string): boolean => (filter === 'removed' ? chat.worktree?.exists === false : chat.worktree?.path === filter);
 
+/**
+ * Chats, of this device or of all the person's devices (decision 3.1 A, docs/devices-ui.md): the
+ * choice sits above the list, and the list of every device is its own view, mixed by time.
+ */
 export function Chats() {
+  const choice = useDevicesChoice();
+  return choice.all ? <AllChats onChoice={choice.set} /> : <ThisDeviceChats choice={choice.offered ? <DevicesChoice all={false} onChange={choice.set} /> : null} />;
+}
+
+function AllChats({ onChoice }: { onChoice: (all: boolean) => void }) {
+  const { t } = useTranslation('chats');
+  return (
+    <div className="chats-page">
+      <PageHeader docTitle={t('list.title')} title={t('list.title')} />
+      <DevicesChoice all onChange={onChoice} />
+      <AllDevicesChats />
+    </div>
+  );
+}
+
+function ThisDeviceChats({ choice }: { choice: ReactNode }) {
   const { t } = useTranslation(['chats', 'chat']);
   const navigate = useNavigate();
   const [address] = useSearchParams();
@@ -650,6 +672,7 @@ export function Chats() {
         }
       />
 
+      {choice}
       <ListToolbar
         className="chats-toolbar"
         search={{
