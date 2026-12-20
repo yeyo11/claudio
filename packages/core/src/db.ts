@@ -2001,6 +2001,68 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
    ALTER TABLE mesh_outbox ADD COLUMN answered_id TEXT;
    UPDATE mesh_outbox SET chat_id = json_extract(message, '$.from.chat') WHERE json_valid(message);
    CREATE INDEX mesh_outbox_chat ON mesh_outbox (chat_id) WHERE chat_id IS NOT NULL;`,
+  // What this device last knew of my other devices' chats and orchestrations, pulled from each one's
+  // manifest, so they stay listed while that device is off (docs/plans/chats-across-devices.md).
+  // `entry` and `summary` are read whole; a copy's progress per file has no table, the file's size is it.
+  // `missing_at` is the first manifest that no longer held the row: it is hidden then, deleted a day later.
+  // `device_pulls` keeps each device's name because a revoked device is in no list any more.
+  // `device_continuations` holds the chats this device continued from a copy (`by_device` is this one)
+  // and those my other devices said they continued, taken from the device that answered; `staged_ino`
+  // and `staged_size` say which file the staging made, so a crash's clean-up never removes another.
+  // `device_copy_files` is the version (size and mtime on the origin) each copied file was completed
+  // against, and that of a rewrite in progress (`.part`): a rewrite of the same size, or shorter, is
+  // fetched again, and a `.part` of another version is never renamed over the copy.
+  `CREATE TABLE device_chats (
+     device      TEXT NOT NULL,
+     chat_id     TEXT NOT NULL,
+     entry       TEXT NOT NULL,
+     updated_at  TEXT NOT NULL,
+     seen_at     TEXT NOT NULL,
+     missing_at  TEXT,
+     copy_state  TEXT NOT NULL,
+     copied_to   TEXT,
+     bytes       INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (device, chat_id)
+   );
+   CREATE INDEX device_chats_recent ON device_chats (updated_at DESC);
+   CREATE TABLE device_orchestrations (
+     device           TEXT NOT NULL,
+     orchestration_id TEXT NOT NULL,
+     summary          TEXT NOT NULL,
+     created_at       TEXT NOT NULL,
+     seen_at          TEXT NOT NULL,
+     missing_at       TEXT,
+     PRIMARY KEY (device, orchestration_id)
+   );
+   CREATE TABLE device_pulls (
+     device    TEXT PRIMARY KEY,
+     name      TEXT NOT NULL,
+     etag      TEXT,
+     pulled_at TEXT,
+     error     TEXT
+   );
+   CREATE TABLE device_continuations (
+     by_device     TEXT NOT NULL,
+     chat_id       TEXT NOT NULL,
+     source_device TEXT NOT NULL,
+     source_chat   TEXT NOT NULL,
+     state         TEXT NOT NULL,
+     staged_path   TEXT,
+     staged_ino    INTEGER,
+     staged_size   INTEGER,
+     at            TEXT NOT NULL,
+     PRIMARY KEY (by_device, chat_id)
+   );
+   CREATE INDEX device_continuations_source ON device_continuations (source_device, source_chat);
+   CREATE TABLE device_copy_files (
+     device     TEXT NOT NULL,
+     path       TEXT NOT NULL,
+     done_size  INTEGER,
+     done_mtime INTEGER,
+     part_size  INTEGER,
+     part_mtime INTEGER,
+     PRIMARY KEY (device, path)
+   );`,
 ];
 
 /**

@@ -233,6 +233,117 @@
   color: var(--live);
 }
 
+/*
+ * A row of a device that is off (chats across devices, 1 A): in its place by time, quiet. The text
+ * takes the quieter tokens, which hold 4.5:1 in both themes (never opacity), the power glyph stands
+ * where the state dot was, and nothing on it is live: no hue, no rail, nothing moves.
+ */
+.drow.is-stale .drow-title {
+  color: var(--fg-2);
+}
+
+.drow.is-stale .drow-mark,
+.drow.is-stale .drow-sub {
+  color: var(--fg-3);
+}
+
+/* The title opens the copy, and its box covers the whole row; the continuation's link sits above it */
+.drow-cover {
+  display: block;
+  min-width: 0;
+  /* 24 px tall without moving the line, so it is a target of its own beside the continuation's link */
+  margin: -2px 0;
+  padding: 2px 0;
+  overflow: hidden;
+  color: inherit;
+}
+
+.drow-cover:hover {
+  text-decoration: none;
+}
+
+.drow-cover > .drow-title {
+  display: block;
+}
+
+/* A list with rows of an off device: its device column also says "Apagado · visto hace 2 h" */
+.drow-list:has(.drow.is-stale) {
+  --drow-cols: 18px minmax(0, 1fr) minmax(0, 200px) 88px;
+}
+
+.drow-list.is-orchestrations:has(.drow.is-stale) {
+  --drow-cols: minmax(0, 1fr) minmax(0, 200px) 88px;
+}
+
+.drow-cover::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.drow.is-stale:has(.drow-cover:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.drow-cover:focus-visible {
+  outline: none;
+}
+
+.drow-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.drow-word > svg,
+.drow-reach > svg {
+  flex: none;
+}
+
+.drow-inline-link {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  /* A target a thumb can find inside a row it does not open */
+  padding: 4px 2px;
+  margin: -4px 0;
+  color: var(--accent);
+}
+
+.drow-device-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Never cut: "Sin respuesta · visto hace 59 min" wraps to a second line rather than lose its time */
+.drow-reach {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+}
+
+.drow-reach > svg {
+  margin-top: 2px;
+}
+
+/* Said under the device on a wide list, on a line of the row's own on a narrow one */
+.drow-stale-device {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A narrow list (decision 3.2 A): the device's mark stays on every row, its name goes, the heads go */
 @container drow-list (max-width: 560px) {
   /* A container query styles what is inside it, so the narrow columns go on the rows themselves */
@@ -255,6 +366,14 @@
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
+  }
+
+  .drow-reach {
+    display: none;
+  }
+
+  .drow-stale-device {
+    display: block;
   }
 }
 
@@ -555,4 +674,560 @@
 /* The sheet draws its rows as strong buttons: a device's state stays the quiet second line there too */
 .sheet .device-state {
   font-weight: var(--fw-regular);
+}
+
+/* ---------- Chats of a device that is off (docs/plans/chats-across-devices.md) ---------- */
+
+/* A row of an off device opens nothing when there is no copy here: it does not light up as if it did */
+.drow.is-stale:not(:has(.drow-cover)):hover {
+  background: none;
+}
+
+/* The copy's header (2 B): the project in the UI's type, the branch in mono, and the chip */
+.copy-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sans);
+}
+
+/* The project is short and says where: it keeps its name, and the branch and the chip give way first */
+.copy-sub-project {
+  flex: 0 0 auto;
+  max-width: 12rem;
+  min-width: 0;
+}
+
+.copy-sub-branch {
+  flex: 0 1 auto;
+  min-width: 4rem;
+  font-family: var(--mono);
+}
+
+.copy-chip {
+  display: inline-flex;
+  flex: 0 2 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-1);
+  color: var(--fg-2);
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.copy-chip > svg,
+.copy-chip > .device-mark {
+  flex: none;
+}
+
+/* The bar in the composer's place (2 B): read only, up to when, what is missing, and Continue here */
+.copy-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--bg-elev);
+}
+
+.copy-bar-icon {
+  flex: none;
+  color: var(--fg-3);
+}
+
+.copy-bar-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.copy-bar-text p {
+  margin: 0;
+}
+
+.copy-bar-text strong {
+  font-weight: var(--fw-strong);
+}
+
+.copy-bar-behind {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--warn);
+}
+
+.copy-bar-text .copy-bar-behind strong {
+  color: var(--warn);
+}
+
+.copy-bar-behind > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.copy-bar-continue {
+  flex: none;
+}
+
+/* A link inside a sentence is told from its words by more than its colour */
+.copy-bar-live,
+.continue-line a,
+.continue-line .link-btn {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Each link of the dialog is a target of its own: 24 px with a mouse, 44 px on a phone */
+.continue-line a,
+.continue-line .link-btn,
+.continue-where .link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  vertical-align: middle;
+}
+
+/* The dialog grows when a fold or Change opens: anchored at the top, it grows down instead of jumping */
+.overlay-modal:has(.continue-form) {
+  align-items: flex-start;
+}
+
+/* A phone: the action goes under the text, the whole width, a thumb's target */
+@media (max-width: 560px) {
+  .copy-bar {
+    flex-wrap: wrap;
+  }
+
+  .copy-bar-continue {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+}
+
+/* An orchestration's head has room for its words: they wrap rather than squeeze its device's name */
+.copy-orchestration .copy-sub {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.copy-sub-when {
+  white-space: nowrap;
+}
+
+/* An orchestration as last seen: its notice, and task cards that say their state and nothing moves */
+.copy-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.copy-notice > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-3);
+}
+
+.copy-notice p {
+  margin: 0;
+}
+
+.copy-notice strong {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+}
+
+.copy-objective-text {
+  margin: 0;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.copy-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Continue here (3 C): what was left first, then where, then the first message and its facts */
+.continue-subtitle {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.continue-lost {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  font-size: var(--fs-small);
+}
+
+.continue-lost-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-3);
+}
+
+.continue-lost-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.continue-lost-body p {
+  margin: 0;
+}
+
+.continue-lost-lead {
+  font-weight: var(--fw-strong);
+}
+
+/* Warn: something stayed behind and will not be here; the word and the icon carry the tone */
+.continue-lost.is-left {
+  background: var(--warn-soft);
+}
+
+.continue-lost.is-left .continue-lost-icon,
+.continue-lost.is-left .continue-lost-lead {
+  color: var(--warn);
+}
+
+/* Ok: nothing stayed behind, as of a reading */
+.continue-lost.is-nothing {
+  background: var(--ok-soft);
+}
+
+.continue-lost.is-nothing .continue-lost-icon,
+.continue-lost.is-nothing .continue-lost-lead {
+  color: var(--ok);
+}
+
+.continue-lost-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.continue-lost-paths .mono {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.continue-lost-more {
+  color: var(--fg-3);
+}
+
+.continue-lost-working {
+  color: var(--fg-2);
+}
+
+.continue-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.continue-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.continue-line > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.continue-line.is-warn > svg {
+  color: var(--warn);
+}
+
+.continue-line strong {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+}
+
+.continue-where {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.continue-where-icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--fg-3);
+}
+
+.continue-where-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.continue-where-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.continue-where-body strong {
+  font-weight: var(--fw-strong);
+}
+
+.continue-change {
+  padding-left: 24px;
+}
+
+.continue-facts {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.continue-facts strong {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+}
+
+/* A phone's sheet: the action first and the whole width, each a thumb's target */
+.continue-sheet-footer {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+
+.continue-sheet-footer > .btn {
+  justify-content: center;
+  min-height: 44px;
+}
+
+/* The original once its device knows (4 A): a quiet notice over the chat; warn while its turn goes on */
+.continued-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  font-size: var(--fs-small);
+}
+
+.continued-icon {
+  flex: none;
+  color: var(--fg-3);
+}
+
+.continued-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--fg-2);
+}
+
+.continued-text p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.continued-text strong {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+}
+
+.continued-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* An action is never cut: a long device name wraps inside its button, which keeps a sane width */
+.continued-open {
+  min-width: 0;
+  max-width: 16rem;
+  white-space: normal;
+  text-align: center;
+}
+
+.continued-open > svg {
+  flex: none;
+}
+
+.continued-notice.is-working {
+  border-color: transparent;
+  background: var(--warn-soft);
+}
+
+.continued-notice.is-working .continued-icon,
+.continued-notice.is-working .continued-lead {
+  color: var(--warn);
+}
+
+/* A phone: the links inside a row or a sentence reach a thumb's 44 px without moving their line */
+@media (max-width: 900px) {
+  .drow-inline-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -12px 0;
+  }
+
+  .continue-line a,
+  .continue-line .link-btn,
+  .continue-where .link-btn {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Its own line, so a 44 px target does not stretch the sentence it closes */
+  .continue-where .link-btn {
+    display: flex;
+    width: fit-content;
+  }
+
+  .continue-where-sep {
+    display: none;
+  }
+
+  /* Its icon stays beside the words, which the tall link would otherwise push down */
+  .continue-line {
+    align-items: center;
+  }
+
+  .continue-line > svg {
+    margin-top: 0;
+  }
+}
+
+/* On a phone the action sits under the text, the whole width */
+@media (max-width: 560px) {
+  .continued-notice {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .continued-text {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .continued-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .continued-actions > .btn,
+  .continued-actions > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+  }
+}
+
+/* The word in the chats list: quiet, beside the state, never a badge */
+.crow-continued {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fg-3);
+}
+
+.crow-continued-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tú: keeping my other devices' chats here (D3, D4) */
+.copies-keep {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.copies-low {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.copies-devices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+
+.copies-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 0;
+}
+
+.copies-device + .copies-device {
+  border-top: 1px solid var(--border);
+}
+
+.copies-device > .device-mark,
+.copies-device > .btn {
+  flex: none;
+}
+
+.copies-device-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.copies-device-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }

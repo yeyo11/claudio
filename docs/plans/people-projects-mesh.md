@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-20T07:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - plan
     - people
@@ -47,7 +47,11 @@ work should be coordinated, is neither shared nor spread across machines. In the
   messages. A message **may wake** another person's agent when that person's policy allows it (their
   quota, their choice).
 - **Visibility:** members see what is published and the state (presence, who works on which item,
-  claims, messages, the channel). A full transcript only when its owner shares that chat.
+  claims, messages, the channel). A full transcript only when its owner shares that chat. **Amended
+  2026-12-20, for the person's own devices only:** a chat of one of my devices that is off stays
+  listed on my others, can be read there from a copy and continued there
+  ([chats-across-devices.md](../chats-across-devices.md), [plan](chats-across-devices.md)); nothing
+  changes for other people.
 - **No server of ours.** Peer to peer, with the project's **own git remote** as the durable,
   offline-tolerant store (`refs/claudio/*`), **always encrypted** (§7.4), public repositories
   included.
@@ -462,7 +466,8 @@ reconcilers, which then carry it to its shared accounts as today. No new way of 
 | MCP sign-ins that rotate their refresh token | **no** | a sign-in once per device: two devices refreshing one grant would revoke it for every one (S6) |
 | API keys and the vault's secrets (code hosts, trackers) | yes, opt-in per secret | the vault on each device, encrypted to the person's devices |
 | **Claude account logins** (`claudeAiOauth`) | **no** | the account *list* travels (names, labels, rules), and the new device asks to sign in to each one with the in-app sign-in; copying an OAuth login between machines is a second login of ours in all but name, and a rotating refresh token used from two devices signs both out |
-| Usage history, transcripts, the CLI's caches and state file | no | per device; transcripts only by the person's explicit share (§2) |
+| Usage history, the CLI's caches and state file | no | per device |
+| Transcripts | **to my own devices only**, not in the profile | pulled by each of my devices from the others through the gateway and kept as plain files only the person can read, so a chat of a device that is off can be read and continued elsewhere ([chats-across-devices.md](../chats-across-devices.md)); to other people only by the person's explicit share (§2) |
 
 **Enrolment asks**, one switch per row above that travels (all on by default except secrets, which
 are listed one by one), and can be changed later per device on the *Me* page. A headless box or a
@@ -831,7 +836,10 @@ tests:
    existing reconcilers; Collaborators' code, routes, pages, MCP tools, docs and specs removed.
 3. Phase 2: every device as a daemon, the device switcher, pages and event streams forwarded over
    iroh, aggregated views, Update all my devices, automatic placement of orchestration tasks; the
-   owner has gone phone → PC-Yeyo → PC-Rati with one PC off; Servers' code, routes, pages, docs and
+   owner has gone phone → PC-Yeyo → PC-Rati with one PC off; the chats of a device that is off stay
+   listed (dimmed, "off · seen 2 h ago"), read only from their copy, and continued on another device
+   with what was left behind said first and the original marked
+   ([plans/chats-across-devices.md](chats-across-devices.md)); Servers' code, routes, pages, docs and
    specs removed.
 4. Phase 3: shared projects (owner-signed members, invites), the operation log with per-operation
    validation, git refs always encrypted, several assignees, intake policies, *For you*, the All

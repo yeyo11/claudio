@@ -6,6 +6,7 @@ import { branchLive, effectiveBranch } from '@claudio/chat-ui/lib/liveness';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { copyChatPath } from '../../lib/copies-model';
 import { ActivityTicker } from '@claudio/ui/components/ActivityTicker';
 import { AnimatedNumber } from '@claudio/ui/components/AnimatedNumber';
 import { BranchStatus, ControlBadge, LastOutcome, OriginBadge, OutcomeBadge, ProviderBadge, StateBadge } from '@claudio/chat-ui/components/ChatBadges';
@@ -378,6 +379,7 @@ function LimitRow({ chat }: { chat: Chat }) {
 
 export function FactsCard({ chat }: { chat: Chat }) {
   const { t } = useTranslation(['chat', 'chats', 'work', 'common']);
+  const { t: tDevices } = useTranslation('devices');
   const agent = useAgentName();
   const live = chat.execution;
   const origin = chat.orchestration ? `${chat.orchestration.name} · ${chat.orchestration.taskName ?? t(`view.role.${roleOf(chat.orchestration)}`)}` : t(`badges.origin.${chat.origin}`);
@@ -440,9 +442,16 @@ export function FactsCard({ chat }: { chat: Chat }) {
           <>
             <dt>{t('side.facts.forkedFrom')}</dt>
             <dd>
-              <Link to={`/chats/${chat.derivedFrom.chatId}`} className="mono">
-                {chat.derivedFrom.chatId.slice(0, 8)}
-              </Link>{' '}
+              {/* A continuation of another of my devices' chat opens its copy here: that page offers the live chat when the device is on */}
+              {chat.derivedFrom.device ? (
+                <Link to={copyChatPath(chat.derivedFrom.device.id, chat.derivedFrom.chatId)} data-testid="derived-device">
+                  {tDevices('copies.derived.fromDevice', { name: chat.derivedFrom.device.name })}
+                </Link>
+              ) : (
+                <Link to={`/chats/${chat.derivedFrom.chatId}`} className="mono">
+                  {chat.derivedFrom.chatId.slice(0, 8)}
+                </Link>
+              )}{' '}
               <span className="muted small">{timeAgo(chat.derivedFrom.at)}</span>
             </dd>
           </>

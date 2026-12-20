@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - security
     - secrets
@@ -89,6 +89,34 @@ survives, and a volume owned by another user (Helm's `fsGroup` leaves the root o
 never meets a `chmod` that would fail with EPERM on every start. If the `chmod` of a new path fails
 anyway, the start goes on and logs one line saying so. The workspace is the person's own files and
 is left as their umask makes them.
+
+## Copies of my other devices' chats
+
+A device that keeps them (the switch on Tú, on by default on a desktop or a laptop) holds the
+transcripts of my other devices' chats under `<data>/device-copies/<device>/`, the folder 0700 and its
+files 0600, exactly as the CLI keeps the originals ([chats-across-devices.md](chats-across-devices.md)).
+They are not sealed: the reader works by byte offset over plain files, a key would sit in the same
+user's reach ([mesh-devices.md](mesh-devices.md#what-remains)), and this device's own transcripts lie
+in the clear beside them. Disk encryption is what protects a stolen machine. The cost is said plainly:
+**each device that keeps copies is one more place where my conversations can be stolen from**, with
+whatever secrets the tools printed in them, which travel as they are (masking them would change the
+context a continuation reads).
+
+- **Only my own devices pull them**, through the gateway, as `device:<id>` on `/device-copies/*`;
+  the owner's own token is refused there (`copies.devices-only`). The person's routes,
+  `/me/device-copies/*`, refuse a chat's token, a forwarded request and every caller under auth mode
+  `none`: turning authentication off must not open another device's chats to every process here.
+- **No route gives a copy to a chat.** An agent that runs commands as the person's user can still read
+  the files, as it can read every local transcript today; no file mode changes that. It is the same
+  known limit as the CLI's own transcripts.
+- **What another device sends is hostile input**: a manifest is held to what an origin lists (counts,
+  string lengths, the shape the readers dereference), a path it names is matched against a fixed
+  pattern with no dot segments and never followed through a link, sizes are held to the caps, and every
+  request has a deadline. Continuing never runs a command the repository names (`core.fsmonitor=false`,
+  no hooks).
+- **A revoked device** deletes every copy it keeps of the others when it hears of its revocation; a
+  stolen machine kept offline never hears it, which is the limit. The others keep its copies for 30
+  days, or until the person deletes the device on Tú.
 
 ## The secret vault
 
@@ -786,6 +814,8 @@ rule and unit 0644, the state folder 0755) set at staging, not by the build mach
 ## Known limits
 
 - A key beside the data does not protect the volume; only a key passed in the environment does.
+- Copies of my other devices' chats are plain files only the person's user can read; an agent running
+  as that user can read them, as it reads the local transcripts ([above](#copies-of-my-other-devices-chats)).
 - A login or an OAuth token is not refused for free: the CLI's `get_usage` answers the same for a bad
   token, a bad key and a network that is down, so a revoked one reads `ready` (an environment token
   reads **Not confirmed**) until a run fails on it or the person presses **Send a test message**. An
@@ -794,4 +824,4 @@ rule and unit 0644, the state folder 0755) set at staging, not by the build mach
 ## Related
 
 [[servers.md]] · [[plans/claudio-servers.md]] · [[lan-access.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[reports/regression-audit-2026-10-29.md]] · [[rest-api.md]] · [[guards.md]] · [[updates.md]] · [[plans/remote-updates.md]] · [[setup.md]] · [[plans/in-app-setup.md]] · [[deploy.md]] · [[tunnel.md]] · [[code-hosts.md]] ·
-[[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[plans/review-gate.md]] · [[lessons.md]] · [[terminal.md]] · [[providers.md]] · [[trackers.md]] · [[chat-environment.md]] · [[desktop.md]] · [[layered-settings.md]] · [[evals.md]] · [[workspaces.md]] · [[decisions/confined-api-chat.md]] · [[plans/headless-image.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[reports/lan-access-security.md]]
+[[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[plans/review-gate.md]] · [[lessons.md]] · [[terminal.md]] · [[providers.md]] · [[trackers.md]] · [[chat-environment.md]] · [[desktop.md]] · [[layered-settings.md]] · [[evals.md]] · [[workspaces.md]] · [[decisions/confined-api-chat.md]] · [[plans/headless-image.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[reports/lan-access-security.md]] · [[chats-across-devices.md]]

@@ -53,6 +53,7 @@ import { useListParams } from '../lib/list-params';
 import { ALL_PROJECTS, useProjectScope } from '../lib/project-scope';
 import { chatBusy } from '@claudio/chat-ui/lib/liveness';
 import { badOutcome, chatStateWord } from '../lib/chat-state-word';
+import { ContinuedWord } from './chat/ContinuedNotice';
 import i18n from '../i18n';
 import { isEnrolled, useMeshStatus } from '../lib/api/me';
 import { useInboxWaiting } from '../lib/api/sharing';
@@ -235,6 +236,7 @@ const ChatRow = memo(function ChatRow({
           </span>
           <span className="crow-sub">
             <StateWord chat={chat} />
+            <ContinuedWord chat={chat} />
             {waiting > 0 && (
               <span className="crow-waiting" data-testid="crow-waiting" title={t('mesh.waiting.rowLabel', { count: waiting, n: formatNumber(waiting) })}>
                 <MessageSquare size={11} strokeWidth={2} aria-hidden />

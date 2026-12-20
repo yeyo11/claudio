@@ -10,6 +10,7 @@ import { ChatManager, type CutTurn } from '../src/chats.ts';
 import type { WorkflowRun } from '../src/cli-facts.ts';
 import type { CoreConfig } from '../src/paths.ts';
 import { Db } from '../src/db.ts';
+import { Continuations, DeviceCopyStore, type CopiesContext } from '../src/copies/index.ts';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { resumeEnv } from '../src/providers/claude-code/args.ts';
 import { AUTO_CONTINUE_MAX_AGE_MS, continueCutTurns, MAX_RESTART_CHAIN, planCutTurn, type RestartResumeReport } from '../src/restart-resume.ts';
@@ -223,6 +224,26 @@ test('a cut turn older than an hour waits for the person: no process starts by i
   assert.deepEqual(report.continued, []);
   assert.equal(s.runs.get(id)?.pid, null);
   assert.equal(s.runs.get(id)?.executions.at(-1)?.outcome, 'interrupted', 'the chat still reads as cut, which the page offers Continue on');
+  assert.deepEqual(spawnsOf(spawns), []);
+});
+
+test('a cut turn another of my devices continued while this one was off is offered, not resumed: two agents must not do the same work', async (t) => {
+  const { config, spawns } = sandbox(t);
+  const [id] = previousServer(config, [{ cutAt: new Date(Date.now() - 10 * MINUTE).toISOString() }]) as [string];
+  const s = await start(config);
+  t.after(async () => {
+    await s.runs.stopAll();
+    s.db.close();
+  });
+  // What the first round of continuations brought back from PC-Rati (docs/plans/chats-across-devices.md)
+  const self = 'b'.repeat(64);
+  const store = new DeviceCopyStore(s.db.connection);
+  store.replaceContinuationsBy('a'.repeat(64), [{ byDevice: 'a'.repeat(64), chatId: randomUUID(), sourceDevice: self, sourceChat: id, at: new Date().toISOString() }]);
+  const continuations = new Continuations({ store, self: () => self } as unknown as CopiesContext);
+  const report = pass(s, Date.now(), (chatId) => continuations.held(chatId));
+  assert.deepEqual(report.continued, []);
+  assert.deepEqual(report.left, [id]);
+  assert.equal(s.runs.get(id)?.executions.at(-1)?.outcome, 'interrupted', 'the chat reads as cut, which the page offers Resume on');
   assert.deepEqual(spawnsOf(spawns), []);
 });
 
