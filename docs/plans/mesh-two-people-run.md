@@ -51,6 +51,17 @@ merge of the pull request that cites it does ([trackers.md](../trackers.md#statu
   with a way to answer it or open a chat about it; and `mesh_presence` tells the agent which chats the
   recipient has open in that project, so it can address one.
 - **Defect 2:** the channel's screen is **designed first**, with real references, before anything is built.
+- **The channel's design (later on 2026-12-20).** It serves equally to follow what happens, to talk
+  between people and to watch agents coordinate. A **Canal** tab of the project, beside Personas, where
+  people read and write. One stream with a segmented filter **Todo · Personas · Agentes**; **threads**
+  in a side panel as in Slack; **reactions**. Messages to one person stay out of it (For you and the
+  bell only). References and what is taken from each: Slack (stream grouped by author with day
+  separators, the thread panel, "3 replies · last 2 min ago", reaction pills), Discord (the floating
+  action bar on hover, a sheet on a phone, the "New messages" marker), Linear's project activity (the
+  sobriety, task keys as linked chips, the compact filter), GitHub's pull request timeline (one-line
+  system events between messages: a claim taken, a decision approved, a tracker sync). Previews first,
+  with the run's real data, in both themes and on a phone. Threads and reactions need new op kinds in
+  the daemon's signed log, so the channel ships **after** 0.23.1, as its own plan.
 - Fix everything else in one 0.23.1, through orchestrations on both PCs, then repeat this run with Jose
   and Ana before publishing. The two test instances stay up on Tailscale until then.
 
