@@ -40,8 +40,7 @@
     "space": "Espacio",
     "tasks": "Tareas",
     "open_one": "abierta",
-    "open_other": "abiertas",
-    "servers": "Servidores"
+    "open_other": "abiertas"
   },
   "tasks": {
     "openCount_one": "{{n}} abierta",
@@ -92,27 +91,6 @@
     "signInExpired": "{{name}}: sesión caducada",
     "signInIncomplete": "{{name}}: sesión incompleta",
     "signInAgain": "Volver a iniciar sesión"
-  },
-  "serverScope": {
-    "backToThis": "Volver a este servidor"
-  },
-  "servers": {
-    "local": "Este servidor",
-    "selector": {
-      "label": "Servidor",
-      "add": "Añadir un servidor",
-      "all": "Todos los servidores",
-      "switchFailed": "No se ha podido cambiar de servidor"
-    },
-    "status": {
-      "connected": "Conectado",
-      "reconnecting": "Reconectando",
-      "offline": "Sin conexión",
-      "needs-update": "Necesita actualizar",
-      "needs-pairing": "Volver a emparejar",
-      "identity-changed": "La identidad ha cambiado",
-      "unchecked": "Sin comprobar"
-    }
   },
   "notFound": {
     "body": "La dirección puede estar mal escrita, o la página ya no existe.",

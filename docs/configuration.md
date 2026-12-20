@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - configuration
     - environment
@@ -127,19 +127,18 @@ Variables that belong to one feature, described where that feature is:
 | `CLAUDIO_SHELL_PATH_PROBE` | Not for setting: the desktop app sets it to `1` on the login shell it asks for `PATH`, so an rc file can skip prompts and plugins | [desktop.md](desktop.md), [providers.md](providers.md) |
 | `CLAUDIO_DOMAIN` | The public name the `tls` compose profile's Caddy serves | [deploy.md](deploy.md#docker-compose) |
 
-## Files Servers adds to the data directory
+## The identity and the LAN certificate in the data directory
 
-[Servers](servers.md) adds no environment variable: its switch is a setting, off by default. It adds
-these files under `CLAUDIO_DATA_DIR`:
+Under `CLAUDIO_DATA_DIR`:
 
 | File | What it holds |
 | --- | --- |
-| `instance.json` | This server's `instanceId`, made once. Every Claudio has it, since each can be a remote. Deleting it gives the server a new identity, which every hub that paired with it takes for a changed one |
+| `instance.json` | This server's `instanceId`, made once and said by `GET /meta`. Deleting it gives the server a new identity |
 | `lan-tls/key.pem`, `lan-tls/cert.pem` | The LAN listener's self-signed certificate and its key (directory 0700, key 0600), made the first time the listener starts and kept ([lan-access.md](lan-access.md#https-the-certificate-and-the-redirect)) |
-| `servers.json` | The servers this hub drives: names, addresses, pinned identities. No token |
-| `servers-settings.json` | `{ "enabled": false }`: the switch, apart from the list so turning it off leaves the list as it was |
-| `auth.json` (existing) | Gains `serverTokens`: the hashes of the tokens paired hubs hold, with the hub's name and id |
-| `secrets.json` (existing) | Gains one entry per server under the tool `claudio-servers`: the token the hub uses on it, sealed as every secret is ([security-model.md](security-model.md#the-secret-vault)) |
+
+`servers.json`, `servers-settings.json` and the vault's `claudio-servers` entries, which Servers wrote
+before it was removed, are no longer read and are left on disk
+([decisions/remove-servers.md](decisions/remove-servers.md)).
 
 ## Related
 

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T23:30:00Z
-updated_at: 2026-12-17T23:30:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - report
     - mesh
@@ -75,4 +75,4 @@ on 2026-12-17, and what it did not measure.
 
 ## Related
 
-[[mesh-daemon.md]] · [[reports/mesh-s1b.md]] · [[plans/people-projects-mesh.md]] · [[servers.md]]
+[[mesh-daemon.md]] · [[reports/mesh-s1b.md]] · [[plans/people-projects-mesh.md]] · [[decisions/remove-servers.md]]

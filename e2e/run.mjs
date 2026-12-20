@@ -48,7 +48,7 @@
 // its iroh endpoint on the minimal preset to a fixed loopback port (CLAUDIO_COLLAB_PRESET,
 // CLAUDIO_COLLAB_BIND): no relay and no discovery, so installs reach each other by their loopback
 // tickets and the suite needs no network, and an invite stays good across a turn off and on.
-// Servers (docs/plans/claudio-servers.md §12.3): a spec that exports `peerEnv = { remote: env }` (or a
+// A spec that exports `peerEnv = { remote: env }` (or a
 // function `({ freePort }) => env`, sync or async, per name) starts that peer with those variables on top
 // of its own, which is how a peer becomes a guarded remote (CLAUDIO_AUTH_MODE=token with its
 // CLAUDIO_AUTH_TOKEN, and its LAN listener, CLAUDIO_LAN=on on a free CLAUDIO_LAN_PORT). It reads them back

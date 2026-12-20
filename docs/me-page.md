@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T13:00:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - mesh
     - people
@@ -29,8 +29,8 @@ and the backend it reads is [people.md](people.md), [mesh-profile.md](mesh-profi
   (install the full package, give the vault a key…), shows Vincular un dispositivo disabled, and offers
   **Volver a comprobar** where a new start can help (`no-binary`, `kept-dying`, `unsafe-socket-dir`:
   `PUT /me/settings {}` starts the daemon again).
-- Every call goes to this Claudio (`HUB_API`), whatever the Servers scope: a remote's mesh is that
-  remote's person (`apps/web/src/lib/api/me.ts`).
+- Every call goes to this Claudio (`HUB_API`), whatever the page's scope: another device's pages
+  still show this device's person (`apps/web/src/lib/api/me.ts`).
 
 ## One page with its sections (decision 1.1 A)
 
@@ -120,7 +120,7 @@ file is offered on a device with no person ("Recuperar con un archivo").
 In `packages/ui/src/components/marks.tsx`, restyling `Monogram` (which gained a `glyph`):
 
 - **`DeviceMark`** (X1 C): the device's kind glyph inside the monogram tile, tinted by the device's hue
-  (`markHue(id)`, one of `MARK_HUES`, never a status hue; Servers' colour tokens are the same palette).
+  (`markHue(id)`, one of `MARK_HUES`, never a status hue).
   The glyph replaces the initials, so the name always goes beside it. `revoked` dims it. Every row
   takes its kind from `GET /me/devices` (`kind`, `kindOf` in `me-model.ts`), this device's included:
   `desktop`, `laptop` or `server` as each device's core detected it (below); a device that never said

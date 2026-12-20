@@ -38,7 +38,14 @@
     "thisTooOld": "{{name}} usa un Claudio más nuevo que este. Actualiza este dispositivo y vuelve.",
     "updateThis": "Actualizar este dispositivo",
     "back": "Volver a {{name}}",
-    "all": "Todos mis dispositivos"
+    "all": "Todos mis dispositivos",
+    "retry": "Reintentar",
+    "retrying": "Intentando…"
+  },
+  "skew": {
+    "text": "{{name}} usa Claudio {{remote}} y este, la versión {{local}}: lo que ha añadido desde entonces no se ve aquí hasta que actualices este Claudio.",
+    "action": "Actualizar este Claudio",
+    "dismiss": "Descartar"
   },
   "lists": {
     "scopeLabel": "Qué dispositivos",

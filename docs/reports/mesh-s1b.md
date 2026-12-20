@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T06:10:00Z
-updated_at: 2026-12-17T06:10:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - report
     - spike
@@ -380,4 +380,4 @@ cell below is a run.
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1-local.md]] ·
-[[servers.md]] · [[security-model.md]]
+[[decisions/remove-servers.md]] · [[security-model.md]]

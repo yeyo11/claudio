@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-19T23:50:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -449,7 +449,7 @@ A forwarded request reaches the target's core as **the person, through device D*
 ### The version range
 
 The core announces the range it answers, `{current: API_VERSION, min: API_VERSION_MIN}`
-([servers.md](servers.md#the-version-range)), with `forward.serve`. The daemon sends it to the
+([mesh-devices.md](mesh-devices.md#the-version-range)), with `forward.serve`. The daemon sends it to the
 person's other devices with its status, and `presence.list` shows it as each device's `apiVersion`
 (null while its core does not serve). `forward.open` carries the `apiVersion` the entry's web speaks:
 
@@ -901,5 +901,5 @@ and nothing packages them.
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] · [[reports/mesh-forwarding.md]] · [[servers.md]] ·
+[[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] · [[reports/mesh-forwarding.md]] · [[mesh-devices.md]] ·
 [[security-model.md]] · [[collaborators.md]] · [[decisions/mesh-person-key-sealed.md]]

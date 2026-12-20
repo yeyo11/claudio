@@ -144,11 +144,12 @@ test('the event stream takes the token in the query string, which EventSource ca
   assert.equal((await app.inject(`/api/projects/nope/export?token=${encodeURIComponent(token)}`)).statusCode, 404);
 
   // The lessons export is a link the Lessons tab opens with the token (api.lessonsExportUrl): it
-  // answered 401 for everyone while the route was left off this list. Also through the gateway.
+  // answered 401 for everyone while the route was left off this list. Also through the device gateway.
   assert.equal((await app.inject('/api/projects/nope/lessons/export')).statusCode, 401);
   assert.notEqual((await app.inject(`/api/projects/nope/lessons/export?token=${encodeURIComponent(token)}`)).statusCode, 401);
-  assert.equal((await app.inject('/api/servers/srv_x/api/projects/nope/lessons/export')).statusCode, 401);
-  assert.notEqual((await app.inject(`/api/servers/srv_x/api/projects/nope/lessons/export?token=${encodeURIComponent(token)}`)).statusCode, 401);
+  const device = 'a'.repeat(64);
+  assert.equal((await app.inject(`/api/forward/${device}/api/projects/nope/lessons/export`)).statusCode, 401);
+  assert.notEqual((await app.inject(`/api/forward/${device}/api/projects/nope/lessons/export?token=${encodeURIComponent(token)}`)).statusCode, 401);
 
   // The other two a browser opens without a header: a chat's own stream and an attachment shown
   // inline. Unknown ids again, so only the guard's answer is under test.

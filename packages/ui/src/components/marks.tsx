@@ -11,7 +11,7 @@ import { Monogram, monogramLetters } from './icons';
 
 /**
  * The hues a mark may wear, by name. None is a status hue (ok green, warn amber, bad red, live cyan),
- * which would read as a state. Servers' colour tokens are these (apps/web/src/lib/servers-model.ts).
+ * which would read as a state.
  */
 export const MARK_HUES = {
   blue: 225,

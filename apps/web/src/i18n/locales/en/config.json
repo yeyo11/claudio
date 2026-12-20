@@ -653,7 +653,6 @@
       "access": "Access",
       "hosts": "Allowed hosts",
       "remote": "Remote access",
-      "servers": "Servers",
       "secrets": "Secrets",
       "guards": "Guards",
       "terminal": "Terminal",
@@ -839,9 +838,6 @@
         "enabled": "Local network",
         "port": "Local network port",
         "bind": "Local network interfaces"
-      },
-      "servers": {
-        "enabled": "Use servers"
       }
     },
     "keywords": {
@@ -1044,10 +1040,6 @@
         "enabled": "lan wifi network home listen phone",
         "port": "lan wifi network 8791",
         "bind": "lan wifi network interface address ip"
-      },
-      "servers": {
-        "section": "servers remote claudio hub pair other machines",
-        "enabled": "servers switch remote pairing hub"
       }
     },
     "consequences": {
@@ -2002,7 +1994,7 @@
     },
     "fingerprint": {
       "label": "Certificate fingerprint",
-      "hint": "What a browser shows in its certificate warning, and what another Claudio asks you to compare when it pairs with a token.",
+      "hint": "What a browser shows in its certificate warning: compare it before you accept the certificate.",
       "copy": "Copy the fingerprint"
     },
     "saveFailed": "Could not save the local network setting",
@@ -2136,16 +2128,5 @@
     "colCpu": "CPU time",
     "untitled": "Untitled chat",
     "mb": "{{mb}} MB"
-  },
-  "servers": {
-    "title": "Servers",
-    "switch": "Use servers",
-    "open": "Manage servers",
-    "toast": {
-      "on": "Servers on",
-      "off": "Servers off. Your list is kept.",
-      "saveFailed": "Could not change Servers"
-    },
-    "hint": "Off disconnects every server and keeps the list."
   }
 }

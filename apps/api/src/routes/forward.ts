@@ -10,7 +10,6 @@ import {
   forwardTarget,
   isDeviceActor,
   isForwardRefusal,
-  isServerActor,
   queryWithoutToken,
   type Core,
   type ForwardResponse,
@@ -19,12 +18,12 @@ import {
 import type { AuthMode } from '@claudio/shared';
 import { isOwnerActor, type Guard } from '../security.ts';
 import { TICKET_TTL_MS, originAllowed } from '../terminal-socket.ts';
-import { gatewayBodyLimit } from './servers-gateway.ts';
+import { UPLOAD_BODY_LIMIT } from './uploads.ts';
 
 /**
  * The device gateway, entry side (docs/mesh-devices.md): `/api/forward/:device/api/*` is another of
- * the person's devices' `/api/*`, reached over the mesh daemons (plan §7.5). It keeps Servers'
- * lessons (docs/servers.md, "The gateway"): the browser only talks to this device; the path stays
+ * the person's devices' `/api/*`, reached over the mesh daemons (plan §7.5). It keeps the lessons of
+ * Servers' gateway, the feature it replaced (docs/decisions/remove-servers.md): the browser only talks to this device; the path stays
  * under `/api/` however it is decoded; one hop; this device's `Authorization`, cookies, `Origin` and
  * `X-Forwarded-*` stay here; a redirect is never followed; `Set-Cookie`, CORS and every header that
  * acts on this origin are dropped; a content type a browser would run becomes a download; and a
@@ -41,6 +40,13 @@ const MAX_RELAYED_TICKETS = 1024;
 const BRIDGE_WAIT_MS = 10_000;
 
 const hash = (ticket: string): string => createHash('sha256').update(ticket).digest('hex');
+
+/**
+ * The largest request body relayed: the largest the API takes as an upload of its own, a file
+ * (`POST /uploads`) or a workspace archive. The gateway hands the body on without parsing it, so this
+ * is the only bound on what one request makes this device stream into another.
+ */
+export const gatewayBodyLimit = (core: Core): number => Math.max(UPLOAD_BODY_LIMIT, core.workspaces.settings.maxCompressedBytes);
 
 /**
  * The device terminal tickets this entry saw minted through the gateway, bound to the device, the
@@ -113,12 +119,12 @@ interface Refusal {
 }
 
 /**
- * Only the person, signed in, and only from where they stand: a device's forwarded request or a
- * paired hub driving this gateway would be a second hop, the desktop shell's or a chat's credential
+ * Only the person, signed in, and only from where they stand: a device's forwarded request driving
+ * this gateway would be a second hop, the desktop shell's or a chat's credential
  * is not the person's, and with authentication off nobody is.
  */
 export function gatewayCallerRefusal(actor: string | null, mode: AuthMode): Refusal | null {
-  if (isDeviceActor(actor) || isServerActor(actor)) return { status: 403, code: 'forward.one-hop', error: 'a forwarded request or a hub cannot reach another device through this one (one hop)' };
+  if (isDeviceActor(actor)) return { status: 403, code: 'forward.one-hop', error: 'a forwarded request cannot reach another device through this one (one hop)' };
   // Under `none` every process of this machine (another user, a chat without its token, a page's
   // `<img>` on localhost) is `local`, and the gateway would make each the owner of every device
   if (mode === 'none') return { status: 403, code: 'forward.needs-auth', error: 'reaching your other devices needs this Claudio to ask for a sign-in: turn on token or OIDC authentication' };

@@ -85,11 +85,11 @@ function TopLayer({ label, describedBy, children }: { label: string; describedBy
  * cause (no connection at all, or this address not answering), retries by itself and goes on
  * without a reload when the server answers. `standalone` stands in for the whole app (this
  * server's own outage: the shell is held out of sight, and the screen is in the top layer); without
- * it, it fills the area it is given (the servers feature, for a remote while the hub answers).
- * `address` is what the person typed to get here; the servers feature will pass a remote's.
+ * it, it fills the area it is given (another of the person's devices that does not answer while this
+ * one does). `address` is what the person typed to get here.
  */
 export function Unreachable({
-  // Read lazily: a remote's in-page form is given its own address and may render where there is no window
+  // Read lazily: the screen may render where there is no window
   address = typeof window === 'undefined' ? '' : window.location.host,
   standalone = false,
   remote,
@@ -97,13 +97,13 @@ export function Unreachable({
   address?: string;
   standalone?: boolean;
   /**
-   * A remote server that does not answer while the hub does (docs/plans/claudio-servers.md §12.1): the
-   * server's name, a Retry of its own and the way back. The hub's reachability says nothing about it,
-   * so the hub's countdown and its retry are not used, and the words name the server.
+   * Another of the person's devices that does not answer while this one does (docs/devices-ui.md):
+   * its title and words, a Retry of its own and the way back. This device's reachability says nothing
+   * about it, so its countdown and its retry are not used.
    */
-  remote?: { name: string; address: string | null; retrying: boolean; onRetry: () => void; actions: ReactNode; title?: string; body?: ReactNode };
+  remote?: { title: string; body: ReactNode; retrying: boolean; onRetry: () => void; actions: ReactNode };
 }) {
-  const { t } = useTranslation(['shell', 'serversPage']);
+  const { t } = useTranslation(['shell', 'devices']);
   const { offline, nextAttemptAt, probing, restarting } = useReachability();
   const [now, setNow] = useState(() => Date.now());
   const textId = useId();
@@ -115,7 +115,7 @@ export function Unreachable({
   }, [nextAttemptAt]);
 
   // A restart the person asked for is a live verb, not a failure: the same screen, in the words of what is happening
-  const title = remote ? (remote.title ?? t('serversPage:remote.offline.title', { name: remote.name })) : restarting ? t('unreachable.restartingTitle') : offline ? t('unreachable.offlineTitle') : t('unreachable.title');
+  const title = remote ? remote.title : restarting ? t('unreachable.restartingTitle') : offline ? t('unreachable.offlineTitle') : t('unreachable.title');
   // The tab says what the screen says while it shows. The page behind it (one opened during the
   // outage mounts after this screen) still writes its own title, so each write is remembered and
   // answered with the screen's, and the last one written is what comes back when the screen goes.
@@ -148,20 +148,14 @@ export function Unreachable({
           action={
             <span className="route-error-actions">
               <button type="button" className="btn" disabled={remote.retrying} onClick={remote.onRetry} data-testid="remote-retry">
-                {remote.retrying ? t('serversPage:remote.offline.retrying') : t('serversPage:remote.offline.retry')}
+                {remote.retrying ? t('devices:gate.retrying') : t('devices:gate.retry')}
               </button>
               {remote.actions}
             </span>
           }
         >
           <p className="unreachable-text" id={textId} data-testid="unreachable-text">
-            {remote.body ? (
-              remote.body
-            ) : remote.address ? (
-              <Trans t={t} i18nKey="serversPage:remote.offline.body" values={{ name: remote.name, address: remote.address }} components={{ mono: <span className="mono" /> }} />
-            ) : (
-              t('serversPage:remote.offline.bodyNoAddress', { name: remote.name })
-            )}
+            {remote.body}
           </p>
         </Empty>
       </div>

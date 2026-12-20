@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T22:00:00Z
-updated_at: 2026-12-19T22:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - mesh
     - devices
@@ -20,7 +20,7 @@ design rules in [design-system.md](design-system.md#devices-across-the-shell-the
 ## The device switcher (2.1 A, 2.4 A, X5 B)
 
 `DeviceSwitcher` (`apps/web/src/components/devices/DeviceSwitcher.tsx`) is the top bar's first crumb,
-before Servers' and the project's, and so the phone's top bar too.
+before the project's, and so the phone's top bar too.
 
 - It reads `GET /me` and `GET /me/devices` from this Claudio (the hub), whatever the page's scope.
 - Its menu lists **every device**, this one first, then the ones that open, then the rest; each with
@@ -31,27 +31,25 @@ before Servers' and the project's, and so the phone's top bar too.
 - After them: **Actualizar todos mis dispositivos** with how many are out of range, and **Todos mis
   dispositivos** (Tú); with no other device, **Vincular un dispositivo**.
 - While the mesh cannot run here it shows **disabled**, with the off glyph, and its menu says why and
-  leads to Tú (X5 B). Before the device is enrolled it draws nothing. Inside a Servers remote
-  (`/s/<id>`) it draws nothing either: that remote's person is not this one.
+  leads to Tú (X5 B). Before the device is enrolled it draws nothing.
 - On a phone the button keeps a 44 px target; it shows the mark alone on this device and the mark and
   name on another one, where it is what says which machine the page writes to.
 
 ## Another device's pages (2.2 A, 2.3 A, 2.5 A, 2.6 B)
 
 - **The address** is `/d/<device id>/…`. `packages/ui/src/lib/server-scope.ts` reads it as the scope
-  `d:<device id>` (a colon never appears in a Servers id), so everything derived from the scope follows
-  as it does for Servers' `/s/<id>`: the API base `/api/forward/<id>/api` (every call, the event stream
+  `d:<device id>`, and everything is derived from the scope: the API base `/api/forward/<id>/api` (every call, the event stream
   and the uploads go through the mesh gateway), the router's basename, the cache's key hash and the
   browser-storage keys. A device id must be lower-case hex; anything else is this device.
 - **Switching** is a full load to the other address (`switchToDevice` in `apps/web/src/lib/server-scope.tsx`),
   on the same page when that device has it (a record page asks it within 2 s), else on its list,
-  else on its Home, exactly as Servers' `routeOnServer` does. Back to this device is `null`.
+  else on its Home (`routeOnServer` in `apps/web/src/lib/server-routes.ts`). Back to this device is `null`.
 - **The gate** (`DeviceScopeGate`) waits for the device list and the device's `/meta` before drawing
   its pages: a device no longer in the list, off, not serving, out of range, or one whose `/meta`
   fails gets one screen that says so in words, with "Volver a <este>" and "Todos mis dispositivos".
 - **Where the page writes**: only the crumb names the device (2.2 A). The status bar adds its mark,
   name and "Volver a <este>"; the phone's More sheet the same card. A device that runs a newer Claudio
-  raises Servers' skew notice, named after the device.
+  raises the skew notice, named after the device ([mesh-devices.md](mesh-devices.md#the-version-range)).
 - **What a device may not use is not drawn there** (2.5 A): `isHubOnly(path, scope)` in
   `apps/web/src/lib/server-routes.ts` adds, for a device scope, Tú and the terminals, and Settings'
   access, hosts, remote access, guards, terminal and Claude's sign-in sections, the ones the target
@@ -143,4 +141,4 @@ server's message otherwise. The vocabulary is in [GLOSSARY.md](../apps/web/src/i
 
 ## Related
 
-[[mesh-devices.md]] · [[me-page.md]] · [[servers.md]] · [[updates.md]] · [[plans/mesh-screens-design-round.md]] · [[plans/people-projects-mesh.md]] · [[design-system.md]] · [[rest-api.md]]
+[[mesh-devices.md]] · [[me-page.md]] · [[decisions/remove-servers.md]] · [[updates.md]] · [[plans/mesh-screens-design-round.md]] · [[plans/people-projects-mesh.md]] · [[design-system.md]] · [[rest-api.md]]

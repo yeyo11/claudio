@@ -306,7 +306,7 @@ type Outcome = Omit<MyDeviceUpdate, 'device' | 'name' | 'self'>;
 const outcome = (o: Partial<Outcome> & Pick<Outcome, 'outcome'>): Outcome => ({ via: null, version: null, target: null, update: null, code: null, message: null, ...o });
 
 /**
- * One device through its own update routes (docs/servers.md, docs/updates.md): the server bundle
+ * One device through its own update routes (docs/updates.md): the server bundle
  * first, which carries its work over the restart, and the desktop app's package when the bundle
  * cannot (it needs a newer desktop app, or the server does not update itself) and the package's
  * unit is there. Every step that does not go ahead says why; nothing is refused silently.

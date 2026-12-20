@@ -10,7 +10,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Play,
-  Server,
   Settings2,
   SquareCheck,
   SquareTerminal,
@@ -22,7 +21,6 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, chatListQuery, keys, useOpenTaskCount } from './api';
-import { useServersOn } from './lib/api/servers';
 import { useMeshStatus } from './lib/api/me';
 import { meshOff } from './lib/me-model';
 import { SignatureHost } from './components/SignatureHost';
@@ -30,7 +28,6 @@ import { CommandPalette, CommandPaletteTrigger, NEW_ORCHESTRATION_PATH, RUN_WORK
 import type { MenuItem } from '@claudio/ui/components/controls/Menu';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { DetailHost } from './components/DetailHost';
-import { MoreServer } from './components/shell/CurrentServer';
 import { MoreDevice } from './components/devices/CurrentDevice';
 import { UpdateAllHost, VersionNotice } from './components/devices/UpdateAll';
 import { BrandMark, ICON, ICON_SM, ClaudioGlyph } from '@claudio/ui/components/icons';
@@ -89,7 +86,6 @@ const TerminalDock = lazyPage(() => import('./components/terminal/TerminalDock')
 const TerminalWindow = lazyPage(() => import('./pages/TerminalWindow').then((m) => m.TerminalWindow));
 const TerminalScreen = lazyPage(() => import('./pages/Terminals').then((m) => m.TerminalScreen));
 const Projects = lazyPage(() => import('./pages/Projects').then((m) => m.Projects));
-const Servers = lazyPage(() => import('./pages/Servers').then((m) => m.Servers));
 const NewProject = lazyPage(() => import('./pages/projects/NewProject').then((m) => m.NewProject));
 const JoinSharedProject = lazyPage(() => import('./pages/sharing/JoinPage').then((m) => m.JoinPage));
 const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry').then((m) => m.ClaudioAssistant));
@@ -321,10 +317,6 @@ function Shell() {
   const terminals: NavItem = { to: '/terminals', label: t('terminal:page.title'), icon: SquareTerminal, count: { value: runningTerminals, what: t('terminal:bar.running') } };
   const schedules: NavItem = { to: '/schedules', label: t('nav.schedules'), icon: CalendarClock };
   const projects: NavItem = { to: '/projects', label: t('nav.projects'), icon: FolderGit2 };
-  // Before Projects, and only while Servers is on and this is the hub: a remote's scope has no list of its own (plan D7)
-  const serversOn = useServersOn();
-  const servers: NavItem = { to: '/servers', label: t('shell:nav.servers'), icon: Server };
-  const serverEntry = serversOn ? [servers] : [];
   const accounts: NavItem = { to: '/accounts', label: t('nav.accounts'), icon: UsersRound };
   const usage: NavItem = { to: '/usage', label: t('nav.usage'), icon: ChartColumn };
   // The person and their devices (docs/me-page.md). Asked of this Claudio, the hub, whatever the scope.
@@ -346,7 +338,7 @@ function Shell() {
   // What a person does, then where it happens: the sidebar's two groups
   const groups = [
     { id: 'work', label: t('shell:nav.work'), items: [home, assistant, chats, tasks, orchestrations, schedules] },
-    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, accounts, usage, ...meEntry, settings] },
+    { id: 'space', label: t('shell:nav.space'), items: [projects, accounts, usage, ...meEntry, settings] },
   ];
   const items = groups.flatMap((group) => group.items);
 
@@ -497,7 +489,6 @@ function Shell() {
               <Route path="/chats/:id" element={<ChatView />} />
               <Route path="/chats/:id/changes" element={<ChatChangesReview />} />
               <Route path="/projects" element={<Projects />} />
-              <Route path="/servers" element={<Servers />} />
               <Route path="/terminals" element={<Terminals />} />
               <Route path="/terminals/:id" element={<TerminalScreen />} />
               <Route path="/projects/new" element={<NewProject />} />
@@ -556,13 +547,12 @@ function Shell() {
             pathname={pathname}
             projectPage={projectPage}
             tabs={[home, chats, orchestrations]}
-            more={[assistant, tasks, ...serverEntry, projects, accounts, ...meEntry, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
+            more={[assistant, tasks, projects, accounts, ...meEntry, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
             start={startEntries}
             account={<AccountCard now={now} connection={connection} />}
             connection={
               <>
                 {/* Inside a remote's scope, whose it is and the way back; nothing on the hub */}
-                <MoreServer />
                 <MoreDevice />
                 {connectionLink}
               </>

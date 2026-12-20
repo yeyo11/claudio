@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, isServerActor, sensitiveRead, type Core, type RuntimeHosts } from '@claudio/core';
+import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, sensitiveRead, type Core, type RuntimeHosts } from '@claudio/core';
 import type { AuthMode, ChatOrigin, HostRefusal } from '@claudio/shared';
 import { allowedOrigin } from './origins.ts';
 import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
@@ -71,22 +71,11 @@ const QUERY_TOKEN = new Set([
 ]);
 
 /**
- * The gateway (`routes/servers-gateway.ts`) relays a remote's own `QUERY_TOKEN` routes, which the
- * browser opens through it the same way: the hub's token rides in `?token=` there too, on those paths
- * only, and the gateway takes it off before the request leaves for the remote.
- */
-const GATEWAY_GET = 'GET /servers/:id/api/*';
-const GATEWAY_QUERY_TOKEN = [...QUERY_TOKEN].map((route) => new RegExp(`^/api/servers/[^/]+/api${(route.split(' ')[1] ?? '').replace(/:[A-Za-z]+/g, '[^/]+')}$`));
-
-/**
- * The gateway's relay of a remote's terminal socket: a browser's WebSocket carries no token, so it is
- * opened by a ticket the gateway checks itself, as `TERMINAL_SOCKET` is by its route.
- */
-const GATEWAY_SOCKET = /^\/api\/servers\/[^/]+\/api\/terminals\/[^/]+\/socket$/;
-
-/**
- * The device gateway (`routes/forward.ts`) relays another device's `QUERY_TOKEN` routes the same way,
- * and its terminal socket by a ticket it checks itself (docs/mesh-devices.md)
+ * The device gateway (`routes/forward.ts`) relays another device's own `QUERY_TOKEN` routes, which the
+ * browser opens through it the same way: this device's token rides in `?token=` there too, on those
+ * paths only, and the gateway takes it off before the request leaves. Its relay of a device's terminal
+ * socket is opened by a ticket the gateway checks itself, as `TERMINAL_SOCKET` is by its route
+ * (docs/mesh-devices.md).
  */
 const FORWARD_GET = 'GET /forward/:device/*';
 const FORWARD_QUERY_TOKEN = [...QUERY_TOKEN].map((route) => new RegExp(`^/api/forward/[0-9a-fA-F]{64}/api${(route.split(' ')[1] ?? '').replace(/:[A-Za-z]+/g, '[^/]+')}$`));
@@ -96,7 +85,6 @@ function acceptsQueryToken(route: string | null, path: string): boolean {
   if (route === null) return false;
   return (
     QUERY_TOKEN.has(route) ||
-    (route === GATEWAY_GET && GATEWAY_QUERY_TOKEN.some((pattern) => pattern.test(path))) ||
     (route === FORWARD_GET && FORWARD_QUERY_TOKEN.some((pattern) => pattern.test(path)))
   );
 }
@@ -225,8 +213,6 @@ function backoffKey(req: FastifyRequest, runtime: RuntimeHosts): string {
  * reached on. `req.ip` is the socket's address, since the app does not trust proxy headers.
  */
 function fromLocalMachine(req: FastifyRequest): boolean {
-  // A hub's gateway may well dial loopback, and is still another machine's (R9)
-  if (isServerActor(req.actor)) return false;
   const host = req.headers.host;
   return LOOPBACK.test(req.ip) && host !== undefined && LOOPBACK.test(hostNameOf(host));
 }
@@ -275,8 +261,6 @@ export function forwardingOf(req: FastifyRequest): Forwarding {
  * proxy one day cannot widen this.
  */
 export function fromLocalMachineStrict(req: FastifyRequest, runtime: RuntimeHosts): boolean {
-  // A paired hub is never this machine, even from a hub on the same one through loopback (R9, D10)
-  if (isServerActor(req.actor)) return false;
   const peer = req.socket.remoteAddress;
   const host = req.headers.host;
   if (peer === undefined || !LOOPBACK.test(peer) || host === undefined) return false;
@@ -312,7 +296,7 @@ const CHAT_FORBIDDEN_REVIEW_GATE = new Set([
 const CHAT_REVIEW_GATE_REFUSAL = "a chat's token cannot accept a review gate or write a reviewer's role: that is the person's";
 
 /**
- * D12 of docs/plans/claudio-servers.md (owner, 2026-11-08): a chat the person switched Claudio's own
+ * The owner's decision of 2026-11-08 (D12 of docs/plans/claudio-servers.md): a chat the person switched Claudio's own
  * MCP server on for drives orchestrations as the person does. On every `/orchestrations*` route its
  * token counts as the owner's, with no exception: no access class, no `workFields`, no review-gate
  * exception and no handler's own check of a chat (`fromChat`, which reads `actsAsOwner`) refuses it,
@@ -554,10 +538,6 @@ export class FailureBackoff {
 const READ_ONLY_ALLOWED = new Set([
   'POST /chats/:id/permissions/:requestId',
   'PUT /security/auth',
-  // A hub giving up its own token only takes access away, like turning the terminal off
-  'DELETE /server-links/self',
-  // And so does the owner cutting a hub off (D14)
-  'DELETE /server-links/:tokenId',
 ]);
 
 /** The OpenAI-compatible surface, which needs a credential in every mode */
@@ -659,8 +639,7 @@ export function auditRoute(method: string, routeUrl: string | undefined): string
 }
 
 /**
- * Whether an actor is the owner: the holder of the owner token, an OIDC identity or a paired hub
- * (`server:<tokenId>`, full control by design: docs/plans/claudio-servers.md, §9.2). Not the open
+ * Whether an actor is the owner: the holder of the owner token or an OIDC identity. Not the open
  * install's `local`, the desktop app's own credential, a chat, a webhook or nobody.
  */
 export function isOwnerActor(actor: string | null): actor is string {
@@ -818,16 +797,7 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     const mode = core.security.mode;
     // Before the credential, because an authority this wrapper does not serve is refused whether
     // or not the caller holds one: under `mode: 'none'` there is no credential to refuse it by
-    // A paired hub's token is accepted on any name the listener serves (R10): a hub reaches it by a
-    // LAN address, a Tailscale name or a proxy, and the token, which a rebinding page cannot hold, is
-    // the proof. Only the hash is compared here; the request is authenticated below like any other
-    if (
-      guarded &&
-      !probe &&
-      route !== HOST_CLAIM &&
-      !hostAllowed(req.headers.host, allowedHosts(), runtimeHosts, core.profile === 'headless') &&
-      !core.security.isServerCredential(credentialOf(req, route))
-    ) {
+    if (guarded && !probe && route !== HOST_CLAIM && !hostAllowed(req.headers.host, allowedHosts(), runtimeHosts, core.profile === 'headless')) {
       req.actor = 'anonymous';
       const host = hostNameOf(req.headers.host ?? '');
       if (req.method === 'GET' && prefersHtml(req.headers.accept)) {
@@ -861,7 +831,6 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     // A socket's ticket is its credential; the route checks it once the gate has had its say
     const ticketed =
       route === TERMINAL_SOCKET ||
-      (route === GATEWAY_GET && req.headers.upgrade !== undefined && GATEWAY_SOCKET.test(path)) ||
       // Only a real upgrade is ticketed: a plain GET that merely names one is authenticated as any GET
       (route === FORWARD_GET && req.headers.upgrade !== undefined && /\bupgrade\b/i.test(String(req.headers.connection ?? '')) && FORWARD_SOCKET.test(path));
     if (ticketed && mode !== 'none') req.actor = 'anonymous';
@@ -1095,7 +1064,7 @@ function crossSite(req: FastifyRequest, mode: AuthMode): boolean {
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** Who made the request: a token id, an OIDC subject, `desktop`, `chat:<chatId>`, `server:<tokenId>` for a paired hub, `webhook`, `anonymous` for a refused host, or `local` when nothing guards the API */
+    /** Who made the request: a token id, an OIDC subject, `desktop`, `chat:<chatId>`, `device:<id>` for another of the person's devices, `webhook`, `anonymous` for a refused host, or `local` when nothing guards the API */
     actor: string | null;
     /** The auth mode right now, read when asked: it can change under a running server */
     readonly authMode: AuthMode;

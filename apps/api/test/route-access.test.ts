@@ -87,7 +87,6 @@ test('a class is one of the three, `workFields` only narrows a work write, and o
     'GET /openai/client-tools/:id/mcp',
     'GET /ready',
     'POST /openai/client-tools/:id/mcp',
-    'POST /server-links/redeem',
     'POST /webhooks/github/:registrationId',
     'POST /webhooks/gitlab/:registrationId',
   ]);

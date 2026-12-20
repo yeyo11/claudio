@@ -2,7 +2,7 @@ import { API_VERSION, type ServerMeta } from '@claudio/shared';
 import { activeBase } from '@claudio/ui/lib/server-scope';
 import { requestAt } from '../api';
 
-/* What a server says about itself, and whether this web can drive it (docs/plans/claudio-servers.md §9.1) */
+/* What a server says about itself, and whether this web can drive it (docs/mesh-devices.md, "The version range") */
 
 export type Compatibility = 'ok' | 'server-too-old' | 'web-too-old';
 

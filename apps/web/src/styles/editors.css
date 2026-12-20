@@ -1719,12 +1719,23 @@ button.master-item-on:hover {
   color: var(--text);
 }
 
-/* Settings → Servers: the switch and the way to the page */
-.servers-switch {
+/* The listener certificate's fingerprint, in groups of four (`groupFingerprint`) so two can be compared by eye */
+.lan-fingerprint {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lan-fingerprint-row {
+  display: flex;
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lan-fingerprint-value {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
