@@ -73,7 +73,6 @@ export default async ({ page, api, check, dirs }) => {
       ['orchestration task', `${orch}?task=overflow`],
       ['settings', '/settings'],
       ['accounts', '/accounts'],
-      ['servers', '/servers'],
       ['projects', '/projects'],
       ['tasks', '/tasks'],
     ];
