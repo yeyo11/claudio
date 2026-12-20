@@ -3018,7 +3018,7 @@ a.cont-from:hover { color: var(--fg); }
 /* ---------- The LAN card's certificate fingerprint ---------- */
 .lan-fingerprint { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .lan-fingerprint-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.lan-fingerprint-value { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 4px 10px; min-width: 0; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.lan-fingerprint-value { flex: 1 1 auto; min-width: 0; }
 /* ---------- end of The LAN card's certificate fingerprint ---------- */
 
 /* ---------- Agent messages (plans/agent-messages.md, "Design") ----------

@@ -1719,7 +1719,7 @@ button.master-item-on:hover {
   color: var(--text);
 }
 
-/* The listener certificate's fingerprint: groups of four, each kept whole so two can be compared by eye */
+/* The listener certificate's fingerprint, in groups of four (`groupFingerprint`) so two can be compared by eye */
 .lan-fingerprint {
   display: flex;
   flex-direction: column;
@@ -1735,13 +1735,8 @@ button.master-item-on:hover {
 }
 
 .lan-fingerprint-value {
-  display: flex;
   flex: 1 1 auto;
-  flex-wrap: wrap;
-  gap: 4px 10px;
   min-width: 0;
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The local network card: the switch, the state in a word and the Changed · Reset slot, at the end of the head */
