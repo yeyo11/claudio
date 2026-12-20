@@ -339,6 +339,17 @@
   overflow-wrap: anywhere;
   max-height: 40vh;
   overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+/* In a sheet the whole panel scrolls: a second scroller inside it would hide the reply under the footer */
+.for-you-message.is-sheet .for-you-message-text {
+  max-height: none;
+  overflow: visible;
+}
+
+.for-you-message .field-error {
+  margin: 0;
 }
 
 .for-you-message-foot {

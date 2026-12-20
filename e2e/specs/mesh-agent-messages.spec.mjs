@@ -146,7 +146,7 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await until(async () => (await yeyo.api.get('/for-you')).body?.entries?.some((e) => e.message?.text === TO_PERSON), 'the message in For you', 30_000);
   await tab.waitFor(`return [...document.querySelectorAll('.for-you-row')].some((r) => r.innerText.includes(${JSON.stringify(TO_PERSON)}))`, { label: 'the row of the message', timeout: 30_000 });
   const row = await tab.eval(`const r = [...document.querySelectorAll('.for-you-row')].find((n) => n.innerText.includes(${JSON.stringify(TO_PERSON)})); return r.innerText.replace(/\\s+/g, ' ')`);
-  check(row.includes('Rubén wrote to you'), `the row names who wrote (${row})`);
+  check(row.includes("Rubén's agent backend wrote to you"), `the row names who wrote, as the bell does (${row})`);
   // The bell keeps it, and a message someone waits on breaks in as a toast with its own Reply
   await tab.waitFor(`return document.body.innerText.includes("Rubén's agent backend wrote to you")`, { label: 'the notification of the message', timeout: 30_000 });
   check(await tab.eval(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`), 'the bell counts it');

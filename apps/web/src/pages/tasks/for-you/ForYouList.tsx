@@ -17,8 +17,7 @@ import { keys } from '../../../api';
 import { meshProjectKeys, meshProjectsApi, useMemberName } from '../../../lib/api/mesh-projects';
 import { taskPath } from '../../../lib/work-items';
 import { useRoleName } from '../../team/RoleAvatar';
-import { senderName } from './MessageDialog';
-import { groupEntries, leadReason, messagePath, messageTitle, snoozeChoices, snoozeUntil, type ForYouGroup, type ForYouGrouping, type ForYouReasonKind, type SnoozeChoice } from './model';
+import { groupEntries, leadReason, messagePath, messageTitle, senderName, snoozeChoices, snoozeUntil, type ForYouGroup, type ForYouGrouping, type ForYouReasonKind, type SnoozeChoice } from './model';
 
 /*
  * The rows of *For you* (decisions 7.1–7.5 and 9.2 C), the same in the Tasks tab and the Home widget:
@@ -43,7 +42,12 @@ function useReasonLabel() {
   const memberName = useMemberName();
   const roleName = useRoleName();
   return (reason: ForYouReason, entry?: ForYouEntry): string => {
-    if (reason.kind === 'message') return entry?.message ? t('forYou.reason.messageFrom', { name: senderName(entry.message) }) : t('forYou.reason.message');
+    if (reason.kind === 'message') {
+      // As the bell says it: the agent, when one wrote it
+      const m = entry?.message;
+      if (!m) return t('forYou.reason.message');
+      return m.agent ? t('forYou.reason.messageFromAgent', { name: senderName(m), agent: m.agent }) : t('forYou.reason.messageFrom', { name: senderName(m) });
+    }
     if (reason.kind !== 'mention') return t(`forYou.reason.${reason.kind}`);
     const by = reason.by.kind === 'agent' && reason.by.role ? roleName(reason.by.role) : memberName(reason.by.person);
     return by ? t('forYou.reason.mentionBy', { name: by }) : t('forYou.reason.mention');

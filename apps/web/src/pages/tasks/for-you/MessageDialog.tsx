@@ -10,7 +10,7 @@ import { timeAgo } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { useProjects } from '../../../api';
 import { meshProjectKeys, meshProjectsApi } from '../../../lib/api/mesh-projects';
-import { quotedForChat } from './model';
+import { quotedForChat, senderName } from './model';
 
 /*
  * A message a member (or an agent of theirs) wrote to the person rather than to a chat, opened from
@@ -22,9 +22,6 @@ import { quotedForChat } from './model';
 const FORM_ID = 'for-you-reply-form';
 /** The server's bound on a message, in characters */
 const MAX_TEXT = 32 * 1024;
-
-/** Who wrote it, as the row and the dialog name them */
-export const senderName = (message: SharedProjectMessage): string => message.by.personName || message.by.person.slice(0, 8);
 
 export function MessageDialog({ entry, message, onClose }: { entry: ForYouEntry; message: SharedProjectMessage; onClose: () => void }) {
   const { t } = useTranslation('mesh');
@@ -68,13 +65,16 @@ export function MessageDialog({ entry, message, onClose }: { entry: ForYouEntry;
 
   const title = t('forYou.message.title', { name });
   const body = (
-    <form id={FORM_ID} className="for-you-message" onSubmit={submit}>
+    <form id={FORM_ID} className={`for-you-message${phone ? ' is-sheet' : ''}`} onSubmit={submit}>
       <p className="small muted for-you-message-meta">
         {message.agent ? t('forYou.message.byAgent', { agent: message.agent, project: entry.projectName }) : t('forYou.message.byPerson', { project: entry.projectName })}
         {' · '}
         <span className="tnum">{timeAgo(message.at)}</span>
       </p>
-      <blockquote className="for-you-message-text">{message.text}</blockquote>
+      {/* A long message scrolls in its own box on a desktop, so the box takes the keyboard; the sheet scrolls as one */}
+      <blockquote className="for-you-message-text" tabIndex={phone ? undefined : 0} role="region" aria-label={t('forYou.message.words', { name })}>
+        {message.text}
+      </blockquote>
       <label className="field field-area">
         <span className="field-label">{t('forYou.message.reply')}</span>
         <textarea
@@ -89,18 +89,20 @@ export function MessageDialog({ entry, message, onClose }: { entry: ForYouEntry;
           onChange={(e) => setReply(e.target.value)}
         />
       </label>
-      {touched && empty && (
-        <p id="for-you-reply-error" className="field-error small" role="alert">
-          {t('forYou.message.required')}
-        </p>
-      )}
+      {/* Its room is kept while it is hidden, so pressing Send with nothing written moves nothing */}
+      <p id="for-you-reply-error" className={`field-error small${touched && empty ? '' : ' field-hint-reserved'}`} role={touched && empty ? 'alert' : undefined} aria-hidden={!(touched && empty)}>
+        {t('forYou.message.required')}
+      </p>
     </form>
   );
   const footer = (
     <>
-      <button type="button" className="btn" disabled={!path} onClick={openChat}>
-        {t('forYou.message.openChat')}
-      </button>
+      {/* A project with no folder on this device has nowhere to start a chat */}
+      {path && (
+        <button type="button" className="btn" onClick={openChat}>
+          {t('forYou.message.openChat')}
+        </button>
+      )}
       <button type="submit" form={FORM_ID} className="btn btn-primary" disabled={send.isPending}>
         {t('forYou.message.send')}
       </button>

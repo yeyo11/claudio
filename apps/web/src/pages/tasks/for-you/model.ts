@@ -1,4 +1,4 @@
-import { FOR_YOU_MESSAGE_PARAM, forYouMessageHref, type ForYouEntry, type ForYouReason } from '@claudio/shared';
+import { FOR_YOU_MESSAGE_PARAM, forYouMessageHref, type ForYouEntry, type ForYouReason, type SharedProjectMessage } from '@claudio/shared';
 
 /*
  * *For you*'s pure rules (docs/for-you-screen.md; decisions 7.2, 7.3, 7.4 and 9.2 C): which reason
@@ -102,3 +102,6 @@ export function quotedForChat(text: string): string {
     .map((line) => `> ${line}`)
     .join('\n');
 }
+
+/** Who wrote a message, as the row and the dialog name them: their name, or the start of their person id */
+export const senderName = (message: Pick<SharedProjectMessage, 'by'>): string => message.by.personName || message.by.person.slice(0, 8);
