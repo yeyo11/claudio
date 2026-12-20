@@ -39,7 +39,7 @@ export function isDeviceActor(actor: string | null | undefined): actor is Device
 
 /**
  * Whether this core's web, which speaks `speaks`, can drive a device whose core answers `range`
- * (servers' D3, docs/servers.md "The version range"): `device-too-old` when the device must be
+ * (docs/mesh-devices.md, "The version range"): `device-too-old` when the device must be
  * updated, `this-too-old` when this one must, `unknown` while the device's core has not said.
  * A device outside the range is reported as such, never half-used.
  */

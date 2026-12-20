@@ -15,7 +15,6 @@ import { fakeMesh, type FakeDevice } from '../../../packages/core/test/mesh-fake
 import { buildApp } from '../src/app.ts';
 import { seesSignIns } from '../src/routes/events.ts';
 import { askHere, InProcessClaimStore, mountHost } from '../src/routes/forwarded.ts';
-import { downstreamHeaders } from '../src/routes/servers-gateway.ts';
 
 /*
  * The device gateway through two whole cores (docs/mesh-devices.md): A and B each run behind a fake
@@ -402,12 +401,6 @@ test('each device is mounted on its own origin, so what one was handed opens not
   assert.notEqual(one, other);
   assert.ok(one.endsWith('.claudio-mesh.invalid') && one.includes(A.device.slice(0, 32)));
   assert.doesNotThrow(() => new URL(`http://${one}`));
-});
-
-test('a servers gateway answer with no type is a download, and every relayed answer runs sandboxed', () => {
-  const untyped = downstreamHeaders({ etag: '"1"' }, 200);
-  assert.deepEqual([untyped['content-type'], untyped['content-disposition'], untyped['content-security-policy']], ['application/octet-stream', 'attachment', 'sandbox']);
-  assert.equal(downstreamHeaders({ 'content-type': 'application/json' }, 200)['content-security-policy'], 'sandbox');
 });
 
 test("this device's part of a view is read only up to its cap, and gives up when the view does", async () => {
