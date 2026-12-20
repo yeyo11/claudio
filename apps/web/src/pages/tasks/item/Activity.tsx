@@ -53,7 +53,12 @@ function HistoryItem({ entry }: { entry: WorkItemHistoryEntry }) {
   const who = (
     <>
       {actor.name}
-      {actor.kind === 'person' && !actor.me && <MemberWord />}
+      {actor.kind === 'person' && !actor.me && (
+        <>
+          {' '}
+          <MemberWord />
+        </>
+      )}
     </>
   );
   const Icon = HISTORY_ICON[line.icon];
