@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
@@ -12,6 +12,7 @@ import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
 import { defaultProvidersSettings, defaultRotationSettings } from '../src/providers/settings.ts';
 import { openWaitOf, ProviderRotation } from '../src/rotation.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // Project rules at work (T7 of docs/plans/account-configuration-and-project-rules.md): the reserves
 // that work in progress activates, the rule's account moves at the end of a turn (D9), the person's
@@ -81,15 +82,7 @@ async function rig(opts: { work?: ChatWork | null } = {}) {
     p2,
     held: `FAKE-WAIT-FOR ${join(config.dataDir, 'release-turn')}`,
     release: () => writeFileSync(join(config.dataDir, 'release-turn'), ''),
-    // The fake CLI appends a line per start: the file can be read between its creation and its first
-    // whole line, so only complete lines count
-    spawns: (): Spawn[] =>
-      existsSync(spawns)
-        ? readFileSync(spawns, 'utf8')
-            .split('\n')
-            .slice(0, -1)
-            .map((l) => JSON.parse(l) as Spawn)
-        : [],
+    spawns: (): Spawn[] => jsonLog<Spawn>(spawns),
     close: () => {
       rotation.close();
       chats.stopAll();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -13,6 +13,7 @@ import { defaultProvidersSettings, defaultRotationSettings } from '../src/provid
 import { ProviderRotation } from '../src/rotation.ts';
 import { localDayWindow } from '../src/spend.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // A turn that crosses into an account's usage credits (t7 of docs/plans/limit-resume-and-credits.md):
 // stopped at once where the account's credits setting does not let them pay (D4, D5), let through and
@@ -70,7 +71,7 @@ async function rig(credits: AccountCreditsSetting | null) {
     chats,
     events,
     ids: { a: a.id, b: b.id },
-    dirs: () => (existsSync(spawns) ? readFileSync(spawns, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { dir: string | null }).dir) : []),
+    dirs: () => jsonLog<{ dir: string | null }>(spawns).map((l) => l.dir),
     creditsUsd: () => creditsSpentOn(db, today),
     close: () => {
       rotation.close();

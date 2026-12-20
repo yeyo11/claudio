@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { Core } from '../src/index.ts';
 import { LiveChat } from '../src/live-chat.ts';
 import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // How a message is followed from the send to the agent taking it (docs/chat-delivery.md), over the
 // queueing fake, which reads messages back as the CLI does with `--replay-user-messages`.
@@ -51,7 +52,7 @@ function rig(env: Record<string, string> = {}, setup?: (config: ReturnType<typeo
   const restore = withEnv({ FAKE_QUEUE_LOG: queueLog, FAKE_QUEUE_LOG_IDS: '1', ...env });
   const db = new Db(config);
   const chats = new ChatManager(config, db, [new ClaudeCodeDriver(FAKE_QUEUE)]);
-  const ops = (): Op[] => (existsSync(queueLog) ? readFileSync(queueLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Op) : []);
+  const ops = (): Op[] => jsonLog<Op>(queueLog);
   const deliveries = (id: string): MessageDelivery[] => chats.events(id).flatMap((e) => (e.kind === 'delivery' && e.delivery ? [e.delivery] : []));
   const release = (name: string) => writeFileSync(join(scratch, name), '');
   const close = async () => {
@@ -274,7 +275,7 @@ test('S-10: two messages sent close together reach the agent in the order they w
     await Promise.all([core.chats.send(chat.id, { text: 'one' }), core.chats.send(chat.id, { text: 'two' })]);
     // A send settles once the line is on the CLI's stdin, before the CLI has read it: the order is
     // read off the CLI's own log once both lines reached it
-    const enqueued = () => readFileSync(queueLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Op).filter((o) => o.op === 'enqueue').map((o) => o.text);
+    const enqueued = () => jsonLog<Op>(queueLog).filter((o) => o.op === 'enqueue').map((o) => o.text);
     const written = await until(() => (enqueued().length >= 2 ? enqueued() : null), 'both messages to reach the CLI');
     assert.deepEqual(written, ['one', 'two']);
   } finally {
