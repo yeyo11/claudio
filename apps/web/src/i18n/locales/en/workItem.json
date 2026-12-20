@@ -86,6 +86,7 @@
   },
   "changes": {
     "title": "Changes in its worktree",
+    "noneReadOnly": "Nothing has worked on it in a worktree yet.",
     "none": "Nothing has worked on it in a worktree yet. \"Work on it\" makes one, on its own branch.",
     "nothingYet": "Its branch has no changes yet.",
     "detached": "detached",

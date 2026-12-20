@@ -242,9 +242,13 @@ test("the intake policy is the owner's: a member reads it as one sentence with w
 
 test("a member's sentence names the owner and the people chosen, the reader as tú", () => {
   const only = text(wrap(<IntakePolicySection shared={anasProject()} />, seedIntake({ create: 'owner', agents: false, arrival: 'nobody' })));
-  assert.match(only, /Solo crea tareas Ana, y una nueva llega sin nadie asignado\. Los agentes de los miembros no las crean\./);
+  assert.match(only, /Solo crea tareas Ana, y una nueva llega sin nadie asignado\. Los agentes no las crean\./);
   const some = text(wrap(<IntakePolicySection shared={anasProject()} />, seedIntake({ create: 'people', creators: [ME], arrival: 'people', arrivalPeople: [ME, MARTA] })));
   assert.match(some, /Crean tareas Ana (y|and) tú, y una nueva llega asignada a Marta (y|and) ti\./);
+  // An agent creates only where its person may: with the rule narrowed, not every member's does
+  const agents = text(wrap(<IntakePolicySection shared={anasProject()} />, seedIntake({ create: 'owner', agents: true })));
+  assert.match(agents, /Los agentes de quienes pueden crearlas también las crean\./);
+  assert.doesNotMatch(agents, /agentes de los miembros/);
 });
 
 test('the owner on a device without the person key reads the policy and where to change it, with nothing to save (B5)', () => {

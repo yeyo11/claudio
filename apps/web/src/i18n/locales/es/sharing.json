@@ -38,6 +38,7 @@
     "sharing": "Compartiendo…",
     "shared": "{{name}} es un proyecto compartido",
     "needsKey": "Este dispositivo no tiene tu clave personal: comparte e invita desde uno que la tenga.",
+    "needsKeyRule": "Este dispositivo no tiene tu clave personal: cambia esta regla desde uno que la tenga.",
     "offTitle": "Compartir no está disponible",
     "offBody": "Tus dispositivos no están disponibles aquí: {{reason}}.",
     "starting": "arrancando",

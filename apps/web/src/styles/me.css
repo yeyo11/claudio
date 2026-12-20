@@ -608,10 +608,11 @@
   max-width: 60%;
 }
 
+/* The rule wraps: its end is the daily limit, which a cut would take */
 .me-wake-trigger .select-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
 }
 
 /* A narrow card stacks the rule under the project's name: the whole of it reads, daily limit included */

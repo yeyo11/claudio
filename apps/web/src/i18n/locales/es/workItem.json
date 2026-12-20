@@ -86,6 +86,7 @@
   },
   "changes": {
     "title": "Cambios en su worktree",
+    "noneReadOnly": "Todavía no ha trabajado nadie en ella en un worktree.",
     "none": "Todavía no ha trabajado nadie en ella en un worktree. «Trabajar en ella» crea uno, en su propia rama.",
     "nothingYet": "Su rama todavía no tiene cambios.",
     "detached": "sin rama",

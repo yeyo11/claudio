@@ -303,7 +303,9 @@ export function policySentence(t: TFunction<'sharedWork'>, policy: SharedProject
           : t('policy.read.create.owner', { owner: shared.ownerName })
         : t('policy.read.create.people', { names: named(creators, t('policy.read.you')) });
   const arrival = policy.arrival === 'people' ? t('policy.read.arrival.people', { names: named(policy.arrivalPeople, t('policy.read.youObject')) }) : t(`policy.read.arrival.${policy.arrival}`);
-  return `${t('policy.read.sentence', { create, arrival })} ${policy.agents ? t('policy.read.agents') : t('policy.read.noAgents')}`;
+  // An agent creates only where its person may, so with the rule narrowed it is not every member's agent
+  const agents = policy.agents ? t(policy.create === 'members' ? 'policy.read.agents' : 'policy.read.theirAgents') : t('policy.read.noAgents');
+  return `${t('policy.read.sentence', { create, arrival })} ${agents}`;
 }
 
 /**
@@ -319,7 +321,7 @@ export function IntakePolicySection({ shared }: { shared: SharedProject }) {
   const holdsKey = useMeshStatus().data?.identity?.holdsPersonKey === true;
   const policy = intake.data?.policy;
   const edits = shared.role === 'owner' && holdsKey;
-  const why = shared.role === null ? t('policy.removed') : shared.role === 'owner' ? sharing('people.needsKey') : t('policy.ownerOnly', { owner: shared.ownerName });
+  const why = shared.role === null ? t('policy.removed') : shared.role === 'owner' ? sharing('people.needsKeyRule') : t('policy.ownerOnly', { owner: shared.ownerName });
   return (
     <SharedSection title={t('policy.title')} testId="shared-policy">
       {!policy ? (
@@ -395,7 +397,7 @@ function PolicyEditor({ shared, stored }: { shared: SharedProject; stored: Share
         )}
       </div>
       <Switch className="check shared-switch" checked={value.agents} onChange={(agents) => set({ agents })}>
-        {t('policy.agents')}
+        {t(value.create === 'members' ? 'policy.agents' : 'policy.theirAgents')}
       </Switch>
       <div className="shared-section-actions">
         {!ready && (

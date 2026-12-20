@@ -70,8 +70,10 @@
       },
       "sentence": "{{create}}, and {{arrival}}.",
       "agents": "Members' agents can create them too.",
-      "noAgents": "Members' agents do not create them."
-    }
+      "noAgents": "Agents do not create them.",
+      "theirAgents": "The agents of those who can create them do too."
+    },
+    "theirAgents": "The agents of those who can create may too"
   },
   "errors": {
     "mesh-unavailable": "Your devices are not available right now: try again once they are.",
@@ -82,7 +84,8 @@
     "not-sync-owner": "Another member's device syncs this tracker.",
     "sync-held": "Another member syncs this tracker for another scope or instance: only the owner of the shared project can move it.",
     "no-tracker": "This device has no tracker set up and switched on for the project, so it cannot sync it.",
-    "viewer": "You can only read this shared project."
+    "viewer": "You can only read this shared project.",
+    "createRule": "This project's policy does not let you create tasks: ask someone who can."
   },
   "board": {
     "you": "You",

@@ -145,7 +145,10 @@ function TasksBoard() {
   const [newIn, setNewIn] = useState<{ projectId: string | null; status?: WorkItemStatus } | null>(null);
   const linked = params.get(NEW_TASK_PARAM) === '1';
   const linkedStatus = params.get(NEW_TASK_COLUMN_PARAM);
-  const creating = readOnly ? null : (newIn ?? (linked ? { projectId: scope.projectId, ...(isStatus(linkedStatus) ? { status: linkedStatus } : {}) } : null));
+  // All projects offers New task only into the projects that take it, and not at all when none does
+  const pickProjects = scope.allProjects ? scope.boardProjects.filter((p) => !sharedBoard.readOnly.has(p.id)).map((p) => ({ id: p.id, name: p.name })) : undefined;
+  const nowhere = readOnly || (pickProjects?.length === 0 && scope.boardProjects.length > 0);
+  const creating = nowhere ? null : (newIn ?? (linked ? { projectId: scope.projectId, ...(isStatus(linkedStatus) ? { status: linkedStatus } : {}) } : null));
   const openNew = useCallback((projectId: string | null, status?: WorkItemStatus) => setNewIn({ projectId: projectId ?? scope.projectId, ...(status ? { status } : {}) }), [scope.projectId]);
   const closeNew = () => {
     setNewIn(null);
@@ -196,13 +199,13 @@ function TasksBoard() {
     if (phone) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n' || event.metaKey || event.ctrlKey || event.altKey) return;
-      if ((event.target as HTMLElement | null)?.closest(TYPING) || scope.boardOff || readOnly) return;
+      if ((event.target as HTMLElement | null)?.closest(TYPING) || scope.boardOff || nowhere) return;
       event.preventDefault();
       openNew(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phone, openNew, scope.boardOff, readOnly]);
+  }, [phone, openNew, scope.boardOff, nowhere]);
 
   // A desktop reads a card in the panel beside the board, so the board stays where it was; a phone has
   // no room beside it and opens the item's page
@@ -245,8 +248,6 @@ function TasksBoard() {
       )}
     </>
   );
-  // All projects offers New task only into the projects that take it
-  const pickProjects = scope.allProjects ? scope.boardProjects.filter((p) => !sharedBoard.readOnly.has(p.id)).map((p) => ({ id: p.id, name: p.name })) : undefined;
   // ---- Import issues: offered where the project has a tracker that is built ----
   const tracker = useProjectTracker(scope.allProjects || scope.boardOff ? null : scope.projectId).data;
   const importable = scope.project && !readOnly && canImportFrom(tracker) ? tracker : null;
@@ -418,7 +419,7 @@ function TasksBoard() {
         {suggesting && scope.project && <SuggestTasks project={scope.project} onClose={() => setSuggesting(false)} />}
 
         {/* The form is open: a button to open it again would float over it */}
-        {(creating || readOnly) && <FabStandIn />}
+        {(creating || nowhere) && <FabStandIn />}
         {/* The form closes itself, or stays open for the next one with "Create another" */}
         {creating && (
           <NewTask

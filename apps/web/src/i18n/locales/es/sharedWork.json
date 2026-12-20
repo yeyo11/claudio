@@ -70,8 +70,10 @@
       },
       "sentence": "{{create}}, y {{arrival}}.",
       "agents": "Los agentes de los miembros también pueden crearlas.",
-      "noAgents": "Los agentes de los miembros no las crean."
-    }
+      "noAgents": "Los agentes no las crean.",
+      "theirAgents": "Los agentes de quienes pueden crearlas también las crean."
+    },
+    "theirAgents": "Los agentes de quienes pueden crear también pueden"
   },
   "errors": {
     "mesh-unavailable": "Tus dispositivos no están disponibles ahora: vuelve a intentarlo cuando lo estén.",
@@ -82,7 +84,8 @@
     "not-sync-owner": "El dispositivo de otro miembro sincroniza este tracker.",
     "sync-held": "Otro miembro sincroniza este tracker con otro alcance o instancia: solo la persona propietaria del proyecto compartido puede moverlo.",
     "no-tracker": "Este dispositivo no tiene un tracker configurado y activado para el proyecto, así que no puede sincronizarlo.",
-    "viewer": "Solo puedes leer este proyecto compartido."
+    "viewer": "Solo puedes leer este proyecto compartido.",
+    "createRule": "La política de este proyecto no te deja crear tareas: pídesela a quien pueda."
   },
   "board": {
     "you": "Tú",

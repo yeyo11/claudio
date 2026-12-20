@@ -38,6 +38,7 @@
     "sharing": "Sharing…",
     "shared": "{{name}} is shared",
     "needsKey": "This device does not hold your personal key: share and invite from one that does.",
+    "needsKeyRule": "This device does not hold your personal key: change this rule from one that does.",
     "offTitle": "Sharing is not available",
     "offBody": "Your devices are not available here: {{reason}}.",
     "starting": "starting",

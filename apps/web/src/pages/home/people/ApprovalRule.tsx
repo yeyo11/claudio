@@ -54,7 +54,7 @@ export function ApprovalRuleCard({ project, shared, holdsKey }: { project: Proje
         <RuleReader
           shared={shared}
           rule={rule}
-          why={shared.role === 'owner' ? t('people.needsKey') : approval.data.mayApprove ? t('rule.youApprove') : t('rule.ownerSets', { owner: shared.ownerName })}
+          why={shared.role === 'owner' ? t('people.needsKeyRule') : approval.data.mayApprove ? t('rule.youApprove') : t('rule.ownerSets', { owner: shared.ownerName })}
         />
       )}
     </section>

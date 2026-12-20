@@ -16,9 +16,12 @@ import { newTaskProject, taskPath, WORK_ITEM_TYPE_META } from '../../lib/work-it
 import { addLabel, cleanCriteria } from './item/model';
 import { LabelsEditor } from './item/Properties';
 import { RelationDialog, RelationRow } from './item/Relations';
+import { useSharedBoard } from './board/shared';
 import { FullScreen } from './FullScreen';
 import { CriterionInput, LabelsInput, RemoveCriterion } from './new-task/Fields';
 import { blank, type Draft } from './new-task/model';
+import { refusalCode } from '../sharing/codes';
+import { sharedErrorWords } from '../home/sharing/words';
 import { useNewTaskPickers } from './new-task/pickers';
 import { Cell, FieldButton } from './new-task/Triggers';
 import { TriageNote, useTriage } from './new-task/triage';
@@ -40,12 +43,16 @@ export interface NewTaskProps {
 export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: NewTaskProps) {
   const { t } = useTranslation('workItem');
   const { t: tt } = useTranslation('tasks');
+  const { t: ts } = useTranslation('sharedWork');
+  const { t: sharing } = useTranslation('sharing');
   const narrow = useMediaQuery(NARROW);
   const navigate = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
   const projects = useProjects(false);
-  const boards = (projects.data ?? []).filter((p) => p.modules.includes('board'));
+  const sharedBoard = useSharedBoard();
+  // A shared project that takes no writes is not offered: everything filled in would be refused
+  const boards = (projects.data ?? []).filter((p) => p.modules.includes('board') && !sharedBoard.readOnly.has(p.id));
   // A project whose Board is off (the palette and the FAB open the form on the top bar's) asks for one
   const fixed = newTaskProject(projectId, boards, projects.isSuccess);
   const [chosen, setChosen] = useState<string>('');
@@ -58,6 +65,7 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
   const [relating, setRelating] = useState(false);
   const [labelDraft, setLabelDraft] = useState('');
   const title = useRef<HTMLInputElement>(null);
+  const errorAt = useRef<HTMLDivElement>(null);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
   // A project whose board offers fewer types starts on one it offers
@@ -199,6 +207,16 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
   const heading = project ? t('newTask.into', { project: project.name, prefix: project.key }) : null;
   const createLabel = create.isPending ? t('newTask.creating') : t('newTask.create');
 
+  // A shared project refuses in its own words: the creation rule, the mesh off, a sign-in gone. The
+  // core's sentence is English and for the log
+  const refused = create.error && project && sharedBoard.projects.has(project.id) ? refusalCode(create.error) : null;
+  const createError = refused === 'forbidden' ? ts('errors.createRule') : refused ? sharedErrorWords(ts, sharing, create.error) : create.error;
+
+  // The form is longer than a phone: a refusal under its end is brought into view
+  useEffect(() => {
+    if (create.error) errorAt.current?.scrollIntoView({ block: 'nearest' });
+  }, [create.error]);
+
   if (narrow) {
     const cells = pickers((label, value) => <Cell label={label}>{value}</Cell>);
     return (
@@ -259,7 +277,9 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
             </button>
           </div>
           {fixed === null && boards.length === 0 && <p className="muted small">{t('newTask.noBoard')}</p>}
-          <ErrorBox error={create.error} title={t('errors.create')} />
+          <div ref={errorAt}>
+            <ErrorBox error={createError} title={t('errors.create')} />
+          </div>
         </form>
         {relationDialog}
       </FullScreen>
@@ -364,7 +384,9 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
           </button>
         </div>
         {fixed === null && boards.length === 0 && <p className="muted small">{t('newTask.noBoard')}</p>}
-        <ErrorBox error={create.error} title={t('errors.create')} />
+        <div ref={errorAt}>
+          <ErrorBox error={createError} title={t('errors.create')} />
+        </div>
       </form>
       {relationDialog}
     </Dialog>

@@ -3463,6 +3463,12 @@ a.attachment-chip:hover {
   min-height: 24px;
 }
 
+/* A phone has no pointer to open the whole name with, so the sheet wraps it instead of cutting it */
+.chat-waiting-sheet .chat-waiting-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .chat-waiting-sheet .chat-waiting-list {
   max-height: none;
   padding: 0;
