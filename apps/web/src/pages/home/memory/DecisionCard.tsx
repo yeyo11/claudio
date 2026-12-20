@@ -1,6 +1,6 @@
 import type { JournalEntry, WorkItemActor } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, CircleCheck, GitCommitVertical, Hourglass, Replace, Undo2 } from 'lucide-react';
+import { ArrowRight, BookText, Check, CircleCheck, GitCommitVertical, Hourglass, Replace, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { keys } from '../../../api';
 import { Collapsible } from '@claudio/ui/components/controls';
@@ -216,7 +216,7 @@ export function DecisionCard({
     <article className={`decision-card is-${entry.status} ${compact ? 'is-compact' : ''} ${className}`.replace(/\s+/g, ' ').trim()} aria-label={entryTitle(entry)}>
       <div className="decision-card-top">
         <span className="badge journal-kind">
-          <GitCommitVertical size={11} strokeWidth={2} aria-hidden />
+          {entry.kind === 'memory' ? <BookText size={11} strokeWidth={2} aria-hidden /> : <GitCommitVertical size={11} strokeWidth={2} aria-hidden />}
           {t(`home:memoryTab.journal.kind.${entry.kind}`)}
         </span>
         {phoneCard ? (

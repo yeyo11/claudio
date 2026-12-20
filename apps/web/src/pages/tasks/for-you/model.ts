@@ -57,15 +57,15 @@ export function groupEntries(entries: readonly ForYouEntry[], grouping: ForYouGr
 export type SnoozeChoice = 'tomorrow' | 'monday' | 'week';
 export const SNOOZE_CHOICES: readonly SnoozeChoice[] = ['tomorrow', 'monday', 'week'];
 
-/** Where a snooze ends, in the person's own time: tomorrow at nine, next Monday at nine, or seven days on */
+/** The choices worth offering now: on a Sunday, tomorrow is Monday already */
+export const snoozeChoices = (now: Date = new Date()): readonly SnoozeChoice[] => (now.getDay() === 0 ? SNOOZE_CHOICES.filter((choice) => choice !== 'monday') : SNOOZE_CHOICES);
+
+/** Where a snooze ends, in the person's own time: tomorrow, next Monday or seven days on, at nine */
 export function snoozeUntil(choice: SnoozeChoice, now: Date = new Date()): Date {
   const at = new Date(now);
-  if (choice === 'week') {
-    at.setDate(at.getDate() + 7);
-    return at;
-  }
   at.setHours(9, 0, 0, 0);
-  if (choice === 'tomorrow') at.setDate(at.getDate() + 1);
+  if (choice === 'week') at.setDate(at.getDate() + 7);
+  else if (choice === 'tomorrow') at.setDate(at.getDate() + 1);
   else {
     // Monday is 1; on a Monday, the next one
     const ahead = (8 - at.getDay()) % 7 || 7;

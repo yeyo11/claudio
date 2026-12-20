@@ -25,15 +25,33 @@ export function placedElsewhere(task: Pick<OrchestrationTaskState, 'placement'>)
   return Boolean(task.placement && task.placement.state !== 'returned');
 }
 
+/** The task was interrupted where it ran, on another device: running it again runs it here (5.5 A) */
+export function lostPlacement(task: Pick<OrchestrationTaskState, 'status' | 'placement'>): task is Pick<OrchestrationTaskState, 'status'> & { placement: OrchestrationTaskPlacement } {
+  return task.status === 'interrupted' && task.placement?.state === 'lost';
+}
+
+/** Why it was: the device went off mid-task, or a restart here cut the hand-over before the device said it took it */
+export function useLostWords(): (placement: OrchestrationTaskPlacement) => string {
+  const { t } = useTranslation('mesh');
+  return (placement) => t(placement.remoteOrchestrationId === null ? 'placement.handOverRow' : 'placement.lostRow', { name: placement.deviceName });
+}
+
+/** The kind of one of the person's devices, for its mark: a placement's record names none */
+function useDeviceKind(device: string): MeshDeviceKind | 'unknown' {
+  const { devices } = useMyMeshDevices();
+  return devices.find((d) => d.device === device)?.kind ?? 'unknown';
+}
+
 /** The device's mark and name on a task that left this device (5.2 A); a pinned one says so */
 export function PlacementMark({ placement }: { placement: OrchestrationTaskPlacement }) {
   const { t } = useTranslation('mesh');
+  const kind = useDeviceKind(placement.device);
   const said = placement.pinned ? t('placement.pinnedTo', { name: placement.deviceName }) : t('placement.runsOn', { name: placement.deviceName });
   // The row's name comes first: the mark gives way, its name cut with the whole of it in the tooltip
   // for a pointer and in words for a screen reader
   return (
     <span className={`placement-mark ${placement.pinned ? 'is-pinned' : ''}`.trim()}>
-      <DeviceMark device={placement.device} name={placement.deviceName} size={18} />
+      <DeviceMark device={placement.device} name={placement.deviceName} kind={kind} size={18} />
       <FullText className="placement-mark-name" full={said}>
         <span aria-hidden>{placement.deviceName}</span>
         <span className="sr-only">{said}</span>
@@ -183,9 +201,10 @@ function DeviceOption({ device, name, kind = 'unknown' }: { device: string; name
 /** "from PC-Yeyo" on a graph another of the person's devices placed here (5.6 A) */
 export function PlacedFromLine({ device, name }: { device: string; name: string }) {
   const { t } = useTranslation('mesh');
+  const kind = useDeviceKind(device);
   return (
     <span className="placement-from">
-      <DeviceMark device={device} name={name} size={14} />
+      <DeviceMark device={device} name={name} kind={kind} size={14} />
       {t('placement.from', { name })}
     </span>
   );

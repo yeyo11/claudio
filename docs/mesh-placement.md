@@ -275,7 +275,7 @@ Code: `apps/web/src/components/Placement.tsx`, `OrchestrationBoard.tsx`, `TaskEd
   device, then each device with its mark; an off device is dimmed with "off" and cannot be picked,
   unless it is the pin already there.
 - **5.5 A, a device that went off**: the interrupted row says "PC-Rati went off in the middle of the
-  task." and its primary button is "Retry here" (`POST /orchestrations/:id/tasks/:taskId/retry`).
+  task." and its button, a plain one, is "Retry here" (`POST /orchestrations/:id/tasks/:taskId/retry`).
 - **5.6 A, on the target**: the graph is in the normal list with "from PC-Yeyo" under its name.
 
 There is no row for the device setting on Tú or in Settings: the owner chose the launch form's switch

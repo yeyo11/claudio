@@ -26,7 +26,8 @@ export function decisionsOn(orch: Orchestration, task: OrchestrationTaskState): 
     retryClean: decided,
     skip: decided || task.status === 'blocked',
     // A task waiting for a reset has no worker to nudge: its chat is not running
-    hint: task.status === 'running' && !task.waiting,
+    // A worker on another device has no chat here to take a hint
+    hint: task.status === 'running' && !task.waiting && (!task.placement || task.placement.state === 'returned'),
   };
 }
 
