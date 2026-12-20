@@ -902,4 +902,4 @@ and nothing packages them.
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[mesh-profile.md]] · [[reports/mesh-s1-lan.md]] · [[reports/mesh-s1b.md]] · [[reports/mesh-forwarding.md]] · [[mesh-devices.md]] ·
-[[security-model.md]] · [[collaborators.md]] · [[decisions/mesh-person-key-sealed.md]]
+[[security-model.md]] · [[decisions/mesh-person-key-sealed.md]]

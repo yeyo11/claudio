@@ -90,11 +90,10 @@ its effect recorded and its rules in code; the Supervisor decides first whether 
 the cost of a resumed session is billed by what its own turns cost; and the docs say what each point
 sends, field by field. The browser specs for it have not run.
 
-**Collaborators** were merged into `main` in #7 on 2026-10-17: teammates' Claudios share projects
-read only, peer to peer over iroh, with the follow-ups of R12 and the denied-join fix of R14
-([collaborators.md](collaborators.md)). Agents can read what teammates share since #13: the global
-assistant always, a project's chats when the project opts in, never in `bypassPermissions`, within
-the sharer's flag and with an audit ([plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)).
+**Collaborators** (#7 and #13, 2026-10-17) shared projects read only between teammates' Claudios. It
+was removed in #265 for people, devices and shared projects over the mesh ([people.md](people.md),
+[mesh-shared-projects.md](mesh-shared-projects.md)); its plan stays as history
+([plans/collaborators.md](plans/collaborators.md)).
 The workflow orchestration engine follows its journal live and waits or rotates at a usage limit
 since #10 ([plans/workflow-engine-limits.md](plans/workflow-engine-limits.md)); a page whose service
 worker is stopped mid-boot reloads once instead of staying blank since #12
@@ -134,8 +133,7 @@ On 2026-10-19 the owner's report was answered by six independent changes, each i
 request ([plans/owner-report-fixes.md](plans/owner-report-fixes.md)): the shell's cwd notice is a note
 and red means a failed call; the CLI's `initialize` list is the only model list
 ([accounts.md](accounts.md#models)); the status bar tells signed out, the limit and could-not-check
-apart; a chat's options show the live MCP state; the Shared tab stays while there is shared data
-([collaborators.md](collaborators.md)); and Claudio's MCP server is a switch in the "+" of any live
+apart; a chat's options show the live MCP state; and Claudio's MCP server is a switch in the "+" of any live
 chat ([claudio-mcp-server.md](claudio-mcp-server.md#on-demand-in-any-chat)).
 
 From 2026-11-07 to 2026-11-11:
@@ -167,10 +165,6 @@ From 2026-11-07 to 2026-11-11:
 
 ## What is open
 
-- **Collaborators, waiting on iroh.** The owner ran it between real machines on 2026-10-17 (three
-  installs, and two machines on different networks) and it works. Both binding defects were already
-  reported upstream (#276, open; #277, fixed but not released); `@number0/iroh` stays pinned at 1.1.0
-  until a release answers them ([reports/iroh-upstream-issues.md](reports/iroh-upstream-issues.md)).
 - **`main`'s CI and the regression's open checklist.** Merged in #88 on 2026-11-07
   ([plans/ci-and-regression-open.md](plans/ci-and-regression-open.md#outcome)): the checklist of the
   [2026-10-29 regression](plans/regression-fixes-2026-10-29.md#open) is ticked item by item, and the

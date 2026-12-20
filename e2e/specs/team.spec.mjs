@@ -26,7 +26,7 @@ export default async ({ page, api, check, dirs }) => {
     await page.goto(`/?project=${project.id}`, 1200);
     await page.waitFor(`return document.querySelectorAll('.project-tabs [role=tab]').length > 2`, { label: 'the project tabs' });
     const withTeam = await page.eval(tabs);
-    check(withTeam.includes('Team') && withTeam.indexOf('Team') === withTeam.indexOf('Board') + 1, `Team follows Board in the tabs (${withTeam})`);
+    check(withTeam.join().includes('Board,People,Team'), `Team follows Board and People in the tabs (${withTeam})`);
     await api.request('PATCH', `/projects/${project.id}`, { modules: ['board', 'documents', 'memory'] });
     await page.goto(`/?project=${project.id}&view=team`, 1200);
     await page.waitFor(`return !location.search.includes('view=team') && document.querySelectorAll('.project-tabs [role=tab]').length > 2`, { label: 'a hidden tab lands on Summary' });
