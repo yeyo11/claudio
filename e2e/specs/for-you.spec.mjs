@@ -19,6 +19,14 @@ export default async ({ page, api, check, dirs }) => {
     return made.body;
   };
   const rows = () => page.eval(`return [...document.querySelectorAll('.for-you-row')].map((r) => r.querySelector('.for-you-title')?.textContent ?? '')`);
+  /** The list once the click has reached the server, or as it stands after 10 s for the check to say */
+  const settled = async (done) => {
+    for (let tries = 0; ; tries++) {
+      const list = (await api.get('/for-you')).body;
+      if (done(list) || tries === 50) return list;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  };
   try {
     const review = await item('Review the date parser', 'in_review');
     const forYou = (await api.get('/for-you')).body;
@@ -28,7 +36,8 @@ export default async ({ page, api, check, dirs }) => {
     // ---------- the tab of Tasks, with its count (7.1 C, 7.5 A) ----------
     await page.goto('/tasks', 1500);
     await page.waitFor(`return [...document.querySelectorAll('.workitem-views [role=radio]')].some((b) => b.textContent.startsWith('For you'))`, { label: 'the For you view' });
-    const count = await page.eval(`return [...document.querySelectorAll('.workitem-views [role=radio]')].find((b) => b.textContent.startsWith('For you'))?.querySelector('.segment-count')?.textContent ?? null`);
+    // The tab is drawn before the list answers: its count comes with the answer
+    const count = await page.waitFor(`return [...document.querySelectorAll('.workitem-views [role=radio]')].find((b) => b.textContent.startsWith('For you'))?.querySelector('.segment-count')?.textContent`, { label: 'the count on the For you view' });
     check(count !== null && Number(count) >= 1, `the view carries the count (${count})`);
     await page.click('.workitem-views [role=radio]', 'For you', 1000);
     await page.waitFor(`return location.pathname === '/tasks/for-you' && document.querySelectorAll('.for-you-row').length >= 1`, { label: 'the For you list' });
@@ -55,11 +64,11 @@ export default async ({ page, api, check, dirs }) => {
     await page.realClick('.for-you-row .for-you-snooze', 400);
     await page.waitFor(`return !!document.querySelector('[role=menu]')`, { label: 'the snooze menu' });
     await page.click('[role=menu] [role=menuitem]', 'Until tomorrow', 800);
-    const snoozed = (await api.get('/for-you')).body;
+    const snoozed = await settled((list) => list.snoozed >= 1);
     check(snoozed.total === before - 1 && snoozed.snoozed >= 1, `the row is snoozed (${before} → ${snoozed.total}, ${snoozed.snoozed} snoozed)`);
     await page.waitFor(`return !!document.querySelector('.toast-action')`, { label: 'Undo in the toast' });
     await page.click('.toast-action', 'Undo', 800);
-    const back = (await api.get('/for-you')).body;
+    const back = await settled((list) => list.snoozed === 0);
     check(back.total === before && back.snoozed === 0, `Undo brings it back (${back.total}, ${back.snoozed} snoozed)`);
 
     // ---------- Home: the widget (7.1 A) ----------
