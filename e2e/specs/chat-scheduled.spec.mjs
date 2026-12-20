@@ -14,6 +14,9 @@ export const timeout = 120_000;
 
 const KEY = 'SCHEDULED-TURNS';
 const MONITOR = 'SCHEDULED-MONITOR';
+// Half an hour away whenever the spec runs. The fake lists a recurring job and never fires it, so one
+// that came due meanwhile (`*/30` at 10:29:55) would be taken as what started the one-shot's turn
+const RECURRING = `${(new Date().getMinutes() + 30) % 60} * * * *`;
 
 export default async ({ page, api, check, dirs, fakeCli: fake }) => {
   const savedScripts = existsSync(fake.scripts) ? readFileSync(fake.scripts, 'utf8') : null;
@@ -21,7 +24,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     fake.scripts,
     JSON.stringify({
       '@transcript': true,
-      [KEY]: ['cron: in 8 | Say exactly: tick', 'cron: */30 * * * * | check the deploy', 'say: Both are scheduled.'].join('\n'),
+      [KEY]: ['cron: in 8 | Say exactly: tick', `cron: ${RECURRING} | check the deploy`, 'say: Both are scheduled.'].join('\n'),
       [MONITOR]: ['monitor: 2 | Tick counter | tick 1', 'say: Watching.'].join('\n'),
     }),
   );
@@ -59,7 +62,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     await page.waitFor(`return document.querySelectorAll('.chat-scheduled-row').length === 2`, { label: 'the list opens with a row per job' });
     let seen = await strip();
     const recurring = seen.rows.find((r) => r.prompt === 'check the deploy');
-    check(recurring?.mono === '*/30 * * * *', `the recurring job shows its cron as a literal (${JSON.stringify(seen.rows)})`);
+    check(recurring?.mono === RECURRING, `the recurring job shows its cron as a literal (${JSON.stringify(seen.rows)})`);
     check(!!(await page.eval(`return document.querySelector('.chat-scheduled-rule')?.textContent.includes('until')`)), 'the list says until when Claudio keeps the chat for them');
 
     // ---- the one-shot fires: its row appears live, before the answer it started ----
