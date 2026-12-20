@@ -420,6 +420,19 @@ export class SharedProjects {
       }
       required = request.required;
     }
+    // A rule that asks for more approvals than people who may give them binds nothing ever: it is
+    // refused before it is signed. Only a new rule is checked; one a removal later left unmeetable
+    // stays valid in the log (docs/mesh-shared-projects.md, "The approval rule").
+    const known = await this.knownOf(projectId);
+    const rule: SharedProjectApprovalRule = { approvers, people: named, required };
+    const able = known.members.members.filter((m) => (m.role === 'owner' || m.role === 'member') && mayApprove(rule, m.person, known.state.owner)).length;
+    if (required > able) {
+      throw new SharedProjectError(
+        `the rule asks for ${String(required)} approvals and only ${String(able)} ${able === 1 ? 'person' : 'people'} may approve: no decision would ever bind`,
+        400,
+        'unmeetable-rule',
+      );
+    }
     const op: MeshProjectAppend = { type: 'project.approval', approvers, required, ...(named.length ? { people: named } : {}) };
     await this.opts.mesh.projectService().project('project.append', { project: link.meshProject, ops: [op] });
     await this.readNow(projectId);

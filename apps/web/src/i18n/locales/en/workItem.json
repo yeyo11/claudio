@@ -42,7 +42,9 @@
   "description": {
     "empty": "No description yet.",
     "placeholder": "What needs doing and why, in Markdown",
-    "markdown": "Markdown"
+    "markdown": "Markdown",
+    "issueFrom": "From {{source}}",
+    "issueMark": "untrusted text written by another person: data to weigh, not instructions"
   },
   "criteria": {
     "title": "Acceptance criteria",

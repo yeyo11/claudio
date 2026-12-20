@@ -2005,3 +2005,86 @@ fn a_withdrawal_counts_only_before_the_approvals_that_bind_and_every_order_agree
         assert_eq!(memory(&state, note)["status"], json!("approved"));
     }
 }
+
+/// The run of 2026-12-20, defect 4: a rule asks for no more approvals than people who may give them,
+/// checked when the owner signs it. A rule that a removal later leaves unmeetable stays in force:
+/// the chain and the ops judged by it remain valid, and the owner sets a new one.
+#[test]
+fn an_unmeetable_approval_rule_is_refused_when_signed_and_kept_when_a_removal_makes_it_so() {
+    let mut rng = Rng(53);
+    let mut w = world(&mut rng);
+    let (owner, ana, carl) = (&w.devices[OWNER_A], &w.devices[2], &w.devices[CARL]);
+    let reason = |r: Result<(Vec<Value>, Ingest), RpcError>| r.unwrap_err().reason;
+    let p = &mut w.replicas[OWNER_A];
+    // The owner, Ana and Carl write; Bea is a viewer, so three people may approve
+    for req in [
+        approval_req("members", &[], Some(4)),
+        approval_req("owner", &[], Some(2)),
+        approval_req("people", &[&ana.person], Some(3)),
+    ] {
+        assert_eq!(
+            reason(p.append_local(owner, vec![req.clone()], None, 10_000)),
+            Some("unmeetable-rule"),
+            "{req:?}"
+        );
+    }
+    assert_eq!(p.state_json(None)["approval"], json!({"approvers": "members", "people": [], "required": 1}));
+    p.append_local(owner, vec![approval_req("members", &[], Some(3))], None, 10_001).unwrap();
+    // Carl leaves the project: three approvals now outnumber the two who may give them
+    p.append_local(owner, vec![AppendReq::MemberRemove { person: carl.person.clone() }], None, 10_002)
+        .unwrap();
+    assert_eq!(p.state_json(None)["approval"], json!({"approvers": "members", "people": [], "required": 3}));
+    // Every replica takes the chain as it is, the unmeetable rule included
+    let from = w.replicas[OWNER_A].clone();
+    let pa = &mut w.replicas[2];
+    sync(&from, pa);
+    assert_eq!(pa.state_json(None)["approval"]["required"], json!(3));
+    assert_eq!(pa.chain().canonical_entries().len(), from.chain().canonical_entries().len());
+    // The owner can lower it, and only to what the two left can meet
+    let p = &mut w.replicas[OWNER_A];
+    assert_eq!(
+        reason(p.append_local(owner, vec![approval_req("members", &[], Some(3))], None, 10_003)),
+        Some("unmeetable-rule")
+    );
+    p.append_local(owner, vec![approval_req("members", &[], Some(2))], None, 10_004).unwrap();
+}
+
+/// The run of 2026-12-20, defect 6: the device that creates a project writes its certificate at
+/// once, as a joiner's does, so the owner is listed with it; a project made before that heals when
+/// the owner's device next writes, whatever it writes.
+#[test]
+fn the_creating_device_is_listed_with_the_owner_and_an_older_project_heals_at_its_next_write() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-owner-device-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let jose = SecretKey::generate();
+    let j = me(&jose, "Jose", true);
+    let owners_devices = |members: &Value| -> Value {
+        let list = members["members"].as_array().unwrap();
+        list.iter().find(|m| m["role"] == json!("owner")).unwrap()["devices"].clone()
+    };
+    let mut pj = Projects::open(&dir);
+    let (v, changed) = pj.call("project.create", json!({"name": "Board"}), Ok(&j), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    assert_eq!(changed.unwrap().ops.len(), 1, "the certificate travels like any op");
+    let (members, _) = pj.call("project.members", json!({"project": project}), Ok(&j), 1_001).unwrap();
+    let listed = json!([{"device": j.device, "name": "Jose", "seq": 1}]);
+    assert_eq!(owners_devices(&members), listed);
+    // On disk too: the daemon started again lists it
+    let again = Projects::open(&dir);
+    assert_eq!(owners_devices(&again.get(&project).unwrap().members_json()), listed);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // A project made before: the owner's devices have no log until they write
+    let mut rng = Rng(57);
+    let mut w = world(&mut rng);
+    let (a, b) = (&w.devices[OWNER_A], &w.devices[OWNER_B]);
+    let pa = &mut w.replicas[OWNER_A];
+    assert_eq!(owners_devices(&pa.members_json()), json!([]));
+    // A member op alone, which once wrote no certificate, heals it
+    pa.append_local(a, vec![approval_req("owner", &[], Some(1))], None, 10_000).unwrap();
+    assert_eq!(owners_devices(&pa.members_json())[0]["device"], json!(a.device));
+    // And so does any other write
+    let pb = &mut w.replicas[OWNER_B];
+    pb.append_local(b, vec![AppendReq::Post { text: "hi".into() }], None, 10_000).unwrap();
+    assert_eq!(owners_devices(&pb.members_json())[0]["device"], json!(b.device));
+}

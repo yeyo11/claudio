@@ -792,6 +792,20 @@ impl Chain {
         self.standing(person, self.canonical.len().saturating_sub(1)).role
     }
 
+    /// How many people a rule lets approve at the head: the owner and the members it admits, never a
+    /// viewer, who writes nothing.
+    pub fn approvers_now(&self, rule: &Approval) -> usize {
+        let head = self.canonical.len().saturating_sub(1);
+        let members = self
+            .people
+            .keys()
+            .filter(|p| p.as_str() != self.owner)
+            .filter(|p| self.standing(p, head).role == Some(Role::Member))
+            .filter(|p| rule.may_approve(p, &self.owner))
+            .count();
+        members + 1
+    }
+
     /// Everyone who is or was a member along the canonical chain, as `project.members` shows them.
     pub fn members_json(&self) -> Vec<Value> {
         let mut out = vec![json!({

@@ -219,6 +219,17 @@ test('a signature says in words what will be signed, by kind, never only the dae
   assert.match(unknown, /English summary/, 'a kind this build does not know shows the daemon\'s words');
 });
 
+test('a shared project\'s changes are worded from the request\'s data in the person\'s language (5a)', () => {
+  const request = (ops: unknown[]): MeshSignatureRequest => ({ id: 'e'.repeat(32), kind: 'project-owner', summary: 'In “scratch”: English summary', data: { project: 'scratch', projectName: 'scratch', ops }, atMs: 0, expiresMs: 90_000 });
+  const approval = text(renderToStaticMarkup(<SignatureWords request={request([{ type: 'project.approval', approvers: 'members', required: 3 }])} />));
+  assert.match(approval, /todos los miembros apruebe la memoria compartida: vinculan 3 aprobaciones/);
+  assert.doesNotMatch(approval, /English summary|approval/);
+  const policy = text(renderToStaticMarkup(<SignatureWords request={request([{ type: 'project.policy', create: 'owner', agents: true, arrival: 'nobody' }])} />));
+  assert.match(policy, /solo tú cree elementos \(también los agentes\); los elementos asignados van a nadie/);
+  const unknownOp = text(renderToStaticMarkup(<SignatureWords request={request([{ type: 'project.approval', approvers: 'members', required: 1 }, { type: 'something.new' }])} />));
+  assert.match(unknownOp, /English summary/, 'an op this build does not know shows the daemon\'s words');
+});
+
 test('a device is its kind\'s glyph in the monogram tile, tinted by a hue that is never a status hue; a person is round', () => {
   const html = renderToStaticMarkup(<DeviceMark device={LAPTOP} name="Portátil" kind="laptop" />);
   assert.match(html, /class="monogram monogram-glyph device-mark"/);

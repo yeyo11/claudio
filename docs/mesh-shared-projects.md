@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-20T21:00:00Z
+updated_at: 2026-12-20T23:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -233,6 +233,13 @@ Claudio is left out.
   member, no device of theirs has joined, and the ticket has not expired. **A device that joins writes
   its certificate to the log at once** (the daemon's `project.join`, both when it joins first and when
   another of the person's devices joins), so the owner sees it joined before it writes anything else.
+  **The device that creates the project writes its certificate the same way** (`project.create`), so
+  the owner is listed with their device from the start: until 0.23.1 it wrote none until its first
+  board op, and the People tab read "0 devices" for the owner (the run of 2026-12-20, defect 6). A
+  project created before that heals on its own: any write of a device with no log here announces the
+  device first (`project.append`, member and rule ops included, and `project.invite`), so the owner's
+  device is listed after its next invite, rule, role change or board write. The `project.members`
+  answer lists a person's devices from the logs, so nothing else had to change.
   The list is the owner's (`403 mesh-not-owner` for anyone else) and this device's: an invite issued
   on another of the owner's devices is listed there.
 - **Revoking an invite** (`DELETE /projects/:id/sharing/invites/:person`). The daemon cannot void a
@@ -244,6 +251,19 @@ Claudio is left out.
   the member instead). Inviting the person again starts afresh.
 - **Members** (`PATCH` and `DELETE /projects/:id/sharing/members/:person`). The owner changes a
   role or removes a member, as entries of the membership chain (`member.role`, `member.remove`).
+- **The approval rule** (`GET` and `PUT /projects/:id/sharing/approval`). The owner sets who approves
+  a decision or a memory entry and how many approvals bind it, a signed entry of the membership
+  chain. **A rule never asks for more approvals than people who may give them**: the owner and the
+  members (never a viewer) it admits. The People tab caps the stepper at that count, says why when a
+  draft asks for more (fewer people chosen, or a rule a removal left behind), and does not save it;
+  the core refuses it with `400 unmeetable-rule`; the daemon's `project.append` refuses it too
+  (`unmeetable-rule`) for a client that skips the core. All three check **only a new rule, as it is
+  signed**, never a rule already in the chain: membership shrinks after a rule is set, and a rule
+  that a removal leaves unmeetable stays valid, so the chain, every replica's reading of it and the
+  ops judged by it are untouched. Decisions then wait as proposals until the owner sets a rule the
+  members left can meet, which the tab says. Judging the chain by its present membership would make
+  an entry valid or not depending on what came after it, and two replicas could disagree (the run of
+  2026-12-20, defect 4: two members, "3 approvals binding", saved and signed).
 - **Intake** (`GET /projects/:id/sharing/intake`, `PUT .../intake/policy` for the owner,
   `PUT .../intake/mine` for each person): see [Intake](#intake).
 - **Leave** (`DELETE /projects/:id/sharing`). This device forgets the shared project: the daemon
