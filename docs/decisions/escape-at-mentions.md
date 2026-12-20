@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-20T21:00:00Z
 tags:
     - decision
     - security
@@ -16,12 +16,12 @@ It already frames that text as data (`pasted()` blocks, JSON inside tags, a note
 material, not orders). The framing speaks to the model. It does not speak to the CLI, which reads a
 user message before the model does and treats `@path` in it as a file mention, wherever it sits in
 the message. So the framing is hardened at the character level too: in text that is not the
-person's own, every `@` is written as the JSON escape `@`.
+person's own, every `@` is written as the JSON escape `\u0040`.
 
 ## Why this escape
 
-- **The CLI finds nothing to act on.** It looks for the character itself; `@` holds none.
-- **Readers lose nothing.** JSON readers, models included, read `@` as `@`, and an escaped
+- **The CLI finds nothing to act on.** It looks for the character itself; `\u0040` holds none.
+- **Readers lose nothing.** JSON readers, models included, read `\u0040` as `@`, and an escaped
   value parses back to the same value. Measured on the CLI: a mention written this way was not
   attached, and the model still named the path correctly.
 - **One helper, one rule.** `packages/core/src/prompt-data.ts` holds it: `escapeMentions(text)`,
@@ -37,7 +37,7 @@ person's own, every `@` is written as the JSON escape `@`.
   results, objectives as nodes, the integrator, the synthesis and the reviewers read them, diffs and
   claims in review prompts, verification output and earlier attempts, the journal and lessons, the
   Supervisor's steps, a decision's state, the assistant's brief. `PASTED_NOTE` tells the model that
-  `@` inside the tags is `@`, and to write `@` when it quotes it. The journal and lessons count
+  `\u0040` inside the tags is `@`, and to write `@` when it quotes it. The journal and lessons count
   the escaped bytes against their caps. A workflow script's own `paste()` escapes the same way.
 - **JSON blocks outside `pasted()`**: the `<check-log>` of failing checks and the
   `<review-comment>` threads of a change request (`flow.ts`), through `jsonForPrompt`.
