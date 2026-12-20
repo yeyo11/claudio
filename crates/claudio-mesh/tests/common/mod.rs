@@ -407,10 +407,11 @@ impl Node {
 
     /// Kill -9: the peers learn it from the heartbeat.
     pub fn kill(&mut self) {
-        // Under `sh` the kill reaches the shell; the daemon then stops when its stdin closes
-        self.stdin = None;
+        // Killed before its stdin closes: the daemon takes that as a stop, and would say goodbye
         if let Some(mut c) = self.child.take() {
             let _ = c.kill();
+            // Under `sh` the kill reaches the shell; the daemon then stops when its stdin closes
+            self.stdin = None;
             let _ = c.wait();
         }
     }
