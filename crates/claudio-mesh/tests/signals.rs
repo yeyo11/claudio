@@ -26,6 +26,10 @@ fn live_peers(n: &mut Node, project: &str) -> usize {
     n.call("project.syncStatus", json!({"project": project}))["live"].as_array().unwrap().len()
 }
 
+fn ops_held(n: &mut Node, project: &str) -> u64 {
+    n.call("project.state", json!({"project": project}))["counts"]["ops"].as_u64().unwrap()
+}
+
 fn until(what: &str, timeout: Duration, mut cond: impl FnMut() -> bool) {
     let deadline = Instant::now() + timeout;
     while !cond() {
@@ -66,7 +70,10 @@ fn a_signal_reaches_current_members_live_and_never_the_log() {
     assert_eq!(peer["person"], json!(jose_person));
     assert_eq!(peer["name"], json!("J"));
 
-    let ops_before = jose.call("project.state", json!({"project": project}))["counts"]["ops"].clone();
+    // A device writes its certificate to the log as it joins, and a live session may open before that op
+    // crosses: both must be here before counting, or one arriving later reads as the signal's
+    until("Jose holds both certificates", 10 * SECOND, || ops_held(&mut jose, &project) == 2);
+    let ops_before = ops_held(&mut jose, &project);
     let t = Instant::now();
     let sent = ana.call("project.signal", json!({"project": project, "payload": "{\"type\":\"claim\"}"}));
     assert!(sent["devices"].as_array().unwrap().contains(&json!(jose_dev)), "{sent}");
@@ -78,7 +85,7 @@ fn a_signal_reaches_current_members_live_and_never_the_log() {
     assert_eq!(got["deviceName"], json!("A"));
     assert_eq!(got["payload"], json!("{\"type\":\"claim\"}"));
     // Not an op: the log is where it was
-    assert_eq!(jose.call("project.state", json!({"project": project}))["counts"]["ops"], ops_before);
+    assert_eq!(ops_held(&mut jose, &project), ops_before);
 
     // Addressed to one person: only their devices
     let sent = jose.call("project.signal", json!({"project": project, "payload": "x", "to": ana_person}));
