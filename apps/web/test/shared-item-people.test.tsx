@@ -10,6 +10,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { ConfirmProvider } from '@claudio/ui/components/Dialog';
 import { ToastProvider } from '@claudio/ui/components/Toast';
+import type { Overview } from '@claudio/shared';
 import { keys } from '../src/api';
 import i18n from '../src/i18n';
 import { DirtyProvider } from '../src/lib/dirty';
@@ -26,6 +27,7 @@ import type { ItemActions } from '../src/pages/tasks/item/hooks';
 import { SharedSyncMark } from '../src/pages/tasks/item/Issues';
 import { assigneesIn } from '../src/pages/tasks/item/people';
 import { Properties } from '../src/pages/tasks/item/Properties';
+import { usePersonName } from '../src/pages/tasks/item/hooks';
 import { NONE, useAssigneeOptions, useAssigneesPick } from '../src/pages/tasks/item/fields';
 
 // A shared project's item page and board name other people as themselves (B1), and a project that
@@ -99,9 +101,10 @@ const noActions = {
   check: { isPending: false, mutate: () => {} },
 } as unknown as ItemActions;
 
-function render(node: ReactNode, { running = true, list = [shared()] }: { running?: boolean; list?: SharedProject[] | null } = {}): string {
+function render(node: ReactNode, { running = true, list = [shared()], email = null }: { running?: boolean; list?: SharedProject[] | null; email?: string | null } = {}): string {
   const client = new QueryClient();
   client.setQueryData(meKeys.status, status(running));
+  if (email) client.setQueryData(keys.overview, { system: { auth: { email } } } as unknown as Overview);
   if (list && running) {
     client.setQueryData(sharingKeys.list, list);
     client.setQueryData(meshProjectKeys.sharedProjects, list);
@@ -139,7 +142,7 @@ test.after(async () => {
 
 test('an item Ana created and assigned reads as hers, with every assignee named (B1)', () => {
   const said = text(render(<Properties item={item} actions={noActions} />));
-  assert.match(said, /Responsable: .*Ana, Rubén,? (y|and) (tú|you)/);
+  assert.match(said, /Responsable: .*Ana, Rubén,? (y|and) (Tú|You)/);
   assert.match(said, /· Ana/, 'created by Ana');
   assert.doesNotMatch(said, /Creada[^·]*· tú/);
 });
@@ -270,3 +273,25 @@ test('the assignee picker checks every assignee, the reader by their own id too,
   assert.deepEqual(p.next('role:qa'), [...three, { kind: 'role', role: 'qa' }], 'adding a role keeps everyone');
   assert.deepEqual(p.next(NONE), []);
 });
+
+function NameProbe() {
+  return <b>{usePersonName()}</b>;
+}
+
+test('the person is named by their mesh identity, not by the local part of their Claude account', () => {
+  assert.match(text(render(<NameProbe />, { email: 'yeyochico@gmail.com' })), /Yeyo/);
+  assert.doesNotMatch(text(render(<NameProbe />, { email: 'yeyochico@gmail.com' })), /yeyochico/);
+});
+
+for (const [lang, you] of [['es', 'Tú'], ['en', 'You']] as const) {
+  test(`the person here reads as "${you}" in the assignee value and menu in ${lang}, never their account name`, async () => {
+    await i18n.changeLanguage(lang);
+    const mine = { ...item, assignees: [{ kind: 'person' as const }] } as unknown as WorkItemDetail;
+    const value = text(render(<Properties item={mine} actions={noActions} />, { email: 'me@example.com' }));
+    assert.match(value, new RegExp(you));
+    assert.doesNotMatch(value, /\bme\b(?!\s*$)@|\bme\b responsable/i);
+    const menu = text(render(<Options current={[]} />, { email: 'me@example.com' }));
+    assert.match(menu, new RegExp(you));
+    assert.doesNotMatch(menu, /me@|\bme\b/);
+  });
+}
