@@ -95,6 +95,7 @@
     "test/evals-matchers.test.ts": 0.3,
     "test/events.test.ts": 2,
     "test/explorer.test.ts": 0.6,
+    "test/fake-mesh-shared-memory.test.ts": 0.3,
     "test/first-run-token.test.ts": 0.5,
     "test/flow-cli.test.ts": 8,
     "test/flow-guards.test.ts": 0.8,
