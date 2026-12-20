@@ -351,7 +351,13 @@ export function projection(p, dir, person) {
         if (o.chat) break;
         const note = o.fields?.kind === 'note';
         const mine = !note && approves(o.person) ? [{ person: o.person, device: o.device, atMs: o.atMs, op: o.op }] : [];
-        memory.push({ id: o.op, fields: { ...o.fields }, createdBy: by, createdMs: o.atMs, status: 'proposed', required: note ? 0 : approval.required, approvals: mine, supersededBy: [] });
+        memory.push({ id: o.op, fields: { ...o.fields }, createdBy: by, createdMs: o.atMs, status: 'proposed', required: note ? 0 : approval.required, approvals: mine, supersededBy: [], withdrawal: null });
+        break;
+      }
+      case 'entry.withdraw': {
+        // Any member with write access withdraws a proposal (decision 9.6); an approved entry stays
+        const e = memory.find((x) => x.id === o.entry);
+        if (e && !o.chat && !e.withdrawal && e.fields.kind !== 'note' && e.approvals.length < e.required) e.withdrawal = { person: o.person, device: o.device, atMs: o.atMs, op: o.op };
         break;
       }
       case 'entry.approve': {
@@ -363,10 +369,10 @@ export function projection(p, dir, person) {
         break;
     }
   }
-  for (const e of memory) e.status = e.fields.kind === 'note' || e.approvals.length >= e.required ? 'approved' : 'proposed';
+  for (const e of memory) e.status = e.withdrawal ? 'withdrawn' : e.fields.kind === 'note' || e.approvals.length >= e.required ? 'approved' : 'proposed';
   for (const e of memory) {
     const old = memory.find((x) => x.id === e.fields.supersedes);
-    if (e.status !== 'approved' || !old) continue;
+    if (e.status !== 'approved' || !old || old.status === 'withdrawn') continue;
     old.supersededBy.push(e.id);
     old.status = 'superseded';
   }
@@ -471,7 +477,7 @@ export function appendOps(dir, projectId, ops, author) {
         if (p.owner !== author.person || chat) refuse('not-owner', "only the owner's person key writes the membership chain");
         continue;
       }
-      if ((op.type === 'entry.create' || op.type === 'entry.approve' || op.type === 'intake') && chat) refuse('forbidden', 'an agent does not write that');
+      if ((op.type === 'entry.create' || op.type === 'entry.approve' || op.type === 'entry.withdraw' || op.type === 'intake') && chat) refuse('forbidden', 'an agent does not write that');
       const done = (op.type === 'item.set' && op.field === 'status' && op.value === 'done') || (op.type === 'item.move' && op.status === 'done') || (op.type === 'item.create' && op.fields?.status === 'done');
       if (chat && done && !chat.startsWith('tracker:')) refuse('forbidden', 'only a person sets an item Done');
       if (role === 'viewer') refuse('forbidden', 'a viewer writes nothing');
