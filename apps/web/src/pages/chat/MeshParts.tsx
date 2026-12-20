@@ -47,13 +47,15 @@ export function useChatMesh(chat: { id: string; project: ChatProject | null }): 
     const received = new Map((inbox ?? []).map((m) => [m.id, { from: m.from, text: m.text }]));
     const sent = new Map((outbox ?? []).map((m) => [m.id, { to: m.to, state: m.state, offline: m.offline }]));
     const kinds = new Map((devices ?? []).map((d) => [d.device, d.kind && KINDS.has(d.kind) ? (d.kind as DeviceKind) : 'unknown']));
+    const members = new Map((shared?.members ?? []).map((m) => [m.person, m.name]));
     return {
       me,
+      member: (person) => members.get(person) || null,
       received: (id) => received.get(id) ?? null,
       sent: (id) => sent.get(id) ?? null,
       deviceKind: (device) => kinds.get(device) ?? 'unknown',
     };
-  }, [inbox, outbox, devices, me]);
+  }, [inbox, outbox, devices, me, shared]);
   return {
     on,
     me,

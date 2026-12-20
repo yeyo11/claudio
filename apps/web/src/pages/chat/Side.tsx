@@ -57,7 +57,7 @@ export function UsageCard({ chat }: { chat: Chat }) {
           <ContextGauge chat={chat} />
           {context ? (
             <div className="small">
-              <AnimatedNumber className="tnum" value={context.used} format={formatNumber} />{' '}
+              <AnimatedNumber className="tnum" value={context.used} />{' '}
               {context.window !== null
                 ? t('side.usage.tokensOfWindow', { window: formatNumber(context.window) })
                 : t('side.usage.tokensWindowUnknown')}
