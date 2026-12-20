@@ -238,7 +238,11 @@ const ChatRow = memo(function ChatRow({
             {waiting > 0 && (
               <span className="crow-waiting" data-testid="crow-waiting" title={t('mesh.waiting.rowLabel', { count: waiting, n: formatNumber(waiting) })}>
                 <MessageSquare size={11} strokeWidth={2} aria-hidden />
-                <span aria-hidden>{t('mesh.waiting.row', { count: waiting, n: formatNumber(waiting) })}</span>
+                {/* The narrowest rows keep the count and drop the word, so the project's name stays */}
+                <span aria-hidden>
+                  {formatNumber(waiting)}
+                  <span className="crow-waiting-word"> {t('mesh.waiting.rowWord', { count: waiting })}</span>
+                </span>
                 <span className="sr-only">{t('mesh.waiting.rowLabel', { count: waiting, n: formatNumber(waiting) })}</span>
               </span>
             )}

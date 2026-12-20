@@ -368,10 +368,13 @@
   "mesh": {
     "claim": {
       "someone": "Alguien",
-      "holds": "{{person}} tiene la reserva",
-      "holdsOf": "{{person}} tiene la reserva de {{key}}",
-      "yours": "Otro chat tuyo tiene la reserva",
-      "yoursOf": "Otro chat tuyo tiene la reserva de {{key}}"
+      "holds": "<who>{{person}}</who> tiene la reserva",
+      "holdsOf": "<who>{{person}}</who> tiene la reserva de <key>{{key}}</key>",
+      "yours": "<who>Otro chat tuyo</who> tiene la reserva",
+      "yoursOf": "<who>Otro chat tuyo</who> tiene la reserva de <key>{{key}}</key>",
+      "holdMany": "<who>{{people}}</who> tienen la reserva",
+      "holdManyOf": "<who>{{people}}</who> tienen la reserva de <key>{{key}}</key>",
+      "yourChat": "otro chat tuyo"
     },
     "waiting": {
       "title": "Mensajes que esperan",
@@ -383,11 +386,13 @@
       "agentOf": "{{agent}} de {{person}}",
       "rule": "No despiertan a tu agente hasta que tu regla lo permita.",
       "change": "Cambiar quién despierta a mis agentes",
-      "row_one": "{{n}} espera",
-      "row_other": "{{n}} esperan",
       "rowLabel_one": "{{n}} mensaje de otro agente espera",
       "rowLabel_other": "{{n}} mensajes de otros agentes esperan",
-      "hideWord": "Ocultar"
+      "hideWord": "Ocultar",
+      "more": "Ver todo",
+      "less": "Ver menos",
+      "rowWord_one": "espera",
+      "rowWord_other": "esperan"
     }
   }
 }

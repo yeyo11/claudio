@@ -232,3 +232,11 @@
   color: var(--idle);
   font-variant-numeric: tabular-nums;
 }
+
+/* The narrowest phones keep the icon and the count: the word would push the project's name out of
+   the row, and the row's title and its screen-reader text still say it in full */
+@media (max-width: 380px) {
+  .crow-waiting-word {
+    display: none;
+  }
+}

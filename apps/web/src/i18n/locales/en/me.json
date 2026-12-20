@@ -336,7 +336,8 @@
       "perDay": "{{n}} a day",
       "andMore_one": "{{name}} and {{n}} more",
       "andMore_other": "{{name}} and {{n}} more"
-    }
+    },
+    "failedBody": "Something went wrong. Try again in a moment."
   },
   "advanced": {
     "title": "Advanced",

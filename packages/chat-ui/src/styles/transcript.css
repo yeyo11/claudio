@@ -1694,6 +1694,10 @@
 .agent-msg-mark {
   display: inline-flex;
   flex: none;
+}
+
+/* The focus ring of a device's mark follows its squircle; a person's mark keeps its own round shape */
+.agent-msg-mark:not(.person-mark) {
   border-radius: var(--radius-sm);
 }
 
@@ -1732,6 +1736,25 @@
 
 .agent-msg-delivery > svg {
   flex: none;
+}
+
+/* Cut inside the card, never over the time; its title holds the whole of it */
+.agent-msg-delivery-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The names of a message across devices or people are real names, long ones too: they give way
+   before the delivery word and the time, down to a stub */
+.agent-msg.is-mesh .agent-msg-name:not(.is-short) {
+  flex: 0 1 auto;
+  min-width: 4ch;
+}
+
+.agent-msg.is-mesh .agent-msg-delivery {
+  flex: 0 1 auto;
+  min-width: 2ch;
 }
 
 .agent-msg-delivery.tone-ok {

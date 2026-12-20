@@ -87,7 +87,8 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   ruben.claim(meshProject, shared);
   await tab.waitFor(`return document.querySelector('[data-testid=composer-claim]')?.innerText.includes('Rubén') ?? false`, { label: "the composer's chip names Rubén", timeout: 30_000 });
   check((await tab.text('[data-testid=composer-claim]')).includes(item.key), 'the chip names the item by its local key');
-  check((await tab.text('[data-testid=chat-part-of-claim]')).includes('Rubén holds the claim'), 'the "Works on" line says who holds it');
+  // The sentence's parts are laid out as a grid (the names give way, the key stays): innerText breaks between them
+  check((await tab.text('[data-testid=chat-part-of-claim]')).replace(/\s+/g, ' ').includes('Rubén holds the claim'), 'the "Works on" line says who holds it');
   await tab.shot('mesh-chat-claim');
 
   // ---------- 3. who wakes my agents, and the card ----------

@@ -368,10 +368,13 @@
   "mesh": {
     "claim": {
       "someone": "Someone",
-      "holds": "{{person}} holds the claim",
-      "holdsOf": "{{person}} holds the claim on {{key}}",
-      "yours": "Another chat of yours holds the claim",
-      "yoursOf": "Another chat of yours holds the claim on {{key}}"
+      "holds": "<who>{{person}}</who> holds the claim",
+      "holdsOf": "<who>{{person}}</who> holds the claim on <key>{{key}}</key>",
+      "yours": "<who>Another chat of yours</who> holds the claim",
+      "yoursOf": "<who>Another chat of yours</who> holds the claim on <key>{{key}}</key>",
+      "holdMany": "<who>{{people}}</who> hold the claim",
+      "holdManyOf": "<who>{{people}}</who> hold the claim on <key>{{key}}</key>",
+      "yourChat": "another chat of yours"
     },
     "waiting": {
       "title": "Messages waiting",
@@ -383,11 +386,13 @@
       "agentOf": "{{agent}} of {{person}}",
       "rule": "They do not wake your agent until your wake rule allows it.",
       "change": "Change who wakes my agents",
-      "row_one": "{{n}} waiting",
-      "row_other": "{{n}} waiting",
       "rowLabel_one": "{{n}} message from another agent waits",
       "rowLabel_other": "{{n}} messages from other agents wait",
-      "hideWord": "Hide"
+      "hideWord": "Hide",
+      "more": "Show all",
+      "less": "Show less",
+      "rowWord_one": "waiting",
+      "rowWord_other": "waiting"
     }
   }
 }
