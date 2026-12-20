@@ -7,12 +7,11 @@ import { EpicLabel, PriorityMark, WorkItemStatusIcon, WorkItemTypeIcon } from '.
 import { formatDateTime, timeAgo } from '@claudio/ui/lib/format';
 import { columnMeta, priorityMeta } from '../../../lib/work-items';
 import {
-  AssigneeMark,
+  AssigneesValue,
   MilestoneBar,
   NONE,
   assigneeOf,
   assigneeValue,
-  useAssigneeName,
   useAssigneeOptions,
   useEpicOptions,
   useMilestoneOptions,
@@ -22,6 +21,8 @@ import {
 } from './fields';
 import { useMoveItem, type ItemActions } from './hooks';
 import { addLabel } from './model';
+import { useReadOnly } from '../board/shared';
+import { useActorName } from './people';
 import { Picker } from './Picker';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -67,6 +68,21 @@ export function LabelsEditor({ labels, onChange }: { labels: string[]; onChange:
   const { t } = useTranslation('workItem');
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const readOnly = useReadOnly() !== null;
+  if (readOnly)
+    return (
+      <span className="workitem-labels">
+        {labels.length ? (
+          labels.map((label) => (
+            <span key={label} className="workitem-label">
+              {label}
+            </span>
+          ))
+        ) : (
+          <span className="muted">{t('fields.noLabels')}</span>
+        )}
+      </span>
+    );
   const commit = () => {
     const next = addLabel(labels, draft);
     if (next.length !== labels.length) onChange(next);
@@ -122,20 +138,21 @@ export function LabelsEditor({ labels, onChange }: { labels: string[]; onChange:
  * assignee, epic, milestone and labels, and when and by whom it was created. The right-hand column
  * of the page on a desktop, as the chat's inspector rows are.
  */
-export function Properties({ item, actions, person }: { item: WorkItemDetail; actions: ItemActions; person: string }) {
+export function Properties({ item, actions }: { item: WorkItemDetail; actions: ItemActions }) {
   const { t } = useTranslation('workItem');
   const { t: tt } = useTranslation('tasks');
   const statuses = useStatusOptions();
   const move = useMoveItem(item, actions);
   const priorities = usePriorityOptions();
   const types = useTypeOptions(undefined, item.type);
-  const assignees = useAssigneeOptions(person, item.assignee, item.projectId);
-  const assigneeName = useAssigneeName(person)(item.assignee);
+  const assignees = useAssigneeOptions(item.assignees, item.projectId);
+
   const epics = useEpicOptions(item.projectId, item.id);
   const milestones = useMilestoneOptions(item.projectId, item.milestoneId);
   const milestone = milestones.milestones.find((m) => m.id === item.milestoneId) ?? null;
   const created = item.history.find((entry) => entry.change === 'created');
-  const creator = created ? (created.actor.kind === 'person' ? person : t(`actor.${created.actor.kind}`)) : null;
+  const actorName = useActorName();
+  const creator = created ? actorName(created.actor).name : null;
 
   return (
     <section className="workitem-props" aria-label={t('props.label')}>
@@ -192,8 +209,7 @@ export function Properties({ item, actions, person }: { item: WorkItemDetail; ac
           onPick={(value) => actions.update.mutate({ assignee: assigneeOf(value) })}
           trigger={
             <Value field={t('fields.assignee')}>
-              <AssigneeMark assignee={item.assignee} person={person} />
-              <span className={item.assignee ? '' : 'muted'}>{assigneeName}</span>
+              <AssigneesValue assignees={item.assignees} />
             </Value>
           }
         />

@@ -1,3 +1,4 @@
+import { useReadOnly } from '../board/shared';
 import type { WorkItemRef, WorkItemRelation, WorkItemRelationType } from '@claudio/shared';
 import { Plus, Search, X } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
@@ -91,6 +92,7 @@ export function RelationDialog({
 /** One relation: which way, the other item's column, key and title, and a way to take it off. */
 export function RelationRow({ relation, onRemove, linked = true }: { relation: WorkItemRelation; onRemove: () => void; linked?: boolean }) {
   const { t } = useTranslation('workItem');
+  const readOnly = useReadOnly() !== null;
   const { t: tt } = useTranslation('tasks');
   const { item } = relation;
   const title = linked ? (
@@ -111,9 +113,11 @@ export function RelationRow({ relation, onRemove, linked = true }: { relation: W
         {title}
       </span>
       <span className={`relation-status small ${item.status === 'done' ? 'text-ok' : 'muted'}`}>{tt(columnMeta(item.status).label)}</span>
-      <button type="button" className="icon-btn relation-remove" aria-label={t('relations.remove', { key: item.key })} onClick={onRemove}>
-        <X {...ICON_SM} />
-      </button>
+      {!readOnly && (
+        <button type="button" className="icon-btn relation-remove" aria-label={t('relations.remove', { key: item.key })} onClick={onRemove}>
+          <X {...ICON_SM} />
+        </button>
+      )}
     </div>
   );
 }
@@ -136,6 +140,7 @@ export function Relations({
 }) {
   const { t } = useTranslation('workItem');
   const [adding, setAdding] = useState(false);
+  const readOnly = useReadOnly() !== null;
   const exclude = new Set([itemId, ...relations.map((r) => r.item.id)]);
   return (
     <section className="workitem-section" aria-labelledby={`relations-${itemId}`}>
@@ -143,10 +148,12 @@ export function Relations({
         <h2 id={`relations-${itemId}`} className={compact ? 'section-label grow' : 'workitem-h2 grow'}>
           {t('relations.title')}
         </h2>
-        <button type="button" className="btn btn-small workitem-add" onClick={() => setAdding(true)}>
-          <Plus {...ICON_SM} />
-          {t('relations.add')}
-        </button>
+        {!readOnly && (
+          <button type="button" className="btn btn-small workitem-add" onClick={() => setAdding(true)}>
+            <Plus {...ICON_SM} />
+            {t('relations.add')}
+          </button>
+        )}
       </div>
       {relations.length === 0 ? (
         <p className="muted small workitem-none">{t('relations.none')}</p>

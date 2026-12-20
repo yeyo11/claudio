@@ -103,7 +103,8 @@
       "meshOff": "Tus dispositivos no están disponibles: este tablero compartido no puede cambiar hasta que lo estén."
     },
     "filter": "Compartidos con otros",
-    "youObject": "ti"
+    "youObject": "ti",
+    "theOwner": "la persona propietaria"
   },
   "trackers": {
     "title": "Sincronización de trackers",
@@ -122,7 +123,11 @@
   "chips": {
     "forbidden": "sin sincronizar: fuera del alcance de {{name}}",
     "forbiddenNobody": "sin sincronizar: fuera del alcance de quien sincroniza",
-    "rateLimited": "límite de llamadas"
+    "rateLimited": "límite de llamadas",
+    "forbiddenYou": "sin sincronizar: fuera de tu alcance",
+    "forbiddenWhy": "{{name}} sincroniza {{tracker}} y este issue queda fuera de su alcance: Claudio no escribe en él, y no ha fallado nada.",
+    "forbiddenWhyYou": "Sincronizas {{tracker}} y este issue queda fuera de tu alcance: Claudio no escribe en él, y no ha fallado nada.",
+    "rateLimitedWhy": "La cuenta que sincroniza {{tracker}} ha llegado al límite de llamadas de esta hora: la escritura espera a la siguiente."
   },
   "refused": {
     "title": "Este proyecto lo sincroniza {{name}} desde {{device}}",

@@ -3,6 +3,7 @@ import { cloneElement, useState, type ReactElement, type ReactNode } from 'react
 import { Menu, Sheet } from '@claudio/ui/components/controls';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
+import { useReadOnly } from '../board/shared';
 
 export interface PickerOption<T extends string> {
   value: T;
@@ -35,7 +36,13 @@ export function Picker<T extends string>({
 }) {
   const narrow = useMediaQuery(NARROW);
   const [open, setOpen] = useState(false);
+  const readOnly = useReadOnly() !== null;
   const pick = (next: T) => next !== value && onPick(next);
+  // An item that takes no writes now shows the value as words, with nothing to press (the page's line says why)
+  if (readOnly) {
+    const props = trigger.props as { children?: ReactNode };
+    return <span className="workitem-static">{props.children}</span>;
+  }
   if (!narrow) {
     return (
       <Menu

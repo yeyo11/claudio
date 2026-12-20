@@ -160,7 +160,7 @@ function useIssuePages(projectId: string, query: string, pages: number) {
  * one gradient action. A mark is advice: nothing is chosen because of one, except by "Choose the
  * ready ones". Already imported issues cannot be picked again. On a phone choosing is a mode.
  */
-export function useImportForm(project: Project, tracker: ProjectTrackerSettings, onClose: () => void) {
+export function useImportForm(project: Project, tracker: ProjectTrackerSettings, onClose: () => void, readOnly = false) {
   const { t } = useTranslation('issues');
   const narrow = useMediaQuery(NARROW);
   const qc = useQueryClient();
@@ -222,7 +222,7 @@ export function useImportForm(project: Project, tracker: ProjectTrackerSettings,
         </button>
       </form>
       <span className="form-hint small muted">{t(`import.hint.${tracker.id}`)}</span>
-      {refused && <SyncRefused projectId={project.id} tracker={tracker.id} onTaken={() => setRefused(false)} />}
+      {refused && <SyncRefused projectId={project.id} tracker={tracker.id} mayTake={!readOnly} onTaken={() => setRefused(false)} />}
       <div className="addr-group">
         <div className="addr-bar">
           <span className="section-label">{t('import.open', { count: list.issues.length })}</span>
@@ -306,8 +306,9 @@ export function useImportForm(project: Project, tracker: ProjectTrackerSettings,
 }
 
 /** The import dialog on a desktop, a bottom sheet on a phone. */
-export function ImportIssues({ project, tracker, onClose }: { project: Project; tracker: ProjectTrackerSettings; onClose: () => void }) {
-  const { narrow, title, sub, words, body, footer } = useImportForm(project, tracker, onClose);
+/** `readOnly`: the shared project takes no writes now (`useSharedAccess`), so the sync is not offered to take over */
+export function ImportIssues({ project, tracker, onClose, readOnly = false }: { project: Project; tracker: ProjectTrackerSettings; onClose: () => void; readOnly?: boolean }) {
+  const { narrow, title, sub, words, body, footer } = useImportForm(project, tracker, onClose, readOnly);
   if (narrow)
     return (
       <Sheet open onOpenChange={(next) => !next && onClose()} side="bottom" title={title} description={sub} footer={<div className="addr-foot">{footer}</div>}>

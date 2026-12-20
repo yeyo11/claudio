@@ -103,7 +103,8 @@
       "meshOff": "Your devices are not available: this shared board cannot change until they are."
     },
     "filter": "Shared with others",
-    "youObject": "you"
+    "youObject": "you",
+    "theOwner": "the owner"
   },
   "trackers": {
     "title": "Tracker sync",
@@ -122,7 +123,11 @@
   "chips": {
     "forbidden": "not synced: outside {{name}}'s scope",
     "forbiddenNobody": "not synced: outside the sync's scope",
-    "rateLimited": "call limit"
+    "rateLimited": "call limit",
+    "forbiddenYou": "not synced: outside your scope",
+    "forbiddenWhy": "{{name}} syncs {{tracker}}, and this issue is outside their scope: Claudio does not write to it, and nothing failed.",
+    "forbiddenWhyYou": "You sync {{tracker}}, and this issue is outside your scope: Claudio does not write to it, and nothing failed.",
+    "rateLimitedWhy": "The account that syncs {{tracker}} reached its call limit for this hour: the write waits for the next one."
   },
   "refused": {
     "title": "{{name}} syncs this project from {{device}}",

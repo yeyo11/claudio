@@ -3,11 +3,13 @@ import { Pencil, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox } from '@claudio/ui/components/controls';
-import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
+import { ICON_SM } from '@claudio/ui/components/icons';
 import { formatDateTime, timeAgo } from '@claudio/ui/lib/format';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
+import { useReadOnly } from '../board/shared';
 import type { ItemActions } from './hooks';
 import { criteriaProgress, shortId } from './model';
+import { PersonFace, usePersonView } from './people';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 
 /** When a criterion was last checked, and from which chat, read from the history the store wrote. */
@@ -30,18 +32,21 @@ export function AgentMark({ size = 18, label }: { size?: number; label?: string 
   );
 }
 
-function CheckedBy({ criterion, entry, person, compact }: { criterion: AcceptanceCriterion; entry: WorkItemHistoryEntry | null; person: string; compact: boolean }) {
+function CheckedBy({ criterion, entry, compact }: { criterion: AcceptanceCriterion; entry: WorkItemHistoryEntry | null; compact: boolean }) {
   const { t } = useTranslation('workItem');
   const roleName = useRoleName();
+  const view = usePersonView();
   const by = criterion.checkedBy;
   if (!criterion.checked || !by) return null;
   const chat = entry?.cause?.chatId;
   // A team member that checked it is named by its role, as QA checks a criterion while it verifies
   const role = by.kind === 'agent' ? (by.role ?? null) : null;
-  const who = by.kind === 'person' ? person : role ? roleName(role) : chat ? t('criteria.byChat', { chat: shortId(chat) }) : t(`actor.${by.kind}`);
+  // Another member of a shared project is named; the history entry carries who, the criterion only the kind
+  const person = view(by.person ?? (entry?.actor.kind === 'person' ? entry.actor.person : undefined));
+  const who = by.kind === 'person' ? person.name : role ? roleName(role) : chat ? t('criteria.byChat', { chat: shortId(chat) }) : t(`actor.${by.kind}`);
   return (
     <span className="criterion-by" title={entry ? formatDateTime(entry.createdAt) : undefined}>
-      {by.kind === 'person' ? <Monogram name={person} size={18} /> : role ? <RoleAvatar role={role} size="sm" /> : <AgentMark label={t('actor.agent')} />}
+      {by.kind === 'person' ? <PersonFace view={person} size={18} /> : role ? <RoleAvatar role={role} size="sm" /> : <AgentMark label={t('actor.agent')} />}
       <span className={compact ? 'sr-only' : ''}>{who}</span>
       {entry && (
         <>
@@ -106,9 +111,10 @@ function CriteriaEditor({
  * whole row is the control, on a phone too, and the box only shows its state: the one place a check
  * mark is always visible (design system, `.ac-row`).
  */
-export function Criteria({ item, actions, person, compact = false }: { item: WorkItemDetail; actions: ItemActions; person: string; compact?: boolean }) {
+export function Criteria({ item, actions, compact = false }: { item: WorkItemDetail; actions: ItemActions; compact?: boolean }) {
   const { t } = useTranslation('workItem');
   const [editing, setEditing] = useState(false);
+  const readOnly = useReadOnly() !== null;
   const criteria = item.acceptanceCriteria;
   const { done, total } = criteriaProgress(criteria);
   const save = (rows: AcceptanceCriterionInput[]) => actions.update.mutate({ acceptanceCriteria: rows }, { onSuccess: () => setEditing(false) });
@@ -133,7 +139,7 @@ export function Criteria({ item, actions, person, compact = false }: { item: Wor
           </>
         )}
         <span className="grow" />
-        {!editing && total > 0 && (
+        {!readOnly && !editing && total > 0 && (
           <Tooltip content={t('criteria.edit')}>
             <button type="button" className="icon-btn" aria-label={t('criteria.edit')} onClick={() => setEditing(true)}>
               <Pencil {...ICON_SM} />
@@ -141,7 +147,7 @@ export function Criteria({ item, actions, person, compact = false }: { item: Wor
           </Tooltip>
         )}
         {/* A phone has room for the label and the count only: the pencil opens the list to edit and add */}
-        {!editing && !(compact && total > 0) && (
+        {!readOnly && !editing && !(compact && total > 0) && (
           <button type="button" className="btn btn-small workitem-add" onClick={() => setEditing(true)}>
             <Plus {...ICON_SM} />
             {t('criteria.add')}
@@ -164,10 +170,11 @@ export function Criteria({ item, actions, person, compact = false }: { item: Wor
               key={criterion.id}
               className={`criterion-row ${criterion.checked ? 'on' : ''}`.trim()}
               checked={criterion.checked}
+              disabled={readOnly}
               onChange={(checked) => actions.check.mutate({ criterionId: criterion.id, checked })}
             >
               <span className="criterion-text">{criterion.text}</span>
-              <CheckedBy criterion={criterion} entry={checkedEntry(item.history, criterion.id)} person={person} compact={compact} />
+              <CheckedBy criterion={criterion} entry={checkedEntry(item.history, criterion.id)} compact={compact} />
             </Checkbox>
           ))}
         </div>

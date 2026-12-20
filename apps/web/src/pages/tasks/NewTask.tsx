@@ -13,7 +13,6 @@ import { useToast } from '@claudio/ui/components/Toast';
 import { ErrorBox, Segmented } from '@claudio/ui/components/ui';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { newTaskProject, taskPath, WORK_ITEM_TYPE_META } from '../../lib/work-items';
-import { usePersonName } from './item/hooks';
 import { addLabel, cleanCriteria } from './item/model';
 import { LabelsEditor } from './item/Properties';
 import { RelationDialog, RelationRow } from './item/Relations';
@@ -45,7 +44,6 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
   const navigate = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
-  const person = usePersonName();
   const projects = useProjects(false);
   const boards = (projects.data ?? []).filter((p) => p.modules.includes('board'));
   // A project whose Board is off (the palette and the FAB open the form on the top bar's) asks for one
@@ -73,7 +71,7 @@ export function NewTask({ projectId, status = 'backlog', onClose, onCreated }: N
     if (key === 'type' || key === 'priority') own(key, value as Draft['type'] | Draft['priority']);
     set(key, value);
   };
-  const pickers = useNewTaskPickers(draft, setByPerson, person, project?.id ?? null);
+  const pickers = useNewTaskPickers(draft, setByPerson, project?.id ?? null);
 
   const create = useMutation({
     mutationFn: async () => {

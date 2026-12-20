@@ -18,7 +18,7 @@ import { apiFilter, filtersFromSearch, filtersToSearch } from '../src/lib/work-i
 import { draftReady, intakeRequest, IntakePolicySection, MyIntakeFields, policyReady } from '../src/pages/home/sharing/Intake';
 import { RateLimitLine, TrackerOwnerRow } from '../src/pages/home/sharing/ShareTab';
 import { SharedSyncMark } from '../src/pages/tasks/item/Issues';
-import { BoardPresence, claimsOf, ClaimLines, SharedAssignees, SharedBoardProvider, SharedReadOnly, type SharedBoard } from '../src/pages/tasks/board/shared';
+import { BoardPresence, claimsOf, ClaimLines, readOnlyWhy, SharedAssignees, SharedBoardProvider, SharedReadOnly, type ReadOnlyWhy, type SharedBoard } from '../src/pages/tasks/board/shared';
 import { CardContext } from '../src/pages/tasks/board/WorkItemCard';
 
 // A shared project's board, its Compartir tab and tracker sync ownership (docs/mesh-shared-board.md):
@@ -83,6 +83,7 @@ const board = (project: SharedProject = shared(), state: SharedProjectLive | nul
   projects: new Map([[project.projectId, project]]),
   live: new Map(state ? [[state.projectId, state]] : []),
   running,
+  readOnly: new Map(readOnlyWhy(project, running, true) ? [[project.projectId, readOnlyWhy(project, running, true) as ReadOnlyWhy]] : []),
 });
 
 const item = (extra: Partial<WorkItem> = {}): Pick<WorkItem, 'id' | 'sharedId' | 'projectId' | 'assignees' | 'type' | 'epic' | 'labels'> => ({

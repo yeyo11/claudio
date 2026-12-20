@@ -19,6 +19,7 @@ import { CiBadge, NotReadyNote, reasonValues, useBoardReadiness, useChangeReques
 import { useBoardTeam } from './team';
 import { SpendQueuedLine } from '../../../components/SpendWait';
 import { WaitWhen, type WaitView } from '../../../components/WaitLine';
+import { useSharedBoard } from './shared';
 import { useMoveWorkItem } from './useMoveWorkItem';
 
 const MARK = { size: 13, strokeWidth: 1.75, 'aria-hidden': true } as const;
@@ -118,7 +119,7 @@ export function WorkItemStrip({
   sources,
   inline = false,
 }: {
-  item: Pick<WorkItem, 'id' | 'key' | 'status'>;
+  item: Pick<WorkItem, 'id' | 'key' | 'status'> & { projectId?: string };
   strip: WorkItemStripState | null;
   sources: LiveSources;
   /** In a list row: the actor and the words on one line, no tint, no button */
@@ -130,6 +131,9 @@ export function WorkItemStrip({
   const move = useMoveWorkItem();
   const openPr = useOpenPullRequest();
   const readiness = useBoardReadiness();
+  // A project that takes no writes now: the strip says what happens, and offers no approval the server refuses
+  const readOnly = useSharedBoard().readOnly;
+  const locked = item.projectId !== undefined && readOnly.has(item.projectId);
   // A PR's own host speaks in its strip; the approval before any PR exists speaks in the project's
   const words = useChangeRequestWords(strip && 'host' in strip && strip.host ? strip.host : readiness?.host);
   if (!strip) return null;
@@ -141,7 +145,7 @@ export function WorkItemStrip({
   // the strip says why no PR is offered rather than letting it fail silently
   const opensPr = approvalOpensPullRequest(readiness);
   const approval =
-    !inline && stripOffersApproval(strip) ? (
+    !inline && !locked && stripOffersApproval(strip) ? (
       <>
         {!opensPr && notReadyReason(readiness) && <NotReadyNote readiness={readiness} className="workitem-strip-note" />}
         <button

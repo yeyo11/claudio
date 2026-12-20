@@ -4,14 +4,17 @@ import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useWorkItemRuns } from '../../../api';
-import { Monogram } from '@claudio/ui/components/icons';
+import { MemberWord } from '@claudio/ui/components/marks';
 import { Segmented } from '@claudio/ui/components/ui';
 import { formatDateTime, timeAgo } from '@claudio/ui/lib/format';
 import { columnMeta, priorityMeta } from '../../../lib/work-items';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
 import { AgentMark } from './Criteria';
-import type { ItemActions } from './hooks';
-import { activityOf, causeLine, historyLine, historyPullRequestHost, shortId, type ActivityFilter, type HistoryLine } from './model';
+import { useReadOnly } from '../board/shared';
+import { usePersonName, type ItemActions } from './hooks';
+import { activityOf, causeLine, historyLine, historyPullRequestHost, isAssignee as isAssigneeValue, shortId, type ActivityFilter, type HistoryLine } from './model';
+import { assigneesIn, PersonFace, useActorName } from './people';
+import { useAssigneesName } from './fields';
 import { RunStatusBadge, useFailureReason } from './RunParts';
 import { commentRun, failureCommentRun, retriesOf, runStep } from './runs';
 
@@ -30,11 +33,14 @@ const HISTORY_ICON: Record<HistoryLine['icon'], LucideIcon> = {
   pr: GitPullRequest,
 };
 
-function HistoryItem({ entry, person }: { entry: WorkItemHistoryEntry; person: string }) {
+function HistoryItem({ entry }: { entry: WorkItemHistoryEntry }) {
   const { t } = useTranslation('workItem');
   const { t: tt } = useTranslation('tasks');
-  const roleName = useRoleName();
+  const actor = useActorName()(entry.actor);
+  const assigneesName = useAssigneesName();
   const line = historyLine(entry);
+  // Whom it was assigned to: the person here, another member, or the whole list of a shared item
+  const person = entry.change === 'assignee' ? assigneesName(isAssigneeValue(entry.to) ? [entry.to] : []) : assigneesName(assigneesIn(entry.to));
   // Columns, types and priorities travel as ids; the page says them in its language
   const word = (name: string, value: string): string => {
     if (entry.change === 'status') return tt(columnMeta(value as WorkItemStatus).label);
@@ -44,7 +50,12 @@ function HistoryItem({ entry, person }: { entry: WorkItemHistoryEntry; person: s
   };
   const values = Object.fromEntries(Object.entries({ ...line.values, person }).map(([name, value]) => [name, word(name, value)]));
   const cause = causeLine(entry.cause, historyPullRequestHost(entry));
-  const who = entry.actor.kind === 'person' ? person : entry.actor.kind === 'agent' ? (entry.actor.role ? roleName(entry.actor.role) : t('actor.agent')) : t('actor.system');
+  const who = (
+    <>
+      {actor.name}
+      {actor.kind === 'person' && !actor.me && <MemberWord />}
+    </>
+  );
   const Icon = HISTORY_ICON[line.icon];
   // The keys are checked against the English file where the model builds them (HistoryKey,
   // CauseKey); a union of them with a bag of values is more than t's overloads resolve
@@ -66,7 +77,10 @@ function HistoryItem({ entry, person }: { entry: WorkItemHistoryEntry; person: s
             </>
           )}
         </span>
-        <span className="history-cause">{cause ? `${who} · ${say(cause.key, cause.values)}` : who}</span>
+        <span className="history-cause">
+          {who}
+          {cause && ` · ${say(cause.key, cause.values)}`}
+        </span>
       </span>
       <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
         {timeAgo(entry.createdAt)}
@@ -125,10 +139,11 @@ function FailureText({ run, column }: { run: FlowRun; column: WorkItemStatus }) 
   );
 }
 
-function CommentItem({ comment, person, runs }: { comment: WorkItemComment; person: string; runs: readonly FlowRun[] }) {
+function CommentItem({ comment, runs }: { comment: WorkItemComment; runs: readonly FlowRun[] }) {
   const { t } = useTranslation('workItem');
   const roleName = useRoleName();
   const agent = comment.author.kind !== 'person';
+  const author = useActorName()(comment.author);
   const role = comment.author.kind === 'agent' ? comment.author.role : null;
   const chat = comment.source?.chatId;
   // A flow run's comment names its run and how it ended; the agent's name already says who wrote it
@@ -136,10 +151,11 @@ function CommentItem({ comment, person, runs }: { comment: WorkItemComment; pers
   const failure = failureCommentRun(comment, runs);
   return (
     <li className={`comment ${agent ? 'agent' : ''}`.trim()}>
-      {role ? <RoleAvatar role={role} /> : agent ? <AgentMark size={28} label={t('actor.agent')} /> : <Monogram name={person} size={28} />}
+      {role ? <RoleAvatar role={role} /> : agent ? <AgentMark size={28} label={t('actor.agent')} /> : <PersonFace view={author} size={28} />}
       <div className="comment-body">
         <div className="comment-head">
-          <b>{agent ? (role ? roleName(role) : t('actor.agent')) : person}</b>
+          <b>{agent ? (role ? roleName(role) : t('actor.agent')) : author.name}</b>
+          {!agent && !author.me && <MemberWord />}
           {run && run.state === 'ended' && <RunStatusBadge run={run} />}
           {agent && chat && <span className="small muted">{run ? `${t('run.flowRun')} · ${t('link.chat', { id: shortId(chat) })}` : t('link.chat', { id: shortId(chat) })}</span>}
           <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
@@ -174,12 +190,15 @@ export function useItemRuns(item: Pick<WorkItemDetail, 'id' | 'links' | 'project
 export function CommentBox({ actions, compact = false }: { actions: ItemActions; compact?: boolean }) {
   const { t } = useTranslation('workItem');
   const [body, setBody] = useState('');
+  const readOnly = useReadOnly() !== null;
   const send = (e?: FormEvent) => {
     e?.preventDefault();
     const text = body.trim();
     if (!text || actions.comment.isPending) return;
     actions.comment.mutate(text, { onSuccess: () => setBody('') });
   };
+  // A comment on an item that takes no writes now would be refused: the page's line says why
+  if (readOnly) return null;
   return (
     <form className={`comment-box ${compact ? 'is-compact' : ''}`.trim()} onSubmit={send} aria-label={t('activity.write')}>
       <label className="comment-field">
@@ -206,7 +225,8 @@ export function CommentBox({ actions, compact = false }: { actions: ItemActions;
  * Comments by the person and by agents, interleaved with the history the store wrote, oldest
  * first: an automatic move names its cause. A segmented control narrows it to either.
  */
-export function Activity({ item, actions, person, compact = false }: { item: WorkItemDetail; actions: ItemActions; person: string; compact?: boolean }) {
+export function Activity({ item, actions, compact = false }: { item: WorkItemDetail; actions: ItemActions; compact?: boolean }) {
+  const person = usePersonName();
   const { t } = useTranslation('workItem');
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const { runs, retries } = useItemRuns(item);
@@ -251,11 +271,11 @@ export function Activity({ item, actions, person, compact = false }: { item: Wor
         <ol className="activity">
           {entries.map((entry) =>
             entry.kind === 'history' ? (
-              <HistoryItem key={entry.entry.id} entry={entry.entry} person={person} />
+              <HistoryItem key={entry.entry.id} entry={entry.entry} />
             ) : entry.kind === 'retry' ? (
               <RetryItem key={`retry-${entry.run.id}`} run={entry.run} person={person} />
             ) : (
-              <CommentItem key={entry.comment.id} comment={entry.comment} person={person} runs={runs} />
+              <CommentItem key={entry.comment.id} comment={entry.comment} runs={runs} />
             ),
           )}
         </ol>

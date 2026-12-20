@@ -404,3 +404,30 @@
     min-height: var(--touch);
   }
 }
+
+/* A work item's field shown as words where it takes no writes now (a viewer, a removed member, the
+   mesh off): what the picker's button showed, with nothing to press */
+.workitem-static {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--fg);
+}
+
+/* Every assignee of an item, their marks overlapped as the board stacks them, and every name */
+.workitem-assignee-marks {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.workitem-assignee-marks > * + * {
+  margin-inline-start: -5px;
+}
+
+.workitem-assignee-names {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

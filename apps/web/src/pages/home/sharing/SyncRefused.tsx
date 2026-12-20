@@ -12,7 +12,7 @@ import { sharedErrorWords } from './words';
  * 11.2 B): who syncs it, from where, and only here the way to take the sync over. Taking it may be
  * refused too (`sync-held`: another scope or instance, which only the project's owner moves).
  */
-export function SyncRefused({ projectId, tracker, onTaken }: { projectId: string; tracker: TrackerId; onTaken: () => void }) {
+export function SyncRefused({ projectId, tracker, onTaken, mayTake = true }: { projectId: string; tracker: TrackerId; onTaken: () => void; mayTake?: boolean }) {
   const { t } = useTranslation('sharedWork');
   const { t: sharing } = useTranslation('sharing');
   const client = useQueryClient();
@@ -35,11 +35,14 @@ export function SyncRefused({ projectId, tracker, onTaken }: { projectId: string
         </p>
         <p className="small">{t('refused.body', { tracker: label })}</p>
         {take.error && <p className="small field-error">{sharedErrorWords(t, sharing, take.error)}</p>}
-        <div>
-          <button type="button" className="btn btn-small" data-testid="shared-sync-take" disabled={take.isPending} onClick={() => take.mutate()}>
-            {t('refused.take')}
-          </button>
-        </div>
+        {/* A viewer or a removed member, or the mesh off: taking the sync over is always refused then */}
+        {mayTake && (
+          <div>
+            <button type="button" className="btn btn-small" data-testid="shared-sync-take" disabled={take.isPending} onClick={() => take.mutate()}>
+              {t('refused.take')}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

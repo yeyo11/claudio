@@ -1,3 +1,4 @@
+import { useReadOnly } from '../board/shared';
 import type { WorkItemComment, WorkItemDetail } from '@claudio/shared';
 import { Check, Hourglass, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -56,6 +57,7 @@ export function WaitingState({ item, actions }: { item: WorkItemDetail; actions:
   const settings = useProjectSettings(item.projectId);
   const max = settings.data?.flow?.maxBounces ?? DEFAULT_MAX_BOUNCES;
   const move = useMoveItem(item, actions);
+  const readOnly = useReadOnly() !== null;
   const bounces = item.bounces ?? 0;
   const waiting = item.waiting ?? null;
   if (!waiting && bounces === 0) return null;
@@ -92,16 +94,18 @@ export function WaitingState({ item, actions }: { item: WorkItemDetail; actions:
         </blockquote>
       )}
       <p className="small muted item-wait-hint">{t('waiting.bouncesHint')}</p>
-      <div className="item-wait-actions">
-        <button type="button" className="btn doc-quiet btn-small workitem-send-back" disabled={moving} onClick={() => actions.move.mutate('in_progress')}>
-          <Undo2 {...ICON_SM} />
-          {t('waiting.sendBack')}
-        </button>
-        <button type="button" className="btn btn-small item-wait-approve" disabled={moving || item.status === 'done'} onClick={() => move('done')}>
-          <Check {...ICON_SM} />
-          {t('waiting.approve')}
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="item-wait-actions">
+          <button type="button" className="btn doc-quiet btn-small workitem-send-back" disabled={moving} onClick={() => actions.move.mutate('in_progress')}>
+            <Undo2 {...ICON_SM} />
+            {t('waiting.sendBack')}
+          </button>
+          <button type="button" className="btn btn-small item-wait-approve" disabled={moving || item.status === 'done'} onClick={() => move('done')}>
+            <Check {...ICON_SM} />
+            {t('waiting.approve')}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
