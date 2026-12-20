@@ -110,7 +110,7 @@ function RemoteEndName({ end, recipient }: { end: RemoteAgentEnd; recipient: boo
             <DeviceMark device={end.device.id} name={end.device.name} kind={mesh?.deviceKind(end.device.id) ?? 'unknown'} size={18} />
           </span>
         </Tooltip>
-        <span className="agent-msg-name is-short" title={`${name} · ${end.device.name}`}>
+        <span className="agent-msg-name" title={`${name} · ${end.device.name}`}>
           {name}
         </span>
       </>
@@ -119,7 +119,7 @@ function RemoteEndName({ end, recipient }: { end: RemoteAgentEnd; recipient: boo
   return (
     <>
       <PersonMark person={end.person.id} name={end.person.name} size={18} me={mine} className="agent-msg-mark" />
-      <span className="agent-msg-name is-short" title={end.agent ? t('agentMessage.mesh.agentOf', { agent: end.agent, person: end.person.name }) : end.person.name}>
+      <span className="agent-msg-name" title={end.agent ? t('agentMessage.mesh.agentOf', { agent: end.agent, person: end.person.name }) : end.person.name}>
         {end.agent ?? end.person.name}
       </span>
       {end.agent && <span className="agent-msg-of">{t('agentMessage.mesh.of', { person: end.person.name })}</span>}
@@ -133,10 +133,11 @@ function DeliveryWord({ view }: { view: MeshSentView }) {
   const { t } = useTranslation('chat');
   const words = deliveryWords(view);
   const Icon = words.tone === 'ok' ? CircleCheck : CalendarClock;
+  const text = words.key === 'queuedOff' ? t('agentMessage.mesh.queuedOff', { device: words.device }) : t(`agentMessage.mesh.${words.key}`);
   return (
-    <span className={`agent-msg-delivery ${words.tone === 'ok' ? 'tone-ok' : ''}`.trimEnd()} data-testid="agent-msg-delivery" data-state={view.state}>
+    <span className={`agent-msg-delivery ${words.tone === 'ok' ? 'tone-ok' : ''}`.trimEnd()} data-testid="agent-msg-delivery" data-state={view.state} title={text}>
       <Icon {...ICON_SM} aria-hidden />
-      {words.key === 'queuedOff' ? t('agentMessage.mesh.queuedOff', { device: words.device }) : t(`agentMessage.mesh.${words.key}`)}
+      <span className="agent-msg-delivery-text">{text}</span>
     </span>
   );
 }

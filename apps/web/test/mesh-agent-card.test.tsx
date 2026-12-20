@@ -2,7 +2,7 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { MeshClaimView, MeshWakePolicy, RemoteAgentEnd } from '@claudio/shared';
+import type { MeshClaimView, MeshInboxMessage, MeshWakePolicy, RemoteAgentEnd } from '@claudio/shared';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,8 +12,9 @@ import { readAgentEntry } from '@claudio/chat-ui/lib/agent-messages';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { meshEnvelope } from '../../../packages/core/src/coordination/envelope';
 import i18n, { setLanguage } from '../src/i18n';
-import { ClaimChip, claimOnChat, type ChatMesh } from '../src/pages/chat/MeshParts';
-import { wakeSummary } from '../src/pages/me/WakeCard';
+import { ApiRequestError } from '../src/api';
+import { ClaimChip, claimsOnChat, PartOfClaim, waitingNames, WaitingList, type ChatMesh } from '../src/pages/chat/MeshParts';
+import { wakeErrorWords, wakeSummary } from '../src/pages/me/WakeCard';
 
 // The agent message card across devices and people, the claims a chat shows and the wake rule in words
 // (docs/mesh-agent-card.md). The round trips are e2e/specs/mesh-agent-messages.spec.mjs.
@@ -24,6 +25,8 @@ const ME = 'a'.repeat(64);
 const ANA = 'b'.repeat(64);
 const end = (person: string, name: string, device: string, agent: string | null): RemoteAgentEnd => ({ kind: 'remote', person: { id: person, name }, device: { id: 'd'.repeat(64), name: device }, agent, chat: 'c', project: 'm' });
 const directory: MeshDirectory = { me: ME, received: () => null, sent: () => null, deviceKind: () => 'server' };
+
+const textOf = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 
 function card(from: AgentEnd, to: AgentEnd, delivery: MeshSentView | null = null, notSent?: { reason: string }): { html: string; text: string } {
   setLanguage('es');
@@ -92,11 +95,11 @@ const onItem = (itemId: string, key: string) => claim({ kind: 'item', sharedId: 
 test("a chat shows a claim on what it works on, its item before its branch, and none of the project's others", () => {
   const branch = claim({ kind: 'branch', name: 'claudio-task/agn-12' });
   const items = [{ id: 'i12', branch: 'claudio-task/agn-12' }];
-  assert.equal(claimOnChat([onItem('i9', 'AGN-9')], items), null);
-  assert.equal(claimOnChat([onItem('i12', 'AGN-12')], []), null);
-  assert.equal(claimOnChat([branch], items), branch);
+  assert.deepEqual(claimsOnChat([onItem('i9', 'AGN-9')], items), []);
+  assert.deepEqual(claimsOnChat([onItem('i12', 'AGN-12')], []), []);
+  assert.deepEqual(claimsOnChat([branch], items), [branch]);
   const item = onItem('i12', 'AGN-12');
-  assert.equal(claimOnChat([branch, item], items), item);
+  assert.deepEqual(claimsOnChat([branch, item], items), [item]);
 });
 
 test('the chip says who holds the item, or that another chat of mine does', () => {
@@ -105,8 +108,8 @@ test('the chip says who holds the item, or that another chat of mine does', () =
     const mesh: ChatMesh = { on: true, me: ME, directory, claims: [c], waiting: [] };
     return renderToStaticMarkup(<ClaimChip mesh={mesh} items={[{ id: 'i12', branch: null }]} />);
   };
-  assert.match(chip(onItem('i12', 'AGN-12')), /Ana tiene la reserva de AGN-12/);
-  assert.match(chip(claim({ kind: 'item', sharedId: 's', itemId: 'i12', key: 'AGN-12' }, ME)), /Otro chat tuyo tiene la reserva de AGN-12/);
+  assert.match(textOf(chip(onItem('i12', 'AGN-12'))), /Ana tiene la reserva de AGN-12/);
+  assert.match(textOf(chip(claim({ kind: 'item', sharedId: 's', itemId: 'i12', key: 'AGN-12' }, ME))), /Otro chat tuyo tiene la reserva de AGN-12/);
 });
 
 test('the wake rule reads in a few words', () => {
@@ -119,4 +122,91 @@ test('the wake rule reads in a few words', () => {
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['c'], dailyCap: 5 }), names), 'Rubén · 5 al día');
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['c', 'b'] }), names), 'Rubén y 1 más · 20 al día');
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['gone'] }), names), 'Nadie elegido · 20 al día');
+});
+
+// ---------- long names, several holders and the waiting messages (the UI review's B6, B7, X2 B) ----------
+
+const LUIS = 'e'.repeat(64);
+const LONG_NAME = 'Luis Alberto Fernández de la Vega';
+const LONG_DEVICE = 'Servidor de casa en el trastero';
+
+test('the composer chip marks the names as what gives way and the key as what stays', () => {
+  setLanguage('es');
+  const long = { ...onItem('i12', 'AGN-12'), holder: { person: LUIS, device: 'd', chat: 'c3', personName: LONG_NAME } };
+  const mesh: ChatMesh = { on: true, me: ME, directory, claims: [long], waiting: [] };
+  const html = renderToStaticMarkup(<ClaimChip mesh={mesh} items={[{ id: 'i12', branch: null }]} />);
+  assert.match(html, new RegExp(`<span class="chat-claim-who">${LONG_NAME}</span> tiene la reserva de <span class="chat-claim-key">AGN-12</span>`));
+  assert.match(html, /title="Luis Alberto Fernández de la Vega tiene la reserva de AGN-12 · /, 'the whole sentence, untagged, in its title');
+});
+
+test('two people holding one item are both named, as the board names them, with a mark each', () => {
+  setLanguage('es');
+  const ana = onItem('i12', 'AGN-12');
+  const luis = { ...ana, holder: { person: LUIS, device: 'd', chat: 'c3', personName: 'Luis' } };
+  const anaAgain = { ...ana, holder: { ...ana.holder, chat: 'c4' } };
+  const items = [{ id: 'i12', branch: null }];
+  assert.equal(claimsOnChat([ana, luis, onItem('i9', 'AGN-9')], items).length, 2);
+  const mesh: ChatMesh = { on: true, me: ME, directory, claims: [ana, luis, anaAgain], waiting: [] };
+  const chip = renderToStaticMarkup(<ClaimChip mesh={mesh} items={items} />);
+  assert.match(textOf(chip), /Ana y Luis tienen la reserva de AGN-12/);
+  assert.equal(chip.match(/person-mark/g)?.length, 2, 'one mark per person, however many of their chats hold it');
+  assert.match(textOf(renderToStaticMarkup(<PartOfClaim mesh={mesh} itemId="i12" />)), /Ana y Luis tienen la reserva/);
+});
+
+test("a long recipient and a delivery word stay inside the card: the word is cut with its whole text in a title", () => {
+  const to = end(LUIS, LONG_NAME, '', null);
+  const view: MeshSentView = { to: { person: LUIS, name: LONG_NAME }, state: 'sent', offline: [{ device: 'd', name: LONG_DEVICE }] };
+  const { html } = card({ kind: 'you' }, to, view);
+  assert.match(html, /<span class="agent-msg-delivery" data-testid="agent-msg-delivery" data-state="sent" title="En cola · Servidor de casa en el trastero apagado">/);
+  assert.match(html, /<span class="agent-msg-delivery-text">En cola · Servidor de casa en el trastero apagado<\/span>/);
+  assert.ok(!/agent-msg-name is-short" title="Luis/.test(html), 'a real name gives way, as no single word does');
+});
+
+test("a person's mark in a message card is the round person mark, never a device's square", () => {
+  const { html } = card(end(ANA, 'Ana', 'PC-Ana', 'backend'), { kind: 'lead' });
+  assert.match(html, /class="[^"]*person-mark[^"]*agent-msg-mark/);
+});
+
+const waitingFrom = (person: string, name: string, device: string, text: string): MeshInboxMessage => ({
+  id: `m-${person[0]}-${text.length}`,
+  chatId: 'c',
+  from: { ...end(person, name, device, null), device: { id: person, name: device } },
+  text,
+  state: 'queued',
+  reason: null,
+  sentAt: '2026-12-19T10:00:00Z',
+  receivedAt: '2026-12-19T10:00:00Z',
+  deliveredAt: null,
+  woke: false,
+});
+
+test("the waiting bar names another of my devices by the device, never me", () => {
+  const messages = [waitingFrom(ME, 'Yeyo', LONG_DEVICE, 'hola'), waitingFrom(ANA, 'Ana', 'PC-Ana', 'hola'), waitingFrom(ANA, 'Ana', 'PC-Ana', 'otra')];
+  assert.equal(waitingNames(messages, ME), `${LONG_DEVICE}, Ana`);
+});
+
+test('a waiting message is cut at two lines over the composer and whole in the sheet', () => {
+  setLanguage('es');
+  const words = 'una frase larga '.repeat(40);
+  const mesh: ChatMesh = { on: true, me: ME, directory, claims: [], waiting: [waitingFrom(LUIS, LONG_NAME, 'PC', words)] };
+  const list = (clamp: boolean) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <WaitingList messages={mesh.waiting} mesh={mesh} clamp={clamp} />
+      </MemoryRouter>,
+    );
+  assert.match(list(true), /class="chat-waiting-text is-clamped"/);
+  const sheet = list(false);
+  assert.match(sheet, /class="chat-waiting-text">/);
+  assert.ok(sheet.includes(words.trim()), 'every word is there');
+  assert.match(sheet, /chat-waiting-from.*<span class="member-word">/, 'the member word sits inside the sender, beside the name');
+});
+
+test("a refused save of the wake rule speaks the person's language, never the server's English", () => {
+  setLanguage('es');
+  const t = i18n.getFixedT('es', 'me');
+  const tSharing = i18n.getFixedT('es', 'sharing');
+  assert.equal(wakeErrorWords(t, tSharing, new ApiRequestError('project is not shared', 409, undefined, 'not-shared')), tSharing('errors.not-shared'));
+  assert.equal(wakeErrorWords(t, tSharing, new ApiRequestError('wake policy store exploded', 500)), 'Algo ha fallado. Vuelve a intentarlo en un momento.');
+  assert.equal(wakeErrorWords(t, tSharing, new TypeError('Failed to fetch')), 'Algo ha fallado. Vuelve a intentarlo en un momento.');
 });

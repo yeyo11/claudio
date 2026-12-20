@@ -1,14 +1,14 @@
 import type { ChatProject, MeshClaimView, MeshInboxMessage } from '@claudio/shared';
 import { ChevronRight, Lock, MessageSquare } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { MeshScope, type MeshDirectory } from '@claudio/chat-ui/components/AgentMessages';
 import { Collapsible } from '@claudio/ui/components/controls/Collapsible';
 import { Sheet } from '@claudio/ui/components/controls/Sheet';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { DeviceMark, MemberWord, PersonMark, type DeviceKind } from '@claudio/ui/components/marks';
-import { formatClock, formatDateTime, formatNumber } from '@claudio/ui/lib/format';
+import { formatClock, formatDateTime, formatList, formatNumber } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { isEnrolled, useMeshStatus, useMyDevices } from '../../lib/api/me';
 import { useChatClaims, useChatInbox, useChatOutbox, useSharedProject } from '../../lib/api/sharing';
@@ -68,28 +68,36 @@ export function ChatMeshScope({ mesh, children }: { mesh: ChatMesh; children: Re
   return <MeshScope value={mesh.on ? mesh.directory : null}>{children}</MeshScope>;
 }
 
-/** The claims someone else holds on one of the chat's items, by the item's local id */
-export function claimOnItem(mesh: ChatMesh, itemId: string): MeshClaimView | null {
-  return mesh.claims.find((c) => c.target.kind === 'item' && c.target.itemId === itemId) ?? null;
+/** The claims someone else holds on one of the chat's items, by the item's local id: all of them, as the board names them */
+export function claimsOnItem(mesh: ChatMesh, itemId: string): MeshClaimView[] {
+  return mesh.claims.filter((c) => c.target.kind === 'item' && c.target.itemId === itemId);
 }
 
-/** "Ana tiene la reserva" with her round mark; another chat of the person's own says so in words */
-function Holder({ claim, me, keyText }: { claim: MeshClaimView; me: string | null; keyText?: string }) {
+/** One claim per person: several chats of one person hold one reserve, as on the board */
+const byPerson = (claims: readonly MeshClaimView[]): MeshClaimView[] => [...new Map(claims.map((c) => [c.holder.person, c])).values()];
+
+/**
+ * "Ana tiene la reserva de AGN-12", "Ana y Luis tienen la reserva", with each holder's round mark; another
+ * chat of the person's own says so in words. The sentence comes with its parts marked (`<who>` first,
+ * `<key>`) so a narrow line cuts the names and never the item's key.
+ */
+function Holders({ claims, me, keyText }: { claims: readonly MeshClaimView[]; me: string | null; keyText?: string }) {
   const { t } = useTranslation('chats');
-  const own = claim.holder.person === me;
-  const name = claim.holder.personName ?? t('mesh.claim.someone');
-  const words = own
-    ? keyText
-      ? t('mesh.claim.yoursOf', { key: keyText })
-      : t('mesh.claim.yours')
-    : keyText
-      ? t('mesh.claim.holdsOf', { person: name, key: keyText })
-      : t('mesh.claim.holds', { person: name });
+  const people = byPerson(claims);
+  const first = people[0];
+  if (!first) return null;
+  const nameOf = (c: MeshClaimView) => (c.holder.person === me ? t('mesh.claim.yourChat') : (c.holder.personName ?? t('mesh.claim.someone')));
+  const own = people.length === 1 && first.holder.person === me;
+  const values = { person: nameOf(first), people: formatList(people.map(nameOf)), key: keyText };
+  const key = own ? (keyText ? 'mesh.claim.yoursOf' : 'mesh.claim.yours') : people.length > 1 ? (keyText ? 'mesh.claim.holdManyOf' : 'mesh.claim.holdMany') : keyText ? 'mesh.claim.holdsOf' : 'mesh.claim.holds';
+  const plain = t(key, values).replace(/<\/?(who|key)>/g, '');
   return (
     <>
-      {own ? <Lock {...ICON_SM} aria-hidden /> : <PersonMark person={claim.holder.person} name={name} size={16} />}
-      <span className="chat-claim-words" title={`${words} · ${formatDateTime(claim.since)}`}>
-        {words}
+      <span className="chat-claim-marks">
+        {people.map((c) => (c.holder.person === me ? <Lock key={c.holder.person} {...ICON_SM} aria-hidden /> : <PersonMark key={c.holder.person} person={c.holder.person} name={nameOf(c)} size={16} />))}
+      </span>
+      <span className="chat-claim-words" title={`${plain} · ${formatDateTime(first.since)}`}>
+        <Trans t={t} i18nKey={key} values={values} components={{ who: <span className="chat-claim-who" />, key: <span className="chat-claim-key" /> }} />
       </span>
     </>
   );
@@ -97,14 +105,14 @@ function Holder({ claim, me, keyText }: { claim: MeshClaimView; me: string | nul
 
 /** The end of the "Works on" line: who else holds the item (decision 10.5, first place) */
 export function PartOfClaim({ mesh, itemId }: { mesh: ChatMesh; itemId: string }) {
-  const claim = mesh.on ? claimOnItem(mesh, itemId) : null;
-  if (!claim) return null;
+  const claims = mesh.on ? claimsOnItem(mesh, itemId) : [];
+  if (claims.length === 0) return null;
   return (
     <span className="chat-part-of-claim" data-testid="chat-part-of-claim">
       <span className="chat-part-of-sep" aria-hidden>
         ·
       </span>
-      <Holder claim={claim} me={mesh.me} />
+      <Holders claims={claims} me={mesh.me} />
     </span>
   );
 }
@@ -116,27 +124,35 @@ export interface ChatTarget {
 }
 
 /**
- * The claim the composer names: one on an item the chat works on, else one on such an item's branch.
- * The project's other claims are the board's to show; here they would read as this chat's conflict.
+ * The claims the composer names: those on an item the chat works on, else those on such an item's
+ * branch; every holder of that one target, as the board names them. The project's other claims are
+ * the board's to show; here they would read as this chat's conflict.
  */
-export function claimOnChat(claims: readonly MeshClaimView[], items: readonly ChatTarget[]): MeshClaimView | null {
+export function claimsOnChat(claims: readonly MeshClaimView[], items: readonly ChatTarget[]): MeshClaimView[] {
   const ids = new Set(items.map((i) => i.id));
   const branches = new Set(items.flatMap((i) => (i.branch ? [i.branch] : [])));
-  return (
-    claims.find((c) => c.target.kind === 'item' && c.target.itemId !== null && ids.has(c.target.itemId)) ??
-    claims.find((c) => c.target.kind === 'branch' && branches.has(c.target.name)) ??
-    null
-  );
+  const onItem = claims.find((c) => c.target.kind === 'item' && c.target.itemId !== null && ids.has(c.target.itemId));
+  if (onItem?.target.kind === 'item') {
+    const itemId = onItem.target.itemId;
+    return claims.filter((c) => c.target.kind === 'item' && c.target.itemId === itemId);
+  }
+  const onBranch = claims.find((c) => c.target.kind === 'branch' && branches.has(c.target.name));
+  if (onBranch?.target.kind === 'branch') {
+    const name = onBranch.target.name;
+    return claims.filter((c) => c.target.kind === 'branch' && c.target.name === name);
+  }
+  return [];
 }
 
 /** A chip in the composer's status line (10.5, second place): visible while writing */
 export function ClaimChip({ mesh, items }: { mesh: ChatMesh; items: readonly ChatTarget[] }) {
-  const claim = claimOnChat(mesh.claims, items);
-  if (!mesh.on || !claim) return null;
-  const key = claim.target.kind === 'item' ? (claim.target.key ?? undefined) : claim.target.name;
+  const claims = mesh.on ? claimsOnChat(mesh.claims, items) : [];
+  const target = claims[0]?.target;
+  if (!target) return null;
+  const key = target.kind === 'item' ? (target.key ?? undefined) : target.name;
   return (
     <span className="composer-claim" data-testid="composer-claim">
-      <Holder claim={claim} me={mesh.me} keyText={key} />
+      <Holders claims={claims} me={mesh.me} keyText={key} />
     </span>
   );
 }
@@ -157,7 +173,46 @@ function Sender({ message, mine, kind }: { message: MeshInboxMessage; mine: bool
   );
 }
 
-function WaitingList({ messages, mesh }: { messages: MeshInboxMessage[]; mesh: ChatMesh }) {
+/**
+ * A waiting message's words. The person decides on them, so all of them can be read: two lines and
+ * "Ver todo" in the fold over the composer, every line in the phone's sheet, which scrolls. Measured,
+ * not guessed: only the browser knows where the second line ends.
+ */
+function WaitingText({ text, clamp }: { text: string; clamp: boolean }) {
+  const { t } = useTranslation('chats');
+  const box = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !clamp || open) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [clamp, open, text]);
+  const clamped = clamp && !open;
+  return (
+    <>
+      <p ref={box} className={`chat-waiting-text ${clamped ? 'is-clamped' : ''}`.trimEnd()}>
+        {text}
+      </p>
+      {clamp && (long || open) && (
+        <button type="button" className="link-btn chat-waiting-more" aria-expanded={open} onClick={() => setOpen((on) => !on)}>
+          {open ? t('mesh.waiting.less') : t('mesh.waiting.more')}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Who the waiting messages are from, on the folded line: a person by name, one of my own devices by its name */
+export function waitingNames(messages: readonly MeshInboxMessage[], me: string | null): string {
+  return [...new Set(messages.map((m) => (m.from.person.id === me ? m.from.device.name : m.from.person.name)))].join(', ');
+}
+
+export function WaitingList({ messages, mesh, clamp }: { messages: MeshInboxMessage[]; mesh: ChatMesh; clamp: boolean }) {
   const { t } = useTranslation('chats');
   return (
     <div className="chat-waiting-list" role="group" aria-label={t('mesh.waiting.title')}>
@@ -169,7 +224,7 @@ function WaitingList({ messages, mesh }: { messages: MeshInboxMessage[]; mesh: C
               {formatClock(m.receivedAt)}
             </time>
           </div>
-          <p className="chat-waiting-text">{m.text}</p>
+          <WaitingText text={m.text} clamp={clamp} />
         </div>
       ))}
       <p className="chat-waiting-rule">
@@ -194,7 +249,7 @@ export function WaitingMessages({ mesh }: { mesh: ChatMesh }) {
   const [sheet, setSheet] = useState(false);
   const messages = mesh.waiting;
   if (!mesh.on || messages.length === 0) return null;
-  const names = [...new Set(messages.map((m) => m.from.person.name))].join(', ');
+  const names = waitingNames(messages, mesh.me);
   const bar = (shown: boolean) => (
     <>
       <MessageSquare {...ICON_SM} className="chat-waiting-icon" aria-hidden />
@@ -213,7 +268,7 @@ export function WaitingMessages({ mesh }: { mesh: ChatMesh }) {
           <ChevronRight {...ICON_SM} className="collapsible-chevron" />
         </button>
         <Sheet open={sheet} onOpenChange={setSheet} title={t('mesh.waiting.title')} side="bottom" className="chat-waiting-sheet">
-          <WaitingList messages={messages} mesh={mesh} />
+          <WaitingList messages={messages} mesh={mesh} clamp={false} />
         </Sheet>
       </div>
     );
@@ -230,7 +285,7 @@ export function WaitingMessages({ mesh }: { mesh: ChatMesh }) {
           </>
         }
       >
-        <WaitingList messages={messages} mesh={mesh} />
+        <WaitingList messages={messages} mesh={mesh} clamp />
       </Collapsible>
     </div>
   );
