@@ -317,6 +317,37 @@
   }
 }
 
+/* A message to the person, opened from For you or the bell: their words, then the reply */
+.for-you-message {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.for-you-message-meta {
+  margin: 0;
+}
+
+/* The sender's words, as written: kept apart by a rail, never styled as Claudio's own text */
+.for-you-message-text {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border);
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.for-you-message-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* ---------- shared memory: the decision card (9.1 C), to approve (9.2 C), replaced (9.3 B) ---------- */
 
 .journal-entry.is-decision {

@@ -95,7 +95,7 @@ import type {
 } from '@claudio/shared';
 import { ChatRetention, type RetainedChat } from './chat-retention.ts';
 import { runsIn, type Subsystem } from './subsystems.ts';
-import { CLAUDIO_LANGUAGES, claudioLanguage, DEFAULT_ASSISTANT_MODEL, errorMessage, isEffort, NotFoundError, workItemKey, type ClaudioAssistantMarker, type DecisionRecord, type Effort, type GuardStatus, type LessonList, type LessonSettings, type LessonStatus, type LimitWait, type ProjectCodeHost, type ProviderId, type RunGuardEvent, type ToolPolicy } from '@claudio/shared';
+import { CLAUDIO_LANGUAGES, claudioLanguage, DEFAULT_ASSISTANT_MODEL, displayTitle, errorMessage, isEffort, NotFoundError, workItemKey, type ClaudioAssistantMarker, type DecisionRecord, type Effort, type GuardStatus, type LessonList, type LessonSettings, type LessonStatus, type LimitWait, type ProjectCodeHost, type ProviderId, type RunGuardEvent, type ToolPolicy } from '@claudio/shared';
 import { LEGACY_PROVIDER } from './chat-records.ts';
 import { effortOption, resolveEffort, usedEffort } from './effort.ts';
 import { rulesOnDriver } from './tool-policy.ts';
@@ -2113,6 +2113,10 @@ export class Core {
         ids: () => this.runtime.list().map((chat) => chat.id),
         notice: (id, text, data) => this.runtime.notice(id, text, data),
         agentOf: (id) => this.runtime.executionExtrasOf(id).agent ?? null,
+        summaryOf: (id) => {
+          const chat = this.runtime.get(id);
+          return chat ? { title: displayTitle({ id: chat.id, title: chat.name, firstPrompt: chat.prompt }), updatedAt: chat.updatedAt } : null;
+        },
         wakeHost: chatWakeHost(this.runtime),
       },
       observe: (listener) => this.events.observe(listener),
@@ -3813,6 +3817,7 @@ export class Core {
           return name ? [name, name.split(/\s+/)[0] ?? name] : [];
         },
         approvals: () => this.journal.awaitingApproval(),
+        messages: () => this.meshCoordination.forYouMessages(),
       },
       query,
     );

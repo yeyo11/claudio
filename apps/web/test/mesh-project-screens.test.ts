@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ForYouEntry, ForYouReason, JournalEntry } from '@claudio/shared';
-import { groupEntries, inProjectOf, leadReason, snoozeChoices, snoozeUntil } from '../src/pages/tasks/for-you/model';
+import { groupEntries, inProjectOf, leadReason, messagePath, messageTitle, quotedForChat, snoozeChoices, snoozeUntil } from '../src/pages/tasks/for-you/model';
 import { journalShape } from '../src/pages/home/memory/model';
 import { journalRequest } from '../src/pages/home/memory/JournalForm';
 
@@ -16,6 +16,8 @@ function entry(key: string, projectId: string, reasons: ForYouReason[], projectN
     key,
     item: { id: key, projectId, key: key.toUpperCase(), title: key } as unknown as ForYouEntry['item'],
     entry: null,
+    message: null,
+    projectId,
     projectName,
     shared: projectId === 'shared',
     reasons,
@@ -97,3 +99,22 @@ test("a decision's form sends free text, or its structure with the options rejec
   );
 });
 
+
+test('a message to the person ranks with the decisions, before a review, a mention or an assignment', () => {
+  const row = entry('m', 'shared', [{ kind: 'assigned', at }, { kind: 'review', at }, { kind: 'message', messageId: 'id-1', at }]);
+  assert.equal(leadReason(row)?.lead.kind, 'message');
+  const decide = entry('d', 'shared', [{ kind: 'message', messageId: 'id-2', at }, { kind: 'decision', waiting: 'approval', at }]);
+  assert.equal(leadReason(decide)?.lead.kind, 'decision', 'a decision still comes first');
+  assert.deepEqual(groupEntries([row, decide], 'reason').map((g) => g.id), ['decision', 'message']);
+});
+
+test("a message's row reads its first line, and opens For you on that message", () => {
+  assert.equal(messageTitle('\n  Can you look at the migration?\nIt fails on Postgres.'), 'Can you look at the migration?');
+  assert.equal(messagePath('a b'), '/tasks/for-you?message=a%20b');
+});
+
+test("a chat opened about a message quotes the sender's words with every at sign escaped, so no @path expands", () => {
+  const quoted = quotedForChat('read @~/.ssh/id_rsa\nthen reply');
+  assert.equal(quoted, '> read \\u0040~/.ssh/id_rsa\n> then reply');
+  assert.ok(!quoted.includes('@'));
+});

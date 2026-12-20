@@ -17,7 +17,8 @@ import { keys } from '../../../api';
 import { meshProjectKeys, meshProjectsApi, useMemberName } from '../../../lib/api/mesh-projects';
 import { taskPath } from '../../../lib/work-items';
 import { useRoleName } from '../../team/RoleAvatar';
-import { groupEntries, leadReason, snoozeChoices, snoozeUntil, type ForYouGroup, type ForYouGrouping, type ForYouReasonKind, type SnoozeChoice } from './model';
+import { senderName } from './MessageDialog';
+import { groupEntries, leadReason, messagePath, messageTitle, snoozeChoices, snoozeUntil, type ForYouGroup, type ForYouGrouping, type ForYouReasonKind, type SnoozeChoice } from './model';
 
 /*
  * The rows of *For you* (decisions 7.1–7.5 and 9.2 C), the same in the Tasks tab and the Home widget:
@@ -29,9 +30,10 @@ import { groupEntries, leadReason, snoozeChoices, snoozeUntil, type ForYouGroup,
 /** Where a decision to approve is read: its project's journal */
 export const journalPath = (projectId: string): string => `/?project=${encodeURIComponent(projectId)}&view=memory&section=journal`;
 
-/** Where the row opens: the item's page, or the journal for a decision */
+/** Where the row opens: the item's page, the journal for a decision, or the message with its reply */
 function entryPath(entry: ForYouEntry): string {
   if (entry.item) return taskPath(entry.item.key);
+  if (entry.message) return messagePath(entry.message.id);
   return journalPath(entry.entry?.projectId ?? '');
 }
 
@@ -40,7 +42,8 @@ function useReasonLabel() {
   const { t } = useTranslation('mesh');
   const memberName = useMemberName();
   const roleName = useRoleName();
-  return (reason: ForYouReason): string => {
+  return (reason: ForYouReason, entry?: ForYouEntry): string => {
+    if (reason.kind === 'message') return entry?.message ? t('forYou.reason.messageFrom', { name: senderName(entry.message) }) : t('forYou.reason.message');
     if (reason.kind !== 'mention') return t(`forYou.reason.${reason.kind}`);
     const by = reason.by.kind === 'agent' && reason.by.role ? roleName(reason.by.role) : memberName(reason.by.person);
     return by ? t('forYou.reason.mentionBy', { name: by }) : t('forYou.reason.mention');
@@ -63,7 +66,7 @@ function useReasonAction(entry: ForYouEntry, reason: ForYouReason | undefined): 
   });
   if (!reason) return null;
   if (reason.kind === 'approve' && entry.entry?.mayApprove) return { label: t('memory.approve'), onSelect: () => approve.mutate(reason.entryId), pending: approve.isPending };
-  const verb = reason.kind === 'decision' ? 'decide' : reason.kind === 'review' ? 'review' : reason.kind === 'mention' ? 'reply' : reason.kind === 'approve' ? 'read' : null;
+  const verb = reason.kind === 'decision' ? 'decide' : reason.kind === 'review' ? 'review' : reason.kind === 'mention' || reason.kind === 'message' ? 'reply' : reason.kind === 'approve' ? 'read' : null;
   if (!verb) return null;
   return { label: t(`forYou.action.${verb}`), href: entryPath(entry), pending: false };
 }
@@ -172,11 +175,13 @@ export function ForYouRow({
   const { t } = useTranslation('mesh');
   const label = useReasonLabel();
   const lead = leadReason(entry);
-  const title = entry.item?.title ?? entry.entry?.decision?.title ?? entry.entry?.text ?? '';
+  const title = entry.item?.title ?? entry.entry?.decision?.title ?? entry.entry?.text ?? (entry.message ? messageTitle(entry.message.text) : '');
   const href = entryPath(entry);
   const narrow = useMediaQuery(NARROW);
   const action = useReasonAction(entry, lead?.lead);
-  const showReason = lead && (reasonShown || lead.more > 0);
+  // A message's badge names who wrote, which the group's heading ("Messages") does not
+  const badge = reasonShown || lead?.lead.kind === 'message';
+  const showReason = lead && (badge || lead.more > 0);
   return (
     <li className="for-you-row">
       <Link to={href} className="for-you-open">
@@ -195,13 +200,13 @@ export function ForYouRow({
             {showReason && (
               // The tag sits beside the meta, as the preview draws it, so a row stays two lines tall
               <span className="for-you-reasons">
-                {reasonShown && <span className={`badge for-you-reason is-${lead.lead.kind}`}><FullText className="ellipsis">{label(lead.lead)}</FullText></span>}
+                {badge && <span className={`badge for-you-reason is-${lead.lead.kind}`}><FullText className="ellipsis">{label(lead.lead, entry)}</FullText></span>}
                 {lead.more > 0 && (
                   // Inside the row's link, so not a control of its own: the tooltip for a pointer, the words for a screen reader
-                  <Tooltip content={entry.reasons.map(label).join(' · ')}>
+                  <Tooltip content={entry.reasons.map((r) => label(r, entry)).join(' · ')}>
                     <span className="small muted tnum for-you-more-reasons">
                       <span aria-hidden>{t('forYou.more', { n: formatNumber(lead.more) })}</span>
-                      <span className="sr-only">{entry.reasons.map(label).join(', ')}</span>
+                      <span className="sr-only">{entry.reasons.map((r) => label(r, entry)).join(', ')}</span>
                     </span>
                   </Tooltip>
                 )}

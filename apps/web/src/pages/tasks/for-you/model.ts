@@ -1,4 +1,4 @@
-import type { ForYouEntry, ForYouReason } from '@claudio/shared';
+import { FOR_YOU_MESSAGE_PARAM, forYouMessageHref, type ForYouEntry, type ForYouReason } from '@claudio/shared';
 
 /*
  * *For you*'s pure rules (docs/for-you-screen.md; decisions 7.2, 7.3, 7.4 and 9.2 C): which reason
@@ -7,8 +7,11 @@ import type { ForYouEntry, ForYouReason } from '@claudio/shared';
 
 export type ForYouReasonKind = ForYouReason['kind'];
 
-/** The order a person owes things in: a decision to approve, a decision, a review, a mention, an assignment (7.3 A) */
-export const REASON_PRIORITY: readonly ForYouReasonKind[] = ['approve', 'decision', 'review', 'mention', 'assigned'];
+/**
+ * The order a person owes things in: a decision to approve, a decision, a person who wrote to them, a
+ * review, a mention, an assignment (7.3 A). A message sits by the decisions: someone waits for an answer
+ */
+export const REASON_PRIORITY: readonly ForYouReasonKind[] = ['approve', 'decision', 'message', 'review', 'mention', 'assigned'];
 
 const rank = (kind: ForYouReasonKind): number => REASON_PRIORITY.indexOf(kind);
 
@@ -34,7 +37,7 @@ export interface ForYouGroup {
   entries: ForYouEntry[];
 }
 
-const projectIdOf = (entry: ForYouEntry): string => entry.item?.projectId ?? entry.entry?.projectId ?? '';
+const projectIdOf = (entry: ForYouEntry): string => entry.projectId;
 
 /**
  * The groups the list draws, in order, each newest first as the server sends them: by the lead
@@ -77,3 +80,25 @@ export function snoozeUntil(choice: SnoozeChoice, now: Date = new Date()): Date 
 /** The entries of one project, for a project's Home */
 export const inProjectOf = (entries: readonly ForYouEntry[], projectId: string | null): ForYouEntry[] =>
   projectId ? entries.filter((entry) => projectIdOf(entry) === projectId) : [...entries];
+
+/** The address parameter that opens a message of *For you*: the bell and the Home widget link to it */
+export const MESSAGE_PARAM = FOR_YOU_MESSAGE_PARAM;
+
+/** Where a message to the person opens: *For you*, with its dialog */
+export const messagePath = forYouMessageHref;
+
+/** The row's title for a message: its first line that says something */
+export const messageTitle = (text: string): string => text.split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+
+/**
+ * The first prompt of a chat opened about a message: the person's framing, then the sender's words
+ * quoted. Every `@` in their words is written `\u0040`, as Claudio writes any third-party text it
+ * hands the CLI, so sending it unread expands no `@path` (docs/decisions/escape-at-mentions.md).
+ */
+export function quotedForChat(text: string): string {
+  return text
+    .replaceAll('@', '\\u0040')
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n');
+}

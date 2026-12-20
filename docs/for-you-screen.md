@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T23:30:00Z
-updated_at: 2026-12-19T23:59:00Z
+updated_at: 2026-12-20T23:30:00Z
 tags:
     - mesh
     - for-you
@@ -11,7 +11,7 @@ tags:
 
 What waits for the person across every project, shared or not: what is assigned to them, what waits
 for their decision or review, what mentions them, and the proposed decisions of shared projects they
-may approve. The backend is `GET /for-you` ([mesh-shared-projects.md](mesh-shared-projects.md),
+may approve, and the messages members wrote to them rather than to a chat. The backend is `GET /for-you` ([mesh-shared-projects.md](mesh-shared-projects.md),
 "For you"); this page is the screen the owner chose in the mesh design round (decisions 7.1–7.5 and
 9.2 C of [design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)).
 
@@ -28,7 +28,7 @@ may approve. The backend is `GET /for-you` ([mesh-shared-projects.md](mesh-share
 ## A row (7.3 A, 7.4)
 
 The item's key, title, project (with "shared" for a shared one) and time; one reason, by a fixed
-priority (approve a decision › decide › review › mention › assigned), as an idle badge on the meta line, and "+n" for
+priority (approve a decision › decide › message › review › mention › assigned), as an idle badge on the meta line, and "+n" for
 the others with all of them in its tooltip (GitHub's notification reasons). The row opens the item, or
 the project's journal for a decision. Then:
 
@@ -54,13 +54,34 @@ list with no heading). The choice is `?group=` in the address. "Show more" raise
 Such an entry has `key: entry:<id>`, `item: null` and the `JournalEntry` in `entry`. Every other
 entry is a work item, `key: item:<id>`.
 
+## Messages (defect 1 of the run between two people)
+
+`message`: a member, or an agent of theirs, wrote to the person rather than to a chat
+([mesh-coordination.md](mesh-coordination.md#messages-to-a-person)). The entry has
+`key: message:<id>`, `item: null`, `entry: null` and the `SharedProjectMessage` in `message`; every
+entry now carries its `projectId`. The row's title is the message's first line and its badge
+"Ana wrote to you"; it opens `/tasks/for-you?message=<id>`, where `MessageDialog`
+(`for-you/MessageDialog.tsx`, a `Sheet` on a phone) shows:
+
+- the sender's words as written, apart on a rail, with their agent's name when an agent wrote it;
+- **Send reply** (the primary action): `POST /projects/:id/sharing/messages` to the sender's person,
+  to the same server For you reads; the row leaves at once;
+- **Open a chat about it**: a new chat in the project's directory, its first prompt "Ana wrote to me
+  in Board:" and her words quoted with every `@` escaped, which the person edits before sending.
+
+The bell's notification of a new message (kind `message`, "Ana wrote to you" or "Ana's agent backend
+wrote to you", its first 280 characters as the body) and its toast's Reply link to the same address,
+and so does the Home widget's row. `mesh.message` refreshes For you.
+
 ## Files and tests
 
 - `apps/web/src/pages/tasks/for-you/model.ts` (priority, groups, snooze times),
   `for-you/ForYouList.tsx` (rows and groups), `lib/api/mesh-projects.ts` (the reads, keyed under
   `mesh-projects`, refreshed by `workitem.*` and `journal.changed`).
-- `apps/web/test/mesh-project-screens.test.ts`; e2e `e2e/specs/for-you.spec.mjs`.
+- `apps/web/test/mesh-project-screens.test.ts`, `apps/web/test/notifications-text.test.ts`; e2e
+  `e2e/specs/for-you.spec.mjs`, and step 5 of `e2e/specs/mesh-agent-messages.spec.mjs` (a message
+  to the person in the bell and For you, answered with Reply).
 
 ## Related
 
-[[mesh-shared-projects.md]] · [[mesh-shared-memory.md]] · [[plans/mesh-screens-design-round.md]] · [[design-system.md]]
+[[mesh-shared-projects.md]] · [[mesh-coordination.md]] · [[mesh-shared-memory.md]] · [[plans/mesh-screens-design-round.md]] · [[design-system.md]]

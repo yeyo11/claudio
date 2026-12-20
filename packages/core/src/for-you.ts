@@ -1,4 +1,4 @@
-import type { ForYouEntry, ForYouPage, ForYouReason, ForYouSnooze, JournalEntry, WorkItem } from '@claudio/shared';
+import type { ForYouEntry, ForYouPage, ForYouReason, ForYouSnooze, JournalEntry, SharedProjectMessage, WorkItem } from '@claudio/shared';
 import type { Db } from './db.ts';
 import { isAssigned } from './intake.ts';
 import { actorOf, inList } from './work-item-rows.ts';
@@ -8,7 +8,8 @@ import type { WorkItemService } from './work-items.ts';
 /*
  * *For you* (plan §3.1, docs/mesh-shared-projects.md "For you"): across every project, shared or
  * not, what waits for the person: what is assigned to them, what waits for their decision or review,
- * and what mentions them, and the proposed decisions they may approve, each with its reasons, newest
+ * and what mentions them, the proposed decisions they may approve, and the messages members (or their
+ * agents) wrote to them rather than to a chat and they have not answered, each with its reasons, newest
  * first, a page at a time. Read from the rows every time: a shared project's rows are its projection,
  * so nothing here needs the mesh. A person may snooze an entry until a time (their own rows, by person).
  */
@@ -20,7 +21,7 @@ const MENTION_DAYS = 90;
 const NAME_MIN = 2;
 /** How far ahead an entry may be snoozed */
 export const SNOOZE_DAYS_MAX = 90;
-const KEY = /^(item|entry):[\w-]{1,128}$/;
+const KEY = /^(item|entry|message):[\w-]{1,128}$/;
 
 export interface ForYouOptions {
   db: Db;
@@ -34,6 +35,8 @@ export interface ForYouOptions {
   names(): string[];
   /** The proposed decisions and memory entries this person may approve now, across every project */
   approvals(): JournalEntry[];
+  /** The messages to this person without a chat that wait for an answer, across every shared project */
+  messages?(): Array<{ projectId: string; message: SharedProjectMessage }>;
 }
 
 /** `GET /for-you` */
@@ -59,7 +62,7 @@ export function forYou(opts: ForYouOptions, query: { limit?: unknown; cursor?: u
 export function snoozeForYou(opts: Pick<ForYouOptions, 'db' | 'person'>, body: unknown, now = Date.now()): { snooze: ForYouSnooze; created: boolean } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new WorkItemError('the body must be an object with key and until', 400);
   const { key, until } = body as { key?: unknown; until?: unknown };
-  if (typeof key !== 'string' || !KEY.test(key)) throw new WorkItemError('key must be item:<id> or entry:<id>, as an entry of For you names it', 400);
+  if (typeof key !== 'string' || !KEY.test(key)) throw new WorkItemError('key must be item:<id>, entry:<id> or message:<id>, as an entry of For you names it', 400);
   if (typeof until !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(until) || Number.isNaN(Date.parse(until))) throw new WorkItemError('until must be an ISO time', 400);
   const at = Date.parse(until);
   if (at <= now) throw new WorkItemError('until must be in the future', 400);
@@ -113,13 +116,49 @@ function allEntries(opts: ForYouOptions): ForYouEntry[] {
     const item = byId.get(itemId);
     if (!item) continue;
     const sorted = [...list].sort((a, b) => b.at.localeCompare(a.at));
-    out.push({ key: `item:${item.id}`, item, entry: null, projectName: opts.projectName(item.projectId) ?? '', shared: opts.isShared(item.projectId), reasons: sorted, at: sorted[0]?.at ?? item.updatedAt });
+    out.push({
+      key: `item:${item.id}`,
+      item,
+      entry: null,
+      message: null,
+      projectId: item.projectId,
+      projectName: opts.projectName(item.projectId) ?? '',
+      shared: opts.isShared(item.projectId),
+      reasons: sorted,
+      at: sorted[0]?.at ?? item.updatedAt,
+    });
   }
   // A proposed decision waits for this person's approval, in a project of Claudio that is still there
   for (const entry of opts.approvals()) {
     const projectName = opts.projectName(entry.projectId);
     if (projectName === null) continue;
-    out.push({ key: `entry:${entry.id}`, item: null, entry, projectName, shared: opts.isShared(entry.projectId), reasons: [{ kind: 'approve', entryId: entry.id, at: entry.createdAt }], at: entry.createdAt });
+    out.push({
+      key: `entry:${entry.id}`,
+      item: null,
+      entry,
+      message: null,
+      projectId: entry.projectId,
+      projectName,
+      shared: opts.isShared(entry.projectId),
+      reasons: [{ kind: 'approve', entryId: entry.id, at: entry.createdAt }],
+      at: entry.createdAt,
+    });
+  }
+  // A member wrote to this person, not to a chat of theirs, and nothing of theirs answered yet
+  for (const { projectId, message } of opts.messages?.() ?? []) {
+    const projectName = opts.projectName(projectId);
+    if (projectName === null) continue;
+    out.push({
+      key: `message:${message.id}`,
+      item: null,
+      entry: null,
+      message,
+      projectId,
+      projectName,
+      shared: true,
+      reasons: [{ kind: 'message', messageId: message.id, at: message.at }],
+      at: message.at,
+    });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }

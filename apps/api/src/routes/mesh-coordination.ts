@@ -12,6 +12,7 @@ import type {
   MeshSendResult,
   MeshWakePolicy,
   SharedProjectLive,
+  SharedProjectMessage,
   SharedProjectMessagesPage,
   SharedProjectPostsPage,
 } from '@claudio/shared';
@@ -98,6 +99,12 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
     '/projects/:id/sharing/messages',
     (req): Promise<SharedProjectMessagesPage> => mesh.messages(req.params.id, req.query),
   );
+
+  // The person's own words to another member, which wait in *For you* and the bell: never a chat's
+  app.post<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/messages', async (req, reply) => {
+    const sent: SharedProjectMessage = await mesh.sendAsPerson(req.params.id, req.body);
+    return reply.status(201).send(sent);
+  });
 
   app.put<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/wake', (req): Promise<MeshWakePolicy> => mesh.setWakePolicy(req.params.id, req.body));
 };

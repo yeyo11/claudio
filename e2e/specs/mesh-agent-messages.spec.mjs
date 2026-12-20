@@ -10,6 +10,9 @@
 //    as a card with the dashed rail, the sender's mark, their agent and the member word.
 // 4. A message Yeyo's chat sent says where it stands at the end of its head: queued with the device that
 //    is off, then delivered once it is on.
+// 5. An agent writes to Yeyo the person, not to a chat: the bell tells him and For you lists it with
+//    its sender; Reply sends his answer back to Rubén as a message to the person, and it leaves For you.
+//    Yeyo's chat sees which chats Ana has open, so an agent can address one with `toChat`.
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addPhantom, createPerson, invite, join as joinProject, meshPeerEnv, meshProjectOf, meshStore, phantom, repoPair, shareProject, until } from './mesh-shared.mjs';
@@ -22,6 +25,8 @@ export const timeout = 360_000;
 const FROM_RUBEN = 'I hold the parser until noon; tell me first.';
 const FROM_ANA = 'The schema is merged.';
 const SENT = 'Can you release it when the test ends?';
+const TO_PERSON = 'Yeyo, the parser is yours after lunch.';
+const REPLY = 'Thanks, I will take it at three.';
 
 /** The chat's transcript file, wherever the CLI's project directory puts it */
 function transcriptOf(configDir, chatId) {
@@ -133,4 +138,36 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   ruben.online(true);
   await tab.waitFor(`return document.querySelector('[data-testid=agent-msg-delivery]')?.dataset.state === 'delivered'`, { label: 'delivered once his device is on', timeout: 30_000 });
   check((await tab.eval(CARD(SENT))).head.includes('Delivered'), 'and it says so in a word');
+
+  // ---------- 5. a message to the person, in For you and the bell ----------
+  await tab.goto('/tasks/for-you', 1500);
+  const op = ruben.message(meshProject, { person: me.person }, TO_PERSON, { agent: 'backend' });
+  check(op, 'Rubén writes to Yeyo, to no chat');
+  await until(async () => (await yeyo.api.get('/for-you')).body?.entries?.some((e) => e.message?.text === TO_PERSON), 'the message in For you', 30_000);
+  await tab.waitFor(`return [...document.querySelectorAll('.for-you-row')].some((r) => r.innerText.includes(${JSON.stringify(TO_PERSON)}))`, { label: 'the row of the message', timeout: 30_000 });
+  const row = await tab.eval(`const r = [...document.querySelectorAll('.for-you-row')].find((n) => n.innerText.includes(${JSON.stringify(TO_PERSON)})); return r.innerText.replace(/\\s+/g, ' ')`);
+  check(row.includes('Rubén wrote to you'), `the row names who wrote (${row})`);
+  // The bell keeps it, and a message someone waits on breaks in as a toast with its own Reply
+  await tab.waitFor(`return document.body.innerText.includes("Rubén's agent backend wrote to you")`, { label: 'the notification of the message', timeout: 30_000 });
+  check(await tab.eval(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`), 'the bell counts it');
+  await tab.shot('mesh-for-you-message');
+  await tab.click('.for-you-row .for-you-action', 'Reply', 600);
+  await tab.waitFor(`return !!document.querySelector('.for-you-message-text')`, { label: 'the message opened with its reply' });
+  check((await tab.text('.for-you-message-text')).includes(TO_PERSON), "the dialog shows the sender's words");
+  check((await tab.text('.for-you-message-meta')).includes('backend'), "and their agent's name");
+  await tab.fill('.for-you-message textarea', REPLY);
+  await tab.shot('mesh-for-you-reply');
+  await tab.click('button.btn-primary', 'Send reply', 800);
+  const back = await until(async () => (await yeyo.api.get(`/projects/${pid}/sharing/messages`)).body?.messages?.find((m) => m.direction === 'out' && m.text === REPLY) ?? null, 'the reply in the log', 30_000);
+  check(back.to.person === ruben.person && back.by.chat === null, 'the reply goes to Rubén the person, from no chat');
+  await tab.waitFor(`return ![...document.querySelectorAll('.for-you-row')].some((r) => r.innerText.includes(${JSON.stringify(TO_PERSON)}))`, { label: 'the answered message leaves For you', timeout: 30_000 });
+
+  // ---------- 5b. whose chats an agent may address ----------
+  const presence = await until(async () => {
+    const view = (await yeyo.api.get(`/chats/${chat.id}/mesh/presence`)).body;
+    return view?.members?.find((m) => m.person === her.person)?.chats?.some((c) => c.chat === herChat.id) ? view : null;
+  }, "Ana's open chat in Yeyo's presence", 60_000);
+  const anaChats = presence.members.find((m) => m.person === her.person).chats;
+  check(anaChats.find((c) => c.chat === herChat.id)?.title.includes('Merge the schema'), `her chat is listed with its title (${JSON.stringify(anaChats)})`);
+  check(presence.members.find((m) => m.self)?.chats.some((c) => c.chat === chat.id), "Yeyo's own chat is listed for him");
 };

@@ -67,6 +67,7 @@
     "group": {
       "approve": "Aprobar",
       "decision": "Decidir",
+      "message": "Mensajes",
       "review": "Revisar",
       "mention": "Te mencionan",
       "assigned": "Asignadas"
@@ -74,6 +75,8 @@
     "reason": {
       "approve": "Aprobar decisión",
       "decision": "Decidir",
+      "message": "Te ha escrito",
+      "messageFrom": "{{name}} te ha escrito",
       "review": "Revisar",
       "mention": "Te mencionan",
       "mentionBy": "Te menciona {{name}}",
@@ -103,13 +106,26 @@
     "shared": "compartido",
     "more": "+{{n}}",
     "emptyTitle": "Nada te espera",
-    "emptyBody": "No hay decisiones, revisiones, menciones ni tareas asignadas esperando. Las nuevas aparecen aquí cuando llegan.",
+    "emptyBody": "No hay decisiones, revisiones, mensajes, menciones ni tareas asignadas esperando. Las nuevas aparecen aquí cuando llegan.",
     "emptyBodySnoozed_one": "No hay nada más. {{n}} cosa pospuesta vuelve cuando se cumpla su plazo.",
     "emptyBodySnoozed_other": "No hay nada más. {{n}} cosas pospuestas vuelven cuando se cumpla su plazo.",
     "showMore": "Mostrar más",
     "heroRunning_one": "Todo en marcha, <grad>{{n}} cosa te espera</grad>",
     "heroRunning_other": "Todo en marcha, <grad>{{n}} cosas te esperan</grad>",
-    "seeAll": "Ver todo"
+    "seeAll": "Ver todo",
+    "message": {
+      "title": "Mensaje de {{name}}",
+      "byPerson": "Para ti, no para un chat, en {{project}}",
+      "byAgent": "De su agente {{agent}}, para ti, en {{project}}",
+      "reply": "Tu respuesta",
+      "replyPlaceholder": "Responder a {{name}}",
+      "required": "Escribe una respuesta primero",
+      "send": "Enviar respuesta",
+      "sent": "Respuesta enviada a {{name}}",
+      "sendFailed": "No se ha podido enviar la respuesta",
+      "openChat": "Abrir un chat sobre él",
+      "chatPrompt": "{{name}} me ha escrito en {{project}}:\n\n{{quote}}\n\n"
+    }
   },
   "memory": {
     "toApprove": "Para aprobar",

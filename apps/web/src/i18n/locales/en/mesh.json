@@ -67,6 +67,7 @@
     "group": {
       "approve": "Approve",
       "decision": "Decide",
+      "message": "Messages",
       "review": "Review",
       "mention": "Mentioned",
       "assigned": "Assigned"
@@ -74,6 +75,8 @@
     "reason": {
       "approve": "Approve decision",
       "decision": "Decide",
+      "message": "Wrote to you",
+      "messageFrom": "{{name}} wrote to you",
       "review": "Review",
       "mention": "Mentions you",
       "mentionBy": "{{name}} mentions you",
@@ -103,13 +106,26 @@
     "shared": "shared",
     "more": "+{{n}}",
     "emptyTitle": "Nothing waits for you",
-    "emptyBody": "No decision, review, mention or assigned task is waiting. New ones show up here as they arrive.",
+    "emptyBody": "No decision, review, message, mention or assigned task is waiting. New ones show up here as they arrive.",
     "emptyBodySnoozed_one": "Nothing else waits. {{n}} snoozed thing comes back when its time is up.",
     "emptyBodySnoozed_other": "Nothing else waits. {{n}} snoozed things come back when their time is up.",
     "showMore": "Show more",
     "heroRunning_one": "All running, <grad>{{n}} thing waits for you</grad>",
     "heroRunning_other": "All running, <grad>{{n}} things wait for you</grad>",
-    "seeAll": "See all"
+    "seeAll": "See all",
+    "message": {
+      "title": "Message from {{name}}",
+      "byPerson": "To you, not to a chat, in {{project}}",
+      "byAgent": "From their agent {{agent}}, to you, in {{project}}",
+      "reply": "Your reply",
+      "replyPlaceholder": "Write back to {{name}}",
+      "required": "Write a reply first",
+      "send": "Send reply",
+      "sent": "Reply sent to {{name}}",
+      "sendFailed": "Could not send the reply",
+      "openChat": "Open a chat about it",
+      "chatPrompt": "{{name}} wrote to me in {{project}}:\n\n{{quote}}\n\n"
+    }
   },
   "memory": {
     "toApprove": "To approve",
