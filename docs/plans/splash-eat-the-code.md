@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-18T07:40:00Z
-updated_at: 2026-10-18T08:40:00Z
+updated_at: 2026-12-20T09:30:00Z
 tags:
     - plan
     - desktop
@@ -11,6 +11,9 @@ tags:
     - built
 ---
 # Plan: the "Eat the code" splash
+
+> Since 2026-12-20 it plays only in the desktop app, when opening it starts Claudio: the owner found it
+> a wait on the web, the PWA and every move between devices. What follows about the web is history.
 
 Every full load of Claudio opens on a four-second brand intro: the desktop window while its server
 starts, and the web page and the installed PWA while the bundle loads and the first screen renders. The logo's C, whose

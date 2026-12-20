@@ -147,8 +147,9 @@ the app up to date from then on. If you delete the source it does not come back 
 
 The window opens on a splash screen while the server starts: a 4 s brand intro in which the
 logo's C takes two bits of code from its cursor in two bites, settles, and the name is written out
-of the cursor ([plans/splash-eat-the-code.md](plans/splash-eat-the-code.md)). The intro always
-plays to its end and then fades; if the server is still starting, the finished logo stays. If it
+of the cursor ([plans/splash-eat-the-code.md](plans/splash-eat-the-code.md)). It plays to its
+end once, when opening the app is what starts Claudio; a window opened while it already runs, and a
+server that starts again, go straight to the app. If the server is still starting, the finished logo stays. If it
 cannot start, the window shows the reason with a **Restart** button and a link to the logs.
 
 ## The window, the tray and the taskbar

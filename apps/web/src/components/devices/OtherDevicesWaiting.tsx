@@ -5,13 +5,13 @@ import { Check, ChevronRight, X } from 'lucide-react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ICON_SM } from '@claudio/ui/components/icons';
-import { DeviceMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
 import { timeAgo } from '@claudio/ui/lib/format';
 import { activeDeviceId } from '@claudio/ui/lib/server-scope';
 import { devicesApi, devicesKeys, useDevicesNotifications } from '../../lib/api/devices';
 import { isEnrolled, useMeshStatus, useMyDevices } from '../../lib/api/me';
 import { deviceHref, hasOtherDevices } from '../../lib/devices-model';
+import { MyDeviceMark } from './MyDeviceMark';
 
 /** One request waiting on another of the person's devices, with what the bell shows of it */
 export interface OtherWaiting {
@@ -71,7 +71,7 @@ function OtherWaitingItem({ item }: { item: OtherWaiting }) {
   return (
     <li className="notif-device-item" data-testid="other-waiting" data-device={item.device} data-request={item.request.id}>
       <div className="notif-device-head">
-        <DeviceMark device={item.device} name={item.name} size={28} />
+        <MyDeviceMark device={item.device} name={item.name} size={28} />
         <span className="notif-text">
           <span className="notif-title" id={titleId}>
             {t('bell.asks', { chat: displayTitle(item.chat), device: item.name, tool: item.request.toolName })}

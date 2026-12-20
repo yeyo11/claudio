@@ -78,7 +78,8 @@ export default async ({ page, api, check, dirs, peers: { remote }, capture }) =>
     check(bar.includes(NAME) && bar.includes('Connected'), `the status bar names the remote and says it is connected (${bar})`);
     // The hub's selector stays, naming the remote, so the way back is one click; it only ever lists the
     // hub's own servers, and the Servers page is the hub's alone: one hop (owner, 2026-11-09)
-    check((await page.text(`${SELECTOR} .server-selector-name`)).trim() === NAME, 'inside the remote the selector names it');
+    // The name comes with the hub's own list, which may answer after the status bar's read
+    await page.waitFor(`return document.querySelector(${JSON.stringify(`${SELECTOR} .server-selector-name`)})?.textContent.trim() === ${JSON.stringify(NAME)}`, { label: 'inside the remote the selector names it' });
     check(await page.eval(`return !document.querySelector('.sidebar a[href$="/servers"]')`), 'inside the remote there is no Servers entry: one hop');
     check((await api.get('/servers')).body[0].lastUsedAt !== null, 'picking it recorded the use');
 

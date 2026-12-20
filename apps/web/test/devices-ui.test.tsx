@@ -5,14 +5,16 @@ import test, { afterEach } from 'node:test';
 import type { MenuGroup } from '@claudio/ui/components/controls/Menu';
 import type { MyDevice, MyDeviceListStatus, MyDeviceUpdate, MyDevicesUpdate } from '@claudio/shared';
 import { setActiveServer } from '@claudio/ui/lib/server-scope';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import i18n from '../src/i18n';
 import { switcherEntries } from '../src/components/devices/DeviceSwitcher';
-import { MissingDevices } from '../src/components/devices/DevicesLists';
+import { AllDevicesChats, MissingDevices } from '../src/components/devices/DevicesLists';
 import { codeWords } from '../src/components/devices/UpdateAll';
 import {
+  deviceGone,
   actingCount,
   compareVersions,
   deviceHref,
@@ -26,6 +28,7 @@ import {
   updateOrder,
   updateTarget,
 } from '../src/lib/devices-model';
+import { devicesKeys } from '../src/lib/api/devices';
 import { isHubOnly, mapRoute } from '../src/lib/server-routes';
 
 // The device switcher, the lists across devices and Update all my devices (docs/devices-ui.md): which
@@ -151,11 +154,13 @@ test('each device a view could not read gets a line: off with when it was seen, 
     ['Portátil', 'PC-Oficina', 'PC-Rati'],
   );
   const html = renderToStaticMarkup(
-    <TooltipProvider>
-      <MemoryRouter>
-        <MissingDevices devices={views} lastSeen={new Map([[OFF, Date.now() - 2 * 3600_000]])} />
-      </MemoryRouter>
-    </TooltipProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <MemoryRouter>
+          <MissingDevices devices={views} lastSeen={new Map([[OFF, Date.now() - 2 * 3600_000]])} />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
   );
   assert.match(html, /Portátil<\/span> is off · seen 2h ago/);
   assert.match(html, /PC-Oficina<\/span> runs a newer Claudio: update this device/);
@@ -205,4 +210,32 @@ test('every outcome has its words in both languages, for the dialog and for the 
     for (const kind of ['plan', 'outcome']) for (const key of keys) assert.ok(i18n.exists(`devices:update.${kind}.${key}`, { lng: lang }), `${lang} ${kind}.${key}`);
     assert.notEqual(tt('switcher.updateAll'), 'switcher.updateAll');
   }
+});
+
+test('a refusal that says the device is not there is told apart from one that says no', () => {
+  assert.equal(deviceGone({ code: 'forward.device-offline' }), true);
+  assert.equal(deviceGone({ code: 'forward.not-serving' }), true);
+  for (const error of [{ code: 'forward.device-forbidden' }, { code: 'forward.busy' }, new Error('x'), null]) assert.equal(deviceGone(error), false);
+});
+
+test('with a device that did not answer, an empty list does not claim there is nothing on any of them', () => {
+  const client = new QueryClient();
+  const status = (id: string, name: string, extra: Partial<MyDeviceListStatus>): MyDeviceListStatus => ({ device: id, name, self: false, status: 'ok', update: null, error: null, tookMs: 10, ...extra });
+  const draw = (devices: MyDeviceListStatus[]) => {
+    client.setQueryData(devicesKeys.chats, { items: [], devices });
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <AllDevicesChats />
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+  };
+  const self = status(SELF, 'PC-Yeyo', { self: true });
+  assert.match(draw([self]), /No chats on any of your devices/);
+  const some = draw([self, status(OFF, 'Portátil', { status: 'off', tookMs: null })]);
+  assert.match(some, /No chats on the devices that answered/);
+  assert.doesNotMatch(some, /on any of your devices/);
 });
