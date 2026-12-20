@@ -119,7 +119,7 @@ test('a property is named by its field and then the value it shows, the avatar l
     const field = i18n.t('workItem:fields.assignee');
     const html = render(
       <Value field={field}>
-        <AssigneeMark assignee={{ kind: 'role', role: 'developer' }} person="Ana" />
+        <AssigneeMark assignee={{ kind: 'role', role: 'developer' }} />
         <span>Developer</span>
       </Value>,
       lang,

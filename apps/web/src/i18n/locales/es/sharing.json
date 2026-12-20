@@ -43,7 +43,8 @@
     "starting": "arrancando",
     "noPersonTitle": "Crea primero tu persona",
     "noPersonBody": "Un proyecto se comparte de persona a persona. Crea la tuya, o vincula este dispositivo, en tu página Tú.",
-    "goToMe": "Ir a Tú"
+    "goToMe": "Ir a Tú",
+    "invitedExpired": "Invitación como {{role}} · ha caducado"
   },
   "rule": {
     "title": "Aprobación de decisiones",
@@ -56,8 +57,7 @@
       "people": "Algunas personas"
     },
     "whoWord": {
-      "members": "los miembros",
-      "owner": "el propietario"
+      "members": "los miembros"
     },
     "peopleLabel": "Quién aprueba además de ti",
     "approves": "{{name}} aprueba",
@@ -70,10 +70,16 @@
     "save": "Guardar la regla",
     "saving": "Guardando…",
     "saved": "Regla de aprobación guardada",
-    "sentence_one": "Aprueban {{who}}; con {{n}} aprobación una decisión obliga.",
-    "sentence_other": "Aprueban {{who}}; con {{n}} aprobaciones una decisión obliga.",
     "youApprove": "Tú apruebas decisiones aquí.",
-    "ownerSets": "Esta regla la pone {{owner}}."
+    "ownerSets": "Esta regla la pone {{owner}}.",
+    "you": "tú",
+    "readApprovers_one": "Aprueba {{who}}",
+    "readApprovers_other": "Aprueban {{who}}",
+    "readNeeded_one": "con {{n}} aprobación una decisión obliga.",
+    "readNeeded_other": "con {{n}} aprobaciones una decisión obliga.",
+    "readSentence": "{{approvers}}; {{needed}}",
+    "pickSomeone": "Elige al menos una persona, u otra forma de aprobar.",
+    "readYou": "Apruebas tú"
   },
   "invite": {
     "title": "Invitar a {{name}}",
@@ -154,7 +160,8 @@
       "joined": "Ya te has unido a este proyecto en este dispositivo.",
       "no-checkout": "Ningún proyecto de aquí es una copia de su repositorio ({{remote}}). Añade primero tu clon en Proyectos y vuelve a abrir la invitación.",
       "not-enrolled": "Crea primero tu persona en Tú."
-    }
+    },
+    "fromExpired": "De {{owner}} · entrarías como {{role}}"
   },
   "palette": {
     "join": "Unirse a {{name}}",
@@ -183,6 +190,27 @@
     "mesh-signature-denied": "Has rechazado la firma: no ha cambiado nada.",
     "mesh-signature-expired": "Nadie ha confirmado la firma a tiempo: no ha cambiado nada.",
     "not-shared": "Este proyecto no está compartido.",
-    "unread": "Este dispositivo todavía no ha leído el proyecto compartido: vuelve a intentarlo en un momento."
+    "unread": "Este dispositivo todavía no ha leído el proyecto compartido: vuelve a intentarlo en un momento.",
+    "mesh-bad-ticket": "Esta invitación no se puede leer: pide al propietario que te la vuelva a enviar.",
+    "mesh-bad-answer": "Tus dispositivos han respondido algo inesperado: no ha cambiado nada. Vuelve a intentarlo en un momento.",
+    "mesh-bad-remote": "Ese remoto no puede llevar el tablero compartido: compártelo a través de otro.",
+    "mesh-forbidden": "Tu rol en este proyecto compartido no te permite hacerlo.",
+    "forbidden": "Tu rol en este proyecto compartido no te permite hacerlo.",
+    "mesh-not-a-member": "Esa persona no es miembro de este proyecto.",
+    "mesh-ticket-expired": "Esta invitación ha caducado: pide otra al propietario.",
+    "mesh-not-invitee": "Esta invitación es para otra persona.",
+    "mesh-no-remote": "El repositorio de este proyecto no tiene remoto que lleve el tablero compartido: añade uno (upstream u origin) y vuelve a compartirlo.",
+    "no-such-remote": "El repositorio no tiene ningún remoto con ese nombre.",
+    "mesh-git-failed": "Git no ha podido llegar al remoto del proyecto: no ha cambiado nada. Vuelve a intentarlo cuando responda.",
+    "mesh-no-such-project": "Este dispositivo no conoce ese proyecto compartido.",
+    "no-such-project": "Este proyecto ya no existe aquí.",
+    "mesh-no-profile-key": "Este dispositivo aún no ha recibido tu perfil: vuelve a intentarlo en un momento.",
+    "mesh-signature-failed": "La firma ha fallado: no ha cambiado nada.",
+    "mesh-too-many-pending": "Hay demasiadas firmas esperando tu confirmación: responde antes a esas.",
+    "mesh-wrong-wrap-key": "Este dispositivo no ha podido abrir tu clave personal: no ha cambiado nada.",
+    "mesh-timeout": "Tus dispositivos han tardado demasiado en responder: no ha cambiado nada. Vuelve a intentarlo en un momento.",
+    "bad-request": "Algo de la petición no era válido: no ha cambiado nada.",
+    "fallback": "No ha funcionado y no ha cambiado nada: vuelve a intentarlo en un momento.",
+    "from-agent": "Esto solo lo firmas tú con tu clave personal, nunca un agente: no ha cambiado nada. Hazlo tú en Claudio."
   }
 }

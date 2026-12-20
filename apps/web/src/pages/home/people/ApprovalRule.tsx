@@ -11,7 +11,18 @@ import { Segmented, Skeleton } from '@claudio/ui/components/ui';
 import { formatList, formatNumber } from '@claudio/ui/lib/format';
 import { meshProjectKeys } from '../../../lib/api/mesh-projects';
 import { sharingApi, sharingKeys, useSharingApproval } from '../../../lib/api/sharing';
-import { approversOf, MAX_REQUIRED, sharingErrorWords } from '../../sharing/codes';
+import type { TFunction } from 'i18next';
+import { approversOf, MAX_REQUIRED, sharingRefusal } from '../../sharing/codes';
+
+/** A button's words that change while it works, in one width: the other label holds the space unseen */
+export function StableLabel({ shown, other }: { shown: string; other: string }) {
+  return (
+    <span className="people-stable-label">
+      <span>{shown}</span>
+      <span aria-hidden>{other}</span>
+    </span>
+  );
+}
 
 /*
  * "Aprobación de decisiones" (decision 9.5 C): who approves a decision or a memory entry of the shared
@@ -22,7 +33,7 @@ import { approversOf, MAX_REQUIRED, sharingErrorWords } from '../../sharing/code
 const sameRule = (a: SharedProjectApprovalRule, b: SharedProjectApprovalRule) =>
   a.approvers === b.approvers && a.required === b.required && a.people.length === b.people.length && a.people.every((p) => b.people.includes(p));
 
-export function ApprovalRuleCard({ project, shared }: { project: Project; shared: SharedProject }) {
+export function ApprovalRuleCard({ project, shared, holdsKey }: { project: Project; shared: SharedProject; holdsKey: boolean }) {
   const { t } = useTranslation('sharing');
   const approval = useSharingApproval(project.id, true);
   if (approval.isPending) return <Skeleton rows={2} height={18} />;
@@ -36,22 +47,47 @@ export function ApprovalRuleCard({ project, shared }: { project: Project; shared
           <span className="people-rule-waiting tnum">{t('rule.waiting', { count: approval.data.proposed, n: formatNumber(approval.data.proposed) })}</span>
         )}
       </div>
-      {shared.role === 'owner' ? <RuleEditor project={project} shared={shared} rule={rule} /> : <RuleReader shared={shared} rule={rule} mayApprove={approval.data.mayApprove} />}
+      {/* A device without the person key cannot sign the rule: the owner reads it, and where to change it */}
+      {shared.role === 'owner' && holdsKey ? (
+        <RuleEditor project={project} shared={shared} rule={rule} />
+      ) : (
+        <RuleReader
+          shared={shared}
+          rule={rule}
+          why={shared.role === 'owner' ? t('people.needsKey') : approval.data.mayApprove ? t('rule.youApprove') : t('rule.ownerSets', { owner: shared.ownerName })}
+        />
+      )}
     </section>
   );
 }
 
-/** What the rule says, in a sentence, for whoever cannot change it */
-function RuleReader({ shared, rule, mayApprove }: { shared: SharedProject; rule: SharedProjectApprovalRule; mayApprove: boolean }) {
+/**
+ * The rule in one sentence, for whoever cannot change it: "Aprueba Yeyo; con 1 aprobación una decisión
+ * obliga." The approvers are named (the person reading as "tú"), and the verb agrees with how many.
+ */
+export function ruleSentence(t: TFunction<'sharing'>, rule: SharedProjectApprovalRule, shared: SharedProject): string {
+  const approvers = approversOf(rule, shared.members, shared.owner);
+  const needed = t('rule.readNeeded', { count: rule.required, n: formatNumber(rule.required) });
+  const only = approvers.length === 1 ? approvers[0] : undefined;
+  if (rule.approvers !== 'members' && only?.me) return t('rule.readSentence', { approvers: t('rule.readYou'), needed });
+  const who = rule.approvers === 'members' ? t('rule.whoWord.members') : formatList([...approvers].sort((a, b) => Number(a.me) - Number(b.me)).map((m) => (m.me ? t('rule.you') : m.name)));
+  // "los miembros" is a plural word, whoever they are now
+  const one = rule.approvers !== 'members' && only !== undefined;
+  return t('rule.readSentence', { approvers: t('rule.readApprovers', { who, count: one ? 1 : 2 }), needed });
+}
+
+function RuleReader({ shared, rule, why }: { shared: SharedProject; rule: SharedProjectApprovalRule; why: string }) {
   const { t } = useTranslation('sharing');
-  const who = rule.approvers === 'people' ? formatList(approversOf(rule, shared.members, shared.owner).map((m) => m.name)) : t(`rule.whoWord.${rule.approvers}`);
   return (
     <div className="people-rule-read" data-testid="people-rule-read">
-      <p className="people-rule-sentence">{t('rule.sentence', { who, count: rule.required, n: formatNumber(rule.required) })}</p>
-      <p className="small muted">{mayApprove ? t('rule.youApprove') : t('rule.ownerSets', { owner: shared.ownerName })}</p>
+      <p className="people-rule-sentence">{ruleSentence(t, rule, shared)}</p>
+      <p className="small muted">{why}</p>
     </div>
   );
 }
+
+/** "Some people" with nobody chosen is no rule at all: the server would refuse it */
+export const ruleReady = (rule: SharedProjectApprovalRule): boolean => rule.approvers !== 'people' || rule.people.length > 0;
 
 function RuleEditor({ project, shared, rule }: { project: Project; shared: SharedProject; rule: SharedProjectApprovalRule }) {
   const { t } = useTranslation('sharing');
@@ -73,7 +109,7 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
   const others = shared.members.filter((m) => m.role === 'member' && m.person !== shared.owner);
   const unmeetable = draft.required > approvers.length;
   const dirty = !sameRule(draft, rule);
-  const problem = save.error ? (sharingErrorWords(t, save.error) ?? save.error.message) : null;
+  const problem = save.error ? sharingRefusal(t, save.error) : null;
   return (
     <div className="people-rule-edit">
       <div className="people-rule-field">
@@ -117,12 +153,19 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
           onChange={(value) => setDraft((d) => ({ ...d, required: Math.min(MAX_REQUIRED, Math.max(1, Math.round(value ?? 1))) }))}
         />
       </div>
-      <p className={`people-problem ${unmeetable ? 'tone-warn' : 'is-empty'}`} role={unmeetable ? 'status' : undefined} data-testid="people-rule-unmeetable">
-        {unmeetable && (
+      <p className={`people-problem ${unmeetable || !ruleReady(draft) ? 'tone-warn' : 'is-empty'}`} role={unmeetable || !ruleReady(draft) ? 'status' : undefined} data-testid="people-rule-unmeetable">
+        {!ruleReady(draft) ? (
           <>
             <TriangleAlert {...ICON_SM} aria-hidden />
-            {t('rule.unmeetable', { count: approvers.length, n: formatNumber(approvers.length) })}
+            {t('rule.pickSomeone')}
           </>
+        ) : (
+          unmeetable && (
+            <>
+              <TriangleAlert {...ICON_SM} aria-hidden />
+              {t('rule.unmeetable', { count: approvers.length, n: formatNumber(approvers.length) })}
+            </>
+          )
         )}
       </p>
       {problem && (
@@ -131,8 +174,8 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
         </p>
       )}
       <div className="people-rule-actions">
-        <button type="button" className="btn btn-small" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="people-rule-save">
-          {save.isPending ? t('rule.saving') : t('rule.save')}
+        <button type="button" className="btn btn-small" disabled={!dirty || !ruleReady(draft) || save.isPending} onClick={() => save.mutate()} data-testid="people-rule-save">
+          <StableLabel shown={save.isPending ? t('rule.saving') : t('rule.save')} other={save.isPending ? t('rule.save') : t('rule.saving')} />
         </button>
       </div>
     </div>

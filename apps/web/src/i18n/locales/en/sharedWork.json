@@ -52,6 +52,25 @@
       "nobody": "A new task arrives with nobody assigned.",
       "creator": "A new task arrives assigned to whoever creates it.",
       "people": "A new task arrives assigned to the people you choose."
+    },
+    "pickSomeone": "Choose at least one person for “Some people”.",
+    "read": {
+      "you": "you",
+      "youObject": "you",
+      "create": {
+        "members": "Members create tasks",
+        "owner": "Only {{owner}} creates tasks",
+        "you": "Only you create tasks",
+        "people": "{{names}} create tasks"
+      },
+      "arrival": {
+        "nobody": "a new one arrives with nobody assigned",
+        "creator": "a new one arrives assigned to whoever creates it",
+        "people": "a new one arrives assigned to {{names}}"
+      },
+      "sentence": "{{create}}, and {{arrival}}.",
+      "agents": "Members' agents can create them too.",
+      "noAgents": "Members' agents do not create them."
     }
   },
   "errors": {
@@ -84,14 +103,15 @@
       "meshOff": "Your devices are not available: this shared board cannot change until they are."
     },
     "filter": "Shared with others",
-    "youObject": "you"
+    "youObject": "you",
+    "theOwner": "the owner"
   },
   "trackers": {
     "title": "Tracker sync",
     "nobody": "Nobody syncs it",
     "syncs": "Synced by",
     "thisDevice": "this device",
-    "since": "since {{when}}",
+    "since": "for {{duration}}",
     "stale": "not heard from in {{count}} h",
     "staleNever": "not heard from",
     "rateLimited_one": "{{count}} issue waits: the call limit was reached this hour.",
@@ -103,7 +123,11 @@
   "chips": {
     "forbidden": "not synced: outside {{name}}'s scope",
     "forbiddenNobody": "not synced: outside the sync's scope",
-    "rateLimited": "call limit"
+    "rateLimited": "call limit",
+    "forbiddenYou": "not synced: outside your scope",
+    "forbiddenWhy": "{{name}} syncs {{tracker}}, and this issue is outside their scope: Claudio does not write to it, and nothing failed.",
+    "forbiddenWhyYou": "You sync {{tracker}}, and this issue is outside your scope: Claudio does not write to it, and nothing failed.",
+    "rateLimitedWhy": "The account that syncs {{tracker}} reached its call limit for this hour: the write waits for the next one."
   },
   "refused": {
     "title": "{{name}} syncs this project from {{device}}",

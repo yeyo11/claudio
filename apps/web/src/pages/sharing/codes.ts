@@ -117,16 +117,56 @@ const KNOWN = [
   'mesh-unavailable',
   'mesh-signature-denied',
   'mesh-signature-expired',
+  'mesh-signature-failed',
+  'mesh-too-many-pending',
+  'mesh-wrong-wrap-key',
+  'mesh-no-profile-key',
+  'mesh-bad-ticket',
+  'mesh-bad-answer',
+  'mesh-bad-remote',
+  'mesh-forbidden',
+  'mesh-not-a-member',
+  'mesh-ticket-expired',
+  'mesh-not-invitee',
+  'mesh-no-remote',
+  'mesh-git-failed',
+  'mesh-no-such-project',
+  'mesh-timeout',
+  'from-agent',
+  'no-such-remote',
+  'no-such-project',
+  'forbidden',
+  'bad-request',
   'not-shared',
   'unread',
 ] as const;
 type Known = (typeof KNOWN)[number];
 const isKnown = (code: string): code is Known => (KNOWN as readonly string[]).includes(code);
 
+/**
+ * The code of a refusal of the mesh's routes. A write a viewer or a removed member makes may be
+ * refused without a code of its own, and a route the mesh does not serve now answers 503.
+ */
+export function refusalCode(error: unknown): string | null {
+  if (!(error instanceof ApiRequestError)) return null;
+  if (error.code) return error.code;
+  if (error.status === 403) return 'forbidden';
+  if (error.status === 503) return 'mesh-unavailable';
+  return null;
+}
+
 /** A refusal of the sharing routes in the person's words, or null for one this screen does not know */
 export function sharingErrorWords(t: TFunction<'sharing'>, error: unknown): string | null {
-  if (!(error instanceof ApiRequestError) || !error.code) return null;
-  return isKnown(error.code) ? t(`errors.${error.code}`) : null;
+  const code = refusalCode(error);
+  return code && isKnown(code) ? t(`errors.${code}`) : null;
+}
+
+/**
+ * A refusal of the mesh's routes, always in the person's words: the code's sentence, or a translated
+ * one saying nothing changed. The core's message is English and for the log, never for the screen.
+ */
+export function sharingRefusal(t: TFunction<'sharing'>, error: unknown): string {
+  return sharingErrorWords(t, error) ?? t('errors.fallback');
 }
 
 /** A ticket that cannot be used, before joining is even tried: it says so instead of a Join button */
@@ -141,7 +181,8 @@ export function ticketProblem(ticket: { forMe: boolean | null; expired: boolean;
   return null;
 }
 
-/** Whole days until a moment, at least one while it has not passed: "caduca en 6 días" */
+/** Whole days until a moment, at least one while it has not passed ("caduca en 6 días"), and 0 once it has */
 export function daysUntil(at: string, now: number = Date.now()): number {
-  return Math.max(1, Math.ceil((new Date(at).getTime() - now) / 86_400_000));
+  const left = new Date(at).getTime() - now;
+  return left <= 0 ? 0 : Math.max(1, Math.ceil(left / 86_400_000));
 }

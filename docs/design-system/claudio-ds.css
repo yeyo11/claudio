@@ -3240,6 +3240,14 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .shared-tracker-row + .shared-tracker-row { border-top: 1px solid var(--line); }
 .shared-tracker-stale { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); }
 .shared-rate-line { display: flex; gap: 8px; color: var(--warn); font-size: var(--fs-small); }
+/* The owner's intake policy as a member, or an owner without the person key, reads it: one sentence, then who sets it */
+.shared-policy-read { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* A work item's field as words where the project takes no writes now: the value, nothing to press */
+.workitem-static { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; color: var(--fg); }
+/* Every assignee of an item: the marks overlapped, every name after them */
+.workitem-assignee-marks { display: inline-flex; align-items: center; flex: none; }
+.workitem-assignee-marks > * + * { margin-inline-start: -5px; }
+.workitem-assignee-names { min-width: 0; overflow-wrap: anywhere; }
 .iss-sync.is-neutral { color: var(--fg-2); }
 .iss-sync.is-warn { color: var(--warn); }
 
@@ -3254,7 +3262,11 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .people-problem.tone-warn { color: var(--warn); }
 .people-problem.tone-bad { color: var(--bad); }
 .people-rule-waiting { color: var(--idle); font-size: var(--fs-small); }
-.people-ticket-text { max-height: 168px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: var(--r); background: var(--bg-1); overflow-wrap: anywhere; user-select: all; }
+.people-ticket-text { margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--bg-1); overflow-wrap: anywhere; user-select: all; }
+/* A button whose words change while it works keeps one width: the label not said holds its space unseen */
+.people-stable-label { display: inline-grid; }
+.people-stable-label > * { grid-area: 1 / 1; }
+.people-stable-label > [aria-hidden] { visibility: hidden; }
 .join-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 680px; }
 .join-figure-value { font-size: var(--fs-title); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
 

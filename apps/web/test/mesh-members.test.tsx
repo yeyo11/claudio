@@ -15,7 +15,9 @@ import i18n from '../src/i18n';
 import { meKeys } from '../src/lib/api/me';
 import { sharingKeys } from '../src/lib/api/sharing';
 import { ProjectPeople } from '../src/pages/home/people/People';
-import { approversOf, decodeRequest, encodeRequest, isPersonId, listedMembers, REQUEST_PREFIX, sharingErrorWords, ticketIn, ticketProblem } from '../src/pages/sharing/codes';
+import { approversOf, daysUntil, decodeRequest, encodeRequest, isPersonId, listedMembers, REQUEST_PREFIX, sharingErrorWords, sharingRefusal, ticketIn, ticketProblem } from '../src/pages/sharing/codes';
+import { ruleReady, ruleSentence } from '../src/pages/home/people/ApprovalRule';
+import { sharedErrorWords } from '../src/pages/home/sharing/words';
 
 // The members of a shared project (docs/mesh-members-screen.md): the request code, recognising an
 // invite, who is listed, what each person sees of the People tab, and the words of every refusal. The
@@ -154,4 +156,64 @@ test('every refusal of sharing and joining has words in both languages, and an u
     assert.equal(sharingErrorWords(t, error('something-new')), null);
   }
   await i18n.changeLanguage('en');
+});
+
+test('a refusal is never the core’s English: the daemon’s codes have words, and anything else a translated fallback', async () => {
+  const error = (code: string | undefined, status = 409) => new ApiRequestError('raw server words', status, undefined, code);
+  for (const lang of ['en', 'es']) {
+    const t = i18n.getFixedT(lang, 'sharing');
+    for (const code of ['mesh-no-person-key', 'mesh-signature-denied', 'mesh-signature-expired', 'mesh-signature-failed', 'mesh-bad-ticket', 'mesh-bad-answer', 'mesh-timeout', 'mesh-forbidden', 'mesh-git-failed', 'mesh-ticket-expired', 'no-such-remote', 'forbidden', 'bad-request']) {
+      const words = sharingErrorWords(t, error(code));
+      assert.ok(words && !words.includes('raw server words'), `${lang} ${code}`);
+    }
+    assert.ok(!sharingRefusal(t, error('something-new')).includes('raw server words'));
+    assert.equal(sharingRefusal(t, error('something-new')), t('errors.fallback'));
+    assert.equal(sharingRefusal(t, new Error('socket hang up')), t('errors.fallback'));
+    assert.equal(sharingRefusal(t, error(undefined, 403)), t('errors.forbidden'));
+    // The board's and the Compartir tab's own words, then the members' routes', then the fallback
+    const tw = i18n.getFixedT(lang, 'sharedWork');
+    assert.equal(sharedErrorWords(tw, t, error('not-sync-owner')), tw('errors.not-sync-owner'));
+    assert.equal(sharedErrorWords(tw, t, error('mesh-no-person-key')), t('errors.mesh-no-person-key'));
+    assert.equal(sharedErrorWords(tw, t, error('weird')), t('errors.fallback'));
+  }
+});
+
+test('the rule in a sentence names the owner, the reader as tú, and the verb agrees (8)', async () => {
+  await i18n.changeLanguage('es');
+  const t = i18n.getFixedT('es', 'sharing');
+  const anas = shared({ role: 'member', owner: ANA, ownerName: 'Ana', members: members.map((m) => ({ ...m, me: m.person === MARTA })) });
+  assert.match(ruleSentence(t, { approvers: 'owner', people: [], required: 1 }, anas), /^Aprueba Ana; con 1 aprobación una decisión obliga\.$/);
+  assert.doesNotMatch(ruleSentence(t, { approvers: 'owner', people: [], required: 1 }, anas), /propietario/);
+  assert.match(ruleSentence(t, { approvers: 'members', people: [], required: 2 }, shared()), /^Aprueban los miembros; con 2 aprobaciones/);
+  const mine = shared({ members: members.map((m) => ({ ...m, me: m.person === ANA })) });
+  assert.match(ruleSentence(t, { approvers: 'people', people: [ANA], required: 1 }, mine), /^Aprueban Yeyo (y|and) tú;/);
+  assert.match(ruleSentence(t, { approvers: 'owner', people: [], required: 1 }, shared()), /^Apruebas tú;/);
+  await i18n.changeLanguage('en');
+});
+
+test('the owner on a device without the person key reads the rule and why, with no control that would fail (B5)', async () => {
+  const html = await tab(status({ identity: { ...status().identity!, holdsPersonKey: false } }), [shared()]);
+  assert.match(html, /data-testid="people-rule-read"/);
+  assert.ok(!html.includes('people-rule-save'));
+  assert.match(html, /does not hold your personal key/);
+  assert.match(html, /aria-disabled="true"[^>]*data-testid="people-invite"/);
+});
+
+test('"Some people" with nobody chosen is no rule: Save waits for a person', () => {
+  assert.equal(ruleReady({ approvers: 'people', people: [], required: 1 }), false);
+  assert.equal(ruleReady({ approvers: 'people', people: [ANA], required: 1 }), true);
+  assert.equal(ruleReady({ approvers: 'owner', people: [], required: 1 }), true);
+});
+
+test('the owner’s row says Owner once, at the end (13)', async () => {
+  const html = await tab(status(), [shared()]);
+  const row = html.slice(html.indexOf(`data-person="${ME}"`), html.indexOf('</li>', html.indexOf(`data-person="${ME}"`)));
+  assert.equal(row.match(/Owner/g)?.length, 1);
+});
+
+test('an invite past its date has no days left: 0, never "1 day" above "expired" (7)', () => {
+  const now = Date.parse('2026-12-12T10:00:00Z');
+  assert.equal(daysUntil('2026-12-12T09:00:00Z', now), 0);
+  assert.equal(daysUntil('2026-12-12T11:00:00Z', now), 1);
+  assert.equal(daysUntil('2026-12-15T10:00:00Z', now), 3);
 });

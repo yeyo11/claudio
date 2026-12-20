@@ -2,7 +2,7 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { SharedProject, SharedProjectIntake, SharedProjectLive, SharedTrackerSync, TrackerSyncOwner, WorkItem } from '@claudio/shared';
+import type { MeshStatus, SharedProject, SharedProjectIntake, SharedProjectLive, SharedTrackerSync, TrackerSyncOwner, WorkItem } from '@claudio/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -12,12 +12,13 @@ import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { ToastProvider } from '@claudio/ui/components/Toast';
 import i18n from '../src/i18n';
 import { keys } from '../src/api';
+import { meKeys } from '../src/lib/api/me';
 import { sharingKeys } from '../src/lib/api/sharing';
 import { apiFilter, filtersFromSearch, filtersToSearch } from '../src/lib/work-items';
-import { draftReady, intakeRequest, IntakePolicySection, MyIntakeFields } from '../src/pages/home/sharing/Intake';
+import { draftReady, intakeRequest, IntakePolicySection, MyIntakeFields, policyReady } from '../src/pages/home/sharing/Intake';
 import { RateLimitLine, TrackerOwnerRow } from '../src/pages/home/sharing/ShareTab';
 import { SharedSyncMark } from '../src/pages/tasks/item/Issues';
-import { BoardPresence, claimsOf, ClaimLines, SharedAssignees, SharedBoardProvider, SharedReadOnly, type SharedBoard } from '../src/pages/tasks/board/shared';
+import { BoardPresence, claimsOf, ClaimLines, readOnlyWhy, SharedAssignees, SharedBoardProvider, SharedReadOnly, type ReadOnlyWhy, type SharedBoard } from '../src/pages/tasks/board/shared';
 import { CardContext } from '../src/pages/tasks/board/WorkItemCard';
 
 // A shared project's board, its Compartir tab and tracker sync ownership (docs/mesh-shared-board.md):
@@ -82,6 +83,7 @@ const board = (project: SharedProject = shared(), state: SharedProjectLive | nul
   projects: new Map([[project.projectId, project]]),
   live: new Map(state ? [[state.projectId, state]] : []),
   running,
+  readOnly: new Map(readOnlyWhy(project, running, true) ? [[project.projectId, readOnlyWhy(project, running, true) as ReadOnlyWhy]] : []),
 });
 
 const item = (extra: Partial<WorkItem> = {}): Pick<WorkItem, 'id' | 'sharedId' | 'projectId' | 'assignees' | 'type' | 'epic' | 'labels'> => ({
@@ -203,20 +205,70 @@ const intake: SharedProjectIntake = {
   mayCreate: true,
 };
 
-test("the intake policy is the owner's: a member reads it with who changes it, and cannot save it (6.4 A)", () => {
-  const seed = (client: QueryClient) => client.setQueryData(sharingKeys.intake('p1'), intake);
-  const member = wrap(<IntakePolicySection shared={shared({ role: 'member', owner: ANA, ownerName: 'Ana' })} />, seed);
+const meStatus = (holdsPersonKey = true): MeshStatus => ({
+  availability: 'running',
+  unavailable: null,
+  identity: { state: 'enrolled', deviceId: 'e'.repeat(64), deviceName: 'PC-Yeyo', person: ME, personName: 'Yeyo', holdsPersonKey, holdsProfileKey: true, addrs: [], relay: null, qr: null, enrol: { state: 'idle' } },
+  keysMissing: false,
+  loadError: null,
+});
+const seedIntake =
+  (policy: Partial<SharedProjectIntake['policy']> = {}, holdsKey = true) =>
+  (client: QueryClient) => {
+    client.setQueryData(sharingKeys.intake('p1'), { ...intake, policy: { ...intake.policy, ...policy } });
+    client.setQueryData(meKeys.status, meStatus(holdsKey));
+  };
+// Ana owns it; the person here (Yeyo) is a member
+const anasProject = () =>
+  shared({
+    role: 'member',
+    owner: ANA,
+    ownerName: 'Ana',
+    members: shared().members.map((m) => (m.person === ME ? { ...m, role: 'member' as const } : m.person === ANA ? { ...m, role: 'owner' as const } : m)),
+  });
+
+test("the intake policy is the owner's: a member reads it as one sentence with who changes it, never as their own controls (6.4 A)", () => {
+  const member = wrap(<IntakePolicySection shared={anasProject()} />, seedIntake());
+  assert.match(text(member), /Crean tareas los miembros, y una nueva llega asignada a quien la crea\. Los agentes de los miembros también pueden crearlas\./);
   assert.match(text(member), /Solo la cambia Ana, la persona propietaria/);
   assert.doesNotMatch(member, /data-testid="shared-policy-save"/);
-  const owner = wrap(<IntakePolicySection shared={shared()} />, seed);
+  assert.doesNotMatch(member, /role="radiogroup"|role="switch"/, 'no disabled control to read as the reader’s own');
+  assert.doesNotMatch(text(member), /Solo yo|Tú y las personas que elijas/);
+  const owner = wrap(<IntakePolicySection shared={shared()} />, seedIntake());
   assert.match(owner, /data-testid="shared-policy-save"/);
   assert.match(text(owner), /Quién puede crear tareas/);
   assert.match(text(owner), /Los agentes de los miembros también pueden crear/);
 });
 
+test("a member's sentence names the owner and the people chosen, the reader as tú", () => {
+  const only = text(wrap(<IntakePolicySection shared={anasProject()} />, seedIntake({ create: 'owner', agents: false, arrival: 'nobody' })));
+  assert.match(only, /Solo crea tareas Ana, y una nueva llega sin nadie asignado\. Los agentes de los miembros no las crean\./);
+  const some = text(wrap(<IntakePolicySection shared={anasProject()} />, seedIntake({ create: 'people', creators: [ME], arrival: 'people', arrivalPeople: [ME, MARTA] })));
+  assert.match(some, /Crean tareas Ana (y|and) tú, y una nueva llega asignada a Marta (y|and) ti\./);
+});
+
+test('the owner on a device without the person key reads the policy and where to change it, with nothing to save (B5)', () => {
+  const html = wrap(<IntakePolicySection shared={shared()} />, seedIntake({}, false));
+  assert.doesNotMatch(html, /data-testid="shared-policy-save"/);
+  assert.match(text(html), /Este dispositivo no tiene tu clave personal/);
+  assert.match(text(html), /Crean tareas los miembros/);
+});
+
+test('"Algunas personas" with nobody chosen keeps Guardar disabled and says why; a viewer is never offered', () => {
+  const html = wrap(<IntakePolicySection shared={shared()} />, seedIntake({ create: 'people', creators: [] }));
+  assert.match(html, /data-testid="shared-policy-pick"/);
+  assert.match(html, /disabled=""[^>]*data-testid="shared-policy-save"|data-testid="shared-policy-save"[^>]*disabled=""/);
+  assert.equal(policyReady({ ...intake.policy, create: 'people', creators: [] }), false);
+  assert.equal(policyReady({ ...intake.policy, create: 'people', creators: [ANA] }), true);
+  assert.equal(policyReady({ ...intake.policy, arrival: 'people', arrivalPeople: [] }), false);
+  const chips = text(html);
+  assert.match(chips, /Ana/);
+  assert.match(chips, /Marta/);
+  assert.doesNotMatch(chips, /Rubén/, 'Rubén only reads: he cannot create tasks');
+});
+
 test('each choice of the intake says what it does, and changes with the choice', () => {
-  const policy = (create: SharedProjectIntake['policy']['create']) =>
-    text(wrap(<IntakePolicySection shared={shared()} />, (client) => client.setQueryData(sharingKeys.intake('p1'), { ...intake, policy: { ...intake.policy, create } })));
+  const policy = (create: SharedProjectIntake['policy']['create']) => text(wrap(<IntakePolicySection shared={shared()} />, seedIntake({ create })));
   assert.match(policy('members'), /Cualquiera que escriba en el proyecto añade tareas/);
   assert.match(policy('owner'), /Solo tú añades tareas/);
 });

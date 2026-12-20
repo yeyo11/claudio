@@ -1,7 +1,11 @@
 import type { Milestone, WorkItemAssignee, WorkItemPriority, WorkItemRef, WorkItemStatus, WorkItemType } from '@claudio/shared';
 import { useTranslation } from 'react-i18next';
 import { useMilestones, useProjects, useTeam, useWorkItemList } from '../../../api';
-import { Monogram, nameHue } from '@claudio/ui/components/icons';
+import { nameHue } from '@claudio/ui/components/icons';
+import { formatList } from '@claudio/ui/lib/format';
+import { PersonFace, usePersonView } from './people';
+import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
+import { useSharedProject } from '../../../lib/api/sharing';
 import { PriorityMark, WorkItemStatusIcon, WorkItemTypeIcon } from '../../../components/work-item-icons';
 import { WORK_ITEM_COLUMNS, WORK_ITEM_PRIORITY_META, WORK_ITEM_TYPE_META } from '../../../lib/work-items';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
@@ -57,42 +61,107 @@ export function useTypeOptions(offered?: readonly WorkItemType[], current?: Work
 
 // ---------- assignee ----------
 
-/** An assignee as a picker value: `none`, `person`, or `role:<role>` (the API's filter spells it the same) */
-export const assigneeValue = (assignee: WorkItemAssignee | null): string => (assignee ? (assignee.kind === 'role' ? `role:${assignee.role}` : 'person') : NONE);
+/**
+ * An assignee as a picker value: `none`, `person` (the person here), `person:<id>` (another member of
+ * a shared project), or `role:<role>` (the API's filter spells it the same)
+ */
+export const assigneeValue = (assignee: WorkItemAssignee | null): string =>
+  assignee ? (assignee.kind === 'role' ? `role:${assignee.role}` : assignee.person ? `person:${assignee.person}` : 'person') : NONE;
 
 export const assigneeOf = (value: string): WorkItemAssignee | null =>
-  value === 'person' ? { kind: 'person' } : value.startsWith('role:') ? { kind: 'role', role: value.slice(5) } : null;
+  value === 'person'
+    ? { kind: 'person' }
+    : value.startsWith('person:')
+      ? { kind: 'person', person: value.slice(7) }
+      : value.startsWith('role:')
+        ? { kind: 'role', role: value.slice(5) }
+        : null;
 
-/** The person's round monogram, a role's squircle (as the board draws it), or an empty dashed ring for nobody. */
-export function AssigneeMark({ assignee, person }: { assignee: WorkItemAssignee | null; person: string }) {
-  if (!assignee) return <span className="workitem-assignee-none" aria-hidden />;
-  // Always drawn beside the assignee's name, which says who it is
-  if (assignee.kind === 'role') return <RoleAvatar role={assignee.role} size="sm" decorative />;
-  return <Monogram name={person} size={18} />;
-}
-
-/** An assignee in words: the person's name, a role's display name, or "no assignee". */
-export function useAssigneeName(person: string): (assignee: WorkItemAssignee | null) => string {
-  const { t } = useTranslation('workItem');
-  const roleName = useRoleName();
-  return (assignee) => (!assignee ? t('fields.noAssignee') : assignee.kind === 'person' ? person : roleName(assignee.role));
+/**
+ * The assignee picker of an item, which holds several (decision 6.1): every current assignee checked,
+ * the person here as `person` whatever id they carry, and a pick that adds or takes off one of them
+ * and writes the whole list, so nobody else is dropped. "No assignee" clears it.
+ */
+export function useAssigneesPick(assignees: readonly WorkItemAssignee[]): { checked: (value: string) => boolean; next: (value: string) => WorkItemAssignee[] } {
+  const view = usePersonView();
+  const values = assignees.map((a) => (a.kind === 'person' && view(a.person).me ? 'person' : assigneeValue(a)));
+  return {
+    checked: (value) => (value === NONE ? values.length === 0 : values.includes(value)),
+    next: (value) => {
+      if (value === NONE) return [];
+      const at = values.indexOf(value);
+      if (at >= 0) return assignees.filter((_, i) => i !== at);
+      const added = assigneeOf(value);
+      return added ? [...assignees, added] : [...assignees];
+    },
+  };
 }
 
 /**
- * Nobody, the person, and each member of the project's team while its Team module is on (decision
- * 13 of the ecosystem plan). A role already set stays pickable after its member left the team.
+ * A person's round monogram (another member's in their own hue), a role's squircle (as the board
+ * draws it), or an empty dashed ring for nobody.
  */
-export function useAssigneeOptions(person: string, current: WorkItemAssignee | null, projectId: string | null): PickerOption<string>[] {
+export function AssigneeMark({ assignee }: { assignee: WorkItemAssignee | null }) {
+  const view = usePersonView();
+  if (!assignee) return <span className="workitem-assignee-none" aria-hidden />;
+  // Always drawn beside the assignee's name, which says who it is
+  if (assignee.kind === 'role') return <RoleAvatar role={assignee.role} size="sm" decorative />;
+  return <PersonFace view={view(assignee.person)} size={18} />;
+}
+
+/** An assignee in words: the person's name, another member's, a role's display name, or "no assignee". */
+export function useAssigneeName(): (assignee: WorkItemAssignee | null) => string {
   const { t } = useTranslation('workItem');
   const roleName = useRoleName();
+  const view = usePersonView();
+  return (assignee) => (!assignee ? t('fields.noAssignee') : assignee.kind === 'person' ? view(assignee.person).name : roleName(assignee.role));
+}
+
+/** Everyone an item is assigned to, in words: "Ana, Rubén y Yeyo", or "no assignee" */
+export function useAssigneesName(): (assignees: readonly WorkItemAssignee[]) => string {
+  const one = useAssigneeName();
+  return (assignees) => (assignees.length ? formatList(assignees.map((a) => one(a))) : one(null));
+}
+
+/**
+ * Every assignee's mark, overlapped as the board stacks them (decision 6.1 C), and every name: an
+ * item of a shared project may have several, and each is named, never only the first.
+ */
+export function AssigneesValue({ assignees }: { assignees: readonly WorkItemAssignee[] }) {
+  const names = useAssigneesName()(assignees);
+  return (
+    <>
+      <span className="workitem-assignee-marks" aria-hidden>
+        {assignees.length === 0 ? (
+          <AssigneeMark assignee={null} />
+        ) : (
+          assignees.map((a, i) => <AssigneeMark key={`${assigneeValue(a)}-${i}`} assignee={a} />)
+        )}
+      </span>
+      <span className={assignees.length ? 'workitem-assignee-names' : 'workitem-assignee-names muted'}>{names}</span>
+    </>
+  );
+}
+
+/**
+ * Nobody, the person, the members already assigned in a shared project, and each member of the
+ * project's team while its Team module is on (decision 13 of the ecosystem plan). A role already set
+ * stays pickable after its member left the team.
+ */
+export function useAssigneeOptions(current: readonly WorkItemAssignee[], projectId: string | null): PickerOption<string>[] {
+  const { t } = useTranslation('workItem');
+  const roleName = useRoleName();
+  const view = usePersonView();
   const project = useProjects(false).data?.find((p) => p.id === projectId);
   const team = useTeam(project?.modules.includes('team') ? project.id : null).data;
+  const shared = useSharedProject(projectId, isEnrolled(useMeshStatus().data));
+  const me = view(null);
   const options: PickerOption<string>[] = [
     {
       value: NONE,
       label: (
         <span className="workitem-option">
-          <AssigneeMark assignee={null} person={person} />
+          <AssigneeMark assignee={null} />
           {t('fields.noAssignee')}
         </span>
       ),
@@ -101,21 +170,40 @@ export function useAssigneeOptions(person: string, current: WorkItemAssignee | n
       value: 'person',
       label: (
         <span className="workitem-option">
-          <AssigneeMark assignee={{ kind: 'person' }} person={person} />
-          {person}
+          <AssigneeMark assignee={{ kind: 'person' }} />
+          {me.name}
         </span>
       ),
     },
   ];
+  // A shared project's other members who write, then anyone already assigned who no longer does (a
+  // viewer, a removed member), so each can be taken off and put back from here
+  const others = [
+    ...(shared?.members ?? []).filter((m) => !m.me && (m.role === 'owner' || m.role === 'member')).map((m) => m.person),
+    ...current.flatMap((a) => (a.kind === 'person' && a.person ? [a.person] : [])),
+  ];
+  for (const person of new Set(others)) {
+    if (view(person).me) continue;
+    const a: WorkItemAssignee = { kind: 'person', person };
+    options.push({
+      value: assigneeValue(a),
+      label: (
+        <span className="workitem-option">
+          <AssigneeMark assignee={a} />
+          {view(person).name}
+        </span>
+      ),
+    });
+  }
   const roles = (team?.members ?? []).map((member) => member.role);
-  if (current?.kind === 'role' && !roles.includes(current.role)) roles.push(current.role);
+  for (const a of current) if (a.kind === 'role' && !roles.includes(a.role)) roles.push(a.role);
   for (const role of roles) {
     const assignee: WorkItemAssignee = { kind: 'role', role };
     options.push({
       value: assigneeValue(assignee),
       label: (
         <span className="workitem-option">
-          <AssigneeMark assignee={assignee} person={person} />
+          <AssigneeMark assignee={assignee} />
           {roleName(role)}
         </span>
       ),

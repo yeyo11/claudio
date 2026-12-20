@@ -57,7 +57,7 @@ export function NoBoards({ phone }: { phone: boolean }) {
 }
 
 /** `importLeads`: Import issues holds the page's gradient, so New task is neutral here. */
-export function EmptyBoard({ project, phone, onNew, importLeads = false }: { project: Project | null; phone: boolean; onNew: () => void; importLeads?: boolean }) {
+export function EmptyBoard({ project, phone, onNew, importLeads = false }: { project: Project | null; phone: boolean; onNew?: (() => void) | undefined; importLeads?: boolean }) {
   const { t } = useTranslation('tasks');
   return (
     <section className={frame(phone)}>
@@ -69,15 +69,17 @@ export function EmptyBoard({ project, phone, onNew, importLeads = false }: { pro
         size={phone ? 'md' : 'lg'}
         title={t('empty.title')}
         action={
-          <button type="button" className={`btn ${importLeads ? '' : 'btn-primary'} workitem-empty-new`.replace(/\s+/g, ' ')} onClick={onNew}>
-            <Plus {...ICON_SM} />
-            {t('empty.action')}
-          </button>
+          onNew && (
+            <button type="button" className={`btn ${importLeads ? '' : 'btn-primary'} workitem-empty-new`.replace(/\s+/g, ' ')} onClick={onNew}>
+              <Plus {...ICON_SM} />
+              {t('empty.action')}
+            </button>
+          )
         }
       >
         {t(phone ? 'empty.bodyShort' : 'empty.body', { project: project?.name ?? '' })}
       </Empty>
-      {!phone && (
+      {!phone && onNew && (
         <p className="workitem-empty-hint">
           <kbd className="palette-kbd">N</kbd> {t('empty.hint')}
         </p>

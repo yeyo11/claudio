@@ -15,7 +15,7 @@ import { isEnrolled, useMeshStatus } from '../../lib/api/me';
 import { sharingApi, sharingKeys } from '../../lib/api/sharing';
 import { meshOff } from '../../lib/me-model';
 import { MyIntakeDialog } from '../home/sharing/Intake';
-import { daysUntil, encodeRequest, joinHref, sharingErrorWords, ticketIn, ticketProblem } from './codes';
+import { daysUntil, encodeRequest, joinHref, sharingRefusal, ticketIn, ticketProblem } from './codes';
 
 /*
  * Joining a shared project (decisions 8.4 C and 8.5 B, docs/mesh-members-screen.md): a full page that
@@ -140,7 +140,7 @@ function Invite({ ticket }: { ticket: string }) {
   if (inspect.error || !inspect.data) {
     return (
       <Empty illustration="team" tone="bad" title={t('join.badTicketTitle')} action={<Link to="/projects/join" className="btn">{t('join.pasteAnother')}</Link>}>
-        {inspect.error ? (sharingErrorWords(t, inspect.error) ?? inspect.error.message) : null}
+        {inspect.error ? sharingRefusal(t, inspect.error) : null}
       </Empty>
     );
   }
@@ -168,8 +168,9 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
     },
   });
   const days = daysUntil(info.expiresAt);
-  const from = t('join.from', { owner: info.ownerName, role: t(`roles.${info.role}`), count: days, n: formatNumber(days) });
-  const refusal = join.error ? (sharingErrorWords(t, join.error) ?? join.error.message) : null;
+  // An invite past its date says so in the line below; the head does not count days it no longer has
+  const from = info.expired || days === 0 ? t('join.fromExpired', { owner: info.ownerName, role: t(`roles.${info.role}`) }) : t('join.from', { owner: info.ownerName, role: t(`roles.${info.role}`), count: days, n: formatNumber(days) });
+  const refusal = join.error ? sharingRefusal(t, join.error) : null;
   const finish = (projectId: string) => navigate(`/?project=${encodeURIComponent(projectId)}&view=board`);
   return (
     <>

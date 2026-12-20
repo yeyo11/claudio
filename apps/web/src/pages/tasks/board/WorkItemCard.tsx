@@ -15,7 +15,8 @@ import type { LiveSources } from './LiveLine';
 import { openBlockers, type NotSelectable } from './model';
 import { BounceFact, useStripRuns } from './team';
 import { WorkItemStrip } from './WorkItemStrip';
-import { ClaimLines, SharedAssignees, SharedMark, useSharedBoard } from './shared';
+import { ClaimLines, PeopleStack, SharedAssignees, SharedMark, useSharedBoard } from './shared';
+import { assignedPersons, usePersonView } from '../item/people';
 
 const FACT = { size: 12, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
@@ -26,10 +27,15 @@ export function Assignee({ item }: { item: Pick<WorkItem, 'assignee' | 'assignee
   const { t } = useTranslation('tasks');
   const roleName = useRoleName();
   const shared = useSharedBoard().projects.get(item.projectId);
+  const view = usePersonView();
   const who = item.assignee;
   if (!who) return null;
   // A shared project's people are told apart by their marks; the first one and how many more (6.1 C)
   if (shared && item.assignees.some((a) => a.kind === 'person')) return <SharedAssignees item={item} shared={shared} />;
+  // With the mesh off the list of shared projects is not there, but another member's id still is:
+  // they are a member, never the person here
+  const people = assignedPersons(item.assignees).map((id) => view(id));
+  if (people.some((p) => !p.me)) return <PeopleStack people={people.map((p) => ({ person: p.person ?? '', name: p.name, me: p.me }))} />;
   if (who.kind === 'role') return <RoleAvatar role={who.role} size="sm" label={t('card.assignedTo', { role: roleName(who.role) })} />;
   const name = t('toolbar.person');
   const said = t('card.assignedToYou');

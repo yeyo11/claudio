@@ -9,12 +9,12 @@ import { useConfirm } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { PersonMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
-import { Empty, ErrorBox, Skeleton } from '@claudio/ui/components/ui';
+import { Empty, Skeleton } from '@claudio/ui/components/ui';
 import { formatDate, formatNumber } from '@claudio/ui/lib/format';
 import { isEnrolled, meKeys, useMeshStatus } from '../../../lib/api/me';
 import { sharingApi, sharingKeys, useSharedProject, useSharingInvites } from '../../../lib/api/sharing';
 import { meshOff, mePhase } from '../../../lib/me-model';
-import { daysUntil, listedMembers, sharingErrorWords } from '../../sharing/codes';
+import { daysUntil, listedMembers, sharingRefusal } from '../../sharing/codes';
 import { ApprovalRuleCard } from './ApprovalRule';
 import { InviteDialog } from './InviteDialog';
 
@@ -96,7 +96,7 @@ function ShareButton({ project, disabled = false, reason }: { project: Project; 
           {reason}
         </p>
       )}
-      {share.error ? <p className="people-problem tone-bad" role="alert" data-testid="people-share-problem">{sharingErrorWords(t, share.error) ?? share.error.message}</p> : null}
+      {share.error ? <p className="people-problem tone-bad" role="alert" data-testid="people-share-problem">{sharingRefusal(t, share.error)}</p> : null}
     </div>
   );
 }
@@ -159,7 +159,7 @@ function SharedPeople({ project, shared, holdsKey }: { project: Project; shared:
         </p>
         {!owner && shared.role !== null && <LeaveButton project={project} shared={shared} />}
       </section>
-      <ApprovalRuleCard project={project} shared={shared} />
+      <ApprovalRuleCard project={project} shared={shared} holdsKey={holdsKey} />
       {inviting && <InviteDialog project={project} onClose={() => setInviting(false)} />}
     </div>
   );
@@ -176,7 +176,7 @@ function RoleNote({ shared }: { shared: SharedProject }) {
 function MemberRow({ project, shared, member, canEdit }: { project: Project; shared: SharedProject; member: SharedProjectMember; canEdit: boolean }) {
   const { t } = useTranslation('sharing');
   const devices = t('people.devices', { count: member.devices.length, n: formatNumber(member.devices.length) });
-  const facts = member.role === 'owner' ? `${t('roles.owner')} · ${devices}` : `${t('people.since', { date: formatDate(member.addedAt) })} · ${devices}`;
+  const facts = `${t('people.since', { date: formatDate(member.addedAt) })} · ${devices}`;
   return (
     <li className="people-row" data-testid="people-member" data-person={member.person}>
       <PersonMark person={member.person} name={member.name} size={32} me={member.me} />
@@ -206,7 +206,7 @@ function RoleControl({ project, shared, member }: { project: Project; shared: Sh
     client.setQueryData<SharedProject[]>(sharingKeys.list, (list) => list?.map((s) => (s.projectId === next.projectId ? next : s)));
     void client.invalidateQueries({ queryKey: sharingKeys.all });
   };
-  const fail = (error: Error) => toast.error(sharingErrorWords(t, error) ?? error.message);
+  const fail = (error: Error) => toast.error(sharingRefusal(t, error));
   const setRole = useMutation({ mutationFn: (role: SharedProjectGivenRole) => sharingApi.setRole(project.id, member.person, role), onSuccess: done, onError: fail });
   const remove = useMutation({ mutationFn: () => sharingApi.removeMember(project.id, member.person), onSuccess: done, onError: fail });
   const askRemove = async () => {
@@ -252,7 +252,7 @@ function InviteRow({ project, invite, canEdit }: { project: Project; invite: Sha
   const revoke = useMutation({
     mutationFn: () => sharingApi.revokeInvite(project.id, invite.person),
     onSuccess: () => void client.invalidateQueries({ queryKey: sharingKeys.all }),
-    onError: (error: Error) => toast.error(sharingErrorWords(t, error) ?? error.message),
+    onError: (error: Error) => toast.error(sharingRefusal(t, error)),
   });
   const days = daysUntil(invite.expiresAt);
   return (
@@ -261,7 +261,7 @@ function InviteRow({ project, invite, canEdit }: { project: Project; invite: Sha
       <span className="people-who">
         <span className="people-name">{invite.name}</span>
         <span className="small muted people-facts">
-          {t('people.invited', { role: t(`roles.${invite.role}`), count: days, n: formatNumber(days) })}
+          {days === 0 ? t('people.invitedExpired', { role: t(`roles.${invite.role}`) }) : t('people.invited', { role: t(`roles.${invite.role}`), count: days, n: formatNumber(days) })}
         </span>
       </span>
       {canEdit && (
@@ -297,8 +297,7 @@ function LeaveButton({ project, shared }: { project: Project; shared: SharedProj
         <LogOut {...ICON_SM} />
         {t('people.leave')}
       </button>
-      <ErrorBox error={leave.error && !sharingErrorWords(t, leave.error) ? leave.error : null} />
-      {leave.error && sharingErrorWords(t, leave.error) && <p className="people-problem tone-bad" role="alert">{sharingErrorWords(t, leave.error)}</p>}
+      {leave.error && <p className="people-problem tone-bad" role="alert">{sharingRefusal(t, leave.error)}</p>}
     </div>
   );
 }

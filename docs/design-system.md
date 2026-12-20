@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - design-system
     - web
@@ -2488,12 +2488,19 @@ Decided in the mesh design round (decisions 6.1–6.8 and 11.1–11.5 in
 classes in `shared-work.css` and `claudio-ds.css`: `.shared-mark`, `.shared-assignees`,
 `.shared-claims` / `.shared-claim`, `.shared-presence-word`, `.shared-board-presence`,
 `.shared-readonly`, `.shared-filter`, `.shared-section`, `.shared-field`, `.shared-tracker-row`,
-`.shared-tracker-stale`, `.shared-rate-line`, `.shared-sync-refused`, and the chip tones
+`.shared-tracker-stale`, `.shared-rate-line`, `.shared-sync-refused`, `.shared-policy-read`, `.workitem-static`,
+`.workitem-assignee-marks` / `.workitem-assignee-names`, and the chip tones
 `.iss-sync.is-neutral` / `.is-warn`.
 
 - **Several assignees** (6.1 C): the first person's round `PersonMark` and "+n" in `--fg-2`
   (`.shared-assignees`); every name in the tooltip and the accessible name ("Asignada a ti, Ana y
-  Rubén"). On a phone row the stack is a 44 px target. Roles stay squircles.
+  Rubén"). On a phone row the stack is a 44 px target. Roles stay squircles. The item page, which has
+  the room, names every assignee instead: all their marks overlapped (`.workitem-assignee-marks`) and
+  every name after them (`.workitem-assignee-names`), "Ana, Rubén y tú"; its picker checks each of
+  them, and a pick adds or takes off one person, never the others.
+- **Another person on an item** (X2 B): a member's comment and history line carry their name and
+  the quiet `MemberWord` ("Ana · miembro"), a criterion they checked their round mark; never "tú". With
+  the mesh off an id nobody names reads "Un miembro", still not the reader.
 - **"compartido"** (6.3 C): a link glyph and the word, `--fg-3`, small, beside the project on every card
   of a shared project (`.shared-mark`), never a badge. "Compartidos con otros" is a toggle `.chip`
   (`aria-pressed`) after the facet chips on All projects; on a phone it sits under the search.
@@ -2505,12 +2512,17 @@ classes in `shared-work.css` and `claudio-ds.css`: `.shared-mark`, `.shared-assi
 - **The board's head** of a shared project names who of the others is online (`.shared-board-presence`:
   "compartido", up to four round marks, dimmed while offline, and "Ana en línea").
 - **Read only** (`.shared-readonly`): a viewer, a removed member and a board whose mesh is off get one
-  quiet line saying why, above the columns; never an alert, since nothing failed.
+  quiet line saying why, above the columns; never an alert, since nothing failed. Every control the
+  server would refuse is hidden, not disabled (New task, a column's "+", the FAB, Select, Suggest,
+  Import, dragging and the move menu); on the item page the line sits under the head, and each field
+  shows its value as words (`.workitem-static`) with no pencil, picker, comment box or delete.
 - **Settings → Compartir** (6.4 A, 6.5 C, 11.1 B): a shared project's settings are two tabs, General
   (as before) and Compartir. Under each choice a line in `--fg-2` says what it does
   (`.shared-consequence`), and in a tab narrower than 480 px the choices stack as 44 px rows. Compartir holds three `.card.shared-section`s: Política de entrada
-  (segmented controls and a switch; a member sees it disabled with "Solo la cambia Ana, la persona
-  propietaria"), Mi entrada (A mano · Con el flujo · Con un agente, then the agent and the device that
+  (segmented controls and a switch for the owner; everyone else, and the owner on a device without the
+  person key, reads it as one sentence, "Crean tareas los miembros, y una nueva llega asignada a quien
+  la crea.", with who sets it under it, `.shared-policy-read`, never disabled controls that read as
+  their own; "Algunas personas" with nobody chosen keeps Guardar disabled and says why), Mi entrada (A mano · Con el flujo · Con un agente, then the agent and the device that
   acts, side by side until the tab is narrower than 520 px), and Sincronización de trackers. "Algunas
   personas" opens a row of pressed chips with each member's mark. The agent intake says nothing of the
   permission mode (6.6). Mi entrada is also the dialog asked right after joining ("Te has unido a
@@ -2523,7 +2535,8 @@ classes in `shared-work.css` and `claudio-ds.css`: `.shared-mark`, `.shared-assi
   import dialog, "Este proyecto lo sincroniza Ana desde PC-Rati", what that means, and "Encargarme yo de
   la sincronización".
 - **An issue chip of a shared item** (11.4 B, 11.5 B): a link outside the syncing member's scope is
-  neutral, `--fg-2` and no dot, "sin sincronizar: fuera del alcance de Ana" (`.iss-sync.is-neutral`); a
+  neutral, `--fg-2` and no dot, "sin sincronizar: fuera del alcance de Ana" ("fuera de tu alcance" when
+  the reader syncs it; the Issues panel says the same, never "falló") (`.iss-sync.is-neutral`); a
   call limit is warn with its dot, "límite de llamadas" (`.iss-sync.is-warn`), and the Compartir tab
   adds a warn line naming whose account reached it (`.shared-rate-line`).
 
@@ -2533,7 +2546,7 @@ Decided in the mesh design round (8.1–8.7 and 9.5 in
 [design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the screens are
 [mesh-members-screen.md](mesh-members-screen.md). Classes in `apps/web/src/styles/sharing.css` and
 `claudio-ds.css`: `.people-page`, `.people-list` / `.people-row`, `.people-role-trigger`,
-`.people-problem`, `.people-rule*`, `.people-invite*`, `.people-ticket*`, `.join-*`.
+`.people-problem`, `.people-rule*`, `.people-stable-label`, `.people-invite*`, `.people-ticket*`, `.join-*`.
 
 - **The Personas tab** (8.1 B): the people in one card of rows split by a hairline
   (`.people-row`, 56 px, 44 on a phone): the round `PersonMark` (the person's own on the gradient), the
@@ -2546,7 +2559,10 @@ Decided in the mesh design round (8.1–8.7 and 9.5 in
   in space reserved under the control (`.is-empty`), never a toast for a field.
 - **The approval rule** (9.5 C, `.people-rule`): a card under the people with a segmented "Quién aprueba"
   and the approvals needed as a compact `NumberInput`; a rule nobody could meet is a warn line before it
-  is saved; what waits for approvals is a word in `--idle`.
+  is saved; what waits for approvals is a word in `--idle`. Everyone else, and the owner on a device
+  without the person key, reads it as a sentence that names the approvers and agrees with them ("Aprueba
+  Ana; con 1 aprobación una decisión obliga.", "Apruebas tú"). Its Save keeps one width while it saves
+  (`.people-stable-label`).
 - **The invite dialog** (8.2 C, 8.3 C): two tabs, "Pegar su petición" and "Pegar su id de persona"; the
   code and the id are literals, in mono, 16 px on a phone. The ticket is a sunken mono block
   (`.people-ticket-text`, every character visible, selectable at once) or a QR on white, with "Copiar"

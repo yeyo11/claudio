@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { CodeEditor } from '../../../components/CodeEditor';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useDirty } from '../../../lib/dirty';
+import { useReadOnly } from '../board/shared';
 import type { ItemActions } from './hooks';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 
@@ -14,6 +15,7 @@ const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 export function Title({ item, actions }: { item: WorkItemDetail; actions: ItemActions }) {
   const { t } = useTranslation('workItem');
   const [draft, setDraft] = useState<string | null>(null);
+  const readOnly = useReadOnly() !== null;
   useDirty(`workitem:${item.id}:title`, draft !== null && draft.trim() !== '' && draft.trim() !== item.title);
   const save = () => {
     const title = draft?.trim();
@@ -40,11 +42,13 @@ export function Title({ item, actions }: { item: WorkItemDetail; actions: ItemAc
   return (
     <div className="workitem-title">
       <h1>{item.title}</h1>
-      <Tooltip content={t('actions.editTitle')}>
-        <button type="button" className="icon-btn workitem-edit" aria-label={t('actions.editTitle')} onClick={() => setDraft(item.title)}>
-          <Pencil {...ICON_SM} />
-        </button>
-      </Tooltip>
+      {!readOnly && (
+        <Tooltip content={t('actions.editTitle')}>
+          <button type="button" className="icon-btn workitem-edit" aria-label={t('actions.editTitle')} onClick={() => setDraft(item.title)}>
+            <Pencil {...ICON_SM} />
+          </button>
+        </Tooltip>
+      )}
     </div>
   );
 }
@@ -56,6 +60,7 @@ export function Title({ item, actions }: { item: WorkItemDetail; actions: ItemAc
 export function Description({ item, actions }: { item: WorkItemDetail; actions: ItemActions }) {
   const { t } = useTranslation('workItem');
   const [draft, setDraft] = useState<string | null>(null);
+  const readOnly = useReadOnly() !== null;
   // Leaving the page, closing the panel or switching project asks before this text is lost
   useDirty(`workitem:${item.id}:description`, draft !== null && draft !== item.description);
   const save = () => {
@@ -100,16 +105,13 @@ export function Description({ item, actions }: { item: WorkItemDetail; actions: 
       ) : (
         <p className="muted workitem-none">{t('description.empty')}</p>
       )}
-      <Tooltip content={t('actions.editDescription')}>
-        <button
-          type="button"
-          className="icon-btn workitem-edit"
-          aria-label={t('actions.editDescription')}
-          onClick={() => setDraft(item.description)}
-        >
-          <Pencil {...ICON_SM} />
-        </button>
-      </Tooltip>
+      {!readOnly && (
+        <Tooltip content={t('actions.editDescription')}>
+          <button type="button" className="icon-btn workitem-edit" aria-label={t('actions.editDescription')} onClick={() => setDraft(item.description)}>
+            <Pencil {...ICON_SM} />
+          </button>
+        </Tooltip>
+      )}
     </div>
   );
 }

@@ -52,6 +52,25 @@
       "nobody": "Una tarea nueva llega sin nadie asignado.",
       "creator": "Una tarea nueva llega asignada a quien la crea.",
       "people": "Una tarea nueva llega asignada a las personas que elijas."
+    },
+    "pickSomeone": "Elige al menos una persona en «Algunas personas».",
+    "read": {
+      "you": "tú",
+      "youObject": "ti",
+      "create": {
+        "members": "Crean tareas los miembros",
+        "owner": "Solo crea tareas {{owner}}",
+        "you": "Solo creas tareas tú",
+        "people": "Crean tareas {{names}}"
+      },
+      "arrival": {
+        "nobody": "una nueva llega sin nadie asignado",
+        "creator": "una nueva llega asignada a quien la crea",
+        "people": "una nueva llega asignada a {{names}}"
+      },
+      "sentence": "{{create}}, y {{arrival}}.",
+      "agents": "Los agentes de los miembros también pueden crearlas.",
+      "noAgents": "Los agentes de los miembros no las crean."
     }
   },
   "errors": {
@@ -84,14 +103,15 @@
       "meshOff": "Tus dispositivos no están disponibles: este tablero compartido no puede cambiar hasta que lo estén."
     },
     "filter": "Compartidos con otros",
-    "youObject": "ti"
+    "youObject": "ti",
+    "theOwner": "la persona propietaria"
   },
   "trackers": {
     "title": "Sincronización de trackers",
     "nobody": "Nadie lo sincroniza",
     "syncs": "Sincroniza",
     "thisDevice": "este dispositivo",
-    "since": "desde {{when}}",
+    "since": "desde hace {{duration}}",
     "stale": "sin noticias desde hace {{count}} h",
     "staleNever": "sin noticias",
     "rateLimited_one": "{{count}} issue espera: se ha llegado al límite de llamadas de esta hora.",
@@ -103,7 +123,11 @@
   "chips": {
     "forbidden": "sin sincronizar: fuera del alcance de {{name}}",
     "forbiddenNobody": "sin sincronizar: fuera del alcance de quien sincroniza",
-    "rateLimited": "límite de llamadas"
+    "rateLimited": "límite de llamadas",
+    "forbiddenYou": "sin sincronizar: fuera de tu alcance",
+    "forbiddenWhy": "{{name}} sincroniza {{tracker}} y este issue queda fuera de su alcance: Claudio no escribe en él, y no ha fallado nada.",
+    "forbiddenWhyYou": "Sincronizas {{tracker}} y este issue queda fuera de tu alcance: Claudio no escribe en él, y no ha fallado nada.",
+    "rateLimitedWhy": "La cuenta que sincroniza {{tracker}} ha llegado al límite de llamadas de esta hora: la escritura espera a la siguiente."
   },
   "refused": {
     "title": "Este proyecto lo sincroniza {{name}} desde {{device}}",

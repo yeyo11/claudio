@@ -229,14 +229,14 @@ test("a flow's chat link waits for the item's runs rather than flashing as a pla
 });
 
 test("the activity draws a failed run's comment from the run, names each flow comment's run, and tells the retry", () => {
-  const html = render(<Activity item={item} actions={noActions} person="yeyo" />);
+  const html = render(<Activity item={item} actions={noActions} />);
   const said = text(html);
   assert.doesNotMatch(said, /moved nothing/, "the core's English comment is not printed");
   assert.match(said, /This verification failed and did not move the task\. It was cut off 3 times: Claudio restarted while it verified it\. The task stays in In review\./);
   assert.match(html, /class="comment-run-chat" href="\/chats\/c-old"/);
   assert.match(said, /flow run · chat c-old/);
   assert.match(said, /Verification retried/);
-  assert.match(said, /yeyo · QA started chat c-new/);
+  assert.match(said, /you · QA started chat c-new/, "the person here retried it");
   assert.doesNotMatch(said, /\bagent\b/, 'an agent comment carries no repeated "agent" badge');
   // Comments and history keep their counts, the retry among the history
   assert.match(said, /Comments 2/);
