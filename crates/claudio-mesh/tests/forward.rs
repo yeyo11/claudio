@@ -627,9 +627,11 @@ async fn a_revoked_device_is_refused_and_its_forwarded_streams_end() {
     }
     let mut buf = [0u8; 64];
     let read = tokio::time::timeout(Duration::from_secs(8), recv.read(&mut buf)).await;
-    assert!(matches!(read, Ok(Err(_))), "read {read:?}");
-    match conn.close_reason() {
-        Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) => {
+    // Not one byte either way: the refusal drops the stream, which ends it empty, and closes the
+    // connection, and whichever of the two arrives first is what the read sees
+    assert!(matches!(read, Ok(Err(_) | Ok(None))), "read {read:?}");
+    match tokio::time::timeout(Duration::from_secs(5), conn.closed()).await {
+        Ok(iroh::endpoint::ConnectionError::ApplicationClosed(c)) => {
             assert_eq!(c.error_code, close::REFUSED.into())
         }
         other => panic!("closed with {other:?}"),
