@@ -11,7 +11,6 @@ import type { MenuItem } from '@claudio/ui/components/controls/Menu';
 import { BrandMark } from '@claudio/ui/components/icons';
 import { NotificationBell } from '../Notifications';
 import { ProjectSelector } from '../ProjectSelector';
-import { ServerSelector } from '../ServerSelector';
 import { useDevicesChoice } from '../../lib/devices-choice';
 import { DeviceSwitcher } from '../devices/DeviceSwitcher';
 import { SplitButton } from '@claudio/ui/components/SplitButton';
@@ -61,8 +60,6 @@ export function TopBar({
       <div className="crumbs">
         {/* The device first (decision 2.1 A): which machine the page writes to. It draws its own separator */}
         <DeviceSwitcher />
-        {/* Before the project's: the server is the widest scope. It draws its own separator, and nothing at all while Servers is off */}
-        <ServerSelector />
         {!everyDevice && (
           <>
             <ProjectSelector />

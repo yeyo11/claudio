@@ -40,8 +40,7 @@
     "space": "Space",
     "tasks": "Tasks",
     "open_one": "open",
-    "open_other": "open",
-    "servers": "Servers"
+    "open_other": "open"
   },
   "tasks": {
     "openCount_one": "{{n}} open",
@@ -92,27 +91,6 @@
     "signInExpired": "{{name}}: sign-in expired",
     "signInIncomplete": "{{name}}: sign-in incomplete",
     "signInAgain": "Sign in again"
-  },
-  "serverScope": {
-    "backToThis": "Back to this server"
-  },
-  "servers": {
-    "local": "This server",
-    "selector": {
-      "label": "Server",
-      "add": "Add a server",
-      "all": "All servers",
-      "switchFailed": "Could not switch server"
-    },
-    "status": {
-      "connected": "Connected",
-      "reconnecting": "Reconnecting",
-      "offline": "Offline",
-      "needs-update": "Needs an update",
-      "needs-pairing": "Pair again",
-      "identity-changed": "Identity changed",
-      "unchecked": "Not checked"
-    }
   },
   "notFound": {
     "body": "The address may be mistyped, or the page is no longer there.",

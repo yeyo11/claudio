@@ -1,6 +1,7 @@
-// A hub driving a remote on a newer Claudio (docs/servers.md, "A remote on a newer Claudio"): the
-// page is the hub's own build, so the notice names the remote's version and this one's, and says
-// nothing on this server's own pages or when either version is unknown.
+// This device driving another of the person's devices on a newer Claudio (docs/mesh-devices.md, "The
+// version range"): the page is this device's own build, so the notice names the other device's
+// version and this one's, and says nothing on this server's own pages or when either version is
+// unknown.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { remoteAhead } from '../src/components/ServerSkew.tsx';

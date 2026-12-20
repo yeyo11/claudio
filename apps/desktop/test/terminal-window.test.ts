@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import { isTerminalWindowUrl, navigationFor, scopeOf } from '../src/terminal-window.ts';
 
 const ORIGIN = 'http://127.0.0.1:8787';
+const DEVICE = 'ab'.repeat(32);
+const OTHER = 'cd'.repeat(32);
 
 describe('isTerminalWindowUrl', () => {
   it('allows the detached terminal route on the local server', () => {
@@ -10,18 +12,14 @@ describe('isTerminalWindowUrl', () => {
     assert.equal(isTerminalWindowUrl(`${ORIGIN}/terminal-window/abc%20d/?x=1`, ORIGIN), true);
   });
 
-  it('allows it under a remote server’s scope, on the same origin (E2)', () => {
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/0123456789ab/terminal-window/7`, ORIGIN), true);
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/srv_1-x/terminal-window/7/`, ORIGIN), true);
-    assert.equal(isTerminalWindowUrl(`https://example.com/s/0123456789ab/terminal-window/7`, ORIGIN), false);
-  });
-
-  it('refuses a scope that is not one: the reserved local, a malformed id, a second prefix', () => {
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/local/terminal-window/7`, ORIGIN), false);
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/a.b/terminal-window/7`, ORIGIN), false);
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/${'x'.repeat(65)}/terminal-window/7`, ORIGIN), false);
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/a/s/b/terminal-window/7`, ORIGIN), false);
-    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/terminal-window/7`, ORIGIN), false);
+  it('allows it under another device’s scope, on the same origin', () => {
+    assert.equal(isTerminalWindowUrl(`${ORIGIN}/d/${DEVICE}/terminal-window/7`, ORIGIN), true);
+    assert.equal(isTerminalWindowUrl(`https://example.com/d/${DEVICE}/terminal-window/7`, ORIGIN), false);
+    // Only a device id: not upper case, not a word, and the scope of the removed Servers is no scope
+    assert.equal(isTerminalWindowUrl(`${ORIGIN}/d/${DEVICE.toUpperCase()}/terminal-window/7`, ORIGIN), false);
+    assert.equal(isTerminalWindowUrl(`${ORIGIN}/d/local/terminal-window/7`, ORIGIN), false);
+    assert.equal(isTerminalWindowUrl(`${ORIGIN}/d/${DEVICE}/d/${DEVICE}/terminal-window/7`, ORIGIN), false);
+    assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/0123456789ab/terminal-window/7`, ORIGIN), false);
     assert.equal(isTerminalWindowUrl(`${ORIGIN}/s/a/terminals/7`, ORIGIN), false);
   });
 
@@ -44,27 +42,28 @@ describe('isTerminalWindowUrl', () => {
 });
 
 describe('scopeOf', () => {
-  it('reads a remote’s prefix and nothing else', () => {
-    assert.equal(scopeOf('/s/srv_1/chats'), '/s/srv_1');
-    assert.equal(scopeOf('/s/srv_1'), '/s/srv_1');
+  it('reads another device’s prefix and nothing else', () => {
+    assert.equal(scopeOf(`/d/${DEVICE}/chats`), `/d/${DEVICE}`);
+    assert.equal(scopeOf(`/d/${DEVICE}`), `/d/${DEVICE}`);
     assert.equal(scopeOf('/chats/c1'), '');
-    assert.equal(scopeOf('/s/local/chats'), '');
-    assert.equal(scopeOf('/sx/srv_1/chats'), '');
+    assert.equal(scopeOf('/d/local/chats'), '');
+    assert.equal(scopeOf('/s/srv_1/chats'), '');
+    assert.equal(scopeOf(`/dx/${DEVICE}/chats`), '');
   });
 });
 
 describe('navigationFor', () => {
   it('drives the page’s own router when the path is of the scope the page is in', () => {
     assert.deepEqual(navigationFor(`${ORIGIN}/chats`, '/chats/c1', ORIGIN), { kind: 'ipc', path: '/chats/c1' });
-    // The router of a remote scope has `/s/<id>` as its basename: it is given the path inside it
-    assert.deepEqual(navigationFor(`${ORIGIN}/s/srv_1/chats`, '/s/srv_1/chats/c1?x=1', ORIGIN), { kind: 'ipc', path: '/chats/c1?x=1' });
-    assert.deepEqual(navigationFor(`${ORIGIN}/s/srv_1/chats`, '/s/srv_1', ORIGIN), { kind: 'ipc', path: '/' });
+    // The router of another device's scope has `/d/<id>` as its basename: it is given the path inside it
+    assert.deepEqual(navigationFor(`${ORIGIN}/d/${DEVICE}/chats`, `/d/${DEVICE}/chats/c1?x=1`, ORIGIN), { kind: 'ipc', path: '/chats/c1?x=1' });
+    assert.deepEqual(navigationFor(`${ORIGIN}/d/${DEVICE}/chats`, `/d/${DEVICE}`, ORIGIN), { kind: 'ipc', path: '/' });
   });
 
-  it('loads the address afresh when the path is of another scope, so a hub path never lands in a remote (E2)', () => {
-    assert.deepEqual(navigationFor(`${ORIGIN}/s/srv_1/chats`, '/settings/general#updates', ORIGIN), { kind: 'load', url: `${ORIGIN}/settings/general#updates` });
-    assert.deepEqual(navigationFor(`${ORIGIN}/chats`, '/s/srv_1/chats/c1', ORIGIN), { kind: 'load', url: `${ORIGIN}/s/srv_1/chats/c1` });
-    assert.deepEqual(navigationFor(`${ORIGIN}/s/srv_1/chats`, '/s/srv_2/chats', ORIGIN), { kind: 'load', url: `${ORIGIN}/s/srv_2/chats` });
+  it('loads the address afresh when the path is of another scope, so a path of this server never lands in another device', () => {
+    assert.deepEqual(navigationFor(`${ORIGIN}/d/${DEVICE}/chats`, '/settings/general#updates', ORIGIN), { kind: 'load', url: `${ORIGIN}/settings/general#updates` });
+    assert.deepEqual(navigationFor(`${ORIGIN}/chats`, `/d/${DEVICE}/chats/c1`, ORIGIN), { kind: 'load', url: `${ORIGIN}/d/${DEVICE}/chats/c1` });
+    assert.deepEqual(navigationFor(`${ORIGIN}/d/${DEVICE}/chats`, `/d/${OTHER}/chats`, ORIGIN), { kind: 'load', url: `${ORIGIN}/d/${OTHER}/chats` });
   });
 
   it('never drives a page that is not the local server’s', () => {

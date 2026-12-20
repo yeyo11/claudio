@@ -26,7 +26,6 @@ import enAccountsConfig from './locales/en/accountsConfig.json';
 import enReviews from './locales/en/reviews.json';
 import enSchedules from './locales/en/schedules.json';
 import enServer from './locales/en/server.json';
-import enServersPage from './locales/en/serversPage.json';
 import enMe from './locales/en/me.json';
 import enDevices from './locales/en/devices.json';
 import enMesh from './locales/en/mesh.json';
@@ -67,7 +66,6 @@ import esAccountsConfig from './locales/es/accountsConfig.json';
 import esReviews from './locales/es/reviews.json';
 import esSchedules from './locales/es/schedules.json';
 import esServer from './locales/es/server.json';
-import esServersPage from './locales/es/serversPage.json';
 import esMe from './locales/es/me.json';
 import esDevices from './locales/es/devices.json';
 import esMesh from './locales/es/mesh.json';
@@ -113,7 +111,6 @@ export const en = {
   orchestrationV2: enOrchestrationV2,
   connectors: enConnectors,
   server: enServer,
-  serversPage: enServersPage,
   me: enMe,
   devices: enDevices,
   mesh: enMesh,
@@ -165,7 +162,6 @@ export const es = {
   orchestrationV2: esOrchestrationV2,
   connectors: esConnectors,
   server: esServer,
-  serversPage: esServersPage,
   me: esMe,
   devices: esDevices,
   mesh: esMesh,

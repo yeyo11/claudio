@@ -20,7 +20,7 @@ const GROUPS = {
   decisions: { sections: ['engine', 'points'], details: ['history'] },
   runs: { sections: ['runs', 'spend-cap', 'evals', 'machine'], details: ['machine'] },
   access: {
-    sections: ['access', 'hosts', 'remote', 'servers', 'secrets', 'guards', 'terminal', 'audit'],
+    sections: ['access', 'hosts', 'remote', 'secrets', 'guards', 'terminal', 'audit'],
     details: ['audit'],
   },
 } as const satisfies Record<string, { sections: readonly string[]; details: readonly string[] }>;

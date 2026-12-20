@@ -23,9 +23,9 @@ function GateState({ title, children }: { title: string; children: ReactNode }) 
 
 /**
  * Inside another of the person's devices (`/d/<id>/…`, docs/devices-ui.md), the pages wait for that
- * device to be known and to answer, as a Servers remote's do (lib/server-scope.tsx): a device that is
- * off, not serving, out of range or no longer the person's gets a plain screen that says so, with the
- * way back to this device, instead of pages that fail one by one. The device list is this Claudio's
+ * device to be known and to answer: a device that is off, not serving, out of range or no longer the
+ * person's gets a plain screen that says so, with the way back to this device, instead of pages that
+ * fail one by one. The device list is this Claudio's
  * (the hub's); `/meta` is the device's own, through the mesh gateway.
  */
 export function DeviceScopeGate({ device, children }: { device: string; children: ReactNode }) {
@@ -108,8 +108,6 @@ export function DeviceScopeGate({ device, children }: { device: string; children
       <GateState title={title}>
         <Unreachable
           remote={{
-            name,
-            address: null,
             title,
             retrying: devices.isFetching || meta.isFetching,
             onRetry: retry,

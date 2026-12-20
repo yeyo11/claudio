@@ -136,19 +136,16 @@ export function switcherEntries(devices: readonly MyDevice[], current: string | 
  * The device switcher, the crumb's first root (decision 2.1 A; docs/devices-ui.md). Inside another
  * device's scope it names that device by its mark and name only (2.2 A): on a phone, with no status
  * bar, it is what says which machine the page writes to. Only for a person whose device is enrolled;
- * while the mesh cannot run here it shows disabled, and says why when opened (X5 B). Inside a
- * Servers remote it is not drawn: that remote's person is not this one.
+ * while the mesh cannot run here it shows disabled, and says why when opened (X5 B).
  */
 export function DeviceSwitcher() {
   const { t } = useTranslation(['devices', 'me']);
-  const { remote, deviceId, switchToDevice } = useServerScope();
+  const { deviceId, switchToDevice } = useServerScope();
   const navigate = useNavigate();
   const toast = useToast();
-  const inServers = remote && deviceId === null;
-  const status = useMeshStatus(!inServers);
+  const status = useMeshStatus();
   const enrolled = isEnrolled(status.data);
-  const devices = useMyDevices(enrolled && !inServers);
-  if (inServers) return null;
+  const devices = useMyDevices(enrolled);
   const off = meshOff(status.data);
   // The person's own pages (Tú) are this Claudio's: from another device's scope they are a full load away
   const go = deviceId === null ? navigate : (path: string) => window.location.assign(path);

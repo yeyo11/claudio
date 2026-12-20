@@ -1719,13 +1719,29 @@ button.master-item-on:hover {
   color: var(--text);
 }
 
-/* Settings → Servers: the switch and the way to the page */
-.servers-switch {
+/* The listener certificate's fingerprint: groups of four, each kept whole so two can be compared by eye */
+.lan-fingerprint {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
+}
+
+.lan-fingerprint-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lan-fingerprint-value {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The local network card: the switch, the state in a word and the Changed · Reset slot, at the end of the head */

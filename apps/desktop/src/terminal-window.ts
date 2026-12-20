@@ -3,19 +3,18 @@
  * `/terminal-window/:id` route. In the desktop app that window must be a native one that is as
  * locked down as the main window, and no other address may open one.
  *
- * A page can also drive another Claudio through this one: its routes then live under `/s/<id>/`
- * (docs/plans/claudio-servers.md §4.3), still on the local server's origin, so a terminal of that
- * server opens on `/s/<id>/terminal-window/:id`. The shell carries no copy of the web's helpers (its
- * inputs change only with a new shell), so the scope's shape is spelt out here, as narrow as the
- * web's: the reserved `local` is never a prefix.
+ * A page can also drive another of the person's devices through this one: its routes then live under
+ * `/d/<device id>/` (docs/devices-ui.md), still on the local server's origin. The shell carries no
+ * copy of the web's helpers (its inputs change only with a new shell), so the scope's shape is spelt
+ * out here, as narrow as the web's: a device id is lower-case hex.
  */
 
-/** `/s/<id>`: a remote's scope. The id is as `servers.json` writes them, never `local` */
-const SCOPE = /^\/s\/(?!local(?:\/|$))[A-Za-z0-9_-]{1,64}(?=\/|$)/;
+/** `/d/<device id>`: another device's scope, as `packages/ui/src/lib/server-scope.ts` reads it */
+const SCOPE = /^\/d\/[0-9a-f]{16,128}(?=\/|$)/;
 
 const ROUTE = /^\/terminal-window\/[^/]+\/?$/;
 
-/** The scope prefix of an app path (`/s/<id>`), or `''` for the local server's own pages */
+/** The scope prefix of an app path (`/d/<device id>`), or `''` for the local server's own pages */
 export function scopeOf(pathname: string): string {
   return SCOPE.exec(pathname)?.[0] ?? '';
 }
@@ -37,8 +36,8 @@ export function isTerminalWindowUrl(url: string, serverOrigin: string | undefine
  * How the shell opens an in-app path in the main window, which shows `currentUrl`: with the page's
  * own router (`ipc`, the path inside the page's scope, as its router's basename expects it) when the
  * path is of the scope the page is in, otherwise as a fresh load of the local server (`load`). A
- * path of the hub (a tray chat, the desktop updates) never lands inside a remote's scope, and a
- * page on another origin is never driven.
+ * path of this server (a tray chat, the desktop updates) never lands inside another device's scope,
+ * and a page on another origin is never driven.
  */
 export function navigationFor(currentUrl: string, path: string, serverOrigin: string): { kind: 'ipc'; path: string } | { kind: 'load'; url: string } {
   const load = { kind: 'load', url: `${serverOrigin}${path}` } as const;

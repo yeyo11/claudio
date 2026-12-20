@@ -361,8 +361,6 @@ export class ApiRequestError extends Error {
   refused?: DecisionActivationIssue[];
   /** What a restart would stop, on a refusal at `update.live-work` */
   live?: LiveWork;
-  /** The certificate the address showed, on `servers.confirm-fingerprint`: the person compares it before a token is sent */
-  seenCertificate?: { fingerprint: string; address: string };
 
   constructor(message: string, status: number, detail?: string, code?: string, postId?: string, spend?: SpendState) {
     super(message);
@@ -430,7 +428,7 @@ export interface CallInit {
 // They talk to the server this page is scoped to; `requestAt` is for a call that names its base.
 export const request = <T>(path: string, init: CallInit = {}): Promise<T> => requestAt<T>(activeBase(), path, init);
 
-/** `request` against an explicit base: `/api` for the hub, `/api/servers/<id>/api` for a remote through the gateway */
+/** `request` against an explicit base: `/api` for this server, `/api/forward/<device>/api` for another device through the mesh gateway */
 export async function requestAt<T>(base: string, path: string, init: CallInit = {}): Promise<T> {
   const text = await (await requestResponseAt(base, path, init)).text();
   try {
@@ -530,9 +528,6 @@ export async function requestResponseAt(base: string, path: string, init: CallIn
     const refusal = new ApiRequestError(err.error, res.status, err.detail, typeof code === 'string' ? code : undefined, typeof postId === 'string' ? postId : undefined, spend);
     const live = (err as { live?: unknown }).live;
     if (code === 'update.live-work' && typeof live === 'object' && live !== null) refusal.live = live as LiveWork;
-    const fingerprint = (err as { fingerprint?: unknown }).fingerprint;
-    const seenAt = (err as { address?: unknown }).address;
-    if (code === 'servers.confirm-fingerprint' && typeof fingerprint === 'string' && typeof seenAt === 'string') refusal.seenCertificate = { fingerprint, address: seenAt };
     const refused = (err as { points?: unknown }).points;
     if ((code === 'decision-unproven' || code === 'decision-bulk-activation') && Array.isArray(refused)) refusal.refused = refused as DecisionActivationIssue[];
     if (Array.isArray(problems)) refusal.problems = problems.filter((p): p is string => typeof p === 'string');
@@ -633,10 +628,10 @@ const scoped = (scope: Scope, variant?: ConfigFileVariant) =>
   qs({ project: scope.projectId, variant: scope.projectId ? variant : undefined });
 
 /**
- * The API of one server. `base` is `/api` for the hub and `/api/servers/<id>/api` for a remote driven
- * through the hub's gateway; a function is read at every call, which is how the page-wide `api`
- * follows its scope. The credential is the hub's in both cases: it only ever reaches the hub, whose
- * gateway swaps it for the remote's own.
+ * The API of one server. `base` is `/api` for this one and `/api/forward/<device>/api` for another of
+ * the person's devices driven through the mesh gateway; a function is read at every call, which is
+ * how the page-wide `api` follows its scope. The credential is this server's in both cases: it only
+ * ever reaches this server, whose gateway keeps it and forwards the request as the person.
  */
 export function createApi(base: string | (() => string)) {
   const baseOf = typeof base === 'function' ? base : () => base;

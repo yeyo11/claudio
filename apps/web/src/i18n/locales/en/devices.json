@@ -38,7 +38,14 @@
     "thisTooOld": "{{name}} runs a Claudio newer than this one. Update this device, then come back.",
     "updateThis": "Update this device",
     "back": "Back to {{name}}",
-    "all": "All my devices"
+    "all": "All my devices",
+    "retry": "Retry",
+    "retrying": "Trying…"
+  },
+  "skew": {
+    "text": "{{name}} runs Claudio {{remote}} and this Claudio runs {{local}}: what it added since does not show here until you update this Claudio.",
+    "action": "Update this Claudio",
+    "dismiss": "Dismiss"
   },
   "lists": {
     "scopeLabel": "Which devices",
