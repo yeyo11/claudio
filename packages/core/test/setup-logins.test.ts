@@ -12,6 +12,7 @@ import { LoginInputError, LoginRefusedError, LoginService, type LoginServiceDeps
 import { setupMethods } from '../src/setup/methods.ts';
 import { YoutrackCredentialStore } from '../src/trackers/youtrack/credentials.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string): string => join(here, 'fixtures', 'logins', name);
@@ -333,7 +334,7 @@ function tailscaleRig(options: { authKey?: string; refusal?: string | null } = {
     events,
     node,
     approve: () => writeFileSync(stateFile, JSON.stringify({ ...node(), approved: true })),
-    calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { argv: string[] }).argv) : []),
+    calls: () => jsonLog<{ argv: string[] }>(log).map((l) => l.argv),
     signOuts,
   };
 }

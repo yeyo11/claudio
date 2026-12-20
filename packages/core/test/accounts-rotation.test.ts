@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
@@ -15,6 +15,7 @@ import { defaultProvidersSettings, defaultRotationSettings } from '../src/provid
 import { ProviderRotation, RunNowRefusal } from '../src/rotation.ts';
 import { SessionHeldRefusal } from '../src/chat-errors.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // Several accounts over the fake Claude: the account a process runs on, the limit path (move to
 // another account and replay, else wait), and what is kept of it. `FAKE_CLAUDE_LIMITED_DIRS` makes an
@@ -93,7 +94,7 @@ async function rig(opts: { work?: ChatWork | null; limited?: (ids: Record<string
     events,
     ids: { a: a.id, b: b.id, c: c.id },
     dirs,
-    spawns: (): Spawn[] => (existsSync(spawns) ? readFileSync(spawns, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Spawn) : []),
+    spawns: (): Spawn[] => jsonLog<Spawn>(spawns),
     close: () => {
       rotation.close();
       chats.stopAll();
@@ -796,7 +797,7 @@ function promptLog(t: TestContext, dataDir: string): () => string[] {
   t.after(() => {
     delete process.env.FAKE_CLAUDE_PROMPTS;
   });
-  return () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { prompt: string }).prompt) : []);
+  return () => jsonLog<{ prompt: string }>(file).map((l) => l.prompt);
 }
 
 test("a chat that moves to another account at its limit is told so, and the person's message is not sent again", async (t) => {

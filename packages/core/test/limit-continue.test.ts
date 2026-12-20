@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
@@ -11,6 +11,7 @@ import { defaultProvidersSettings, defaultRotationSettings } from '../src/provid
 import { ProviderRotation } from '../src/rotation.ts';
 import { SessionStore } from '../src/sessions.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // What a chat is sent when it goes on after a limit (decision 8 of
 // docs/decisions/limit-refusals-that-pass.md): Claudio's sentence when the session holds the message
@@ -67,7 +68,7 @@ function boot(t: TestContext, config = { ...tempConfig(), claudeBin: FAKE_CLAUDE
     chats,
     rotation,
     close,
-    sent: (): string[] => (existsSync(prompts) ? readFileSync(prompts, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { prompt: string }).prompt) : []),
+    sent: (): string[] => jsonLog<{ prompt: string }>(prompts).map((l) => l.prompt),
     skip: (ms: number) => {
       offset += ms;
     },

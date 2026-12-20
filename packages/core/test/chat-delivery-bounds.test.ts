@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import { Core } from '../src/index.ts';
 import type { LiveChat } from '../src/live-chat.ts';
 import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // The regression fixes of 2026-10-29 for chat delivery (docs/plans/regression-fixes-2026-10-29.md,
 // C2, D3, D4; report §1): a message the agent never reads cannot pin a chat, nothing ends a chat's
@@ -54,7 +55,7 @@ function rig(env: Record<string, string> = {}, setup?: (config: ReturnType<typeo
   const restore = withEnv({ FAKE_QUEUE_LOG: queueLog, ...env });
   const db = new Db(config);
   const chats = new ChatManager(config, db, [new ClaudeCodeDriver(FAKE_QUEUE)]);
-  const ops = (): Op[] => (existsSync(queueLog) ? readFileSync(queueLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Op) : []);
+  const ops = (): Op[] => jsonLog<Op>(queueLog);
   const deliveries = (id: string): MessageDelivery[] => chats.events(id).flatMap((e) => (e.kind === 'delivery' && e.delivery ? [e.delivery] : []));
   const file = (name: string) => join(scratch, name);
   const release = (name: string) => writeFileSync(file(name), '');
@@ -469,7 +470,7 @@ test('a hint goes through the chat\'s sends in order, framed by who sent it', as
       return read(id);
     };
     await Promise.all([core.chats.send(chat.id, { text: 'one' }), core.chats.hint(chat.id, 'two, from the Supervisor', { source: 'supervisor' })]);
-    const enqueued = () => readFileSync(queueLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Op).filter((o) => o.op === 'enqueue').map((o) => o.text ?? '');
+    const enqueued = () => jsonLog<Op>(queueLog).filter((o) => o.op === 'enqueue').map((o) => o.text ?? '');
     const written = await until(() => (enqueued().length >= 2 ? enqueued() : null), 'both to reach the CLI');
     assert.equal(written[0], 'one');
     assert.equal(written[1], `${SUPERVISOR_HINT_PREFIX}\n\ntwo, from the Supervisor`);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { ChatManager } from '../src/chats.ts';
 import { Db } from '../src/db.ts';
 import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // Reproductions added by docs/reports/chat-audit/repro.md for server findings that had none. Each
 // test states what a fix should give and is marked `todo` with the finding's id, so the suite stays
@@ -37,7 +38,7 @@ test('S-5: the id the page knows a queued message by reaches the CLI, so a merge
   process.env.FAKE_QUEUE_LOG_IDS = '1';
   const db = new Db(config);
   const chats = new ChatManager(config, db, [new ClaudeCodeDriver(FAKE_QUEUE)]);
-  const ops = (): Op[] => (existsSync(queueLog) ? readFileSync(queueLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Op) : []);
+  const ops = (): Op[] => jsonLog<Op>(queueLog);
   try {
     const chat = chats.start({ prompt: `HOLD ${join(scratch, 'f1')}` });
     await until(() => ops().some((o) => o.op === 'turn'), 'the first turn');
@@ -89,7 +90,7 @@ test('C-8: a message held for a replacement process that cannot start is reporte
   const db = new Db(config);
   const driver = new HeldSessionDriver(FAKE_QUEUE);
   const chats = new ChatManager(config, db, [driver]);
-  const ops = (): Op[] => (existsSync(queueLog) ? readFileSync(queueLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Op) : []);
+  const ops = (): Op[] => jsonLog<Op>(queueLog);
   try {
     // keepAlive false, as flow runs, workers and decisions have: the result closes stdin and the CLI
     // lingers on its way out, so a message sent now is held for the process that replaces it
