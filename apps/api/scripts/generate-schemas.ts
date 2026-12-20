@@ -42,9 +42,8 @@ const ROOT_TYPES = [
   'SaveOrchestrationTemplateRequest', 'UpdateOrchestrationTemplateRequest', 'LaunchOrchestrationTemplateRequest',
   // Security
   'AuthConfig', 'HostRefusal', 'ClaimHostResult', 'UpdateAuthConfigRequest', 'SetAuthTokenRequest', 'AuthTokenResult', 'AuditEntry', 'AuditPage', 'AuditFilter',
-  // Servers: the remote side and the hub (docs/plans/claudio-servers.md, §9.1)
-  'ServerMeta', 'ServerLinkCode', 'RedeemServerLinkRequest', 'CreateServerLinkRequest', 'ServerLinkGrant', 'ServerLink',
-  'ClaudioServer', 'ServersSettings', 'AddServerRequest', 'ServerFingerprintConfirmation', 'UpdateServerRequest', 'ServerTestResult', 'RemoveServerResult', 'PairServerAgainResult', 'ServerPairing',
+  // Who this server is (`GET /meta`)
+  'ServerMeta',
   // People and devices over the mesh daemon (docs/people.md)
   'MeshStatus', 'CreatePersonRequest', 'ExportRecoveryFileRequest', 'RecoverPersonRequest', 'MeshSettingsView', 'UpdateMeshSettingsRequest', 'MeshDeviceList', 'RenameDeviceRequest',
   'OpenEnrolRequest', 'MeshEnrolWindow', 'MeshEnrolRequest', 'ApproveEnrolRequest', 'DenyEnrolRequest', 'StartEnrolRequest', 'MeshEnrolStarted', 'MeshPresence',

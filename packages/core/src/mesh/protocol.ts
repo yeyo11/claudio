@@ -89,7 +89,7 @@ export interface MeshEnrolRequest {
   expiresMs: number;
 }
 
-/** The API versions a core answers correctly: `API_VERSION_MIN..=API_VERSION` (docs/servers.md) */
+/** The API versions a core answers correctly: `API_VERSION_MIN..=API_VERSION` (docs/mesh-devices.md, "The version range") */
 export interface MeshApiRange {
   current: number;
   min: number;

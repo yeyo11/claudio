@@ -12,7 +12,6 @@ import { QrCode } from '../../components/QrCode';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Card, CopyButton, Empty, ErrorBox, Field, Segmented, Skeleton, Tag } from '@claudio/ui/components/ui';
 import { timeAgo } from '@claudio/ui/lib/format';
-import { groupFingerprint } from '../../lib/servers-model';
 import { localized } from '../../lib/server-strings';
 import { tailscaleActions } from '../../lib/setup';
 import { SignInPanel } from '../../components/setup/SignInPanel';
@@ -345,10 +344,15 @@ export function LanPanel({
   );
 }
 
+/** The certificate's fingerprint in groups of four hex digits, so two can be compared by eye (`AB:CD:…` → `ABCD 1234 …`) */
+export function groupFingerprint(fingerprint: string): string[] {
+  const hex = fingerprint.replace(/[^0-9a-f]/gi, '').toUpperCase();
+  return hex.match(/.{1,4}/g) ?? [];
+}
+
 /**
  * The fingerprint of the listener's certificate, in groups of four so two can be compared by eye: what
- * a phone's browser shows in its warning, and what another Claudio asks to see when it pairs with an
- * owner token (docs/plans/claudio-servers.md D13, R11). Machine-read, so mono; one copy button.
+ * a phone's browser shows in its warning. Machine-read, so mono; one copy button.
  */
 export function LanFingerprint({ fingerprint }: { fingerprint: string }) {
   const { t } = useTranslation('config');

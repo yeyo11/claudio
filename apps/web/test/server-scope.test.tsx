@@ -15,6 +15,8 @@ import { disablePush, enablePush, ensurePushConfigured, openPushedPath, pushIsAc
 import { proposedKey, saveKey } from '../src/pages/team/evals/run-model';
 
 const realFetch = globalThis.fetch;
+const HEX = 'ab'.repeat(32);
+const DEVICE = `d:${HEX}`;
 
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -50,33 +52,33 @@ const challenge = () => renderToStaticMarkup(<Challenge />).replace(/<\/?i>/g, '
 test('the hub client reads /api, and a remote client reads through the gateway of the hub', async () => {
   const calls = record(() => json({}));
   await createApi('/api').overview();
-  await createApi('/api/servers/srv_1/api').overview();
+  await createApi(`/api/forward/${HEX}/api`).overview();
   assert.deepEqual(
     calls.map((call) => call.url),
-    ['/api/overview', '/api/servers/srv_1/api/overview'],
+    ['/api/overview', `/api/forward/${HEX}/api/overview`],
   );
 });
 
 test('the page-wide client follows the scope of the page, read at each call', async () => {
   const calls = record(() => json({}));
   await api.overview();
-  setActiveServer('srv_1');
+  setActiveServer(DEVICE);
   await api.overview();
   assert.deepEqual(
     calls.map((call) => call.url),
-    ['/api/overview', '/api/servers/srv_1/api/overview'],
+    ['/api/overview', `/api/forward/${HEX}/api/overview`],
   );
 });
 
 test('a remote call only ever goes to the hub, which holds the remote credential: the browser sends the hub token to the hub gateway and to no other address', async () => {
   setToken('hub-token');
   const calls = record(() => json({}));
-  const remote = createApi('/api/servers/srv_1/api');
+  const remote = createApi(`/api/forward/${HEX}/api`);
   await remote.overview();
   await remote.auth();
   assert.ok(calls.length >= 2);
   for (const call of calls) {
-    assert.match(call.url, /^\/api\/servers\/srv_1\/api\//, 'a relative address on the hub origin, under the gateway');
+    assert.match(call.url, /^\/api\/forward\/(?:ab){32}\/api\//, 'a relative address on the hub origin, under the gateway');
     assert.equal(call.headers['authorization'], 'Bearer hub-token');
   }
 });
@@ -84,9 +86,9 @@ test('a remote call only ever goes to the hub, which holds the remote credential
 test('export and upload links are built on the scope’s base', () => {
   setToken(null);
   assert.equal(createApi('/api').chatExportUrl('c 1', 'markdown'), '/api/chats/c%201/export?format=markdown');
-  assert.equal(createApi('/api/servers/srv_1/api').chatExportUrl('c1', 'markdown'), '/api/servers/srv_1/api/chats/c1/export?format=markdown');
-  assert.equal(createApi('/api/servers/srv_1/api').projectExportUrl('p1', 'json'), '/api/servers/srv_1/api/projects/p1/export?format=json');
-  assert.equal(createApi('/api/servers/srv_1/api').lessonsExportUrl('p1'), '/api/servers/srv_1/api/projects/p1/lessons/export');
+  assert.equal(createApi(`/api/forward/${HEX}/api`).chatExportUrl('c1', 'markdown'), `/api/forward/${HEX}/api/chats/c1/export?format=markdown`);
+  assert.equal(createApi(`/api/forward/${HEX}/api`).projectExportUrl('p1', 'json'), `/api/forward/${HEX}/api/projects/p1/export?format=json`);
+  assert.equal(createApi(`/api/forward/${HEX}/api`).lessonsExportUrl('p1'), `/api/forward/${HEX}/api/projects/p1/lessons/export`);
 });
 
 test('a 401 from the hub brings its sign-in screen', async () => {
@@ -98,7 +100,7 @@ test('a 401 from the hub brings its sign-in screen', async () => {
 test('a 401 that came through the gateway is the remote’s: the hub is asked, and its sign-in appears only if the hub itself refuses', async () => {
   // The remote revoked this hub's token; the hub's own session is fine
   const calls = record((url) => (url === '/api/security/auth' ? json({ mode: 'token' }) : json({ error: 'token revoked', mode: 'token' }, 401)));
-  await assert.rejects(createApi('/api/servers/srv_1/api').overview());
+  await assert.rejects(createApi(`/api/forward/${HEX}/api`).overview());
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(challenge(), 'open');
   assert.ok(calls.some((call) => call.url === '/api/security/auth'), 'the hub was asked about its own session');
@@ -110,7 +112,7 @@ test('a 401 that came through the gateway is the remote’s: the hub is asked, a
 });
 
 test('the hub’s own auth checks stay on the hub whatever the scope', async () => {
-  setActiveServer('srv_1');
+  setActiveServer(DEVICE);
   const calls = record(() => json({}));
   await probeAuth(globalThis.fetch);
   await confirmHubSession();
@@ -127,7 +129,7 @@ const refusedHost = () => renderToStaticMarkup(<Refusal />).replace(/<\/?i>/g, '
 
 test('a 421 through the gateway that is a remote’s own is not the hub’s host screen: the hub is asked, and answers for itself', async () => {
   const calls = record((url) => (url === '/api/security/auth' ? json({ mode: 'token' }) : json({ error: 'host not allowed', code: 'host-not-allowed', host: 'remote.lan' }, 421)));
-  await assert.rejects(createApi('/api/servers/srv_1/api').overview());
+  await assert.rejects(createApi(`/api/forward/${HEX}/api`).overview());
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(refusedHost(), 'none');
   assert.equal(challenge(), 'open');
@@ -137,7 +139,7 @@ test('a 421 through the gateway that is a remote’s own is not the hub’s host
 test('a 421 from the hub on a gateway call shows the hub’s host-refused screen, as a direct call does (E4)', async () => {
   // The hub's host check runs before the gateway, so every call to it is refused the same way
   record(() => json({ error: 'host not allowed', code: 'host-not-allowed', host: 'hub.example' }, 421));
-  await assert.rejects(createApi('/api/servers/srv_1/api').overview());
+  await assert.rejects(createApi(`/api/forward/${HEX}/api`).overview());
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(refusedHost(), 'hub.example');
   setHostRefusal(null);
@@ -148,9 +150,9 @@ test('a 421 from the hub on a gateway call shows the hub’s host-refused screen
 test('per-server browser keys: the hub’s are as they were, a remote’s end with its id', () => {
   assert.equal(storageKey('chats', 'p1'), 'claudio:filters:chats:p1');
   assert.equal(terminalWindowName('t1'), 'claudio-terminal-t1');
-  setActiveServer('srv_1');
-  assert.equal(storageKey('chats', 'p1'), 'claudio:filters:chats:p1:srv_1');
-  assert.equal(terminalWindowName('t1'), 'claudio-terminal-t1:srv_1');
+  setActiveServer(DEVICE);
+  assert.equal(storageKey('chats', 'p1'), `claudio:filters:chats:p1:${DEVICE}`);
+  assert.equal(terminalWindowName('t1'), `claudio-terminal-t1:${DEVICE}`);
 });
 
 test('review marks of the same source on two servers do not meet', () => {
@@ -158,16 +160,16 @@ test('review marks of the same source on two servers do not meet', () => {
   const store: KeyValueStore = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
   const seen = { 'a.ts': { hash: 'h', at: 1 } } as unknown as Parameters<typeof writeSeen>[1];
   writeSeen('chat:c1', seen, store);
-  setActiveServer('srv_1');
+  setActiveServer(DEVICE);
   assert.deepEqual(readSeen('chat:c1', store), {}, 'the remote does not see the hub’s marks');
   writeSeen('chat:c1', seen, store);
-  assert.deepEqual([...data.keys()].sort(), ['claudio-review-seen:v1', 'claudio-review-seen:v1:chat:c1', 'claudio-review-seen:v1:chat:c1:srv_1', 'claudio-review-seen:v1:srv_1']);
+  assert.deepEqual([...data.keys()].sort(), ['claudio-review-seen:v1', 'claudio-review-seen:v1:chat:c1', `claudio-review-seen:v1:chat:c1:${DEVICE}`, `claudio-review-seen:v1:${DEVICE}`]);
 });
 
 test('the cache tells two servers’ reads of the same key apart, and an invalidation still matches by prefix', async () => {
   const key = ['chats', 'all'] as const;
-  assert.notEqual(serverKeyHash('local')(key), serverKeyHash('srv_1')(key));
-  assert.equal(serverKeyHash('srv_1')(key), serverKeyHash('srv_1')(key));
+  assert.notEqual(serverKeyHash('local')(key), serverKeyHash(DEVICE)(key));
+  assert.equal(serverKeyHash(DEVICE)(key), serverKeyHash(DEVICE)(key));
 
   const hub = new QueryClient({ defaultOptions: { queries: { queryKeyHashFn: serverKeyHash('local') } } });
   hub.setQueryData(key, ['hub chat']);
@@ -179,9 +181,9 @@ test('the cache tells two servers’ reads of the same key apart, and an invalid
 test('evals hand-overs are kept per server: a hub’s stashed text never fills a remote’s dialog', () => {
   assert.equal(proposedKey('p1', 'reviewer'), 'claudio.evals.proposed.p1.reviewer');
   assert.equal(saveKey('p1', 'reviewer'), 'claudio.evals.save.p1.reviewer');
-  setActiveServer('srv_1');
-  assert.equal(proposedKey('p1', 'reviewer'), 'claudio.evals.proposed.p1.reviewer:srv_1');
-  assert.equal(saveKey('p1', 'reviewer'), 'claudio.evals.save.p1.reviewer:srv_1');
+  setActiveServer(DEVICE);
+  assert.equal(proposedKey('p1', 'reviewer'), `claudio.evals.proposed.p1.reviewer:${DEVICE}`);
+  assert.equal(saveKey('p1', 'reviewer'), `claudio.evals.save.p1.reviewer:${DEVICE}`);
 });
 
 test('a pushed notification is the hub’s: tapped in a remote scope it opens the hub’s address, not the remote’s', () => {
@@ -189,7 +191,7 @@ test('a pushed notification is the hub’s: tapped in a remote scope it opens th
   const left: string[] = [];
   openPushedPath('/chats/c1?notification=k', (href) => routed.push(href), (href) => left.push(href));
   assert.deepEqual([routed, left], [['/chats/c1?notification=k'], []]);
-  setActiveServer('srv_1');
+  setActiveServer(DEVICE);
   openPushedPath('/chats/c1?notification=k', (href) => routed.push(href), (href) => left.push(href));
   assert.deepEqual([routed, left], [['/chats/c1?notification=k'], ['/chats/c1?notification=k']]);
 });
@@ -224,7 +226,7 @@ test('Web Push is the origin’s, so the hub’s: a remote scope never sends the
   });
   const calls = record((url) => json(url.endsWith('/push/key') ? { configured: true, publicKey: 'BHubKey' } : { id: 'x' }));
 
-  setActiveServer('srv_1');
+  setActiveServer(DEVICE);
   await syncPush();
   await enablePush();
   await disablePush();

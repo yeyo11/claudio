@@ -1,8 +1,8 @@
 /**
  * The person and their devices (docs/people.md, docs/me-page.md): who this Claudio is in the mesh,
  * the device list, enrolment, revocation, the recovery file, the profile and the signatures with the
- * person key. They are this Claudio's own, so every call goes to the hub (`HUB_API`) whatever the
- * page's scope, as Servers' do: a remote's mesh is that remote's person, never this one.
+ * person key. They are this Claudio's own, so every call goes to this server (`HUB_API`) whatever
+ * the page's scope: another device's pages still list this Claudio's own view of the person.
  *
  * Every query is keyed under `'me'`. The `mesh.*` events refresh them (lib/events.ts): `mesh.status`
  * carries the whole status, which is written straight into the cache; the others mark what they

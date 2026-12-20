@@ -32,8 +32,7 @@ import { meshCoordinationRoutes } from './routes/mesh-coordination.ts';
 import { meshTrackerRoutes } from './routes/mesh-trackers.ts';
 import { deviceRoutes } from './routes/devices.ts';
 import { lanRoutes } from './routes/lan.ts';
-import { serverLinkRoutes } from './routes/server-links.ts';
-import { serverRoutes } from './routes/servers.ts';
+import { metaRoutes } from './routes/meta.ts';
 import { eventRoutes } from './routes/events.ts';
 import { flowRoutes } from './routes/flow.ts';
 import { journalRoutes } from './routes/journal.ts';
@@ -289,9 +288,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
         // The chats of my devices that are off: served to the others, kept and continued here (docs/plans/chats-across-devices.md)
         await api.register(deviceCopyRoutes, { core });
       }
-      await api.register(serverLinkRoutes, { core, guard });
-      // The hub: the servers it drives and the gateway to them, before the UI's fallback takes what no route did
-      await api.register(serverRoutes, { core, guard });
+      await api.register(metaRoutes, { core });
       await api.register(pluginRoutes, { core });
       await api.register(connectorRoutes, { core });
       await api.register(memoryRoutes, { core });

@@ -71,7 +71,7 @@ export default async ({ page, check, peers: { yeyo, rati } }) => {
   check(!(await tab.eval(`return !!document.getElementById('terminal-bar-toggle')`)), 'no terminal offered on PC-Rati');
   await tab.goto(`/d/${DEVICES.rati.device}/settings/access`, 2000);
   await tab.waitFor(`return !!document.getElementById('secrets')`, { label: 'PC-Rati’s Access settings' });
-  const sections = await tab.eval(`return ['access', 'hosts', 'remote', 'servers', 'guards', 'terminal', 'secrets', 'audit'].filter((id) => document.getElementById(id))`);
+  const sections = await tab.eval(`return ['access', 'hosts', 'remote', 'guards', 'terminal', 'secrets', 'audit'].filter((id) => document.getElementById(id))`);
   check(!['access', 'hosts', 'remote', 'guards', 'terminal'].some((id) => sections.includes(id)) && sections.includes('secrets'), `only what a device may use is drawn (${sections.join(', ')})`);
   await tab.shot('devices-forwarded-settings');
 

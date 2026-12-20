@@ -161,9 +161,10 @@ export default async ({ page, check }) => {
   try {
     // The browser saying it went offline makes the page look at once (the probe gets no answer)
     await page.eval(`dispatchEvent(new Event('offline')); return true`);
-    await page.waitFor(`return !!document.querySelector(${JSON.stringify(SCREEN)})`, { label: 'the unreachable screen over an open menu' });
-    const layered = await page.eval(`
+    // Waited for and read in one check, as above: a request answered just before the outage remounts it
+    const layered = await page.waitFor(`
       const screen = document.querySelector(${JSON.stringify(SCREEN)});
+      if (!screen) return null;
       const retry = screen.querySelector('button').getBoundingClientRect();
       const item = document.querySelector('[role=menu] [role=menuitem]');
       const box = item?.getBoundingClientRect();
@@ -172,7 +173,7 @@ export default async ({ page, check }) => {
         menuHit: box ? item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) : false,
         menuKept: !!item,
         focusInScreen: screen.contains(document.activeElement),
-      };`);
+      };`, { label: 'the unreachable screen over an open menu' });
     check(layered.retryHit, 'Retry takes the first click, not the menu left open');
     check(!layered.menuHit, 'the menu behind the screen cannot be reached');
     check(layered.focusInScreen, 'the screen holds the focus, not the menu');

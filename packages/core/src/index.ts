@@ -219,7 +219,6 @@ import { PROJECT_TEMPLATES } from './project-templates.ts';
 import { attachProject, ProjectStore, type ChatPlace, type ProjectRecord } from './projects.ts';
 import { AuthStore } from './security/auth.ts';
 import { ServerIdentity, lanTlsFingerprint } from './meta.ts';
-import { GATEWAY_CAPABILITY, Servers } from './servers/index.ts';
 import { recognizeSecrets } from './decisions/redact.ts';
 import { Scheduler, spendHeldReason } from './schedules.ts';
 import { SessionStore } from './sessions.ts';
@@ -443,10 +442,8 @@ export { isTrackerSyncPost, OWNER_RENEW_MS, OWNER_STALE_MS, TRACKER_SYNC_MARK } 
 export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
 export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
-export { AuthStore, DESKTOP_ACTOR, SERVER_ACTOR_PREFIX, isServerActor, serverActor, parseServerLinkHub, serverLinksNeedAuth, type ServerLinkHub, type ServerTokenInfo } from './security/auth.ts';
-export { SERVER_LINK_CODE_ALPHABET, SERVER_LINK_CODE_LENGTH, SERVER_LINK_CODE_MAX_WRONG, SERVER_LINK_CODE_TTL_MS, ServerLinkCodes, ServerLinkError, normaliseServerLinkCode } from './security/server-links.ts';
+export { AuthStore, DESKTOP_ACTOR } from './security/auth.ts';
 export { BASE_CAPABILITIES, INSTANCE_FILE, ServerIdentity, lanTlsFingerprint, readInstanceId } from './meta.ts';
-export { FAILURES_BEFORE_MOVE, GATEWAY_CAPABILITY, MAX_SERVERS, SERVERS_FILE, SERVERS_SETTINGS_FILE, SERVERS_VAULT_TOOL, Servers, ServersError, serversErrorOf, type GatewayOutcome, type GatewayTarget, type Lookup as ServersLookup, type ServersOptions, type UpgradeOutcome as ServerUpgradeOutcome, upgrade as upgradeServerSocket } from './servers/index.ts';
 export { CHAT_TOKEN_MAX_AGE_MS, CHAT_TOKEN_PREFIX, ChatTokenStore, chatActor } from './security/chat-tokens.ts';
 export { type FetchLike } from './security/oidc.ts';
 export { redactSecrets } from './security/redact.ts';
@@ -654,10 +651,8 @@ export class Core {
   readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
   /** The chats of my devices that are off: what this device serves of its own, and keeps of theirs (docs/plans/chats-across-devices.md) */
   readonly copies: DeviceCopies;
-  /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
+  /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (`GET /meta`) */
   readonly identity: ServerIdentity;
-  /** The servers this Claudio drives as a hub: `servers.json`, their tokens in the vault, the gateway's targets (docs/plans/claudio-servers.md, §4.2) */
-  readonly servers: Servers;
   readonly uploads: UploadStore;
   /** Which uploads belong to each chat, kept as rows so it holds for a chat not loaded since the start */
   readonly chatUploads: ChatUploads;
@@ -942,8 +937,6 @@ export class Core {
     this.security.afterGuarded.push(() => this.lan.guarded());
     this.identity = new ServerIdentity({ dataDir: config.dataDir, version: CLAUDIO_VERSION, tlsFingerprint: () => lanTlsFingerprint(this.lan) });
     this.identity.declare(LAN_TLS_CAPABILITY);
-    this.servers = new Servers({ dataDir: config.dataDir, vault: this.vault, instanceId: this.identity.instanceId });
-    this.identity.declare(GATEWAY_CAPABILITY);
     this.workspace = new Workspace(config);
     this.cliVersion = new CliVersionWatch(config);
     this.cliCanary = new CliCanaryWatch({
@@ -4614,8 +4607,6 @@ export class Core {
     const tunnel = this.tunnel.shutdown();
     // Its names leave the allowlist and every connection on it ends before anything else closes
     const lan = this.lan.shutdown();
-    // Every pool to a remote, and what the gateway relays on them, ends with the hub
-    const servers = this.servers.close();
     this.logins.close();
     this.lessons.stop();
     this.cliVersion.stop();
@@ -4664,7 +4655,7 @@ export class Core {
     // final execution), so the database waits for them; one that hangs does not hold the exit for ever
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      Promise.allSettled([evals, rotation, terminals, chats, tunnel, lan, servers, decisionReviews, mesh]),
+      Promise.allSettled([evals, rotation, terminals, chats, tunnel, lan, decisionReviews, mesh]),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
         timer.unref();

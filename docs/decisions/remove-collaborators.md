@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T12:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - decision
     - collaborators
@@ -80,4 +80,4 @@ with `CLAUDIO_COLLAB_*` variables nothing reads, and `e2e/harness.test.mjs` stil
 ## Related
 
 [[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[status.md]] · [[rest-api.md]] ·
-[[claudio-mcp-server.md]] · [[security-model.md]] · [[servers.md]]
+[[claudio-mcp-server.md]] · [[security-model.md]] · [[decisions/remove-servers.md]]

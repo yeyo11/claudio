@@ -23,7 +23,7 @@ three unconnected models:
 
 | | Who | Model | Transport | Identity |
 | --- | --- | --- | --- | --- |
-| [Servers](../servers.md) | one person, several machines | remote control through a hub | HTTPS, pinned TLS | `instanceId` + fingerprint |
+| Servers ([plan](claudio-servers.md), removed: [decision](../decisions/remove-servers.md)) | one person, several machines | remote control through a hub | HTTPS, pinned TLS | `instanceId` + fingerprint |
 | [Collaborators](../collaborators.md) | teammates | read-only replica of a whole project | iroh | endpoint key + signed roster |
 | [Board](../work-items.md) | nobody else | local state | — | — |
 
@@ -429,7 +429,7 @@ symmetric and without configuring each machine on each other:
 
 What stays from Servers' hard lessons: the remote is reached only through the entry device's origin,
 never by loading the other device's web (Servers' D2), and the version range keeps a newer or older
-device from half-working (`API_VERSION`, [servers.md](../servers.md#the-version-range)); because the
+device from half-working (`API_VERSION`, [mesh-devices.md](../mesh-devices.md#the-version-range)); because the
 devices are all the person's, the switcher can also offer **Update all my devices**, which removes
 the skew L-11 came from.
 
@@ -1232,6 +1232,6 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
 
 ## Related
 
-[[collaborators.md]] · [[plans/collaborators.md]] · [[servers.md]] · [[plans/claudio-servers.md]] ·
+[[collaborators.md]] · [[plans/collaborators.md]] · [[decisions/remove-servers.md]] · [[plans/claudio-servers.md]] ·
 [[work-items.md]] · [[team-and-flow.md]] · [[claudio-mcp-server.md]] · [[accounts.md]] ·
 [[security-model.md]] · [[lessons.md]]

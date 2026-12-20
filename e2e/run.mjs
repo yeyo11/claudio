@@ -45,7 +45,7 @@
 // server again on the same port and directories). Every spec's context also has `capture(label)`,
 // the failure screenshots taken now (from a spec's `catch`, before its cleanup changes the page), and
 // `serverLog(pattern?)`, the stderr lines every server wrote during the spec.
-// Servers (docs/plans/claudio-servers.md §12.3): a spec that exports `peerEnv = { remote: env }` (or a
+// A spec that exports `peerEnv = { remote: env }` (or a
 // function `({ freePort }) => env`, sync or async, per name) starts that peer with those variables on top
 // of its own, which is how a peer becomes a guarded remote (CLAUDIO_AUTH_MODE=token with its
 // CLAUDIO_AUTH_TOKEN, and its LAN listener, CLAUDIO_LAN=on on a free CLAUDIO_LAN_PORT). It reads them back

@@ -1,9 +1,9 @@
 import { activeServerId, apiBase, deviceOfScope, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
 
 /*
- * Which pages and surfaces exist in which scope, and where a route goes when the person switches
- * server (docs/plans/claudio-servers.md §4.3, §9.3). Plain data and string functions, so a test
- * reads them without the app.
+ * Which pages and surfaces exist in which scope, and where a route goes when the person switches to
+ * another of their devices (docs/devices-ui.md). Plain data and string functions, so a test reads
+ * them without the app.
  */
 
 /**
@@ -30,14 +30,12 @@ const SHARED_PAGES: ReadonlySet<string> = new Set([
   '/usage',
 ]);
 
-/** Settings sections that describe the hub's own reachability and sign-in, not the selected server's */
+/** Settings sections that describe this device's own reachability and sign-in, not the other device's */
 const HUB_ONLY_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
-  // The local network card and the public tunnel card: addresses that reach the hub
+  // The local network card and the public tunnel card: addresses that reach this device
   'remote',
-  // The sign-in cards (access mode, owner token, read-only): the hub's credential, which the gateway never forwards
+  // The sign-in cards (access mode, owner token, read-only): this device's credential, which the gateway never forwards
   'access',
-  // The switch of Servers itself: the hub's list, and one hop only (plan D7)
-  'servers',
 ]);
 
 /**
@@ -105,22 +103,20 @@ export function recordOf(path: string): RecordRoute | null {
 const trimmed = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname) || '/';
 
 /**
- * Whether a surface exists only on the server the page was opened from (plan D7). `path` is an
- * address of the app, with the `#section` of Settings when that is what is asked: `/servers`, or
- * `/settings/access#remote`. The desktop shell's IPC and the desktop app's own updates are hub-only
- * too, but they are not addresses: they are gated with `useHubOnlyHidden` where they are drawn.
+ * Whether a surface exists only on the device the page was opened from. `path` is an address of the
+ * app, with the `#section` of Settings when that is what is asked: `/me`, or
+ * `/settings/access#remote`.
  */
 export function isHubOnly(path: string, scope: string = activeServerId()): boolean {
   const hash = path.includes('#') ? path.slice(path.indexOf('#') + 1) : '';
   const pathname = trimmed(path.replace(/[?#].*$/, ''));
   const device = deviceOfScope(scope) !== null;
-  if (pathname === '/servers' || pathname.startsWith('/servers/')) return true;
   if (device && DEVICE_FORBIDDEN_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`))) return true;
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return HUB_ONLY_SETTINGS_SECTIONS.has(hash) || (device && DEVICE_FORBIDDEN_SETTINGS_SECTIONS.has(hash));
   return false;
 }
 
-/** A Settings section, by its anchor id, that a remote scope does not show */
+/** A Settings section, by its anchor id, that another device's scope does not show */
 export const isHubOnlySection = (sectionId: string, scope: string = activeServerId()): boolean => isHubOnly(`/settings#${sectionId}`, scope);
 
 /**

@@ -2321,29 +2321,14 @@ built like the tunnel's and adds `.lan-head`, `.lan-addresses`, `.lan-address`, 
 - **Phone:** the card stacks, URLs wrap (`overflow-wrap: anywhere`), and every target (Copiar, QR,
   the segments, the interface switches, the port steppers) is at least 44 px.
 
-### Servers in the shell: the selector, the status bar item and the Settings switch
+### Another device in the status bar and the More sheet
 
-Not drawn in `reference/`: it restyles the project selector and the status bar
-([plans/claudio-servers.md](plans/claudio-servers.md) §12.1). It exists only while the hub has Servers
-on, so a person who never turns it on sees none of it. Inside a remote scope it is still drawn, from
-the hub's own list (one hop: a remote's servers are never listed): the button wears the remote's
-mark and name, which on a phone, with no status bar, is what says where the page writes. Classes:
-`.server-scope`, `.server-selector`, `.server-selector-value`, `.server-selector-name`, `.server-item`,
-`.server-item-name`, `.server-local-icon`, `.server-status`, `.statusbar-server`, `.more-server`,
-`.servers-switch` (`shell.css`, `editors.css`, `claudio-ds.css`).
-
-- **The selector** is the first crumb, before the project's, and wears the project selector's button
-  (`.select-trigger.project-selector`). Its menu is `MoreActions`: a dropdown on a desktop and a
-  `Sheet` on a phone. This server is pinned, then the three servers used last (the one in use always
-  among them), the current scope chosen; each has its monogram in the hue of its colour token and its
-  status as a word under the name (`ok`, `warn`, `bad` by what it says; the braille spinner only
-  beside Reconnecting), then one link to the page, or "Add a server" when there is none. On a phone
-  the button keeps its icon (or the remote's monogram) and drops the name.
-- **The status bar** names a remote scope in its first item (monogram, name, status word) with a
-  link back to the hub; the phone's More sheet shows the same as a `.more-connection` card. Names
-  carry a `title` for when they are cut.
-- **Settings → Access & safety → Servers** is one `PrefRow`: the switch, and "Manage servers". The
-  sentence and the link are the same in both states, so turning it on shifts nothing.
+Not drawn in `reference/`: it restyles the status bar and the More sheet. On another device's pages
+the status bar's first item names that device (`.statusbar-server`: mark and name, cut with a
+`title`), followed by the way back to this one; the phone's More sheet shows the same as a
+`.more-connection.more-server` card (`CurrentDevice`, `apps/web/src/components/devices/CurrentDevice.tsx`).
+The names say "server" because Servers, the feature that drew them first, was removed after the
+device pages took them over ([decisions/remove-servers.md](decisions/remove-servers.md)).
 
 ### Devices and people: the marks, and the Me page
 
@@ -2355,7 +2340,7 @@ restyles what exists. Classes: `.device-mark`, `.monogram-glyph`, `.person-mark`
 
 - **A device's mark** (X1 C) is `DeviceMark`: the project `.monogram` tile with the device's kind
   glyph in the letters' place (`.monogram-glyph`), tinted by the device's hue (`markHue(id)`, one of
-  `MARK_HUES`, the same palette as Servers' colour tokens, never a status hue). It never stands alone:
+  `MARK_HUES`, never a status hue). It never stands alone:
   the name is always beside it. A revoked device's mark is dimmed (`.is-revoked`).
 - **A person's mark** (X2 B) is `PersonMark`, a round monogram (`.person-mark`); the person using
   Claudio here is on the gradient (`.is-me`), which counts as one of the screen's two gradient
@@ -2384,7 +2369,7 @@ Decided in the mesh design round (sections 2–4 of
 cards. Classes: `.device-switcher`, `.device-item`, `.device-state`, `.devices-choice`, `.drow-*`,
 `.notif-devices`, `.notif-device-item`, `.update-*` (`devices.css`, `claudio-ds.css`).
 
-- **The switcher** (2.1 A) is the crumb's first root, before Servers' and the project's: the project
+- **The switcher** (2.1 A) is the crumb's first root, before the project's: the project
   selector's button with the device's mark and name (`.device-switcher`). Its menu lists every device
   (2.4 A), this one first; each item's second line is a `.device-state` (icon and word in its tone:
   ok on, warn out of range, quiet off). Off and out-of-range devices stay listed, greyed and not
@@ -2690,7 +2675,7 @@ reference's `DSIlustraciones`, and the pattern in use is on `DSEstados`.
 | `schedules` | no schedules, a schedule that never fired | accent |
 | `projects` | no projects, a project without worktrees | accent |
 | `board` | a project's board without work items, the task list without items. The five fixed columns and the first card floating into Por hacer with the project's key | accent |
-| `machines` | the Servers page while it is off. Two machines joined by a line with an eye on it; the link flows, and the gradient is on one element | accent |
+| `machines` | the Me page before this device has a person (create it, join one, or recover). Two machines joined by a line with an eye on it; the link flows, and the gradient is on one element | accent |
 | `team` | a project whose Team module is on but has no members yet. The flow's three roles in order, the first arriving | accent |
 | `evals` | a project's Team → Evals list without evals. A prompt card (the one gradient element, floating) over three tool-call rows: two ticks and one failed | accent |
 | `no-results` | search or filters without matches, an empty usage range | accent |
@@ -3384,62 +3369,18 @@ Variants the app drew where the reference had no class, mirrored in §19 of
   reader, and the question line adds "· skipped"; no status colour, since a skip is neither done nor a
   failure.
 
-### Servers: the page, its dialogs and the LAN card's fingerprint
+### The skew notice and the LAN card's fingerprint
 
-> **Landed** in the `claudio-servers-complete` orchestration (2026-11-09), task `ui-servers-page`.
-> The design is [plans/claudio-servers.md](plans/claudio-servers.md) §12.1; the engine is
-> [servers.md](servers.md). There is no reference screen of its own: an opt-in page with its switch,
-> cards and an empty state.
+> **Landed** with Servers (2026-11-09, removed on 2026-12-20: [decisions/remove-servers.md](decisions/remove-servers.md));
+> both stayed for the device pages and the LAN card.
 
-- **No new component where one existed.** A status word is `.server-status` with a `.tone-*` class
-  (colour, icon and word) at the small size; the tile of a server is `.monogram` fed an hue, never
-  a hex (`.server-mark`), and the colour picker's tiles are the same `.monogram` with a check on the
-  chosen one. Buttons, `Tabs`, `Select`, `Sheet`, `MoreActions` and `Dialog` are the shared ones.
-- `claudio-ds.css` gained the `.server-*` variants of the page: `.server-rows` and `.server-row*` (a
-  row: tile, name in the token weight, status word, facts, actions), `.server-identity`,
-  `.server-colours` / `.server-colour*`, `.server-address*` (the addresses' editor: input, kind,
-  up/down/remove), `.server-fingerprint*` and `.server-compare` (the certificate comparison of D13),
-  `.server-check*` (the four checks of Test connection), `.server-code*` (the pairing code: mono,
-  large, 4+4, with its countdown), `.server-hub*` (Connected hubs) and `.server-submit` (a fixed width
-  for a dialog's main button), plus the LAN card's `.lan-fingerprint*`.
-- The page has one gradient action, **Add a server** (**Turn on Servers** while it is off, drawn by
-  its `Empty`). The dialogs' main button is a default primary of the dialog's own layer. The no-server
-  state is the compact `Empty` with an icon, since it sits beside the Connect and Hubs cards; only the
-  off state, alone on the page, takes an illustration (`machines`).
-- Only **Reconnecting** and **Testing** move: the braille spinner beside the verb. A server with no
-  reading yet is neutral, "Not checked".
-- A remote that is offline is `Unreachable` in its in-page form (`remote` prop): the server's name and
-  address, Retry (which stays on the screen and says it is trying) and the way back. Never the hub's
-  modal.
-- **This server's name** (2026-11-10, `LocalNameCard`) is the last card: one row, `.server-local-name`
-  and `.server-local-row`, with the **Name** label, an input up to `62ch` for 60 characters (the whole
-  row on a phone, with Save on its own reserved line) and **Save
-  name** beside it, visible only once the field differs from what is saved (`.server-local-save.is-idle`
-  keeps its place, `inert`, so typing never moves the hint), then one hint that says an empty name is
-  "This server" again; focus goes back to the field after a save. The selector's name and its menu
-  items end in an ellipsis, with the whole name in a `Tooltip` on the name (never `title` inside a
-  button). In the phone's sheet, where a tooltip cannot open on touch, a menu item's name takes two
-  lines instead. Inside a remote, the status bar's server item lets its name give way so its status
-  word never runs into **Back to this server**.
-- **A remote on a newer Claudio** says so in the warn tone and a word: `.server-row-newer` ("Newer than
-  this Claudio (X)") beside a row's version, and, inside that remote, `ServerSkewBanner`, the reload
-  banner's classes with `alert-warn` and one link, **Update this Claudio**. It is never shown with the
-  version offer of the reload banner, which ignores a remote's hello. `.reload-banner` wraps, so a long
-  sentence takes its own line on a phone with the actions under it.
+- **A device on a newer Claudio** says so on its pages with `ServerSkewBanner`
+  (`apps/web/src/components/ServerSkew.tsx`), the reload banner's classes with `alert-warn` and one
+  link, **Update this Claudio**. It is never shown with the version offer of the reload banner, which
+  ignores another device's hello. `.reload-banner` wraps, so a long sentence takes its own line on a
+  phone with the actions under it ([mesh-devices.md](mesh-devices.md#the-version-range)).
 - The LAN card says the listener is HTTPS with a self-signed certificate and shows its fingerprint in
-  mono, in groups of four, with a copy button.
-- On a phone the row's actions are one "⋯" `Sheet`, the dialogs' tabs, move buttons and colour tiles
-  are 44 px, and the inputs are 16 px.
-- **After the UI review** (task `ui-review`): the colour tiles wear the server's initials (an empty
-  tile is a dark square in every hue) and the chosen one its check; initials nobody typed are not
-  stored, so they follow the name, and a server named by its IPv4 address takes its last number
-  (`.28`, `.29`); one address shows no move or remove buttons; the name and initials line up through
-  a subgrid whether or not a hint is under the name; the address in use stays whole
-  (`.server-row-url`: an ellipsis, never a break inside the port); the address that showed a
-  certificate is mono. While this Claudio asks for no sign-in, "Let another Claudio connect" is one
-  sentence with **Go to Access** (`.server-open-access`) and Connected hubs is not drawn; no hub yet
-  is one quiet line (`.server-hubs-card`), not a second empty state. A refusal Servers knows
-  (`servers.*`, a remote's `server-links.*`) is said in the page's language.
+  mono, in groups of four, with a copy button (`.lan-fingerprint*`).
 
 ### The machine: the Home widget and the Machine page, as built
 

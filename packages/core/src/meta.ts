@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { API_VERSION, API_VERSION_MIN, errorMessage, type ServerMeta } from '@claudio/shared';
 
 /**
- * Who this server is to another Claudio (docs/plans/claudio-servers.md, D3 and D5): an id made once
- * and kept, the version, the API range it answers, and what it can do. Every Claudio is a possible
- * remote, so this is part of every one.
+ * Who this server is to another Claudio: an id made once and kept, the version, the API range it
+ * answers, and what it can do. The person's other devices read it through the mesh gateway before
+ * drawing this one's pages (docs/devices-ui.md), so this is part of every Claudio.
  */
 
-/** What every server offers from stage 1 on; the others are declared by their own code (`declare`) */
-export const BASE_CAPABILITIES: readonly string[] = ['server-links'];
+/** What every server offers; the others are declared by their own code (`declare`) */
+export const BASE_CAPABILITIES: readonly string[] = [];
 
 /** `<data dir>/instance.json` */
 export const INSTANCE_FILE = 'instance.json';

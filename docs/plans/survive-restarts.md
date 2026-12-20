@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-15T12:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - plan
     - study
@@ -1032,4 +1032,4 @@ the server.
 
 ## Related
 
-[[decisions/parked-cli-processes.md]] · [[plans/process-isolation.md]] · [[plans/limit-resume-and-credits.md]] · [[plans/unified-updates.md]] · [[plans/remote-updates.md]] · [[plans/headless-image.md]] · [[plans/claudio-servers.md]] · [[updates.md]] · [[desktop.md]] · [[deploy.md]] · [[resource-control.md]] · [[providers.md]] · [[cli-surfaces.md]] · [[orchestrations.md]] · [[accounts.md]] · [[security-model.md]] · [[terminal.md]] · [[servers.md]]
+[[decisions/parked-cli-processes.md]] · [[plans/process-isolation.md]] · [[plans/limit-resume-and-credits.md]] · [[plans/unified-updates.md]] · [[plans/remote-updates.md]] · [[plans/headless-image.md]] · [[plans/claudio-servers.md]] · [[updates.md]] · [[desktop.md]] · [[deploy.md]] · [[resource-control.md]] · [[providers.md]] · [[cli-surfaces.md]] · [[orchestrations.md]] · [[accounts.md]] · [[security-model.md]] · [[terminal.md]] · [[decisions/remove-servers.md]]

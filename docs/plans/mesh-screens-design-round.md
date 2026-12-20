@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T12:00:00Z
-updated_at: 2026-12-19T20:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - plan
     - mesh
@@ -910,4 +910,4 @@ For each screen, once the owner has answered:
 [[plans/people-projects-mesh.md]] · [[people.md]] · [[mesh-profile.md]] · [[mesh-devices.md]] ·
 [[mesh-placement.md]] · [[mesh-shared-projects.md]] · [[mesh-shared-memory.md]] ·
 [[mesh-coordination.md]] · [[mesh-trackers.md]] · [[rest-api.md]] · [[design-system.md]] ·
-[[servers.md]] · [[plans/claudio-designer.md]]
+[[decisions/remove-servers.md]] · [[plans/claudio-designer.md]]

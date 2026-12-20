@@ -3,8 +3,8 @@ import type { ApiFit } from './forward.ts';
 
 /*
  * The rules of the device gateway (docs/mesh-devices.md): `/api/forward/<device>/api/*` is another of
- * the person's devices' `/api/*`, reached over the mesh daemons. It keeps every lesson of Servers'
- * gateway (docs/servers.md, "The gateway"; apps/api/src/routes/servers-gateway.ts): the path stays
+ * the person's devices' `/api/*`, reached over the mesh daemons. It keeps every lesson of the gateway
+ * of Servers, the feature it replaced (docs/decisions/remove-servers.md): the path stays
  * under `/api/` however it is decoded, one hop, the entry's credentials stay on the entry, redirects
  * are never followed, nothing the device answers can act in the entry's origin, and a device out of
  * the version range is reported, never half-used. Only the transport changed: the daemons' iroh
@@ -19,7 +19,10 @@ export type ForwardMethod = (typeof FORWARD_METHODS)[number];
 /** The largest request body the daemons carry (`--forward-max-body`) */
 export const FORWARD_MAX_BODY = 64 * 1024 * 1024;
 
-/** One hop: a device's own forwarding, Servers and its pairing are never reached through another device */
+/**
+ * One hop: a device's own forwarding is never reached through another device, nor the routes of
+ * Servers and its pairing, which a device on an older Claudio, still in range, may serve.
+ */
 const ONE_HOP = /^\/api\/(?:servers|server-links|forward)(?:\/|$)/i;
 const DOT_SEGMENT = /(?:^|\/)\.{1,2}(?:\/|$)/;
 const DEVICE_ID = /^[0-9a-f]{64}$/;

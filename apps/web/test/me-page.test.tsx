@@ -15,7 +15,6 @@ import { SignatureWords } from '../src/components/SignatureHost';
 import i18n from '../src/i18n';
 import { meKeys } from '../src/lib/api/me';
 import { cleanDigits, fitOf, keyHolders, kindOf, meshOff, mePhase, presenceOf, profileCut, sortProfile, splitDevices, takesByDefault, takesOf } from '../src/lib/me-model';
-import { SERVER_COLORS } from '../src/lib/servers-model';
 import { MeView } from '../src/pages/Me';
 import { AdvancedFields } from '../src/pages/me/AdvancedFold';
 import { CodeBoxes } from '../src/pages/me/CodeBoxes';
@@ -227,7 +226,6 @@ test('a device is its kind\'s glyph in the monogram tile, tinted by a hue that i
   assert.doesNotMatch(html, />PO</, 'the glyph takes the letters\' place');
   assert.ok((Object.values(MARK_HUES) as number[]).includes(markHue(LAPTOP)));
   assert.equal(markHue(LAPTOP), markHue(LAPTOP), 'the same device has the same hue on every screen');
-  assert.equal(SERVER_COLORS, MARK_HUES, 'servers and devices share one palette');
   assert.match(renderToStaticMarkup(<DeviceMark device={TABLET} name="Tablet" revoked />), /is-revoked/);
   const me = renderToStaticMarkup(<PersonMark person={PERSON} name="Yeyo" me />);
   assert.match(me, /person-mark is-me/);

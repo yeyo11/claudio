@@ -123,13 +123,10 @@ test('another device lives under /d/<id>, and its forbidden pages and sections a
   assert.equal(deviceHref({ device: RATI, self: false }, '/chats/c1'), `/d/${RATI}/chats/c1`);
   assert.equal(deviceHref({ device: SELF, self: true }, '/chats/c1'), '/chats/c1');
   const scope = `d:${RATI}`;
-  for (const path of ['/me', '/terminals', '/servers', '/settings/access#guards', '/settings/access#terminal', '/settings/access#hosts', '/settings/access#remote', '/settings/claude-code#sign-in']) {
+  for (const path of ['/me', '/terminals', '/settings/access#guards', '/settings/access#terminal', '/settings/access#hosts', '/settings/access#remote', '/settings/claude-code#sign-in']) {
     assert.equal(isHubOnly(path, scope), true, path);
   }
   for (const path of ['/chats', '/settings/access#secrets', '/settings/general#appearance']) assert.equal(isHubOnly(path, scope), false, path);
-  // A Servers remote keeps its own, narrower rule
-  assert.equal(isHubOnly('/me', 'srv_1'), false);
-  assert.equal(isHubOnly('/settings/access#guards', 'srv_1'), false);
   assert.equal(mapRoute('/me', scope), '/');
   assert.equal(mapRoute('/chats/c1', scope), '/chats');
 });

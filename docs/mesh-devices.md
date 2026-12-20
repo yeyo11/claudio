@@ -43,29 +43,60 @@ in [rest-api.md](rest-api.md#people). While the mesh is not running they answer
 `GET /me/devices` (`MyDevice[]`) reads `presence.list` and puts this device first. For each other
 device: `online`, `sinceMs`, `lastSeenMs`, `rttMs`, `apiVersion` (the range its core serves forwarded
 requests with, as its daemon last heard it; null while it does not serve or is off), `serves`, and
-`fit`, from `apiFit` ([servers.md](servers.md#the-version-range)): `ok`, `device-too-old` (update that
+`fit`, from `apiFit` ([the version range](#the-version-range)): `ok`, `device-too-old` (update that
 device), `this-too-old` (update this one) or `unknown`. A device out of range is shown as such, never
 opened. This device is `self`, `fit: ok`, and `serves` while its `ForwardServer` holds `forward.serve`
 on the daemon that runs now.
+
+## The version range
+
+`API_VERSION` and `API_VERSION_MIN` are integers in `packages/shared/src/types.ts` (both 1). A core
+answers its routes correctly for `min..current`, and `GET /api/meta` says that range; a web is built
+for one `API_VERSION`. Bump `API_VERSION` on any change that breaks an older web talking to this API
+through the gateway, and `API_VERSION_MIN` when old routes are dropped.
+
+Outside the range a device is never half-used:
+
+- **The gateway** refuses it before any route: the daemon answers `version-mismatch` and the entry
+  says `409 forward.version-mismatch` with `update`, the side to update (`device` or `this`), from
+  the range presence last heard (`apiFit` in `packages/core/src/mesh/forward.ts`).
+- **The device list** marks it `device-too-old` or `this-too-old`, and the switcher greys it with the
+  words for each ([devices-ui.md](devices-ui.md#the-device-switcher-21-a-24-a-x5-b)).
+- **The web's gate** (`DeviceScopeGate`) reads the device's `/meta` before drawing its pages: a
+  device out of range, or one whose `/meta` fails, gets one screen that says so, with the way back to
+  this device.
+
+Inside the range a device can still run a newer release than this one. The routes fit, but the
+pages are always this device's own build, so what the newer release added to the UI does not show.
+Two rules hold:
+
+- **The reload offer reads only this device's hello.** `noticeServerVersion`
+  (`apps/web/src/lib/reload.ts`) ignores the hello of another device's event stream: nothing a
+  reload brings changes what this device serves.
+- **The skew is said where it shows.** On another device's pages, a warn notice takes the reload
+  banner's place when that device's `/meta` version is newer than the page's build, named after the
+  device, with a way to update this one; it can be dismissed per device and version for the tab. The
+  comparison is `isNewerVersion`, by numbers.
 
 ## The gateway, entry side
 
 `/api/forward/<device>/api/…` is that device's `/api/…` (`apps/api/src/routes/forward.ts`, the rules
 in `packages/core/src/mesh/gateway.ts`). It keeps every lesson of
-[Servers' gateway](servers.md#the-gateway); only the transport changed, from a paired token over
-HTTPS to the daemons' authenticated iroh stream.
+the gateway of Servers, the feature it replaced ([decisions/remove-servers.md](decisions/remove-servers.md));
+only the transport changed, from a paired token over HTTPS to the daemons' authenticated iroh stream.
 
 - **Only the person, signed in.** The owner's token or OIDC identity (`403 forward.not-owner` for
   anyone else). Under auth mode `none` the gateway and the views refuse everyone with
   `403 forward.needs-auth`, as updates refuse with `update.needs-auth`: there every process of the
   machine is `local` (another user, a chat that dropped its token, a page's `<img>` on `localhost`),
   and the gateway would make each of them the owner of every other device. A forwarded request
-  (`device:*`) or a paired hub (`server:*`) is a second hop: `403 forward.one-hop`. `400 forward.self`
+  (`device:*`) is a second hop: `403 forward.one-hop`. `400 forward.self`
   names this device.
 - **The path** must stay under `/api/` however it is decoded: decoded up to four times, every spelling
   checked for dot segments, `//`, backslashes, spaces and control characters; an encoded slash,
   backslash, dot or NUL is refused outright (`400 forward.path-refused`), as the daemons refuse it.
-  **One hop:** never `/api/forward`, `/api/servers` or `/api/server-links` (`403 forward.one-hop`).
+  **One hop:** never `/api/forward`, nor `/api/servers` or `/api/server-links`, the routes of the
+  removed Servers that a device on an older Claudio, still in range, may serve (`403 forward.one-hop`).
 - **Headers out** are an allowlist: `Accept`, `Accept-Language`, `Cache-Control`, `Content-Type`,
   `If-Match`, `If-Modified-Since`, `If-None-Match`, `Last-Event-ID` and `Range`. This device's
   `Authorization`, cookies, `Origin`, `X-Forwarded-*` and `Sec-Fetch-*` never reach even the daemon,
@@ -74,8 +105,7 @@ HTTPS to the daemons' authenticated iroh stream.
 - **Headers back** are an allowlist too: no `Set-Cookie`, `Location`, CORS or HSTS. A content type a
   browser would run (HTML, SVG, a script), and an answer with no type at all, is sent as
   `application/octet-stream` with `Content-Disposition: attachment`, and every answer carries
-  `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. Servers' gateway follows
-  the same two rules.
+  `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
 - **Answers that would act on this origin.** The device's `401` is `502 forward.target-refused`, so
   this device's sign-in screen never shows for it. A redirect is `502 forward.redirect-refused`:
   followed by the browser, a `307` would carry a write to any path of this origin.
@@ -125,7 +155,7 @@ request of its own:
 - **Not this machine.** The mounted request shows the peer `claudio-mesh` and a host of its own per
   device, `<first 32 hex>.<last 32 hex>.claudio-mesh.invalid` (`mountHost`): nothing that trusts loopback (the terminal's local rule, the desktop
   secret, a chat token's local check) mistakes it for a local process. Its `Origin` is its own host,
-  as Servers' gateway shows a remote its own origin, so the terminal's ticket and its socket see one
+  so the terminal's ticket and its socket see one
   page, and a ticket one device was handed opens nothing for another. The terminal's gate then treats it as another device: with the default `remote: tunnel`, a
   device's terminal stays closed through the gateway unless the person allowed it there.
 - **The audit** records the line with actor `device:<id>`, so every write says which device made it,
@@ -200,7 +230,7 @@ own query (`state` for chats).
 ## Update all my devices
 
 `POST /me/devices/update` asks each device that is on, this one included, to update itself through
-its **own** update routes ([updates.md](updates.md), [servers.md](servers.md#the-ui)), in parallel,
+its **own** update routes ([updates.md](updates.md)), in parallel,
 each within 20 s (`UPDATE_TIMEOUT_MS`):
 
 1. `GET /api/meta`: a device that runs a **newer** Claudio than this one is left alone (`newer`).
@@ -301,7 +331,7 @@ sealed at rest, and the daemon opens it only to sign what the person confirmed o
   sizes and counts held to caps, every request under a deadline).
 - An OIDC subject spelled like one of Claudio's own actors (`device:`, `server:`, `chat:`, `token:`,
   `local`, `desktop`…) is refused at sign-in, so no identity provider's user can pass for another
-  device or a hub in the audit or the one-hop rule.
+  device in the audit or the one-hop rule (`server:` stays on that list: an older version used it).
 
 ### What remains
 
@@ -365,7 +395,7 @@ another device through the gateway.
   gateway; a terminal socket on B opened through the gateway with a ticket minted through it (and the
   ticket spent, and a plain GET naming an upgrade spending nothing); the views and the update across
   A, B, a device that is off and one out of range; the deny list and read-only through the gateway;
-  the audited reads; the per-device mount origin; an untyped Servers answer; this device's part of a
+  the audited reads; the per-device mount origin; this device's part of a
   view capped and aborted; and, under auth `none`, the gateway and the views refused.
   `packages/core/test/security.test.ts` refuses an OIDC subject spelled like an actor.
 - `packages/core/test/mesh-device-views.test.ts` also covers the dry run (it posts nothing and
@@ -386,10 +416,9 @@ another device through the gateway.
   [mesh-placement.md](mesh-placement.md).
 - **Tuning**: the gateway is measured only on loopback through the fake and the real daemons'
   tests; a LAN and a relay are not ([reports/mesh-forwarding.md](reports/mesh-forwarding.md)).
-- Servers is removed once the owner has used this from the phone to PC-Yeyo to PC-Rati, with one of
-  them off (plan §9, phase 2).
+- Servers, which this replaces, was removed on 2026-12-20 ([decisions/remove-servers.md](decisions/remove-servers.md)).
 
 ## Related
 
-[[plans/people-projects-mesh.md]] · [[devices-ui.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[servers.md]] ·
+[[plans/people-projects-mesh.md]] · [[devices-ui.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[decisions/remove-servers.md]] ·
 [[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]] · [[decisions/mesh-person-key-sealed.md]] · [[chats-across-devices.md]]
