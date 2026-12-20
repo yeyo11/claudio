@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T10:34:29.651906091Z
-updated_at: 2026-10-09T10:00:00Z
+updated_at: 2026-12-19T12:00:00Z
 tags:
     - plan
     - tunnel
@@ -770,7 +770,9 @@ path through it.
   `tailscale` (not in Debian's archive); the tab says how to install it. `SSH_BIN` is gone;
   `TAILSCALE_BIN` points at another CLI.
 - **The worker's suffix** (`TUNNEL_SUFFIX` in `sw.js`) is now `.ts.net`: the address rarely moves,
-  but when it does (a renamed node, another port) an install follows it as before.
+  but when it does (a renamed node, another port) an install follows it as before, but only once
+  its own origin no longer answers `/api/health` (2026-12-19: two ports serving one Claudio made
+  every click leave the installed app on iOS).
 - **The e2e suite never asks the real Tailscale**: `e2e/run.mjs` points `TAILSCALE_BIN` at the fake,
   with a node file in the sandbox.
 
