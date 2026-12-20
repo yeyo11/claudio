@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-20T21:00:00Z
+updated_at: 2026-12-20T17:00:00Z
 tags:
     - plan
     - people
@@ -1207,7 +1207,7 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     certificates had crossed; a refused dial may end empty before it closes; two daemon tests removed
     their directories before stopping the daemons; the accounts links test and the `for-you` and
     `health-actions` specs read too early or counted another process. Open: the relay presence test
-    failed once in 25 runs under load and never in 196 more; #320 makes it say why.
+    failed once in 25 runs under load and never in 196 more; #320 makes it say why (found since, below).
   - **Servers' removal is built and waits** in #320, a draft: every gate and the whole e2e suite pass.
     What a person loses with it is in that pull request, for the owner to decide.
   - **`main` merged into alpha** up to #317 and 0.21.3 (#288, #314, #316, #317). `main`'s migration goes
@@ -1223,7 +1223,12 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     continue on another device as a copy ([chats-across-devices.md](chats-across-devices.md)). This amends
     §2 and §7.6 for the person's own devices. A security review's fourteen findings were fixed first.
   - Asked for next, after this plan: searching inside every chat from the list and the assistant.
-  - **`main` merged into alpha** up to 0.22.0 and #322.
+  - **`main` merged into alpha** up to 0.22.0 and #322, in #326.
+  - **Two more intermittent tests fixed at their cause**, both in the test and not in the product. The
+    relay presence test closed the daemon's stdin before killing it, which the daemon takes as a graceful
+    stop: when its goodbye beat the signal, the device went offline in 1 ms instead of by the heartbeat
+    (#320). The tracker sync test read the second device before it had heard who owns the sync (#326).
+  - **#320 is ready**: `main`'s work merged in, every gate, the daemon's tests and the whole CI pass.
   - **Waiting on the owner:**
     - trying "Continue here" on the two laptops, and the same pages from the phone, then merging #320;
     - the relay's token on the apps server, before the approved relay is deployed;
