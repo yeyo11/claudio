@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T08:38:27Z
-updated_at: 2026-12-20T20:00:00Z
+updated_at: 2026-12-20T17:00:00Z
 tags:
     - plan
     - mesh
@@ -11,10 +11,10 @@ tags:
 ---
 # Plan: my chats when one of my devices is off
 
-**Status, 2026-12-20: built.** All five tasks are merged on `feat/chats-across-devices`: the server side
+**Status, 2026-12-20: built.** All five tasks are merged (#325): the server side
 (reviewed for security), the screens, and the browser spec of the whole path. What it does now is
-described in [chats-across-devices.md](../chats-across-devices.md); this plan stays as the record. What
-is left: the owner's run on the two PCs (task 5's last line) and spikes 4 and 6. The departures from the
+described in [chats-across-devices.md](../chats-across-devices.md); this plan stays as the record. The run
+on the two PCs went well the same day; what is left is spike 6. The departures from the
 plan are [listed](#departures-found-while-building). The owner's answers are
 [below](#the-owners-answers-2026-12-20).
 
@@ -571,6 +571,11 @@ With `--model haiku` and throwaway folders, between CLI 2.1.353 (PC-Yeyo) and 2.
   not staged. Resuming that subagent from the fork was not tried.
 - **3, an older CLI.** 2.1.327 forks a file written by 2.1.353 and has its context.
 - **5, cut in the middle.** A file that ends on a `tool_use` forks, and the agent says what was left half done.
+- **4, long and compacted.** Against a local stand-in for the model, with no request to the vendor: a 98 MB
+  conversation compacted six times loads in under 1 s, and the CLI sends only what follows its last
+  compaction, so a copy costs no more context than the original. The fork's own file starts at that
+  compaction; what came before stays readable in the original. Neither `get_context_usage` nor the time to
+  a real first token was compared.
 
 ## Departures found while building
 
@@ -591,11 +596,8 @@ With `--model haiku` and throwaway folders, between CLI 2.1.353 (PC-Yeyo) and 2.
 
 ## Remaining spikes
 
-Each with a throwaway `CLAUDE_CONFIG_DIR` (signed in), small sessions and `--model haiku`, except 4.
-Spikes 1, 2, 3 and 5 are above.
+Spikes 1 to 5 are above.
 
-4. **Long and compacted.** Fork a copy of a session over 50 MB and of one with a compaction boundary;
-   compare `get_context_usage` with the original, and time to the first token.
 6. **Cost of the pull.** On the two PCs, one chat working for 10 minutes: bytes, CPU and the manifest's
    time on the origin with 300 chats; the same through the owner's relay. Pass: under 1 % of a core when idle.
 

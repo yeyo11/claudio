@@ -324,6 +324,14 @@ test("continuing: a worktree on the origin's branch, the copy staged where the C
   assert.deepEqual(plan.earlier.map((e) => [e.chatId, e.here]), [[chat.id, true]]);
 });
 
+test("a chat nobody named goes on under its first prompt, not under the CLI name that carries the origin's id", async (t) => {
+  const r = await rig(t, 'title');
+  r.give({ summary: { title: `app-${r.chatId.slice(0, 6)}`, firstPrompt: 'Add a login form\nwith two fields' } });
+  assert.equal((await r.core.copies.continuer.plan(ORIGIN, r.chatId)).title, 'Add a login form');
+  const chat = await r.core.copies.continuer.start(ORIGIN, r.chatId, { prompt: 'Carry on' });
+  assert.equal(chat.title, 'Add a login form');
+});
+
 test('a CLI that refuses the copy: the staged file goes, the row too, and the copy stays readable', async (t) => {
   const r = await rig(t, 'refused');
   r.give();
