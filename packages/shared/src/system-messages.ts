@@ -41,7 +41,16 @@ export const NOTE_PREFIX = 'A note from Claudio:';
 export const CONTINUATION_PREFIX = 'Your turn ended, but the work is not finished';
 /** How the nudge to a run continued after a restart begins */
 export const FLOW_RESTART_PREFIX = 'Claudio restarted while you were on this run.';
-/** What a chat is told once its provider limit has reset and no turn of its own is left to replay */
+// What every continuation after a limit asks for. A message the CLI took but never answered (it was
+// refused at its first request) is in the session too, so the text asks for what is still unanswered
+const LIMIT_GO_ON = 'Continue where you left off, including any message you have not answered yet; do not start over or answer earlier messages again.';
+/** What a chat reads when its turn, cut at a usage limit, goes on with another account */
+export const LIMIT_MOVED_TEXT = `The turn stopped because the account reached its usage limit; it now runs on another account. ${LIMIT_GO_ON}`;
+/** ...and when it goes on with the account it had, whose limit has reset */
+export const LIMIT_RESET_TEXT = `The turn stopped because the account reached its usage limit; the limit has reset. ${LIMIT_GO_ON}`;
+/** ...and when what stopped it was the account's sign-in, which the rotation handles as it does a limit */
+export const SIGN_IN_CONTINUE_TEXT = `The turn stopped because the account's sign-in expired; it can go on now. ${LIMIT_GO_ON}`;
+/** What such a chat read before 2026-12-19. Nothing writes it any more; transcripts recorded with it are still read by it */
 export const LIMIT_CONTINUE_TEXT = "The provider's usage limit has reset. Continue the work you were doing where you left off.";
 /**
  * What a person's chat reads when its turn, cut by a restart of Claudio, goes on: the CLI's own
@@ -140,6 +149,9 @@ const READERS: readonly { prefix: string; kind: SystemMessageKind; source: Syste
   { prefix: NOTE_PREFIX, kind: 'note', source: 'claudio' },
   { prefix: CONTINUATION_PREFIX, kind: 'continuation', source: 'claudio' },
   { prefix: FLOW_RESTART_PREFIX, kind: 'flow-restart', source: 'claudio' },
+  { prefix: LIMIT_MOVED_TEXT, kind: 'limit-continue', source: 'claudio' },
+  { prefix: LIMIT_RESET_TEXT, kind: 'limit-continue', source: 'claudio' },
+  { prefix: SIGN_IN_CONTINUE_TEXT, kind: 'limit-continue', source: 'claudio' },
   { prefix: LIMIT_CONTINUE_TEXT, kind: 'limit-continue', source: 'claudio' },
   { prefix: RESTART_CONTINUE_TEXT, kind: 'restart-continue', source: 'claudio' },
   { prefix: RESUME_PROMPT, kind: 'assistant-resume', source: 'claudio' },
@@ -180,4 +192,4 @@ export const PERSON_HINT_PREFIXES: readonly string[] = [CHAT_HINT_PREFIX, ORCHES
  * The prefixes of the nudges nobody typed, which the lessons' signals skip, and of the relays the lead
  * only passes on to a subagent: neither is the person correcting the lead.
  */
-export const NUDGE_PREFIXES: readonly string[] = [CONTINUATION_PREFIX, FLOW_RESTART_PREFIX, RESTART_CONTINUE_TEXT, RESUME_PROMPT, RELAY_PERSON_HEAD, RELAY_SUPERVISOR_HEAD];
+export const NUDGE_PREFIXES: readonly string[] = [CONTINUATION_PREFIX, FLOW_RESTART_PREFIX, LIMIT_MOVED_TEXT, LIMIT_RESET_TEXT, SIGN_IN_CONTINUE_TEXT, LIMIT_CONTINUE_TEXT, RESTART_CONTINUE_TEXT, RESUME_PROMPT, RELAY_PERSON_HEAD, RELAY_SUPERVISOR_HEAD];

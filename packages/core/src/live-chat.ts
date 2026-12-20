@@ -72,6 +72,8 @@ export interface SentMessage {
   source: ChatMessageSource;
   /** The words without the framing Claudio wrote around them for the agent (a hint's prefix), when there is one */
   words?: string;
+  /** The agent read it back, so its session holds it: a limit continues such a message, never sends it again */
+  read?: boolean;
 }
 
 /** A message the agent has not taken yet: in its own queue (`written`), or held for the next process. */
@@ -675,7 +677,7 @@ export class LiveChat {
    * new process, whose CLI may be another version
    */
   capabilities: readonly string[] = [];
-  /** The messages of the turn under way, or of the last one: what a limit replay sends again */
+  /** The messages of the turn under way, or of the last one: what a limit continues, or sends when the session never got them */
   turnMessages: SentMessage[] = [];
   /** A result arrived since the last message: the next one starts the list again */
   turnOver = true;

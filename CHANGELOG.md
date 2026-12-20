@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.21.3](https://github.com/yeyo11/claudio/compare/v0.21.2...v0.21.3) (2026-12-20)
+
+
+### Bug fixes
+
+* **core:** a chat at its limit moves or waits even while its last CLI winds down, and a restart cannot lose the decision ([#288](https://github.com/yeyo11/claudio/issues/288)) ([a3f8d6f](https://github.com/yeyo11/claudio/commit/a3f8d6fa3083cd01c9b878923379ec3b868539fb))
+* **core:** continue a turn cut at a limit without sending the person's message again ([#316](https://github.com/yeyo11/claudio/issues/316)) ([727825d](https://github.com/yeyo11/claudio/commit/727825d08ef4b1e0301ac2055212fff5f753edc9))
+* **web:** a notification opens inside the installed app while its own address still answers ([#314](https://github.com/yeyo11/claudio/issues/314)) ([58ed76b](https://github.com/yeyo11/claudio/commit/58ed76b52eca79a40ad047883b489bf25484ff04))
+
 ## [0.21.2](https://github.com/yeyo11/claudio/compare/v0.21.1...v0.21.2) (2026-12-17)
 
 

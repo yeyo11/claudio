@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import type { Execution, MessageDelivery } from '@claudio/shared';
+import { LIMIT_RESET_TEXT, type Execution, type MessageDelivery } from '@claudio/shared';
 import { ChatManager, ChatRefusal } from '../src/chats.ts';
 import { Db } from '../src/db.ts';
 import { Core } from '../src/index.ts';
@@ -196,19 +196,55 @@ test('a chat restored with messages the agent had not taken says they were lost'
 
 // ---------- the minor findings ----------
 
-test('S-9: a limit replay sends the turn that died again, and what was written during it', async () => {
+test('a message behind a turn the agent opened itself goes after the sentence that continues that turn', async () => {
+  const r = rig();
+  try {
+    const chat = r.chats.start({ prompt: `HOLD ${join(r.scratch, 'f1')}` });
+    await until(() => r.deliveries(chat.id).some((d) => d.state === 'delivered'), 'the turn to start');
+    // As the fold leaves a chat whose agent opened the running turn by itself
+    const live = (r.chats as unknown as { chats: { get(id: string): LiveChat | undefined } }).chats.get(chat.id);
+    assert.ok(live);
+    Object.assign(live, { unwrittenTurn: true, turnOver: true, turnMessages: [] });
+    r.chats.sendMessage(chat.id, 'for later');
+    await until(() => r.ops().some((o) => o.op === 'enqueue'), 'the CLI to queue it');
+    const before = r.ops().length;
+    assert.equal(await r.chats.replayLastTurn(chat.id), true);
+    await until(() => r.ops().slice(before).filter((o) => o.op === 'stdin').length === 2, 'both');
+    assert.deepEqual(r.ops().slice(before).filter((o) => o.op === 'stdin').map((o) => o.text), [LIMIT_RESET_TEXT, 'for later']);
+  } finally {
+    await r.close();
+  }
+});
+
+test('a turn the agent opened itself goes on without the message an earlier turn answered, though nothing read that one back', async () => {
+  const r = rig({ FAKE_SKIP_FIRST_REPLAY: '1' });
+  try {
+    const chat = r.chats.start({ prompt: 'CRON 200' });
+    await until(() => (r.chats.get(chat.id)?.turns ?? 0) >= 2 && r.chats.get(chat.id)?.status === 'idle', 'the turn the agent opened');
+    const before = r.ops().length;
+    assert.equal(await r.chats.replayLastTurn(chat.id), true);
+    await until(() => r.ops().slice(before).some((o) => o.op === 'turn'), 'the continuation');
+    assert.deepEqual(r.ops().slice(before).filter((o) => o.op === 'stdin').map((o) => o.text), [LIMIT_RESET_TEXT]);
+  } finally {
+    await r.close();
+  }
+});
+
+test('S-9: a turn continued after a limit does not send its message again, and what waited behind it goes once each, in order', async () => {
   const r = rig();
   try {
     const f1 = join(r.scratch, 'f1');
     const chat = r.chats.start({ prompt: `HOLD ${f1}` });
-    await until(() => r.ops().some((o) => o.op === 'turn'), 'the first turn');
+    await until(() => r.deliveries(chat.id).some((d) => d.state === 'delivered'), 'the agent to take the first prompt');
     const later = r.chats.sendMessage(chat.id, 'written during it');
-    await until(() => r.ops().some((o) => o.op === 'enqueue'), 'the CLI to queue it');
+    const last = r.chats.sendMessage(chat.id, 'and this after it');
+    await until(() => r.ops().filter((o) => o.op === 'enqueue').length === 2, 'the CLI to queue both');
+    const before = r.ops().length;
     assert.equal(await r.chats.replayLastTurn(chat.id), true);
-    await until(() => r.ops().filter((o) => o.op === 'turn').length === 2, 'the replayed turn');
-    r.release('f1');
-    await until(() => r.ops().filter((o) => o.op === 'turn').length === 3, 'the message written during it');
-    assert.deepEqual(r.ops().filter((o) => o.op === 'turn').map((o) => o.prompt), [`HOLD ${f1}`, `HOLD ${f1}`, 'written during it']);
+    await until(() => r.deliveries(chat.id).some((d) => d.id === last.id && d.state === 'delivered'), 'the messages written during it');
+    const written = r.ops().slice(before).filter((o) => o.op === 'stdin').map((o) => [o.text, o.uuid]);
+    assert.deepEqual(written.map(([text]) => text), [LIMIT_RESET_TEXT, 'written during it', 'and this after it']);
+    assert.deepEqual(written.slice(1).map(([, uuid]) => uuid), [later.id, last.id], 'under the ids the page knows them by');
     // It went on under the id the page knows it by, and was never called lost
     assert.ok(!r.deliveries(chat.id).some((d) => d.state === 'undelivered'));
     await until(() => r.deliveries(chat.id).some((d) => d.id === later.id && d.state === 'delivered'), 'its delivery');

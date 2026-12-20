@@ -83,3 +83,20 @@ test('a test notification with nothing registered says so instead of silently do
   assert.equal(res.statusCode, 400);
   assert.match(res.json<{ error: string }>().error, /no push subscription is registered/);
 });
+
+test('presence marks the caller\'s own install and refuses to name anyone else\'s', async () => {
+  const created = (await app.inject({ method: 'POST', url: '/api/push/subscriptions', ...json({ endpoint: ENDPOINT, keys }) })).json<PushSubscriptionSummary>();
+  assert.equal(created.skipWhileOpen, true);
+
+  const mark = await app.inject({ method: 'POST', url: '/api/push/presence', ...json({ endpoint: ENDPOINT }) });
+  assert.deepEqual(mark.json(), { marked: true });
+  const leave = await app.inject({ method: 'POST', url: '/api/push/presence', ...json({ endpoint: ENDPOINT, present: false }) });
+  assert.deepEqual(leave.json(), { marked: true });
+
+  const unknown = await app.inject({ method: 'POST', url: '/api/push/presence', ...json({ endpoint: `${ENDPOINT}-other` }) });
+  assert.deepEqual(unknown.json(), { marked: false }, 'an endpoint nobody registered marks nothing');
+  const byId = await app.inject({ method: 'POST', url: '/api/push/presence', ...json({ id: created.id }) });
+  assert.equal(byId.statusCode, 400, 'the id is in the list for anyone to read, so it proves nothing');
+
+  await app.inject({ method: 'DELETE', url: '/api/push/subscriptions', ...json({ endpoint: ENDPOINT }) });
+});

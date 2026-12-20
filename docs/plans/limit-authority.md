@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T09:00:00Z
-updated_at: 2026-12-19T09:00:00Z
+updated_at: 2026-12-19T19:00:00Z
 tags:
     - plan
     - study
@@ -214,8 +214,10 @@ O2 after the owner's decision of 2026-12-19.
     - a continued cut turn.
 
     `maybeLimit`, `limitComing` and `limitReached` take such a turn as a turn (`hasTurn`).
-  - Replay: `replayLastTurn` sends it on with the nudge (`LIMIT_CONTINUE_TEXT`), on the account the
-    move chose. It never re-sends our last message, which an earlier turn already answered. That also
+  - Replay: `replayLastTurn` sends it on with the nudge (`LIMIT_CONTINUE_TEXT`, since 2026-12-19 `LIMIT_MOVED_TEXT` or `LIMIT_RESET_TEXT`), on the account the
+    move chose. It never re-sends our last message, which an earlier turn already answered. Since decision 8 of
+    [the decision](../decisions/limit-refusals-that-pass.md) no turn's message is sent again when the
+    session holds it. That also
     closes the background-rejection hazard the map found.
   - `limitTurnOf` keeps no turn for such a wait. A chat restored at its limit with no turn kept at all
     goes on with the nudge on the chosen account too. Before, a move had nothing to send and fell back

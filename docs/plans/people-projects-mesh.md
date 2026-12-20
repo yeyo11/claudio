@@ -1202,10 +1202,12 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     failed once in 25 runs under load and never in 196 more; #320 makes it say why.
   - **Servers' removal is built and waits** in #320, a draft: every gate and the whole e2e suite pass.
     What a person loses with it is in that pull request, for the owner to decide.
+  - **`main` merged into alpha** up to #317 and 0.21.3 (#288, #314, #316, #317). `main`'s migration goes
+    before alpha's own, so an install of 0.21.3 or later upgrades in order.
+  - **Servers goes:** the owner agreed to what is lost with it, once the run below has gone well.
   - **Waiting on the owner:**
     - the run phone → PC-Yeyo → PC-Rati with one PC off, then merging #320;
     - the relay's token on the apps server, before the approved relay is deployed;
-    - the fixes for `main` in #314, #316 and #317, which reach alpha with the next merge of `main`;
     - the final alpha→`main` pull request;
     - deleting the private `claudio-mesh-scratch` repositories.
 

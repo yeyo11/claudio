@@ -12,7 +12,7 @@ import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { errorMessage, LIMIT_CONTINUE_TEXT, RESTART_CONTINUE_TEXT, type AccountChoiceWhy, type AccountLimit, type AccountSwitchReason, type ChatOrigin, type SpendPurpose, type AccountSwitchRefusalCode, type Attachment, type ChatActivity, type ChatClaudioMcp, type ChatMcpServers, type ChatMessageReceipt, type ChatScheduleEvent, type ChatScheduledFire, type ChatMessageTaken, type ChatSettingsUpdate, type ChatStartOptions, type ChatToolConfig, type ClaudioAssistantMarker, type ClaudioMcpUnavailable, type ContextDetail, type Execution, type LiveMcpServer, type PermissionMode, type ProviderId, type ProviderLimit, type ProvidersSettings, type ResumeChatRequest, type RunEvent, type RunGuardEvent, type RunStatus, type SentToAgent, type TokenUsage, type ToolPolicy, type TranscriptEntry, type UsageHistoryPoint } from '@claudio/shared';
+import { errorMessage, LIMIT_MOVED_TEXT, LIMIT_RESET_TEXT, readSystemMessage, RESTART_CONTINUE_TEXT, SIGN_IN_CONTINUE_TEXT, type AccountChoiceWhy, type AccountLimit, type AccountSwitchReason, type ChatOrigin, type SpendPurpose, type AccountSwitchRefusalCode, type Attachment, type ChatActivity, type ChatClaudioMcp, type ChatMcpServers, type ChatMessageReceipt, type ChatScheduleEvent, type ChatScheduledFire, type ChatMessageTaken, type ChatSettingsUpdate, type ChatStartOptions, type ChatToolConfig, type ClaudioAssistantMarker, type ClaudioMcpUnavailable, type ContextDetail, type Execution, type LiveMcpServer, type PermissionMode, type ProviderId, type ProviderLimit, type ProvidersSettings, type ResumeChatRequest, type RunEvent, type RunGuardEvent, type RunStatus, type SentToAgent, type TokenUsage, type ToolPolicy, type TranscriptEntry, type UsageHistoryPoint } from '@claudio/shared';
 import { activityKey } from './chat-activity.ts';
 import { executionOutcome } from './chat-model.ts';
 import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-fold.ts';
@@ -258,8 +258,12 @@ const continueStartMs = (): number => Number(process.env.CLAUDIO_CONTINUE_START_
 /** Who wrote a message besides a person, and the words it carries without Claudio's framing (`SentMessage`). */
 export type MessageFrom = Partial<Pick<SentMessage, 'source' | 'words'>>;
 
-/** One message of a turn that died at a limit, as a wait's row keeps it: the replay sends it again after a restart */
+/** One message of a turn that died at a limit, as a wait's row keeps it: what the turn goes on from after a restart */
 export interface LimitTurnMessage {
+  /** The id it was sent under, which its session's transcript has if it got there; absent in a row an older Claudio wrote */
+  id?: string;
+  /** The agent read it back before the limit */
+  read?: boolean;
   text: string;
   /** Upload ids */
   attachments: string[];
@@ -267,11 +271,17 @@ export interface LimitTurnMessage {
   words?: string;
 }
 
-/** Who wrote a message, to send it again as it was */
 /** Whether the chat has a turn a limit can make go on: messages of ours, or one nobody wrote (`unwrittenTurn`) */
 const hasTurn = (chat: LiveChat): boolean => !!chat.lastUserTurn || chat.unwrittenTurn;
 
-const fromOf = (message: SentMessage): MessageFrom => ({ source: message.source, ...(message.words !== undefined ? { words: message.words } : {}) });
+/** A message as a wait's row keeps it */
+const limitMessageOf = (m: SentMessage): LimitTurnMessage => ({ id: m.id, ...(m.read ? { read: true } : {}), text: m.text, attachments: m.attachments.map((a) => a.id), source: m.source, ...(m.words !== undefined ? { words: m.words } : {}) });
+
+/** Claudio's own continuation after a limit: said afresh each time, never sent again as it was */
+const isLimitNudge = (message: Pick<LimitTurnMessage, 'text'>): boolean => readSystemMessage(message.text)?.kind === 'limit-continue';
+
+/** Who wrote a message, to send it again as it was */
+const fromOf = (message: Pick<SentMessage, 'source' | 'words'>): MessageFrom => ({ source: message.source, ...(message.words !== undefined ? { words: message.words } : {}) });
 
 /** A message Claudio sends of its own accord (a first prompt, a resume): an id of its own, now. */
 const sent = (text: string, attachments: Attachment[] = []): SentMessage => ({ id: randomUUID(), text, attachments, sentAt: now(), source: 'person' });
@@ -785,6 +795,7 @@ export class ChatManager extends EventEmitter {
    * transcript's summary says when the cut one really stopped.
    */
   async restore(sessions: SessionStore): Promise<void> {
+    this.sessions = sessions;
     for (const manifest of this.providers.list()) {
       const driver = this.providers.driverFor(manifest.id);
       if (driver instanceof ClaudeCodeDriver) driver.useSessions(sessions);
@@ -3279,7 +3290,8 @@ export class ChatManager extends EventEmitter {
   private writeUserMessage(chat: LiveChat, message: SentMessage, announce = true): void {
     const { text, attachments } = message;
     chat.lastUserTurn = { text, attachments: attachments.map((a) => a.id) };
-    chat.unwrittenTurn = false;
+    // Written into a turn the agent opened itself, it only waits behind that turn, which still has to go on
+    if (!chat.turnOpen) chat.unwrittenTurn = false;
     // The keep-alive limit of what the agent scheduled counts from the person's last word
     if (message.source === 'person') chat.scheduled.touch();
     if (chat.turnOver) {
@@ -3936,21 +3948,104 @@ export class ChatManager extends EventEmitter {
     }
   }
 
+  /** The sessions' transcripts, once the chats were restored: the evidence of what the agent was given */
+  private sessions: SessionStore | null = null;
+
   /**
-   * Re-sends the turn that died against the limit, on the same chat and provider: what `wait` does
-   * once the reset has passed. The process is gone by now, so `send` respawns it with `--resume`.
+   * Goes on with the turn that died against the limit, in the same chat and session: now, at the
+   * reset, or on the account the rotation chose. What the session already holds is never sent again:
+   * the agent would read it as a new request and answer it twice (owner's decision of 2026-12-19,
+   * docs/decisions/limit-refusals-that-pass.md). It gets one sentence of Claudio's that says what
+   * happened, and then only the messages that never reached it, once each and in order. A turn held
+   * to a schema keeps its exact prompt (`replayExact`).
    */
   async replayLastTurn(id: string, account?: string, stored?: readonly LimitTurnMessage[]): Promise<boolean> {
     const chat = this.chats.get(id);
     if (!chat) return false;
-    // A restart forgot the turn; the wait's row kept it (`limitTurnOf`), and that is what goes again
-    if (!chat.unwrittenTurn && !chat.lastUserTurn && stored?.length) return this.replayStored(chat, stored, account);
-    // A turn none of our messages started (the agent's own, an adopted or continued one), or one a
-    // restart forgot with no row to keep it: the session goes on with the nudge, on the account the
-    // move chose. Before 2026-12-18 such a turn was never announced, and a move had nothing to send
-    if (chat.unwrittenTurn || !chat.lastUserTurn) return this.replayNudge(chat, account);
+    if (this.heldToSchema(id) && !chat.unwrittenTurn && (chat.lastUserTurn || stored?.length)) return this.replayExact(chat, account, stored);
     // Taken before anything changes: a resume the runtime refuses (run slots, memory) leaves the chat at its limit, as it was
     const before = this.limitStateOf(chat);
+    const diedOn = chat.executions[chat.executions.length - 1]?.account ?? chat.account;
+    const nudge = chat.authFailed ? SIGN_IN_CONTINUE_TEXT : account && account !== diedOn ? LIMIT_MOVED_TEXT : LIMIT_RESET_TEXT;
+    // A restart forgot the turn; the wait's row kept it
+    const ours = chat.lastUserTurn || chat.unwrittenTurn ? this.turnOf(chat) : null;
+    if (account) chat.forcedAccount = account;
+    this.keepLimitCause(chat);
+    chat.rateLimited = false;
+    chat.authFailed = false;
+    chat.limitRequested = false;
+    const waiting = new Set(chat.pending.keys());
+    // A live process may hold state from before the reset: a respawn starts clean
+    if (chat.alive) {
+      const proc = chat.proc;
+      chat.carrying = true;
+      this.stop(id);
+      if (proc) await once(proc, 'close');
+    }
+    // Looked at once the process is gone: until then it could still take a message it had queued
+    const turn: readonly LimitTurnMessage[] = ours ? ours.map(limitMessageOf) : (stored ?? []);
+    const held = await this.heldBySession(chat, turn);
+    const missing = turn.filter((m, i) => !held[i] && !isLimitNudge(m));
+    // Nothing to send means a turn with no message of ours, or one a restart forgot: the session goes on
+    const goesOn = chat.unwrittenTurn || missing.length < turn.length || turn.length === 0;
+    turn.forEach((message, i) => {
+      if (!message.id) return;
+      chat.pending.delete(message.id);
+      // Taken with no read-back heard: its card has nothing left to wait for
+      if (held[i] && !message.read && waiting.has(message.id)) chat.push({ kind: 'delivery', delivery: { id: message.id, state: 'delivered', source: message.source, at: now() } });
+    });
+    this.replaying.add(id);
+    let sent = false;
+    try {
+      if (goesOn) {
+        this.sendMessage(id, nudge, [], undefined, undefined, { source: 'claudio' });
+        sent = true;
+      }
+      for (const message of missing) {
+        // It never reached the agent, so it keeps the id the page knows it by, and the page hears it goes on
+        if (message.id) this.carry(chat, { id: message.id, source: message.source });
+        this.sendMessage(id, message.text, message.attachments, message.id, undefined, fromOf(message));
+        sent = true;
+      }
+    } catch (error) {
+      // Refused before anything went: the chat is at its limit as it was, and the next try has the same turn
+      if (!sent) {
+        this.restoreLimitState(chat, before, new Map());
+        if (ours) chat.turnMessages = ours;
+      }
+      throw error;
+    } finally {
+      this.replaying.delete(id);
+    }
+    return true;
+  }
+
+  /** The messages of the turn under way or just over, with what the agent had not taken yet, in the order they were sent */
+  private turnOf(chat: LiveChat): SentMessage[] {
+    const byId = new Map<string, SentMessage>([...chat.pending.values()].map((m) => [m.id, m]));
+    for (const message of chat.turnMessages) byId.set(message.id, message);
+    return [...byId.values()].sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+  }
+
+  /**
+   * Which messages of a turn the agent's session already holds: those it read back, and those its
+   * transcript has (a CLI that reads nothing back, a read-back a restart missed). A transcript that
+   * cannot be read adds nothing to what was read back.
+   */
+  private async heldBySession(chat: LiveChat, turn: readonly LimitTurnMessage[]): Promise<boolean[]> {
+    if (!this.sessions || turn.every((m) => m.read)) return turn.map((m) => m.read === true);
+    const written = await this.sessions.holdsMessages(chat.nativeId ?? chat.id, turn).catch(() => [] as boolean[]);
+    return turn.map((m, i) => m.read === true || written[i] === true);
+  }
+
+  /**
+   * The turn that died, sent again as it was: what a turn held to a JSON schema needs, whose starter
+   * reads the answer to that exact prompt. Bounded by the replay count on an account it died on.
+   */
+  private async replayExact(chat: LiveChat, account?: string, stored?: readonly LimitTurnMessage[]): Promise<boolean> {
+    const id = chat.id;
+    const before = this.limitStateOf(chat);
+    const ours = chat.lastUserTurn ? this.turnOf(chat) : null;
     // A move to another account is not the second failure the counter guards against: every account
     // the turn died on is no candidate for its next move (`chooseNext`), so a chain of moves ends by itself
     if (account) chat.forcedAccount = account;
@@ -3960,11 +4055,7 @@ export class ChatManager extends EventEmitter {
     chat.rateLimited = false;
     chat.authFailed = false;
     chat.limitRequested = false;
-    // The turn that died is its first message and every one written while it ran, and whatever the
-    // agent had not taken yet goes along with them, in the order they were sent
     const waiting = new Set(chat.pending.keys());
-    const turn = [...chat.turnMessages.filter((m) => !waiting.has(m.id)), ...chat.pending.values()].sort((a, b) => a.sentAt.localeCompare(b.sentAt));
-    // A live process may hold state from before the reset: a respawn starts clean
     if (chat.alive) {
       const proc = chat.proc;
       chat.carrying = true;
@@ -3975,11 +4066,12 @@ export class ChatManager extends EventEmitter {
     chat.pending.clear();
     this.replaying.add(id);
     try {
-      for (const message of turn) {
+      for (const message of ours ? ours.map(limitMessageOf) : (stored ?? [])) {
         // One that never reached the agent keeps the id the page knows it by, and the page hears it
         // goes on (`carried`); one the transcript already has goes again under an id of its own
-        if (waiting.has(message.id)) this.carry(chat, message);
-        this.sendMessage(id, message.text, message.attachments.map((a) => a.id), waiting.has(message.id) ? message.id : undefined, undefined, fromOf(message));
+        const keep = message.id !== undefined && waiting.has(message.id) ? message.id : undefined;
+        if (keep) this.carry(chat, { id: keep, source: message.source });
+        this.sendMessage(id, message.text, message.attachments, keep, undefined, fromOf(message));
       }
     } catch (error) {
       this.restoreLimitState(chat, before, held);
@@ -3991,67 +4083,18 @@ export class ChatManager extends EventEmitter {
   }
 
   /**
-   * The turn a limit replay would send now, as the text and attachment ids of each message: what a
-   * wait keeps in its row, so the turn that died still goes again after a restart has emptied the
-   * chat's memory of it. Null when the chat has no turn to replay.
+   * The turn a limit would continue now, each message with its id, its text and whether the agent
+   * read it: what a wait keeps in its row, so that after a restart has emptied the chat's memory of
+   * it, one that never reached the session can still be told from one that did, and sent. Null when
+   * the chat has no message of ours to keep. A turn the agent opened itself goes first, as the
+   * sentence that continues it.
    */
   limitTurnOf(id: string): LimitTurnMessage[] | null {
     const chat = this.chats.get(id);
-    if (!chat || !chat.lastUserTurn || chat.unwrittenTurn) return null;
-    const waiting = new Set(chat.pending.keys());
-    const turn = [...chat.turnMessages.filter((m) => !waiting.has(m.id)), ...chat.pending.values()].sort((a, b) => a.sentAt.localeCompare(b.sentAt));
-    return turn.map((m) => ({ text: m.text, attachments: m.attachments.map((a) => a.id), source: m.source, ...(m.words !== undefined ? { words: m.words } : {}) }));
-  }
-
-  /** `replayLastTurn` for a turn with no messages of ours to send again: the nudge goes on with the session. */
-  private async replayNudge(chat: LiveChat, account?: string): Promise<boolean> {
-    if (!account && chat.limitReplays >= MAX_LIMIT_REPLAYS) return false;
-    const before = this.limitStateOf(chat);
-    if (account) chat.forcedAccount = account;
-    else chat.limitReplays++;
-    this.keepLimitCause(chat);
-    chat.rateLimited = false;
-    chat.authFailed = false;
-    chat.limitRequested = false;
-    if (chat.alive) {
-      const proc = chat.proc;
-      chat.carrying = true;
-      this.stop(chat.id);
-      if (proc) await once(proc, 'close');
-    }
-    const held = new Map(chat.pending);
-    this.replaying.add(chat.id);
-    try {
-      this.sendMessage(chat.id, LIMIT_CONTINUE_TEXT);
-    } catch (error) {
-      this.restoreLimitState(chat, before, held);
-      throw error;
-    } finally {
-      this.replaying.delete(chat.id);
-    }
-    return true;
-  }
-
-  /** `replayLastTurn` for a chat restored from its records: the turn comes from the wait's row, under new ids. */
-  private replayStored(chat: LiveChat, turn: readonly LimitTurnMessage[], account?: string): boolean {
-    const before = this.limitStateOf(chat);
-    if (account) chat.forcedAccount = account;
-    else if (chat.limitReplays >= MAX_LIMIT_REPLAYS) return false;
-    else chat.limitReplays++;
-    chat.rateLimited = false;
-    chat.authFailed = false;
-    chat.limitRequested = false;
-    const held = new Map(chat.pending);
-    this.replaying.add(chat.id);
-    try {
-      for (const message of turn) this.sendMessage(chat.id, message.text, message.attachments, undefined, undefined, { source: message.source, ...(message.words !== undefined ? { words: message.words } : {}) });
-    } catch (error) {
-      this.restoreLimitState(chat, before, held);
-      throw error;
-    } finally {
-      this.replaying.delete(chat.id);
-    }
-    return true;
+    if (!chat || (!chat.lastUserTurn && !chat.unwrittenTurn)) return null;
+    const turn = chat.unwrittenTurn ? this.turnOf(chat).filter((m) => !m.read) : this.turnOf(chat);
+    if (turn.length === 0) return null;
+    return [...(chat.unwrittenTurn ? [{ text: LIMIT_RESET_TEXT, attachments: [], source: 'claudio' as const, read: true }] : []), ...turn.map(limitMessageOf)];
   }
 
   /**
@@ -4070,7 +4113,7 @@ export class ChatManager extends EventEmitter {
   }
 
   /** A message that waited for a process this chat replaces goes on in the new one, under its own id: the page is told so. */
-  private carry(chat: LiveChat, message: SentMessage): void {
+  private carry(chat: LiveChat, message: Pick<SentMessage, 'id' | 'source'>): void {
     chat.receipts.delete(message.id);
     chat.push({ kind: 'delivery', delivery: { id: message.id, state: 'carried', chatId: chat.id, source: message.source } });
   }

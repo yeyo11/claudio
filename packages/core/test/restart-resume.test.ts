@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { LIMIT_CONTINUE_TEXT, RESTART_CONTINUE_TEXT, type ChatOrigin, type Orchestration, type SpendPurpose } from '@claudio/shared';
+import { LIMIT_RESET_TEXT, RESTART_CONTINUE_TEXT, type ChatOrigin, type Orchestration, type SpendPurpose } from '@claudio/shared';
 import { ChatManager, type CutTurn } from '../src/chats.ts';
 import type { WorkflowRun } from '../src/cli-facts.ts';
 import type { CoreConfig } from '../src/paths.ts';
@@ -455,7 +455,7 @@ test('a turn continued after a restart that dies at its limit is announced, and 
   assert.deepEqual(hits, [id]);
   delete process.env.FAKE_CLAUDE_CONTINUE_LIMIT;
   assert.equal(await s.runs.replayLastTurn(id), true, 'no message of ours opened the turn, and it still goes on');
-  await until(() => promptsOf(prompts), (p) => p.some((x) => x.prompt === LIMIT_CONTINUE_TEXT), 'the nudge');
+  await until(() => promptsOf(prompts), (p) => p.some((x) => x.prompt === LIMIT_RESET_TEXT), 'the nudge');
   assert.ok(!promptsOf(prompts).some((x) => x.prompt === 'work on it'), 'never the first prompt, which an earlier turn answered');
 });
 

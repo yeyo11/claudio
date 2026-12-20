@@ -98,6 +98,18 @@ export function NotificationPreferences() {
                 {t('push.label')}
               </Switch>
               <div className="field-hint">{t(push.enabled ? 'push.hintOn' : 'push.hintOff')}</div>
+              {push.enabled && (
+                <Switch
+                  checked={prefs.skipWhileOpen}
+                  onChange={(skipWhileOpen) => {
+                    setPrefs((p) => ({ ...p, skipWhileOpen }));
+                    // The server holds the push back by what this install registered with
+                    void syncPush();
+                  }}
+                >
+                  {t('push.skipWhileOpen')}
+                </Switch>
+              )}
             </>
           )}
         </div>

@@ -173,11 +173,11 @@
     "resetsOn": "Resets {{at}}",
     "resetUnknown": "The reset time is not known · last reading {{age}}",
     "resetNotKnown": "The reset time is not known",
-    "waitingNote": "Then your last message is sent again in this same chat.",
+    "waitingNote": "Then the agent continues where it left off in this same chat, without sending your message again.",
     "wait": "Wait for the reset",
     "waitFailed": "The wait could not be set",
     "switchAccount": "Switch account",
-    "noteWait": "Waiting sends your last message again in this chat once the limit resets.",
+    "noteWait": "Waiting lets the agent continue where it left off in this chat once the limit resets.",
     "stopped": "{{name}} stopped: it reached its limit.",
     "composer": {
       "aria": "Message",

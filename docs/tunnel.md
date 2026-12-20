@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T18:00:00Z
-updated_at: 2026-11-07T18:00:00Z
+updated_at: 2026-12-19T12:00:00Z
 tags:
     - tunnel
     - remote-access
@@ -248,9 +248,17 @@ the PWA a service worker and push.
 
 It moves only when the machine is renamed or the port changes. Each push carries the
 current address (`PushPayload.url`), and the worker of an install made on an older `*.ts.net` origin
-follows it to the new one (`TUNNEL_SUFFIX` in `apps/web/public/sw.js`), as it did for localhost.run's
+may follow it to the new one (`TUNNEL_SUFFIX` in `apps/web/public/sw.js`), as it did for localhost.run's
 changing names; an install at the desk or on the LAN keeps its own origin. The phone signs in again
 on a new origin.
+
+The worker follows it only when its own origin no longer serves Claudio. On a click it asks its own
+origin for `/api/health` (no cache, 1.5 s at most); if that answers as Claudio, the notification
+opens there, inside the installed app. Tailscale can serve the one server on several ports at once
+(`:8444` and `:8447`), and a differing address then does not mean the install's own is gone:
+following it would open the in-app browser on iOS, where storage, and so the token, belongs to the
+other origin. An origin that fails, times out or answers as something else is given up for the
+current address.
 
 ## Webhooks
 
