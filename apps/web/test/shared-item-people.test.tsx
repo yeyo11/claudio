@@ -26,6 +26,7 @@ import type { ItemActions } from '../src/pages/tasks/item/hooks';
 import { SharedSyncMark } from '../src/pages/tasks/item/Issues';
 import { assigneesIn } from '../src/pages/tasks/item/people';
 import { Properties } from '../src/pages/tasks/item/Properties';
+import { NONE, useAssigneesPick } from '../src/pages/tasks/item/fields';
 
 // A shared project's item page and board name other people as themselves (B1), and a project that
 // takes no writes now hides every control the server would refuse (B4), with the mesh off too (4).
@@ -223,4 +224,30 @@ test('a link outside the reader’s own scope says "your scope", never "de Tú" 
   const said = text(render(<SharedSyncMark issue={{ syncState: 'failed', syncReason: 'forbidden' }} owner={null} mine />));
   assert.match(said, /fuera de tu alcance/);
   assert.doesNotMatch(said, /de Tú/);
+});
+
+type AssigneesPick = ReturnType<typeof useAssigneesPick>;
+
+function PickProbe({ assignees, on }: { assignees: WorkItem['assignees']; on: (pick: AssigneesPick) => void }) {
+  on(useAssigneesPick(assignees));
+  return null;
+}
+
+test('the assignee picker checks every assignee, the reader by their own id too, and a pick never drops the others', () => {
+  const three: WorkItem['assignees'] = [
+    { kind: 'person', person: ME },
+    { kind: 'person', person: ANA },
+    { kind: 'person', person: RUBEN },
+  ];
+  const picks: AssigneesPick[] = [];
+  render(<PickProbe assignees={three} on={(p) => picks.push(p)} />);
+  const p = picks[0];
+  assert.ok(p);
+  assert.ok(p.checked('person'), 'the reader, carried by their own id, is "you"');
+  assert.ok(p.checked(`person:${ANA}`));
+  assert.ok(p.checked(`person:${RUBEN}`));
+  assert.ok(!p.checked(NONE));
+  assert.deepEqual(p.next(`person:${ANA}`), [three[0], three[2]], 'taking Ana off keeps the others');
+  assert.deepEqual(p.next('role:qa'), [...three, { kind: 'role', role: 'qa' }], 'adding a role keeps everyone');
+  assert.deepEqual(p.next(NONE), []);
 });

@@ -10,8 +10,7 @@ import {
   AssigneesValue,
   MilestoneBar,
   NONE,
-  assigneeOf,
-  assigneeValue,
+  useAssigneesPick,
   useAssigneeOptions,
   useEpicOptions,
   useMilestoneOptions,
@@ -146,7 +145,7 @@ export function Properties({ item, actions }: { item: WorkItemDetail; actions: I
   const priorities = usePriorityOptions();
   const types = useTypeOptions(undefined, item.type);
   const assignees = useAssigneeOptions(item.assignees, item.projectId);
-
+  const assigneesPick = useAssigneesPick(item.assignees);
   const epics = useEpicOptions(item.projectId, item.id);
   const milestones = useMilestoneOptions(item.projectId, item.milestoneId);
   const milestone = milestones.milestones.find((m) => m.id === item.milestoneId) ?? null;
@@ -204,9 +203,10 @@ export function Properties({ item, actions }: { item: WorkItemDetail; actions: I
       <Row label={t('fields.assignee')}>
         <Picker
           label={t('fields.assignee')}
-          value={assigneeValue(item.assignee)}
+          value={null}
+          checked={assigneesPick.checked}
           options={assignees}
-          onPick={(value) => actions.update.mutate({ assignee: assigneeOf(value) })}
+          onPick={(value) => actions.update.mutate({ assignees: assigneesPick.next(value) })}
           trigger={
             <Value field={t('fields.assignee')}>
               <AssigneesValue assignees={item.assignees} />

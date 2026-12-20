@@ -132,6 +132,7 @@ const KNOWN = [
   'mesh-git-failed',
   'mesh-no-such-project',
   'mesh-timeout',
+  'from-agent',
   'no-such-remote',
   'no-such-project',
   'forbidden',

@@ -210,6 +210,7 @@
     "mesh-wrong-wrap-key": "This device could not open your personal key: nothing changed.",
     "mesh-timeout": "Your devices took too long to answer: nothing changed. Try again in a moment.",
     "bad-request": "Something in the request was not valid: nothing changed.",
-    "fallback": "That did not work and nothing changed: try again in a moment."
+    "fallback": "That did not work and nothing changed: try again in a moment.",
+    "from-agent": "Only you sign this with your personal key, never an agent: nothing changed. Do it yourself in Claudio."
   }
 }

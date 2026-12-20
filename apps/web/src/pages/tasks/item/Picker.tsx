@@ -25,6 +25,7 @@ export function Picker<T extends string>({
   onPick,
   trigger,
   align = 'start',
+  checked,
 }: {
   /** Names the menu or the sheet */
   label: string;
@@ -33,11 +34,14 @@ export function Picker<T extends string>({
   onPick: (value: T) => void;
   trigger: ReactElement;
   align?: 'start' | 'end';
+  /** Several values at once (the assignees): which are on; a pick then toggles, and `value` is ignored */
+  checked?: (value: T) => boolean;
 }) {
   const narrow = useMediaQuery(NARROW);
   const [open, setOpen] = useState(false);
   const readOnly = useReadOnly() !== null;
-  const pick = (next: T) => next !== value && onPick(next);
+  const isOn = (option: T) => (checked ? checked(option) : option === value);
+  const pick = (next: T) => (checked || next !== value) && onPick(next);
   // An item that takes no writes now shows the value as words, with nothing to press (the page's line says why)
   if (readOnly) {
     const props = trigger.props as { children?: ReactNode };
@@ -52,7 +56,7 @@ export function Picker<T extends string>({
         entries={options.map((option) => ({
           id: option.value,
           label: option.label,
-          checked: option.value === value,
+          checked: isOn(option.value),
           disabled: option.disabled,
           disabledReason: option.reason,
           onSelect: () => pick(option.value),
@@ -66,7 +70,7 @@ export function Picker<T extends string>({
       <Sheet open={open} onOpenChange={setOpen} title={label} side="bottom">
         <div className="sheet-actions workitem-picker">
           {options.map((option) => {
-            const on = option.value === value;
+            const on = isOn(option.value);
             return (
               <button
                 key={option.value}

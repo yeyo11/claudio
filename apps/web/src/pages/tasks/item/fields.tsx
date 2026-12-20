@@ -76,6 +76,26 @@ export const assigneeOf = (value: string): WorkItemAssignee | null =>
         : null;
 
 /**
+ * The assignee picker of an item, which holds several (decision 6.1): every current assignee checked,
+ * the person here as `person` whatever id they carry, and a pick that adds or takes off one of them
+ * and writes the whole list, so nobody else is dropped. "No assignee" clears it.
+ */
+export function useAssigneesPick(assignees: readonly WorkItemAssignee[]): { checked: (value: string) => boolean; next: (value: string) => WorkItemAssignee[] } {
+  const view = usePersonView();
+  const values = assignees.map((a) => (a.kind === 'person' && view(a.person).me ? 'person' : assigneeValue(a)));
+  return {
+    checked: (value) => (value === NONE ? values.length === 0 : values.includes(value)),
+    next: (value) => {
+      if (value === NONE) return [];
+      const at = values.indexOf(value);
+      if (at >= 0) return assignees.filter((_, i) => i !== at);
+      const added = assigneeOf(value);
+      return added ? [...assignees, added] : [...assignees];
+    },
+  };
+}
+
+/**
  * A person's round monogram (another member's in their own hue), a role's squircle (as the board
  * draws it), or an empty dashed ring for nobody.
  */

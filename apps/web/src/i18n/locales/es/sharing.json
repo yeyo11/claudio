@@ -210,6 +210,7 @@
     "mesh-wrong-wrap-key": "Este dispositivo no ha podido abrir tu clave personal: no ha cambiado nada.",
     "mesh-timeout": "Tus dispositivos han tardado demasiado en responder: no ha cambiado nada. Vuelve a intentarlo en un momento.",
     "bad-request": "Algo de la petición no era válido: no ha cambiado nada.",
-    "fallback": "No ha funcionado y no ha cambiado nada: vuelve a intentarlo en un momento."
+    "fallback": "No ha funcionado y no ha cambiado nada: vuelve a intentarlo en un momento.",
+    "from-agent": "Esto solo lo firmas tú con tu clave personal, nunca un agente: no ha cambiado nada. Hazlo tú en Claudio."
   }
 }
