@@ -237,6 +237,7 @@
   "POST /projects/candidates/unhide": "Volver a mostrar una sugerencia oculta",
   "POST /projects/import": "Importar un directorio como proyecto",
   "POST /providers/refresh": "Volver a detectar los proveedores ahora",
+  "POST /push/presence": "Indicar que la página de este dispositivo está abierta y en primer plano",
   "POST /push/subscriptions": "Registrar o renovar una suscripción",
   "POST /push/test": "Enviar una notificación de prueba",
   "POST /schedules": "Crear una programación",

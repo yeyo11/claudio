@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-15T18:00:00Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-19T19:00:00Z
 tags:
     - accounts
     - rotation
@@ -582,8 +582,11 @@ tell a refused credential from an unreachable network. The four raw answers are 
 - **The model the chat asked for is what the choice filters on** (`chat.opts.model`), not the one the
   CLI resolved: a chat started on `default` runs on any account, instead of waiting for one that
   offers the Opus it resolved to. A pick that finds no account able to run a named model waits.
-- **At a limit**, the account is marked, another is chosen and the turn is replayed in the same
-  chat, resumed on the new account. A person's chat does it when `rotateOnLimit` is on (the
+- **At a limit**, the account is marked, another is chosen and the turn goes on in the same
+  chat, resumed on the new account. The session already holds the message of the turn that died, so
+  it is not sent again: the chat gets one sentence that says what happened (`LIMIT_MOVED_TEXT`, or
+  `LIMIT_RESET_TEXT` at a reset), and only a message that never reached the session is sent
+  ([decision 8](decisions/limit-refusals-that-pass.md)). A person's chat does it when `rotateOnLimit` is on (the
   default); automated work always does. With no account left, the work waits for a reset: the
   earliest among the accounts that can run the turn (`chooseNext(...).waitUntil`), else the reset
   the turn's own account or refusal gave. An account that cannot run the model the chat asked for
@@ -595,12 +598,12 @@ tell a refused credential from an unreachable network. The four raw answers are 
   replayed or waited: it runs with no persisted session, so it ends at a limit and its owner runs
   it again. A resume the runtime refuses for run slots or memory keeps the wait and tries again
   when the claim lapses (2 min), and the chat stays as it was: the banner stays, and the retry
-  sends the turn that died, not the nudge, because a refused replay is no replay (`replayLastTurn`
+  goes on with the same turn, because a refused replay is no replay (`replayLastTurn`
   puts the flags, the count and the account it chose back). A wait whose chat no process has any
   more is closed `failed`.
 - **The wait row is the hold** (t8 of [limit-resume-and-credits](plans/limit-resume-and-credits.md)).
   A wait is its `provider_moves` row and nothing in memory: the row keeps when it looks again
-  (`next_look_at`), the turn it replays (`turn`: the text and upload ids of each message of the
+  (`next_look_at`), the turn it goes on with (`turn`: the id, text and upload ids of each message of the
   turn that died) and how many times it probed (`probe_count`). One sweeper per process
   (`ProviderRotation.sweep`) looks at the open rows whose chat it has: at the earliest
   `next_look_at`, every 30 s at the latest, and over every row when an account's reading changes.
@@ -624,13 +627,23 @@ tell a refused credential from an unreachable network. The four raw answers are 
   (`Execution.limitResetsAt`) beside its `cause` and account. A restored chat whose last execution
   died that way, on the account the chat is still on, is at its limit again (`LiveChat.restore`):
   the banner shows, `POST /chats/:id/wait` opens the wait, and the reset it waits for is the recorded
-  one. It is not retired from memory while it is. A wait opened before the restart replays the
-  turn its row kept, word for word (`ChatManager.replayLastTurn` with the stored turn); only a wait
-  that kept none (opened by an older Claudio, or after the restart, when the chat no longer knows
-  its turn) sends the nudge (`LIMIT_CONTINUE_TEXT`): the CLI's session has the person's last
-  message.
-- **The replay count** (`MAX_LIMIT_REPLAYS`, one per execution) counts replays that landed on no new
-  account, between two turns that went through. A turn that completes without error resets it, and a
+  one. It is not retired from memory while it is. A wait opened before the restart goes on
+  as one opened after it: the row keeps each message's id and whether the agent read it back, so
+  what the session holds is continued with Claudio's sentence and what never arrived is sent
+  (`ChatManager.replayLastTurn` with the stored turn). A wait that kept no turn is continued too. A chat a restart left at its limit with no wait or move recorded since its last execution
+  began (the process stopped between the two) gets its decision when the rotation recovers, without
+  announcing the limit again; one whose wait ended keeps that end
+  ([limit-authority](plans/limit-authority.md), I3).
+- **A refusal that passes by itself never ends a wait** ([decision](decisions/limit-refusals-that-pass.md)).
+  A full run slot, short memory, a place kept for a person and a session its last process is still
+  letting go of (`SessionHeldRefusal`, 409 `session-held`) keep the wait's claim as its back-off: it
+  says why once and looks again a claim (2 min) later, until `maxWaitHours` of refusals. A move at the
+  limit refused this way opens a wait that says another account has room but the turn cannot start
+  yet. Before 2026-12-18 the session refusal ended the wait `failed` and the chat sat at its limit
+  overnight with three accounts free ([incident](reports/limit-no-rotation-2026-12-17.md)).
+- **The replay count** (`MAX_LIMIT_REPLAYS`, one per execution) counts the times a turn held to
+  a JSON schema, or a workflow's lead, was replayed on no new account, between two turns that went
+  through. A turn continued with Claudio's sentence repeats nothing and is not counted. A turn that completes without error resets it, and a
   move to another account is never counted nor held back by it: `chooseNext` passes over every
   account the turn died on, so a chain of moves ends by itself. Before this, a second limit after a
   wait-replay left the chat stuck.
@@ -1079,4 +1092,4 @@ routes, a chat's token refused).
 
 ## Related
 
-[[decisions/get-usage-control-request.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[pinned-chat-rotation.md]] · [[plans/claude-only-fork.md]] · [[plans/rotation-auth-fixes.md]] · [[plans/workflow-engine-limits.md]] · [[orchestrations.md]] · [[reports/accounts-a0.md]] · [[providers.md]] · [[claudio-mcp-server.md]] · [[desktop.md]] · [[deploy.md]]
+[[decisions/get-usage-control-request.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[pinned-chat-rotation.md]] · [[plans/claude-only-fork.md]] · [[plans/rotation-auth-fixes.md]] · [[plans/workflow-engine-limits.md]] · [[orchestrations.md]] · [[reports/accounts-a0.md]] · [[providers.md]] · [[claudio-mcp-server.md]] · [[desktop.md]] · [[deploy.md]] · [[plans/limit-authority.md]] · [[decisions/limit-refusals-that-pass.md]] · [[reports/limit-no-rotation-2026-12-17.md]]

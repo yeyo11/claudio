@@ -1,10 +1,11 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { NotificationKind } from '@claudio/shared';
 import { activeServerId, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
 import { api } from '../api';
 import i18n from '../i18n';
 import { getPrefs, KINDS } from './notifications';
 import { isStandalone } from './pwa';
+import { browserHost, startPresence } from './push-presence';
 import {
   applicationServerKey,
   deviceLabel,
@@ -163,7 +164,7 @@ async function register(subscription: PushSubscription, key: string): Promise<vo
   const p256dh = json.keys?.p256dh;
   const auth = json.keys?.auth;
   if (!endpoint || !p256dh || !auth) throw new Error(i18n.t('components:push.incomplete'));
-  await api.registerPush({ endpoint, keys: { p256dh, auth }, kinds: wantedKinds(), level: getPrefs().level, label: label() });
+  await api.registerPush({ endpoint, keys: { p256dh, auth }, kinds: wantedKinds(), level: getPrefs().level, skipWhileOpen: getPrefs().skipWhileOpen, label: label() });
   await rememberState(key);
   set({ enabled: true, id: await subscriptionId(endpoint), blocker: blockerNow(), ready: true });
 }
@@ -269,4 +270,27 @@ function subscribe(listener: () => void): () => void {
 /** What Settings shows about push on this device. */
 export function usePushState(): PushDeviceState {
   return useSyncExternalStore(subscribe, () => state, () => state);
+}
+
+/**
+ * While this browser holds a subscription, tells the server when the page is open and in front. The
+ * endpoint is what proves the page is the install; a failed report is only a push that may arrive
+ * once more than it should.
+ */
+export function usePushPresence(): void {
+  const { enabled } = usePushState();
+  useEffect(() => {
+    if (!enabled || !hubScope()) return;
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    void current().then((subscription) => {
+      if (stopped || !subscription) return;
+      const { endpoint } = subscription;
+      stop = startPresence(browserHost(), (present) => void api.pushPresence({ endpoint, present }).catch(() => undefined));
+    });
+    return () => {
+      stopped = true;
+      stop?.();
+    };
+  }, [enabled]);
 }

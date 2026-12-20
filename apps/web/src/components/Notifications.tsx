@@ -20,7 +20,7 @@ import {
   type NotificationDraft,
 } from '../lib/notifications';
 import { takeNotificationParam } from '../lib/notification-open';
-import { openPushedPath, pushIsActive, syncPush } from '../lib/push';
+import { openPushedPath, pushIsActive, syncPush, usePushPresence } from '../lib/push';
 import '../notifications.css';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON } from '@claudio/ui/components/icons';
@@ -171,6 +171,7 @@ export function NotificationHost() {
   // What this browser is registered for, brought in line with what it holds: the subscription may
   // have been rotated or dropped while no page of ours was open.
   useEffect(() => void syncPush(), []);
+  usePushPresence();
 
   // A chat that was already waiting when the page opened sent its `run.waiting` to nobody, and so did
   // one that started waiting while the feed missed events: the list is seeded on load and again after

@@ -374,6 +374,7 @@ function pushOf(engine: DecisionEngine | null, level: 'all' | 'urgent') {
     auth: 'exampleAuthSecret',
     kinds: ['run', 'activity', 'attention', 'orchestration', 'conflict'] as NotificationKind[],
     level,
+    skipWhileOpen: false,
     label: 'phone',
     createdAt: '2026-01-01T00:00:00Z',
     lastSeenAt: '2026-01-01T00:00:00Z',

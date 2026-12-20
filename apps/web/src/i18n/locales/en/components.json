@@ -347,6 +347,7 @@
     "jsonHint": "Download every chat with all its events as JSON"
   },
   "push": {
+    "skipWhileOpen": "Don't push to this device while Claudio is open and in the foreground there",
     "label": "Also push to this device",
     "hintOn": "This device is registered: what you chose below reaches it even with Claudio closed.",
     "hintOff": "Sends what you choose below to this device even when Claudio is closed. The browser will ask for permission.",

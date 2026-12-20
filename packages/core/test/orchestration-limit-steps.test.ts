@@ -67,6 +67,7 @@ const roomy = (at: number) => readingFromEvent({ status: 'allowed', rateLimitTyp
 
 interface Rig {
   core: Core;
+  config: ReturnType<typeof tempConfig>;
   repo: string;
   /** Account ids by alias; `default` is the CLI's own login */
   accounts: Record<string, string>;
@@ -88,6 +89,7 @@ async function rig(limitIf: string, opts: { second?: boolean } = {}): Promise<Ri
   if (opts.second) accounts.alpha = (await core.accounts.add({ kind: 'token', alias: 'alpha', secret: 'tok-alpha' })).id;
   return {
     core,
+    config,
     repo: repoWithCommit(),
     accounts,
     close: async () => {
@@ -431,6 +433,49 @@ test("a planner at its limit ends with the CLI's words, and a plan started after
     assert.deepEqual(draft.tasks.map((t) => t.id), ['a']);
     assert.equal(r.core.runtime.accountOf(second.id), r.accounts.alpha, 'the account at its limit was passed over');
   } finally {
+    await r.close();
+  }
+});
+
+// ---------- a restart while a step waits (O2 of docs/plans/limit-authority.md, decided 2026-12-19) ----------
+
+test('a step waiting at a limit when the server stops is started again by the next start, and goes on, waiting again while the account is still out', async () => {
+  const r = await rig(INTEGRATOR);
+  let second: Core | null = null;
+  try {
+    const kind = KINDS[0] as Kind;
+    const started = kind.launch(r);
+    const [before] = await until(() => openWaits(r, started.id), (w) => w.length > 0, "the integrator's limit to be waited for", 60_000, () => r.core.db.providerMoves({ limit: 20 }).map((m) => [m.subjectId, m.state]));
+    assert.ok(before);
+    // The server stops while the step only waits, as a restart for an update does
+    await r.core.shutdown();
+    second = new Core(r.config);
+    const core = second;
+    // The wait of the step that was is closed, and the step starts again
+    await until(() => core.db.providerMove(before.id)?.state, (s) => s === 'cancelled', 'the old wait to be closed');
+    const waitingAgain = () => core.db.providerMoves({ limit: 50 }).filter((m) => m.subjectId === `${started.id}:__integration__` && (m.state === 'waiting' || m.state === 'resuming'));
+    await until(
+      () => ({ merged: core.orchestrator.get(started.id)?.integration?.status === 'merged', waits: waitingAgain() }),
+      (v) => v.merged || v.waits.length > 0,
+      'the step started again to go through or to wait at the limit',
+      60_000,
+      () => ({ integration: core.orchestrator.get(started.id)?.integration?.status, waits: core.db.providerMoves({ limit: 20 }).map((m) => [m.subjectId, m.state]) }),
+    );
+    // Still at its limit, it waits there until the account has room
+    const [again] = waitingAgain();
+    if (again) {
+      assert.notEqual(again.fromChat, before.fromChat, "a new integrator chat, started as the person's button would");
+      const reading = roomy(Math.max(Date.now(), Date.parse(again.at) + 1));
+      assert.ok(reading);
+      await core.runtime.noteAccountReading(DEFAULT_ID, reading);
+    }
+    const orch = await until(() => core.orchestrator.get(started.id), (o) => o?.integration?.status === 'merged', 'the integration to go through', 60_000, () => core.orchestrator.get(started.id)?.integration);
+    assert.ok(orch);
+    // The branch kept the merges made before the restart: what the integrator was resolving may be
+    // done already, so only the outcome is asked for
+    assert.equal(orch.integration?.error, null, "the integrator's limited turn is not its answer");
+  } finally {
+    if (second) await second.shutdown();
     await r.close();
   }
 });

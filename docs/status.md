@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-20T12:00:00Z
+updated_at: 2026-12-17T00:30:00Z
 tags:
     - status
     - project-state
@@ -22,10 +22,10 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all ten `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 2,057 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 12,673 lines of `packages/shared/src/types.ts` |
+| Source | 2,060 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 12,690 lines of `packages/shared/src/types.ts` |
 | REST | 55 route files, documented as OpenAPI 3.1 and served at `/docs` |
-| Tests | 781 unit and integration test files, plus 116 browser specs under `e2e/specs/` |
-| CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories and the e2e runner's own tests; `image`, the Docker image with the mesh daemon and its smoke test; `mesh-build` and `mesh`, the daemon's binary and its fmt, clippy and tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
+| Tests | 783 unit and integration test files, plus 116 browser specs under `e2e/specs/` |
+| CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
 `packages/core` drives the agent CLIs and owns the store, `packages/mcp` is Claudio's own MCP
@@ -90,10 +90,11 @@ its effect recorded and its rules in code; the Supervisor decides first whether 
 the cost of a resumed session is billed by what its own turns cost; and the docs say what each point
 sends, field by field. The browser specs for it have not run.
 
-**Collaborators** (#7 and #13, 2026-10-17) shared projects read only between teammates' Claudios. It
-was removed in #265 for people, devices and shared projects over the mesh ([people.md](people.md),
-[mesh-shared-projects.md](mesh-shared-projects.md)); its plan stays as history
-([plans/collaborators.md](plans/collaborators.md)).
+**Collaborators** were merged into `main` in #7 on 2026-10-17: teammates' Claudios share projects
+read only, peer to peer over iroh, with the follow-ups of R12 and the denied-join fix of R14
+([collaborators.md](collaborators.md)). Agents can read what teammates share since #13: the global
+assistant always, a project's chats when the project opts in, never in `bypassPermissions`, within
+the sharer's flag and with an audit ([plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)).
 The workflow orchestration engine follows its journal live and waits or rotates at a usage limit
 since #10 ([plans/workflow-engine-limits.md](plans/workflow-engine-limits.md)); a page whose service
 worker is stopped mid-boot reloads once instead of staying blank since #12
@@ -133,7 +134,8 @@ On 2026-10-19 the owner's report was answered by six independent changes, each i
 request ([plans/owner-report-fixes.md](plans/owner-report-fixes.md)): the shell's cwd notice is a note
 and red means a failed call; the CLI's `initialize` list is the only model list
 ([accounts.md](accounts.md#models)); the status bar tells signed out, the limit and could-not-check
-apart; a chat's options show the live MCP state; and Claudio's MCP server is a switch in the "+" of any live
+apart; a chat's options show the live MCP state; the Shared tab stays while there is shared data
+([collaborators.md](collaborators.md)); and Claudio's MCP server is a switch in the "+" of any live
 chat ([claudio-mcp-server.md](claudio-mcp-server.md#on-demand-in-any-chat)).
 
 From 2026-11-07 to 2026-11-11:
@@ -141,9 +143,8 @@ From 2026-11-07 to 2026-11-11:
 - **Servers** (#99, #105): one Claudio, the hub, drives others through a gateway, each server keeping
   its own accounts, chats and settings. #99 is the engine (pairing, the gateway, the scope of every
   request); #105 completed it with the selector, the Servers page, the pairing dialogs, five engine
-  gaps and the e2e specs ([plans/claudio-servers.md](plans/claudio-servers.md)). It was removed
-  completely on 2026-12-20, with no migration, once the person's devices over the mesh gave back what
-  it was used for ([devices-ui.md](devices-ui.md), [decisions/remove-servers.md](decisions/remove-servers.md)).
+  gaps and the e2e specs. It is off by default ([servers.md](servers.md),
+  [plans/claudio-servers.md](plans/claudio-servers.md)).
 - **Remote, passwordless updates** (#100): the desktop updates through a systemd unit and a polkit rule
   instead of a password prompt, a Restart action and a restarting screen, kept asset builds against
   stale chunks, and an unreachable-server screen ([updates.md](updates.md),
@@ -165,6 +166,10 @@ From 2026-11-07 to 2026-11-11:
 
 ## What is open
 
+- **Collaborators, waiting on iroh.** The owner ran it between real machines on 2026-10-17 (three
+  installs, and two machines on different networks) and it works. Both binding defects were already
+  reported upstream (#276, open; #277, fixed but not released); `@number0/iroh` stays pinned at 1.1.0
+  until a release answers them ([reports/iroh-upstream-issues.md](reports/iroh-upstream-issues.md)).
 - **`main`'s CI and the regression's open checklist.** Merged in #88 on 2026-11-07
   ([plans/ci-and-regression-open.md](plans/ci-and-regression-open.md#outcome)): the checklist of the
   [2026-10-29 regression](plans/regression-fixes-2026-10-29.md#open) is ticked item by item, and the
@@ -175,6 +180,12 @@ From 2026-11-07 to 2026-11-11:
 - **The headless image.** The review findings of its integration branch are merged (#94). The owner's
   two headless Claudios run `0.12.0-headless` (pinned in the infra repository); moving them to a newer
   tag is a change there.
+- **Servers, what B left** ([plans/claudio-servers.md](plans/claudio-servers.md#left-open-after-b)). The
+  remote-scope status bar, the More card and the Reconnecting spinner were only covered by unit tests,
+  because no paired remote was running during the review; "Needs an update" and a row's **Update** have
+  no e2e, which needs a non-loopback IPv4 address; `useConfirm` focuses the destructive button
+  app-wide, so Enter twice from a row's "⋯" menu removes a server, a change to every confirmation that
+  is its own decision; and the full `ui-check` of `/chats` under load is still to run.
 - **Remote updates, what the follow-up left**
   ([plans/remote-updates.md](plans/remote-updates.md#follow-up-after-the-owners-review-2026-11-09)).
   Nothing of it was run on a real machine (no `.deb` built, no `roundtrip.sh`); Ubuntu 22.04's polkit
@@ -277,7 +288,6 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/chat-account-switch.md`](plans/chat-account-switch.md) | Built (2026-10-16): a person switches a chat's account from the composer, queued or immediate, refused with 409 `sign-in-expired` for an account whose sign-in expired; the transcript shows "Switched to". See the plan's [Outcome](plans/chat-account-switch.md#outcome) |
 | [`plans/unified-updates.md`](plans/unified-updates.md) | Landed in #46 (2026-10-19, phase 2), released in 0.7.0: one update mechanism for the desktop, the container and Helm. A release is a **shell** (Electron, the launcher machine, the guard, the keys; changed only by a package) and a signed **payload** (the server bundle) that installs in-app on both hosts with no password and restarts only the server; `minShell` beside `minImage`, key ids in `.sig` files and a signed desktop manifest; the app never escalates (no `pkexec`): the `.deb` registers a signed apt repository on GitHub Pages and a `.deb` without it gets one checked command to copy; `install.sh` takes the AppImage only where Chromium's sandbox runs without root; the Updates card has two zones and offers only what can install; a free `models.list` check for API keys and **Not confirmed** for an environment OAuth token; the tunnel survives a slow Tailscale CLI; tests leave nothing in tmp. See [Outcome](plans/unified-updates.md#outcome), [updates.md](updates.md), [desktop.md](desktop.md#updating) and the decisions [shell-payload-updates](decisions/shell-payload-updates.md) and [apt-repository](decisions/apt-repository.md) |
 | [`plans/projects-as-repositories.md`](plans/projects-as-repositories.md) | Built (2026-10-19, see [the Outcome](plans/projects-as-repositories.md#outcome); the browser review and the e2e specs still run on the merged branch): a project is a git repository (`commonDir` + subdir) and its worktrees are its children; placement read from git's files and the CLI's `worktree-state`, remembered in `repo_places` so removed worktrees stay history; suggestions grouped by repository with `$HOME`, workspace roots and folders of repositories excluded; a project imported inside a worktree can be re-pointed at the main repository (`PATCH /projects/:id` `path`) |
-| [`plans/people-projects-mesh.md`](plans/people-projects-mesh.md) | In progress on `alpha/people-mesh`. Phase 1 (the person, devices, the profile) built; phase 2 has forwarding in the daemon, and the device gateway, the views across my devices and Update all my devices in the API and the core ([mesh-devices.md](mesh-devices.md)), and placement of graph tasks across my devices, off by default ([mesh-placement.md](mesh-placement.md)); the person key is sealed at rest and signs only what the person confirms on that device ([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)); the screens are open |
 | [`plans/headless-image.md`](plans/headless-image.md) | Built (2026-10-29, orchestration `f354f179`), released (#71, 0.12.0; the review's minor findings in #94): the `headless` image target (648 MB, over the 500 MB goal) and `CLAUDIO_PROFILE=headless`, serving only chats, `/v1`, models, [workspaces](workspaces.md) and the sign-in; every headless chat and every workspace chat (any profile) is a confined API chat ([decision](decisions/confined-api-chat.md)) behind the `declared-tools` guard, while the full profile's other chats, `/v1` included, are unchanged; `/v1` policy headers in the key, typed `422` run errors and `usage.cost_usd`; `/api/ready`; a missing `cwd` refused in every profile; a required spend cap; chat retention; `claudio login` / `status`. The checks with the real CLI and the container measures are the owner's; see [Outcome](plans/headless-image.md#outcome) |
 | [`plans/assistant-everything.md`](plans/assistant-everything.md) | Partly built: D10–D13 in #77 ([lan-access.md](lan-access.md)), D7 and D14–D18 in #72; the server-side approval of writes (D1–D6, D9) and the handoff (D19–D21) wait for a design round, see [decisions/mcp-writes-under-bypass.md](decisions/mcp-writes-under-bypass.md) |
 | [`plans/lan-access.md`](plans/lan-access.md) | Built (2026-10-30, one orchestration), released (#77): Claudio listens on the local network itself, a second listener on port 8791 with the guard, the host allowlist and a back-off bucket per device, refused under auth mode `none`, on by default in the desktop app only, with the **On the local network** card in Remote access and `CLAUDIO_LAN*`. The security review fixed three findings and left six. See [lan-access.md](lan-access.md), [reports/lan-access-security.md](reports/lan-access-security.md) and the plan's [Outcome](plans/lan-access.md#outcome) |
@@ -285,7 +295,7 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/terminal-menu-schedules-v1-tools.md`](plans/terminal-menu-schedules-v1-tools.md) | Landed (#84): the terminal's context menu and the phone paste sheet, the dock close, the schedule tools in the MCP and the `/v1` client tools named like Claude Code's |
 | [`plans/start-chat-agent.md`](plans/start-chat-agent.md) | Landed (#96, CLD-3): a chat starts as an agent by name, without widening its permissions |
 | [`plans/remote-updates.md`](plans/remote-updates.md) | Landed (#100): remote, passwordless desktop updates, kept asset builds against stale chunks and the unreachable-server screen; nothing of it was run on a real machine, see its [Outcome](plans/remote-updates.md#6-outcome) |
-| [`plans/claudio-servers.md`](plans/claudio-servers.md) | Superseded by [`plans/people-projects-mesh.md`](plans/people-projects-mesh.md). Landed (#99, the engine; #105, the UI and the gaps): one Claudio drove others through a hub gateway, off by default. Removed on 2026-12-20, with no migration ([decisions/remove-servers.md](decisions/remove-servers.md)) |
+| [`plans/claudio-servers.md`](plans/claudio-servers.md) | Landed (#99, the engine; #105, the UI and the gaps): one Claudio drives others through a hub gateway, off by default. What stays open is in [Left open (after B)](plans/claudio-servers.md#left-open-after-b) |
 | [`plans/ci-flaky-tests-2026-11-09.md`](plans/ci-flaky-tests-2026-11-09.md) | Landed with #105: the CI's flaky tests fixed at their causes, two real orchestrator races among them |
 | [`plans/agent-messages.md`](plans/agent-messages.md) | Landed (#106), with the follow-ups #108, #110, #111, #113, #114 and #116: messages between agents, a composer for subagents and Claudio's own messages as notes. See [Outcome](plans/agent-messages.md#outcome) |
 

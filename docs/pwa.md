@@ -29,10 +29,12 @@ switch. The browser subscribes with a VAPID key this server made for itself, and
 that stops for a permission prompt puts a notification on the phone even with Claudio closed; tapping
 it opens that prompt, not just the chat. The per-kind preferences and the interruption level above
 the switch decide what is worth waking a device for, and the list below it shows every install registered, this one marked,
-each with **Test** and **Remove**. A window that is open and focused shows its usual toast and no
-push, so the same news never arrives twice. A test push, and every push on an iPhone or iPad, is
-shown even then: a test has no toast of its own, and iOS revokes a subscription whose pushes show
-nothing.
+each with **Test** and **Remove**. While a device has Claudio open and in front, the server does
+not push to it at all (a switch under the push one, on by default): the page reports it is looked at
+every 15 s and the server skips that device for 30 s after the last report, so the same news never
+arrives twice, on an iPhone either. Other devices still get it. A test push is always sent, and the
+worker still shows whatever arrives on Apple's push service: iOS revokes a subscription whose pushes
+show nothing ([push-while-open.md](push-while-open.md)).
 
 Push needs a **secure origin**: `https://…` or `localhost`. On `http://192.168.1.10:8797` — how most
 people run Claudio on a LAN — the browser has no service worker at all, so there is no push and no

@@ -626,8 +626,9 @@ Web Push over VAPID, signed and sent by this server: a chat that stops for a per
 | --- | --- | --- |
 | GET | `/push/key` | The VAPID public key to subscribe with, and whether push is configured at all |
 | GET | `/push/subscriptions` | The registered installs. Endpoints are truncated: a full push endpoint URL is a capability to notify that install |
-| POST | `/push/subscriptions` | Register or refresh one — body is the browser's `PushSubscription` JSON plus `kinds` (every kind when omitted), a `level` (`all`, `important`, `urgent` or `silent`; `important` when omitted) and a `label` for the list. An endpoint already registered is refreshed, keeping its `createdAt`. The endpoint must be a public https host: an address of this machine or its network, `localhost` or a single-label name is `400`, and every address it resolves to is checked again when a push is sent |
+| POST | `/push/subscriptions` | Register or refresh one — body is the browser's `PushSubscription` JSON plus `kinds` (every kind when omitted), a `level` (`all`, `important`, `urgent` or `silent`; `important` when omitted), `skipWhileOpen` (default true; kept as it is when a re-registration omits it) and a `label` for the list. An endpoint already registered is refreshed, keeping its `createdAt`. The endpoint must be a public https host: an address of this machine or its network, `localhost` or a single-label name is `400`, and every address it resolves to is checked again when a push is sent |
 | DELETE | `/push/subscriptions` | Unregister by `endpoint` (what a browser turning the switch off knows) or by `id` (what the list shows) |
+| POST | `/push/presence` | `{ endpoint, present? }` — this install's page is open and in front (`present: false` when it leaves): while the mark is fresh (30 s, in memory) no push goes to it if its `skipWhileOpen` is on → `{ marked }`, false for an unknown endpoint. Not open to a chat's token |
 | POST | `/push/test` | Send one test notification to an install by `endpoint` or `id`, or to every registered one. An endpoint the push service reports as gone (404/410) is deleted |
 
 ## Terminal

@@ -5153,7 +5153,7 @@
           "waiting",
           "resuming"
         ],
-        "description": "`resuming` while the turn is being sent again; `waiting` otherwise. Absent on a wait an older Claudio served"
+        "description": "`resuming` while the turn is being continued; `waiting` otherwise. Absent on a wait an older Claudio served"
       },
       "rule": {
         "$ref": "#/components/schemas/NoRoomRule",
@@ -5953,7 +5953,7 @@
           "waiting",
           "resuming"
         ],
-        "description": "`resuming` while the turn is being sent again; `waiting` otherwise. Absent on a wait an older Claudio served"
+        "description": "`resuming` while the turn is being continued; `waiting` otherwise. Absent on a wait an older Claudio served"
       },
       "rule": {
         "$ref": "#/components/schemas/NoRoomRule",
@@ -27785,6 +27785,10 @@
         "$ref": "#/components/schemas/NotificationLevel",
         "description": "How much this install may be interrupted; `important` when omitted"
       },
+      "skipWhileOpen": {
+        "type": "boolean",
+        "description": "Do not push to this install while its page says it is open and in front (`POST /push/presence`); `true` when omitted"
+      },
       "label": {
         "type": "string",
         "description": "What the Settings list calls this install, e.g. \"Pixel 8 · Chrome\". Derived from the user agent"
@@ -27856,6 +27860,10 @@
       "level": {
         "$ref": "#/components/schemas/NotificationLevel"
       },
+      "skipWhileOpen": {
+        "type": "boolean",
+        "description": "No push while this install's page is open and in front"
+      },
       "createdAt": {
         "type": "string"
       },
@@ -27870,6 +27878,7 @@
       "label",
       "kinds",
       "level",
+      "skipWhileOpen",
       "createdAt",
       "lastSeenAt"
     ],
@@ -27886,6 +27895,22 @@
       }
     },
     "description": "`DELETE /push/subscriptions`: the endpoint a browser is unsubscribing, or the id of a row in the list."
+  },
+  "PushPresenceRequest": {
+    "type": "object",
+    "properties": {
+      "endpoint": {
+        "type": "string"
+      },
+      "present": {
+        "type": "boolean",
+        "description": "`false` when the page leaves the front, so the mark ends at once and not when it expires; `true` when omitted"
+      }
+    },
+    "required": [
+      "endpoint"
+    ],
+    "description": "`POST /push/presence`: this install's page is open and in front right now. The endpoint is the proof the caller holds the subscription: the id in the list is derived from it and is not enough."
   },
   "SendTestPushRequest": {
     "type": "object",
