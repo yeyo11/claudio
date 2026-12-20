@@ -342,6 +342,7 @@
       "decision": "Decisión: {{text}}",
       "memory": "Memoria: «{{text}}»",
       "approvedDone": "aprobaste el paso a Hecho",
+      "approvedDoneNamed": "aprobó el paso a Hecho",
       "approvedDoneBy": "{{name}} aprobó el paso a Hecho",
       "closedBy": "pasó a Hecho",
       "agent": "Un agente",

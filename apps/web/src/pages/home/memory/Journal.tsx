@@ -36,7 +36,7 @@ function useCause() {
     const parts: string[] = [];
     if (entry.kind === 'closed') {
       const by = entry.approvedBy;
-      if (by?.kind === 'person' && by.person) parts.push(say('memoryTab.journal.approvedDoneBy', { name: view(by).name }));
+      if (by?.kind === 'person' && by.person) parts.push(named ? say('memoryTab.journal.approvedDoneNamed') : say('memoryTab.journal.approvedDoneBy', { name: view(by).name }));
       else parts.push(by?.kind === 'person' || !by ? say('memoryTab.journal.approvedDone') : say('memoryTab.journal.closedBy'));
       return parts.join(' · ');
     }
@@ -105,7 +105,9 @@ const byPerson = (entry: JournalEntry): boolean => !(entry.author.kind === 'agen
 /** The mark of who wrote an entry on a phone: the role, another member by name, or the person with "You" beside, as the reference writes it. */
 function Author({ entry, person }: { entry: JournalEntry; person: string }) {
   const { t } = useTranslation('home');
-  const view = useActorView()(entry.author);
+  // A closed item is marked by whoever approved it: its author is Claudio itself
+  const approver = entry.kind === 'closed' && entry.approvedBy?.kind === 'person' && entry.approvedBy.person ? entry.approvedBy : null;
+  const view = useActorView()(approver ?? entry.author);
   if (entry.author.kind === 'agent' && entry.author.role) return <RoleAvatar role={entry.author.role} size="sm" />;
   if (view.member)
     return (
