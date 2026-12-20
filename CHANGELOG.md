@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.23.0](https://github.com/yeyo11/claudio/compare/v0.22.0...v0.23.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* Collaborators and Servers are removed, with no migration of what they held (docs/decisions/remove-collaborators.md, docs/decisions/remove-servers.md). Link the person's devices from the Tú page instead.
+* remove Collaborators ([#265](https://github.com/yeyo11/claudio/issues/265))
+* remove Servers, replaced by the person's devices over the mesh ([#320](https://github.com/yeyo11/claudio/issues/320))
+
+### Features
+
+* **api:** the person and their devices over the mesh daemon ([#281](https://github.com/yeyo11/claudio/issues/281)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **core:** drop function words from memory search queries ([#260](https://github.com/yeyo11/claudio/issues/260)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **core:** mesh claims, wake policy and agent inbox without a transport ([#290](https://github.com/yeyo11/claudio/issues/290)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **core:** the person's profile follows them through Core, with its routes ([#291](https://github.com/yeyo11/claudio/issues/291)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* local memory search over the journal, items, instructions and the CLI's memory ([#257](https://github.com/yeyo11/claudio/issues/257)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** a device's kind for its mark, and the approver's choice of what a new device takes ([#311](https://github.com/yeyo11/claudio/issues/311)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** forward requests between a person's devices over iroh ([#289](https://github.com/yeyo11/claudio/issues/289)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** phase 3's board, intake policies, For you and shared project memory with decisions ([#302](https://github.com/yeyo11/claudio/issues/302)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** place orchestration tasks on my other devices ([#296](https://github.com/yeyo11/claudio/issues/296)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** shared projects in Core, and phase 4's transport over them ([#298](https://github.com/yeyo11/claudio/issues/298)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** shared projects' signed op log, membership chain and sync through age-sealed git refs and iroh ([#293](https://github.com/yeyo11/claudio/issues/293)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** sync external trackers against shared projects' items ([#301](https://github.com/yeyo11/claudio/issues/301)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** the backend the mesh screens need — claims and presence per project, pending invites, channel listings, agent names, placement's why ([#305](https://github.com/yeyo11/claudio/issues/305)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** the claudio-mesh daemon for a person's devices, and its core client ([#271](https://github.com/yeyo11/claudio/issues/271)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** the device gateway, views across my devices and update all my devices ([#294](https://github.com/yeyo11/claudio/issues/294)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** the person key sealed at rest, and every signature confirmed on the device ([#307](https://github.com/yeyo11/claudio/issues/307)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** the person's own relay with its access token, set on the Tú page's Avanzado fold ([#312](https://github.com/yeyo11/claudio/issues/312)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** the person's profile follows them across their devices ([#283](https://github.com/yeyo11/claudio/issues/283)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* people, their machines and shared projects over the mesh ([#328](https://github.com/yeyo11/claudio/issues/328)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* remove Collaborators ([#265](https://github.com/yeyo11/claudio/issues/265)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* remove Servers, replaced by the person's devices over the mesh ([#320](https://github.com/yeyo11/claudio/issues/320)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* the chats of a device that is off stay listed, can be read, and continue here as a copy ([#325](https://github.com/yeyo11/claudio/issues/325)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* the device switcher, other devices' pages and Update all my devices ([#315](https://github.com/yeyo11/claudio/issues/315)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* the shared board, members and invites, agent messages and tracker sync ([#319](https://github.com/yeyo11/claudio/issues/319)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **web:** the Tú page, with device and person marks and the signature dialog ([#309](https://github.com/yeyo11/claudio/issues/309)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* where a task runs, For you, and a shared project's decisions ([#318](https://github.com/yeyo11/claudio/issues/318)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+
+
+### Bug fixes
+
+* **core:** continue another device's chat under its first prompt ([#327](https://github.com/yeyo11/claudio/issues/327)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **mesh:** refs, presence and relay fixes from spikes S2 and S1 remote ([#308](https://github.com/yeyo11/claudio/issues/308)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+* **web:** no splash on the web, one screen for a device that goes off, and each device's own glyph ([#324](https://github.com/yeyo11/claudio/issues/324)) ([f6d8242](https://github.com/yeyo11/claudio/commit/f6d8242af36b256cea6eed0332af3ba676a390ab))
+
+
+### Documentation
+
+* write the at-sign escape as \u0040 where the text names it ([#331](https://github.com/yeyo11/claudio/issues/331)) ([74fc135](https://github.com/yeyo11/claudio/commit/74fc135e5b7d59774174126db0e99989452e58ac))
+
 ## [0.22.0](https://github.com/yeyo11/claudio/compare/v0.21.3...v0.22.0) (2026-12-20)
 
 
