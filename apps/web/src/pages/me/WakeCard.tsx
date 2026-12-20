@@ -14,6 +14,7 @@ import { ErrorBox, Segmented } from '@claudio/ui/components/ui';
 import { formatNumber, formatPercent } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { sharingApi, sharingKeys, useSharedProjects, useWakePolicy } from '../../lib/api/sharing';
+import { sharingErrorWords } from '../sharing/codes';
 import { waitStates } from './WaitLabel';
 
 /*
@@ -41,8 +42,14 @@ export function wakeSummary(t: TFunction<'me'>, policy: MeshWakePolicy, names: (
   return `${who} · ${perDay}`;
 }
 
+/** Why the rule was not saved, in the person's words: a refusal the sharing routes know, else a sentence of ours, never the server's English */
+export function wakeErrorWords(t: TFunction<'me'>, tSharing: TFunction<'sharing'>, error: unknown): string {
+  return sharingErrorWords(tSharing, error) ?? t('wake.failedBody');
+}
+
 function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy: MeshWakePolicy; onClose: () => void }) {
   const { t } = useTranslation('me');
+  const { t: tSharing } = useTranslation('sharing');
   const phone = useMediaQuery(NARROW);
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<MeshWakeMode>(policy.mode);
@@ -129,7 +136,7 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
           </Switch>
         </>
       )}
-      {save.error ? <ErrorBox error={save.error} title={t('wake.failed')} /> : null}
+      {save.error ? <ErrorBox error={wakeErrorWords(t, tSharing, save.error)} title={t('wake.failed')} /> : null}
     </form>
   );
   const footer = (

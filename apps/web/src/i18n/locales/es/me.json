@@ -336,7 +336,8 @@
       "perDay": "{{n}} al día",
       "andMore_one": "{{name}} y {{n}} más",
       "andMore_other": "{{name}} y {{n}} más"
-    }
+    },
+    "failedBody": "Algo ha fallado. Vuelve a intentarlo en un momento."
   },
   "advanced": {
     "title": "Avanzado",

@@ -577,6 +577,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  container-type: inline-size;
 }
 
 .me-wake-item {
@@ -613,8 +614,28 @@
   white-space: nowrap;
 }
 
+/* A narrow card stacks the rule under the project's name: the whole of it reads, daily limit included */
+@container (max-width: 480px) {
+  .me-wake-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-block: 8px;
+  }
+
+  .select-trigger.me-wake-trigger {
+    max-width: 100%;
+  }
+}
+
 .me-wake-form {
   gap: 16px;
+}
+
+/* The rule's fields come and go with who may wake: the dialog hangs from the top, so its title and
+   the choice just pressed stay where they are and only what follows them moves */
+.overlay-modal:has(.me-wake-form) {
+  align-items: flex-start;
 }
 
 .me-wake-field {
