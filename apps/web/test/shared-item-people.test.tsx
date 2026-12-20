@@ -26,7 +26,7 @@ import type { ItemActions } from '../src/pages/tasks/item/hooks';
 import { SharedSyncMark } from '../src/pages/tasks/item/Issues';
 import { assigneesIn } from '../src/pages/tasks/item/people';
 import { Properties } from '../src/pages/tasks/item/Properties';
-import { NONE, useAssigneesPick } from '../src/pages/tasks/item/fields';
+import { NONE, useAssigneeOptions, useAssigneesPick } from '../src/pages/tasks/item/fields';
 
 // A shared project's item page and board name other people as themselves (B1), and a project that
 // takes no writes now hides every control the server would refuse (B4), with the mesh off too (4).
@@ -226,7 +226,26 @@ test('a link outside the reader’s own scope says "your scope", never "de Tú" 
   assert.doesNotMatch(said, /de Tú/);
 });
 
-type AssigneesPick = ReturnType<typeof useAssigneesPick>;
+function Options({ current }: { current: WorkItem['assignees'] }) {
+  return (
+    <ul>
+      {useAssigneeOptions(current, 'p1').map((o) => (
+        <li key={o.value} data-value={o.value}>
+          {o.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+test("the assignee picker offers every member who writes, so one taken off can be put back", () => {
+  const html = render(<Options current={[]} />);
+  assert.match(html, new RegExp(`data-value="person:${ANA}"`));
+  assert.match(html, new RegExp(`data-value="person:${RUBEN}"`));
+  assert.doesNotMatch(html, new RegExp(`data-value="person:${ME}"`), 'the reader is the one "person" option');
+});
+
+type AssigneesPick =ReturnType<typeof useAssigneesPick>;
 
 function PickProbe({ assignees, on }: { assignees: WorkItem['assignees']; on: (pick: AssigneesPick) => void }) {
   on(useAssigneesPick(assignees));

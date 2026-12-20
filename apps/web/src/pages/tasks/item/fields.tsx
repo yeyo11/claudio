@@ -4,6 +4,8 @@ import { useMilestones, useProjects, useTeam, useWorkItemList } from '../../../a
 import { nameHue } from '@claudio/ui/components/icons';
 import { formatList } from '@claudio/ui/lib/format';
 import { PersonFace, usePersonView } from './people';
+import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
+import { useSharedProject } from '../../../lib/api/sharing';
 import { PriorityMark, WorkItemStatusIcon, WorkItemTypeIcon } from '../../../components/work-item-icons';
 import { WORK_ITEM_COLUMNS, WORK_ITEM_PRIORITY_META, WORK_ITEM_TYPE_META } from '../../../lib/work-items';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
@@ -152,6 +154,7 @@ export function useAssigneeOptions(current: readonly WorkItemAssignee[], project
   const view = usePersonView();
   const project = useProjects(false).data?.find((p) => p.id === projectId);
   const team = useTeam(project?.modules.includes('team') ? project.id : null).data;
+  const shared = useSharedProject(projectId, isEnrolled(useMeshStatus().data));
   const me = view(null);
   const options: PickerOption<string>[] = [
     {
@@ -173,14 +176,21 @@ export function useAssigneeOptions(current: readonly WorkItemAssignee[], project
       ),
     },
   ];
-  for (const a of current) {
-    if (a.kind !== 'person' || !a.person || view(a.person).me) continue;
+  // A shared project's other members who write, then anyone already assigned who no longer does (a
+  // viewer, a removed member), so each can be taken off and put back from here
+  const others = [
+    ...(shared?.members ?? []).filter((m) => !m.me && (m.role === 'owner' || m.role === 'member')).map((m) => m.person),
+    ...current.flatMap((a) => (a.kind === 'person' && a.person ? [a.person] : [])),
+  ];
+  for (const person of new Set(others)) {
+    if (view(person).me) continue;
+    const a: WorkItemAssignee = { kind: 'person', person };
     options.push({
       value: assigneeValue(a),
       label: (
         <span className="workitem-option">
           <AssigneeMark assignee={a} />
-          {view(a.person).name}
+          {view(person).name}
         </span>
       ),
     });
