@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, isServerActor, type AgentReadRefusal, type Core, type RuntimeHosts } from '@claudio/core';
+import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, sensitiveRead, type Core, type RuntimeHosts } from '@claudio/core';
 import type { AuthMode, ChatOrigin, HostRefusal } from '@claudio/shared';
 import { allowedOrigin } from './origins.ts';
 import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
@@ -71,22 +71,32 @@ const QUERY_TOKEN = new Set([
 ]);
 
 /**
- * The gateway (`routes/servers-gateway.ts`) relays a remote's own `QUERY_TOKEN` routes, which the
- * browser opens through it the same way: the hub's token rides in `?token=` there too, on those paths
- * only, and the gateway takes it off before the request leaves for the remote.
+ * The device gateway (`routes/forward.ts`) relays another device's own `QUERY_TOKEN` routes, which the
+ * browser opens through it the same way: this device's token rides in `?token=` there too, on those
+ * paths only, and the gateway takes it off before the request leaves. Its relay of a device's terminal
+ * socket is opened by a ticket the gateway checks itself, as `TERMINAL_SOCKET` is by its route
+ * (docs/mesh-devices.md).
  */
-const GATEWAY_GET = 'GET /servers/:id/api/*';
-const GATEWAY_QUERY_TOKEN = [...QUERY_TOKEN].map((route) => new RegExp(`^/api/servers/[^/]+/api${(route.split(' ')[1] ?? '').replace(/:[A-Za-z]+/g, '[^/]+')}$`));
-
-/**
- * The gateway's relay of a remote's terminal socket: a browser's WebSocket carries no token, so it is
- * opened by a ticket the gateway checks itself, as `TERMINAL_SOCKET` is by its route.
- */
-const GATEWAY_SOCKET = /^\/api\/servers\/[^/]+\/api\/terminals\/[^/]+\/socket$/;
+const FORWARD_GET = 'GET /forward/:device/*';
+const FORWARD_QUERY_TOKEN = [...QUERY_TOKEN].map((route) => new RegExp(`^/api/forward/[0-9a-fA-F]{64}/api${(route.split(' ')[1] ?? '').replace(/:[A-Za-z]+/g, '[^/]+')}$`));
+const FORWARD_SOCKET = /^\/api\/forward\/[0-9a-fA-F]{64}\/api\/terminals\/[^/]+\/socket$/;
 
 function acceptsQueryToken(route: string | null, path: string): boolean {
   if (route === null) return false;
-  return QUERY_TOKEN.has(route) || (route === GATEWAY_GET && GATEWAY_QUERY_TOKEN.some((pattern) => pattern.test(path)));
+  return (
+    QUERY_TOKEN.has(route) ||
+    (route === FORWARD_GET && FORWARD_QUERY_TOKEN.some((pattern) => pattern.test(path)))
+  );
+}
+
+/**
+ * Who a request mounted in-process acts as: one another of the person's devices forwarded
+ * (`device:<id>`, the daemon's claim) or one an aggregated view asked this device as the person who
+ * called it. Only the process's own `inject` can carry it (`routes/forwarded.ts`); null for anything
+ * else, a request from the network that names it included.
+ */
+export interface InProcessClaims {
+  take(req: FastifyRequest): string | null;
 }
 
 /**
@@ -203,8 +213,6 @@ function backoffKey(req: FastifyRequest, runtime: RuntimeHosts): string {
  * reached on. `req.ip` is the socket's address, since the app does not trust proxy headers.
  */
 function fromLocalMachine(req: FastifyRequest): boolean {
-  // A hub's gateway may well dial loopback, and is still another machine's (R9)
-  if (isServerActor(req.actor)) return false;
   const host = req.headers.host;
   return LOOPBACK.test(req.ip) && host !== undefined && LOOPBACK.test(hostNameOf(host));
 }
@@ -253,8 +261,6 @@ export function forwardingOf(req: FastifyRequest): Forwarding {
  * proxy one day cannot widen this.
  */
 export function fromLocalMachineStrict(req: FastifyRequest, runtime: RuntimeHosts): boolean {
-  // A paired hub is never this machine, even from a hub on the same one through loopback (R9, D10)
-  if (isServerActor(req.actor)) return false;
   const peer = req.socket.remoteAddress;
   const host = req.headers.host;
   if (peer === undefined || !LOOPBACK.test(peer) || host === undefined) return false;
@@ -273,10 +279,9 @@ export function fromLocalMachineStrict(req: FastifyRequest, runtime: RuntimeHost
 /*
  * What a chat's own token may call is the route's access class in `ROUTE_DOCS` (`person`, `work`;
  * docs/security-model.md, "Chat tokens"), checked once the token is authenticated under a guarded
- * mode. Under `mode: none` the token only labels the request, and nothing but the three exceptions
- * below refuses it: the review gate, Collaborators and the terminal, whose routes check the label
- * themselves because an open install is still the person's, and what these guard must stay theirs
- * there too.
+ * mode. Under `mode: none` the token only labels the request, and nothing but the two exceptions
+ * below refuses it: the review gate and the terminal, whose routes check the label themselves
+ * because an open install is still the person's, and what these guard must stay theirs there too.
  */
 
 /**
@@ -291,7 +296,7 @@ const CHAT_FORBIDDEN_REVIEW_GATE = new Set([
 const CHAT_REVIEW_GATE_REFUSAL = "a chat's token cannot accept a review gate or write a reviewer's role: that is the person's";
 
 /**
- * D12 of docs/plans/claudio-servers.md (owner, 2026-11-08): a chat the person switched Claudio's own
+ * The owner's decision of 2026-11-08 (D12 of docs/plans/claudio-servers.md): a chat the person switched Claudio's own
  * MCP server on for drives orchestrations as the person does. On every `/orchestrations*` route its
  * token counts as the owner's, with no exception: no access class, no `workFields`, no review-gate
  * exception and no handler's own check of a chat (`fromChat`, which reads `actsAsOwner`) refuses it,
@@ -334,6 +339,48 @@ const CHAT_FORBIDDEN_TERMINAL = new Set([
 ]);
 
 /**
+ * What the person key signs, and the person's confirmation of it (docs/decisions/mesh-person-key-sealed.md):
+ * the routes that make a signature wait for the person (a device's enrolment, renaming or revocation,
+ * the recovery file, a shared project's owner entries) and the three that list, confirm and refuse
+ * one. They are the person's, never an agent's, in every mode: under `mode: none` any local process
+ * passes the guard, so a chat could otherwise both ask for a signature and confirm it, or export the
+ * person key under a passphrase it chose. A chat's token is refused, its label included; from this
+ * machine, the terminal's peer check refuses a chat's process and, under `mode: none`, a process it
+ * cannot identify. It is defence in depth, not a boundary: a process that leaves the chat's tree and
+ * environment escapes the check (docs/mesh-devices.md, "Threat model"). Device actors never get here:
+ * the gateway refuses them first (`deviceForbidden`).
+ */
+const PERSON_KEY_ROUTES = new Set([
+  `POST ${API_PREFIX}/me/recovery-file`,
+  `GET ${API_PREFIX}/me/signatures`,
+  `POST ${API_PREFIX}/me/signatures/:id/approve`,
+  `POST ${API_PREFIX}/me/signatures/:id/deny`,
+  `PATCH ${API_PREFIX}/devices/:id`,
+  `DELETE ${API_PREFIX}/devices/:id`,
+  `POST ${API_PREFIX}/devices/enrol/approve`,
+  `POST ${API_PREFIX}/projects/:id/sharing`,
+  `POST ${API_PREFIX}/projects/:id/sharing/invites`,
+  `DELETE ${API_PREFIX}/projects/:id/sharing/invites/:person`,
+  `PATCH ${API_PREFIX}/projects/:id/sharing/members/:person`,
+  `DELETE ${API_PREFIX}/projects/:id/sharing/members/:person`,
+  `PUT ${API_PREFIX}/projects/:id/sharing/intake/policy`,
+  `PUT ${API_PREFIX}/projects/:id/sharing/approval`,
+]);
+
+async function personKeyRefusal(core: Core, req: FastifyRequest, mode: AuthMode): Promise<{ error: string; code: string } | null> {
+  if (req.actor?.startsWith('chat:')) return { error: "a chat's token cannot ask for or confirm a signature with the person key: that is the person's", code: 'chat-forbidden' };
+  const address = req.socket.remoteAddress;
+  if (address === undefined || !LOOPBACK.test(address)) return null;
+  const verdict = await core.terminals.peer.verdict({ address, port: req.socket.remotePort ?? 0, serverPort: req.socket.localPort ?? 0 });
+  if (verdict === 'agent') return { error: "this request came from a chat's process: a signature with the person key is the person's, never an agent's", code: 'from-agent' };
+  // With nothing guarding the API, a client nobody could identify is refused rather than trusted
+  if (verdict === 'unknown' && mode === 'none') {
+    return { error: 'this machine cannot tell which process made the request: turn on token authentication in Settings → Access & safety to sign with the person key', code: 'needs-auth' };
+  }
+  return null;
+}
+
+/**
  * The `claudio-bridge` mod's routes (docs/agent-messages.md): only the chat's own token, from this
  * machine, in every mode. A person's session, the owner's token and another chat's token are all
  * refused, so a chat's prompt-injected model can at most read its own pending messages early: it can
@@ -345,92 +392,6 @@ const CHAT_OWN_BRIDGE = new Set([`GET ${API_PREFIX}/chats/:id/bridge/next`, `POS
  * or the lead could put words in the person's mouth for its subagents.
  */
 const CHAT_NOT_SELF = new Set([`POST ${API_PREFIX}/chats/:id/subagents/:agentId/messages`, `DELETE ${API_PREFIX}/chats/:id/subagents/:agentId/messages/:messageId`]);
-
-/**
- * Collaborators carries teammates' work, transcripts with their tool output included: a chat's token
- * must never pull one into its own context unasked, nor change who this install shares with. Every
- * route is here, reads included, and like the terminal's it is refused under `mode: none` too, where
- * the token only labels the request. The copy reads of `AGENT_READABLE` are the one way out, and only
- * for a chat in scope (docs/plans/collaborators-agent-access.md).
- */
-const CHAT_FORBIDDEN_COLLABORATORS = new Set([
-  `GET ${API_PREFIX}/collaborators`,
-  `PUT ${API_PREFIX}/collaborators`,
-  `GET ${API_PREFIX}/collaborators/groups`,
-  `POST ${API_PREFIX}/collaborators/groups`,
-  `DELETE ${API_PREFIX}/collaborators/groups/:id`,
-  `POST ${API_PREFIX}/collaborators/groups/:id/invites`,
-  `POST ${API_PREFIX}/collaborators/join`,
-  `DELETE ${API_PREFIX}/collaborators/join/:groupId`,
-  `GET ${API_PREFIX}/collaborators/groups/:id/join-requests`,
-  `POST ${API_PREFIX}/collaborators/groups/:id/join-requests/:from/accept`,
-  `POST ${API_PREFIX}/collaborators/groups/:id/join-requests/:from/deny`,
-  `DELETE ${API_PREFIX}/collaborators/groups/:id/members/:endpointId`,
-  `PUT ${API_PREFIX}/collaborators/groups/:id/owner`,
-  `GET ${API_PREFIX}/projects/:id/sharing`,
-  `PUT ${API_PREFIX}/projects/:id/sharing`,
-  `GET ${API_PREFIX}/collaborators/shared`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId`,
-  `PUT ${API_PREFIX}/collaborators/shared/:owner/:shareId/link`,
-  `DELETE ${API_PREFIX}/collaborators/shared/:owner/:shareId/link`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/chats`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/memory`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/journal`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/documents`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/work-items`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/artifacts`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/chats/:chatId/transcript`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/chats/:chatId/subagents/:agentId`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/blobs/:sha256`,
-  `GET ${API_PREFIX}/collaborators/agent-reads`,
-]);
-
-const CHAT_COLLABORATORS_REFUSAL = "a chat's token cannot read or change Collaborators: what teammates share is the person's alone";
-
-/**
- * The reads of a teammate's copy a chat's token may make, when `agentReadScope` lets it: the
- * assistant every copy whose sharer allows it, a chat of a project that opted in only that project's
- * copies, and never a chat that runs commands without asking. Blobs are not here: an agent is told an
- * upload's name and size, never handed its bytes. Nothing else of Collaborators is, either: linking,
- * settings and a project's sharing stay the person's.
- */
-export const AGENT_READABLE = new Set([
-  `GET ${API_PREFIX}/collaborators/shared`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/chats`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/memory`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/journal`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/documents`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/work-items`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/artifacts`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/chats/:chatId/transcript`,
-  `GET ${API_PREFIX}/collaborators/shared/:owner/:shareId/chats/:chatId/subagents/:agentId`,
-]);
-
-/** What each refusal of `agentReadScope` tells the agent, so its tool can say why it read nothing */
-const AGENT_READ_REFUSALS: Record<AgentReadRefusal | 'copy', string> = {
-  off: 'Collaborators is off on this install',
-  'assistant-off': "the person turned off the assistant's reads of what teammates share",
-  'no-chat': 'no chat of this install holds this token',
-  mode: "a chat that runs commands without asking cannot read teammates' shares",
-  'no-project': "a chat under no project cannot read teammates' shares",
-  'project-off': "this chat's project does not let its agents read what teammates share",
-  copy: "this chat cannot read that shared project: it is not its project's, or its sharer does not let agents read it",
-};
-
-/**
- * Whether a chat's token may make this copy read, and if not, the refusal to answer. The scope is
- * the chat's now; the copy, when the route names one, has to be in it. The list is filtered by the
- * route itself, from the same scope.
- */
-export async function agentReadRefusal(core: Pick<Core, 'agentReadScope' | 'collaborators'>, chatId: string, params: { owner?: unknown; shareId?: unknown } | undefined): Promise<{ code: string; error: string } | null> {
-  const decision = core.agentReadScope(chatId);
-  if ('refusal' in decision) return { code: `collaborators.agent-read.${decision.refusal}`, error: AGENT_READ_REFUSALS[decision.refusal] };
-  const { owner, shareId } = params ?? {};
-  if (owner === undefined && shareId === undefined) return null;
-  if (typeof owner === 'string' && typeof shareId === 'string' && (await core.collaborators.agentMayRead(decision.scope, owner, shareId))) return null;
-  return { code: 'collaborators.agent-read.copy', error: AGENT_READ_REFUSALS.copy };
-}
 
 /**
  * The browser's `WebSocket` cannot send `Authorization`, so the terminal's socket carries its own
@@ -577,10 +538,6 @@ export class FailureBackoff {
 const READ_ONLY_ALLOWED = new Set([
   'POST /chats/:id/permissions/:requestId',
   'PUT /security/auth',
-  // A hub giving up its own token only takes access away, like turning the terminal off
-  'DELETE /server-links/self',
-  // And so does the owner cutting a hub off (D14)
-  'DELETE /server-links/:tokenId',
 ]);
 
 /** The OpenAI-compatible surface, which needs a credential in every mode */
@@ -682,8 +639,7 @@ export function auditRoute(method: string, routeUrl: string | undefined): string
 }
 
 /**
- * Whether an actor is the owner: the holder of the owner token, an OIDC identity or a paired hub
- * (`server:<tokenId>`, full control by design: docs/plans/claudio-servers.md, §9.2). Not the open
+ * Whether an actor is the owner: the holder of the owner token or an OIDC identity. Not the open
  * install's `local`, the desktop app's own credential, a chat, a webhook or nobody.
  */
 export function isOwnerActor(actor: string | null): actor is string {
@@ -735,7 +691,7 @@ export interface Guard {
   backoffKey(req: FastifyRequest): string;
 }
 
-export function registerSecurity(app: FastifyInstance, core: Core): Guard {
+export function registerSecurity(app: FastifyInstance, core: Core, claims?: InProcessClaims): Guard {
   // `null` and not a string: Fastify v5 refuses a shared reference, and the value is per request
   app.decorateRequest('actor', null);
   // The mode as it is when asked, for what has no `core` at hand (a hijacked stream); a getter, so
@@ -811,6 +767,27 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
     }
     // A CORS preflight carries no credential by definition, and answering it reveals nothing
     if (req.method === 'OPTIONS') return;
+    // Mounted in-process: who asks was proved before it got here (the daemon's claim for another
+    // device, the caller's own credential for an aggregated view), and no host, credential or
+    // origin of the network is in it. What a device may never do, and read-only, still hold
+    const claimed = claims?.take(req) ?? null;
+    if (claimed !== null) {
+      req.actor = claimed;
+      const forbidden = isDeviceActor(claimed) ? deviceForbidden(req.method, path) : null;
+      if (forbidden) {
+        void reply.status(forbidden.status).send({ error: forbidden.error, code: forbidden.code });
+        return reply;
+      }
+      if (core.security.readOnly && MUTATING.has(req.method)) {
+        const claimedRoute = apiRoute(req);
+        // Read-only binds another device whole: none of its exceptions (turning it off among them) is theirs
+        if (isDeviceActor(claimed) || claimedRoute === null || !READ_ONLY_ALLOWED.has(claimedRoute)) {
+          void reply.status(405).send({ error: 'read-only mode is on: this wrapper accepts no changes.' });
+          return reply;
+        }
+      }
+      return;
+    }
     const route = apiRoute(req);
     const guarded = isGuarded(req.routeOptions.url, path);
     // A request no route took needs a credential, and there is nothing behind it to refuse a chat
@@ -820,16 +797,7 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
     const mode = core.security.mode;
     // Before the credential, because an authority this wrapper does not serve is refused whether
     // or not the caller holds one: under `mode: 'none'` there is no credential to refuse it by
-    // A paired hub's token is accepted on any name the listener serves (R10): a hub reaches it by a
-    // LAN address, a Tailscale name or a proxy, and the token, which a rebinding page cannot hold, is
-    // the proof. Only the hash is compared here; the request is authenticated below like any other
-    if (
-      guarded &&
-      !probe &&
-      route !== HOST_CLAIM &&
-      !hostAllowed(req.headers.host, allowedHosts(), runtimeHosts, core.profile === 'headless') &&
-      !core.security.isServerCredential(credentialOf(req, route))
-    ) {
+    if (guarded && !probe && route !== HOST_CLAIM && !hostAllowed(req.headers.host, allowedHosts(), runtimeHosts, core.profile === 'headless')) {
       req.actor = 'anonymous';
       const host = hostNameOf(req.headers.host ?? '');
       if (req.method === 'GET' && prefersHtml(req.headers.accept)) {
@@ -861,7 +829,10 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
       return reply;
     }
     // A socket's ticket is its credential; the route checks it once the gate has had its say
-    const ticketed = route === TERMINAL_SOCKET || (route === GATEWAY_GET && req.headers.upgrade !== undefined && GATEWAY_SOCKET.test(path));
+    const ticketed =
+      route === TERMINAL_SOCKET ||
+      // Only a real upgrade is ticketed: a plain GET that merely names one is authenticated as any GET
+      (route === FORWARD_GET && req.headers.upgrade !== undefined && /\bupgrade\b/i.test(String(req.headers.connection ?? '')) && FORWARD_SOCKET.test(path));
     if (ticketed && mode !== 'none') req.actor = 'anonymous';
     if (guarded && mode !== 'none' && !ticketed) {
       // Still audited when it is a write, and as what it was: nobody we could name
@@ -928,17 +899,6 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
       return reply;
     }
 
-    if (req.actor.startsWith('chat:') && AGENT_READABLE.has(key)) {
-      const refusal = await agentReadRefusal(core, req.actor.slice('chat:'.length), req.params as { owner?: unknown; shareId?: unknown } | undefined);
-      if (refusal) {
-        void reply.status(403).send(refusal);
-        return reply;
-      }
-    } else if (req.actor.startsWith('chat:') && CHAT_FORBIDDEN_COLLABORATORS.has(key)) {
-      void reply.status(403).send({ error: CHAT_COLLABORATORS_REFUSAL, code: 'collaborators.chat-token' });
-      return reply;
-    }
-
     if (req.actor.startsWith('chat:') && CHAT_FORBIDDEN_TERMINAL.has(key)) {
       const id = (req.params as { id?: unknown } | undefined)?.id;
       core.terminals.recordRefusal({
@@ -968,6 +928,14 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
       const id = (req.params as { id?: unknown } | undefined)?.id;
       if (typeof id === 'string' && req.actor === chatActor(id)) {
         void reply.status(403).send({ error: "a chat's token cannot write to its own subagents as the person: message them with SendMessage", code: 'chat-not-self' });
+        return reply;
+      }
+    }
+
+    if (PERSON_KEY_ROUTES.has(key)) {
+      const refusal = await personKeyRefusal(core, req, mode);
+      if (refusal) {
+        void reply.status(403).send(refusal);
         return reply;
       }
     }
@@ -1045,7 +1013,9 @@ export function registerSecurity(app: FastifyInstance, core: Core): Guard {
   });
 
   app.addHook('onResponse', async (req, reply) => {
-    if (!MUTATING.has(req.method) || req.actor === 'webhook') return;
+    // Another device's reads of what holds the person's work or credentials whole are recorded as writes are
+    const deviceRead = isDeviceActor(req.actor) && sensitiveRead(req.method, pathOf(req.url));
+    if ((!MUTATING.has(req.method) && !deviceRead) || req.actor === 'webhook') return;
     const path = pathOf(req.url);
     const anonymous = req.actor === 'anonymous';
     // A refused spelling of a path is a refusal like the others, whatever it looked like
@@ -1094,7 +1064,7 @@ function crossSite(req: FastifyRequest, mode: AuthMode): boolean {
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** Who made the request: a token id, an OIDC subject, `desktop`, `chat:<chatId>`, `server:<tokenId>` for a paired hub, `webhook`, `anonymous` for a refused host, or `local` when nothing guards the API */
+    /** Who made the request: a token id, an OIDC subject, `desktop`, `chat:<chatId>`, `device:<id>` for another of the person's devices, `webhook`, `anonymous` for a refused host, or `local` when nothing guards the API */
     actor: string | null;
     /** The auth mode right now, read when asked: it can change under a running server */
     readonly authMode: AuthMode;

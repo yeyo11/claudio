@@ -177,6 +177,17 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return cached(`number:${JSON.stringify(options ?? {})}`, (l) => new Intl.NumberFormat(l, options)).format(value);
 }
 
+/**
+ * A countdown as a clock reads it, minutes and two-digit seconds: `4:32`, `0:07`. Its width does not
+ * change as it ticks (with `tabular-nums`), unlike the words of `formatDuration`.
+ */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const minutes = formatNumber(Math.floor(s / 60), { useGrouping: false });
+  const rest = formatNumber(s % 60, { minimumIntegerDigits: 2, useGrouping: false });
+  return `${minutes}:${rest}`;
+}
+
 export function formatBytes(bytes: number): string {
   // Ungrouped, as before: 2048.0 MB, never 2,048.0 MB
   const decimal = (value: number, digits: number) =>
@@ -184,6 +195,16 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${decimal(bytes, 0)} B`;
   if (bytes < 1024 * 1024) return `${decimal(bytes / 1024, 1)} KB`;
   return `${decimal(bytes / 1024 / 1024, 1)} MB`;
+}
+
+/**
+ * A size on disk the person weighs against a cap of gigabytes (the copies of my other devices'
+ * chats): `formatBytes`, and from a gigabyte up in GB, so 1 GiB reads "1.0 GB" and not "1024.0 MB".
+ */
+export function formatStorage(bytes: number): string {
+  const gib = 1024 * 1024 * 1024;
+  if (bytes < gib) return formatBytes(bytes);
+  return `${formatNumber(bytes / gib, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} GB`;
 }
 
 export function shortPath(path: string, max = 48): string {

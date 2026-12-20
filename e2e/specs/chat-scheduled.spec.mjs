@@ -14,6 +14,9 @@ export const timeout = 120_000;
 
 const KEY = 'SCHEDULED-TURNS';
 const MONITOR = 'SCHEDULED-MONITOR';
+// Half an hour away whenever the spec runs. The fake lists a recurring job and never fires it, so one
+// that came due meanwhile (`*/30` at 10:29:55) would be taken as what started the one-shot's turn
+const RECURRING = `${(new Date().getMinutes() + 30) % 60} * * * *`;
 
 export default async ({ page, api, check, dirs, fakeCli: fake }) => {
   const savedScripts = existsSync(fake.scripts) ? readFileSync(fake.scripts, 'utf8') : null;
@@ -21,7 +24,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     fake.scripts,
     JSON.stringify({
       '@transcript': true,
-      [KEY]: ['cron: in 8 | Say exactly: tick', 'cron: */30 * * * * | check the deploy', 'say: Both are scheduled.'].join('\n'),
+      [KEY]: ['cron: in 8 | Say exactly: tick', `cron: ${RECURRING} | check the deploy`, 'say: Both are scheduled.'].join('\n'),
       [MONITOR]: ['monitor: 2 | Tick counter | tick 1', 'say: Watching.'].join('\n'),
     }),
   );
@@ -59,28 +62,27 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     await page.waitFor(`return document.querySelectorAll('.chat-scheduled-row').length === 2`, { label: 'the list opens with a row per job' });
     let seen = await strip();
     const recurring = seen.rows.find((r) => r.prompt === 'check the deploy');
-    check(recurring?.mono === '*/30 * * * *', `the recurring job shows its cron as a literal (${JSON.stringify(seen.rows)})`);
+    check(recurring?.mono === RECURRING, `the recurring job shows its cron as a literal (${JSON.stringify(seen.rows)})`);
     check(!!(await page.eval(`return document.querySelector('.chat-scheduled-rule')?.textContent.includes('until')`)), 'the list says until when Claudio keeps the chat for them');
 
     // ---- the one-shot fires: its row appears live, before the answer it started ----
-    await page.waitFor(`return !!document.querySelector('.transcript .notice.is-schedule[data-schedule="fired"]')`, {
-      label: 'the fired row appears without a reload',
+    // The row of the job just fired, found by its prompt: an earlier step's schedule row (the
+    // recurring "check the deploy") can sit above it in the transcript.
+    const FIRED = `[...document.querySelectorAll('.transcript .notice.is-schedule[data-schedule="fired"]')].find((n) => n.querySelector('.notice-detail')?.textContent.trim() === 'Say exactly: tick')`;
+    await page.waitFor(`return !!(${FIRED})`, {
+      label: 'the fired row for the one-shot appears without a reload',
       timeout: 30_000,
     });
-    const order = await page.eval(`
+    const ORDER = `
+      const fired = ${FIRED};
       const nodes = [...document.querySelectorAll('.transcript .notice.is-schedule, .transcript .msg')];
-      const row = nodes.findIndex((n) => n.matches('.notice.is-schedule'));
+      const row = nodes.indexOf(fired);
       const reply = nodes.findIndex((n) => n.textContent.includes('Fired: Say exactly: tick'));
-      return { row, reply, label: document.querySelector('.notice.is-schedule .notice-label')?.textContent.trim(), detail: document.querySelector('.notice.is-schedule .notice-detail')?.textContent.trim() };`);
+      const o = { row, reply, label: fired?.querySelector('.notice-label')?.textContent.trim(), detail: fired?.querySelector('.notice-detail')?.textContent.trim() };`;
+    const order = await page.eval(`${ORDER} return o;`);
     check(order.label === 'Scheduled task fired' && order.detail === 'Say exactly: tick', `the row names the cause and the prompt (${JSON.stringify(order)})`);
     await page.waitFor(`return [...document.querySelectorAll('.transcript .msg')].some((n) => n.textContent.includes('Fired: Say exactly: tick'))`, { label: 'the answer the fire started' });
-    await page.waitFor(
-      `const nodes = [...document.querySelectorAll('.transcript .notice.is-schedule, .transcript .msg')];
-       const row = nodes.findIndex((n) => n.matches('.notice.is-schedule'));
-       const reply = nodes.findIndex((n) => n.textContent.includes('Fired: Say exactly: tick'));
-       return row >= 0 && reply >= 0 && row < reply;`,
-      { label: 'the fired row sits before the answer', timeout: 15_000 },
-    );
+    await page.waitFor(`${ORDER} return o.row >= 0 && o.reply >= 0 && o.row < o.reply;`, { label: 'the fired row sits before the answer', timeout: 15_000 });
     await page.waitFor(`return document.querySelector('.chat-scheduled .chat-branches-count')?.textContent.trim() === '1 scheduled turn'`, { label: 'the fired one leaves the strip' });
 
     // ---- cancel: the agent is asked, deletes the job, and the strip goes ----

@@ -31,7 +31,9 @@ import type {
   FlowRunQuery,
   ImportProjectRequest,
   MemoryFile,
+  MemoryEntry,
   MemoryProjectSummary,
+  MemorySearchResult,
   Overview,
   Account,
   AccountInUse,
@@ -72,6 +74,8 @@ import type {
   ReviewRound,
   RelaunchOrchestrationRequest,
   WorkflowDefinition,
+  ForYouPage,
+  ForYouSnooze,
   WorkItem,
   WorkItemRef,
   WorkItemCause,
@@ -118,6 +122,16 @@ import { documentsLine, ItemDocumentsError, syncItemDocuments, withDocumentsLine
 import { canBranch, existingItemWorktree, itemWorktree, orchestrationDraft, startOptions, titleFromMessage, WORK_CAUSE, WorkItemAutomation, workItemPrompt } from './work-links.ts';
 import { TunnelManager } from './tunnel.ts';
 import { LanListener } from './lan.ts';
+import { MeshHost } from './mesh-host.ts';
+import { SharedProjects } from './shared-projects.ts';
+import { SharedMemory } from './shared-memory.ts';
+import { IntakeService } from './intake.ts';
+import { forYou, snoozeForYou, unsnoozeForYou } from './for-you.ts';
+import { MeshCoordination } from './mesh-coordination.ts';
+import { chatWakeHost } from './coordination/index.ts';
+import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
+import { DeviceCopies } from './copies/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
@@ -145,10 +159,7 @@ import { childEnv, useVaultForChildren } from './child-env.ts';
 import { SecretVault } from './secret-vault.ts';
 import { LoginService } from './setup/logins.ts';
 import { setupMethods } from './setup/methods.ts';
-import { CollabStore, Db } from './db.ts';
-import { CollaboratorsService, collabHostSettings } from './collab/index.ts';
-import type { AgentReadChat, AgentReadDecision } from './collab/agent-access.ts';
-import { liveChatsOf } from './collab/readers.ts';
+import { Db } from './db.ts';
 import { ChatUploads } from './chat-uploads.ts';
 import { HealthMonitor, HealthService } from './health-service.ts';
 import { permissionEvents, runRef, runRefOr, SessionsWatcher } from './event-sources.ts';
@@ -160,6 +171,7 @@ import { CodeHostsSettingsStore } from './hosts/settings.ts';
 import { TrackersSettingsStore } from './trackers/settings.ts';
 import { TrackerError, TrackerImportService, type TrackerAccess } from './trackers/import.ts';
 import { TrackerSyncService } from './trackers/sync.ts';
+import { MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from './trackers/mesh-bridge.ts';
 import { TrackerDetector } from './trackers/detector.ts';
 import { YoutrackCredentialStore } from './trackers/youtrack/credentials.ts';
 import { runHostCall } from './hosts/exec.ts';
@@ -173,7 +185,7 @@ import { TranscriptFolds } from './transcript-folds.ts';
 import { lanesRoot } from './evals/lanes.ts';
 import { PermissionBroker } from './permissions.ts';
 import { PushService, riskLine } from './push.ts';
-import { claudioMcp, claudioMcpSync, collabMcpSync, dynamicClaudioServer, assistantChatOptions, type ClaudioMcpIdentity, type ClaudioMcpLaunch, type AssistantChatOptions, type CollabMcpLaunch } from './claudio-mcp.ts';
+import { claudioMcp, claudioMcpSync, chatMcpSync, dynamicClaudioServer, assistantChatOptions, type ClaudioMcpIdentity, type ClaudioMcpLaunch, type AssistantChatOptions, type ChatMcpLaunch } from './claudio-mcp.ts';
 import { claudioAssistantPrompt } from './claudio-assistant-prompt.ts';
 import { ChatTools, ToolPresetStore, writeMcpConfigSync } from './chat-tools.ts';
 import { McpConfig } from './config/mcp.ts';
@@ -185,6 +197,7 @@ export { UPLOAD_LIMITS } from './uploads.ts';
 export { escapeMentions, jsonForPrompt, unescapeMentions } from './prompt-data.ts';
 import { MemoryStore } from './memory.ts';
 import { JournalService } from './journal.ts';
+import { listParam, MemoryIndex, MemorySearchError, type MemorySearchQuery } from './memory-search/index.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
 import { escapeMentions } from './prompt-data.ts';
 import { PASTED_NOTE } from './prompt-rules.ts';
@@ -193,7 +206,7 @@ import { LessonStore } from './lessons/store.ts';
 import { MemoryProposalService } from './memory-proposals.ts';
 import { ReviewStore } from './review-store.ts';
 import { DEFAULT_ROLE_BODIES, readRole, REVIEW_ROLES, roleFileName, type ReviewRole } from './review-roles.ts';
-import { Orchestrator, PUSH_DENIED, validateEffort } from './orchestrator.ts';
+import { Orchestrator, PUSH_DENIED, summarizeOrchestration, validateEffort, type LaunchOrigin } from './orchestrator.ts';
 import { orchestrationTimings } from './orchestration-timings.ts';
 import { loadConfig, type CoreConfig } from './paths.ts';
 import { admissionLimitsFrom, chatProcessUsage, readSystemLoad } from './system-load.ts';
@@ -206,7 +219,6 @@ import { PROJECT_TEMPLATES } from './project-templates.ts';
 import { attachProject, ProjectStore, type ChatPlace, type ProjectRecord } from './projects.ts';
 import { AuthStore } from './security/auth.ts';
 import { ServerIdentity, lanTlsFingerprint } from './meta.ts';
-import { GATEWAY_CAPABILITY, Servers } from './servers/index.ts';
 import { recognizeSecrets } from './decisions/redact.ts';
 import { Scheduler, spendHeldReason } from './schedules.ts';
 import { SessionStore } from './sessions.ts';
@@ -278,11 +290,98 @@ export { acquireDataDirLock, DataDirLockedError, DATA_DIR_LOCK_FILE } from './da
 export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type CoreConfig, type HeadlessStart, type LanSwitch } from './paths.ts';
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
+export * from './placement/index.ts';
+export {
+  COPIES_CAP_BYTES,
+  COPIES_FREE_FLOOR_BYTES,
+  COPIES_MAX_AGE_DAYS,
+  COPIES_MISSING_GRACE_MS,
+  COPY_PROJECT,
+  CopiesError,
+  copyCheck,
+  CopyContinuer,
+  CopyPuller,
+  CopyReader,
+  CopySource,
+  Continuations,
+  DEVICE_COPIES_DIR,
+  DEVICE_COPIES_SETTINGS_FILE,
+  DeviceCopies,
+  DeviceCopiesSettingsStore,
+  DeviceCopyStore,
+  GitFacts,
+  isCopyDevice,
+  isCopyPath,
+  PIECE_BYTES,
+  readGitFacts,
+  type CopiesContext,
+  type CopyPiece,
+  type DeviceChatRow,
+  type DeviceContinuationRow,
+  type DeviceCopiesDeps,
+  type DeviceOrchestrationRow,
+  type DevicePullRow,
+  type ManifestAnswer,
+} from './copies/index.ts';
+export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
+export {
+  DeviceRefused,
+  AUTO_UPDATE_FIRST_DELAY_MS,
+  AUTO_UPDATE_INTERVAL_MS,
+  AUTO_UPDATE_KEEP_RUNS,
+  AUTO_UPDATE_VIEW_RUNS,
+  DEFAULT_DEVICE_AUTO_UPDATE_SETTINGS,
+  DEVICE_AUTO_UPDATE_FILE,
+  DeviceAutoUpdateError,
+  DeviceAutoUpdater,
+  DeviceAutoUpdateRuns,
+  DeviceAutoUpdateStore,
+  PER_DEVICE_CONCURRENCY,
+  VIEW_BUDGET_BYTES,
+  readJsonAnswer,
+  FORWARD_MAX_BODY,
+  FORWARD_METHODS,
+  LOCAL_API_RANGE,
+  MESH_BIN_ENV,
+  MeshError,
+  UPDATE_TIMEOUT_MS,
+  VIEW_TIMEOUT_MS,
+  apiFit,
+  checkForwardPath,
+  deviceActor,
+  deviceForbidden,
+  devicesChats,
+  devicesNotifications,
+  devicesOrchestrations,
+  forwardFailure,
+  forwardRequestHeaders,
+  forwardResponseHeaders,
+  forwardTarget,
+  isDeviceActor,
+  isForwardRefusal,
+  queryWithoutToken,
+  sensitiveRead,
+  updateDevices,
+  type DeviceAnswer,
+  type DeviceCall,
+  type DeviceAutoUpdaterOptions,
+  type DeviceCaller,
+  type UpdateRules,
+  type ForwardClient,
+  type ForwardFailure,
+  type ForwardInboundHandler,
+  type ForwardInboundRequest,
+  type ForwardMethod,
+  type ForwardRefusal,
+  type ForwardReply,
+  type ForwardResponse,
+  type ForwardSocket,
+  type ForwardUpgrade,
+  type MeshErrorReason,
+} from './mesh/index.ts';
 export { runsIn, SUBSYSTEMS, type Subsystem } from './subsystems.ts';
 export { installProcessGuards } from './launcher/process-guards.ts';
 export { ChatRetention, type RetainedChat } from './chat-retention.ts';
-export { CollaboratorsError } from './collab/index.ts';
-export { agentReadScope, type AgentReadRefusal } from './collab/agent-access.ts';
 export { WorkspaceRefusal } from './workspaces/index.ts';
 export * from './openai/index.ts';
 export { parseGuardOverride } from './guards/settings.ts';
@@ -299,8 +398,9 @@ export { AccountSwitchRefusal, ChatNotFoundError, ChatRefusal, MemoryRefusal, Ru
 export { REVIEW_ROLES, type ReviewRole } from './review-roles.ts';
 export { ChatConflictError, DEFAULT_ORIGINS } from './chat-service.ts';
 export { AgentMessageRefusal, AgentMessages, BRIDGE_UNAVAILABLE_MS, BRIDGE_WAIT_MAX_S, type AgentMessage } from './agent-messages.ts';
+export * from './coordination/index.ts';
 export { BRIDGE_MOD_FILES, BRIDGE_MOD_NAME, BRIDGE_MOD_VERSION, bridgeModDir, writeBridgeMod } from './bridge-mod.ts';
-export { summarizeOrchestration } from './orchestrator.ts';
+export { summarizeOrchestration, type LaunchOrigin } from './orchestrator.ts';
 export { ServerUpdateRefusal } from './updates/server-update.ts';
 export { DesktopUpdateRefusal, DesktopUpdates, type SystemctlRunner } from './updates/desktop-update.ts';
 export { resolveClaudeBin, type ClaudeBinOptions } from './claude-bin.ts';
@@ -332,12 +432,18 @@ export { MergeError } from './hosts/merge-service.ts';
 export { OrchestrationPullRequestError } from './orchestration-pull-requests.ts';
 export { projectExportFilename, projectToJson, projectToMarkdown } from './project-export.ts';
 export { Db, MAX_AUDIT_PATH } from './db.ts';
-export { WorkItemError, type WorkItemCommentContext } from './work-items.ts';
+export { WorkItemError, type SharedItemSnapshot, type SharedItemsPolicy, type WorkItemCommentContext } from './work-items.ts';
+export { SharedMemory, type SharedMemoryOptions } from './shared-memory.ts';
+export { DEFAULT_APPROVAL_RULE, DEFAULT_INTAKE_POLICY, SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
+export { IntakeService, isAssigned, type IntakeArrival, type IntakeOutcome, type IntakeServiceOptions } from './intake.ts';
+export { FOR_YOU_PAGE, FOR_YOU_PAGE_MAX, forYou, type ForYouOptions } from './for-you.ts';
+export { MeshTrackerSync, type MeshTrackersOptions } from './trackers/mesh-bridge.ts';
+export { isTrackerSyncPost, OWNER_RENEW_MS, OWNER_STALE_MS, TRACKER_SYNC_MARK } from './trackers/mesh-sync.ts';
+export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
+export { MemoryIndex, MemorySearchError, MEMORY_TOKENIZER, type MemorySearchQuery } from './memory-search/index.ts';
 export { DOCUMENT_CONTENT_MAX } from './documents.ts';
-export { AuthStore, DESKTOP_ACTOR, SERVER_ACTOR_PREFIX, isServerActor, serverActor, parseServerLinkHub, serverLinksNeedAuth, type ServerLinkHub, type ServerTokenInfo } from './security/auth.ts';
-export { SERVER_LINK_CODE_ALPHABET, SERVER_LINK_CODE_LENGTH, SERVER_LINK_CODE_MAX_WRONG, SERVER_LINK_CODE_TTL_MS, ServerLinkCodes, ServerLinkError, normaliseServerLinkCode } from './security/server-links.ts';
+export { AuthStore, DESKTOP_ACTOR } from './security/auth.ts';
 export { BASE_CAPABILITIES, INSTANCE_FILE, ServerIdentity, lanTlsFingerprint, readInstanceId } from './meta.ts';
-export { FAILURES_BEFORE_MOVE, GATEWAY_CAPABILITY, MAX_SERVERS, SERVERS_FILE, SERVERS_SETTINGS_FILE, SERVERS_VAULT_TOOL, Servers, ServersError, serversErrorOf, type GatewayOutcome, type GatewayTarget, type Lookup as ServersLookup, type ServersOptions, type UpgradeOutcome as ServerUpgradeOutcome, upgrade as upgradeServerSocket } from './servers/index.ts';
 export { CHAT_TOKEN_MAX_AGE_MS, CHAT_TOKEN_PREFIX, ChatTokenStore, chatActor } from './security/chat-tokens.ts';
 export { type FetchLike } from './security/oidc.ts';
 export { redactSecrets } from './security/redact.ts';
@@ -368,6 +474,25 @@ interface OverviewChats {
 
 /** How long a shutdown waits for what it ended to write its last rows before the database closes: past a chat's stop grace */
 const SHUTDOWN_GRACE_MS = 8_000;
+/**
+ * How long a restart waits for my other devices to say which of its cut turns they continued
+ * (docs/plans/chats-across-devices.md, "The origin comes back"); past it, it goes on as before copies
+ */
+const CONTINUATIONS_WAIT_MS = 10_000;
+
+/** Resolves when `work` settles or after `ms`, whichever comes first; never rejects */
+function boundedWait(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
+  return Promise.race([work.then(() => undefined, () => undefined), deadline]).finally(() => clearTimeout(timer));
+}
+/** A memory search ref that names a journal entry */
+const JOURNAL_REF = 'journal:';
+/** What a superseded decision keeps of its score: still found, below what holds (docs/mesh-shared-memory.md) */
+const SUPERSEDED_WEIGHT = 0.25;
 /** How often an idle account's usage cache is read again */
 const ACCOUNTS_CACHE_MS = 5 * 60_000;
 /** A burst of account changes (a refresh reads every account in turn) is one `accounts.changed` */
@@ -484,8 +609,6 @@ export class Core {
   readonly security: AuthStore;
   /** The person's own shells: opened by them, never driven by an agent. See docs/plans/terminal.md */
   readonly terminals: TerminalService;
-  /** Teammates' Claudios sharing projects read only, peer to peer (docs/plans/collaborators.md) */
-  readonly collaborators: CollaboratorsService;
   /**
    * The settings that change at runtime (`app-settings.json` under the environment), and the exact
    * hosts answered beside the allowlist. What applies now is read here, never from `config`
@@ -505,10 +628,31 @@ export class Core {
   readonly tunnel: TunnelManager;
   /** The second listener, on the local network: lends its addresses to `appSettings.runtimeHosts` while it listens */
   readonly lan: LanListener;
-  /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (docs/plans/claudio-servers.md) */
+  /** The person and their devices, over the `claudio-mesh` daemon it runs (docs/people.md) */
+  readonly mesh: MeshHost;
+  /** Projects shared with other people through the mesh, their boards kept equal to the shared log (docs/mesh-shared-projects.md) */
+  readonly sharedProjects: SharedProjects;
+  /** What this person's Claudio does with a shared project's item assigned to them (plan §3.1) */
+  readonly intake: IntakeService;
+  /** A shared project's journal as the project's shared memory, with its approvals (docs/mesh-shared-memory.md) */
+  readonly sharedMemory: SharedMemory;
+  /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
+  readonly meshCoordination: MeshCoordination;
+  /** A shared project's trackers: who syncs them, and their issues as fields of the shared items (docs/mesh-trackers.md) */
+  get meshTrackers(): MeshTrackerSync {
+    if (!this.meshTrackerSync) throw new Error('the tracker sync of shared projects is not built yet');
+    return this.meshTrackerSync;
+  }
+  /** Built after the shared projects, which it reads; the trackers' services ask it from before */
+  private meshTrackerSync: MeshTrackerSync | null = null;
+  /** Placing graph tasks on the person's other devices, and running theirs here (docs/mesh-placement.md) */
+  /** The setting of Update all my devices on a schedule and its recorded runs; the API starts the scheduler (docs/mesh-devices.md) */
+  readonly deviceAutoUpdate: { settings: DeviceAutoUpdateStore; runs: DeviceAutoUpdateRuns };
+  readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
+  /** The chats of my devices that are off: what this device serves of its own, and keeps of theirs (docs/plans/chats-across-devices.md) */
+  readonly copies: DeviceCopies;
+  /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (`GET /meta`) */
   readonly identity: ServerIdentity;
-  /** The servers this Claudio drives as a hub: `servers.json`, their tokens in the vault, the gateway's targets (docs/plans/claudio-servers.md, §4.2) */
-  readonly servers: Servers;
   readonly uploads: UploadStore;
   /** Which uploads belong to each chat, kept as rows so it holds for a chat not loaded since the start */
   readonly chatUploads: ChatUploads;
@@ -568,6 +712,8 @@ export class Core {
   readonly team: TeamService;
   /** Each project's journal: decisions, closed items and approved memory, handed to every flow run */
   readonly journal: JournalService;
+  /** The memory search index over the journal, the work items and the memory files of every level */
+  readonly memoryIndex: MemoryIndex;
   /** What the team proposes to remember, written to its target only once a person approves it */
   readonly memoryProposals: MemoryProposalService;
   readonly lessons: LessonService;
@@ -791,8 +937,6 @@ export class Core {
     this.security.afterGuarded.push(() => this.lan.guarded());
     this.identity = new ServerIdentity({ dataDir: config.dataDir, version: CLAUDIO_VERSION, tlsFingerprint: () => lanTlsFingerprint(this.lan) });
     this.identity.declare(LAN_TLS_CAPABILITY);
-    this.servers = new Servers({ dataDir: config.dataDir, vault: this.vault, instanceId: this.identity.instanceId });
-    this.identity.declare(GATEWAY_CAPABILITY);
     this.workspace = new Workspace(config);
     this.cliVersion = new CliVersionWatch(config);
     this.cliCanary = new CliCanaryWatch({
@@ -902,7 +1046,7 @@ export class Core {
     this.runtime.defaults = this.appSettings;
     this.runtime.permissions = this.permissions;
     this.runtime.assistantLaunch = (marker) => this.assistantChatLaunch(marker);
-    this.runtime.agentReadsLaunch = (chat) => this.agentReadsLaunch(chat);
+    this.runtime.chatMcpLaunch = (chat) => this.chatMcpLaunch(chat);
     this.runtime.claudioServer = (chat) => this.claudioServer(chat);
     this.workspaces = new Workspaces({
       sql: this.db.connection,
@@ -1166,15 +1310,13 @@ export class Core {
       memberChat: (chatId) => this.memberChat(chatId),
       guardsForChat: (cwd, opts) => this.guardsForChat(cwd, opts),
       compact: (chat) => this.context.availability(chat),
-      teammateReads: (chatId) => {
-        const decision = this.agentReadScope(chatId);
-        return 'scope' in decision ? decision.scope : null;
-      },
       typedCompact: (id, request) => this.context.sendTyped(id, request),
       transcriptRead: (id, entries) => this.context.sawEntries(id, entries),
       rewound: (chat, resumeSessionAt) => void this.lessonSignals.rewound({ chatId: chat.id, projectId: chat.project?.id ?? null }, resumeSessionAt),
       workspaces: this.workspaces,
       declaredGuard: (request) => declaredToolsGuard(this.guardLauncher, request),
+      // The copies are built further down: a list read before then has no continuation to show
+      continuedOn: (chatId) => (this.copies as DeviceCopies | undefined)?.continuations.of(chatId) ?? [],
     });
     this.notes = new ChatNotes({
       db: this.db,
@@ -1233,6 +1375,10 @@ export class Core {
       emit: (event) => this.events.emit(event),
       linkState: (link) => this.workItemLinkState(link),
       decisions: this.decisions,
+      // Built with the mesh, below: nothing writes an item before the constructor ends
+      shared: (projectId) => this.sharedProjects.policy(projectId),
+      sharedIds: (ids) => this.sharedProjects.sharedIds(ids),
+      person: () => this.mesh.status.identity?.person ?? null,
     });
     this.documents = new DocumentService({
       items: this.workItems,
@@ -1263,6 +1409,13 @@ export class Core {
       item: itemRef,
       decisions: this.decisions,
       lessons: (projectId) => this.lessonSection(projectId, 'handoff'),
+      // Built just below: only a flow run's handoff calls it, never the constructor
+      search: (query) => this.memoryIndex.search(query),
+      // Built with the shared projects, further down: only reads and writes of entries call it
+      shared: {
+        memoryPolicy: (projectId) => this.sharedMemory.memoryPolicy(projectId),
+        sharedEntryIds: (ids) => this.sharedMemory.sharedEntryIds(ids),
+      },
       sources: (id) =>
         this.workItems
           .links(id)
@@ -1271,6 +1424,26 @@ export class Core {
     });
     // Every process hears its own moves only, so an item closed here is journalled here, once
     this.events.observe((event) => this.journal.observe(event));
+    this.memoryIndex = new MemoryIndex({
+      db: this.db.connection,
+      projects: () => this.projectStore.list().map((p) => ({ id: p.id, path: p.path })),
+      userDir: config.configDir,
+      // Every account's dir, as `AccountStore` places them; listed without `ref`, which prepares an account for a run
+      accountDirs: () => [config.configDir, ...this.accounts.list().filter((a) => a.id !== DEFAULT_ID).map((a) => join(config.dataDir, 'accounts', a.id))],
+      itemKey: (id) => this.workItems.find(id)?.key ?? null,
+      watch: true,
+    });
+    this.events.observe((event) => this.memoryIndex.observe(event));
+    // Off the constructor's path: a first build reads every journal entry, item and memory file, and a
+    // search that comes first builds it itself
+    setImmediate(() => {
+      if (this.closed) return;
+      try {
+        this.memoryIndex.start();
+      } catch (error) {
+        console.warn(`memory search: the index could not be built: ${errorMessage(error)}`);
+      }
+    }).unref();
     this.memoryProposals = new MemoryProposalService({
       db: this.db,
       journal: this.journal,
@@ -1437,6 +1610,7 @@ export class Core {
       onChecksFailing: (notice) => this.checksFix?.onChecksFailing(notice),
       verdicts: (itemId) => this.flow.verdicts(itemId),
       // A tracker that is off gets no closing word in a change request's body either
+      sharedProject: (id) => this.sharedProjects.meshProjectOf(id) !== null,
       projectTracker: (id) => {
         const tracker = this.projectSettingsStore.stored(id, this.projectStore.get(id)?.name)?.tracker ?? null;
         return tracker && this.trackerEnabled(tracker.id) ? tracker : null;
@@ -1455,7 +1629,11 @@ export class Core {
       },
       access: (path, tracker) => this.trackerAccess(path, tracker),
       triage: new IssueTriage({ decisions: this.decisions, db: this.db }),
+      importer: async (projectId, tracker) => {
+        await this.meshTrackerSync?.importer(projectId, tracker);
+      },
     });
+    const sharedAtStart = sharedProjectIdsOnDisk(config.dataDir);
     this.trackerSync = new TrackerSyncService({
       items: this.workItems,
       project: (id) => {
@@ -1463,6 +1641,9 @@ export class Core {
         return record ? { path: record.path, tracker: this.projectSettingsStore.stored(id, record.name)?.tracker ?? null } : null;
       },
       access: (path, tracker) => this.trackerAccess(path, tracker),
+      // Until the bridge runs, a project shared on this device writes nothing to its tracker from here:
+      // syncing it as a local project could write what its sync owner writes too
+      shared: (projectId) => (this.meshTrackerSync ? this.meshTrackerSync.route(projectId) : sharedAtStart.has(projectId) ? NOT_READY_ROUTE : null),
     });
     this.events.observe((event) => this.trackerSync.observe(event));
     // Links made before they recorded their repository read it from their project's tracker, once
@@ -1714,8 +1895,16 @@ export class Core {
         void this.rotation.recover();
         // A person's turn the restart cut goes on by itself, or offers Continue (docs/plans/survive-restarts.md, D7)
         this.startSubsystem('restartResume', () => {
-          const report = continueCutTurns({ runtime: this.runtime, db: this.db, now: () => Date.now(), held: (chatId) => openWaitOf(this.db, chatId) !== null });
-          for (const { chatId, error } of report.failed) console.warn(`restart: the cut turn of chat ${chatId} was not continued: ${error}`);
+          const resume = (): void => {
+            if (this.closed) return;
+            // A chat another of my devices continued is offered Resume, like an old cut: two agents must not do the same work
+            const report = continueCutTurns({ runtime: this.runtime, db: this.db, now: () => Date.now(), held: (chatId) => openWaitOf(this.db, chatId) !== null || this.copies.continuations.held(chatId) });
+            for (const { chatId, error } of report.failed) console.warn(`restart: the cut turn of chat ${chatId} was not continued: ${error}`);
+          };
+          // What my other devices continued while this one was off arrives with their first round, which is waited for, bounded
+          const round = this.copies.continuations.firstRound();
+          if (round === null) resume();
+          else void boundedWait(round, CONTINUATIONS_WAIT_MS).then(resume);
         });
         // After the chats are back, so a merge moves an item nothing is about to resume on
         this.startSubsystem('pullRequestWatcher', () => this.pullRequestWatcher.start());
@@ -1837,48 +2026,152 @@ export class Core {
     });
     // Shells a previous server left running (it was killed hard) end before any new one opens
     this.startSubsystem('terminalStrays', () => this.terminals.reapStrays());
-    // The serving side is handed reads only: nothing below can start a chat, a run or a flow
-    const projectOfDir = (dir: string): string | null => this.projectOf(resolve(dir)).project?.id ?? null;
     const transcriptFile = async (sessionId: string): Promise<string | null> => {
       const summary = await this.sessions.summary(sessionId);
       return summary ? join(config.projectsDir, summary.projectId, `${summary.id}.jsonl`) : null;
     };
     this.chatUploads = new ChatUploads(this.db, this.uploads.dir, transcriptFile);
-    this.collaborators = new CollaboratorsService({
-      config,
-      store: new CollabStore(this.db.connection),
-      vault: this.vault,
-      emit: (event) => this.events.emit(event),
-      projects: () => this.projectStore.list(),
-      projectSettings: this.projectSettingsStore,
-      ...collabHostSettings(),
-      log: (message) => console.warn(message),
-      sources: {
-        projects: () => this.projectStore.list(),
-        place: (dir) => this.repos.place(dir),
-        chats: () => this.db.loadChats().map((stored) => stored.record),
-        liveChats: () => liveChatsOf(this.runtime.list()),
-        transcriptFile,
-        memory: { list: (projectId) => this.memoryFiles(projectId) },
-        journal: this.journal,
-        documents: this.documents,
-        workItems: this.workItems,
-        uploadsOfChat: (chatId) => this.chatUploads.of(chatId),
-        uploads: this.uploads,
-        orchestrations: (projectId) =>
-          this.orchestrator
-            .list()
-            .filter((o) => !!o.finalResult && projectOfDir(o.cwd) === projectId)
-            .map((o) => ({ id: o.id, name: o.name, finalResult: o.finalResult ?? '', updatedAt: o.endedAt ?? o.createdAt })),
-        planDrafts: (projectId) =>
-          this.db.planDrafts(100).filter((draft) => {
-            const cwd = this.db.planDraft(draft.runId)?.cwd;
-            return !!cwd && projectOfDir(cwd) === projectId;
-          }),
-        events: { subscribe: (listener) => this.events.observe(listener) },
+    // With no binary or no sealed vault it reads `unavailable` with its reason, and nothing else notices
+    const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
+    // Read now: the server takes the desktop app's token out of the environment once the core is built
+    const deviceKind = detectDeviceKind({ env: process.env, profile: config.profile, platform: process.platform, battery: () => linuxHasBattery() });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, deviceKind, db: this.db.connection, log: (message) => console.warn(message) });
+    this.startSubsystem('mesh', () => this.mesh.start());
+    this.sharedProjects = new SharedProjects({
+      dataDir: config.dataDir,
+      db: this.db,
+      mesh: this.mesh,
+      items: this.workItems,
+      project: (id) => {
+        const record = this.projectStore.get(id);
+        return record ? { id: record.id, name: record.name, path: record.path } : null;
       },
+      projects: () => this.projectStore.list().map((record) => ({ id: record.id, name: record.name, path: record.path })),
+      observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+      tagOf: (event) => this.meshTrackerSync?.tagOf(event),
+      trackerAuthor: (meshProject, author) => this.meshTrackerSync?.trackerAuthor(meshProject, author) ?? false,
+      beforeLeave: (projectId, meshProject) => this.meshTrackerSync?.beforeLeave(projectId, meshProject) ?? Promise.resolve(),
     });
-    this.startSubsystem('collaborators', () => void this.collaborators.start().catch((error: unknown) => console.warn(`collab: ${errorMessage(error)}`)));
+    this.sharedProjects.start();
+    this.intake = new IntakeService({
+      db: this.db,
+      shared: this.sharedProjects,
+      items: this.workItems,
+      observe: (listener) => this.events.observe(listener),
+      person: () => this.mesh.status.identity?.person ?? null,
+      admitToFlow: (itemId) => this.flow.admit(itemId),
+      startAgent: async (itemId, agent) => {
+        await this.workOnItem(itemId, undefined, { agent });
+      },
+      log: (message) => console.warn(message),
+    });
+    this.intake.start();
+    this.sharedMemory = new SharedMemory({
+      db: this.db,
+      shared: this.sharedProjects,
+      journal: this.journal,
+      observe: (listener) => this.events.observe(listener),
+      log: (message) => console.warn(message),
+    });
+    this.sharedMemory.start();
+    this.meshTrackerSync = new MeshTrackerSync({
+      shared: this.sharedProjects,
+      mesh: this.mesh,
+      items: this.workItems,
+      projects: () => this.projectStore.list().map((record) => record.id),
+      tracker: (projectId) => {
+        const tracker = this.projectSettingsStore.stored(projectId, this.projectStore.get(projectId)?.name)?.tracker ?? null;
+        return tracker && this.trackerEnabled(tracker.id) ? tracker : null;
+      },
+      origin: async (projectId, tracker) => {
+        if (tracker === 'youtrack') return this.youtrackCredentials.get()?.host ?? null;
+        const path = this.projectStore.get(projectId)?.path;
+        return path ? `https://${(await this.pullRequests.hostAccess(path)).hostname}` : null;
+      },
+      mergeOnHost: (projectId, number) => this.pullRequests.mergeOnHost(projectId, number),
+      sync: () => this.trackerSync,
+      observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+    });
+    this.meshTrackerSync.start();
+    this.meshCoordination = new MeshCoordination({
+      dataDir: config.dataDir,
+      db: this.db,
+      mesh: this.mesh,
+      shared: this.sharedProjects,
+      items: this.workItems,
+      chats: {
+        exists: (id) => this.runtime.get(id) !== null,
+        projectOf: (id) => {
+          const chat = this.runtime.get(id);
+          return chat ? (this.projectOf(resolve(chat.cwd)).project?.id ?? null) : null;
+        },
+        live: (id) => this.runtime.live(id),
+        ids: () => this.runtime.list().map((chat) => chat.id),
+        notice: (id, text, data) => this.runtime.notice(id, text, data),
+        agentOf: (id) => this.runtime.executionExtrasOf(id).agent ?? null,
+        wakeHost: chatWakeHost(this.runtime),
+      },
+      observe: (listener) => this.events.observe(listener),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+    });
+    // A chat's process gone: its claims go at once, not after the TTL
+    this.runtime.on('chat-process-exited', (chatId: string) => this.meshCoordination.chatExited(chatId));
+    // A finished turn: a message from another agent that waited for it is asked about again
+    this.runtime.on('chat-result', (chatId: string) => {
+      if (!this.closed) this.meshCoordination.chatIdle(chatId);
+    });
+    this.meshCoordination.start();
+    this.deviceAutoUpdate = { settings: new DeviceAutoUpdateStore(config.dataDir), runs: new DeviceAutoUpdateRuns(this.db.connection) };
+    const placementSettings = new PlacementSettingsStore(config.dataDir);
+    this.placement = {
+      settings: placementSettings,
+      entry: new PlacementEntry({
+        settings: placementSettings,
+        devices: async () => {
+          const devices = await this.mesh.myDevices();
+          return { devices, presence: await this.mesh.mesh.presence() };
+        },
+        transport: gatewayTransport(() => this.mesh.forwardClient()),
+        selfCapacity: () => readCapacity(runSlots()),
+        // What placement chooses, pushes and deletes on the remote is Claudio's own doing: audited as such
+        audit: (row) => this.db.appendAudit({ at: new Date().toISOString(), actor: 'claudio', status: 200, ...row }),
+        log: (message) => console.warn(message),
+      }),
+      target: new PlacementTarget({
+        settings: placementSettings,
+        orchestrations: this.orchestrator,
+        clones: () => this.projectStore.list().map((p) => ({ path: p.path, remote: p.repo?.remote ?? null })),
+        capacity: () => readCapacity(runSlots()),
+        deviceName: async (device) => (await this.mesh.devices()).devices.find((d) => d.device === device)?.name ?? null,
+        log: (message) => console.warn(message),
+      }),
+    };
+    this.orchestrator.placer = this.placement.entry;
+    this.copies = new DeviceCopies({
+      config,
+      db: this.db,
+      kind: () => deviceKind,
+      mesh: this.mesh,
+      authMode: () => this.security.mode,
+      chats: this.chats,
+      runtime: this.runtime,
+      sessions: this.sessions,
+      projects: this.projectStore,
+      uploads: this.uploads,
+      chatUploads: this.chatUploads,
+      orchestrations: () => this.orchestrator.list().map((o) => summarizeOrchestration(this.orchestrator.view(o))),
+      transcriptFile,
+      // A device reading this one's chats is a person's device: audited under its own actor, as a forwarded write is
+      audit: (row) => this.db.appendAudit({ at: new Date().toISOString(), ...row }),
+      log: (message) => console.warn(message),
+    });
+    // Before the chats come back: a continuation a crash left staged must not show as a local chat
+    this.copies.recover();
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,
@@ -1891,7 +2184,6 @@ export class Core {
       tunnel: this.tunnel,
       lan: this.lan,
       accounts: this.accounts,
-      collaborators: this.collaborators,
       projects: async () => {
         const records = this.projectStore.list();
         const settings = await this.projectSettingsStore.readAll(records);
@@ -2146,23 +2438,6 @@ export class Core {
     }
   }
 
-  /**
-   * Which teammates' copies a chat may read through its own token, or why none
-   * (docs/plans/collaborators-agent-access.md). Decided on the live process Claudio has for the chat:
-   * its marker, its permission mode now and the project it works in.
-   */
-  agentReadScope(chatId: string): AgentReadDecision {
-    const runtime = this.runtime.get(chatId);
-    const chat: AgentReadChat | null = runtime
-      ? {
-          assistant: !!runtime.claudioAssistant,
-          projectId: this.projectOf(resolve(runtime.workingDir || runtime.cwd)).project?.id ?? null,
-          permissionMode: runtime.permissionMode,
-        }
-      : null;
-    return this.collaborators.agentReadScope(chat);
-  }
-
   projectOf(dir: string): { project: ChatProject | null; worktree: ChatWorktree | null } {
     const { project, place } = this.attach(dir);
     return { project: project ? { id: project.id, name: project.name } : null, worktree: this.chatWorktreeOf(place) };
@@ -2287,6 +2562,54 @@ export class Core {
 
   removeMemory(projectId: string, name: string): Promise<void> {
     return this.memory.remove(this.memoryKey(projectId), name);
+  }
+
+  /**
+   * `GET /memory/search` and, with `projectId`, `GET /projects/:id/memory/search`: the memory of
+   * every level that answers `q`, best first. The query string's lists (`levels`, `kinds`) come as
+   * `a,b` or repeated.
+   */
+  searchMemory(query: { q?: unknown; levels?: unknown; kinds?: unknown; limit?: unknown; itemId?: unknown }, projectId?: string): MemorySearchResult {
+    if (projectId !== undefined) this.requireProject(projectId);
+    if (query.itemId !== undefined && typeof query.itemId !== 'string') throw new MemorySearchError('itemId must be the id of a work item');
+    return this.markMemory(
+      this.memoryIndex.search({
+        q: typeof query.q === 'string' ? query.q : '',
+        projectId: projectId ?? null,
+        levels: listParam(query.levels) as MemorySearchQuery['levels'],
+        kinds: listParam(query.kinds) as MemorySearchQuery['kinds'],
+        limit: query.limit === undefined || query.limit === '' ? undefined : Number(query.limit),
+        itemId: query.itemId || null,
+      }),
+    );
+  }
+
+  /**
+   * The journal's say on a search (docs/mesh-shared-memory.md): each journal hit carries its entry's
+   * status and whether a teammate wrote it, and a superseded decision is ranked down, so an agent does
+   * not act on a reversed choice. The index itself knows only the text.
+   */
+  private markMemory(result: MemorySearchResult): MemorySearchResult {
+    const ids = result.hits.flatMap((h) => (h.ref.startsWith(JOURNAL_REF) ? [h.ref.slice(JOURNAL_REF.length)] : []));
+    const marks = this.journal.marks(ids);
+    if (!marks.size) return result;
+    const hits = result.hits.map((hit) => {
+      const mark = hit.ref.startsWith(JOURNAL_REF) ? marks.get(hit.ref.slice(JOURNAL_REF.length)) : undefined;
+      if (!mark) return hit;
+      return { ...hit, status: mark.status, teammate: mark.teammate, score: mark.status === 'superseded' || mark.status === 'withdrawn' ? hit.score * SUPERSEDED_WEIGHT : hit.score };
+    });
+    // Stable: equal scores keep the index's order
+    hits.sort((a, b) => b.score - a.score);
+    return { ...result, hits };
+  }
+
+  /** `GET /memory/entries/:ref`: one whole entry of the memory index */
+  memoryEntry(ref: string): MemoryEntry {
+    const entry = this.memoryIndex.get(ref);
+    if (!entry) throw new NotFoundError('memory entry not found');
+    if (!ref.startsWith(JOURNAL_REF)) return entry;
+    const mark = this.journal.marks([ref.slice(JOURNAL_REF.length)]).get(ref.slice(JOURNAL_REF.length));
+    return mark ? { ...entry, status: mark.status, teammate: mark.teammate } : entry;
   }
 
   async memoryOverview(): Promise<MemoryProjectSummary[]> {
@@ -2418,38 +2741,23 @@ export class Core {
   private assistantChatLaunch(marker: ClaudioAssistantMarker): AssistantChatOptions {
     const project = marker.projectId ? this.projectStore.get(marker.projectId) : null;
     const scope = project ? { id: project.id, name: project.name, key: this.projectSettingsStore.stored(project.id, project.name)?.keyPrefix ?? '', path: project.path } : null;
-    // The assistant always asks before it runs anything (`assistantChatOptions`): its reads of teammates' copies hang on the switches alone
-    const decision = this.collaborators.agentReadScope({ assistant: true, projectId: null, permissionMode: 'manual' });
-    const reads = 'scope' in decision;
-    const launch = claudioMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets: reads ? ['claudio', 'collab'] : ['claudio'] });
-    const teammates = reads ? 'reads' : decision.refusal === 'assistant-off' ? 'off' : null;
-    return assistantChatOptions(launch, claudioAssistantPrompt(scope, marker.language, teammates));
+    const launch = claudioMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION });
+    return assistantChatOptions(launch, claudioAssistantPrompt(scope, marker.language));
   }
 
   /**
-   * Claudio's own server for a process of a chat that is not the assistant. The reads of teammates'
-   * copies are offered when its project opted in and its mode asks before running commands, decided
-   * again at every process and checked again by the API at every call
-   * (docs/plans/collaborators-agent-access.md); all of Claudio's tools when the person switched them
-   * on for the chat, which then obey the chat's permission mode.
+   * Claudio's own server for a process of a chat that is not the assistant: all of Claudio's tools
+   * when the person switched them on for the chat, which then obey the chat's permission mode.
    */
-  private agentReadsLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }): CollabMcpLaunch | null {
-    const toolsets = this.chatToolsets(chat.dir, chat.permissionMode, chat.claudioMcp);
-    if (!toolsets.length) return null;
-    return collabMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, chat.mcpConfig);
+  private chatMcpLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }): ChatMcpLaunch | null {
+    if (!chat.claudioMcp) return null;
+    return chatMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION }, chat.mcpConfig);
   }
 
   /** The same server for a live process, handed over with `mcp_set_servers`; null when it gets none. */
   private claudioServer(chat: { dir: string; permissionMode: PermissionMode; claudio: boolean } & ClaudioMcpIdentity): Record<string, unknown> | null {
-    const toolsets = this.chatToolsets(chat.dir, chat.permissionMode, chat.claudio);
-    if (!toolsets.length) return null;
-    return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, { chatId: chat.chatId, token: chat.token });
-  }
-
-  private chatToolsets(dir: string, permissionMode: PermissionMode, claudio: boolean): Array<'claudio' | 'collab'> {
-    const projectId = this.projectOf(resolve(dir)).project?.id ?? null;
-    const reads = 'scope' in this.collaborators.agentReadScope({ assistant: false, projectId, permissionMode });
-    return [...(claudio ? (['claudio'] as const) : []), ...(reads ? (['collab'] as const) : [])];
+    if (!chat.claudio) return null;
+    return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION }, { chatId: chat.chatId, token: chat.token });
   }
 
   async setCredentials(credentials: StoredCredentials): Promise<SystemInfo> {
@@ -3317,6 +3625,7 @@ export class Core {
     const link = (chatId: string): void => {
       try {
         this.workItems.link(item.id, { kind: 'chat', role: run.stage, chatId, teamRole: member.role }, { actor: { kind: 'agent', role: member.role } });
+        this.meshCoordination.chatStarted(chatId);
       } catch {
         // The run knows its chat, and its result still lands; only the item's list of chats misses it
       }
@@ -3487,6 +3796,38 @@ export class Core {
   }
 
   /** The item, after the same check on the project it belongs to. Reads of a removed project's items still work. */
+  /**
+   * `GET /for-you`: what waits for the person across every project, shared or not: assigned to them,
+   * waiting for their decision or review, or mentioning them (docs/mesh-shared-projects.md, "For you").
+   */
+  forYou(query: { limit?: unknown; cursor?: unknown } = {}): ForYouPage {
+    return forYou(
+      {
+        db: this.db,
+        items: this.workItems,
+        projectName: (projectId) => this.projectStore.get(projectId)?.name ?? null,
+        isShared: (projectId) => this.sharedProjects.isShared(projectId),
+        person: () => this.mesh.status.identity?.person ?? null,
+        names: () => {
+          const name = this.mesh.status.identity?.personName?.trim() ?? '';
+          return name ? [name, name.split(/\s+/)[0] ?? name] : [];
+        },
+        approvals: () => this.journal.awaitingApproval(),
+      },
+      query,
+    );
+  }
+
+  /** `POST /for-you/snooze` */
+  snoozeForYou(body: unknown): { snooze: ForYouSnooze; created: boolean } {
+    return snoozeForYou({ db: this.db, person: () => this.mesh.status.identity?.person ?? null }, body);
+  }
+
+  /** `DELETE /for-you/snooze/:key` */
+  unsnoozeForYou(key: string): void {
+    unsnoozeForYou({ db: this.db, person: () => this.mesh.status.identity?.person ?? null }, key);
+  }
+
   async workItemAccess(itemId: string, access: 'read' | 'write'): Promise<WorkItem> {
     const item = this.workItems.find(itemId);
     if (!item) throw new WorkItemError('work item not found', 404);
@@ -3666,18 +4007,21 @@ export class Core {
    * again after), prompted with the item. The chat is linked in the tick it is spawned, before any
    * of its output can arrive, so the item follows it from its very first status.
    */
-  async workOnItem(itemId: string, request?: WorkOnWorkItemRequest): Promise<WorkOnWorkItemResult> {
+  async workOnItem(itemId: string, request?: WorkOnWorkItemRequest, as?: { agent: string }): Promise<WorkOnWorkItemResult> {
     const item = await this.workItemAccess(itemId, 'write');
     const record = this.requireProject(item.projectId);
     this.checkWorkable(item);
     const options = startOptions(request);
     if (!existsSync(record.path)) throw new WorkItemError(`the project's directory ${record.path} is missing`, 409);
+    // A second chat of this person on an item their claim holds is not started, here or on another of their devices
+    this.meshCoordination.assertCanStart(itemId);
     const place = itemWorktree(record.path, item);
     if (place && (place.worktree !== item.worktree || place.branch !== item.branch)) {
       this.workItems.setWorktree(itemId, { worktree: place.worktree, branch: place.branch });
     }
     const linked: { link?: WorkItemLink } = {};
-    const chat = await this.chats.create({ ...options, prompt: workItemPrompt(item), cwd: place?.cwd ?? record.path }, (started) => {
+    // `as`: the agent an intake starts the chat as (plan §3.1), checked against the folder's agents like any chat's
+    const chat = await this.chats.create({ ...options, ...(as ? { agent: as.agent } : {}), prompt: workItemPrompt(item), cwd: place?.cwd ?? record.path }, (started) => {
       try {
         linked.link = this.workItems.link(itemId, { kind: 'chat', role: 'work', chatId: started.id });
       } catch (err) {
@@ -3686,6 +4030,7 @@ export class Core {
         throw err;
       }
       this.workLinks.chatStarted(started.id);
+      this.meshCoordination.chatStarted(started.id);
     });
     if (!linked.link) throw new ChatStartError('the chat started without being linked to its work item');
     return { item: this.workItems.find(itemId) ?? item, chat, link: linked.link };
@@ -3728,16 +4073,16 @@ export class Core {
    * Launches a graph. A node that names a work item must name one that may be changed, and only one
    * node per item: the item follows its node, and two nodes would pull it two ways.
    */
-  async launchOrchestration(spec: OrchestrationSpec): Promise<Orchestration> {
+  async launchOrchestration(spec: OrchestrationSpec, origin: LaunchOrigin = {}): Promise<Orchestration> {
     await this.checkWorkItemNodes(spec?.tasks, spec?.cwd);
-    return this.orchestrator.create(spec);
+    return this.orchestrator.create(spec, origin);
   }
 
   /** A relaunch names its items as the first launch did, and is held to the same checks. */
-  async relaunchOrchestration(id: string, changes: RelaunchOrchestrationRequest = {}): Promise<Orchestration> {
+  async relaunchOrchestration(id: string, changes: RelaunchOrchestrationRequest = {}, origin: LaunchOrigin = {}): Promise<Orchestration> {
     const spec = this.orchestrator.relaunchSpec(id, changes);
     await this.checkWorkItemNodes(spec.tasks, spec.cwd);
-    return this.orchestrator.create(spec, { relaunchedFrom: id });
+    return this.orchestrator.create(spec, { ...origin, relaunchedFrom: id });
   }
 
   private async checkWorkItemNodes(tasks: unknown, cwd: unknown): Promise<void> {
@@ -3761,6 +4106,7 @@ export class Core {
       }
       // As "Work on it" is held to: a launch is the other way to put an agent on the item
       this.checkWorkable(item, `${label}: `);
+      this.meshCoordination.assertCanStart(item.id);
     }
   }
 
@@ -4042,6 +4388,43 @@ export class Core {
   private accountsChangedTimer: NodeJS.Timeout | null = null;
 
   /**
+   * What the person's profile needs to run on this device (docs/mesh-profile.md): the default
+   * account and its CLI, run as the plugin reconciler runs it; the canary of the CLI version in use,
+   * which stops a kind of write when it fails; the rotation the sign-in reconciler learned; Claudio's
+   * own documents through their stores; the vault's secrets that may travel; and the documents' files,
+   * so an edit in Settings is sent like an edit in a terminal.
+   */
+  private meshProfileWiring(config: CoreConfig): ProfileWiring {
+    // As `envFor` does for the default account: naming the stock `~/.claude` would move the CLI's state file
+    const stock = !process.env.CLAUDE_CONFIG_DIR && resolve(config.configDir) === resolve(homedir(), '.claude');
+    const signIns = this.accountSignIns;
+    const presetsFile = join(config.dataDir, 'tool-presets.json');
+    return {
+      configDir: config.configDir,
+      stateFile: stock ? join(homedir(), '.claude.json') : join(config.configDir, '.claude.json'),
+      exec: cliExec({ claude: () => config.claudeBin, configDirEnv: stock ? null : config.configDir, onSpawn: (child) => this.children.add(child) }),
+      canary: () => this.cliCanary.status().result,
+      get rotation() {
+        return signIns.rotation();
+      },
+      claudio: claudioDocuments({
+        accounts: this.accounts,
+        presets: this.toolPresets,
+        presetsStored: () => existsSync(presetsFile),
+        guards: this.guards,
+        decisions: {
+          get: () => this.decisionSettings.get(),
+          stored: () => this.decisionSettings.stored(),
+          save: (input) => this.decisions.saveSettings(input),
+          resetKeys: (paths) => this.decisionSettings.resetKeys(paths),
+        },
+      }),
+      secrets: profileSecrets(this.vault),
+      alsoWatch: ['accounts.json', 'tool-presets.json', 'guards.json', 'decisions.json'].map((name) => join(config.dataDir, name)),
+    };
+  }
+
+  /**
    * An account's reading or stored state changed (`AccountStore.onChange`). Before 2026-10-29 nothing
    * said so: the web refetched the accounts only on a rotation or a page action. One
    * `accounts.changed` per burst, and the detector looks at Claude's status again.
@@ -4195,7 +4578,7 @@ export class Core {
    * Stops everything this core runs. What has to happen at once (every timer, every chat told to
    * stop) happens before it returns; the promise resolves once what was asked to end has ended and
    * the database is closed, which is what a process about to exit waits for. The evals, the
-   * terminals, the collaborators and the chats' processes each write rows on their way out, so the
+   * terminals and the chats' processes each write rows on their way out, so the
    * database closes after them, bounded by `SHUTDOWN_GRACE_MS`; a probe or host call left running
    * writes its config home after the server is gone (see `ChildProcesses`). A second call (a signal
    * during an in-app restart, a test that restarts a core) gets the first one's promise.
@@ -4209,6 +4592,7 @@ export class Core {
 
   private async shutdownOnce(): Promise<void> {
     this.closed = true;
+    this.memoryIndex.close();
     // Before anything else ends: what is still in flight (a health check, a holders poll, a chat's
     // exit) must not start a CLI of its own on the way out
     this.chats.close();
@@ -4217,13 +4601,12 @@ export class Core {
     this.forgetSecrets();
     this.releaseVault();
     this.pullRequestWatcher.stop();
+    this.copies.stop();
     // First, while the database is still open for the row that says its host left; taking its
     // Serve rule away goes on, bounded, and the returned promise waits for it
     const tunnel = this.tunnel.shutdown();
     // Its names leave the allowlist and every connection on it ends before anything else closes
     const lan = this.lan.shutdown();
-    // Every pool to a remote, and what the gateway relays on them, ends with the hub
-    const servers = this.servers.close();
     this.logins.close();
     this.lessons.stop();
     this.cliVersion.stop();
@@ -4256,14 +4639,23 @@ export class Core {
     const rotation = this.rotation.close();
     this.retention?.stop();
     const terminals = this.terminals.shutdown();
-    const collaborators = this.collaborators.dispose();
+    // Closes the daemon's stdin and waits for it to exit; it removes its own socket
+    // What the shared projects were sending reaches the daemon before it stops
+    // The claims are released first, while the daemon still runs
+    const mesh = this.meshCoordination
+      .stop()
+      .then(() => this.intake.stop())
+      .then(() => this.sharedMemory.stop())
+      .then(() => this.meshTrackerSync?.stop())
+      .then(() => this.sharedProjects.stop())
+      .then(() => this.mesh.stop());
     this.workspaces.close();
     const chats = this.runtime.stopAll();
     // Each writes its last rows on its way out (the shells that ended, the evals cut short, a chat's
     // final execution), so the database waits for them; one that hangs does not hold the exit for ever
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      Promise.allSettled([evals, rotation, terminals, collaborators, chats, tunnel, lan, servers, decisionReviews]),
+      Promise.allSettled([evals, rotation, terminals, chats, tunnel, lan, decisionReviews, mesh]),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, SHUTDOWN_GRACE_MS);
         timer.unref();

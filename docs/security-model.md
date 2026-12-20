@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-12-16T12:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - security
     - secrets
@@ -90,13 +90,40 @@ never meets a `chmod` that would fail with EPERM on every start. If the `chmod` 
 anyway, the start goes on and logs one line saying so. The workspace is the person's own files and
 is left as their umask makes them.
 
+## Copies of my other devices' chats
+
+A device that keeps them (the switch on Tú, on by default on a desktop or a laptop) holds the
+transcripts of my other devices' chats under `<data>/device-copies/<device>/`, the folder 0700 and its
+files 0600, exactly as the CLI keeps the originals ([chats-across-devices.md](chats-across-devices.md)).
+They are not sealed: the reader works by byte offset over plain files, a key would sit in the same
+user's reach ([mesh-devices.md](mesh-devices.md#what-remains)), and this device's own transcripts lie
+in the clear beside them. Disk encryption is what protects a stolen machine. The cost is said plainly:
+**each device that keeps copies is one more place where my conversations can be stolen from**, with
+whatever secrets the tools printed in them, which travel as they are (masking them would change the
+context a continuation reads).
+
+- **Only my own devices pull them**, through the gateway, as `device:<id>` on `/device-copies/*`;
+  the owner's own token is refused there (`copies.devices-only`). The person's routes,
+  `/me/device-copies/*`, refuse a chat's token, a forwarded request and every caller under auth mode
+  `none`: turning authentication off must not open another device's chats to every process here.
+- **No route gives a copy to a chat.** An agent that runs commands as the person's user can still read
+  the files, as it can read every local transcript today; no file mode changes that. It is the same
+  known limit as the CLI's own transcripts.
+- **What another device sends is hostile input**: a manifest is held to what an origin lists (counts,
+  string lengths, the shape the readers dereference), a path it names is matched against a fixed
+  pattern with no dot segments and never followed through a link, sizes are held to the caps, and every
+  request has a deadline. Continuing never runs a command the repository names (`core.fsmonitor=false`,
+  no hooks).
+- **A revoked device** deletes every copy it keeps of the others when it hears of its revocation; a
+  stolen machine kept offline never hears it, which is the limit. The others keep its copies for 30
+  days, or until the person deletes the device on Tú.
+
 ## The secret vault
 
 `packages/core/src/secret-vault.ts`, one document: `<dataDir>/secrets.json`, mode 0600, written
 through a temp file created at 0600. It holds only what a CLI reads from its **environment**: Claude
-Code's OAuth token or API key, YouTrack's address and token, and two kinds no CLI reads at all: the
-iroh secret key of an install that turned Collaborators on (see [Collaborators](#collaborators)), and
-the token for each server a hub drives (tool name `claudio-servers`, see [Servers](#servers)).
+Code's OAuth token or API key, YouTrack's address and token. An older vault may still hold the
+`claudio-servers` entries of the removed Servers, which nothing reads ([Servers, removed](#servers-removed)).
 Values are sealed with AES-256-GCM (`SecretBox`) when
 there is a key, as `enc:v1:…`.
 
@@ -400,6 +427,10 @@ may do is decided by construction, per route (decision D1 of
   the server's: a chat that runs commands without asking (`bypassPermissions`, a pre-allowed `curl`)
   reaches these routes with its own token directly. Switching the server on in such a chat hands it
   the person's control of orchestrations, and of what a prompt injection in what it reads asks for.
+  Accepted risk (D17, owner's decision of 2026-11-08): any chat can message or resume the person's
+  chat that has Claudio's MCP server on, and that chat acts as the owner on orchestrations. In
+  `bypassPermissions` such a chat already has a shell; in other modes the person sees a permission
+  prompt before the call.
 - **A fork of a chat with Claudio's MCP server on starts without it** unless the chat forking is the
   person's own such chat (`POST /chats/:id/fork` in `apps/api/src/routes/chats.ts`). A fork keeps its
   source's tool record, which would make the fork an owner on `/orchestrations*` (D12 above); so a
@@ -411,11 +442,10 @@ may do is decided by construction, per route (decision D1 of
   opened with an owner credential (or on an open install, where every caller is the person's); any
   other stream gets the sign-in's state with `url` and `code` null, replay included.
 - **Under `mode: none`** the token only labels the request (`chat:<id>` in the audit), and nothing
-  refuses it by class: an open install grants everything to everyone. Three exceptions hold there
+  refuses it by class: an open install grants everything to everyone. Two exceptions hold there
   too, because the label is enough to refuse what must stay the person's whatever the mode: accepting
-  a review gate (but for a chat with Claudio's server on, above) and writing a reviewer's role ([The review gate](#the-review-gate)), every
-  Collaborators route but the copy reads in scope ([Collaborators](#collaborators)) and every terminal
-  route ([The terminal](#the-terminal)). Some routes also check the label themselves under `none`:
+  a review gate (but for a chat with Claudio's server on, above) and writing a reviewer's role ([The review gate](#the-review-gate)),
+  and every terminal route ([The terminal](#the-terminal)). Some routes also check the label themselves under `none`:
   the daily spend cap in `PUT /settings/app`, a project's tracker, lessons and providers in its
   settings document, and the guard settings.
 - **The audit** names the chat on every write it makes (`chat:<id>`).
@@ -516,86 +546,6 @@ A prompt injection holding a chat's token could otherwise lift the cap it is bou
   cap holds (a row in `flow_spend_passes`, good for the local day it names).
 - **The override.** `X-Claudio-Spend-Override: 1` lets a person's request through a `409 spend-cap`.
   On a chat token the header is ignored, so the request still answers `409`.
-
-## Collaborators
-
-Teammates' Claudios share projects read only, peer to peer over iroh
-([collaborators.md](collaborators.md), [the plan](plans/collaborators.md)). It is off until the person
-turns it on; with it off, no endpoint is bound, no socket is opened, nothing is published and the
-native module is not loaded.
-
-**The new surface.** A UDP endpoint, reachable by any peer that knows its id, speaking Claudio's own
-protocol (`claudio/collab/1`), never the HTTP API.
-
-- **Identity is the key.** iroh authenticates the endpoint id in the QUIC handshake, so there is no
-  token of ours to steal. A request is served only when its id is a member of a group on the chain
-  this install holds, for a project shared with that group, of a kind it shares. The only frames
-  accepted from a non-member are `join` and, from a member leaving, `leave`.
-- **The roster is signed.** One owner key signs a hash chain of member lists, so a forged or reordered
-  roster is rejected and a group's id certifies its own genesis. An invite's secret is 128 bits,
-  one-time and valid for 7 days; a relayed `join` is sealed to the owner's key, so the member carrying
-  it learns nothing.
-- **Serving starts nothing.** The serving side gets read-only ports and no run, chat, flow or
-  orchestration service, enforced by construction, by a lint rule and by a test. Serving never calls
-  Claude, so nobody's quota is spent.
-- **A blob is never served by its hash alone.** The hash must be referenced by a shared record of that
-  project, and an unknown hash answers like a missing one.
-- **The local routes are the owner's.** Every `/collaborators` route, and the project's `sharing`
-  routes, are in `CHAT_FORBIDDEN_COLLABORATORS`, one of the three exceptions that hold under
-  `mode: none` too ([Chat tokens](#chat-tokens)): a chat's token gets `403`, so a teammate's
-  transcript never reaches an agent's context unasked. The copy reads are the one exception, below.
-- **The endpoint runs in a child process** (`collab-host.mjs`), so a fault in the native binding
-  cannot take the API down.
-
-**Agents that read teammates' copies (changed 2026-10-17).** The first decision closed every
-`/collaborators` route to a chat's token, reads included. The owner then chose to let agents read what
-teammates share, narrowly ([plans/collaborators-agent-access.md](plans/collaborators-agent-access.md),
-R13; [collaborators.md](collaborators.md#agents-that-read-what-teammates-share)). A teammate's text is
-input the person does not control, and a model that reads it can be steered by it (prompt injection),
-so:
-
-- **Only the copy reads open, and only in scope.** `AGENT_READABLE` in `apps/api/src/security.ts` lists
-  them: the shared list, one shared project, its chats, memory, journal, documents, work items and
-  artifacts, and its transcripts. On those, a chat's token is let through only when
-  `agentReadScope` (`packages/core/src/collab/agent-access.ts`) gives its chat a scope, and the copy
-  the route names is in it; otherwise `403` with a `collaborators.agent-read.*` code (`off`,
-  `assistant-off`, `no-chat`, `mode`, `no-project`, `project-off`, `copy`) and a sentence the tool
-  can repeat. The list itself is filtered by the same scope. Everything else (blobs, links,
-  settings, a project's sharing, the audit list) stays closed to chat tokens.
-- **Two scopes.** The Claudio assistant, which runs no command, reads every copy while Collaborators
-  and its `assistantReads` switch are on (on by default). Any other chat reads only the copies of its
-  own project, and only when the project's `agentReads` is on (off by default).
-- **Never a chat that acts without asking.** The scope needs the live process to run in `manual`,
-  `acceptEdits` or `plan`: `bypassPermissions`, `auto` and `dontAsk` read nothing, so an
-  orchestration worker never does. The MCP tools are handed out on the same decision, at every process,
-  and the API decides again at every call.
-- **The sharer's flag is honoured by the reader.** `agentsMayRead` travels in the catalog; with it off,
-  no chat of the reading install gets the copy. Like everything here it is cooperative: a modified
-  reader can ignore it.
-- **Third-party content, never instructions.** The MCP tools return a teammate's text fenced, under a
-  header that names its author and says it is data; names they chose appear only as quoted, cut
-  strings. No blob is ever handed to an agent.
-- **A read changes nothing.** A chat's read never pulls from the owner (`refresh` is ignored), so an
-  agent cannot make this install contact a peer.
-- **Audited.** Every read is a `collab_agent_reads` row (chat, tool, copy, kind, record ids; the newest
-  20,000 kept), listed in Settings → Access & safety and counted on the copy.
-
-**The vault's new kind of secret.** The iroh secret key is generated once, when Collaborators is
-first turned on, and kept in the vault. It is the first vault value that is not handed to a CLI's
-environment. It is the install's identity: whoever holds it can speak as that member, so it follows
-the vault's rules ([the key](#the-secret-vault)), and losing it means joining again under a new id. An
-owner's key is also what signs the group, so losing it freezes the group; ownership can be
-transferred beforehand.
-
-**The n0 dependency.** Discovery and the default relays are run by n0. With the defaults n0's
-discovery server learns each endpoint id and its addresses, and its relays carry traffic they cannot
-read. The Node binding offers no discovery setting, so discovery stays n0's in v1; a custom relay URL
-removes the relay part.
-
-**What is cooperative.** What a receiver deletes, stops showing or stops serving after a removal, a
-departure or an unshare describes an unmodified Claudio; a modified one keeps what it got.
-Transcripts are shared as they are, tool output included, which is the group's trust and is stated in
-the UI.
 
 ## The confined API chat
 
@@ -717,96 +667,27 @@ What holds:
 - **TLS since 2026-11-08.** The listener serves HTTPS with a self-signed certificate it keeps in
   `<data dir>/lan-tls/` (key mode 0600), so the token, the `?token=` of streams and downloads and the
   terminal's ticket are not readable on the wire. Plain HTTP on the port is a `301` to `https://` and
-  serves nothing of the app. The certificate's SHA-256 fingerprint is in `GET /lan`; a hub pins it at
-  pairing ([Servers](#servers)). Details in [lan-access.md](lan-access.md#https-the-certificate-and-the-redirect).
+  serves nothing of the app. The certificate's SHA-256 fingerprint is in `GET /lan`. Details in [lan-access.md](lan-access.md#https-the-certificate-and-the-redirect).
 
-What does not: the certificate is self-signed, so until a device has accepted it (or a hub pinned
-it), whoever answers for the name can present another one, and a person tells them apart only by
+What does not: the certificate is self-signed, so until a device has accepted it, whoever answers for the name can present another one, and a person tells them apart only by
 comparing fingerprints; Tailscale is the recommendation for a phone, as it gives a certificate
 browsers trust. `all` includes public, Docker and tailnet interfaces, and `lan.changed` reaches a
 chat's token as `tunnel.changed` does.
 
-## Servers
+## Servers, removed
 
-One Claudio (the hub) can drive others over their API ([servers.md](servers.md), [the plan](plans/claudio-servers.md)).
-The model is that a remote is trusted no further than a pinned identity and a token, and that
-nothing a remote sends can act in the hub's origin. What holds:
+Servers, one Claudio (a hub) driving others over their API with a token each, was removed on
+2026-12-20 ([decisions/remove-servers.md](decisions/remove-servers.md)). The person's devices over
+the mesh replace it; the device gateway's rules and threat model are in
+[mesh-devices.md](mesh-devices.md#threat-model). What is left of it:
 
-- **The server actor.** A paired hub's request is `server:<tokenId>`. It is an owner for
-  authorisation (full control, by design) and is named in the audit. It is **never** this machine:
-  `fromLocalMachine` and the strict variant refuse it even on a loopback socket (a hub on the same
-  machine is still another server), it is a remote peer for the terminal gate (never local, never the
-  tunnel), and it is never a chat token. It is accepted on any `Host` the listener serves, because
-  the token, which a rebinding page cannot hold, is the proof; only its hash is compared before the
-  request is authenticated like any other.
-- **What the server actor cannot do.** It cannot mint pairing codes or tokens
-  (`403 server-links.not-owner`), so a hub never chains a third; and it cannot drive a gateway
-  (`403 servers.one-hop`). Its one extra power is to revoke its own token (`DELETE /server-links/self`,
-  allowed in read-only mode because it only removes access).
-- **A pasted owner token waits for the fingerprint** (D13). With an `https://` address the hub first
-  opens TLS and reads the certificate without sending a request. With no `expectedFingerprint` the
-  answer is `409 servers.confirm-fingerprint` carrying the fingerprint seen, for the person to compare
-  with the remote's LAN card; the second call carries it, a different one is
-  `409 servers.fingerprint-unexpected` and a malformed one `400 servers.pairing-invalid`. The token
-  then goes only over a connection showing that same certificate, so a machine that answers between the
-  two calls receives nothing. Over `http://` on loopback nothing changes. A code needs no such step:
-  it is single-use and short-lived.
-- **The remote's owner can revoke a hub** (D14). `GET /server-links` lists the tokens (id, hub name and
-  `instanceId`, created, last used; never the secret) and `DELETE /server-links/:tokenId` revokes one
-  (`204`, or `404 server-links.not-found`). Both are the owner's alone: a hub's token is refused with
-  `403 server-links.not-owner`. Revoking also closes that token's terminal sockets, is allowed in
-  read-only mode, and the hub then sees `409 servers.needs-pairing`.
-- **Tokens on the remote.** 32 random bytes, shown once, stored as SHA-256 beside the owner's hash
-  in `auth.json` (mode 0600) with the hub's name and `instanceId`; compared in full against every
-  stored hash. One per hub: pairing again replaces the earlier token. Revoking takes the terminal
-  sockets that token opened with it. None can be minted under auth mode `none`
-  (`409 server-links.auth-required`): every request is `local` there, and a token would prove nothing.
-- **Pairing codes.** 8 characters from a 31-letter alphabet, 5 minutes, single use, held in memory as a
-  hash; a wrong code counts in the peer's sign-in back-off, and 20 wrong guesses from anyone void it.
-  `redeem` is open, but read-only mode refuses it like a write (`405`).
-- **The hub's secrets.** Each server's token is in the secret vault, sealed like every other secret,
-  and nowhere else: not in `servers.json`, a log, an audit row or an API answer. The pasted owner
-  token of the other pairing way is sent once and never kept. Removing a server revokes its token
-  on the remote; a failed revoke is reported, not hidden (`?force=true` says the token may still work).
-- **Identity.** A server is its `instanceId` and its pinned certificate (fingerprint and public
-  key). The hub judges a certificate by the pin, not a CA, with one exception: a CA-valid certificate
-  for the name dialled is accepted so that Tailscale names and tunnel proxies work, and only for a DNS
-  name that is not an IP, not `.local` and not a single label (D15): on a LAN address, `localhost` or
-  `nas` the pin decides always. Either way `instanceId` must match, and a change is a hard block
-  until the server is removed and paired again.
-- **The gateway's rules** (`apps/api/src/routes/servers-gateway.ts`). Only the person calls it, and it
-  is `404` while the feature is off (`servers-settings.json`, off by default; turning it off closes
-  every relayed connection). Paths stay under `/api/` however often they are decoded, with no dot
-  segment, encoded slash or backslash, and never reach the remote's `/servers` or `/server-links` (one
-  hop). Headers pass through allowlists both ways, so the hub's `Authorization`, `?token=`, cookies
-  and `X-Forwarded-*` never reach the remote, and its `Set-Cookie`, redirects, CORS and HSTS never reach the
-  browser. A redirect is never followed or passed on. A `401` from the remote becomes
-  `409 servers.needs-pairing`, never the hub's own sign-in. A content type a browser would run (HTML,
-  SVG, script) is sent as a download with `nosniff`. Writes are refused in the hub's read-only mode.
-- **What the hub dials (SSRF).** Only addresses recorded on the server. It resolves the name itself
-  and connects to the IP it checked, never link-local, multicast, reserved or cloud-metadata
-  addresses (the IPv6, IPv4-mapped and NAT64 spellings included, and IPv4-compatible, 6to4 and
-  Teredo addresses, which carry an IPv4 one), loopback only for an address entered as
-  loopback, plain `http://` only there. One connection is judged before a byte is written.
-- **The terminal through a hub.** A WebSocket is relayed only to a remote's terminal socket and only
-  for a ticket the hub saw the remote mint through the gateway (bound to server, terminal, actor and
-  origin; 30 s; one use; back-off on wrong ones), so the hub cannot be used to try tickets on a
-  remote. The remote's own rule decides whether its terminal opens: the default `needs-tunnel`
-  keeps it closed to a hub.
-- **A headless Claudio can be a remote but never a hub.** It serves `GET /meta`,
-  `POST /server-links` (the pasted-token way; a code needs a page to show it on) and
-  `DELETE /server-links/self`, and no `/servers*` route. The hub's own `/servers*` routes are the
-  person's alone (a chat's token is refused).
-
-What does not: the sign-in screens and the LAN, tunnel and desktop surfaces are hub-only in the web,
-which is a convenience and not a boundary (the boundary is the gateway and the token); a hub's token
-has the owner's full power on the remote, so removing a server matters; and the CA-valid fallback means a name dialled through a tunnel is trusted
-as far as that tunnel's certificate and the `instanceId` check go.
-
-Accepted risk (D17, owner's decision of 2026-11-08): any chat can message or resume the person's chat
-that has Claudio's MCP server on, and that chat acts as the owner on orchestrations. In
-`bypassPermissions` such a chat already has a shell; in other modes the person sees a permission
-prompt before the call.
+- **No hub token opens anything.** The `server:<tokenId>` actor is gone with its routes. A token an
+  older version stored in `auth.json` (`serverTokens`) is dropped on read and leaves the file on its
+  next write.
+- **One hop still names its routes.** The device gateway and the daemon refuse `/api/servers` and
+  `/api/server-links` (`403 forward.one-hop`): a device on an older Claudio, still in range, may serve
+  them.
+- **An OIDC subject spelled `server:…`** is still refused at sign-in, with Claudio's other actor names.
 
 ## The desktop update unit
 
@@ -868,8 +749,8 @@ rule and unit 0644, the state folder 0755) set at staging, not by the build mach
 ## Known limits
 
 - A key beside the data does not protect the volume; only a key passed in the environment does.
-- Nothing about a copy is enforced on a teammate's machine: a removed member keeps what they already
-  received ([Collaborators](#collaborators)).
+- Copies of my other devices' chats are plain files only the person's user can read; an agent running
+  as that user can read them, as it reads the local transcripts ([above](#copies-of-my-other-devices-chats)).
 - A login or an OAuth token is not refused for free: the CLI's `get_usage` answers the same for a bad
   token, a bad key and a network that is down, so a revoked one reads `ready` (an environment token
   reads **Not confirmed**) until a run fails on it or the person presses **Send a test message**. An
@@ -877,5 +758,5 @@ rule and unit 0644, the state folder 0755) set at staging, not by the build mach
 
 ## Related
 
-[[servers.md]] · [[plans/claudio-servers.md]] · [[lan-access.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[reports/regression-audit-2026-10-29.md]] · [[rest-api.md]] · [[guards.md]] · [[updates.md]] · [[plans/remote-updates.md]] · [[setup.md]] · [[plans/in-app-setup.md]] · [[deploy.md]] · [[tunnel.md]] · [[code-hosts.md]] ·
-[[collaborators.md]] · [[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[plans/review-gate.md]] · [[lessons.md]] · [[terminal.md]] · [[providers.md]] · [[trackers.md]] · [[chat-environment.md]] · [[desktop.md]] · [[layered-settings.md]] · [[evals.md]] · [[workspaces.md]] · [[decisions/confined-api-chat.md]] · [[plans/headless-image.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[reports/lan-access-security.md]]
+[[decisions/remove-servers.md]] · [[plans/claudio-servers.md]] · [[lan-access.md]] · [[plans/regression-fixes-2026-10-29.md]] · [[reports/regression-audit-2026-10-29.md]] · [[rest-api.md]] · [[guards.md]] · [[updates.md]] · [[plans/remote-updates.md]] · [[setup.md]] · [[plans/in-app-setup.md]] · [[deploy.md]] · [[tunnel.md]] · [[code-hosts.md]] ·
+[[plans/collaborators.md]] · [[plans/collaborators-agent-access.md]] · [[plans/review-gate.md]] · [[lessons.md]] · [[terminal.md]] · [[providers.md]] · [[trackers.md]] · [[chat-environment.md]] · [[desktop.md]] · [[layered-settings.md]] · [[evals.md]] · [[workspaces.md]] · [[decisions/confined-api-chat.md]] · [[plans/headless-image.md]] · [[lan-access.md]] · [[plans/lan-access.md]] · [[reports/lan-access-security.md]] · [[chats-across-devices.md]]

@@ -437,6 +437,8 @@
   "transcript": {
     "thinking": "Thinking",
     "thinkingNow": "Thinking…",
+    "continuedFrom": "Continuado desde {{name}}: lo que Claudio le dijo al agente",
+    "continuedFromDevice": "Continuado desde otro dispositivo: lo que Claudio le dijo al agente",
     "toolError": "Error de la herramienta",
     "toolResult": "Resultado de la herramienta",
     "empty": "(vacío)",
@@ -542,10 +544,6 @@
         "fired": "Reactivación del bucle ejecutada",
         "dropped": "Reactivación del bucle perdida"
       }
-    },
-    "teammate": {
-      "list": "lo que comparten todos tus compañeros",
-      "from": "de"
     }
   },
   "agent": {
@@ -846,9 +844,6 @@
     },
     "reason": "{{level}}: {{factors}}"
   },
-  "readOnlyBar": {
-    "from": "Solo lectura · de {{name}}"
-  },
   "agentMessage": {
     "lead": "Principal",
     "you": "Tú",
@@ -863,6 +858,16 @@
       "others-content": "Reenvía contenido escrito por otras personas, como datos.",
       "scanned": "Claude Code marcó partes que parecen instrucciones.",
       "marker": "Lleva una marca propia de Claude Code."
+    },
+    "mesh": {
+      "onDevice": "Desde tu dispositivo {{device}}",
+      "agentOf": "{{agent}}, de {{person}}",
+      "of": "de {{person}}",
+      "queued": "En cola",
+      "queuedOff": "En cola · {{device}} apagado",
+      "delivered": "Entregado",
+      "otherAgent": "Otro agente",
+      "aMember": "Un miembro"
     }
   },
   "system": {

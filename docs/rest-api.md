@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - rest-api
     - api
@@ -61,6 +61,7 @@ Types live in [`packages/shared/src/types.ts`](../packages/shared/src/types.ts).
 | GET | `/system/processes` | What each live chat's process tree uses: processes, resident memory (MB) and CPU seconds so far; read from `/proc`, Linux only |
 | GET | `/system/history` | The machine's stored readings, oldest first, one a minute for 7 days: `?since=&until=&limit=&bucket=<seconds>` folds a long range into a few hundred points |
 | GET | `/overview` | Everything the dashboard needs in one call; `accounts` is the account view (`inUse` with its own reading, every account, `atLimit`, `nextReset`, the settings) and Claude's entry in `limits` is the reading of the account in use |
+| GET | `/meta` | Open, on any host: `{ instanceId, version, apiVersion: { current, min }, capabilities }`. `instanceId` is made once and kept in `instance.json` in the data directory. Nothing about accounts, paths or hosts. Another of the person's devices reads it through the gateway before drawing this one's pages |
 
 ## Account credentials
 
@@ -132,33 +133,146 @@ next start, audited with actor `env` (see [Securing it](securing.md)).
 | POST | `/lan/start` | Listens now; `409 lan.authRequired` under auth mode `none`, `409 lan.disabled` with `CLAUDIO_LAN=off`, `port-in-use` or `failed` as states. Its addresses join the allowlist while it listens, and each device waits out its own wrong tokens |
 | POST | `/lan/stop` | Takes its addresses off the allowlist and ends every connection on it, terminal sockets included; turning the auth mode to `none` does it first |
 
-## Servers
+## People
 
-Every Claudio can be driven by another one, its hub ([plans/claudio-servers.md](plans/claudio-servers.md)).
-The remote side says who the server is and lets a hub pair with it; the hub side keeps the servers
-this Claudio drives and relays the web to the selected one (`/servers/:id/api/*`). A hub's token acts as the
-owner (`server:<tokenId>` in the audit), is never "this machine" for the terminal, and is accepted on
-any host the server answers on. Pairing needs a guarded auth mode. The headless profile serves
-`/meta`, `POST /server-links` and `DELETE /server-links/self`: it has no page to show a code on.
+The person and their devices over the `claudio-mesh` daemon ([people.md](people.md)). Every route
+is the person's: a chat's token gets `403 chat-forbidden`, reads included. While the mesh is not
+running, every route but `GET /me` and `/me/settings` answers `503 mesh-unavailable`; a refusal of
+the daemon's carries `code: mesh-<reason>`. Passphrases and recovery files are never logged.
+
+What the person key signs (the recovery file, renaming and revoking a device, approving an
+enrolment, and a shared project's creation, invites, membership and rules) **waits for the
+person's confirmation on this device**: `mesh.signature` says it is pending, `POST
+/me/signatures/:id/approve` signs it, and the request that waited answers then. Refused, it fails
+with `409 mesh-signature-denied`; unconfirmed within 90 s, with `409 mesh-signature-expired`
+([decisions/mesh-person-key-sealed.md](decisions/mesh-person-key-sealed.md)). Those routes, and the
+three under `/me/signatures`, are never an agent's, in every auth mode: `403 chat-forbidden` for a
+chat's token (its label under `none` included), `403 from-agent` for a request from a chat's process,
+and, under `none`, `403 needs-auth` for a process the peer check cannot identify
+([people.md](people.md#signatures-with-the-person-key)).
 
 | Method | Route | Description |
 | --- | --- | --- |
-| GET | `/meta` | Open, on any host: `{ instanceId, version, apiVersion: { current, min }, capabilities }`. `instanceId` is made once and kept in `instance.json` in the data directory. Nothing about accounts, paths or hosts |
-| POST | `/server-links/code` | `{ code, expiresAt }`: a one-time code of 8 characters (no 0, O, 1, I or L), 5 minutes, single use, replacing any unused one. `409 server-links.auth-required` under auth mode `none`, `403 server-links.not-owner` for a paired server's or a chat's token |
-| POST | `/server-links/redeem` | Open: `{ code, hubInstanceId, hubName }` → `{ token, tokenId, instanceId, tlsFingerprint }`, the token shown once. A hub that pairs again replaces its earlier token. `403 server-links.code-invalid` (wrong, expired or used) counts in the peer's sign-in back-off (`429 server-links.too-many` with `Retry-After`); 20 wrong guesses void the live code. `400` for a bad body or `server-links.self`, `405` in read-only mode, `409 server-links.auth-required` under `none` |
-| POST | `/server-links` | `{ hubInstanceId, hubName }` with the owner's token → the same grant, for a server paired by pasting its URL and a token. `403 server-links.not-owner` for a paired server's token, `409 server-links.auth-required` under `none` |
-| GET | `/server-links` | The hubs this server lets in: `[{ tokenId, hubName, hubInstanceId, createdAt, lastUsedAt }]`, never a token. `403 server-links.not-owner` for a paired server's token |
-| DELETE | `/server-links/:tokenId` | The owner cuts a hub off: `204`, then `401` for that token, terminal sockets included. `404 server-links.not-found`, `403 server-links.not-owner` for a paired server's token; allowed in read-only mode |
-| DELETE | `/server-links/self` | Revokes the calling server token: `204`, then `401` for it. `403 server-links.not-server` for any other credential; allowed in read-only mode |
-| GET / PUT | `/servers/settings` | `{ enabled, localName }`, off by default and kept in `servers-settings.json`. Off keeps the list and the tokens and ends every connection to a remote at once. `localName` (≤ 60 characters, `null` or empty for "This server") is what this Claudio calls itself in its own selector; no other Claudio sees it. A `PUT` sends either or both |
-| GET | `/servers` | The servers this hub drives (`ClaudioServer[]`): name, colour token, monogram, addresses in the order they are tried, the identity pinned at pairing, `lastUsedAt` and the last health reading. Empty while Servers are off; nothing is probed, no token is in it |
-| POST | `/servers` | `{ name, addresses, pairing, color?, monogram? }` → `201` with the server. Pairs on the first address that answers as a Claudio, by `{ kind: 'code', code }` or `{ kind: 'token', token, expectedFingerprint? }`. An owner token goes to an `https://` address only after its certificate is confirmed, nothing sent before: without `expectedFingerprint` the answer is `409 servers.confirm-fingerprint` with `{ fingerprint, address }` to send again with, a different one `409 servers.fingerprint-unexpected`. The certificate seen must be the grant's (`502 servers.fingerprint-mismatch`) unless a CA vouches for it under a DNS name off the LAN (never an IP or a `.local` name). The token goes to the secret vault. Addresses are `https://` origins (`http://` on loopback only), never link-local or cloud metadata. The remote's refusal keeps its code (`server-links.code-invalid`…); `409 servers.already-paired`, `servers.disabled` while off, `502 servers.unreachable` |
-| PATCH | `/servers/:id` | Name, colour, monogram, addresses; a new address must answer as the server paired (`400 servers.address-unverified`, `servers.address-identity`) |
-| DELETE | `/servers/:id?force=true` | Revokes the token on the remote, then forgets the server: `{ revoked, reason? }`. `502 servers.revoke-failed` keeps it unless `force` |
-| POST | `/servers/:id/pair` | Pairs a server again in place, for an identity that changed or a revoked token: a `ServerPairing` (`{ pairing }` is taken too), with the rules of `POST /servers` (the owner token's certificate confirmed first). Keeps the id, name, colour, monogram and addresses; the earlier token is given back once the new one is stored, only to an address that still proves the earlier identity: `{ …server, previousToken: { revoked, reason? } }`. A failed pairing leaves the server as it was; `409 servers.already-paired` for another server on the list |
-| POST | `/servers/:id/test` | `{ address, meta, rest, events, socket }`, each `{ ok, latencyMs?, code? }`, on an address picked afresh |
-| POST | `/servers/:id/use` | Sets `lastUsedAt` and reads the health again (an authenticated read included); answered with the server even when it is down |
-| GET / POST / PUT / PATCH / DELETE | `/servers/:id/api/*` | The gateway: the remote's `/api/*` on the hub's token for it. `404` while off. The hub's `Authorization`, `?token=`, cookies and `X-Forwarded-*` stay here. Paths stay under `/api/` once decoded (`400 servers.path-refused`), never the remote's `/servers` or `/server-links` (`403 servers.one-hop`). Streams are relayed as written; a body larger than the API's own largest upload (a file or a workspace archive) is `413 servers.body-too-large`; a remote `401` is `409 servers.needs-pairing`, a redirect `502 servers.redirect-refused`, an HTML or SVG answer a download. A WebSocket only to `/api/terminals/:id/socket`, with a ticket minted through the gateway |
+| GET | `/me` | `{ availability, unavailable, identity, keysMissing, loadError }`: whether the mesh runs (`unavailable.reason` `no-binary`, `vault-unsealed`, `kept-dying` or `unsafe-socket-dir`) and who this device is, with `identity.qr`, the payload a new device reads. Never `503` |
+| POST | `/me` | `{ personName, deviceName }`: creates the person on this first device, keys into the vault; `201` with the status. `409 mesh-bad-state` when there already is one |
+| POST | `/me/recovery-file` | `{ passphrase }` (12 characters at least): the recovery file to download, the person key sealed with it. `409 mesh-no-person-key` on a device without it |
+| POST | `/me/recover` | `{ file, passphrase, deviceName }`: the person back from the file on a device with none; `400 mesh-wrong-passphrase` or `mesh-bad-file` |
+| GET | `/me/signatures` | The signatures with the person key waiting for the person here: `id`, `kind` (`enrol`, `revoke`, `rename`, `recovery-export`, `project-create`, `project-invite`, `project-owner`), `summary`, `data` and `expiresMs`. Refused to another device (`device:*`) |
+| POST | `/me/signatures/:id/approve` | The person confirmed it here: signed with the sealed person key, opened for it alone. `404 mesh-no-such-signature`, `409 mesh-wrong-wrap-key` |
+| POST | `/me/signatures/:id/deny` | Refused: nothing is signed, and the request that waited fails with `409 mesh-signature-denied` |
+| GET | `/me/settings` | `{ settings: { binPath, relay, bind }, binary, relayToken, effectiveRelay, ownRelay }` from `mesh.json`; `binary` is the executable the next start runs (`setting` or `CLAUDIO_MESH_BIN`), null when there is none; `relayToken` says whether the vault keeps the person's relay token, never its value |
+| PUT | `/me/settings` | Any of `{ binPath, relay, bind, relayToken }`; writes `mesh.json` and starts the daemon again. `relayToken` is write-only, sealed in the vault (null forgets it); a token makes the person's own relay the default ([mesh-daemon.md](mesh-daemon.md#the-persons-own-relay)) |
+| GET | `/me/profile` | The person's profile as it applies here: each item's kind, switch, `source`, `from` (the version that applies here and the device that wrote it), overrides, `conflict`, `guard` and `confirmed`, and `result` (what the last application here did, and why); this device's `switches`, the `secrets` it could share (item keys), the kinds the CLI canary `blocked`, and `lastApply.notApplied`. Never a value. `409 mesh-not-enrolled` or `mesh-no-profile-key` |
+| PUT | `/me/profile/switches` | Any of `{ plugins, mcpServers, userFiles, settings, claudioSettings, secrets, confirmed }`: this device's switches, secrets one by one, and guard confirmations by op (null withdraws); then applies and sends what they let through. Answers the profile |
+| POST | `/me/profile/apply` | Applies the profile to the default account now and answers it, with what was not applied and why |
+| GET | `/devices` | `{ person, personName, devices }`: the signed device list, each with `revoked`, `self` and `online` |
+| PATCH | `/devices/:id` | `{ name }`: renames a device for every device; answers the list |
+| DELETE | `/devices/:id?reason=` | Revokes a device, for good; answers the list. `404 mesh-no-such-device` |
+| POST | `/devices/:id/forget` | Deletes a revoked device from this device's lists for good; the signed revocation stays in the chain. Answers the list. `404 mesh-no-such-device`, `409 mesh-not-revoked` |
+| POST | `/devices/enrol/open` | `{ ttlMs? }`: opens the enrolment window (5 minutes by default, 10 at most); `{ expiresMs }` |
+| POST | `/devices/enrol/close` | Closes the window and refuses the waiting requests |
+| GET | `/devices/enrol/pending` | The new devices waiting: id, name, address, expiry. No code: the person types it |
+| POST | `/devices/enrol/approve` | `{ device, code, withPersonKey?, replaces?, takes? }`: the code typed from the new device's screen; `takes` (`plugins`, `mcpServers`, `userFiles`, `settings`, `claudioSettings`, a kind left out is taken) becomes the new device's first switches; `400 mesh-wrong-code`, the third refuses the request |
+| POST | `/devices/enrol/deny` | `{ device }`: refuses one waiting request |
+| POST | `/devices/enrol/start` | On the new device, `{ qr, deviceName }`: dials the enrolled device and answers `{ code, deviceId, target }`, the code to show; the outcome arrives as `mesh.enrol` |
+| GET | `/presence` | The person's other devices: `online`, since when, last seen, round trip and addresses |
+| GET | `/me/devices` | This device first, then the person's others: presence, `apiVersion`, `serves`, `fit` (`ok`, `device-too-old`, `this-too-old`, `unknown`) and `kind` (`desktop`, `laptop`, `server`, null when the device never said) ([mesh-devices.md](mesh-devices.md)) |
+| GET | `/me/devices/chats` | The chats of every device of mine that is on, `{ devices, items }`: each item `{ device, chat }`, each device `ok`, `off`, `version-mismatch` (with `update`) or `error` (with `code`); `limit`, `state`. Off devices are never waited on, each other has 5 s, and a view reads at most 16 MiB. A device that does not answer (or is revoked, status `revoked`) keeps its items from the rows this device pulled while it was on, each with `lastKnown: { seenAtMs, state, copy }` and served as stale (`alive: false`, `state: idle`) ([chats-across-devices.md](chats-across-devices.md)). `403 forward.needs-auth` while this device's auth mode is `none` (also on the other views and the update) |
+| GET | `/me/devices/orchestrations` | As `/me/devices/chats`, for orchestrations: `{ device, orchestration }` items |
+| GET | `/me/devices/notifications` | What waits for me on every device that is on: `{ device, chat, requests }`, the waiting chats with their pending requests, oldest first |
+| GET | `/me/devices/update` | What Update all my devices would do, as `{ version, devices }` like the POST but asking nothing to change: each device's `outcome` is the one its POST would produce. Same refusals as the POST |
+| GET | `/me/devices/auto-update` | Whether this device keeps my devices up to date: `{ settings: { enabled }, nextRunMs, runs }`, the last 20 runs newest first, each with the per-device `devices` or the `skipped` reason ([mesh-devices.md](mesh-devices.md)) |
+| PUT | `/me/devices/auto-update` | Turn it on or off (`enabled`); answers the same view. `400 device-auto-update.bad-request` for anything else. Person only, never a device actor |
+| POST | `/me/devices/update` | Update all my devices: each device that is on through its own update route (server bundle, else the desktop package), `{ version, devices }` with each one's `outcome` (`started`, `applying`, `in-progress`, `up-to-date`, `newer`, `restart-needed`, `off`, `version-mismatch`, `unsupported`, `refused`, `error`), `via`, `code` and `message` |
+| GET / POST / PUT / PATCH / DELETE | `/forward/:device/*` | The device gateway: another of my devices' `/api/*` over the mesh, acting there as `device:<id>`. Paths stay under `/api/` once decoded (`400 forward.path-refused`), never `/forward`, nor `/servers` or `/server-links`, which a device on an older Claudio may still serve (`403 forward.one-hop`); this device's `Authorization`, `?token=`, cookies, `Origin` and `X-Forwarded-*` stay here; no `Set-Cookie`, `Location` or CORS back, HTML, SVG or an untyped answer as a download, every answer sandboxed; a device `401` is `502 forward.target-refused`, a redirect `502 forward.redirect-refused`. The daemons' refusals: `409 forward.device-offline`, `forward.device-revoked`, `forward.not-serving`, `forward.version-mismatch` (with `update`), `404 forward.no-such-device`, `413 forward.body-too-large`, `503 forward.busy`, `504 forward.timeout`, `502 forward.target-failed`. On the device, credentials, auth, read-only, network exposure, the terminal's policy, the person's identity, devices and keys, and a shared project's owner writes (share, invites, members, intake policy, approval rule) are refused (`403 forward.device-forbidden`). `403 forward.needs-auth` while this device's auth mode is `none`. A WebSocket only to `/api/terminals/:id/socket`, with a ticket minted through the gateway and a real upgrade (`400 forward.not-an-upgrade`) |
+| GET | `/me/placement` | Whether this device places graph tasks on my other devices and takes theirs, `{ enabled }`; off by default ([mesh-placement.md](mesh-placement.md)) |
+| PUT | `/me/placement` | `{ enabled }`: turns placement on or off (`400 placement.bad-request`) |
+| GET | `/placement/probe` | For another of my devices, through the gateway: `{ accepts, clone, capacity }` for the project whose origin is `?remote=` (`409 placement.off` while its setting is off, `403 placement.devices-only` for anyone else) |
+| POST | `/placement/tasks` | For another of my devices: fetches the pushed base and runs the task as a one-task orchestration in this device's clone; `201`, or `200` for a placement already taken. Only tightening guards travel. `409 placement.off`, `spend-cap`, `placement.no-clone`, `placement.base-mismatch`, `429 placement.too-many`, `503 placement.busy`, `502 placement.fetch-failed` |
+| GET | `/placement/tasks/:id` | A placed task's status here: orchestration, chat, status, result or error, cost (`404 placement.not-found` for another device's) |
+| POST | `/placement/tasks/:id/deliver` | Pushes the finished task's branch to `refs/claudio/placement/<id>/result` on origin (`409 placement.not-done`, `placement.no-result`, `502 placement.push-failed`) |
+| POST | `/placement/tasks/:id/stop` | Stops a placed task's orchestration here |
+| GET | `/device-copies/manifest` | For another of my devices, through the gateway: the newest 300 chats of this device's list active in 30 days (summary, last totals, git reading, offered files) and its 50 newest orchestrations; `ETag`, `304`. `503 copies.unavailable` when the transcripts folder cannot be read, `403 copies.devices-only` for anyone else, the owner included ([plans/chats-across-devices.md](plans/chats-across-devices.md)) |
+| GET | `/device-copies/chats/:id/file` | For another of my devices: a piece (1 MiB at most) of one of a chat's files, `?path=` its manifest name and `?check=` the SHA-256 of the copy's last 64 bytes; `Range: bytes=<n>-` answers `206` from `n` when `check` matches, else `200` from byte 0. A `.jsonl` never ends in half a line. `404 copies.not-found`, `416 copies.bad-range` |
+| GET | `/device-copies/continuations` | For another of my devices: the chats of other devices this one continued in the last 90 days, ids and times |
+| GET | `/me/device-copies` | What this device keeps of my other devices: `{ settings: { keep }, defaultKeep, devices, totalBytes, limitBytes, freeBytes, lowDisk }`. `403 forward.needs-auth` under auth mode `none` (also on every `/me/device-copies` route) |
+| PUT | `/me/device-copies` | `{ keep }`: keep my other devices' chats here or not; answers the same view (`400 copies.bad-request`) |
+| DELETE | `/me/device-copies/:device` | Deletes every file and row kept of that device here, its continuations aside |
+| GET | `/me/device-copies/:device/chats/:id` | A chat of another of my devices from its copy here, read only: a `ChatDetail`, paged (`limit`, `before`, `sidechains`) |
+| GET | `/me/device-copies/:device/chats/:id/search` | Searches that copy, as `GET /chats/:id/search` |
+| GET | `/me/device-copies/:device/chats/:id/subagents/:agentId` | One subagent of that copy, as `GET /chats/:id/subagents/:agentId` |
+| GET | `/me/device-copies/:device/orchestrations/:id` | An orchestration of another of my devices as last seen: its summary |
+| GET | `/me/device-copies/:device/chats/:id/continue` | The plan of continuing that chat here: projects, branch, start commit, what was left behind, earlier continuations; starts nothing |
+| POST | `/me/device-copies/:device/chats/:id/continue` | Continues it here as a fork of the copy, with the person's first message; `201` with the new chat (`409 copies.already-here`, `spend-cap`) |
+
+## Shared projects
+
+A project shared with other people through the mesh daemon
+([mesh-shared-projects.md](mesh-shared-projects.md)). Every route is the person's (a chat's token
+gets `403 chat-forbidden`, reads included). The shared board's items are read and written through
+the [work item routes](#work-items); a refusal of the daemon's carries `code: mesh-<reason>`, the
+core's own a plain `code`.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/shared-projects` | The projects shared from or joined on this device: project, mesh id, name, owner, `role`, `remote`, `hash`, item count and members |
+| POST | `/shared-projects/inspect` | `{ ticket }`: what an invite holds, without joining: the shared project, the invitee and role, the remote, expiry, `forMe`, `joinedAs` and the local `checkouts` of its repository |
+| POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too; `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
+| GET | `/projects/:id/sharing` | `{ projectId, shared }`: null for a project that is not shared |
+| POST | `/projects/:id/sharing` | `{ remote? }`: shares the project through a git remote of its repository and sends its items as the first ops; `201` with the shared project. `409 no-remote`, `already-shared`, `mesh-no-person-key` |
+| DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. `409 owner` for the owner |
+| POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only |
+| GET | `/projects/:id/sharing/invites` | The owner's invites issued on this device that nobody redeemed and that have not expired, one per person, soonest to expire first |
+| DELETE | `/projects/:id/sharing/invites/:person` | The owner revokes a pending invite: the invitee is removed from the membership chain, since a signed ticket cannot be voided; `409 invite-redeemed` once they joined |
+| PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |
+| DELETE | `/projects/:id/sharing/members/:person` | The owner removes a member; their later operations no longer count |
+| GET | `/projects/:id/sharing/intake` | `{ projectId, policy, mine, mayCreate }`: the owner's intake policy (who creates items, who they arrive assigned to) and this person's own intake (`manual`, `flow` or `agent`, and the device that acts) |
+| PUT | `/projects/:id/sharing/intake/policy` | `{ create, creators?, agents?, arrival?, arrivalPeople? }`: the owner replaces the intake policy, a signed entry every member's daemon applies. `403 mesh-not-owner` |
+| PUT | `/projects/:id/sharing/intake/mine` | `{ mode, agent?, device? }`: this person's intake, an op only they write |
+| GET | `/projects/:id/sharing/approval` | `{ projectId, rule, mayApprove, proposed }`: the owner's approval rule for the project's memory (who approves a decision or a memory entry, and how many approvals bind one), whether this person approves, and how many entries wait ([mesh-shared-memory.md](mesh-shared-memory.md)) |
+| PUT | `/projects/:id/sharing/approval` | `{ approvers, people?, required? }`: the owner replaces the approval rule, a signed entry every member's daemon applies. `403 mesh-not-owner` |
+| GET | `/for-you` | `?limit&cursor`: across every project, shared or not, what is assigned to the person, waits for their decision or review, or mentions them, and the proposed decisions they may approve (`reason.kind: approve`, `item: null`, the journal `entry`), each with its `key` and `reasons`, newest first, a page at a time; what the person snoozed is left out and counted in `snoozed` |
+| POST | `/for-you/snooze` | `{ key, until }`: hide an entry (`item:<id>` or `entry:<id>`) from this person until a future ISO time, at most 90 days ahead; `201`, or `200` when it moved a snooze; `400` otherwise |
+| DELETE | `/for-you/snooze/:key` | Show it again; `204`, idempotent |
+
+## Shared trackers
+
+An external tracker synced against a shared project's items ([mesh-trackers.md](mesh-trackers.md)).
+One device per tracker, the sync owner, imports from it and writes to it; the issue routes of
+[Trackers](#code-hosts) keep working on every device and route what they write through the owner.
+Both routes are the person's (a chat's token gets `403 chat-forbidden`); `404 not-shared` for a
+project that is not shared.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/projects/:id/sharing/trackers` | Who syncs each tracker of the shared project ([mesh-trackers.md](mesh-trackers.md)): device, person, `me`, `since`, `stale`, this device's own `tracker`, and `rateLimited`, the issues whose last sync hit the call budget |
+| POST | `/projects/:id/sharing/trackers/owner` | This device takes the sync of its tracker for the project: for the same scope and instance, or anywhere for the shared project's owner. `409 no-tracker`, `409 sync-held` |
+
+## Mesh coordination
+
+Agents of different people and devices in one shared project
+([mesh-coordination.md](mesh-coordination.md)): what Claudio's MCP tools `mesh_claim`,
+`mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post` and `mesh_presence` call.
+The `/chats/:id/mesh/*` routes act for that chat: a chat's token for its own only (`403
+chat-not-own`), the person for any of theirs. `409 not-shared` when the chat's project is not
+shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/chats/:id/mesh/claims` | The live claims of the chat's shared project: target, holder, `since`, `expiresInMs`, `mine` |
+| POST | `/chats/:id/mesh/claims` | `{ item?, branch? }`: claims them for the chat, renewed while its process lives; what someone else holds comes back in `refused`, advisory |
+| POST | `/chats/:id/mesh/claims/release` | `{ item?, branch? }`, or `{}` for all: releases the chat's claims at once |
+| GET | `/chats/:id/mesh/presence` | The members, their roles and devices, each `online` when a live session with it is open |
+| GET | `/chats/:id/mesh/inbox` | `?limit=`: the messages other agents sent the chat, with their state and why they wait |
+| GET | `/chats/:id/mesh/outbox` | `?limit=`: the messages the chat sent, newest first, under the id `mesh_send` answered, each `queued` (still in the outbox), `sent` (in the shared log, the recipient's devices all off, named in `offline`) or `delivered` (in the log, a device of theirs reachable) |
+| GET | `/mesh/inbox/waiting` | Every chat with messages waiting for its wake policy: how many and who sent them; `{ chats: [] }`, never `503`, while the mesh does not run. `mesh.inbox` says when a chat's inbox changed |
+| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn |
+| POST | `/chats/:id/mesh/posts` | `{ text }`: a post to the channel; `201` with `{ op }` |
+| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
+| PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
+| GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
+| GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&trackerSync=`: the channel's posts, newest first, with their authors; the tracker-sync posts only with `trackerSync=true` |
+| GET | `/projects/:id/sharing/messages` | `?limit=&cursor=`: the messages sent to this person, or by them, without a chat, newest first, with the sending agent's name |
 
 ## Usage limits and waiting
 
@@ -252,12 +366,15 @@ otherwise); what a project holds stays readable with the module off, so nothing 
 server writes each item's history, one entry per field that changed, and every change reaches the
 event feed. Filters take comma-separated lists: `status`, `type`, `priority`, `labels`, `assignee`
 (`person`, `none`, `role:<role>`), `epicId`, `milestoneId` and `q` (title, description and key).
+A [shared project](#shared-projects)'s items are written the same way and sent to the other members
+as operations; there a viewer or a removed member gets `403`, an agent setting Done `403`, and a write
+while the mesh is not running `503`.
 
 | Method | Route | Description |
 | --- | --- | --- |
 | GET | `/projects/:id/work-items?status=&type=&…` | The project's work items in board order, filtered, descriptions left out (`hasDescription`) |
 | GET | `/projects/:id/work-items/page?…&limit=&cursor=` | The same list a page at a time (100 by default, 500 at most): `{ items, total, nextCursor }` |
-| POST | `/projects/:id/work-items` | `{ title, type?, description?, status?, priority?, labels?, assignee?, epicId?, milestoneId?, acceptanceCriteria? }` — create one; it takes the next number of the project, never reused. Emits `workitem.created` |
+| POST | `/projects/:id/work-items` | `{ title, type?, description?, status?, priority?, labels?, assignee?, assignees?, epicId?, milestoneId?, acceptanceCriteria? }` — create one; it takes the next number of the project, never reused. `assignees` are members of a shared project (`400` on one that is not shared). Emits `workitem.created` |
 | GET | `/projects/:id/work-items/board?…&doneLimit=` | The five columns, each with its limit, its real count, whether it is over the limit, and the items that pass the filter in rank order, descriptions left out. Done holds its newest `doneLimit` items (20 by default) and `more` counts the rest |
 | POST | `/projects/:id/work-items/triage` | `{ title, description? }` — what `board.triage` would prefill for a draft: `{ triage: { type, priority, duplicate, decisionId } \| null }`, null unless the point is active and answered in time. Creates nothing |
 | POST | `/projects/:id/work-items/orchestrate` | `{ itemIds }` — a draft orchestration to review, not launched: one node per item, `dependsOn` from `blocks` inside the selection, and the blockers left outside it. `POST /orchestrations` launches it |
@@ -269,7 +386,7 @@ event feed. Filters take comma-separated lists: `status`, `type`, `priority`, `l
 | GET | `/work-items/by-key/:key` | The item a key names (`AGN-12`, any case), as `/work-items/:itemId` answers it; 404 when none has it |
 | GET | `/work-items/:itemId` | One item with its children, links, comments and history |
 | PATCH | `/work-items/:itemId` | Change any field but the status; `acceptanceCriteria` replaces the checklist, keeping the check of entries sent with their `id`. Emits `workitem.updated` |
-| DELETE | `/work-items/:itemId` | Delete an item for good; its number is not reused. Emits `workitem.removed` |
+| DELETE | `/work-items/:itemId` | Delete an item for good; its number is not reused. Emits `workitem.removed`. `409` for an item of a shared project, which is moved to Done instead |
 | POST | `/work-items/:itemId/move` | `{ status, afterId? }` — move to a column, right after `afterId` (`null` first, absent last). Over the column's limit is allowed and reported. Emits `workitem.moved` |
 | PATCH | `/work-items/:itemId/criteria/:criterionId` | `{ checked }` — check or uncheck one acceptance criterion |
 | GET | `/work-items/:itemId/comments` | The item's comments, oldest first |
@@ -313,7 +430,7 @@ One Server-Sent Events stream for the whole app, so a client never has to poll.
 
 | Method | Route | Description |
 | --- | --- | --- |
-| GET | `/events?since=ID` | Every change as an `ClaudioEvent` (`id:`, `event: <type>`, `data: <json>`): runs created, updated, ended and removed; prompts waiting for a person (`run.waiting`, `permission.requested`/`resolved`); rate limits and account rotation; background tasks, subagents and workflows starting and ending; orchestration, task and merge-conflict changes (`orchestration.updated` also carries `verificationStatus` while the checks run); `changes.updated` when a running task's or the integration branch's commits or uncommitted files move; `chat.activity` when what a chat's live execution is doing changes (a tool call, a block being written or thought, a prompt blocking it), at most once per chat per second; `subagent.activity` when what a running subagent is doing changes (its open tool call, or `null` once it has none), at most once per subagent per second; `health.changed` when a chat's health changes; `supervisor.proposed` when the supervisor answers one with a hint; `decision.demoted` when the decision engine moves an active point back to shadow (the point, why, and the figures it was judged on); `schedule.changed` (created, updated, enabled, disabled, deleted, rescheduled) and `schedule.fired` (every run row written or moved); `workitem.created`, `workitem.updated` (naming the fields that changed), `workitem.moved` (with the previous column and whether the new one is over its limit) and `workitem.removed`; `milestone.changed` (created, updated, closed, reopened, deleted); `team.changed` (created, updated, removed, template); `flow.run` (queued, started, ended, with its outcome); `journal.changed` (added, removed); `memory.proposal` (created, approved, rejected); `document.changed` (written, removed, tied, untied); `assistant.run` (started, read, ended, failed) and `assistant.proposal` (accepted, discarded, restored); `project.created` and `project.removed` (a project imported, created or removed); `project.updated` (name, key, modules or settings); `sessions.changed`; `login.updated` when a sign-in of the setup starts, shows its device code or ends (the URL and the code only, never the key or the CLI's output); `system.release` once per newer Claudio release a check finds (not a notification); `collaborators.changed` (settings, roster, links or sharing), `collaborators.peer` (a teammate's install online or offline, and its path), `collaborators.synced` (a kind of a shared project copied from its owner) `collaborators.join-request` (on the owner's install, a join waiting for an answer, which also notifies the owner) `collaborators.join-answered` (that join accepted, denied or dropped, which clears the notification) and `collaborators.join-ended` (on the joiner's install, its join denied by the owner or its invite expired before an answer). Opens with `stream.hello`, which carries the server's `version`; honours `Last-Event-ID` against a bounded in-memory buffer and sends `stream.resync` when that id is gone (refetch everything). A `: ping` comment every 15 s. `login.updated` carries a sign-in's `url` and `code` only on a stream opened with an owner credential (or with authentication off); any other gets them `null` |
+| GET | `/events?since=ID` | Every change as an `ClaudioEvent` (`id:`, `event: <type>`, `data: <json>`): runs created, updated, ended and removed; prompts waiting for a person (`run.waiting`, `permission.requested`/`resolved`); rate limits and account rotation; background tasks, subagents and workflows starting and ending; orchestration, task and merge-conflict changes (`orchestration.updated` also carries `verificationStatus` while the checks run); `changes.updated` when a running task's or the integration branch's commits or uncommitted files move; `chat.activity` when what a chat's live execution is doing changes (a tool call, a block being written or thought, a prompt blocking it), at most once per chat per second; `subagent.activity` when what a running subagent is doing changes (its open tool call, or `null` once it has none), at most once per subagent per second; `health.changed` when a chat's health changes; `supervisor.proposed` when the supervisor answers one with a hint; `decision.demoted` when the decision engine moves an active point back to shadow (the point, why, and the figures it was judged on); `schedule.changed` (created, updated, enabled, disabled, deleted, rescheduled) and `schedule.fired` (every run row written or moved); `workitem.created`, `workitem.updated` (naming the fields that changed), `workitem.moved` (with the previous column and whether the new one is over its limit) and `workitem.removed`; `milestone.changed` (created, updated, closed, reopened, deleted); `team.changed` (created, updated, removed, template); `flow.run` (queued, started, ended, with its outcome); `journal.changed` (added, removed); `memory.proposal` (created, approved, rejected); `document.changed` (written, removed, tied, untied); `assistant.run` (started, read, ended, failed) and `assistant.proposal` (accepted, discarded, restored); `project.created` and `project.removed` (a project imported, created or removed); `project.updated` (name, key, modules or settings); `sessions.changed`; `login.updated` when a sign-in of the setup starts, shows its device code or ends (the URL and the code only, never the key or the CLI's output); `system.release` once per newer Claudio release a check finds (not a notification). The person's devices: `mesh.status` (the whole `GET /me` status, when it changes), `mesh.devices` (the device list changed: read it again), `mesh.presence` (a device came online or went offline) and `mesh.enrol` (`requested`, `resolved`, `completed`, `failed`) and `mesh.profile` (the person's profile `changed`, from another device or this one, or was `applied` here, with how many items were not); `mesh.inbox` (a chat's messages from other agents arrived, or one that waited was delivered or refused); only a stream opened with an owner credential (or with authentication off) gets them. Opens with `stream.hello`, which carries the server's `version`; honours `Last-Event-ID` against a bounded in-memory buffer and sends `stream.resync` when that id is gone (refetch everything). A `: ping` comment every 15 s. `login.updated` carries a sign-in's `url` and `code` only on a stream opened with an owner credential (or with authentication off); any other gets them `null` |
 
 ```bash
 curl -N localhost:8797/api/events
@@ -393,7 +510,7 @@ The hosts Claudio opens pull and merge requests on, GitHub through `gh` and GitL
 | GET | `/projects/:id/tracker` | The project's tracker (`id`, `scope`, `query`, `statusMap`), or null |
 | PUT | `/projects/:id/tracker` | Replace the tracker, validated, leaving the rest of the settings; a null body clears it. Not open to a chat's token |
 | GET | `/projects/:id/tracker/issues` | `?query=&page=` — a page of the tracker's own query, each issue marked with the item it was imported as |
-| POST | `/projects/:id/tracker/import` | `{ keys }` — one work item per issue, its body a quoted source block; `{ imported, skipped }`. Needs the Board module. Not open to a chat's token |
+| POST | `/projects/:id/tracker/import` | `{ keys }` — one work item per issue, its body a quoted source block; `{ imported, skipped }`. Needs the Board module. In a shared project only the tracker's sync owner imports (`409 not-sync-owner` elsewhere). Not open to a chat's token |
 | POST | `/work-items/:itemId/issues` | `{ key }` — link an issue of the project's tracker to the item. Not open to a chat's token |
 | DELETE | `/work-items/:itemId/issues/:key` | Unlink it (`?tracker=` and `?scope=` when a key is linked under two trackers or two repositories). Not open to a chat's token |
 | POST | `/work-items/:itemId/issues/:key/sync` | One more write to the tracker for the item's column, never retried; the result is on the issue's `syncState`. Not open to a chat's token |
@@ -541,42 +658,6 @@ The person's own shell, in a project's directory or a chat's worktree. Off until
 | POST | `/terminals/:id/ticket` | `{ ticket, expiresAt }`: valid 30 seconds, one use, bound to the terminal and the `Origin` that asked |
 | GET | `/terminals/:id/socket?ticket=` | The stream, as a WebSocket: binary frames carry the bytes, text frames the JSON control messages (`TerminalClientFrame`, `TerminalServerFrame`). The `Origin` must be the page's own |
 | DELETE | `/terminals/:id` | Closes it: SIGHUP, SIGTERM, then SIGKILL after 3 seconds. Emits `terminal.changed` |
-
-## Collaborators
-
-Teammates' Claudios sharing projects read only, peer to peer over iroh ([plan](plans/collaborators.md)). A chat's token is refused on every route below, reads included, so a teammate's transcript never reaches an agent's context unasked. The one exception ([plan](plans/collaborators-agent-access.md)) is the copy reads (the shared list, one shared project, its kinds and transcripts; never a blob): the Claudio assistant's token reads every copy while Collaborators and its `assistantReads` switch are on, and the token of another chat reads only its own project's copies when that project's `agentReads` is on; never a chat in `bypassPermissions`, `auto` or `dontAsk`, and never a copy whose sharer turned `agentsMayRead` off. Such a refusal is 403 with a `collaborators.agent-read.*` code, a chat's read never pulls from the owner (`refresh` is ignored), and every read is a row of `GET /collaborators/agent-reads`. A share key holds `/` and `#`, so a shared project is named in a path by its `shareId` (`sha256(shareKey)`, 32 hex characters). Refusals carry a `code`: `off`, `unavailable` (503), `not-ready`, `not-found` (404), `not-owner` (403), `invalid` and `expired` (400), `refused`, `conflict`, `unreachable` (502); the rest are 409.
-
-| Method | Route | Description |
-| --- | --- | --- |
-| GET | `/collaborators` | On or off, the settings, this install's endpoint id, the connection (`off`, `starting`, `online`, `no-relay`, `offline`, `error` when the endpoint did not bind, with `connectionError: { message, retryAt }`) and `unavailable` with its reason when the module cannot load |
-| PUT | `/collaborators` | `{ enabled?, displayName?, label?, relayUrl?, assistantReads? }`; turning it on generates the key once and binds the endpoint. Emits `collaborators.changed` |
-| GET | `/collaborators/groups` | The groups, each with its roster head, members and whether it is frozen, and the joins this install sent that wait for an owner |
-| POST | `/collaborators/groups` | `{ name }`: this install becomes the owner |
-| DELETE | `/collaborators/groups/:id` | Leave: deletes the copies at once and tells the members in the background, again until one acknowledges it (up to 14 days). An owner with members transfers first (409) |
-| POST | `/collaborators/groups/:id/invites` | Owner: a one-time invite, valid 7 days, as the text to paste |
-| POST | `/collaborators/join` | `{ invite }`: `joined`, or `pending` while a member holds the request for an offline owner; `202` with `pending` when nobody answered within a few seconds, while the join goes on trying |
-| DELETE | `/collaborators/join/:groupId` | Stop waiting for a pending join, or dismiss one the owner denied or whose invite expired |
-| GET | `/collaborators/groups/:id/join-requests` | Owner: joins relayed while it was offline |
-| POST | `/collaborators/groups/:id/join-requests/:from/accept` | Owner: sign the joiner in |
-| POST | `/collaborators/groups/:id/join-requests/:from/deny` | Owner: drop the request; the joiner is told, directly or through a member |
-| DELETE | `/collaborators/groups/:id/members/:endpointId` | Owner: remove a member; the copies it holds stay with it |
-| PUT | `/collaborators/groups/:id/owner` | Owner: `{ endpointId }`, hand the group to another member |
-| GET | `/projects/:id/sharing` | The groups the project is shared with, its share key and `shareId`, the remotes to compute it from and `keyInUse` |
-| PUT | `/projects/:id/sharing` | `{ groups?, shareKey?, remote?, agentsMayRead?, agentReads? }`; 409 `share-key-in-use` with the other project's `projectId` and `projectName` |
-| GET | `/collaborators/shared` | What teammates share with this install, with each project's `shareId`, sync state, matching local projects and link |
-| GET | `/collaborators/shared/:owner/:shareId` | One shared project as the list gives it, for the read-only view of a project not cloned here; 404 once it is no longer shared |
-| PUT | `/collaborators/shared/:owner/:shareId/link` | `{ projectId }`: show the shared project inside a local one |
-| DELETE | `/collaborators/shared/:owner/:shareId/link` | Undo the link |
-| GET | `/collaborators/shared/:owner/:shareId/chats?refresh=1` | The copies held (chats); `refresh=1` pulls from the owner first, unless the last sync did not reach it: then the copy answers at once |
-| GET | `/collaborators/shared/:owner/:shareId/memory?refresh=1` | The copies held (memory); `refresh=1` pulls from the owner first, unless the last sync did not reach it: then the copy answers at once |
-| GET | `/collaborators/shared/:owner/:shareId/journal?refresh=1` | The copies held (the journal); `refresh=1` pulls from the owner first, unless the last sync did not reach it: then the copy answers at once |
-| GET | `/collaborators/shared/:owner/:shareId/documents?refresh=1` | The copies held (documents); `refresh=1` pulls from the owner first, unless the last sync did not reach it: then the copy answers at once |
-| GET | `/collaborators/shared/:owner/:shareId/work-items?refresh=1` | The copies held (the board); `refresh=1` pulls from the owner first, unless the last sync did not reach it: then the copy answers at once |
-| GET | `/collaborators/shared/:owner/:shareId/artifacts?refresh=1` | The copies held (artifacts); `refresh=1` pulls from the owner first, unless the last sync did not reach it: then the copy answers at once |
-| GET | `/collaborators/shared/:owner/:shareId/chats/:chatId/transcript?limit=&before=` | A copied transcript, paged as `GET /chats/:id` pages a local one |
-| GET | `/collaborators/shared/:owner/:shareId/chats/:chatId/subagents/:agentId?workflow=&limit=&before=` | A copied subagent's (or workflow agent's) transcript, pulled with its chat's |
-| GET | `/collaborators/agent-reads?owner=&shareId=&chatId=&since=&limit=` | What agents read of teammates' copies, newest first: chat, tool, copy, kind and record ids |
-| GET | `/collaborators/shared/:owner/:shareId/blobs/:sha256` | A document's or an upload's content, fetched from the owner on first open; a hash no copied record names is 404 |
 
 ## Chats
 
@@ -952,6 +1033,19 @@ loaded into every session of that project.
 | PUT | `/memory/:project/:name` | Create or overwrite `name.md` — body `{ content }` |
 | DELETE | `/memory/:project/:name` | Delete a memory file |
 
+### Memory search
+
+A local keyword index (BM25 in SQLite FTS5) over memory of three levels: `project` (the journal, the
+project's `CLAUDE.md` and `.claude/rules/`, work items with their criteria and comments), `user`
+(`CLAUDE.md` and `rules/` of the default account's config dir) and `machine` (the CLI's auto-memory
+files of every account). Each hit names its `level`, `kind` and a `ref` to read the whole entry.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/memory/search?q=&levels=&kinds=&limit=&itemId=` | Memory of every level that answers `q`, best first: BM25 with the title over the body, a small recency boost and a boost for entries linked to `itemId`; `levels` and `kinds` are comma-separated filters; `limit` 10 by default, 50 at most |
+| GET | `/projects/:id/memory/search?q=&levels=&kinds=&limit=&itemId=` | The same, kept to the project's entries and its directory's auto-memory, plus the user's memory |
+| GET | `/memory/entries/:ref` | One whole entry of a hit, by its `ref` (`journal:<id>`, `item:<id>`, `file:<hash>`); 404 once it is gone |
+
 ## Project journal and memory proposals
 
 A project's journal is Claudio's record of decisions taken and items closed, handed to every flow run
@@ -962,10 +1056,12 @@ project's Memory module on.
 | Method | Route | Description |
 | --- | --- | --- |
 | GET | `/projects/:id/journal?limit=&before=` | The journal, newest first, paged, with what a flow run is handed |
-| POST | `/projects/:id/journal` | Write a decision or a note by hand — body `{ text, kind?, itemId?, documentPath? }` |
-| DELETE | `/journal/:entryId` | Delete a journal entry |
+| POST | `/projects/:id/journal` | Write a decision or a note by hand — body `{ text, kind?, itemId?, documentPath? }`, and for a decision its structure `{ title?, context?, decided?, rejected?, items?, chats?, files?, supersedes? }`. In a shared project it joins the shared memory, and a decision waits as `proposed` until the approval rule's approvals are in ([mesh-shared-memory.md](mesh-shared-memory.md)) |
+| POST | `/journal/:entryId/withdraw` | Withdraw a proposed decision or memory entry of a shared project, as any member with write access: answers the entry (`status: withdrawn`, `withdrawal`); `409 not-shared`, `409 not-proposed`, `403` for a viewer |
+| POST | `/journal/:entryId/approve` | Approve a proposed decision or memory entry of a shared project, as an approver of its rule: answers the entry with its `status` and `approvals` |
+| DELETE | `/journal/:entryId` | Delete a journal entry; `409` for an entry of a shared project's memory |
 | GET | `/projects/:id/memory/proposals?status=` | The team's memory proposals, newest first, by status |
-| POST | `/memory-proposals/:proposalId/approve` | Approve a proposal, optionally with edited `text` (and, for a `rule` target, another `file`), and write it to its target: `CLAUDE.md`, a memory file, the journal, or a path-scoped rule in `.claude/rules/<file>` (new, appended when its paths are the same, 409 when they differ); a chat's token gets 403 |
+| POST | `/memory-proposals/:proposalId/approve` | Approve a proposal, optionally with edited `text` (and, for a `rule` target, another `file`), and write it to its target: `CLAUDE.md`, a memory file, the journal, or a path-scoped rule in `.claude/rules/<file>` (new, appended when its paths are the same, 409 when they differ); for a `journal` target, `decision` (`title`, `context`, `decided`, `rejected`, `supersedes`) writes it as the person's own decision instead of a memory entry (400 on any other target); a chat's token gets 403 |
 | POST | `/memory-proposals/:proposalId/reject` | Reject a proposal, with an optional `reason`; nothing is written; a chat's token gets 403 |
 | GET | `/projects/:id/lessons?status=` | A project's lessons (`active` by default, or `proposed`, `retired`, `rejected`, `superseded`, `all`) and what a run is handed now (`handed`) |
 | GET | `/projects/:id/lessons/export` | Every lesson of the project, any status, as a JSON download (accepts `?token=`); nothing reads lessons back in |
@@ -1013,4 +1109,4 @@ The claude.ai connectors of the signed-in account, as the CLI reports them. A co
 
 ## Related
 
-[[decisions/rest-api-contract.md]] · [[api-wire.md]] · [[securing.md]] · [[configuration.md]] · [[accounts.md]] · [[setup.md]] · [[collaborators.md]] · [[team-and-flow.md]] · [[work-items.md]] · [[projects.md]]
+[[decisions/rest-api-contract.md]] · [[api-wire.md]] · [[securing.md]] · [[configuration.md]] · [[accounts.md]] · [[setup.md]] · [[team-and-flow.md]] · [[work-items.md]] · [[projects.md]]

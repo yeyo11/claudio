@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-30T20:00:00Z
-updated_at: 2026-11-09T18:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - lan
     - remote-access
@@ -39,8 +39,8 @@ random port with no allowlist of its own.
 
 ## HTTPS, the certificate and the redirect
 
-The LAN listener moved to HTTPS so that another Claudio can pin it ([servers.md](servers.md)) and a
-token never crosses the network in clear ([the plan's D6](plans/claudio-servers.md)). Plain HTTP stays
+The LAN listener moved to HTTPS so that another Claudio could pin it (Servers, since removed:
+[decisions/remove-servers.md](decisions/remove-servers.md)) and a token never crosses the network in clear ([the plan's D6](plans/claudio-servers.md)). Plain HTTP stays
 only on the loopback listener.
 
 - **A kept, self-signed certificate** (`packages/core/src/lan-tls.ts`), ECDSA P-256 with SHA-256,
@@ -53,11 +53,9 @@ only on the loopback listener.
   change; but the fingerprint changes, and each renewal is audited as `Made a new LAN certificate`
   with its fingerprint. The listener serves TLS 1.2 or later.
 - **The fingerprint** is the SHA-256 of the certificate's DER, upper-case hex pairs joined by colons.
-  `GET /lan` carries it as `fingerprint` (`null` until the listener has ever made a certificate), and
-  it is what a pairing grant hands a hub to pin. It survives the listener being turned off. The LAN
-  card shows it while the listener is up ([Using it](#using-it)), and so does the Servers page's
-  **Let another Claudio connect to this one** card, so a person can compare it with a browser's
-  warning or with what a hub asks to confirm when it pairs with a token.
+  `GET /lan` carries it as `fingerprint` (`null` until the listener has ever made a certificate). It
+  survives the listener being turned off. The LAN card shows it while the listener is up
+  ([Using it](#using-it)), so a person can compare it with a browser's warning.
 - **The browser warns.** No CA vouches for the certificate, so a browser shows its warning on the
   first visit to `https://<address>:8791`; compare the fingerprint it shows with the one above before
   accepting. A service worker does not register on an origin with a certificate error, so the PWA is
@@ -122,7 +120,7 @@ that the way through is to accept it once after comparing the fingerprint, or to
 which a phone trusts (R11 of [the plan](plans/claudio-servers.md#6-risks)). Under it, while the
 listener is up and has a certificate, the **Certificate fingerprint**: the SHA-256 in groups of four
 hex digits (mono) with **Copy the fingerprint**, and a line saying it is what a browser shows in its
-warning and what another Claudio asks to compare when it pairs with a token. The port and the
+warning. The port and the
 interfaces have the usual **Changed · Reset** slot.
 The design is in [design-system.md](design-system.md).
 
@@ -141,8 +139,7 @@ under `none` are audit rows. The rows are in the [Remote access](rest-api.md#rem
 
 - **No trusted certificate.** The traffic is encrypted since 2026-11-08, but the certificate is
   self-signed: until a device accepts it, whoever can answer for the name (mDNS, ARP) can present
-  another certificate, and only comparing the fingerprint tells them apart. A hub that paired with
-  the server pins the fingerprint, so it is not exposed to this. Tailscale gives a certificate
+  another certificate, and only comparing the fingerprint tells them apart. Tailscale gives a certificate
   browsers trust ([the review's F6](reports/lan-access-security.md), written when the listener was
   plain HTTP).
 - No mDNS advertising, firewall helper or router change, and no change to the loopback listener or
@@ -170,9 +167,9 @@ From [the security review](reports/lan-access-security.md), left open on purpose
 | The back-off key and the local-machine checks | `apps/api/src/security.ts` |
 | The routes | `apps/api/src/routes/lan.ts` |
 | The environment | `packages/core/src/paths.ts` |
-| The card and its fingerprint (`LanFingerprint`, reused by the Servers page) | `apps/web/src/pages/config/RemoteAccessTab.tsx` |
+| The card and its fingerprint (`LanFingerprint`) | `apps/web/src/pages/config/RemoteAccessTab.tsx` |
 | The tests | `apps/api/test/lan.test.ts`, `apps/web/test/lan-card.test.tsx` |
 
 ## Related
 
-[[plans/lan-access.md]] · [[plans/claudio-servers.md]] · [[servers.md]] · [[reports/lan-access-security.md]] · [[tunnel.md]] · [[securing.md]] · [[security-model.md]] · [[configuration.md]] · [[rest-api.md]] · [[desktop.md]] · [[terminal.md]] · [[deploy.md]] · [[design-system.md]]
+[[plans/lan-access.md]] · [[plans/claudio-servers.md]] · [[decisions/remove-servers.md]] · [[reports/lan-access-security.md]] · [[tunnel.md]] · [[securing.md]] · [[security-model.md]] · [[configuration.md]] · [[rest-api.md]] · [[desktop.md]] · [[terminal.md]] · [[deploy.md]] · [[design-system.md]]

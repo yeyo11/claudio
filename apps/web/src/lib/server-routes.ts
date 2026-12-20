@@ -1,9 +1,9 @@
-import { apiBase, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
+import { activeServerId, apiBase, deviceOfScope, LOCAL_SERVER_ID, scopedHref } from '@claudio/ui/lib/server-scope';
 
 /*
- * Which pages and surfaces exist in which scope, and where a route goes when the person switches
- * server (docs/plans/claudio-servers.md §4.3, §9.3). Plain data and string functions, so a test
- * reads them without the app.
+ * Which pages and surfaces exist in which scope, and where a route goes when the person switches to
+ * another of their devices (docs/devices-ui.md). Plain data and string functions, so a test reads
+ * them without the app.
  */
 
 /**
@@ -21,40 +21,52 @@ const SHARED_PAGES: ReadonlySet<string> = new Set([
   '/projects/new',
   '/tasks',
   '/tasks/milestones',
+  '/tasks/for-you',
   '/orchestration',
   '/accounts',
   '/schedules',
   '/schedules/new',
   '/terminals',
   '/usage',
-  '/collaborators',
 ]);
 
-/** Settings sections that describe the hub's own reachability and sign-in, not the selected server's */
+/** Settings sections that describe this device's own reachability and sign-in, not the other device's */
 const HUB_ONLY_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
-  // The local network card and the public tunnel card: addresses that reach the hub
+  // The local network card and the public tunnel card: addresses that reach this device
   'remote',
-  // The sign-in cards (access mode, owner token, read-only): the hub's credential, which the gateway never forwards
+  // The sign-in cards (access mode, owner token, read-only): this device's credential, which the gateway never forwards
   'access',
-  // The switch of Servers itself: the hub's list, and one hop only (plan D7)
-  'servers',
+]);
+
+/**
+ * What another of the person's devices refuses to a device actor (docs/mesh-devices.md,
+ * `deviceForbidden`), on top of the hub-only surfaces: those pages and sections are not drawn inside
+ * its scope (decision 2.5 A), rather than drawn and failing. The person's own page (Tú) and the
+ * terminal (decision 2.6 B: not offered through the switcher) are this device's alone.
+ */
+const DEVICE_FORBIDDEN_PAGES: readonly string[] = ['/me', '/terminals', '/device-copies'];
+const DEVICE_FORBIDDEN_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
+  // The allowed hosts, the guards and the terminal's policy are written through refused routes
+  'hosts',
+  'guards',
+  'terminal',
+  // Claude's credentials (`/auth/credentials`, `/accounts/token`)
+  'sign-in',
 ]);
 
 /**
  * Pages that name a record, each with the list it belongs to and the API read that says whether a
  * server has it. The read is the lightest one the record has (no read writes, none starts a
  * session); a project page reads the project's docs registry, the cheapest route that answers 404
- * for a project that is not there. Shared projects of a collaborator belong to the person's own
- * peers, not to a server, so they have no read and go to their list.
+ * for a project that is not there.
  */
-const RECORD_PAGES: ReadonlyArray<{ page: RegExp; list: string; read: ((id: string) => string) | null }> = [
+const RECORD_PAGES: ReadonlyArray<{ page: RegExp; list: string; read: (id: string) => string }> = [
   { page: /^\/chats\/([^/]+)(?:\/changes)?$/, list: '/chats', read: (id) => `/chats/${id}?limit=1` },
   { page: /^\/tasks\/([^/]+)(?:\/changes)?$/, list: '/tasks', read: (key) => `/work-items/by-key/${key}` },
   { page: /^\/orchestration\/([^/]+)(?:\/changes|\/tasks\/[^/]+\/changes)?$/, list: '/orchestration', read: (id) => `/orchestrations/${id}` },
   { page: /^\/projects\/([^/]+)\/assistant$/, list: '/projects', read: (id) => `/projects/${id}/docs` },
   { page: /^\/schedules\/([^/]+)\/edit$/, list: '/schedules', read: (id) => `/schedules/${id}` },
   { page: /^\/terminals\/([^/]+)$/, list: '/terminals', read: (id) => `/terminals/${id}` },
-  { page: /^\/collaborators\/shared\/[^/]+\/[^/]+$/, list: '/collaborators', read: null },
 ];
 
 /** The record a page names: the page, its list, and the read of it (an API path), null when it has none */
@@ -83,7 +95,7 @@ export function recordOf(path: string): RecordRoute | null {
     const match = page.exec(pathname);
     if (!match) continue;
     const id = match[1] === undefined ? null : segment(match[1]);
-    return { page: pathname, list, read: read && id ? read(id) : null };
+    return { page: pathname, list, read: id ? read(id) : null };
   }
   return null;
 }
@@ -91,21 +103,21 @@ export function recordOf(path: string): RecordRoute | null {
 const trimmed = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname) || '/';
 
 /**
- * Whether a surface exists only on the server the page was opened from (plan D7). `path` is an
- * address of the app, with the `#section` of Settings when that is what is asked: `/servers`, or
- * `/settings/access#remote`. The desktop shell's IPC and the desktop app's own updates are hub-only
- * too, but they are not addresses: they are gated with `useHubOnlyHidden` where they are drawn.
+ * Whether a surface exists only on the device the page was opened from. `path` is an address of the
+ * app, with the `#section` of Settings when that is what is asked: `/me`, or
+ * `/settings/access#remote`.
  */
-export function isHubOnly(path: string): boolean {
+export function isHubOnly(path: string, scope: string = activeServerId()): boolean {
   const hash = path.includes('#') ? path.slice(path.indexOf('#') + 1) : '';
   const pathname = trimmed(path.replace(/[?#].*$/, ''));
-  if (pathname === '/servers' || pathname.startsWith('/servers/')) return true;
-  if (pathname === '/settings' || pathname.startsWith('/settings/')) return HUB_ONLY_SETTINGS_SECTIONS.has(hash);
+  const device = deviceOfScope(scope) !== null;
+  if (device && DEVICE_FORBIDDEN_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`))) return true;
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) return HUB_ONLY_SETTINGS_SECTIONS.has(hash) || (device && DEVICE_FORBIDDEN_SETTINGS_SECTIONS.has(hash));
   return false;
 }
 
-/** A Settings section, by its anchor id, that a remote scope does not show */
-export const isHubOnlySection = (sectionId: string): boolean => isHubOnly(`/settings#${sectionId}`);
+/** A Settings section, by its anchor id, that another device's scope does not show */
+export const isHubOnlySection = (sectionId: string, scope: string = activeServerId()): boolean => isHubOnly(`/settings#${sectionId}`, scope);
 
 /**
  * The page of `path` on another server, without asking it: the same one when it names no record and
@@ -116,7 +128,7 @@ export const isHubOnlySection = (sectionId: string): boolean => isHubOnly(`/sett
  */
 export function mapRoute(path: string, to: string): string {
   const pathname = trimmed(path.replace(/[?#].*$/, ''));
-  if (to !== LOCAL_SERVER_ID && isHubOnly(pathname)) return '/';
+  if (to !== LOCAL_SERVER_ID && isHubOnly(pathname, to)) return '/';
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return pathname;
   if (SHARED_PAGES.has(pathname)) return pathname;
   return recordOf(pathname)?.list ?? '/';

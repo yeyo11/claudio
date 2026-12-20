@@ -653,12 +653,10 @@
       "access": "Acceso",
       "hosts": "Hosts permitidos",
       "remote": "Acceso remoto",
-      "servers": "Servidores",
       "secrets": "Secretos",
       "guards": "Guardas",
       "terminal": "Terminal",
       "audit": "Registro de auditoría",
-      "agent-reads": "Lecturas de agentes",
       "machine": "Máquina"
     },
     "details": {
@@ -678,7 +676,6 @@
       "tool-presets": "Presets de herramientas",
       "history": "Todas las decisiones",
       "audit": "Registro de auditoría",
-      "agent-reads": "Lecturas de agentes",
       "machine": "Máquina"
     },
     "rows": {
@@ -834,9 +831,6 @@
       "audit": {
         "log": "Registro de auditoría"
       },
-      "agent-reads": {
-        "log": "Lo que han leído los agentes"
-      },
       "machine": {
         "history": "Memoria, presión y chats a lo largo del tiempo"
       },
@@ -844,9 +838,6 @@
         "enabled": "Red local",
         "port": "Puerto de la red local",
         "bind": "Interfaces de la red local"
-      },
-      "servers": {
-        "enabled": "Usar servidores"
       }
     },
     "keywords": {
@@ -1041,10 +1032,6 @@
         "section": "escrituras peticiones historial",
         "log": "peticiones filtrar"
       },
-      "agent-reads": {
-        "section": "colaboradores compartido",
-        "log": "colaboradores compartido"
-      },
       "machine": {
         "section": "memoria presión carga cpu chats rss recursos servidor máquina",
         "history": "memoria presión carga cpu chats historial gráficas"
@@ -1053,10 +1040,6 @@
         "enabled": "lan wifi red casa escuchar móvil",
         "port": "lan wifi red 8791",
         "bind": "lan wifi red interfaz dirección ip"
-      },
-      "servers": {
-        "section": "servidores remoto claudio hub emparejar otras máquinas",
-        "enabled": "servidores cambiar remoto emparejar hub"
       }
     },
     "consequences": {
@@ -2011,7 +1994,7 @@
     },
     "fingerprint": {
       "label": "Huella del certificado",
-      "hint": "La que muestra un navegador en su aviso del certificado y la que otro Claudio te pide comparar cuando empareja con un token.",
+      "hint": "La que muestra un navegador en su aviso del certificado: compárala antes de aceptar el certificado.",
       "copy": "Copiar la huella"
     },
     "saveFailed": "No se ha podido guardar el ajuste de la red local",
@@ -2145,16 +2128,5 @@
     "colCpu": "Tiempo de CPU",
     "untitled": "Chat sin título",
     "mb": "{{mb}} MB"
-  },
-  "servers": {
-    "title": "Servidores",
-    "switch": "Usar servidores",
-    "open": "Gestionar servidores",
-    "toast": {
-      "on": "Servidores activados",
-      "off": "Servidores desactivados. La lista se conserva.",
-      "saveFailed": "No se ha podido cambiar Servidores"
-    },
-    "hint": "Al desactivarlo, los servidores se desconectan y la lista se conserva."
   }
 }

@@ -6,10 +6,10 @@ import { reachability } from './reachability';
 /*
  * The credential this browser sends, and what happens when the API refuses it.
  *
- * Everything here is about the hub, the server this page was opened from, even while a remote
- * server is selected: its sign-in, its host allowlist and its token. A remote's own credential
- * never reaches the browser; the hub's gateway holds it. So these checks call `HUB_API` and not
- * the scope's base (docs/plans/claudio-servers.md §4.3).
+ * Everything here is about the server this page was opened from, even while another of the
+ * person's devices is driven through it: its sign-in, its host allowlist and its token. The other
+ * device never sees this credential; the mesh gateway forwards the request as the person. So these
+ * checks call `HUB_API` and not the scope's base (docs/devices-ui.md).
  *
  * Claudio is unguarded by default, so nothing here runs for a local install: the token is only
  * read from storage, and the challenge state only appears once a route has answered 401. The

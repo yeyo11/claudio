@@ -218,3 +218,25 @@
   margin: 0;
   padding: 0;
 }
+
+/* ---------- messages from other agents waiting for the wake rule (docs/mesh-agent-card.md, 10.7 A) ---------- */
+/* Idle: they wait for the person, nothing works on them. The word always goes with its icon */
+.crow-waiting {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--idle-soft);
+  color: var(--idle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The narrowest phones keep the icon and the count: the word would push the project's name out of
+   the row, and the row's title and its screen-reader text still say it in full */
+@media (max-width: 380px) {
+  .crow-waiting-word {
+    display: none;
+  }
+}

@@ -58,10 +58,11 @@ export default async ({ page, check }) => {
   try {
     // Any read the page makes now fails at the network; going to Chats makes one
     await page.click('.sidebar a[href="/chats"]');
-    await page.waitFor(`return !!document.querySelector(${JSON.stringify(SCREEN)})`, { label: 'the unreachable screen' });
-
-    const shown = await page.eval(`
+    // Waited for and read in one check: a screen that remounts between a wait and a separate read
+    // was null to the read (intermittent "reading 'querySelector'" of null)
+    const shown = await page.waitFor(`
       const screen = document.querySelector(${JSON.stringify(SCREEN)});
+      if (!screen) return null;
       return {
         title: screen.querySelector('h1')?.innerText,
         mono: screen.querySelector('.mono')?.innerText,
@@ -76,7 +77,7 @@ export default async ({ page, check }) => {
         moving: document.getAnimations().filter((a) => a instanceof CSSAnimation && a.playState === 'running' && !screen.contains(a.effect?.target ?? null)).length,
         banner: !!document.querySelector(${JSON.stringify(BANNER)}),
         reloadButtons: [...document.querySelectorAll('button')].filter((b) => b.innerText.trim() === 'Reload').length,
-      };`);
+      };`, { label: 'the unreachable screen' });
     check(shown.title === "Can't reach Claudio", `the screen says the server cannot be reached: ${shown.title}`);
     check(shown.mono === shown.host, `the address is shown, in mono: ${shown.mono} vs ${shown.host}`);
     check(/isn't answering\./.test(shown.text) && /Tailscale/.test(shown.text), `it says what to do: ${shown.text}`);
@@ -160,9 +161,10 @@ export default async ({ page, check }) => {
   try {
     // The browser saying it went offline makes the page look at once (the probe gets no answer)
     await page.eval(`dispatchEvent(new Event('offline')); return true`);
-    await page.waitFor(`return !!document.querySelector(${JSON.stringify(SCREEN)})`, { label: 'the unreachable screen over an open menu' });
-    const layered = await page.eval(`
+    // Waited for and read in one check, as above: a request answered just before the outage remounts it
+    const layered = await page.waitFor(`
       const screen = document.querySelector(${JSON.stringify(SCREEN)});
+      if (!screen) return null;
       const retry = screen.querySelector('button').getBoundingClientRect();
       const item = document.querySelector('[role=menu] [role=menuitem]');
       const box = item?.getBoundingClientRect();
@@ -171,7 +173,7 @@ export default async ({ page, check }) => {
         menuHit: box ? item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) : false,
         menuKept: !!item,
         focusInScreen: screen.contains(document.activeElement),
-      };`);
+      };`, { label: 'the unreachable screen over an open menu' });
     check(layered.retryHit, 'Retry takes the first click, not the menu left open');
     check(!layered.menuHit, 'the menu behind the screen cannot be reached');
     check(layered.focusInScreen, 'the screen holds the focus, not the menu');

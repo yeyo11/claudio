@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CLAUDIO_MCP_COLLAB_TOOLS, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, CLAUDIO_MCP_TOOLSETS_ENV, type ClaudioMcpToolset } from '@claudio/mcp';
+import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, CLAUDIO_MCP_TOOLSETS_ENV, type ClaudioMcpToolset } from '@claudio/mcp';
 import type { ChatToolConfig, McpSelection, PermissionMode } from '@claudio/shared';
 import { writeMcpConfigSync } from './chat-tools.ts';
 import type { ChatConfinement } from './live-chat.ts';
@@ -36,8 +36,8 @@ export interface ClaudioMcpOptions {
   /** The binary that runs the server: Node, or the Electron binary acting as Node */
   execPath?: string;
   /**
-   * What the server offers: `claudio` (the assistant's reads and writes, the default) and `collab`
-   * (the reads of teammates' copies), each only where the chat's scope allows it
+   * What the server offers: `claudio` (the assistant's reads and writes), the default and the only
+   * toolset today
    */
   toolsets?: readonly ClaudioMcpToolset[];
 }
@@ -132,11 +132,11 @@ function serverEntry(opts: ClaudioMcpOptions, toolsets: readonly ClaudioMcpTools
  * read in a chat whose prompts go nowhere, or under `dontAsk`, is denied.
  */
 export function allowedFor(toolsets: readonly ClaudioMcpToolset[]): string[] {
-  return [...(toolsets.includes('claudio') ? CLAUDIO_MCP_READ_TOOLS : []), ...(toolsets.includes('collab') ? CLAUDIO_MCP_COLLAB_TOOLS : [])];
+  return toolsets.includes('claudio') ? [...CLAUDIO_MCP_READ_TOOLS] : [];
 }
 
-/** What a chat that is not the assistant gets to read its teammates' copies with */
-export interface CollabMcpLaunch {
+/** What a chat that is not the assistant gets Claudio's server with, once the person switched it on for the chat */
+export interface ChatMcpLaunch {
   /** The file for `--mcp-config` */
   mcpConfig: string;
   /**
@@ -150,14 +150,13 @@ export interface CollabMcpLaunch {
 
 /**
  * Claudio's MCP server for a chat that is not the assistant, joined to the file of the servers it
- * chose. By default it offers only the reads of teammates' copies, for a chat of a project that
- * opted in (docs/plans/collaborators-agent-access.md); `toolsets` adds `claudio` when the person
- * switched Claudio's server on for the chat, whose reads are then allowed ahead of time too. The caller decided the chat's scope allows the reads;
- * the API decides again at every call. `chosen` is the config file of the servers the chat picked,
- * if any: one `--mcp-config` file is all the CLI is ever given, so the server joins that file.
+ * chose: the person switched Claudio's server on for the chat, and its reads are allowed ahead of
+ * time. The API decides at every call what the chat's token may do. `chosen` is the config file of
+ * the servers the chat picked, if any: one `--mcp-config` file is all the CLI is ever given, so the
+ * server joins that file.
  */
-export function collabMcpSync(opts: ClaudioMcpOptions, chosen: string | null): CollabMcpLaunch {
-  const toolsets = opts.toolsets ?? ['collab'];
+export function chatMcpSync(opts: ClaudioMcpOptions, chosen: string | null): ChatMcpLaunch {
+  const toolsets = opts.toolsets ?? ['claudio'];
   const entry = serverEntry(opts, toolsets);
   let servers: Record<string, Record<string, unknown>> = {};
   if (chosen) {

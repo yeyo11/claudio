@@ -14,6 +14,8 @@ export interface NavItem {
   dot?: string;
   /** Where the link lands inside the section, e.g. the settings the dot is about */
   target?: string;
+  /** The section cannot work here now, and why in a few words: drawn quietened with the reason (the Me page while the mesh is off) */
+  off?: string;
 }
 
 /** The link's target: the section, or the place inside it its dot points at */

@@ -1,16 +1,16 @@
 import type { ChatChildren, ChatScheduleEvent, ContentBlock, EditStep, SentToAgent, TranscriptEntry } from '@claudio/shared';
-import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, ArrowUpRight, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { useChatUi, useOptionalChatUi } from '../lib/context';
-import { teammateRead, type TeammateRead } from '../lib/teammate-reads';
+import { useChatUi } from '../lib/context';
 import { upperFirst, useAgentName, useRiskContext } from '../lib/agent';
 import { lensOf, toolHint, type ToolHint } from '../lib/tool-lens';
 import { isLeadRelay, listedAgents, readAgentEntry, readHarnessNotes, sentMessageOf, systemFolds, systemLabelKey, systemWords, type AgentEntry } from '../lib/agent-messages';
 import { withRelays, type ListedRow } from '../lib/relay-rows';
-import { AgentDirectoryScope, AgentMessageCard, LeadRelayRow, RelayRow, endName, endOf, SystemRow, useAgentDirectory, type AgentDirectory, type AgentEnd } from './AgentMessages';
+import { AgentDirectoryScope, AgentMessageCard, LeadRelayRow, RelayRow, endName, endOf, SystemRow, useAgentDirectory, useMeshDirectory, type AgentDirectory, type AgentEnd, type MeshDirectory } from './AgentMessages';
+import { MESH_SEND_TOOL, meshSentOf } from '../lib/mesh-messages';
 import { toolKindLabel } from '../lib/wire-words';
 import { editChips } from '../lib/edit-chips';
 import { holdsGuardBlock, readGuardResult, readNotices, type Notice, type NoticeKind } from '../lib/chat-notice';
@@ -22,6 +22,7 @@ import { CompactionDivider, type CompactionActions } from './CompactionDivider';
 import { BranchCard } from './LiveBranches';
 import { branchesOfStep, type Branch } from '../lib/chat-branches';
 import { AttachedFiles, MediaBlock, splitAttached } from './Attachments';
+import { splitContinued } from '../lib/continued-note';
 import { RiskTag, useToolRisk } from './RiskTag';
 import { ToolBody } from './ToolBody';
 import { Collapsible } from '@claudio/ui/components/controls/Collapsible';
@@ -73,15 +74,36 @@ function ThinkingFold({ text }: { text: string }) {
   );
 }
 
+/** What Claudio told the agent of a chat continued from another device: folded under the person's words */
+function ContinuedFold({ note, origin }: { note: string; origin: string | null }) {
+  const { t } = useTranslation('chat');
+  return (
+    <Collapsible
+      className="fold fold-continued"
+      title={
+        <>
+          <ArrowUpRight {...ICON_SM} className="fold-icon" aria-hidden />
+          <span>{origin ? t('transcript.continuedFrom', { name: origin }) : t('transcript.continuedFromDevice')}</span>
+        </>
+      }
+    >
+      <div className="prose muted fold-body">{note}</div>
+    </Collapsible>
+  );
+}
+
 function Block({ block, role, streaming = false }: { block: ContentBlock; role: 'user' | 'assistant'; streaming?: boolean }) {
   const { t } = useTranslation('chat');
   switch (block.type) {
     case 'text': {
-      const { text, files } = splitAttached(block.text);
+      // The note Claudio adds to a chat continued from another device is the agent's, drawn folded
+      const continued = role === 'user' ? splitContinued(block.text) : null;
+      const { text, files } = splitAttached(continued ? continued.text : block.text);
       return (
         <>
           {/* What a person typed is shown as typed, the way chat apps do; Claude's answers are markdown */}
           {text.trim() && (role === 'user' ? <div className="prose">{text.trim()}</div> : <RichText text={text} streaming={streaming} />)}
+          {continued?.note && <ContinuedFold note={continued.note} origin={continued.origin} />}
           <AttachedFiles files={files} />
         </>
       );
@@ -241,7 +263,7 @@ export interface MessageActions {
 /** A message's words as it was written, without the files listed after them: what copying it or making a task of it takes. */
 function messageText(blocks: readonly ContentBlock[]): string {
   return blocks
-    .flatMap((block) => (block.type === 'text' ? [splitAttached(block.text).text.trim()] : []))
+    .flatMap((block) => (block.type === 'text' ? [splitAttached(splitContinued(block.text).text).text.trim()] : []))
     .filter(Boolean)
     .join('\n\n');
 }
@@ -338,11 +360,31 @@ function AgentEntryView({ entry, read }: { entry: TranscriptEntry; read: Exclude
       </div>
     );
   }
+  if (read.kind === 'mesh') return <MeshEntryView entry={entry} read={read} receiver={receiver} />;
   const from: AgentEnd = read.kind === 'peer' ? endOf(read.from, directory, read.fallbackName) : read.kind === 'from-lead' ? { kind: 'lead' } : { kind: 'named', name: read.plugin };
   return (
     <div data-entry-id={entry.uuid} className="msg msg-agent">
       <div className="msg-body">
         <AgentMessageCard from={from} to={receiver} body={read.body} at={entry.timestamp} handback={read.kind === 'peer' && read.handback} notes={read.notes} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A message from an agent of another device or person: the sender from Claudio's record of the chat's
+ * inbox, by the line's id, never from the envelope's header. Until the record is at hand the card says
+ * only that another agent wrote it.
+ */
+function MeshEntryView({ entry, read, receiver }: { entry: TranscriptEntry; read: Extract<AgentEntry, { kind: 'mesh' }>; receiver: AgentEnd }) {
+  const { t } = useTranslation('chat');
+  const mesh = useMeshDirectory();
+  const record = mesh?.received(read.id) ?? null;
+  const from: AgentEnd = record ? record.from : { kind: 'named', name: t('agentMessage.mesh.otherAgent') };
+  return (
+    <div data-entry-id={entry.uuid} className="msg msg-agent">
+      <div className="msg-body">
+        <AgentMessageCard from={from} to={receiver} body={record?.text ?? read.body} at={entry.timestamp} />
       </div>
     </div>
   );
@@ -443,11 +485,16 @@ export interface SubagentLink {
 }
 
 /** The row of a `SendMessage` says who it went to and what about; a `ListAgents`, how many it found. */
-function agentToolHint(call: StepCall, directory: AgentDirectory | null, t: TFunction<'chat'>): ToolHint | null {
+function agentToolHint(call: StepCall, directory: AgentDirectory | null, t: TFunction<'chat'>, mesh: MeshDirectory | null = null): ToolHint | null {
   if (call.name === 'SendMessage') {
     const sent = sentMessageOf(call.input, call.result);
     const to = endName(endOf(sent.to, directory), directory, t);
     return sent.summary ? { text: `→ ${to}`, aside: `· ${sent.summary}`, label: true } : { text: `→ ${to}`, label: true };
+  }
+  if (call.name === MESH_SEND_TOOL) {
+    const sent = meshSentOf(call.input, call.result);
+    const to = mesh?.sent(sent.id ?? '')?.to.name;
+    return to ? { text: `→ ${to}`, label: true } : null;
   }
   if (call.name === 'ListAgents' || call.name === 'ListPeers') {
     return { text: call.result && !call.result.isError ? t('agentMessage.listAgents', { count: listedAgents(call.result.content) }) : '', label: true };
@@ -464,13 +511,22 @@ const callTime = (row: Extract<TranscriptRow, { kind: 'step' }>, id: string): st
  * step keeps its one-line lens.
  */
 function SentMessages({ row }: { row: Extract<TranscriptRow, { kind: 'step' }> }) {
+  const { t } = useTranslation('chat');
   const directory = useAgentDirectory();
-  const calls = row.parts.flatMap((part) => (part.kind === 'call' && part.name === 'SendMessage' ? [part] : []));
+  const mesh = useMeshDirectory();
+  const calls = row.parts.flatMap((part) => (part.kind === 'call' && (part.name === 'SendMessage' || part.name === MESH_SEND_TOOL) ? [part] : []));
   if (calls.length === 0) return null;
   const sender: AgentEnd = row.isSidechain || directory?.self ? { kind: 'self' } : { kind: 'lead' };
   return (
     <>
       {calls.map((call) => {
+        if (call.name === MESH_SEND_TOOL) {
+          // Sent by this chat for the person, to a member of its shared project ("You → Ana", 10.3 A)
+          const sent = meshSentOf(call.input, call.result);
+          const view = sent.id ? (mesh?.sent(sent.id) ?? null) : null;
+          const to: AgentEnd = { kind: 'remote', person: { id: sent.to, name: view?.to.name ?? t('agentMessage.mesh.aMember') }, device: { id: '', name: '' }, agent: null, chat: sent.toChat ?? '', project: '' };
+          return <AgentMessageCard key={call.id} from={{ kind: 'you' }} to={to} body={sent.text} at={callTime(row, call.id)} delivery={view} notSent={sent.failed ? { reason: call.result?.content ?? '' } : undefined} />;
+        }
         const sent = sentMessageOf(call.input, call.result);
         return <AgentMessageCard key={call.id} from={sender} to={endOf(sent.to, directory)} body={sent.body} at={callTime(row, call.id)} notSent={sent.sent === false ? { reason: sent.reason } : undefined} />;
       })}
@@ -492,12 +548,12 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
   const agentId = subagents && isDelegation(call.name) ? subagents.find(call.input) : null;
   const { cwd } = useRiskContext();
   const directory = useAgentDirectory();
-  const hint = agentToolHint(call, directory, t) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || t('transcript.empty') });
+  const mesh = useMeshDirectory();
+  const hint = agentToolHint(call, directory, t, mesh) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || t('transcript.empty') });
   const hintId = useId();
   const hintText = hint.items !== undefined ? t('transcript.call.items', { count: hint.items }) : hint.findings !== undefined ? t('transcript.call.findingsCount', { count: hint.findings }) : hint.text;
   // Scored from the input, so a call still waiting for its result already shows it
   const risk = useToolRisk(call.name, call.input);
-  const read = teammateRead(call.name, call.input);
   // A call the guard blocked is the guard's strip, not a failed call: the reason is the fold
   const blocked = call.result?.isError ? readGuardResult(call.result.content, hint.text) : null;
   if (blocked) return <NoticeRow notice={blocked} />;
@@ -514,7 +570,6 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
               {hintText}
               {hint.aside && <span className="tool-hint-aside"> {hint.aside}</span>}
             </span>
-            {read && <TeammateReadHint read={read} />}
             <RiskTag risk={risk} />
             {/* The rail's colour is not the only thing that says it failed */}
             {outcome === 'error' && <span className="call-outcome">{t('transcript.callFailed')}</span>}
@@ -537,22 +592,6 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
         </Tooltip>
       )}
     </div>
-  );
-}
-
-/**
- * Whose content a teammate-read call put into the chat (docs/plans/collaborators-agent-access.md):
- * the person and install the app knows by the id, or the id itself in mono when it knows none.
- */
-function TeammateReadHint({ read }: { read: TeammateRead }) {
-  const { t } = useTranslation('chat');
-  const Teammate = useOptionalChatUi()?.slots.Teammate;
-  if (read.kind === 'list') return <span className="teammate-read">{t('transcript.teammate.list')}</span>;
-  return (
-    <span className="teammate-read">
-      {t('transcript.teammate.from')}{' '}
-      {Teammate ? <Teammate owner={read.owner} shareId={read.shareId} /> : <span className="mono">{read.owner.slice(0, 10)}</span>}
-    </span>
   );
 }
 

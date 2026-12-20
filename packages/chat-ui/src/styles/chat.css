@@ -1512,6 +1512,13 @@
     order: -1;
   }
 
+  /* Another person's claim takes a line of its own under the chips: neither pushes the other out */
+  .composer-foot:has(> .composer-claim) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
   .composer-keys {
     display: none;
   }
@@ -2725,6 +2732,8 @@ a.attachment-chip:hover {
   border-radius: var(--radius-lg);
   background: none;
   color: var(--fg);
+  /* A plain button (the phone's bar) would otherwise take the browser's font, not Geist */
+  font: inherit;
   font-size: var(--fs-small);
   text-align: left;
   cursor: pointer;
@@ -3268,5 +3277,206 @@ a.attachment-chip:hover {
   .kv-narrow .link-btn {
     min-height: 44px;
     text-align: start;
+  }
+}
+
+/*
+ * A chat of a shared project (docs/mesh-agent-card.md). Another person's claim on the item the chat
+ * works on ends the "Works on" line and takes a chip in the composer's status line (decision 10.5):
+ * advisory, so it carries no status colour, only the holder's round mark and the words.
+ */
+.chat-part-of-claim {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-2);
+}
+
+.chat-part-of-sep {
+  flex: none;
+  color: var(--fg-3);
+}
+
+.chat-claim-marks {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/*
+ * "<who>Ana</who> tiene la reserva de <key>AGN-12</key>": only the names give way. The names' column
+ * counts nothing towards the line's narrowest width, so the chip can shrink down to the rest of the
+ * sentence and the key and no further; `pre` keeps the spaces the grid's text items would trim.
+ */
+.chat-claim-words {
+  display: grid;
+  grid-auto-columns: max-content;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, max-content);
+  align-items: baseline;
+  white-space: pre;
+}
+
+.chat-claim-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-claim-key {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Where the chips and the whole claim do not fit side by side, the claim takes the next line rather
+   than cutting the holder's name to nothing */
+.composer-foot:has(> .composer-claim) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+/* It gives way before the status chips, down to its key: the permission mode's chip stays in view */
+.composer-claim {
+  display: inline-flex;
+  flex: 0 100 auto;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.composer-claim > svg {
+  flex: none;
+}
+
+/* The messages that wait over the composer: the scheduled turns' bar, idle because they wait for the person */
+.chat-waiting-icon {
+  flex: none;
+  color: var(--idle);
+}
+
+.chat-waiting-see {
+  flex: none;
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.chat-waiting-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 2px 6px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.chat-waiting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 6px;
+  font-size: var(--fs-small);
+}
+
+.chat-waiting-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-waiting-from {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* "· miembro" is one word: it never breaks, and the name before it gives way instead */
+.chat-waiting-from > .member-word {
+  flex: none;
+  white-space: nowrap;
+}
+
+.chat-waiting-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-weight: var(--fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-waiting-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Its whole words: the person decides on them. The fold over the composer cuts them at two lines,
+   with "Ver todo" under them; the phone's sheet shows every line */
+.chat-waiting-text {
+  margin: 0;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-waiting-text.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.chat-waiting-more {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
+  font-size: var(--fs-small);
+}
+
+.chat-waiting-rule {
+  margin: 4px 6px 0;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+}
+
+.chat-waiting-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* A phone has no pointer to open the whole name with, so the sheet wraps it instead of cutting it */
+.chat-waiting-sheet .chat-waiting-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.chat-waiting-sheet .chat-waiting-list {
+  max-height: none;
+  padding: 0;
+  border-top: 0;
+}
+
+@media (pointer: coarse) {
+  .chat-waiting-link {
+    min-height: 44px;
   }
 }

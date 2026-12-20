@@ -11,7 +11,8 @@ import type { MenuItem } from '@claudio/ui/components/controls/Menu';
 import { BrandMark } from '@claudio/ui/components/icons';
 import { NotificationBell } from '../Notifications';
 import { ProjectSelector } from '../ProjectSelector';
-import { ServerSelector } from '../ServerSelector';
+import { useDevicesChoice } from '../../lib/devices-choice';
+import { DeviceSwitcher } from '../devices/DeviceSwitcher';
 import { SplitButton } from '@claudio/ui/components/SplitButton';
 import { LiveChip } from './live';
 import { TeamCrumbs } from './TeamCrumbs';
@@ -40,6 +41,8 @@ export function TopBar({
 }) {
   const { t } = useTranslation(['components', 'home']);
   const { project } = useProjectScope();
+  // A list of every device belongs to no project: a project is one device's (docs/devices-ui.md)
+  const everyDevice = useDevicesChoice().all;
   // A project's page reads "Projects / <name> / <tab>", as every project tab of the reference does.
   // A tab its modules hide lands on Summary, so the crumb may name it for a moment before that
   const projectTab = pathname === '/' && project ? (asProjectView(new URLSearchParams(search).get('view')) ?? 'summary') : null;
@@ -55,12 +58,16 @@ export function TopBar({
       </NavLink>
       {/* The scope is the crumb's root: every page below it is about that project */}
       <div className="crumbs">
-        {/* Before the project's: the server is the widest scope. It draws its own separator, and nothing at all while Servers is off */}
-        <ServerSelector />
-        <ProjectSelector />
-        <span className="crumb-sep" aria-hidden>
-          /
-        </span>
+        {/* The device first (decision 2.1 A): which machine the page writes to. It draws its own separator */}
+        <DeviceSwitcher />
+        {!everyDevice && (
+          <>
+            <ProjectSelector />
+            <span className="crumb-sep" aria-hidden>
+              /
+            </span>
+          </>
+        )}
         {projectTab && project ? (
           <>
             <Link to="/projects" className="crumb-page muted ellipsis">

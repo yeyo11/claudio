@@ -201,3 +201,45 @@ test("a chat's token cannot approve or reject a memory proposal, and the person'
     await secured.shutdown();
   }
 });
+
+test('a decision is written with its structure, binds at once outside a shared project, and an approved reversal supersedes it', async () => {
+  const project = await importProject('Decisions', ['memory']);
+  const url = `/api/projects/${project.id}/journal`;
+  const first = await app.inject({
+    method: 'POST',
+    url,
+    ...json({ kind: 'decision', title: 'Columns stay fixed', decided: 'Five columns', context: 'The flow reads them', rejected: [{ option: 'Custom columns', why: 'the flow' }] }),
+  });
+  assert.equal(first.statusCode, 201, first.body);
+  const decision = first.json<JournalEntry>();
+  assert.equal(decision.status, 'approved');
+  assert.equal(decision.sharedId, null);
+  assert.equal(decision.approvalsNeeded, 0);
+  assert.deepEqual(decision.decision?.rejected, [{ option: 'Custom columns', why: 'the flow' }]);
+  assert.equal(decision.text, 'Columns stay fixed\n\nDecided: Five columns\n\nContext: The flow reads them\n\nRejected:\n- Custom columns: the flow');
+  // Nothing to approve in a project that is not shared
+  const approve = await app.inject({ method: 'POST', url: `/api/journal/${decision.id}/approve` });
+  assert.equal(approve.statusCode, 409, approve.body);
+  assert.equal(approve.json<{ code: string }>().code, 'not-shared');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/journal/nope/approve' })).statusCode, 404);
+  // Nor to withdraw
+  const withdraw = await app.inject({ method: 'POST', url: `/api/journal/${decision.id}/withdraw` });
+  assert.equal(withdraw.statusCode, 409, withdraw.body);
+  assert.equal(withdraw.json<{ code: string }>().code, 'not-shared');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/journal/nope/withdraw' })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url, ...json({ kind: 'note', text: 'x', title: 'No' }) })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url, ...json({ kind: 'decision', title: 'Nothing decided' }) })).statusCode, 400);
+
+  const reversal = await app.inject({ method: 'POST', url, ...json({ kind: 'decision', text: 'Columns are the team to choose', supersedes: decision.id }) });
+  assert.equal(reversal.statusCode, 201, reversal.body);
+  const page = (await app.inject(url)).json<JournalPage>();
+  const old = page.entries.find((e) => e.id === decision.id);
+  assert.equal(old?.status, 'superseded');
+  assert.deepEqual(old.decision?.supersededBy, [reversal.json<JournalEntry>().id]);
+  // The memory search finds both, the superseded one marked and ranked below what holds
+  const found = (await app.inject(`/api/projects/${project.id}/memory/search?q=columns`)).json<{ hits: Array<{ ref: string; status?: string }> }>();
+  assert.deepEqual(
+    found.hits.filter((h) => h.ref.startsWith('journal:')).map((h) => h.status),
+    ['approved', 'superseded'],
+  );
+});

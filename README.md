@@ -58,8 +58,6 @@ If Claudio is useful to you, a star helps other Claude Code users find it.
   verified and offered as a pull request, on the graph engine or as one Claude Code workflow.
 - **Several accounts, rotated.** Each Claude account signed in once; work moves to the one with
   quota left before a limit, and waits for the reset only when none has any.
-- **Collaborators.** Share a project with your team, read only, peer to peer over
-  [iroh](https://iroh.computer), with no server of ours. Off until you turn it on.
 - **Guards and a review gate.** Hooks that hold even in `bypassPermissions` (no push, no
   `--no-verify`, no secrets written), and reviewers that can stop an orchestration before it is done.
 - **The assistant.** A global chat that knows Claudio and changes things only when you allow each
@@ -83,7 +81,7 @@ The long version, with the screens, is [docs/features.md](docs/features.md).
 <td width="50%"><img src="docs/media/orchestration.gif" alt="An orchestration followed as steps: two tasks of a stage running side by side, then integration, verification and the pull request" width="100%"></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/media/collaborators.png" alt="The Collaborators page: a group with its members, each with a name and a label, and the projects shared with it" width="100%"></td>
+<td width="50%"><img src="docs/media/schedules.png" alt="The Schedules page: a nightly dependency audit with its cron expression in words, and its run history with a skipped slot tagged Overlapped" width="100%"></td>
 <td width="50%"><img src="docs/media/home-light.png" alt="The same dashboard in the light theme" width="100%"></td>
 </tr>
 </table>
@@ -162,7 +160,7 @@ The interactive API reference is at `/docs` on the same port, and the OpenAPI 3.
 | [Securing an install](docs/securing.md) | Authentication, the host allowlist, guards, the proxy |
 | [Desktop app](docs/desktop.md) | Installing, the tray, updates and building from source |
 | [On a phone](docs/pwa.md) | Installing the web app and Web Push |
-| [Accounts](docs/accounts.md) · [Orchestrations](docs/orchestrations.md) · [Team and flow](docs/team-and-flow.md) · [Collaborators](docs/collaborators.md) · [Guards](docs/guards.md) | The main features, one page each |
+| [Accounts](docs/accounts.md) · [Orchestrations](docs/orchestrations.md) · [Team and flow](docs/team-and-flow.md) · [Guards](docs/guards.md) | The main features, one page each |
 | [Known limitations](docs/known-limitations.md) | What it does not do, and why |
 | [Where the project stands](docs/status.md) · [Roadmap](ROADMAP.md) | What is built, what is open, what was refused |
 | [Developing Claudio](docs/development.md) | Local development, the browser suite, the media, the monorepo |

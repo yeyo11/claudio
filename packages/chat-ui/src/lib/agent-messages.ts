@@ -1,4 +1,5 @@
 import { entryText, readSystemMessage, SCHEDULE_CANCEL_PROMPT, type SystemMessage, type TranscriptEntry } from '@claudio/shared';
+import { readMeshEnvelope } from './mesh-messages';
 
 /*
  * Which rendering a user-role entry takes when it was not typed by the person in the chat's composer
@@ -91,7 +92,13 @@ export type AgentEntry =
   /** A person's hint: their own words, which Claudio framed */
   | { kind: 'hint'; words: string }
   /** Something Claudio, or its Supervisor, wrote: a system row, never a bubble */
-  | { kind: 'system'; message: SystemMessage | null; text: string };
+  | { kind: 'system'; message: SystemMessage | null; text: string }
+  /**
+   * A message from an agent of another device or person, delivered by Claudio under its id (the line's
+   * uuid): who sent it is the page's to say from Claudio's record; `body` is the envelope's words, for
+   * when the record is not at hand
+   */
+  | { kind: 'mesh'; id: string; body: string };
 
 const unindent = (text: string): string =>
   text
@@ -135,6 +142,9 @@ export function readAgentEntry(entry: TranscriptEntry): AgentEntry | null {
     if (origin.plugin === BRIDGE_PLUGIN) return { kind: 'system', message: null, text: said };
     return { kind: 'from-plugin', plugin: origin.plugin, ...readHarnessNotes(said) };
   }
+  // Claudio's envelope, never something the person typed: drawn as a card even before its record loads
+  const mesh = origin ? null : readMeshEnvelope(text);
+  if (mesh) return { kind: 'mesh', id: entry.uuid, body: mesh.body };
   const system = readSystemMessage(text);
   if (!system) return null;
   if (system.kind === 'hint' || system.kind === 'orchestration-hint') return { kind: 'hint', words: system.words };

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-18T20:00:00Z
-updated_at: 2026-11-16T23:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - updates
     - docker
@@ -36,8 +36,8 @@ the plans are [plans/container-polish.md](plans/container-polish.md) and
 | Who may ask | an owner token or OIDC actor | the same, and the shell's per-launch desktop credential, for the four update writes only |
 | The shell's own update | new image: host commands | AppImage swap, or the `.deb` through [the update unit](#the-desktop-app-package-the-update-unit-and-restart) |
 
-**The same tarball serves both.** The container runs `api.mjs`; the desktop runs `server.mjs`. Both
-native modules (`node-pty`, `@number0/iroh`) are N-API prebuilds, so a bundle built in the image's
+**The same tarball serves both.** The container runs `api.mjs`; the desktop runs `server.mjs`. Its
+native module, `node-pty`, is an N-API prebuild, so a bundle built in the image's
 build stage loads on Electron's Node. That is why the desktop checks `minShell`, not `nodeAbi`.
 
 The state machine is one pure module, `packages/core/src/launcher/machine.ts`, with spawning, health
@@ -243,10 +243,10 @@ each Home widget. Skew protection (D6) has four parts:
   names and regular files whose real path stays inside that folder qualify. After a `.deb` upgrade the
   previous build was the base payload and no longer exists, so there the clean 404 and the offer to
   reload are what remain.
-- **A remote's version is not this page's.** In another server's pages the feed comes from that
-  remote through the gateway, so its `stream.hello` is not compared with the page's build: a reload
-  would bring back the hub's same build. A remote on a newer release is told by its own notice
-  ([servers.md](servers.md#a-remote-on-a-newer-claudio)).
+- **Another device's version is not this page's.** On another device's pages the feed comes from
+  that device through the gateway, so its `stream.hello` is not compared with the page's build: a
+  reload would bring back this device's same build. A device on a newer release is told by its own
+  notice ([mesh-devices.md](mesh-devices.md#the-version-range)).
 - **The page recognises the failure.** `CHUNK_ERROR` (`apps/web/src/lib/reload.ts`) knows "is not a
   valid JavaScript MIME type", and "Load failed" counts only when the same message mentions `import`
   or `/assets/`, because WebKit uses it for any failed fetch. A bare "Load failed" from an
@@ -290,8 +290,8 @@ A server that cannot be reached at all is a different case, with its own screen:
   as `node`.
 - **`minImage`.** Each bundle declares the oldest image it runs on. CI computes `imageInputs`, a sha256
   over what only a new image can change (the runtime stage of the Dockerfile, the entrypoint and
-  healthcheck, the launcher and guard, the keys, the Node ABI, and the `node-pty` and `@number0/iroh`
-  versions); if it equals the previous release's, `minImage` is inherited. When the newest release
+  healthcheck, the launcher and guard, the keys, the Node ABI, and the `node-pty`
+  version); if it equals the previous release's, `minImage` is inherited. When the newest release
   needs a newer image the card says so and shows the host commands.
 - **The image still wins.** A `docker pull` or `helm upgrade` to a newer image beats an older overlay
   by the version rule: only bundles newer than the image and the running version are booted.

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-08T14:36:12.21521472Z
-updated_at: 2026-11-13T15:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - plan
     - servers
@@ -8,14 +8,21 @@ tags:
     - security
     - architecture
     - design
+    - superseded
 ---
 # Plan: Servers — one Claudio drives the others
+
+> **Superseded** by [people-projects-mesh.md](people-projects-mesh.md) (2026-12-20). The feature was
+> built (#99, #105) and then removed completely, with no migration: the code, the routes, the page,
+> the selector and the specs are gone ([decisions/remove-servers.md](../decisions/remove-servers.md)).
+> The person's devices over the mesh replace it; this plan stays as history, and its lessons (D2, D3,
+> D7) live on in the device gateway ([mesh-devices.md](../mesh-devices.md)).
 
 Status: **landed** in #99 (the engine, orchestration A and its follow-ups, merged 2026-11-09) and #105
 (orchestration B, §12: the UI, the five engine gaps E1-E5, the two flaky workflow tests and the docs,
 merged 2026-11-09), both released in 0.15.0; what is still open is in [§12.4](#124-outcome). Was:
 "built, waiting to merge and release". The engine and the UI as
-built are [servers.md](../servers.md); what each task of A delivered is in [Outcome](#10-outcome).
+built were described in `docs/servers.md`, removed with them; what each task of A delivered is in [Outcome](#10-outcome).
 Requirements gathered from the owner, prior art and pitfalls researched, design validated by the
 owner on 2026-11-08; the UI design is settled in §12.1.
 
@@ -430,7 +437,7 @@ the result (a certificate generator for `lan-tls` is expected: prefer a maintain
 ## 10. Outcome
 
 Orchestration A (graph `claudio-servers-engine`), as reported by each task on 2026-11-08. Nothing is
-pushed; the branches merge into one. The engine as it exists is [servers.md](../servers.md).
+pushed; the branches merge into one. The engine as it existed was described in `docs/servers.md`, removed with it.
 
 | Task | Result |
 | --- | --- |
@@ -660,7 +667,7 @@ classes e2e specs select.
 ### 12.4 Outcome
 
 Orchestration B (graph `claudio-servers-complete`), as reported by each task on 2026-11-09. Nothing
-is pushed; the branches merge into one. The UI as built is [servers.md](../servers.md#the-ui) and
+is pushed; the branches merge into one. The UI as built was described in `docs/servers.md` (removed) and
 [ui.md](../ui.md); this table says what each task delivered and where it deviated.
 
 | Task | Result |
@@ -717,5 +724,5 @@ is pushed; the branches merge into one. The UI as built is [servers.md](../serve
 ## Related
 
 [[lan-access.md]] · [[plans/lan-access.md]] · [[security-model.md]] · [[securing.md]] ·
-[[api-wire.md]] · [[collaborators.md]] · [[tunnel.md]] · [[accounts.md]] · [[desktop.md]] ·
-[[pwa.md]]
+[[api-wire.md]] · [[plans/collaborators.md]] · [[tunnel.md]] · [[accounts.md]] · [[desktop.md]] ·
+[[pwa.md]] · [[plans/people-projects-mesh.md]] · [[decisions/remove-servers.md]]

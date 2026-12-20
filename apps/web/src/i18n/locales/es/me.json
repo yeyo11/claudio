@@ -1,0 +1,359 @@
+{
+  "nav": "Tú",
+  "unavailable": "no disponible",
+  "devicesCount_one": "{{n}} dispositivo",
+  "devicesCount_other": "{{n}} dispositivos",
+  "title": "Tú",
+  "subtitle": "Quién eres en Claudio, tus dispositivos y lo que te sigue de uno a otro.",
+  "starting": "Conectando con tus dispositivos…",
+  "cancel": "Cancelar",
+  "waitingSignature": "Esperando tu confirmación…",
+  "off": {
+    "title": "Tus dispositivos no están disponibles",
+    "short": {
+      "no-binary": "falta el programa claudio-mesh",
+      "vault-unsealed": "el almacén no tiene clave",
+      "kept-dying": "el servicio se ha detenido varias veces",
+      "unsafe-socket-dir": "su carpeta no es privada",
+      "stopped": "apagado en este Claudio"
+    },
+    "reason": {
+      "no-binary": "Este dispositivo no tiene el programa <mono>claudio-mesh</mono>, que une tus dispositivos. Mientras tanto, solo trabajas en este.",
+      "vault-unsealed": "El almacén de Claudio en este dispositivo no tiene clave, así que las claves de tus dispositivos quedarían sin cifrar. Mientras tanto, solo trabajas en este.",
+      "kept-dying": "El servicio que une tus dispositivos se ha detenido varias veces seguidas y Claudio ha dejado de arrancarlo.",
+      "unsafe-socket-dir": "La carpeta por la que Claudio habla con el servicio no es privada de este usuario, así que Claudio no lo ha arrancado.",
+      "stopped": "Vincular dispositivos está apagado en este Claudio, como en un servidor que arranca sin ello."
+    },
+    "remedy": {
+      "no-binary": "Instala Claudio con el paquete completo, que trae el programa, y vuelve a comprobarlo.",
+      "vault-unsealed": "Dale una clave al almacén (CLAUDIO_SECRET_KEY, o el archivo secret.key en la carpeta de datos) y vuelve a arrancar Claudio.",
+      "kept-dying": "Vuelve a comprobarlo; si sigue deteniéndose, el registro de Claudio dice por qué.",
+      "unsafe-socket-dir": "Haz que la carpeta sea privada de este usuario, o libera XDG_RUNTIME_DIR, y vuelve a comprobarlo.",
+      "stopped": "El resto de Claudio funciona igual: solo faltan tus otros dispositivos y lo que compartes."
+    },
+    "checkAgain": "Volver a comprobar"
+  },
+  "lost": {
+    "keys-missing": {
+      "title": "Faltan las claves de este dispositivo",
+      "body": "El almacén de Claudio ya no guarda las claves de este dispositivo, así que no puede volver a ser él mismo. Recupérate con tu archivo de recuperación o empieza de nuevo."
+    },
+    "revoked": {
+      "title": "Este dispositivo se ha revocado",
+      "body": "Ninguno de tus dispositivos lo admite ya. Para volver a usarlo con ellos, vincúlalo desde uno de ellos como dispositivo nuevo."
+    }
+  },
+  "start": {
+    "title": "Tú y tus dispositivos",
+    "body": "Créate en este Claudio para vincularle tus otros dispositivos, o únete al que ya tienes en otro Claudio.",
+    "create": "Crearme aquí",
+    "join": "Vincular a mi otro Claudio",
+    "recover": "Recuperar con un archivo"
+  },
+  "create": {
+    "title": "Crearme aquí",
+    "body": "Este dispositivo pasa a ser el primero tuyo y guarda tu clave personal.",
+    "personName": "Tu nombre",
+    "deviceName": "Nombre de este dispositivo",
+    "deviceHint": "Así lo llamarán tus otros dispositivos.",
+    "confirm": "Crear",
+    "failed": "No se ha podido crearte"
+  },
+  "join": {
+    "title": "Vincular a mi otro Claudio",
+    "deviceName": "Nombre de este dispositivo",
+    "code": "Código de tu otro Claudio",
+    "codeHint": "En un dispositivo que ya es tuyo, elige «Vincular un dispositivo» y copia su código.",
+    "confirm": "Vincular",
+    "failed": "No se ha podido llegar a tu otro Claudio"
+  },
+  "recover": {
+    "title": "Recuperar con un archivo",
+    "file": "Archivo de recuperación",
+    "fileHint": "El claudio-recovery.json que guardaste.",
+    "confirm": "Recuperar",
+    "done": "Has vuelto a este dispositivo",
+    "failed": "No se ha podido recuperar"
+  },
+  "enrolling": {
+    "body": "Escribe este código en tu otro dispositivo, en el diálogo que lo pide:",
+    "codeLabel": "Código {{code}}",
+    "waiting": "Esperando a que lo apruebes allí.",
+    "failed": "Este dispositivo no se ha vinculado"
+  },
+  "link": {
+    "open": "Vincular un dispositivo",
+    "title": "Vincular un dispositivo",
+    "body": "En el otro dispositivo, abre Claudio y elige «Vincular a mi otro Claudio». Escanea este código o pégalo allí.",
+    "qrLabel": "Código para vincular un dispositivo nuevo",
+    "copy": "Copiar el código",
+    "expires": "Caduca en {{time}}",
+    "expired": "Caducado",
+    "waiting": "Esperando a que el otro dispositivo pida vincularse.",
+    "expiredHint": "La ventana se ha cerrado: ábrela otra vez para vincular el dispositivo.",
+    "again": "Abrir otra vez",
+    "closeWindow": "Cerrar la ventana",
+    "openFailed": "No se ha podido abrir la ventana"
+  },
+  "approve": {
+    "title": "Aprobar a {{name}} · paso {{step}} de {{of}}",
+    "wants": "{{name}} quiere vincularse",
+    "from": "desde {{address}}",
+    "expires": "caduca en {{time}}",
+    "expired": "caducada",
+    "open": "Aprobar",
+    "typeCode": "Escribe el código de 6 cifras que muestra {{name}}.",
+    "code": "Código",
+    "digit": "Cifra {{n}} de {{of}}",
+    "wrongCode_one": "No coincide. Te queda {{n}} intento.",
+    "wrongCode_other": "No coincide. Te quedan {{n}} intentos.",
+    "refused": "Código incorrecto tres veces: se ha rechazado la petición.",
+    "withKey": "Puede vincular y revocar dispositivos",
+    "withKeyHint": "Le das tu clave personal. Sin ella, usa tus cosas pero no gestiona dispositivos.",
+    "withKeyChosen": "{{name}} recibe también tu clave personal.",
+    "deny": "Rechazar",
+    "next": "Siguiente",
+    "back": "Atrás",
+    "approve": "Aprobar",
+    "takesIntro": "Qué se lleva {{name}} de tus otros dispositivos.",
+    "tools": "Plugins y servidores MCP",
+    "fromHere_one": "{{n}} de {{device}}",
+    "fromHere_other": "{{n}} de {{device}}",
+    "settings": "Ajustes de Claude Code y de Claudio",
+    "secrets": "Secretos",
+    "secretsHint": "Se activan uno a uno en {{name}}; los valores viajan cifrados.",
+    "notTakes": "Todavía no",
+    "changeLater": "{{name}} empieza con lo que elijas aquí; luego lo cambias en su página «Tú».",
+    "done": "{{name}} ya es uno de tus dispositivos",
+    "failed": "No se ha podido aprobar el dispositivo"
+  },
+  "devices": {
+    "title": "Dispositivos",
+    "this": "Este dispositivo",
+    "on": "En línea",
+    "onRtt": "En línea · {{ms}} ms",
+    "off": "Apagado",
+    "offSeen": "Apagado · visto {{when}}",
+    "updateIt": "Necesita actualizarse",
+    "updateThis": "Actualiza este Claudio para abrirlo",
+    "holdsKey": "Tiene tu clave personal",
+    "linked": "Vinculado el {{when}}",
+    "more": "Más acciones de {{name}}",
+    "rename": "Cambiar el nombre",
+    "revoke": "Revocar",
+    "revokedFold": "Revocados · {{n}}",
+    "revokedOn": "Revocado el {{when}}",
+    "revokedOnWhy": "Revocado el {{when}} · «{{reason}}»",
+    "forget": "Eliminar {{name}}",
+    "forgetTitle": "¿Eliminar {{name}} de la lista?",
+    "forgetBody": "Desaparece para siempre de la lista de este dispositivo. Su revocación firmada sigue en tu cadena: ninguno de tus dispositivos lo volverá a admitir.",
+    "forgetConfirm": "Eliminar",
+    "forgotten": "Se ha eliminado {{name}} de la lista",
+    "forgetFailed": "No se ha podido eliminar",
+    "failed": "No se han podido leer tus dispositivos"
+  },
+  "rename": {
+    "title": "Cambiar el nombre de {{name}}",
+    "name": "Nombre",
+    "hint": "Todos tus dispositivos ven el nombre nuevo.",
+    "confirm": "Cambiar el nombre",
+    "done": "Ahora se llama {{name}}",
+    "failed": "No se ha podido cambiar el nombre"
+  },
+  "revoke": {
+    "title": "Revocar {{name}}",
+    "body": "Ninguno de tus dispositivos volverá a admitir a {{name}}. No se puede deshacer: para usarlo otra vez, lo vincularás como dispositivo nuevo.",
+    "reason": "Motivo",
+    "reasonHint": "Opcional; se guarda con la revocación, como «la perdí en el tren».",
+    "confirm": "Revocar",
+    "done": "Se ha revocado {{name}}",
+    "failed": "No se ha podido revocar"
+  },
+  "profile": {
+    "title": "Lo que te sigue a {{device}}",
+    "kindFrom": "{{kind}} · de {{device}}",
+    "kind": {
+      "plugin": "Plugin",
+      "marketplace": "Marketplace",
+      "mcp": "Servidor MCP",
+      "file": "Archivo de usuario",
+      "settings": "Ajuste de Claude Code",
+      "claudio": "Ajuste de Claudio",
+      "signin": "Inicio de sesión",
+      "secret": "Secreto"
+    },
+    "kindPlural": {
+      "plugin": "los plugins",
+      "marketplace": "los marketplaces",
+      "mcp": "los servidores MCP",
+      "file": "los archivos de usuario",
+      "settings": "los ajustes de Claude Code",
+      "claudio": "los ajustes de Claudio",
+      "signin": "los inicios de sesión",
+      "secret": "los secretos"
+    },
+    "outcome": {
+      "applied": "Aplicado",
+      "unchanged": "Sin cambios",
+      "switched-off": "Apagado aquí",
+      "not-installed": "No instalado aquí",
+      "hook-missing": "Sin sus hooks",
+      "needs-confirmation": "Por confirmar",
+      "needs-secret": "Necesita un secreto",
+      "canary-failed": "Retenido",
+      "canary-pending": "En comprobación",
+      "refused": "Rechazado",
+      "failed": "Ha fallado",
+      "none": "Sin aplicar todavía"
+    },
+    "blocked": "La comprobación del CLI retiene {{kind}} aquí hasta que pase.",
+    "noKey": "Lo que te sigue aún no ha llegado a este dispositivo: llega en cuanto otro de tus dispositivos lo comparta con él.",
+    "empty": "Nada todavía: lo que instales o cambies en Claude Code te seguirá.",
+    "more": "{{n}} más",
+    "failed": "No se ha podido leer lo que te sigue"
+  },
+  "person": {
+    "label": "Tú",
+    "holdsKey": "Este dispositivo tiene tu clave personal",
+    "keyElsewhere": "Tu clave personal está en {{devices}}: vincula y revoca dispositivos, y crea el archivo de recuperación, desde allí.",
+    "keyNowhere": "Ninguno de tus dispositivos tiene aquí tu clave personal: recupérala con tu archivo de recuperación."
+  },
+  "recovery": {
+    "title": "Recuperación",
+    "body": "Si pierdes todos tus dispositivos, el archivo de recuperación es la única forma de volver a ser tú.",
+    "create": "Crear archivo de recuperación",
+    "needsKey": "Se crea desde un dispositivo que tenga tu clave personal.",
+    "dialogTitle": "Guarda tu archivo de recuperación",
+    "why": "Si pierdes todos tus dispositivos, es la única forma de volver a ser tú. Guárdalo fuera de este ordenador, con tus papeles importantes.",
+    "passphrase": "Frase de paso",
+    "passphraseHint": "Al menos {{n}} caracteres. Claudio no la guarda.",
+    "later": "Ahora no",
+    "download": "Descargar el archivo",
+    "done": "Se ha descargado el archivo de recuperación",
+    "failed": "No se ha podido crear el archivo"
+  },
+  "sign": {
+    "title": "Confirmar con tu clave personal",
+    "withKey": "Se firma con tu clave personal, en este dispositivo.",
+    "expires": "Caduca en {{time}}",
+    "expired": "Caducada: no se ha firmado nada",
+    "more_one": "espera {{n}} más",
+    "more_other": "esperan {{n}} más",
+    "deny": "Rechazar",
+    "failed": "No se ha podido confirmar la firma",
+    "other": "Otra firma, de una versión posterior de Claudio:",
+    "confirm": {
+      "enrol": "Vincular",
+      "revoke": "Revocar",
+      "rename": "Cambiar el nombre",
+      "recovery": "Crear el archivo",
+      "sign": "Firmar"
+    },
+    "enrol": {
+      "what": "Vincular <name>{{name}}</name> como uno de tus dispositivos.",
+      "withKey": "Recibe también tu clave personal: podrá vincular y revocar dispositivos.",
+      "withoutKey": "Sin tu clave personal: usa tus cosas pero no gestiona dispositivos.",
+      "replaces": "Sustituye a <name>{{name}}</name>, que queda revocado."
+    },
+    "revoke": {
+      "what": "Revocar <name>{{name}}</name>.",
+      "final": "Ninguno de tus dispositivos lo volverá a admitir. No se puede deshacer.",
+      "reason": "Motivo: «{{reason}}»"
+    },
+    "rename": {
+      "what": "Cambiar el nombre de <name>{{from}}</name> a <name>{{to}}</name>.",
+      "everywhere": "Todos tus dispositivos ven el nombre nuevo."
+    },
+    "recovery": {
+      "what": "Sacar tu clave personal en un archivo de recuperación, cifrado con la frase de paso que has escrito.",
+      "keep": "Quien tenga el archivo y la frase de paso puede ser tú: guárdalos por separado."
+    },
+    "projectCreate": {
+      "what": "Crear el proyecto compartido <name>{{name}}</name>, contigo como propietario.",
+      "remote": "Su repositorio: <mono>{{remote}}</mono>"
+    },
+    "projectInvite": {
+      "what": "Invitar a <name>{{name}}</name> al proyecto compartido <name>{{project}}</name>.",
+      "member": "Como miembro: puede crear y cambiar elementos.",
+      "viewer": "Como lector: solo puede leer.",
+      "person": "Su persona: <mono>{{id}}</mono>…"
+    },
+    "projectOwner": {
+      "what": "Cambiar los miembros o las reglas del proyecto compartido <name>{{project}}</name>:"
+    }
+  },
+  "errors": {
+    "unavailable": "Tus dispositivos no están disponibles ahora.",
+    "not-enrolled": "Este dispositivo aún no es uno de los tuyos.",
+    "no-person-key": "Este dispositivo no tiene tu clave personal.",
+    "no-profile-key": "Lo que te sigue aún no ha llegado a este dispositivo.",
+    "bad-state": "Este dispositivo ya tiene una persona.",
+    "device-offline": "Ese dispositivo está apagado.",
+    "enrol-failed": "No se ha podido vincular el dispositivo.",
+    "enrol-unreachable": "No se ha podido llegar a tu otro Claudio: comprueba que está encendido y con la ventana abierta.",
+    "wrong-code": "El código no coincide.",
+    "wrong-passphrase": "La frase de paso no abre este archivo.",
+    "bad-file": "Esto no es un archivo de recuperación.",
+    "no-such-device": "Ese dispositivo ya no está en tu lista.",
+    "no-such-request": "La petición ya no está: ha caducado o se ha rechazado.",
+    "no-such-signature": "Esa firma ya no espera.",
+    "not-revoked": "Revoca el dispositivo antes de eliminarlo.",
+    "signature-denied": "Has rechazado la firma: no ha cambiado nada.",
+    "signature-expired": "Nadie ha confirmado la firma a tiempo: no ha cambiado nada.",
+    "signature-failed": "La firma ha fallado: no ha cambiado nada.",
+    "wrong-wrap-key": "El almacén de este dispositivo no puede abrir tu clave personal.",
+    "too-many-pending": "Ya esperan demasiadas firmas: respóndelas antes.",
+    "timeout": "Tus dispositivos han tardado demasiado en responder."
+  },
+  "wake": {
+    "title": "Quién despierta a mis agentes",
+    "body": "Un mensaje del agente de otro miembro empieza un turno en tu chat solo cuando esto lo permite; si no, espera en el chat.",
+    "loading": "Cargando…",
+    "rowLabel": "{{project}}: {{rule}}. Cambiar",
+    "editTitle": "Despertar a mis agentes en {{project}}",
+    "who": "Quién puede despertar a mis agentes",
+    "mode": {
+      "off": "Nadie",
+      "members": "Los miembros",
+      "listed": "Algunas personas"
+    },
+    "people": "Personas que pueden despertarlos",
+    "noMembers": "Todavía no hay más miembros.",
+    "dailyCap": "Despertares al día",
+    "dailyCapHint": "Después, esperan a mañana",
+    "interval": "Entre dos despertares, al menos",
+    "intervalHint": "En minutos",
+    "intervalLabel": "Minutos entre dos despertares, al menos",
+    "quotaGuard": "No despertar con la cuota por encima de {{percent}}",
+    "allowBypass": "Permitir en chats con <mono>bypassPermissions</mono>",
+    "save": "Guardar",
+    "saving": "Guardando…",
+    "failed": "No se ha guardado la regla",
+    "summary": {
+      "off": "Nadie",
+      "members": "Los miembros",
+      "nobodyListed": "Nadie elegido",
+      "perDay": "{{n}} al día",
+      "andMore_one": "{{name}} y {{n}} más",
+      "andMore_other": "{{name}} y {{n}} más"
+    },
+    "failedBody": "Algo ha fallado. Vuelve a intentarlo en un momento."
+  },
+  "advanced": {
+    "title": "Avanzado",
+    "relay": "Relé",
+    "inUse": "En uso:",
+    "token": "Token de acceso del relé",
+    "tokenHint": "Solo para un relé propio. Se guarda cifrado en este dispositivo.",
+    "tokenKept": "Guardado y cifrado. Claudio no vuelve a mostrarlo.",
+    "save": "Guardar cambios",
+    "forget": "Olvidar token",
+    "saved": "Relé guardado; la malla se reinicia",
+    "forgotten": "Token olvidado",
+    "failed": "No se ha podido guardar el relé",
+    "loadFailed": "No se han podido leer los ajustes del relé",
+    "saving": "Guardando…",
+    "forgetting": "Olvidando…",
+    "tokenNeedsKey": "Necesita una clave en el almacén (CLAUDIO_SECRET_KEY): sin ella el token se guardaría sin cifrar."
+  }
+}

@@ -26,6 +26,7 @@ const item = (): WorkItem => ({
   priority: 'medium',
   labels: [],
   assignee: null,
+  assignees: [],
   epicId: null,
   milestoneId: null,
   acceptanceCriteria: [],

@@ -7,6 +7,7 @@ import type { WorkItemService } from '../work-items.ts';
 import { trackerAdapter } from './adapters.ts';
 import { TrackerError, type TrackerAccess } from './import.ts';
 import { trackerHost } from './links.ts';
+import { keyInScope, type TrackerAsk } from './mesh-sync.ts';
 import type { ClosedIssue, TrackerAdapter } from './tracker.ts';
 
 // Telling the tracker what happened to the work (docs/plans/code-hosts.md, phase 5, "Status
@@ -28,6 +29,8 @@ export interface MergedNotice {
    * since still is.
    */
   closed: ClosedIssue[] | null;
+  /** The change request's number, which a sync owner on another device reads back from the host */
+  number?: number | null;
 }
 
 /** What the merge's sync found that the change request's own row should show. */
@@ -47,6 +50,24 @@ export interface TrackerSyncDeps {
   project: (projectId: string) => { path: string; tracker: ProjectTrackerSettings | null } | null;
   /** Where every write passes: refuses a tracker that is turned off before the host is touched */
   access: (projectPath: string, tracker: TrackerId) => Promise<TrackerAccess>;
+  /**
+   * Where a shared project's tracker is written from (docs/mesh-trackers.md); null for a project that
+   * is not shared, whose sync is today's. Absent where no project is shared.
+   */
+  shared?: (projectId: string) => SharedTrackerRoute | null;
+}
+
+/** How a shared project's tracker writes are routed from this device */
+export interface SharedTrackerRoute {
+  /** This device owns the sync of the project's tracker: it writes, as today */
+  here: boolean;
+  /** Hands what this device does not write to the sync owner, through the project's log */
+  ask(itemId: string, ask: Omit<TrackerAsk, 'id' | 'atMs'>): Promise<void>;
+  /**
+   * As the owner, whether another member's act may spend a tracker call now (their budget and the
+   * item's), recording who asked; `person` is null for this device's own person, who is not budgeted.
+   */
+  admit(itemId: string, person: string | null, what: string): boolean;
 }
 
 /** The readiness a project's host answered with when it could not be reached, in the reasons a screen words. */
@@ -82,6 +103,14 @@ export class TrackerSyncService {
     if (status !== 'in_progress' && status !== 'in_review') return;
     const item = this.deps.items.find(itemId);
     if (!item) return;
+    // In a shared project only the sync owner writes; the move reaches it as an op and is synced there
+    const route = this.deps.shared?.(item.projectId) ?? null;
+    if (route && !route.here) return;
+    // Another member's move spends the owner's account: it is budgeted, so flapping columns stops there
+    if (route && !route.admit(item.id, event.actor.person ?? null, `move to ${status}`)) {
+      this.refuse(item, 'rate-limited');
+      return;
+    }
     void this.syncItem(item, status, null).catch(() => {
       // runs inside someone else's event; a failure is on the issue's row
     });
@@ -96,10 +125,17 @@ export class TrackerSyncService {
     const outcome: MergedOutcome = { closedUnlinked: [] };
     try {
       const item = this.deps.items.find(notice.itemId);
-      const tracker = item ? this.deps.project(item.projectId)?.tracker : null;
-      if (!item || !tracker) return outcome;
-      await this.syncItem(item, 'done', notice);
-      if (notice.closed && trackerHost(tracker.id) === notice.host && trackerAdapter(tracker.id)) {
+      if (!item) return outcome;
+      const tracker = this.deps.project(item.projectId)?.tracker;
+      const route = this.deps.shared?.(item.projectId) ?? null;
+      if (route && !route.here) {
+        // The sync owner closes what the host did not, with today's rule, from what the host said here
+        if (item.issues?.length) await route.ask(item.id, { column: 'done', merge: { host: notice.host, number: notice.number ?? null }, issue: null });
+      } else {
+        if (!tracker) return outcome;
+        await this.syncItem(item, 'done', notice);
+      }
+      if (tracker && notice.closed && trackerHost(tracker.id) === notice.host && trackerAdapter(tracker.id)) {
         const linked = item.issues ?? [];
         outcome.closedUnlinked = notice.closed.filter((c) => !linked.some((i) => i.tracker === tracker.id && sameScope(i.scope, c.scope) && i.key === c.key)).map((c) => `${c.scope}#${c.key}`);
       }
@@ -122,6 +158,13 @@ export class TrackerSyncService {
     if (column !== 'in_progress' && column !== 'in_review' && column !== 'done') {
       throw new TrackerError(`nothing to sync while the item is in ${column}`, 409);
     }
+    const route = this.deps.shared?.(item.projectId) ?? null;
+    if (route && !route.here) {
+      if (issue.scope === null) throw new TrackerError(`Claudio does not know which repository ${key} came from, so it does not write to it`, 409, 'issue-scope-unknown');
+      // Another device syncs this shared project's tracker: it is asked, and its outcome comes back on the issue
+      await route.ask(itemId, { column, merge: null, issue: { tracker, scope: issue.scope, key } });
+      return item;
+    }
     const r = this.resolve(item.projectId, tracker);
     if (!r) throw new TrackerError('this project does not use that tracker', 409);
     if (!r.tracker.statusMap[column]) throw new TrackerError(`the project does not map ${column} to a status of its tracker`, 409);
@@ -135,6 +178,14 @@ export class TrackerSyncService {
     const after = this.deps.items.find(itemId);
     if (!after) throw new WorkItemError('work item not found', 404);
     return after;
+  }
+
+  /** Every issue of the project's tracker on the item reads `failed` with the reason, with no call made */
+  private refuse(item: WorkItem, reason: HostReason): void {
+    const tracker = this.deps.project(item.projectId)?.tracker;
+    for (const issue of item.issues ?? []) {
+      if (tracker && issue.tracker === tracker.id) this.deps.items.recordIssueSync(item.id, issue.tracker, issue.scope, issue.key, { syncState: 'failed', reason });
+    }
   }
 
   /** One attempt per issue of the item that belongs to the project's tracker. */
@@ -165,6 +216,13 @@ export class TrackerSyncService {
     // be another one, and a number alone would close the wrong issue
     if (issue.scope === null) {
       if (r.adapter.writes(column)) this.deps.items.recordIssueSync(item.id, id, null, key, { syncState: 'failed', reason: 'issue-scope-unknown' });
+      return;
+    }
+    // A shared item's links are any member's to write, but the owner's credentials only go to the
+    // scope it chose itself, as the adapter reaches it (a YouTrack key names its own project): a link
+    // anywhere else is neither read nor written from here
+    if (this.deps.shared?.(item.projectId) && (!sameScope(issue.scope, r.tracker.scope) || !keyInScope(id, r.tracker.scope, key))) {
+      if (r.adapter.writes(column)) this.deps.items.recordIssueSync(item.id, id, issue.scope, key, { syncState: 'failed', reason: 'forbidden' });
       return;
     }
     const lock = lockOf(issue);

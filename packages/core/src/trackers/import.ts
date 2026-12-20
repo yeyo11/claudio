@@ -62,6 +62,12 @@ export interface TrackerImportDeps {
   access: (projectPath: string, tracker: TrackerId) => Promise<TrackerAccess>;
   /** `issue.triage`: asked with every page and read back as marks; absent where nothing marks */
   triage?: IssueTriage;
+  /**
+   * In a shared project only the tracker's sync owner imports (docs/mesh-trackers.md): resolves when
+   * this device may, taking the sync when nobody holds it, and throws the refusal otherwise. Absent
+   * where no project is shared; it resolves at once for a project that is not.
+   */
+  importer?: (projectId: string, tracker: TrackerId) => Promise<void>;
 }
 
 interface Resolved {
@@ -134,6 +140,8 @@ export class TrackerImportService {
         throw refusal(err);
       }
     });
+    // Only once the request holds together: a malformed one never takes a shared project's sync
+    await this.deps.importer?.(projectId, r.tracker.id);
     const result: TrackerImportResult = { imported: [], skipped: [] };
     for (const key of [...new Set(normal)]) {
       if (this.deps.items.findIssue(projectId, r.tracker.id, r.tracker.scope, key)) {

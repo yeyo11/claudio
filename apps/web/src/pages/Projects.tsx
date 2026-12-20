@@ -1,7 +1,7 @@
 import type { Project, ProjectCandidate } from '@claudio/shared';
 import { FullText } from '@claudio/ui/components/FullText';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Copy, Download, Ellipsis, EyeOff, FolderOpen, FolderPlus, Pencil, Trash2, X } from 'lucide-react';
+import { ChevronRight, Copy, Download, Ellipsis, EyeOff, FolderOpen, FolderPlus, Link2, Pencil, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -24,6 +24,7 @@ import { GLOBAL_SCOPE, useListParams } from '../lib/list-params';
 import { useProjectScope } from '../lib/project-scope';
 import { NEW_PROJECT_PATH } from '../lib/work-items';
 import { shortRemote } from './projects/model';
+import { joinHref } from './sharing/codes';
 import { ModuleMarks } from './projects/parts';
 import '../insights.css';
 
@@ -421,7 +422,7 @@ function ProjectCard({ project, active, live }: { project: Project; active: bool
 const PHONE_TOOLBAR_FROM = 5;
 
 export function Projects() {
-  const { t } = useTranslation(['projects', 'work', 'common', 'config']);
+  const { t } = useTranslation(['projects', 'work', 'common', 'config', 'sharing']);
   const narrow = useMediaQuery(NARROW);
   const { data, error, isLoading } = useProjects();
   const projects = data ?? [];
@@ -456,13 +457,27 @@ export function Projects() {
         title={t('work:projects.title')}
         // A phone's header is its title and its actions (MobileProyectos); the count is the cards themselves
         subtitle={narrow ? undefined : t('page.subtitle', { count: projects.length, n: formatNumber(projects.length) })}
-        actions={newButton(!emptyShown)}
+        actions={
+          <>
+            {/* Joining a project someone shared (decision 8.4 C): beside creating one, never the primary */}
+            <Link to={joinHref()} className="btn" data-testid="projects-join">
+              <Link2 {...ICON_SM} />
+              {t('sharing:join.entry')}
+            </Link>
+            {newButton(!emptyShown)}
+          </>
+        }
         // MobileProyectos: the title and a new project, the FAB below starting a chat
         phone={{
           actions: (
-            <Link to={NEW_PROJECT_PATH} className="icon-btn" aria-label={t('work:projects.newProject')}>
-              <FolderPlus {...ICON} />
-            </Link>
+            <>
+              <Link to={joinHref()} className="icon-btn" aria-label={t('sharing:join.entry')}>
+                <Link2 {...ICON} />
+              </Link>
+              <Link to={NEW_PROJECT_PATH} className="icon-btn" aria-label={t('work:projects.newProject')}>
+                <FolderPlus {...ICON} />
+              </Link>
+            </>
           ),
         }}
       />

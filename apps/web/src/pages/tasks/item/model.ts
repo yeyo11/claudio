@@ -53,7 +53,7 @@ const isCriterion = (value: WorkItemHistoryValue): value is WorkItemHistoryCrite
 const isRelation = (value: WorkItemHistoryValue): value is WorkItemRelation =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && 'type' in value && 'item' in value;
 
-const isAssignee = (value: WorkItemHistoryValue): value is WorkItemAssignee => typeof value === 'object' && value !== null && !Array.isArray(value) && 'kind' in value;
+export const isAssignee = (value: WorkItemHistoryValue): value is WorkItemAssignee => typeof value === 'object' && value !== null && !Array.isArray(value) && 'kind' in value;
 
 const isPullRequest = (value: WorkItemHistoryValue): value is WorkItemHistoryPullRequest =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && 'phase' in value && 'conflicts' in value;
@@ -115,6 +115,9 @@ export function historyLine(entry: Pick<WorkItemHistoryEntry, 'change' | 'from' 
       return to.kind === 'role'
         ? { key: 'history.assignedRole', values: { role: to.role }, strong: 'role', icon: 'edit' }
         : { key: 'history.assignedPerson', values: {}, strong: 'person', icon: 'edit' };
+    case 'assignees':
+      // Members of a shared project, by person id: the page names every one of them
+      return Array.isArray(to) && to.length ? { key: 'history.assignedPerson', values: {}, strong: 'person', icon: 'edit' } : { key: 'history.assigneesCleared', values: {}, icon: 'edit' };
     case 'epic':
       if (isRef(to)) return { key: 'history.epic', values: { to: to.label }, strong: 'to', icon: 'edit' };
       return { key: 'history.epicRemoved', values: { from: isRef(from) ? from.label : '' }, strong: 'from', icon: 'edit' };

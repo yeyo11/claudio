@@ -8,6 +8,7 @@ import { ErrorBox, Loading } from '@claudio/ui/components/ui';
 import { reviewLink, reviewPath } from '../../../lib/changes-summary';
 import { totalsOf } from '../../../lib/observe';
 import { diffstat, pathParts } from './model';
+import { useReadOnly } from '../board/shared';
 import { PullRequestRow } from './PullRequest';
 
 /** The worktree as the project sees it (`.claude/worktrees/task-agn-2`), where it lies inside it. */
@@ -45,6 +46,7 @@ function Counts({ file }: { file: Pick<ChangedFile, 'additions' | 'deletions'> }
  */
 export function Changes({ item, compact = false, active = true }: { item: WorkItemDetail; compact?: boolean; active?: boolean }) {
   const { t } = useTranslation('workItem');
+  const readOnly = useReadOnly() !== null;
   const changes = useWorkItemChanges(item.id, active);
   const projects = useProjects(false);
   const project = projects.data?.find((p) => p.id === item.projectId);
@@ -56,7 +58,7 @@ export function Changes({ item, compact = false, active = true }: { item: WorkIt
   let body;
   if (changes.isLoading) body = <Loading />;
   else if (changes.error) body = <ErrorBox error={changes.error} />;
-  else if (!summary) body = <p className="muted small workitem-none">{t('changes.none')}</p>;
+  else if (!summary) body = <p className="muted small workitem-none">{t(readOnly ? 'changes.noneReadOnly' : 'changes.none')}</p>;
   else
     body = (
       <>

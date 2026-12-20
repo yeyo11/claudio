@@ -41,8 +41,10 @@ env:
 # side: `static` (seconds-long checks, then the audit, the image and the e2e runner's own tests),
 # the core's tests in two parts, the API's, and the other packages'. Tiny steps stay batched in
 # `static`, since each job pays about half a minute of checkout and install. A full run starts 10
-# jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap. A
-# documentation-only pull request starts 2 plus the gate (docs/decisions/ci-docs-path-and-drafts.md).
+# jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap. The mesh
+# daemon's two jobs (`mesh`, `mesh-build`) make it 14: they are short, and a run that did not touch the
+# crate spends about half a minute in each. A documentation-only pull request starts 2 plus the gate
+# (docs/decisions/ci-docs-path-and-drafts.md).
 jobs:
   # What a change needs, as two outputs the other jobs skip on:
   # - `mode`: `full`, or `docs` for a pull request whose every file is known documentation. That path
@@ -110,7 +112,7 @@ jobs:
             else
               echo "| \`static\` | lint, typecheck, the fast checks, the audit, the image, the e2e runner's tests |"
             fi
-            for job in 'unit-core (1/2), (2/2)' unit-api unit-rest; do
+            for job in 'unit-core (1/2), (2/2)' unit-api unit-rest mesh mesh-build; do
               if [ "$mode" = full ]; then echo "| \`$job\` | yes |"; else echo "| \`$job\` | skipped: no code changed |"; fi
             done
             if [ "$e2e" = true ]; then echo "| \`e2e\` (6 shards) | yes |"; else echo "| \`e2e\` (6 shards) | skipped |"; fi
@@ -127,9 +129,9 @@ jobs:
   static:
     needs: changes
     runs-on: ubuntu-latest
-    # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run, the image 1 minute and
-    # the runner's tests 3.7: 5.9 minutes. About 2.5x that, rounded up to 5 minutes, so a slow
-    # runner does not fail a run that was going to pass
+    # Setup, lint, typecheck and the fast checks took 69 s on PR #231's run and the runner's tests
+    # 3.7 minutes (the image, 1 minute then, has its own job since). About 3x, so a slow runner does
+    # not fail a run that was going to pass
     timeout-minutes: 15
     env:
       MODE: ${{ needs.changes.outputs.mode }}
@@ -202,12 +204,29 @@ jobs:
             echo "This pull request changes no package.json and not the lockfile, so the advisories do not fail it. The daily run on main fails until they are fixed."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The split without a browser, then the real runner over probe specs, which serves the
+      # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
+      # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
+      - name: The e2e runner's own tests
+        if: env.MODE == 'full'
+        run: node scripts/ci-checks.mjs --only runner-tests
+
+  # The image and its smoke test, beside `static` rather than inside it: since the image compiles the
+  # mesh daemon (its `mesh` stage, cold in every run), its build took 194 s against 57, and `static`
+  # became the run's critical path at 9.8 minutes against e2e's 5. It needs no install of its own.
+  image:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full' && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    # The build took 3.2 minutes cold on PR #286's run; about 3x, rounded up
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+
       - name: Build the image
-        if: env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
         run: docker build -f docker/Dockerfile -t claudio:ci .
 
       - name: Container makes a first-run token and reports a detected CLI
-        if: env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
         run: |
           docker run -d --name claudio --init -p 8797:8797 claudio:ci
           for i in $(seq 1 30); do curl -fsS localhost:8797/api/health >/dev/null && break; sleep 1; done
@@ -223,18 +242,88 @@ jobs:
           docker exec claudio sh -c 'mkdir -p /data/cli/9.9.9/bin && printf "#!/bin/sh\necho overlay\n" > /data/cli/9.9.9/bin/claude && chmod +x /data/cli/9.9.9/bin/claude && ln -sfn 9.9.9 /data/cli/current'
           test "$(docker exec claudio bash -lc 'command -v claude')" = /data/cli/current/bin/claude
 
-      # The container has nothing left to prove, and the runner tests boot servers and Chromes on the
-      # same 4 vCPUs, the first of them cold after the build: they get the machine to themselves
       - name: Stop the smoke-test container
-        if: always() && env.MODE == 'full' && env.GENERATED_RELEASE_PR != 'true'
+        if: always()
         run: docker rm -f claudio || true
 
-      # The split without a browser, then the real runner over probe specs, which serves the
-      # apps/web/dist the fast checks built. Last, as the longest step: in `unit-rest`, after the
-      # packages' tests, it made that job 8.8 minutes, the slowest beside the e2e shards
-      - name: The e2e runner's own tests
-        if: env.MODE == 'full'
-        run: node scripts/ci-checks.mjs --only runner-tests
+  # The mesh daemon (crates/claudio-mesh, docs/mesh-daemon.md), checked and built beside the Node jobs.
+  # Two jobs, so the unit-core parts wait on the build only: a cold `cargo test` outlasts it by minutes,
+  # and nothing downstream needs its result. Both are content-addressed on the crate's files and the
+  # toolchain pin (.github/actions/mesh-rust), so a pull request that does not touch the crate restores
+  # what main built and compiles nothing: `mesh-build` takes seconds and `mesh` skips its steps.
+  # The cache is saved by main's runs (the daily one, the release), which a pull request reads.
+  #
+  # The release binary, not a debug build: it is what ships, 6 MB against a debug build's 280, it built
+  # in 1.4 minutes on 4 cores where a debug one took 2.3, and the real-daemon test
+  # (packages/core/test/mesh-daemon.test.ts) runs against it with CLAUDIO_MESH_TEST_BIN (only the real-daemon tests read it: the others must not find a binary).
+  mesh-build:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    # Cold, 1.4 minutes of compiling on 4 cores at home; a runner is slower. About 5x, rounded up
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/mesh-binary
+
+      # The upload drops the execute bit; the unit-core jobs put it back
+      - uses: actions/upload-artifact@v7
+        with:
+          name: claudio-mesh-linux-x64
+          path: mesh-out/claudio-mesh
+          if-no-files-found: error
+          retention-days: 1
+
+  # fmt, clippy with warnings as errors, and the crate's own tests (26 unit and 12 integration, 5 s).
+  # A pass is cached under the crate's content, so the same files are never checked twice.
+  mesh:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    # Cold: clippy 17 s and the test build 3.7 minutes on 4 cores at home, a runner is slower
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: key
+        run: echo "key=mesh-checks-${{ hashFiles('crates/claudio-mesh/Cargo.toml', 'crates/claudio-mesh/Cargo.lock', 'crates/claudio-mesh/rustfmt.toml', 'crates/claudio-mesh/src/**', 'crates/claudio-mesh/tests/**', '.github/actions/mesh-rust/action.yml') }}" >> "$GITHUB_OUTPUT"
+
+      - id: passed
+        uses: actions/cache/restore@v6
+        with:
+          path: .mesh-checks
+          key: ${{ steps.key.outputs.key }}
+
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: ./.github/actions/mesh-rust
+        with:
+          components: rustfmt,clippy
+          cache-key: mesh-checks
+
+      - name: cargo fmt --check
+        if: steps.passed.outputs.cache-hit != 'true'
+        working-directory: crates/claudio-mesh
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        if: steps.passed.outputs.cache-hit != 'true'
+        working-directory: crates/claudio-mesh
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        if: steps.passed.outputs.cache-hit != 'true'
+        working-directory: crates/claudio-mesh
+        run: cargo test --locked
+
+      - name: Remember that these files passed
+        if: steps.passed.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        run: mkdir -p .mesh-checks && date -u > .mesh-checks/passed
+      - if: steps.passed.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@v6
+        with:
+          path: .mesh-checks
+          key: ${{ steps.key.outputs.key }}
 
   # The core's tests are the long pole: 318 files and about 1,300 CPU-seconds, a 10-minute window on
   # their own. Two parts, cut by file over the seconds scripts/unit-timings.json records, longest
@@ -242,10 +331,11 @@ jobs:
   # table, so the split cannot drift into guessing. Each part writes what its files took, uploaded
   # so the table can be refreshed (`node scripts/unit-tests.mjs --record core <files>`).
   # The unit jobs wait on `changes` (about 10 s) only to skip on the docs path; the e2e shards, not
-  # they, set the time to green, so the wait costs nothing there.
+  # they, set the time to green, so the wait costs nothing there. These two and unit-api wait on `mesh-build` too,
+  # for the daemon the real-daemon test runs (a restore of a cached binary when the crate did not change).
   unit-core:
     name: unit-core (${{ matrix.part }}/${{ strategy.job-total }})
-    needs: changes
+    needs: [changes, mesh-build]
     if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-latest
     # A part took 3.3 to 4.2 minutes with setup on PR #231's runs. About 2.5x the slowest, rounded up
@@ -268,10 +358,19 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: claudio-mesh-linux-x64
+          path: mesh-bin
+
       - name: The core's tests, part ${{ matrix.part }} of ${{ strategy.job-total }}
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
-        run: node scripts/unit-tests.mjs core "$PART" --timings unit-core-timings.json
+          # The real-daemon tests read this variable, not CLAUDIO_MESH_BIN, which would reach every Core a test builds
+          CLAUDIO_MESH_TEST_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
+        run: |
+          chmod +x "$CLAUDIO_MESH_TEST_BIN"
+          node scripts/unit-tests.mjs core "$PART" --timings unit-core-timings.json
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -283,7 +382,7 @@ jobs:
 
   # The API's tests, about 720 CPU-seconds.
   unit-api:
-    needs: changes
+    needs: [changes, mesh-build]
     if: needs.changes.outputs.mode == 'full'
     runs-on: ubuntu-latest
     # 4 to 5.1 minutes with setup on PR #231's runs; about 2.5x the slowest, rounded up to 5 minutes
@@ -300,8 +399,18 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: claudio-mesh-linux-x64
+          path: mesh-bin
+
       - name: The API's tests
-        run: node scripts/unit-tests.mjs api
+        env:
+          # The real-daemon tests read this variable, not CLAUDIO_MESH_BIN, which would reach every Core a test builds
+          CLAUDIO_MESH_TEST_BIN: ${{ github.workspace }}/mesh-bin/claudio-mesh
+        run: |
+          chmod +x "$CLAUDIO_MESH_TEST_BIN"
+          node scripts/unit-tests.mjs api
 
   # Every other package of `pnpm test` (the web, accounts, MCP, desktop, ui, chat-ui and shared) and
   # the fake CLI's tests. The packages come from the root `test` script, so one added there runs
@@ -347,7 +456,7 @@ jobs:
   # and marking it ready starts a full run on the same commit that cancels any draft run still going;
   # the required `test` the merge button then reads is that run's.
   test:
-    needs: [changes, static, unit-core, unit-api, unit-rest, e2e]
+    needs: [changes, static, image, unit-core, unit-api, unit-rest, mesh, mesh-build, e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -356,15 +465,18 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
+          IMAGE: ${{ needs.image.result }}
           UNIT_CORE: ${{ needs.unit-core.result }}
           UNIT_API: ${{ needs.unit-api.result }}
           UNIT_REST: ${{ needs.unit-rest.result }}
+          MESH: ${{ needs.mesh.result }}
+          MESH_BUILD: ${{ needs.mesh-build.result }}
           E2E: ${{ needs.e2e.result }}
           MODE: ${{ needs.changes.outputs.mode }}
           WANTED: ${{ needs.changes.outputs.e2e }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
-          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, e2e: $E2E"
+          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, image: $IMAGE, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, mesh: $MESH, mesh-build: $MESH_BUILD, e2e: $E2E"
           test "$CHANGES" = success
           test "$STATIC" = success
           case "$MODE" in
@@ -375,6 +487,10 @@ jobs:
           test "$UNIT_CORE" = "$units"
           test "$UNIT_API" = "$units"
           test "$UNIT_REST" = "$units"
+          test "$MESH" = "$units"
+          test "$MESH_BUILD" = "$units"
+          # The release-please pull request builds no image (its run changes only versions)
+          if [ "$GENERATED_RELEASE_PR" = true ]; then test "$IMAGE" = skipped; else test "$IMAGE" = "$units"; fi
           case "$WANTED" in
             true) test "$E2E" = success ;;
             false) test "$E2E" = skipped ;;

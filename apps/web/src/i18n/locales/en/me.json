@@ -1,0 +1,359 @@
+{
+  "nav": "You",
+  "unavailable": "unavailable",
+  "devicesCount_one": "{{n}} device",
+  "devicesCount_other": "{{n}} devices",
+  "title": "You",
+  "subtitle": "Who you are in Claudio, your devices and what follows you from one to another.",
+  "starting": "Connecting to your devices…",
+  "cancel": "Cancel",
+  "waitingSignature": "Waiting for your confirmation…",
+  "off": {
+    "title": "Your devices are not available",
+    "short": {
+      "no-binary": "the claudio-mesh program is missing",
+      "vault-unsealed": "the vault has no key",
+      "kept-dying": "the service kept stopping",
+      "unsafe-socket-dir": "its folder is not private",
+      "stopped": "off on this Claudio"
+    },
+    "reason": {
+      "no-binary": "This device does not have the <mono>claudio-mesh</mono> program that links your devices. Meanwhile you only work on this device.",
+      "vault-unsealed": "Claudio's vault on this device has no key, so your device keys would be stored in clear. Meanwhile you only work on this device.",
+      "kept-dying": "The service that links your devices stopped several times in a row, so Claudio stopped starting it.",
+      "unsafe-socket-dir": "The folder where Claudio talks to the service is not this user's and private, so Claudio did not start it.",
+      "stopped": "Linking devices is off on this Claudio, as on a server started without it."
+    },
+    "remedy": {
+      "no-binary": "Install Claudio with the full package, which brings the program, then check again.",
+      "vault-unsealed": "Give the vault a key (CLAUDIO_SECRET_KEY, or the secret.key file in the data folder) and start Claudio again.",
+      "kept-dying": "Check again; if it keeps stopping, Claudio's log says why.",
+      "unsafe-socket-dir": "Make the folder private to this user, or free XDG_RUNTIME_DIR, then check again.",
+      "stopped": "The rest of Claudio works the same; only your other devices and what you share are missing."
+    },
+    "checkAgain": "Check again"
+  },
+  "lost": {
+    "keys-missing": {
+      "title": "This device's keys are missing",
+      "body": "Claudio's vault no longer holds this device's keys, so it cannot come back as itself. Recover with your recovery file, or start again."
+    },
+    "revoked": {
+      "title": "This device was revoked",
+      "body": "None of your devices admits it any more. To use it with them again, link it from one of them as a new device."
+    }
+  },
+  "start": {
+    "title": "You and your devices",
+    "body": "Create yourself on this Claudio to link your other devices to it, or join the one you already have on another Claudio.",
+    "create": "Create me here",
+    "join": "Link to my other Claudio",
+    "recover": "Recover from a file"
+  },
+  "create": {
+    "title": "Create me here",
+    "body": "This device becomes your first one and holds your personal key.",
+    "personName": "Your name",
+    "deviceName": "This device's name",
+    "deviceHint": "How your other devices will call it.",
+    "confirm": "Create",
+    "failed": "You could not be created"
+  },
+  "join": {
+    "title": "Link to my other Claudio",
+    "deviceName": "This device's name",
+    "code": "Code from your other Claudio",
+    "codeHint": "On a device that is already yours, choose “Link a device” and copy its code.",
+    "confirm": "Link",
+    "failed": "Could not reach your other Claudio"
+  },
+  "recover": {
+    "title": "Recover from a file",
+    "file": "Recovery file",
+    "fileHint": "The claudio-recovery.json you saved.",
+    "confirm": "Recover",
+    "done": "You are back on this device",
+    "failed": "Could not recover"
+  },
+  "enrolling": {
+    "body": "Type this code on your other device, in the dialog that asks for it:",
+    "codeLabel": "Code {{code}}",
+    "waiting": "Waiting for you to approve it there.",
+    "failed": "This device was not linked"
+  },
+  "link": {
+    "open": "Link a device",
+    "title": "Link a device",
+    "body": "On the other device, open Claudio and choose “Link to my other Claudio”. Scan this code or paste it there.",
+    "qrLabel": "Code to link a new device",
+    "copy": "Copy the code",
+    "expires": "Expires in {{time}}",
+    "expired": "Expired",
+    "waiting": "Waiting for the other device to ask to be linked.",
+    "expiredHint": "The window closed: open it again to link the device.",
+    "again": "Open again",
+    "closeWindow": "Close the window",
+    "openFailed": "The window could not be opened"
+  },
+  "approve": {
+    "title": "Approve {{name}} · step {{step}} of {{of}}",
+    "wants": "{{name}} wants to be linked",
+    "from": "from {{address}}",
+    "expires": "expires in {{time}}",
+    "expired": "expired",
+    "open": "Approve",
+    "typeCode": "Type the 6-digit code {{name}} shows.",
+    "code": "Code",
+    "digit": "Digit {{n}} of {{of}}",
+    "wrongCode_one": "It does not match. You have {{n}} try left.",
+    "wrongCode_other": "It does not match. You have {{n}} tries left.",
+    "refused": "Wrong code three times: the request was refused.",
+    "withKey": "Can link and revoke devices",
+    "withKeyHint": "You give it your personal key. Without it, it uses your things but does not manage devices.",
+    "withKeyChosen": "{{name}} also receives your personal key.",
+    "deny": "Refuse",
+    "next": "Next",
+    "back": "Back",
+    "approve": "Approve",
+    "takesIntro": "What {{name}} takes from your other devices.",
+    "tools": "Plugins and MCP servers",
+    "fromHere_one": "{{n}} from {{device}}",
+    "fromHere_other": "{{n}} from {{device}}",
+    "settings": "Claude Code's and Claudio's settings",
+    "secrets": "Secrets",
+    "secretsHint": "Switched on one by one on {{name}}; values travel encrypted.",
+    "notTakes": "Not yet",
+    "changeLater": "{{name}} starts with what you choose here; you change it later on its “You” page.",
+    "done": "{{name}} is now one of your devices",
+    "failed": "The device could not be approved"
+  },
+  "devices": {
+    "title": "Devices",
+    "this": "This device",
+    "on": "Online",
+    "onRtt": "Online · {{ms}} ms",
+    "off": "Off",
+    "offSeen": "Off · seen {{when}}",
+    "updateIt": "Needs updating",
+    "updateThis": "Update this Claudio to open it",
+    "holdsKey": "Holds your personal key",
+    "linked": "Linked {{when}}",
+    "more": "More actions for {{name}}",
+    "rename": "Rename",
+    "revoke": "Revoke",
+    "revokedFold": "Revoked · {{n}}",
+    "revokedOn": "Revoked {{when}}",
+    "revokedOnWhy": "Revoked {{when}} · “{{reason}}”",
+    "forget": "Delete {{name}}",
+    "forgetTitle": "Delete {{name}} from the list?",
+    "forgetBody": "It disappears from this device's list for good. Its signed revocation stays in your chain: none of your devices will admit it again.",
+    "forgetConfirm": "Delete",
+    "forgotten": "{{name}} was deleted from the list",
+    "forgetFailed": "Could not delete it",
+    "failed": "Your devices could not be read"
+  },
+  "rename": {
+    "title": "Rename {{name}}",
+    "name": "Name",
+    "hint": "Every device of yours sees the new name.",
+    "confirm": "Rename",
+    "done": "Renamed to {{name}}",
+    "failed": "Could not rename it"
+  },
+  "revoke": {
+    "title": "Revoke {{name}}",
+    "body": "None of your devices will admit {{name}} again. It cannot be undone: to use it again, you will link it as a new device.",
+    "reason": "Reason",
+    "reasonHint": "Optional; it is kept with the revocation, as “lost on a train”.",
+    "confirm": "Revoke",
+    "done": "{{name}} was revoked",
+    "failed": "Could not revoke it"
+  },
+  "profile": {
+    "title": "What follows you to {{device}}",
+    "kindFrom": "{{kind}} · from {{device}}",
+    "kind": {
+      "plugin": "Plugin",
+      "marketplace": "Marketplace",
+      "mcp": "MCP server",
+      "file": "User file",
+      "settings": "Claude Code setting",
+      "claudio": "Claudio setting",
+      "signin": "Sign-in",
+      "secret": "Secret"
+    },
+    "kindPlural": {
+      "plugin": "plugins",
+      "marketplace": "marketplaces",
+      "mcp": "MCP servers",
+      "file": "user files",
+      "settings": "Claude Code settings",
+      "claudio": "Claudio settings",
+      "signin": "sign-ins",
+      "secret": "secrets"
+    },
+    "outcome": {
+      "applied": "Applied",
+      "unchanged": "No changes",
+      "switched-off": "Off here",
+      "not-installed": "Not installed here",
+      "hook-missing": "Without its hooks",
+      "needs-confirmation": "To confirm",
+      "needs-secret": "Needs a secret",
+      "canary-failed": "Held back",
+      "canary-pending": "Being checked",
+      "refused": "Refused",
+      "failed": "Failed",
+      "none": "Not applied yet"
+    },
+    "blocked": "The CLI check holds back {{kind}} here until it passes.",
+    "noKey": "What follows you has not reached this device yet: it arrives once another of your devices shares it with this one.",
+    "empty": "Nothing yet: what you install or change in Claude Code will follow you.",
+    "more": "{{n}} more",
+    "failed": "What follows you could not be read"
+  },
+  "person": {
+    "label": "You",
+    "holdsKey": "This device holds your personal key",
+    "keyElsewhere": "Your personal key is on {{devices}}: link and revoke devices, and make the recovery file, from there.",
+    "keyNowhere": "No device of yours holds your personal key here: recover it from your recovery file."
+  },
+  "recovery": {
+    "title": "Recovery",
+    "body": "If you lose all your devices, the recovery file is the only way back to being you.",
+    "create": "Create recovery file",
+    "needsKey": "Created from a device that holds your personal key.",
+    "dialogTitle": "Save your recovery file",
+    "why": "If you lose all your devices, it is the only way back to being you. Keep it away from this computer, with your important papers.",
+    "passphrase": "Passphrase",
+    "passphraseHint": "At least {{n}} characters. Claudio does not keep it.",
+    "later": "Not now",
+    "download": "Download the file",
+    "done": "Recovery file downloaded",
+    "failed": "The file could not be made"
+  },
+  "sign": {
+    "title": "Confirm with your personal key",
+    "withKey": "Signed with your personal key, on this device.",
+    "expires": "Expires in {{time}}",
+    "expired": "Expired: nothing was signed",
+    "more_one": "{{n}} more waits",
+    "more_other": "{{n}} more wait",
+    "deny": "Refuse",
+    "failed": "The signature could not be confirmed",
+    "other": "Another signature of a later version of Claudio:",
+    "confirm": {
+      "enrol": "Link",
+      "revoke": "Revoke",
+      "rename": "Rename",
+      "recovery": "Create the file",
+      "sign": "Sign"
+    },
+    "enrol": {
+      "what": "Link <name>{{name}}</name> as one of your devices.",
+      "withKey": "It also receives your personal key: it will be able to link and revoke devices.",
+      "withoutKey": "Without your personal key: it uses your things but does not manage devices.",
+      "replaces": "It replaces <name>{{name}}</name>, which is revoked."
+    },
+    "revoke": {
+      "what": "Revoke <name>{{name}}</name>.",
+      "final": "None of your devices will admit it again. It cannot be undone.",
+      "reason": "Reason: “{{reason}}”"
+    },
+    "rename": {
+      "what": "Rename <name>{{from}}</name> to <name>{{to}}</name>.",
+      "everywhere": "Every device of yours sees the new name."
+    },
+    "recovery": {
+      "what": "Put your personal key in a recovery file, sealed with the passphrase you typed.",
+      "keep": "Whoever has the file and the passphrase can be you: keep them apart."
+    },
+    "projectCreate": {
+      "what": "Create the shared project <name>{{name}}</name>, with you as its owner.",
+      "remote": "Its repository: <mono>{{remote}}</mono>"
+    },
+    "projectInvite": {
+      "what": "Invite <name>{{name}}</name> to the shared project <name>{{project}}</name>.",
+      "member": "As a member: they can create and change items.",
+      "viewer": "As a viewer: they can only read.",
+      "person": "Their person: <mono>{{id}}</mono>…"
+    },
+    "projectOwner": {
+      "what": "Change the members or the rules of the shared project <name>{{project}}</name>:"
+    }
+  },
+  "errors": {
+    "unavailable": "Your devices are not available right now.",
+    "not-enrolled": "This device is not one of yours yet.",
+    "no-person-key": "This device does not hold your personal key.",
+    "no-profile-key": "What follows you has not reached this device yet.",
+    "bad-state": "This device already has a person.",
+    "device-offline": "That device is off.",
+    "enrol-failed": "The device could not be linked.",
+    "enrol-unreachable": "Your other Claudio could not be reached: check that it is on and its window is open.",
+    "wrong-code": "The code does not match.",
+    "wrong-passphrase": "The passphrase does not open this file.",
+    "bad-file": "This is not a recovery file.",
+    "no-such-device": "That device is no longer in your list.",
+    "no-such-request": "The request is gone: it expired or was refused.",
+    "no-such-signature": "That signature no longer waits.",
+    "not-revoked": "Revoke the device before deleting it.",
+    "signature-denied": "You refused the signature: nothing was changed.",
+    "signature-expired": "Nobody confirmed the signature in time: nothing was changed.",
+    "signature-failed": "The signature failed: nothing was changed.",
+    "wrong-wrap-key": "This device's vault cannot open your personal key.",
+    "too-many-pending": "Too many signatures wait already: answer them first.",
+    "timeout": "Your devices took too long to answer."
+  },
+  "wake": {
+    "title": "Who wakes my agents",
+    "body": "A message from another member's agent starts a turn in your chat only when this allows it; otherwise it waits in the chat.",
+    "loading": "Loading…",
+    "rowLabel": "{{project}}: {{rule}}. Change",
+    "editTitle": "Waking my agents in {{project}}",
+    "who": "Who may wake my agents",
+    "mode": {
+      "off": "Nobody",
+      "members": "The members",
+      "listed": "Some people"
+    },
+    "people": "People who may wake them",
+    "noMembers": "Nobody else is a member yet.",
+    "dailyCap": "Wakes a day",
+    "dailyCapHint": "After that, they wait until tomorrow",
+    "interval": "Between two wakes, at least",
+    "intervalHint": "In minutes",
+    "intervalLabel": "Minutes between two wakes, at least",
+    "quotaGuard": "Do not wake with the quota above {{percent}}",
+    "allowBypass": "Allow in chats with <mono>bypassPermissions</mono>",
+    "save": "Save",
+    "saving": "Saving…",
+    "failed": "The rule was not saved",
+    "summary": {
+      "off": "Nobody",
+      "members": "The members",
+      "nobodyListed": "Nobody chosen",
+      "perDay": "{{n}} a day",
+      "andMore_one": "{{name}} and {{n}} more",
+      "andMore_other": "{{name}} and {{n}} more"
+    },
+    "failedBody": "Something went wrong. Try again in a moment."
+  },
+  "advanced": {
+    "title": "Advanced",
+    "relay": "Relay",
+    "inUse": "In use:",
+    "token": "Relay access token",
+    "tokenHint": "Only for a relay of your own. Kept sealed on this device.",
+    "tokenKept": "Saved and sealed. Claudio never shows it again.",
+    "save": "Save changes",
+    "forget": "Forget token",
+    "saved": "Relay saved; the mesh starts again",
+    "forgotten": "Token forgotten",
+    "failed": "The relay could not be saved",
+    "loadFailed": "The relay settings could not be read",
+    "saving": "Saving…",
+    "forgetting": "Forgetting…",
+    "tokenNeedsKey": "Needs a vault key (CLAUDIO_SECRET_KEY): without one the token would be kept in clear."
+  }
+}

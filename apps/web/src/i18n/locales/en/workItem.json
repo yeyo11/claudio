@@ -28,7 +28,8 @@
     "removeLabel": "Remove the label {{label}}",
     "labelPlaceholder": "label",
     "created": "Created",
-    "createdBy": "{{when}} · {{who}}"
+    "createdBy": "{{when}} · {{who}}",
+    "noLabels": "No labels"
   },
   "actor": {
     "agent": "Agent",
@@ -85,6 +86,7 @@
   },
   "changes": {
     "title": "Changes in its worktree",
+    "noneReadOnly": "Nothing has worked on it in a worktree yet.",
     "none": "Nothing has worked on it in a worktree yet. \"Work on it\" makes one, on its own branch.",
     "nothingYet": "Its branch has no changes yet.",
     "detached": "detached",
@@ -117,6 +119,7 @@
     "unassigned": "Assignee removed",
     "assignedRole": "Assigned to",
     "assignedPerson": "Assigned to",
+    "assigneesCleared": "Assignees removed",
     "epic": "Added to the epic",
     "epicRemoved": "Taken out of the epic",
     "milestone": "Added to the milestone",

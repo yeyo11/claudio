@@ -49,11 +49,11 @@ test('the limits read in board order', () => {
 });
 
 test('a tab exists only while its module is on', () => {
-  assert.deepEqual(projectViews([]), ['resources', 'worktrees', 'settings']);
-  assert.deepEqual(projectViews(['board', 'team', 'documents', 'memory']), ['board', 'team', 'documents', 'memory', 'resources', 'worktrees', 'settings']);
-  assert.deepEqual(projectViews(['memory']), ['memory', 'resources', 'worktrees', 'settings']);
-  assert.deepEqual(projectViews(['team']), ['team', 'resources', 'worktrees', 'settings']);
-  assert.deepEqual(projectViews(['documents']), ['documents', 'resources', 'worktrees', 'settings']);
+  assert.deepEqual(projectViews([]), ['people', 'resources', 'worktrees', 'settings']);
+  assert.deepEqual(projectViews(['board', 'team', 'documents', 'memory']), ['board', 'people', 'team', 'documents', 'memory', 'resources', 'worktrees', 'settings']);
+  assert.deepEqual(projectViews(['memory']), ['people', 'memory', 'resources', 'worktrees', 'settings']);
+  assert.deepEqual(projectViews(['team']), ['people', 'team', 'resources', 'worktrees', 'settings']);
+  assert.deepEqual(projectViews(['documents']), ['people', 'documents', 'resources', 'worktrees', 'settings']);
   assert.equal(asProjectView('documents'), 'documents');
   assert.equal(asProjectView('board'), 'board');
   assert.equal(asProjectView('team'), 'team');

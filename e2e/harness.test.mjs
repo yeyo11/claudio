@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -47,6 +48,25 @@ const PORTS_PER_RUN = 4;
 // E2E_HARNESS_PORT pins the first one, for a machine where only some ports are free to take
 let nextPort = Number(process.env.E2E_HARNESS_PORT) || 8900 + (process.pid % 25) * PORTS_PER_RUN * 2;
 
+function portFree(port) {
+  return new Promise((done) => {
+    const server = createServer();
+    server.once('error', () => done(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => done(true)));
+  });
+}
+
+/** The next PORTS_PER_RUN consecutive ports nothing on the machine holds: the range above can reach one another program serves on (a local S3 on 9000). */
+async function takePorts() {
+  for (;;) {
+    const first = nextPort;
+    nextPort += PORTS_PER_RUN;
+    let free = true;
+    for (let p = first; p < first + PORTS_PER_RUN && free; p++) free = await portFree(p);
+    if (free) return first;
+  }
+}
+
 /**
  * Runs the real runner over one spec, or over `specs` (file name → source). `beforeEnd(ctx)` is
  * called once the spec says it started (a file it writes), while the browser is up. `timings` is the
@@ -64,8 +84,7 @@ async function run({ spec, specs: sources = { 'probe.spec.mjs': spec }, env = {}
   const started = Date.now();
   const ready = join(dir, 'ready');
   for (const [name, source] of Object.entries(sources)) writeFileSync(join(specs, name), source.replaceAll('READY', JSON.stringify(ready)));
-  const port = nextPort;
-  nextPort += PORTS_PER_RUN;
+  const port = await takePorts();
   const child = spawn(process.execPath, [runner], {
     // A shard set for the job that runs this test (CI's matrix) is not the test's to inherit
     env: { ...process.env, E2E_ALLOW_LOCAL: '1', E2E_SHARD: '', E2E_SHARDS: '', TMPDIR: tmp, E2E_SPECS_DIR: specs, E2E_PORT: String(port), ...env },
@@ -207,19 +226,18 @@ test('a failing spec still ends the run cleanly', { skip }, async () => {
   assert.deepEqual(r.survivors, { chrome: [], server: false });
 });
 
-// ---------- peers: the other wrappers of a Collaborators spec ----------
+// ---------- peers: the other wrappers a spec asks for (several devices or people) ----------
 
-/** A spec with two peers that says where they are, and whether each is a wrapper of its own on loopback-only Collaborators */
+/** A spec with two peers that says where they are, and whether each is a wrapper of its own */
 const peerProbe = (body = '') =>
   `export const peers = ['ben', 'cleo'];\n` +
   `export default async ({ api, peers, page }) => {` +
   ` const seen = {};` +
   ` for (const [name, peer] of Object.entries(peers)) {` +
   `   const health = await peer.api.get('/health');` +
-  `   const collab = await peer.api.get('/collaborators');` +
-  `   seen[name] = { port: peer.port, health: health.status, collab: collab.body?.connection, data: peer.dirs.dataDir, own: peer.baseUrl !== api.baseUrl };` +
+  `   seen[name] = { port: peer.port, health: health.status, data: peer.dirs.dataDir, own: peer.baseUrl !== api.baseUrl };` +
   ` }` +
-  ` await peers.ben.page.goto('/collaborators', 300);` +
+  ` await peers.ben.page.goto('/', 300);` +
   ` seen.at = await page.eval('return location.port');` +
   ` console.log('PEERS ' + JSON.stringify(seen)); ${body} };`;
 const peerPorts = (output) => {
@@ -236,8 +254,6 @@ test('a spec that asks for peers gets a wrapper of its own per name, and none ou
   for (const name of ['ben', 'cleo']) {
     assert.equal(seen[name].health, 200);
     assert.equal(seen[name].own, true);
-    // Off until a spec turns it on; the environment only says how it binds
-    assert.equal(seen[name].collab, 'off');
   }
   assert.notEqual(seen.ben.data, seen.cleo.data);
   assert.notEqual(seen.ben.port, seen.cleo.port);
@@ -271,7 +287,7 @@ test("a peer's own tab stays on the peer's origin while the main tab moves, and 
     `export const peers = ['ben'];\n` +
     `export default async ({ page, peers: { ben } }) => {` +
     ` const tab = await ben.openTab();` +
-    ` await tab.goto('/collaborators', 300);` +
+    ` await tab.goto('/settings', 300);` +
     ` await tab.eval('window.__kept = true; return true');` +
     ` await page.goto('/', 300);` +
     ` const seen = { tab: await tab.eval('return location.port'), kept: await tab.eval('return window.__kept === true'), main: await page.eval('return location.port') };` +

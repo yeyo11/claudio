@@ -1,0 +1,219 @@
+import type { MeshWakeMode, MeshWakePolicy, SharedProject, UpdateMeshWakePolicyRequest } from '@claudio/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { TFunction } from 'i18next';
+import { Trans, useTranslation } from 'react-i18next';
+import { NumberInput } from '@claudio/ui/components/controls/NumberInput';
+import { Sheet } from '@claudio/ui/components/controls/Sheet';
+import { Switch } from '@claudio/ui/components/controls/Toggle';
+import { Dialog } from '@claudio/ui/components/Dialog';
+import { ICON_SM } from '@claudio/ui/components/icons';
+import { PersonMark } from '@claudio/ui/components/marks';
+import { ErrorBox, Segmented } from '@claudio/ui/components/ui';
+import { formatNumber, formatPercent } from '@claudio/ui/lib/format';
+import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
+import { sharingApi, sharingKeys, useSharedProjects, useWakePolicy } from '../../lib/api/sharing';
+import { sharingErrorWords } from '../sharing/codes';
+import { waitStates } from './WaitLabel';
+
+/*
+ * Who may wake my agents, per shared project (docs/mesh-agent-card.md, decision 10.6 C): one row
+ * per project on the Tú page, its rule said in a few words, and an editor for the rule. A message
+ * the rule does not allow waits in the chat's inbox ("2 esperan"); nothing is lost.
+ */
+
+/** The guard's default, as the wake service has it: past this use of the account, wakes wait */
+const DEFAULT_GUARD = 0.85;
+const MINUTE_MS = 60_000;
+
+/** The other members, who are the ones whose agents can write to mine */
+const others = (shared: SharedProject) => shared.members.filter((m) => !m.me && m.role !== null);
+
+/** "Los miembros · 20 al día", "Nadie", "Rubén · 5 al día", "Rubén y 2 más · 5 al día" */
+export function wakeSummary(t: TFunction<'me'>, policy: MeshWakePolicy, names: (person: string) => string | null): string {
+  if (policy.mode === 'off') return t('wake.summary.off');
+  const perDay = t('wake.summary.perDay', { n: formatNumber(policy.dailyCap) });
+  if (policy.mode === 'members') return `${t('wake.summary.members')} · ${perDay}`;
+  const listed = policy.people.map(names).filter((n): n is string => Boolean(n));
+  const first = listed[0];
+  if (!first) return `${t('wake.summary.nobodyListed')} · ${perDay}`;
+  const who = listed.length === 1 ? first : t('wake.summary.andMore', { name: first, count: listed.length - 1, n: formatNumber(listed.length - 1) });
+  return `${who} · ${perDay}`;
+}
+
+/** Why the rule was not saved, in the person's words: a refusal the sharing routes know, else a sentence of ours, never the server's English */
+export function wakeErrorWords(t: TFunction<'me'>, tSharing: TFunction<'sharing'>, error: unknown): string {
+  return sharingErrorWords(tSharing, error) ?? t('wake.failedBody');
+}
+
+function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy: MeshWakePolicy; onClose: () => void }) {
+  const { t } = useTranslation('me');
+  const { t: tSharing } = useTranslation('sharing');
+  const phone = useMediaQuery(NARROW);
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<MeshWakeMode>(policy.mode);
+  const [people, setPeople] = useState<string[]>(policy.people);
+  const [dailyCap, setDailyCap] = useState<number | undefined>(policy.dailyCap);
+  const [minutes, setMinutes] = useState<number | undefined>(Math.round(policy.minIntervalMs / MINUTE_MS));
+  const [guard, setGuard] = useState(policy.quotaGuard < 1);
+  const [allowBypass, setAllowBypass] = useState(policy.allowBypass);
+  const guardValue = policy.quotaGuard < 1 ? policy.quotaGuard : DEFAULT_GUARD;
+  const save = useMutation({
+    mutationFn: (body: UpdateMeshWakePolicyRequest) => sharingApi.setWake(shared.projectId, body),
+    onSuccess: (next) => {
+      queryClient.setQueryData(sharingKeys.wake(shared.projectId), next);
+      onClose();
+    },
+  });
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
+    save.mutate({
+      mode,
+      people: mode === 'listed' ? people : policy.people,
+      dailyCap: dailyCap ?? policy.dailyCap,
+      minIntervalMs: (minutes ?? Math.round(policy.minIntervalMs / MINUTE_MS)) * MINUTE_MS,
+      quotaGuard: guard ? guardValue : 1,
+      allowBypass,
+    });
+  };
+  const title = t('wake.editTitle', { project: shared.name });
+  const members = others(shared);
+  const form = (
+    <form id="me-wake-form" className="stack me-wake-form" onSubmit={submit} data-testid="me-wake-editor">
+      <div className="me-wake-field">
+        <span className="me-wake-label" id="me-wake-mode">
+          {t('wake.who')}
+        </span>
+        <Segmented
+          label={t('wake.who')}
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'off', label: t('wake.mode.off') },
+            { value: 'members', label: t('wake.mode.members') },
+            { value: 'listed', label: t('wake.mode.listed') },
+          ]}
+        />
+      </div>
+      {mode === 'listed' && (
+        <ul className="me-wake-people" aria-label={t('wake.people')}>
+          {members.map((m) => (
+            <li key={m.person} className="me-wake-person">
+              <Switch checked={people.includes(m.person)} onChange={(on) => setPeople((list) => (on ? [...list, m.person] : list.filter((p) => p !== m.person)))} aria-label={m.name}>
+                <PersonMark person={m.person} name={m.name} size={20} />
+                <span>{m.name}</span>
+              </Switch>
+            </li>
+          ))}
+          {members.length === 0 && <li className="small muted">{t('wake.noMembers')}</li>}
+        </ul>
+      )}
+      {mode !== 'off' && (
+        <>
+          <div className="me-wake-row">
+            <span className="me-wake-text">
+              <span>{t('wake.dailyCap')}</span>
+              <span className="small muted">{t('wake.dailyCapHint')}</span>
+            </span>
+            <NumberInput value={dailyCap} onChange={setDailyCap} min={1} max={1000} aria-label={t('wake.dailyCap')} />
+          </div>
+          <div className="me-wake-row">
+            <span className="me-wake-text">
+              <span>{t('wake.interval')}</span>
+              <span className="small muted">{t('wake.intervalHint')}</span>
+            </span>
+            <NumberInput value={minutes} onChange={setMinutes} min={1} max={1440} aria-label={t('wake.intervalLabel')} />
+          </div>
+          <Switch className="check me-wake-switch" checked={guard} onChange={setGuard}>
+            {t('wake.quotaGuard', { percent: formatPercent(Math.round(guardValue * 100)) })}
+          </Switch>
+          <Switch className="check me-wake-switch" checked={allowBypass} onChange={setAllowBypass}>
+            {/* One box: the switch lays its children out as columns */}
+            <span>
+              <Trans t={t} i18nKey="wake.allowBypass" components={{ mono: <span className="mono" /> }} />
+            </span>
+          </Switch>
+        </>
+      )}
+      {save.error ? <ErrorBox error={wakeErrorWords(t, tSharing, save.error)} title={t('wake.failed')} /> : null}
+    </form>
+  );
+  const footer = (
+    <>
+      <button type="button" className="btn" onClick={onClose}>
+        {t('cancel')}
+      </button>
+      <button type="submit" form="me-wake-form" className="btn btn-primary me-submit" disabled={save.isPending} data-testid="me-wake-save" {...waitStates(save.isPending)}>
+        {/* Both words share one cell, so the button keeps its width while it saves */}
+        <span className="btn-states" aria-live="off">
+          <span className="btn-state-idle">{t('wake.save')}</span>
+          <span className="btn-state-loading">{t('wake.saving')}</span>
+        </span>
+      </button>
+    </>
+  );
+  if (phone) {
+    return (
+      <Sheet open onOpenChange={(open) => !open && onClose()} title={title} side="bottom" footer={footer}>
+        {form}
+      </Sheet>
+    );
+  }
+  return (
+    <Dialog title={title} onClose={onClose} width={480} footer={footer}>
+      {form}
+    </Dialog>
+  );
+}
+
+function WakeRow({ shared }: { shared: SharedProject }) {
+  const { t } = useTranslation('me');
+  const policy = useWakePolicy(shared.projectId, true);
+  const [open, setOpen] = useState(false);
+  const names = (person: string) => shared.members.find((m) => m.person === person)?.name ?? null;
+  const summary = policy.data ? wakeSummary(t, policy.data, names) : null;
+  return (
+    <li className="me-wake-item" data-testid="me-wake-row" data-project={shared.projectId}>
+      <span className="me-wake-project">{shared.name}</span>
+      <button
+        type="button"
+        className="select-trigger me-wake-trigger"
+        disabled={!policy.data}
+        aria-haspopup="dialog"
+        aria-label={summary ? t('wake.rowLabel', { project: shared.name, rule: summary }) : shared.name}
+        onClick={() => setOpen(true)}
+        data-testid="me-wake-open"
+      >
+        <span className="select-value">{summary ?? t('wake.loading')}</span>
+        <ChevronDown {...ICON_SM} aria-hidden />
+      </button>
+      {open && policy.data && <WakeEditor shared={shared} policy={policy.data} onClose={() => setOpen(false)} />}
+    </li>
+  );
+}
+
+/** The Tú page's card, absent while the person shares no project */
+export function WakeCard() {
+  const { t } = useTranslation('me');
+  const shared = useSharedProjects(true).data;
+  // Opened from a chat's waiting messages ("Cambiar quién despierta a mis agentes"): bring it into view
+  useEffect(() => {
+    if (shared?.length && window.location.hash === '#wake') document.getElementById('wake')?.scrollIntoView({ block: 'start' });
+  }, [shared?.length]);
+  const projects = (shared ?? []).filter((s) => s.role !== null);
+  if (projects.length === 0) return null;
+  return (
+    <section className="card me-card me-wake" id="wake" aria-labelledby="me-wake-title" data-testid="me-wake">
+      <div className="card-head">
+        <h2 id="me-wake-title">{t('wake.title')}</h2>
+      </div>
+      <p className="small muted me-card-note">{t('wake.body')}</p>
+      <ul className="me-wake-list">
+        {projects.map((s) => (
+          <WakeRow key={s.projectId} shared={s} />
+        ))}
+      </ul>
+    </section>
+  );
+}

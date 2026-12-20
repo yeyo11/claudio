@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-19T07:37:05Z
-updated_at: 2026-12-05T12:00:00Z
+updated_at: 2026-12-17T12:00:00Z
 tags:
     - desktop
     - electron
@@ -147,8 +147,9 @@ the app up to date from then on. If you delete the source it does not come back 
 
 The window opens on a splash screen while the server starts: a 4 s brand intro in which the
 logo's C takes two bits of code from its cursor in two bites, settles, and the name is written out
-of the cursor ([plans/splash-eat-the-code.md](plans/splash-eat-the-code.md)). The intro always
-plays to its end and then fades; if the server is still starting, the finished logo stays. If it
+of the cursor ([plans/splash-eat-the-code.md](plans/splash-eat-the-code.md)). It plays to its
+end once, when opening the app is what starts Claudio; a window opened while it already runs, and a
+server that starts again, go straight to the app. If the server is still starting, the finished logo stays. If it
 cannot start, the window shows the reason with a **Restart** button and a link to the logs.
 
 ## The window, the tray and the taskbar
@@ -295,7 +296,7 @@ An update has two parts, and most releases change only the first
 ([decisions/shell-payload-updates.md](decisions/shell-payload-updates.md),
 [plans/unified-updates.md](plans/unified-updates.md)):
 
-- **Claudio, the payload.** The server, the API, the web and the terminal and Collaborators hosts: a
+- **Claudio, the payload.** The server, the API, the web and the terminal host: a
   signed bundle, the same one the Docker image installs ([updates.md](updates.md)). It installs
   **without a password and without replacing the app**: only the server restarts, and the window
   reloads on its own.

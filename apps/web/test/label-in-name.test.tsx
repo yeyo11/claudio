@@ -119,7 +119,7 @@ test('a property is named by its field and then the value it shows, the avatar l
     const field = i18n.t('workItem:fields.assignee');
     const html = render(
       <Value field={field}>
-        <AssigneeMark assignee={{ kind: 'role', role: 'developer' }} person="Ana" />
+        <AssigneeMark assignee={{ kind: 'role', role: 'developer' }} />
         <span>Developer</span>
       </Value>,
       lang,
@@ -229,8 +229,6 @@ test('a name given in words of its own holds the words the control shows, in bot
     ['assistant:proposal.acceptNamed', 'assistant:proposal.accept'],
     ['assistant:resources.reviewNamed', 'assistant:resources.review'],
     ['chat:side.workItem.openLabel', 'chat:side.workItem.open', { key: 'AGN-1' }],
-    ['collaborators:sharedWithYou.openIn', 'collaborators:sharedWithYou.open', { project: 'shop' }],
-    ['collaborators:sharedWithYou.openReadOnly', 'collaborators:sharedWithYou.open', { project: 'shop' }],
     ['decisions:consent.withdrawPoint', 'decisions:consent.withdrawAction', { point: 'triage' }],
     ['config:mcp.editNamed', 'config:shared.edit'],
     ['config:mcp.removeNamed', 'common:actions.remove'],

@@ -65,7 +65,6 @@ mistake even though their own rows already gave them a Spanish word.
 | system prompt | el system prompt |
 | hook | el hook, los hooks |
 | webhook | el webhook, los webhooks (a host's notification to Claudio; never "gancho web") |
-| relay (Collaborators: an iroh relay that carries a connection) | el relay, los relays; "conectado por relay", "En línea · relay". A developer in Spain says it that way, and Tailscale's Spanish docs do too |
 | MCP, MCP server | el servidor MCP, los servidores MCP |
 | skill | la skill, las skills |
 | plugin | el plugin, los plugins |
@@ -169,7 +168,6 @@ imperative forms wholesale (see "Terms that changed" for the full old → new li
 | Accounts / Account | Cuentas / Cuenta |
 | Memory | Memoria |
 | Machine (the server's resources) | Máquina |
-| Server (another Claudio driven through this one) / This server | Servidor / Este servidor (docs/plans/claudio-servers.md D1; MCP servers stay "servidores MCP") |
 | Memory pressure (PSI) | Presión de memoria; Baja / Subiendo / Alta |
 | Admits chats / No new chats | Admite chats / No admite chats |
 | Resident (memory) | Residente: "1.240 MB residentes" |
@@ -289,16 +287,48 @@ brought a board, a team and an assistant. Its words:
 | Create with AI | Crear con IA |
 | Documents folder | Carpeta de documentos |
 
-## Collaborators
+## People, devices and shared projects (the mesh)
 
-Teammates' Claudios sharing projects read only ([docs/plans/collaborators.md](../../../../docs/plans/collaborators.md)).
-"Live" is still "en directo"; *relay* is kept in English (see "Kept as in the CLI").
+The person and their devices ([docs/people.md](../../../../docs/people.md),
+[docs/me-page.md](../../../../docs/me-page.md)), decided by the owner on 2026-12-19 (X4 of
+[docs/plans/mesh-screens-design-round.md](../../../../docs/plans/mesh-screens-design-round.md)).
+One word each; never a second translation.
 
 | English | Spanish |
 |---|---|
-| Share key (what matches a shared project with a local one) | la clave de compartición |
-| Owner (of a group: the install that signs its member list) | el propietario; "Hacer propietario", the chip "Propietario" |
-| Working copy (a collaborator's checkout, which documents are read from) | la copia de trabajo: "Copia de trabajo en la máquina de {{name}}" |
+| Me (the page of the person and their devices) | Tú — the sidebar item, the More cell and the page's title |
+| Device (one Claudio install of the person) | Dispositivo, los dispositivos; "Este dispositivo"; never "equipo" |
+| Link / enrol (a device) | Vincular; "Vincular un dispositivo", "Vincular a mi otro Claudio"; never "añadir" or "dar de alta" |
+| Revoke (a device) | Revocar; "Revocados" for the fold; never "quitar" |
+| Delete (a revoked device from the list) | Eliminar — it only takes it off this device's list; the revocation stays signed |
+| Person key | Clave personal: "Tiene tu clave personal" |
+| Recovery file / passphrase | Archivo de recuperación / frase de paso |
+| Shared project | Proyecto compartido |
+| Claim (who works on an item now) | Reserva: "Ana tiene la reserva" |
+| Intake (how items arrive at a shared project) | Entrada: "política de entrada" |
+| Member (another person, where their text reaches a transcript) | Miembro, the quiet word "· miembro" after their name |
+| This device / all my devices (the lists' choice) | "Este dispositivo · Todos mis dispositivos" |
+| Off (a device) / online | Apagado ("Portátil está apagado · visto hace 2 h") / En línea |
+| Copy (another device's chat kept here) / read only | Copia: "Copia de PC-Rati" / Solo lectura |
+| Continue here (a copy, as a new chat on this device) | "Continuar aquí"; done, "Continuado en PC-Yeyo", "Ya se continuó en PC-Yeyo"; never "reanudar", which is a chat of this device going on |
+| Left behind (code that stayed on the device that is off) | "Quedó atrás": "En PC-Rati quedaron 2 commits sin subir" |
+| Update all my devices | "Actualizar todos mis dispositivos" in menus, "Actualizar todos" on a button |
+| Keep my devices up to date (automatic updates) | "Mantener mis dispositivos al día" |
+| Back to (this device) | "Volver a PC-Yeyo" |
+| What follows you (the person's profile) | Lo que te sigue |
+| Unavailable (the mesh off on this device) | No disponible |
+| Placement (a graph's tasks on the person's other devices) | "Dónde se ejecutan las tareas": "Solo aquí" · "En mis dispositivos"; a pin is "Ejecutar en"; "Reintentar aquí" |
+| For you (what waits for the person) | Para ti |
+| Snooze (a row of For you) | Posponer: "Hasta mañana", "Hasta el lunes", "Una semana" |
+| Propose / approve / withdraw (a decision of a shared project) | Proponer / Aprobar / Retirar; never "rechazar" for withdrawing |
+| Supersede (a decision replacing another) | Sustituir: "Sustituye a 1 decisión anterior", "Sustituida el 19 dic" |
+| Approval rule | Regla de aprobación: "Aprobación de decisiones", "Aprobaciones necesarias" |
+| My intake (what my Claudio does with an item assigned to me) | Mi entrada: "A mano", "Con el flujo", "Con un agente" |
+| Shared with others (the board's filter) | Compartidos con otros; "compartido" on a card |
+| Online / offline (a person's presence) | En línea / sin conexión |
+| Tracker sync (which member's device syncs a tracker) | Sincronización de trackers: "Sincroniza Ana · PC-Rati"; "Encargarme yo de la sincronización" |
+| Not heard from (a stale sync owner) | Sin noticias: "sin noticias desde hace 26 h" |
+| Call limit (a tracker's rate limit) | Límite de llamadas |
 
 ## Status names
 

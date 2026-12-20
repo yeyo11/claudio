@@ -33,12 +33,16 @@ import type {
   TunnelChangedEvent,
   LanChangedEvent,
   LanStatus,
+  MeshStatus,
   TunnelStatus,
   WorkItemChange,
   WorkItemDetail,
 } from '@claudio/shared';
 import { activeBase } from '@claudio/ui/lib/server-scope';
 import { keys } from '../api';
+import { meKeys } from './api/me';
+import { meshProjectKeys } from './api/mesh-projects';
+import { sharingKeys } from './api/sharing';
 import { withToken } from './auth';
 import { reachability } from './reachability';
 import { dispatchEvent, dispatchResync, setFeedState, useFeedState, type FeedState } from './feed';
@@ -157,6 +161,14 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'settings.changed': true,
   'tunnel.changed': true,
   'lan.changed': true,
+  'mesh.status': true,
+  'mesh.devices': true,
+  'mesh.presence': true,
+  'mesh.enrol': true,
+  'mesh.signature': true,
+  'mesh.profile': true,
+  'mesh.project': true,
+  'mesh.inbox': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -167,12 +179,6 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'guards.changed': true,
   'eval.run': true,
   'eval.sample': true,
-  'collaborators.changed': true,
-  'collaborators.peer': true,
-  'collaborators.synced': true,
-  'collaborators.join-request': true,
-  'collaborators.join-answered': true,
-  'collaborators.join-ended': true,
 };
 
 /**
@@ -266,6 +272,8 @@ const workItemViews = (projectId: string): Target[] => [
   [keys.milestones(projectId), NOW],
   [keys.milestoneEach, NOW],
   [keys.flowRunsOf(projectId), NOW],
+  // For you reads every project's items
+  [meshProjectKeys.forYou, NOW],
 ];
 
 /** What another item's page shows of this one: its chip (key, title, type) and the relation itself. */
@@ -481,7 +489,8 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // A member is an agent file too, which the project's Resources list, and the template writes them
       return [[keys.team(event.projectId), NOW], [keys.resources({ projectId: event.projectId }, 'agents'), NOW]];
     case 'journal.changed':
-      return [[keys.journal(event.projectId), NOW]];
+      // A proposed decision to approve is in For you, and the rule's count of what waits
+      return [[keys.journal(event.projectId), NOW], [meshProjectKeys.forYou, NOW], [sharingKeys.approval(event.projectId), NOW]];
     // The Lessons card, its handed count (in the journal's page) and the proposals waiting on a lesson
     case 'lesson.changed':
       // A global lesson is in every project's list, so its change reaches them all
@@ -530,6 +539,32 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'lan.changed':
       // The event carries the whole status, which `patchSettings` writes
       return [];
+    case 'mesh.status':
+      // The event carries the whole status, which the patch below writes; who can approve, and the
+      // lists that only an enrolled device answers, may have changed with it
+      return [[meKeys.devices, NOW], [meKeys.myDevices, NOW]];
+    case 'mesh.devices':
+      // An enrolment, a rename or a revocation: the Me page's list and its presence
+      return [[meKeys.devices, NOW], [meKeys.myDevices, NOW]];
+    case 'mesh.presence':
+      return [[meKeys.myDevices, NOW], [meKeys.devices, NOW]];
+    case 'mesh.enrol':
+      // A request arrived or was settled (the Me page's approve dialog), or this device's own enrolment ended
+      return [[meKeys.pending, NOW], [meKeys.status, NOW], [meKeys.devices, NOW]];
+    case 'mesh.signature':
+      // What waits for the person's confirmation: the dialog the shell shows over every page
+      return [[meKeys.signatures, NOW]];
+    case 'mesh.profile':
+      return [[meKeys.profile, NOW]];
+    case 'mesh.project':
+      // A shared project's membership, board, trackers or live claims moved: every sharing read is
+      // cheap and keyed under the project, so the whole tree is asked again; the board's rows have
+      // their own `workitem.*` events
+      return [[sharingKeys.all, NOW], [meshProjectKeys.sharingAll, NOW]];
+    case 'mesh.inbox':
+      // A chat's messages from other agents arrived or moved: the chats list's "2 waiting", and the
+      // chat's own inbox and fold
+      return [[sharingKeys.waiting, NOW], [sharingKeys.chat(event.chatId), NOW]];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];
@@ -558,15 +593,6 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'eval.run':
     case 'eval.sample':
       return [[['evals'], NOW]];
-    // The Collaborators page and the Shared tab key their queries under 'collaborators'
-    case 'collaborators.changed':
-    case 'collaborators.peer':
-    case 'collaborators.synced':
-    case 'collaborators.join-request':
-    case 'collaborators.join-answered':
-    // A join of this install's that the owner denied or that expired: the page's pending card turns into its ended state
-    case 'collaborators.join-ended':
-      return [[['collaborators'], NOW]];
   }
 }
 
@@ -785,6 +811,10 @@ const PATCHERS: readonly Patcher[] = [
   (client, event) => (event.type === 'orchestration.task' ? (patchOrchestrationTask(client, event), []) : []),
   (client, event) => (event.type === 'workitem.moved' ? itemsNaming(client, event.itemId) : []),
   (client, event) => (event.type === 'settings.changed' || event.type === 'tunnel.changed' || event.type === 'lan.changed' ? (patchSettings(client, event), []) : []),
+  (client, event) => {
+    if (event.type === 'mesh.status') client.setQueryData<MeshStatus>(meKeys.status, event.mesh);
+    return [];
+  },
   (client, event) => {
     if (event.type === 'dashboard.layout') client.setQueryData<StoredDashboardLayout>(keys.dashboardLayout(event.project), { project: event.project, layout: event.layout });
     return [];

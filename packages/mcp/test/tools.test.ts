@@ -3,9 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES } from '../src/names.ts';
+import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
 import { createClient } from '../src/client.ts';
-import { createServer, internalError } from '../src/server.ts';
+import { createServer, internalError, toolsFor } from '../src/server.ts';
 import { TOOLS, seg } from '../src/tools.ts';
 import { WRITE_TOOLS } from '../src/write-tools.ts';
 import { injectFetch, seed, type SeenRequest, type Seeded } from './fixture.ts';
@@ -40,6 +40,15 @@ test('the catalogue is the list of names, and every tool has a description and a
   assert.equal(JSON.parse((await server.handleLine('{not json')) ?? '').error.code, -32700);
 });
 
+test('the toolsets: `claudio` is every tool, the default when unset, and an unknown name offers nothing', () => {
+  assert.deepEqual(toolsFor(['claudio']).map((t) => t.name), [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES]);
+  assert.deepEqual(toolsetsFrom(undefined), ['claudio']);
+  assert.deepEqual(toolsetsFrom(''), ['claudio']);
+  assert.deepEqual(toolsetsFrom('claudio, claudio'), ['claudio']);
+  assert.deepEqual(toolsetsFrom('everything'), []);
+  assert.deepEqual(toolsFor([]), []);
+});
+
 test('every tool is called once and answers with the seeded data', async () => {
   const calls: Array<[string, Record<string, unknown>, string]> = [
     ['list_projects', {}, 'Shop'],
@@ -52,6 +61,7 @@ test('every tool is called once and answers with the seeded data', async () => {
     ['list_agents', { projectId: s.project.id }, '['],
     ['list_flow_runs', { projectId: s.project.id }, 'run-1'],
     ['get_journal', { projectId: s.project.id }, '{'],
+    ['memory_search', { query: 'shop' }, 'hits'],
     ['list_documents', { projectId: s.project.id }, 'plan.md'],
     ['read_document', { projectId: s.project.id, path: 'docs/plan.md' }, '# Shop plan'],
     ['list_chats', {}, '['],
@@ -86,7 +96,13 @@ test('every tool is called once and answers with the seeded data', async () => {
   const template = await s.call('get_orchestration_template', { templateId: 'nope' });
   assert.equal(template.isError, true);
   assert.match(template.text, /^get_orchestration_template failed: 404/);
-  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template']);
+  // The coordination reads act for the chat the server runs in; this client runs in none, and says so
+  for (const name of ['mesh_claims', 'mesh_inbox', 'mesh_presence']) {
+    const mesh = await s.call(name, {});
+    assert.equal(mesh.isError, true, name);
+    assert.match(mesh.text, /CLAUDIO_CHAT_ID/, name);
+  }
+  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template', 'memory_get', 'mesh_claims', 'mesh_inbox', 'mesh_presence']);
   assert.deepEqual([...covered].sort(), [...CLAUDIO_MCP_READ_TOOL_NAMES].sort());
 });
 

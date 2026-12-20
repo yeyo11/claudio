@@ -7,7 +7,6 @@ import enAuditRoutes from './locales/en/auditRoutes.json';
 import enChanges from './locales/en/changes.json';
 import enChecks from './locales/en/checks.json';
 import enChats from './locales/en/chats.json';
-import enCollaborators from './locales/en/collaborators.json';
 import enComponents from './locales/en/components.json';
 import enConfig from './locales/en/config.json';
 import enConnectors from './locales/en/connectors.json';
@@ -27,7 +26,11 @@ import enAccountsConfig from './locales/en/accountsConfig.json';
 import enReviews from './locales/en/reviews.json';
 import enSchedules from './locales/en/schedules.json';
 import enServer from './locales/en/server.json';
-import enServersPage from './locales/en/serversPage.json';
+import enMe from './locales/en/me.json';
+import enDevices from './locales/en/devices.json';
+import enMesh from './locales/en/mesh.json';
+import enSharing from './locales/en/sharing.json';
+import enSharedWork from './locales/en/sharedWork.json';
 import enSetup from './locales/en/setup.json';
 import enShell from './locales/en/shell.json';
 import enSuggestion from './locales/en/suggestion.json';
@@ -44,7 +47,6 @@ import esAuditRoutes from './locales/es/auditRoutes.json';
 import esChanges from './locales/es/changes.json';
 import esChecks from './locales/es/checks.json';
 import esChats from './locales/es/chats.json';
-import esCollaborators from './locales/es/collaborators.json';
 import esComponents from './locales/es/components.json';
 import esConfig from './locales/es/config.json';
 import esConnectors from './locales/es/connectors.json';
@@ -64,7 +66,11 @@ import esAccountsConfig from './locales/es/accountsConfig.json';
 import esReviews from './locales/es/reviews.json';
 import esSchedules from './locales/es/schedules.json';
 import esServer from './locales/es/server.json';
-import esServersPage from './locales/es/serversPage.json';
+import esMe from './locales/es/me.json';
+import esDevices from './locales/es/devices.json';
+import esMesh from './locales/es/mesh.json';
+import esSharing from './locales/es/sharing.json';
+import esSharedWork from './locales/es/sharedWork.json';
 import esSetup from './locales/es/setup.json';
 import esShell from './locales/es/shell.json';
 import esSuggestion from './locales/es/suggestion.json';
@@ -105,7 +111,11 @@ export const en = {
   orchestrationV2: enOrchestrationV2,
   connectors: enConnectors,
   server: enServer,
-  serversPage: enServersPage,
+  me: enMe,
+  devices: enDevices,
+  mesh: enMesh,
+  sharing: enSharing,
+  sharedWork: enSharedWork,
   setup: enSetup,
   shell: enShell,
   tasks: enTasks,
@@ -117,7 +127,6 @@ export const en = {
   documents: enDocuments,
   suggestion: enSuggestion,
   webhooks: enWebhooks,
-  collaborators: enCollaborators,
   // Keyed by route (`POST /chats/:id/stop`), flat: read with keySeparator and nsSeparator off
   auditRoutes: enAuditRoutes,
 };
@@ -153,7 +162,11 @@ export const es = {
   orchestrationV2: esOrchestrationV2,
   connectors: esConnectors,
   server: esServer,
-  serversPage: esServersPage,
+  me: esMe,
+  devices: esDevices,
+  mesh: esMesh,
+  sharing: esSharing,
+  sharedWork: esSharedWork,
   setup: esSetup,
   shell: esShell,
   tasks: esTasks,
@@ -165,7 +178,6 @@ export const es = {
   documents: esDocuments,
   suggestion: esSuggestion,
   webhooks: esWebhooks,
-  collaborators: esCollaborators,
   auditRoutes: esAuditRoutes,
 } satisfies Shape<typeof en>;
 

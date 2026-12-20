@@ -19,7 +19,6 @@ import { assetName, findPreviousAsset, namesFile, previousAssetDirs, requestPath
 import { chatRoutes } from './routes/chats.ts';
 import { openAiRoutes } from './routes/openai.ts';
 import { ClientToolRegistry, openAiStubRoutes } from './routes/openai-tools.ts';
-import { collaboratorRoutes } from './routes/collaborators.ts';
 import { configRoutes } from './routes/config.ts';
 import { connectorRoutes } from './routes/connectors.ts';
 import { appSettingsRoutes } from './routes/app-settings.ts';
@@ -27,9 +26,13 @@ import { settingsStateRoutes } from './routes/settings-state.ts';
 import { spendRoutes } from './routes/spend.ts';
 import { dashboardLayoutRoutes } from './routes/dashboard-layout.ts';
 import { tunnelRoutes } from './routes/tunnel.ts';
+import { meRoutes } from './routes/me.ts';
+import { sharedProjectRoutes } from './routes/shared-projects.ts';
+import { meshCoordinationRoutes } from './routes/mesh-coordination.ts';
+import { meshTrackerRoutes } from './routes/mesh-trackers.ts';
+import { deviceRoutes } from './routes/devices.ts';
 import { lanRoutes } from './routes/lan.ts';
-import { serverLinkRoutes } from './routes/server-links.ts';
-import { serverRoutes } from './routes/servers.ts';
+import { metaRoutes } from './routes/meta.ts';
 import { eventRoutes } from './routes/events.ts';
 import { flowRoutes } from './routes/flow.ts';
 import { journalRoutes } from './routes/journal.ts';
@@ -40,7 +43,13 @@ import { pluginRoutes } from './routes/plugins.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { pushRoutes } from './routes/push.ts';
 import { securityRoutes } from './routes/security.ts';
+import { forwardRoutes } from './routes/forward.ts';
+import { InProcessClaimStore, serveForwardedRequests } from './routes/forwarded.ts';
 import { guardRoutes } from './routes/guards.ts';
+import { myDeviceRoutes } from './routes/my-devices.ts';
+import { deviceViewRoutes } from './routes/device-views.ts';
+import { placementRoutes } from './routes/placement.ts';
+import { deviceCopyRoutes } from './routes/device-copies.ts';
 import { scheduleRoutes } from './routes/schedules.ts';
 import { supervisorRoutes } from './routes/supervisor.ts';
 import { decisionRoutes } from './routes/decisions.ts';
@@ -199,7 +208,9 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
   });
 
   // Before every route: the guard must also cover /docs and the OpenAPI document
-  const guard = registerSecurity(app, core);
+  // Requests mounted in-process (another device's, and an aggregated view's own part) carry their actor in a one-use claim
+  const inProcess = new InProcessClaimStore();
+  const guard = registerSecurity(app, core, inProcess);
   warnWildcardIgnored(app.log, core.security.mode);
 
   // The terminal's byte stream. Registered before the routes so each socket route is seen as one;
@@ -260,9 +271,24 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(dashboardLayoutRoutes, { core });
       await api.register(tunnelRoutes, { core });
       await api.register(lanRoutes, { core });
-      await api.register(serverLinkRoutes, { core, guard });
-      // The hub: the servers it drives and the gateway to them, before the UI's fallback takes what no route did
-      await api.register(serverRoutes, { core, guard });
+      // The person and their devices, over the mesh daemon (docs/people.md)
+      await api.register(meRoutes, { core });
+      await api.register(deviceRoutes, { core });
+      // Projects shared with other people through the mesh (docs/mesh-shared-projects.md)
+      await api.register(sharedProjectRoutes, { core });
+      // Claims, messages between agents and the wake policy in shared projects (docs/mesh-coordination.md)
+      await api.register(meshCoordinationRoutes, { core });
+      await api.register(meshTrackerRoutes, { core });
+      // My devices together, and the gateway to them over the mesh (docs/mesh-devices.md); headless runs no mesh routes
+      if (!headless) {
+        await api.register(myDeviceRoutes, { core });
+        await api.register(deviceViewRoutes, { core, root: app, claims: inProcess });
+        await api.register(forwardRoutes, { core, guard });
+        await api.register(placementRoutes, { core });
+        // The chats of my devices that are off: served to the others, kept and continued here (docs/plans/chats-across-devices.md)
+        await api.register(deviceCopyRoutes, { core });
+      }
+      await api.register(metaRoutes, { core });
       await api.register(pluginRoutes, { core });
       await api.register(connectorRoutes, { core });
       await api.register(memoryRoutes, { core });
@@ -282,7 +308,6 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(pushRoutes, { core });
       await api.register(webhookRoutes, { core });
       await api.register(terminalRoutes, { core, guard });
-      await api.register(collaboratorRoutes, { core });
       // Its own context: OpenAI's error shape, its 404 and its hooks stay under /api/v1
       // The client-tool sessions: the /v1 routes drive them, the stub server the CLI calls reads them
       const clientTools = options.clientTools ?? new ClientToolRegistry();
@@ -291,6 +316,9 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
     },
     { prefix: '/api' },
   );
+
+  // The person's other devices reach this one's routes as `device:<id>`
+  if (!headless) serveForwardedRequests(app, core, inProcess);
 
   // In production the API also serves the built UI (single container, single port).
   // Headless has no web UI, whatever folder the environment names

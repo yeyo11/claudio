@@ -1,9 +1,8 @@
 /*
- * A QR code encoder (ISO/IEC 18004) for what Claudio hands to another device off the screen: a
- * tunnel's address for a phone, a Collaborators invite for a teammate's Claudio. Byte mode, error
- * correction level M, versions 1 to 40, which hold 14 to 2,331 bytes. Written here rather than taken
- * from a package (docs/plans/collaborators.md §8): this subset is small and tested, and a dependency
- * would ship every mode for it.
+ * A QR code encoder (ISO/IEC 18004) for what Claudio hands to another device off the screen, such as
+ * a tunnel's address for a phone. Byte mode, error correction level M, versions 1 to 40, which hold
+ * 14 to 2,331 bytes. Written here rather than taken from a package: this subset is small and tested,
+ * and a dependency would ship every mode for it.
  */
 
 /** The dark modules, row by row; `size` is 4 × version + 17, without the quiet zone. */

@@ -120,8 +120,7 @@
       "conflict": "An integration conflict",
       "limit": "A rate limit or account rotation",
       "activity": "A background task, subagent or workflow finished",
-      "health": "A run looks stuck or off track",
-      "collaborators": "Someone asks to join one of my groups"
+      "health": "A run looks stuck or off track"
     }
   },
   "environment": {
@@ -336,11 +335,6 @@
       "plan": "Its plan is spent; the turn is paid from its credits.",
       "amount": "Its plan is spent; the turn is paid from its credits. {{used}} of {{limit}} this month.",
       "used": "Its plan is spent; the turn is paid from its credits. {{used}} this month."
-    },
-    "joinRequest": "{{name}} asks to join {{group}}",
-    "joinRequestBody": {
-      "relayed": "Relayed by {{name}}. Accept or deny it on the Collaborators page.",
-      "direct": "Accept or deny it on the Collaborators page."
     }
   },
   "projectExport": {

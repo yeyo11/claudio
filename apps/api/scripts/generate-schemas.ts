@@ -19,7 +19,7 @@ const ROOT_TYPES = [
   'Orchestration', 'OrchestrationSummary', 'OrchestrationSpec', 'OrchestrationTimings', 'PlanRequest', 'PlanDraftSummary', 'PermissionRequest', 'PermissionDecision', 'ResumeOrchestrationRequest',
   'SettingsDoc', 'InstructionsDoc', 'McpServerEntry', 'McpServerHealth', 'ConfigResource',
   'ConfigFileRoot', 'ConfigFileNode', 'ConfigFileContent', 'WriteConfigFileRequest',
-  'MemoryFile', 'MemoryProjectSummary', 'PluginsOverview', 'AvailablePlugin', 'PluginActionRequest', 'CliTextResult',
+  'MemoryFile', 'MemoryProjectSummary', 'MemorySearchResult', 'MemorySearchHit', 'MemoryEntry', 'MemoryLevel', 'MemoryEntryKind', 'PluginsOverview', 'AvailablePlugin', 'PluginActionRequest', 'CliTextResult',
   'Attachment',
   // Ephemeral workspaces (docs/plans/headless-image.md, D7)
   'Workspace', 'CreatedWorkspace', 'WorkspaceSkippedEntry', 'CreateWorkspaceRequest', 'WorkspaceRefusalCode',
@@ -42,9 +42,30 @@ const ROOT_TYPES = [
   'SaveOrchestrationTemplateRequest', 'UpdateOrchestrationTemplateRequest', 'LaunchOrchestrationTemplateRequest',
   // Security
   'AuthConfig', 'HostRefusal', 'ClaimHostResult', 'UpdateAuthConfigRequest', 'SetAuthTokenRequest', 'AuthTokenResult', 'AuditEntry', 'AuditPage', 'AuditFilter',
-  // Servers: the remote side and the hub (docs/plans/claudio-servers.md, §9.1)
-  'ServerMeta', 'ServerLinkCode', 'RedeemServerLinkRequest', 'CreateServerLinkRequest', 'ServerLinkGrant', 'ServerLink',
-  'ClaudioServer', 'ServersSettings', 'AddServerRequest', 'ServerFingerprintConfirmation', 'UpdateServerRequest', 'ServerTestResult', 'RemoveServerResult', 'PairServerAgainResult', 'ServerPairing',
+  // Who this server is (`GET /meta`)
+  'ServerMeta',
+  // People and devices over the mesh daemon (docs/people.md)
+  'MeshStatus', 'CreatePersonRequest', 'ExportRecoveryFileRequest', 'RecoverPersonRequest', 'MeshSettingsView', 'UpdateMeshSettingsRequest', 'MeshDeviceList', 'RenameDeviceRequest',
+  'OpenEnrolRequest', 'MeshEnrolWindow', 'MeshEnrolRequest', 'ApproveEnrolRequest', 'DenyEnrolRequest', 'StartEnrolRequest', 'MeshEnrolStarted', 'MeshPresence',
+  // The person's profile (docs/mesh-profile.md)
+  'MeshProfileView', 'UpdateMeshProfileSwitchesRequest',
+  // Shared projects (docs/mesh-shared-projects.md)
+  'SharedProject', 'SharedProjectView', 'ShareProjectRequest', 'InviteToSharedProjectRequest', 'SharedProjectInvite', 'UpdateSharedProjectMemberRequest',
+  'SharedProjectTicketRequest', 'JoinSharedProjectRequest', 'SharedProjectTicket', 'JoinSharedProjectResult',
+  'SharedProjectIntake', 'UpdateSharedIntakePolicyRequest', 'UpdatePersonIntakeRequest', 'ForYouPage', 'SnoozeForYouRequest', 'ForYouSnooze', 'SharedProjectInvites',
+  // Shared project memory (docs/mesh-shared-memory.md)
+  'SharedProjectApproval', 'SetSharedProjectApprovalRequest',
+  // Mesh coordination (docs/mesh-coordination.md)
+  'MeshClaimsView', 'MeshClaimRequest', 'MeshClaimResult', 'MeshReleaseResult', 'MeshPresenceView', 'MeshInboxMessage', 'MeshSendRequest', 'MeshSendResult',
+  'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
+  'SharedProjectLive', 'SharedProjectPostsPage', 'SharedProjectMessagesPage', 'MeshInboxWaiting', 'MeshOutboxMessage',
+  // Trackers of shared projects (docs/mesh-trackers.md)
+  'SharedTrackerSync', 'TrackerSyncOwner',
+  'MyDevice', 'MyDevicesChats', 'MyDevicesOrchestrations', 'MyDevicesNotifications', 'MyDevicesUpdate',
+  'DeviceAutoUpdateSettings', 'UpdateDeviceAutoUpdateRequest', 'DeviceAutoUpdateRun', 'DeviceAutoUpdateView',
+  'PlacementSettings', 'UpdatePlacementSettingsRequest', 'PlacementProbe', 'PlaceTaskRequest', 'PlacedTaskStatus', 'PlacedTaskDelivery',
+  // The chats of my devices that are off (docs/plans/chats-across-devices.md)
+  'DeviceCopyManifest', 'DeviceContinuation', 'DeviceCopiesView', 'UpdateDeviceCopiesRequest', 'DeviceContinuePlan', 'ContinueDeviceChatRequest',
   // Guards (docs/plans/guards.md)
   'GuardSettingsView', 'UpdateGuardSettingsRequest', 'GuardEventPage', 'GuardCheckRequest', 'GuardCheckResult',
   // Per-chat MCP servers and tool presets
@@ -110,10 +131,6 @@ const ROOT_TYPES = [
   'EvalDefinition', 'EvalFile', 'EvalRunRequest', 'EvalEstimate', 'EvalRun', 'EvalRunSummary', 'EvalSample', 'EvalCall', 'EvalCheck', 'EvalComparison',
   'EvalFileListItem', 'EvalHead', 'EvalFileDetail', 'PutEvalFileRequest', 'EvalConsentRequest', 'ResumeEvalRunRequest', 'EvalRunPage', 'EvalSampleDetail', 'EvalGate',
   'DecisionFeedbackRequest', 'DecisionPaletteActionRequest', 'DecisionNotificationOpenedRequest', 'DecisionNotificationOpenedResult', 'DecisionClearResult', 'DecisionStats', 'DecisionPaletteRequest', 'DecisionPaletteResult',
-  // Collaborators
-  'CollaboratorsStatus', 'UpdateCollaboratorsRequest', 'RosterVersion', 'Group', 'GroupList', 'CreateGroupRequest', 'GroupInvite', 'JoinGroupRequest', 'JoinGroupResult', 'JoinRequest', 'TransferGroupOwnershipRequest',
-  'ProjectSharing', 'UpdateProjectSharingRequest', 'ShareKeyInUseError', 'SharedProject', 'LinkSharedProjectRequest',
-  'SharedChat', 'SharedSubagent', 'SharedTranscriptPage', 'SharedAgentTranscriptPage', 'SharedMemoryFile', 'SharedDocument', 'SharedBoard', 'SharedArtifact', 'AgentReadScope', 'AgentReadEntry', 'AgentReadList',
 ];
 
 const generator = createGenerator({

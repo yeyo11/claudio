@@ -1,0 +1,47 @@
+name: The claudio-mesh binary
+description: >-
+  The daemon built with the `dist` profile (what ships), at mesh-out/claudio-mesh. Content-addressed: the
+  binary is cached under a hash of the crate's sources and the toolchain pin, so a change outside
+  crates/claudio-mesh restores it in seconds and compiles nothing; only a change to the crate, its
+  lockfile or the toolchain builds it. Part of docs/mesh-daemon.md, "Packaging and CI".
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: echo "key=mesh-bin-${RUNNER_OS}-${RUNNER_ARCH}-${{ hashFiles('crates/claudio-mesh/Cargo.toml', 'crates/claudio-mesh/Cargo.lock', 'crates/claudio-mesh/src/**', '.github/actions/mesh-rust/action.yml') }}" >> "$GITHUB_OUTPUT"
+
+    - id: restored
+      uses: actions/cache/restore@v6
+      with:
+        path: mesh-out
+        key: ${{ steps.key.outputs.key }}
+
+    - if: steps.restored.outputs.cache-hit != 'true'
+      uses: ./.github/actions/mesh-rust
+      with:
+        cache-key: mesh-dist-${{ runner.arch }}
+
+    # --locked: a lockfile that does not match Cargo.toml fails here instead of resolving something new
+    - name: Build the daemon
+      if: steps.restored.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo build --locked --profile dist --manifest-path crates/claudio-mesh/Cargo.toml
+        # No `install -D`: the BSD install of the macOS runners does not know it
+        mkdir -p mesh-out
+        install -m 0755 crates/claudio-mesh/target/dist/claudio-mesh mesh-out/claudio-mesh
+
+    - name: Save the binary
+      if: steps.restored.outputs.cache-hit != 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      uses: actions/cache/save@v6
+      with:
+        path: mesh-out
+        key: ${{ steps.key.outputs.key }}
+
+    - name: The binary
+      shell: bash
+      run: |
+        test -x mesh-out/claudio-mesh
+        ls -l mesh-out/claudio-mesh

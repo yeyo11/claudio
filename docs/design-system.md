@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-16T23:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - design-system
     - web
@@ -270,7 +270,7 @@ status bar (30 px).
   - Brand, then the command palette trigger ("Buscar o ejecutar… ⌘K").
   - Two labelled nav groups:
     - Work: Home, Chats, Orchestrations, Schedules.
-    - Space: Projects, Collaborators, Accounts, Connectors, Usage, Settings.
+    - Space: Projects, Accounts, Connectors, Usage, Settings.
   - "Live": the running and waiting chats and orchestrations, with braille spinners and segmented
     progress.
   - The API reference link.
@@ -305,26 +305,16 @@ The phone is the top bar, the page and a tab bar.
 
 ### The splash
 
-Every full load of the app opens on the brand intro: the desktop window, the web page and the
-installed PWA. The design and its timings are in
-[plans/splash-eat-the-code.md](plans/splash-eat-the-code.md).
+The desktop app opens on the brand intro once, when opening it is what starts Claudio. The design and
+its timings are in [plans/splash-eat-the-code.md](plans/splash-eat-the-code.md).
 
-- **What it is.**
-  - A four-second performance on the brand lockup, built from `packages/ui/src/splash`.
-  - It holds the finished lockup until the app is ready, then fades into the page.
-  - The web writes it into `index.html` (`apps/web/scripts/splash.ts`), so it paints before the
-    bundle. The app hands over from `SplashHandOff` (`apps/web/src/lib/splash.ts`) after its first
-    commit.
-- **Colours.** The brand kit's literal values, on the app's own page background, so the fade never
-  flashes:
-  - dark: the dark lockup on Deep Space;
-  - light: the light lockup (spark, cursor and bits in Electric Blue, name in Deep Space) on the
-    light `--bg`.
-- **Motion levels.** Under `subtle`, `off` or `prefers-reduced-motion`, it is the still lockup, and
-  it goes the moment the app is ready. It pauses in a hidden tab.
-- **Where it does not play.**
-  - Inside the desktop window's web page: the shell already played it.
-  - Under the e2e driver, which sets `window.__claudioNoSplash` on every document.
+- **What it is.** A four-second performance on the brand lockup, built from `packages/ui/src/splash`. It
+  holds the finished lockup until the server is ready, then fades into the app.
+- **Colours.** The brand kit's literal values, always on Deep Space.
+- **Motion.** Under `prefers-reduced-motion` it is the still lockup. It pauses in a hidden window.
+- **Where it does not play** (the owner, 2026-12-20: there it is only a wait).
+  - The web and the installed PWA: they open straight on the app, on the page's own background.
+  - A window opened while Claudio already runs, and a server that starts again after an update.
 
 ### Projects, board and work items
 
@@ -831,7 +821,7 @@ The owner's T9 decisions of [plans/account-configuration-and-project-rules.md](p
   with the consequence under it.
 - **A reserved account** says so under its meters (`.account-reserve`): "Keeps headroom for
   claudio while it has work".
-- **A project's rule** is a `Card` titled "Accounts" in the project's settings, after Sharing, shown
+- **A project's rule** is a `Card` titled "Accounts" in the project's settings, after Lessons, shown
   only with two accounts or more. With no rule: one sentence and **Add a rule**. With one, `PrefRow`s
   saved at each change: **Accounts allowed** (a `Switch` per account; the last one cannot be turned
   off), **Preferred account** (`Select`, "None: your preferred account" first), **Reserve** (a
@@ -2296,10 +2286,6 @@ bad always sit beside a word and the shield icon.
   [the regression fixes](plans/regression-fixes-2026-10-29.md)).
 - **`.guard-tag`** is the chat header's `.badge`, a button: neutral "Guards" when armed, warn
   "Observe", bad "Guards not running". A press opens a `Sheet` with **`.guard-rules-list`**.
-- **`.teammate-reads-tag`** is the chat header's neutral `.badge` beside the guard's, in the same
-  mono: "Reads teammates' shares" on a chat whose agent may read what teammates share
-  (docs/plans/collaborators-agent-access.md). A fact, not a status: no colour, no motion, what it
-  reads in its tooltip.
 - **`.chip.guard`** is the warn chip of a task or a flow run, "N blocked" in tabular figures, a link
   to the chat at its first guard notice. It shows only when the count is above 0. Warn fill
   (`--warn-soft`), text in `--fg`, the shield in `--warn`.
@@ -2335,29 +2321,315 @@ built like the tunnel's and adds `.lan-head`, `.lan-addresses`, `.lan-address`, 
 - **Phone:** the card stacks, URLs wrap (`overflow-wrap: anywhere`), and every target (Copiar, QR,
   the segments, the interface switches, the port steppers) is at least 44 px.
 
-### Servers in the shell: the selector, the status bar item and the Settings switch
+### Another device in the status bar and the More sheet
 
-Not drawn in `reference/`: it restyles the project selector and the status bar
-([plans/claudio-servers.md](plans/claudio-servers.md) §12.1). It exists only while the hub has Servers
-on, so a person who never turns it on sees none of it. Inside a remote scope it is still drawn, from
-the hub's own list (one hop: a remote's servers are never listed): the button wears the remote's
-mark and name, which on a phone, with no status bar, is what says where the page writes. Classes:
-`.server-scope`, `.server-selector`, `.server-selector-value`, `.server-selector-name`, `.server-item`,
-`.server-item-name`, `.server-local-icon`, `.server-status`, `.statusbar-server`, `.more-server`,
-`.servers-switch` (`shell.css`, `editors.css`, `claudio-ds.css`).
+Not drawn in `reference/`: it restyles the status bar and the More sheet. On another device's pages
+the status bar's first item names that device (`.statusbar-server`: mark and name, cut with a
+`title`), followed by the way back to this one; the phone's More sheet shows the same as a
+`.more-connection.more-server` card (`CurrentDevice`, `apps/web/src/components/devices/CurrentDevice.tsx`).
+The names say "server" because Servers, the feature that drew them first, was removed after the
+device pages took them over ([decisions/remove-servers.md](decisions/remove-servers.md)).
 
-- **The selector** is the first crumb, before the project's, and wears the project selector's button
-  (`.select-trigger.project-selector`). Its menu is `MoreActions`: a dropdown on a desktop and a
-  `Sheet` on a phone. This server is pinned, then the three servers used last (the one in use always
-  among them), the current scope chosen; each has its monogram in the hue of its colour token and its
-  status as a word under the name (`ok`, `warn`, `bad` by what it says; the braille spinner only
-  beside Reconnecting), then one link to the page, or "Add a server" when there is none. On a phone
-  the button keeps its icon (or the remote's monogram) and drops the name.
-- **The status bar** names a remote scope in its first item (monogram, name, status word) with a
-  link back to the hub; the phone's More sheet shows the same as a `.more-connection` card. Names
-  carry a `title` for when they are cut.
-- **Settings → Access & safety → Servers** is one `PrefRow`: the switch, and "Manage servers". The
-  sentence and the link are the same in both states, so turning it on shifts nothing.
+### Devices and people: the marks, and the Me page
+
+Decided in the mesh design round ([design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md));
+the page is [me-page.md](me-page.md). No reference screen of its own beyond the round's previews; it
+restyles what exists. Classes: `.device-mark`, `.monogram-glyph`, `.person-mark` (`.is-me`),
+`.member-word`, `.nav-link.is-unavailable`, `.nav-off`, `.more-cell-off`, `.me-*` and `.sign-*`
+(`primitives.css`, `shell.css`, `me.css`, `claudio-ds.css`).
+
+- **A device's mark** (X1 C) is `DeviceMark`: the project `.monogram` tile with the device's kind
+  glyph in the letters' place (`.monogram-glyph`), tinted by the device's hue (`markHue(id)`, one of
+  `MARK_HUES`, never a status hue). It never stands alone:
+  the name is always beside it. A revoked device's mark is dimmed (`.is-revoked`).
+- **A person's mark** (X2 B) is `PersonMark`, a round monogram (`.person-mark`); the person using
+  Claudio here is on the gradient (`.is-me`), which counts as one of the screen's two gradient
+  surfaces. Where another person's text reaches a transcript their name is followed by the quiet
+  `MemberWord`, "· miembro" (`--fg-3`, small, regular), never a badge. Lists of people do not use it.
+- **A section off** (X5 B): while the mesh cannot run here, "Tú" stays in the sidebar quietened
+  (`.nav-link.is-unavailable`) with "no disponible" and its icon (`.nav-off`, hidden in the icon rail),
+  the reason in its tooltip and for the screen reader; the More cell says "No disponible"
+  (`.more-cell-off`). It stays a link, because the page says why and what to do.
+- **The page** has two gradient surfaces: Vincular un dispositivo and the person's own mark. Status
+  words are `.me-word` with a `.tone-*` (icon, word and colour). Nothing moves but countdown digits.
+  Two columns become one below 760 px of the page (a container query), the person first.
+- **The code** is six boxes of one digit (`.me-code-boxes`, `.me-code-box`): 44 px targets, 16 px text,
+  a wider gap after the third.
+- **The confirmation of a signature** (`SignatureHost`, over any page) is a `Dialog` titled "Confirmar
+  con tu clave personal": what will be signed in sentences (`.sign-words`, the names in the strong
+  weight), the key line (`.sign-key`), the countdown, Rechazar and a confirm button named after the
+  act (Revocar in the danger style).
+
+### Devices across the shell: the switcher, another device's pages, the lists and Update all
+
+Decided in the mesh design round (sections 2–4 of
+[plans/mesh-screens-design-round.md](plans/mesh-screens-design-round.md), choices in
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the feature is
+[devices-ui.md](devices-ui.md). It restyles the project selector, `.crow` rows, the bell and the Tú
+cards. Classes: `.device-switcher`, `.device-item`, `.device-state`, `.devices-choice`, `.drow-*`,
+`.notif-devices`, `.notif-device-item`, `.update-*` (`devices.css`, `claudio-ds.css`).
+
+- **The switcher** (2.1 A) is the crumb's first root, before the project's: the project
+  selector's button with the device's mark and name (`.device-switcher`). Its menu lists every device
+  (2.4 A), this one first; each item's second line is a `.device-state` (icon and word in its tone:
+  ok on, warn out of range, quiet off). Off and out-of-range devices stay listed, greyed and not
+  choosable (`.device-item.is-off`). After them: "Actualizar todos mis dispositivos" with the number
+  out of range, and "Todos mis dispositivos" (Tú), or "Vincular un dispositivo" while there is no
+  other device. On a phone it sits in the top bar: its mark only on this device, mark and name on
+  another one.
+- **Mesh off** (X5 B): the crumb stays, quiet, with the off glyph (`.device-switcher.is-unavailable`);
+  its menu says why and leads to Tú.
+- **Another device's pages** (2.2 A, 2.3 A) live under `/d/<device id>/…`. Only the crumb says where
+  the page writes; the status bar adds the device and "Volver a <este>" (`.statusbar-server`, reused),
+  the More sheet the same card (`.more-server`). No band, no other colour. What a device may not use
+  there (Tú, the terminal, Settings' access, hosts, remote access, guards, terminal and Claude's
+  sign-in) is not drawn (2.5 A, 2.6 B). An off or out-of-range device's address is the `Unreachable`
+  remote screen or an `Empty` with `install`, with the way back.
+- **Lists across devices** (3.1 A): a `Segmented` "Este dispositivo · Todos mis dispositivos" above
+  Chats and Orchestrations (`.devices-choice`). The list is one card of `.drow` rows mixed by time
+  (3.2 A): state mark, title and project, the device (mark and name; the mark alone below 560 px of
+  the list, a container query), and the time. Under the rows, one `.drow-missing-line` per device the
+  view could not read (3.3 A), its name strong, the reason in words, "Actualizar" only when updating
+  this device helps. No spinner while devices answer: one skeleton, never rows shifting in.
+- **The bell** (3.4 A) shows "En tus otros dispositivos" first (`.notif-devices`): each request with
+  its device's mark, chat, tool and the literal it asks about (mono), Denegar and Permitir through this
+  device, and "Abrir en <device>" (3.5). It carries the warn rail on the panel's own surface, and the
+  literal is shown whole, never clamped: it is what Permitir lets run.
+- **Update all** (4.1 C) is in the switcher's menu, in the header of Tú's device list (a small
+  button), and in a warn notice under the top bar when a device cannot talk to this one (the notice
+  offers it only when updating this device helps). The confirmation (4.2 A) is a `Dialog` with one
+  `.update-device` row per device: mark, name, what it will do as a `.tone-*` sentence with its icon,
+  and the versions. The start button names how many devices it changes and keeps its width. The
+  result (4.3 A) is a card on Tú with the same rows and Cerrar; only a download moves (braille
+  spinner beside "Descargando").
+- **"Mantener mis dispositivos al día"** (4.4 B) is a settings row at the foot of the device list
+  (`.update-auto`): name, one line of consequence, the last run and the next one, and a `Switch`.
+
+### Chats of a device that is off: the rows, the copy, Continue here and the original
+
+Decided in the preview round of [plans/chats-across-devices.md](plans/chats-across-devices.md#the-screens-as-the-owner-chose-them-2026-12-20)
+(1 A, 2 B, 3 C, 4 A); the feature is [devices-ui.md](devices-ui.md#chats-of-a-device-that-is-off). It
+restyles `.drow` rows, the chat page's header and composer place, `Dialog`/`Sheet` and the Tú cards.
+Classes: `.drow.is-stale`, `.drow-cover`, `.drow-inline-link`, `.drow-reach`, `.drow-stale-device`,
+`.drow-word`, `.copy-*`, `.continue-*`, `.continued-*`, `.crow-continued`, `.copies-*` (`devices.css`,
+`claudio-ds.css`). Nothing here is an agent working: no `--live`, no loop, no energy border.
+
+- **Rows of an off device** (1 A) keep their place by time in "Todos mis dispositivos". They are quiet
+  by token, never by opacity: the title in `--fg-2`, the rest in `--fg-3` (both 4.5:1 in either theme).
+  The power glyph stands where the state dot was (`Ban` for a revoked device), and the device column
+  says "Apagado · visto hace 2 h", "Sin respuesta · visto hace 5 min" or "Revocado" under the name,
+  wrapping rather than cutting its time; a list with such rows widens that column to 200 px. Below
+  560 px of the list the device's words move to a third line of the row (`.drow-stale-device`).
+  The second line says, in this order: "Ya se continuó en PC-Yeyo hace 1 h · Abrir" (the link sits
+  above the row's own, `.drow-inline-link`), "Sin copia en este dispositivo" (the row then opens
+  nothing and does not light up), "Estaba trabajando" / "Te esperaba" with the pause glyph, or the
+  project. An orchestration that was running says "Estaba en marcha" in words; its segmented bar counts
+  what was running with what is left, so it carries no cyan. The title is the row's link
+  (`.drow-cover`, its box covering the row). A device whose rows are listed gets no line under the list:
+  it would say it twice.
+- **The copy's page** (2 B) is the chat page with nothing that writes: no composer, Changes, logs, task
+  output, menu or Stop; absent, not disabled. The header carries the project, the branch in mono and
+  a `.copy-chip` "Copia de PC-Rati" with the device's mark. The composer's place holds `.copy-bar`:
+  the eye glyph, "Solo lectura. Llega hasta las 14:32." and, when behind, a warn line "Falta el final:
+  …" with its icon; then "Continuar aquí", the zone's one gradient. When the device is back the bar
+  leads with "PC-Rati ya está en línea · Abrir el chat" and the page does not jump. On a phone the
+  button takes the whole width under the text (44 px) and the tab bar steps aside, as on a chat. Search
+  and subagents are the local chat's (a subagent opens in a drawer `Dialog`).
+- **Continue here** (3 C) is a `Dialog` of 520 px, a bottom `Sheet` on a phone with the buttons stacked,
+  Continuar aquí first. First what was left (`.continue-lost`): warn with its icon, "Quedó atrás." and the
+  files in a `Collapsible` fold; ok with its icon, "Nada que perder. Todo estaba subido a las 14:32.";
+  or quiet, "Sin datos." Never "nothing" without the time of a reading. A device that was working adds
+  "si PC-Rati solo está suspendido, seguirá al despertar". Then `.continue-line`s: already continued
+  (with Abrir), the repository missing (warn, "Elegir otro proyecto · Importarlo"), a fetch that failed,
+  a start from the default branch, an older CLI. Then one sentence of where it opens (`.continue-where`)
+  with "Cambiar", which unfolds two `Select`s (project, place) and a folder field; the first message
+  (required); and one line "Modo: Preguntar · Opus · la primera respuesta relee ≈ 84.000 tokens, sin
+  caché". A plan the server blocks shows why in words and offers only Cerrar. The dialog is anchored
+  at the top, so a fold or Cambiar that opens grows it downwards; its links are 24 px targets (44 px on
+  a phone), as is "Abrir" on a row.
+- **The original** (4 A), once its device knows: `.continued-notice` over the chat, quiet, "Continuado
+  en PC-Yeyo hace 2 h. Este chat sigue aquí, sin bloquear." and "Abrir en PC-Yeyo"; continued twice,
+  "Continuado 2 veces en PC-Yeyo · hace 2 h y hace 20 min. Cada una en su rama." and "Ver las 2" (a menu).
+  While its turn goes on it turns warn, "Sigue trabajando aquí." with Detener. An action is never cut:
+  a long device name wraps inside its button, and the sentence gives way to the buttons. In the chats list the row says
+  "Continuado en PC-Yeyo hace 2 h" in `--fg-3` with the same glyph (`.crow-continued`), never a badge.
+- **Tú** gains "Chats de mis otros dispositivos" (`.copies-card`): the switch row (`.update-auto`'s
+  layout) with its consequence, which changes with the switch, and "Espacio de las copias: 340,0 MB
+  de 1,0 GB"; "Queda poco espacio: no se copian más chats" in warn with its icon; and one `.copies-device`
+  row per device (mark, name, "40 de 42 chats copiados · 340,0 MB · actualizado hace 2 h") with
+  Eliminar, which asks first. The caps are constants: said, never set.
+- **The continuation's first message** draws the note Claudio adds for the agent as a plain `.fold`
+  (`.fold-continued`, `transcript.css`) under the person's words, closed: "Continuado desde PC-Rati: lo
+  que Claudio le dijo al agente" with the arrow glyph, its lines kept as written (`pre-wrap`). It is
+  not a new look: the trigger is the muted line every fold has.
+
+### Where a task runs, For you, and a shared project's decisions
+
+Decided in the mesh design round (decisions 5.x, 7.x and 9.x of
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the features are
+[mesh-placement.md](mesh-placement.md), [for-you-screen.md](for-you-screen.md) and
+[mesh-shared-memory.md](mesh-shared-memory.md). They restyle what exists; classes in `mesh-projects.css`
+and `claudio-ds.css`. Nothing here is an agent working: no `--live`, no loop, no energy border.
+
+- **Where a task runs** (5.2 A). A task that left this device carries `PlacementMark` on its row and
+  its graph node: the device's `DeviceMark` at 18 px and its name (`.placement-mark`), with a lock when
+  it is pinned. A task that runs here shows nothing new. Its "Por qué PC-Rati" (5.3 B) is a `.fold`
+  in the task's body listing the candidates (`.placement-candidate`): the chosen one first, in `ok`
+  with its icon and its room, the others with why they lost in words. A device that went off (5.5 A)
+  is the board's interrupted row (warn, `Zap`), "PC-Rati se apagó a mitad de la tarea." and
+  "Reintentar aquí" as a plain button: several lost tasks would otherwise put the gradient on each. A graph placed here says "desde PC-Yeyo" under its
+  name in the list (`.placement-from`, 5.6 A).
+- **The placement switch** (5.1 C) is a `Segmented` in the launch form, "Solo aquí · En mis
+  dispositivos", shown only for a graph with a worktree per task on a device with somewhere else to
+  go. The pin (5.4 A) is a `Select`, "Ejecutar en": Automático, Este dispositivo, then each device
+  with its mark, the ones that are off dimmed with "apagado".
+- **For you** (7.x) is a view of Tasks and a Home widget. A row (`.for-you-row`) is the item's key
+  (mono), title, project ("compartido" with its link icon when shared) and time; one reason by
+  priority as an idle badge (`.for-you-reason`: Aprobar decisión › Decidir › Revisar › Te menciona ›
+  Asignada) and "+n" for the others (7.3 A); then the reason's action and "Posponer" (a `Menu`, a
+  `Sheet` on a phone). Groups (`.for-you-group-label`) are named by the action owed, by project, or
+  none (by time). The view carries its count as a `.segment-count`. Below 560 px of the list the reason's
+  action and Posponer fold into one trailing `⋯` sheet (44 px), so a row stays about 70 px tall. The widget draws nothing while nothing waits.
+- **A decision** (9.1 C) is `DecisionCard` (`.decision-card`). On the journal's timeline it is compact
+  (`.is-compact`): kind badge, time and author (as the journal's other entries mark them; "· miembro"
+  after another person), the title, its status, and one fold "Ver lo decidido y el porqué" with
+  Decidido, Contexto and the options rejected. The phone's journal is the same timeline, a rail with a
+  dot per entry (`.journal-cards.is-timeline`). Under "Para aprobar" the card shows "Decidido" open, and
+  its fold is "Ver el contexto y las descartadas". The status is a word with an icon: Aprobada (ok, with who
+  and when), "Falta 1 aprobación" (idle badge, `.decision-missing`) with "1 de 2 · Ana la propuso hace
+  1 h", or Retirada (neutral). Proposals stand apart above the timeline under "Para aprobar"
+  (`.journal-to-approve`, 9.2 C). A replaced decision folds under its replacement ("Sustituye a 1
+  decisión anterior", `.decision-replaced`, dimmed, never struck through, 9.3 B). On a phone the card
+  is the journal card itself, with no second frame. Aprobar is a plain button, never the gradient: a
+  list of proposals would otherwise carry several.
+- **Writing a decision** (9.4) is the journal's dialog, anchored at the top so it grows downwards:
+  free text, and "Añadir estructura" (which hands the focus to the title) turns it into
+  Título, Contexto, Decidido and "Opciones descartadas" (an option and why per line, "Añadir otra").
+  Its button says "Proponer" in a shared project. A chat's draft for the journal offers "Proponer como
+  decisión", which opens the same form on it.
+- **The approval rule** (9.5 C) is `ApprovalRuleCard` (`.people-rule`), on the Personas tab: a
+  `Segmented` (Los miembros · Solo yo · Algunas personas), a switch per person, a `NumberInput` for
+  "Aprobaciones necesarias" with how many can approve, a warn line when the rule cannot be met, and Guardar:
+  each change is a signed entry.
+  A member who is not the owner reads it as one sentence.
+
+### A shared project's board, its Compartir tab and who syncs its trackers
+
+Decided in the mesh design round (decisions 6.1–6.8 and 11.1–11.5 in
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the screens are
+[mesh-shared-board.md](mesh-shared-board.md). They restyle the board's card and the settings' cards;
+classes in `shared-work.css` and `claudio-ds.css`: `.shared-mark`, `.shared-assignees`,
+`.shared-claims` / `.shared-claim`, `.shared-presence-word`, `.shared-board-presence`,
+`.shared-readonly`, `.shared-filter`, `.shared-section`, `.shared-field`, `.shared-tracker-row`,
+`.shared-tracker-stale`, `.shared-rate-line`, `.shared-sync-refused`, `.shared-policy-read`, `.workitem-static`,
+`.workitem-assignee-marks` / `.workitem-assignee-names`, and the chip tones
+`.iss-sync.is-neutral` / `.is-warn`.
+
+- **Several assignees** (6.1 C): the first person's round `PersonMark` and "+n" in `--fg-2`
+  (`.shared-assignees`); every name in the tooltip and the accessible name ("Asignada a ti, Ana y
+  Rubén"). On a phone row the stack is a 44 px target. Roles stay squircles. The item page, which has
+  the room, names every assignee instead: all their marks overlapped (`.workitem-assignee-marks`) and
+  every name after them (`.workitem-assignee-names`), "Ana, Rubén y tú"; its picker checks each of
+  them, and a pick adds or takes off one person, never the others.
+- **Another person on an item** (X2 B): a member's comment and history line carry their name and
+  the quiet `MemberWord` ("Ana · miembro"), a criterion they checked their round mark; never "tú". With
+  the mesh off an id nobody names reads "Un miembro", still not the reader.
+- **"compartido"** (6.3 C): a link glyph and the word, `--fg-3`, small, beside the project on every card
+  of a shared project (`.shared-mark`), never a badge. "Compartidos con otros" is a toggle `.chip`
+  (`aria-pressed`) after the facet chips on All projects; on a phone it sits under the search.
+- **Who else works on it** (6.2 B, 6.8 A): a second, smaller line under the live strip
+  (`.shared-claim`): the holder's round mark, "Ana tiene la reserva", the presence word and how long; a
+  narrow column wraps it, and who holds the item is never cut. Presence is a word with a still dot (`.shared-presence-word`, ok when online, `--fg-3`
+  otherwise): nothing on the board moves for a person, only for an agent working. The person's own
+  claims are not repeated: the live strip says them.
+- **The board's head** of a shared project names who of the others is online (`.shared-board-presence`:
+  "compartido", up to four round marks, dimmed while offline, and "Ana en línea").
+- **Read only** (`.shared-readonly`): a viewer, a removed member and a board whose mesh is off get one
+  quiet line saying why, above the columns; never an alert, since nothing failed. Every control the
+  server would refuse is hidden, not disabled (New task, a column's "+", the FAB, Select, Suggest,
+  Import, dragging and the move menu); on the item page the line sits under the head, and each field
+  shows its value as words (`.workitem-static`) with no pencil, picker, comment box or delete.
+- **Settings → Compartir** (6.4 A, 6.5 C, 11.1 B): a shared project's settings are two tabs, General
+  (as before) and Compartir. Under each choice a line in `--fg-2` says what it does
+  (`.shared-consequence`), and in a tab narrower than 480 px the choices stack as 44 px rows. Compartir holds three `.card.shared-section`s: Política de entrada
+  (segmented controls and a switch for the owner; everyone else, and the owner on a device without the
+  person key, reads it as one sentence, "Crean tareas los miembros, y una nueva llega asignada a quien
+  la crea.", with who sets it under it, `.shared-policy-read`, never disabled controls that read as
+  their own; "Algunas personas" with nobody chosen keeps Guardar disabled and says why), Mi entrada (A mano · Con el flujo · Con un agente, then the agent and the device that
+  acts, side by side until the tab is narrower than 520 px), and Sincronización de trackers. "Algunas
+  personas" opens a row of pressed chips with each member's mark. The agent intake says nothing of the
+  permission mode (6.6). Mi entrada is also the dialog asked right after joining ("Te has unido a
+  claudio", Más tarde · Guardar).
+- **Who syncs a tracker** (11.1 B, 11.3 A): one 44 px row per tracker (`.shared-tracker-row`): the
+  tracker, a sync glyph, the person's mark and name, the device's mark and name, "desde hace 3 h"; "Tú ·
+  este dispositivo"; or "Nadie lo sincroniza". An owner gone quiet is a warn icon and "sin noticias
+  desde hace 26 h" (`.shared-tracker-stale`), in hours.
+- **Taking the sync over** (11.2 B) is offered only where an import was refused: a `.callout` in the
+  import dialog, "Este proyecto lo sincroniza Ana desde PC-Rati", what that means, and "Encargarme yo de
+  la sincronización".
+- **An issue chip of a shared item** (11.4 B, 11.5 B): a link outside the syncing member's scope is
+  neutral, `--fg-2` and no dot, "sin sincronizar: fuera del alcance de Ana" ("fuera de tu alcance" when
+  the reader syncs it; the Issues panel says the same, never "falló") (`.iss-sync.is-neutral`); a
+  call limit is warn with its dot, "límite de llamadas" (`.iss-sync.is-warn`), and the Compartir tab
+  adds a warn line naming whose account reached it (`.shared-rate-line`).
+
+### Members and invites: the Personas tab, the invite dialog and joining
+
+Decided in the mesh design round (8.1–8.7 and 9.5 in
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md)); the screens are
+[mesh-members-screen.md](mesh-members-screen.md). Classes in `apps/web/src/styles/sharing.css` and
+`claudio-ds.css`: `.people-page`, `.people-list` / `.people-row`, `.people-role-trigger`,
+`.people-problem`, `.people-rule*`, `.people-stable-label`, `.people-invite*`, `.people-ticket*`, `.join-*`.
+
+- **The Personas tab** (8.1 B): the people in one card of rows split by a hairline
+  (`.people-row`, 56 px, 44 on a phone): the round `PersonMark` (the person's own on the gradient), the
+  name in `--fw-strong` with "(tú)" quiet, the facts in `--fs-small` muted, and the role at the end.
+  "Invitar" is the zone's one primary. Nothing on it moves.
+- **Roles** (8.6 A): the owner's role select is the controls' `.select-trigger` sized to its word
+  (`.select-trigger.people-role-trigger`), its menu Miembro · Lector and "Quitar del proyecto" in the
+  danger style at its foot. Everyone else reads the role as a word. Former members are not listed (8.7 B).
+- **A refusal or a warning** (`.people-problem`) is words with their tone (`.tone-warn`, `.tone-bad`)
+  in space reserved under the control (`.is-empty`), never a toast for a field.
+- **The approval rule** (9.5 C, `.people-rule`): a card under the people with a segmented "Quién aprueba"
+  and the approvals needed as a compact `NumberInput`; a rule nobody could meet is a warn line before it
+  is saved; what waits for approvals is a word in `--idle`. Everyone else, and the owner on a device
+  without the person key, reads it as a sentence that names the approvers and agrees with them ("Aprueba
+  Ana; con 1 aprobación una decisión obliga.", "Apruebas tú"). Its Save keeps one width while it saves
+  (`.people-stable-label`).
+- **The invite dialog** (8.2 C, 8.3 C): two tabs, "Pegar su petición" and "Pegar su id de persona"; the
+  code and the id are literals, in mono, 16 px on a phone. The ticket is a sunken mono block
+  (`.people-ticket-text`, every character visible, selectable at once) or a QR on white, with "Copiar"
+  and, where the browser has one, "Compartir…".
+- **Joining** (8.4 C, 8.5 B): a page of its own (`.join-page`, at most 680 wide): the project, whom it
+  is from, the checkout (a path, mono), two figures in `--fs-title` tabular, the person's items that will
+  be shared in an `alert-warn` and listed with their keys, and Cancelar · Unirme. On Projects, "Unirse a
+  un proyecto compartido" is a plain button beside the primary New project.
+
+### Messages across devices and people, claims and waiting messages in a chat
+
+Decided in the mesh design round (10.1–10.7); the screens are [mesh-agent-card.md](mesh-agent-card.md).
+They restyle the agent message card and the scheduled turns' fold; classes in
+`packages/chat-ui/src/styles/transcript.css`, `chat.css`, `chats.css`, `apps/web/src/styles/me.css` and
+`claudio-ds.css`.
+
+- **Another of my devices** (10.1 C): its `DeviceMark` leads the head instead of the agent glyph
+  (`.agent-msg-mark`, focusable, the device's name in its tooltip and accessible name), then the agent.
+- **Another person's agent** (10.2 A): the same violet rail, dashed (`.agent-msg.is-teammate`): the
+  colour still says "an agent", the dash "not mine". Their round mark, the agent, "de Ana"
+  (`.agent-msg-of`, muted) and `MemberWord`.
+- **Where a sent message stands** (10.3 A, 10.4 B): the last word of the head before the time
+  (`.agent-msg-delivery`), an icon and a word: "En cola · PC-Ana apagado" muted, "Entregado" in `--ok`.
+- **Someone else's claim** (10.5): advisory, so never a status colour. At the end of "Trabaja en"
+  (`.chat-part-of-claim`) and as a chip in the composer's status row (`.composer-claim`, a pill with a
+  hairline, which keeps its width while the other chips give way): their mark and "Ana tiene la
+  reserva de AGN-12".
+- **Messages that wait** (10.7 A): the scheduled turns' fold over the composer (`.chat-branches.chat-waiting`)
+  with an idle icon, how many and from whom, and "Ver" in the accent; its rows (`.chat-waiting-row`) show
+  each sender's mark, name, time and two lines of text. On the chat row, `.crow-waiting`: an icon and "2
+  esperan" on `--idle-soft`.
+- **Who wakes my agents** (10.6 C): on Tú, a card of rows (`.me-wake-item`): the project and a select
+  trigger that says the rule ("Los miembros · 20 al día") and opens its editor, a `Dialog` (a `Sheet` on
+  a phone) with a segmented control, two `NumberInput`s and two switches.
 
 ## 3. Live states and motion
 
@@ -2403,7 +2675,7 @@ reference's `DSIlustraciones`, and the pattern in use is on `DSEstados`.
 | `schedules` | no schedules, a schedule that never fired | accent |
 | `projects` | no projects, a project without worktrees | accent |
 | `board` | a project's board without work items, the task list without items. The five fixed columns and the first card floating into Por hacer with the project's key | accent |
-| `collaborators` | the Collaborators page while it is off (and, in the `warn` tone, when the native module cannot load). Two machines joined by a line with an eye on it; the link flows, and the gradient is on one element | accent |
+| `machines` | the Me page before this device has a person (create it, join one, or recover). Two machines joined by a line with an eye on it; the link flows, and the gradient is on one element | accent |
 | `team` | a project whose Team module is on but has no members yet. The flow's three roles in order, the first arriving | accent |
 | `evals` | a project's Team → Evals list without evals. A prompt card (the one gradient element, floating) over three tool-call rows: two ticks and one failed | accent |
 | `no-results` | search or filters without matches, an empty usage range | accent |
@@ -3076,8 +3348,6 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 - `.tool-hint-aside`: the muted mono path after a Grep pattern in the folded hint.
 - `.tool-hint.is-label`: a hint made of words, not a literal (`SendMessage`'s `→ receiver · summary`,
   `ListAgents`' count), drawn in the UI font.
-- `.teammate-read`: after a teammate-read tool's hint, "from Ana · laptop · api", whose share went into
-  the chat; never cut when the hint before it is.
 - `.call-diff.is-all`: the diff once "Show all" lifted its 360 px cap.
 - `.call-checklist .word`: the status word beside a checklist item's icon, so a status is never colour
   alone.
@@ -3099,140 +3369,18 @@ Variants the app drew where the reference had no class, mirrored in §19 of
   reader, and the question line adds "· skipped"; no status colour, since a skip is neither done nor a
   failure.
 
-### Servers: the page, its dialogs and the LAN card's fingerprint
+### The skew notice and the LAN card's fingerprint
 
-> **Landed** in the `claudio-servers-complete` orchestration (2026-11-09), task `ui-servers-page`.
-> The design is [plans/claudio-servers.md](plans/claudio-servers.md) §12.1; the engine is
-> [servers.md](servers.md). There is no reference screen of its own: the page follows Collaborators'
-> structure (an opt-in page with its switch, cards and an empty state).
+> **Landed** with Servers (2026-11-09, removed on 2026-12-20: [decisions/remove-servers.md](decisions/remove-servers.md));
+> both stayed for the device pages and the LAN card.
 
-- **No new component where one existed.** A status word is `.collab-tone` (colour, icon and word) with
-  `.server-status` only setting the small size; the tile of a server is `.monogram` fed an hue, never
-  a hex (`.server-mark`), and the colour picker's tiles are the same `.monogram` with a check on the
-  chosen one. Buttons, `Tabs`, `Select`, `Sheet`, `MoreActions` and `Dialog` are the shared ones.
-- `claudio-ds.css` gained the `.server-*` variants of the page: `.server-rows` and `.server-row*` (a
-  row: tile, name in the token weight, status word, facts, actions), `.server-identity`,
-  `.server-colours` / `.server-colour*`, `.server-address*` (the addresses' editor: input, kind,
-  up/down/remove), `.server-fingerprint*` and `.server-compare` (the certificate comparison of D13),
-  `.server-check*` (the four checks of Test connection), `.server-code*` (the pairing code: mono,
-  large, 4+4, with its countdown), `.server-hub*` (Connected hubs) and `.server-submit` (a fixed width
-  for a dialog's main button), plus the LAN card's `.lan-fingerprint*`.
-- The page has one gradient action, **Add a server** (**Turn on Servers** while it is off, drawn by
-  its `Empty`). The dialogs' main button is a default primary of the dialog's own layer. The no-server
-  state is the compact `Empty` with an icon, since it sits beside the Connect and Hubs cards; only the
-  off state, alone on the page, takes an illustration (`collaborators`).
-- Only **Reconnecting** and **Testing** move: the braille spinner beside the verb. A server with no
-  reading yet is neutral, "Not checked".
-- A remote that is offline is `Unreachable` in its in-page form (`remote` prop): the server's name and
-  address, Retry (which stays on the screen and says it is trying) and the way back. Never the hub's
-  modal.
-- **This server's name** (2026-11-10, `LocalNameCard`) is the last card: one row, `.server-local-name`
-  and `.server-local-row`, with the **Name** label, an input up to `62ch` for 60 characters (the whole
-  row on a phone, with Save on its own reserved line) and **Save
-  name** beside it, visible only once the field differs from what is saved (`.server-local-save.is-idle`
-  keeps its place, `inert`, so typing never moves the hint), then one hint that says an empty name is
-  "This server" again; focus goes back to the field after a save. The selector's name and its menu
-  items end in an ellipsis, with the whole name in a `Tooltip` on the name (never `title` inside a
-  button). In the phone's sheet, where a tooltip cannot open on touch, a menu item's name takes two
-  lines instead. Inside a remote, the status bar's server item lets its name give way so its status
-  word never runs into **Back to this server**.
-- **A remote on a newer Claudio** says so in the warn tone and a word: `.server-row-newer` ("Newer than
-  this Claudio (X)") beside a row's version, and, inside that remote, `ServerSkewBanner`, the reload
-  banner's classes with `alert-warn` and one link, **Update this Claudio**. It is never shown with the
-  version offer of the reload banner, which ignores a remote's hello. `.reload-banner` wraps, so a long
-  sentence takes its own line on a phone with the actions under it.
+- **A device on a newer Claudio** says so on its pages with `ServerSkewBanner`
+  (`apps/web/src/components/ServerSkew.tsx`), the reload banner's classes with `alert-warn` and one
+  link, **Update this Claudio**. It is never shown with the version offer of the reload banner, which
+  ignores another device's hello. `.reload-banner` wraps, so a long sentence takes its own line on a
+  phone with the actions under it ([mesh-devices.md](mesh-devices.md#the-version-range)).
 - The LAN card says the listener is HTTPS with a self-signed certificate and shows its fingerprint in
-  mono, in groups of four, with a copy button.
-- On a phone the row's actions are one "⋯" `Sheet`, the dialogs' tabs, move buttons and colour tiles
-  are 44 px, and the inputs are 16 px.
-- **After the UI review** (task `ui-review`): the colour tiles wear the server's initials (an empty
-  tile is a dark square in every hue) and the chosen one its check; initials nobody typed are not
-  stored, so they follow the name, and a server named by its IPv4 address takes its last number
-  (`.28`, `.29`); one address shows no move or remove buttons; the name and initials line up through
-  a subgrid whether or not a hint is under the name; the address in use stays whole
-  (`.server-row-url`: an ellipsis, never a break inside the port); the address that showed a
-  certificate is mono. While this Claudio asks for no sign-in, "Let another Claudio connect" is one
-  sentence with **Go to Access** (`.server-open-access`) and Connected hubs is not drawn; no hub yet
-  is one quiet line (`.server-hubs-card`), not a second empty state. A refusal Servers knows
-  (`servers.*`, a remote's `server-links.*`) is said in the page's language.
-
-### Collaborators, as built
-
-> **Landed** in the `claudio-collaborators` orchestration (2026-10-16). The feature is described in
-> [collaborators.md](collaborators.md), the plan is [plans/collaborators.md](plans/collaborators.md).
-> Where the app differs from the plan's §5:
-
-- The `collaborators` illustration is the 17th of §4; its reference is
-  `design-system/illustrations/collaborators.svg`.
-- `claudio-ds.css` gained the `.collab-*` variants of the Collaborators page: `.collab-you-*` (the
-  You card), `.collab-member*` and `.collab-presence` (a member row and its presence), `.collab-share*`
-  and `.collab-sync` (what is shared with you and its sync words), `.collab-invite*` (the invite
-  dialog and its QR code) and `.collab-tone` (status colour paired with a word). Syncing is never
-  `--live`.
-- The page has one gradient action: **Turn on** while Collaborators is off, **Invite** while it is
-  on. Buttons inside the dialogs are default ones.
-- The Sharing section, the Shared tab and the read-only view of a project not cloned here add no CSS
-  of their own. The marker classes (`read-only-bar`, `shared-view`, `shared-head`, `shared-chats`,
-  `shared-chat`, `shared-board`, `shared-journal`, `shared-artifacts`, `shared-project`,
-  `project-sharing`) have no styles; they reuse the chat list, transcript, journal, master-detail,
-  documents and board styles.
-- The **Shared** tab sits after Memory in `PROJECT_VIEWS` and stays while the install holds a
-  teammate's copy matching the project, Collaborators on or off. After its word it carries a 14 px
-  sync icon (`.tab-sync`, a `.collab-tone`) for the worst state of its copies: `CircleCheck` ok,
-  `RefreshCw` neutral while a pull is pending, `Moon` idle while the owner is away, `Pause` warn while
-  Collaborators is off, `TriangleAlert` bad when the last sync failed. The icon keeps its tone over
-  the tab's grey, never spins (a sync is not an agent working), and says its state in a `Tooltip` and
-  its label. The copy's sync line (`.sync-line`) shows, while paused, a warn "En pausa" tag and the
-  link "Activar Colaboradores" on one line (24 px tall; 44 px on a coarse pointer).
-- A running chat there has the live rail and braille spinner, never
-  the energy border. The transcript is `Transcript` with `readOnly`, which drops the message menu,
-  edit chips, subagent and branch links, and the composer's place takes `ReadOnlyBar`.
-- A shared project that is not cloned here shows "Not cloned here", **Link to a local project** and
-  **Open**, which leads to its read-only view at `/collaborators/shared/:owner/:shareId`: the page
-  header with the project's name and "Shared by … · read only", the share key and sync words, and the
-  same sub-tabs as the Shared tab. Its one action is **Link to a local project**, a default button
-  (the page has no gradient surface); once linked it becomes **Open in …**.
-- The sub-tabs are the kinds the copy carries: Chats, Memory, Journal, Documents, Artifacts, Board.
-  The journal is the person's own journal list without delete or task links, written by the teammate
-  (never "you"); artifacts are a master-detail list whose attachment is downloaded, never launched.
-- The invite's QR code comes from the encoder in `packages/ui` (versions 1 to 40, level M).
-- A member, a join request and a waiting join are named by the person's name; the label and the
-  short endpoint id follow in Geist Mono as muted detail, with the full id as the title.
-- A frozen group (only ever on the install that owned it) shows an `alert-warn` line with its icon,
-  "The owner's install is gone: the group can no longer change.", and **Create a new group** as a
-  link button; the owner-only menu entries are gone.
-- A join request waiting for the owner is a notification of the `collaborators` kind, in the `warn`
-  tone, linking to the Collaborators page; once answered the bell shows it as settled.
-- A join of the person's own that ended without joining keeps its row in the pending card, with the
-  group's name, then a `.collab-tone` word and icon: **Denied** in `bad` with the circled cross, when
-  the owner said no, or **Expired** in `warn` with the clock, when the invite ran out first (the
-  request stopped unanswered). The sentence under it names the owner, and **Dismiss** is a link
-  button. No CSS of its own: it is `.collab-pending` and `.collab-tone`.
-- A shared chat's subagent opens from its delegation in the same side panel as a local chat's,
-  read only.
-- The nav item sits where the plan's §5.1 puts it: the Space group reads Projects, Collaborators,
-  Accounts, Connectors, Usage, Settings, with the `Network` icon. On a phone it is in **More**,
-  after Projects. `shell.spec.mjs` asserts the desktop order and `a11y-shell.spec.mjs` the More
-  entry.
-- **Agents reading what teammates share** (R13, [plans/collaborators-agent-access.md](plans/collaborators-agent-access.md)).
-  No gradient, no motion and no illustration: these are settings and facts, not live work.
-  - The Collaborators page has an **Agents** card (`.collab-agents`, a `Card` with no CSS of its own):
-    the `Switch` "The assistant reads what is shared with you", a muted hint, and "See what agents
-    read" as a link button to Settings → Access & safety.
-  - A project's Sharing section gains the sharer's `Switch` "Teammates' agents may read this" with a
-    `.field-hint`, inside the share key's card, and a `.settings-cells` card of its own, after it, for
-    the reader's "Agents in this project can read what teammates share here".
-  - A shared copy's header line (the Shared tab and the read-only view) adds, after the sync words, a
-    muted `.collab-share-where` line with a Lucide icon: "Read by N chats today" (`Bot`), a link to
-    Settings → Access & safety, shown only when the count is above 0; or "The sharer does not let agents read
-    this" (`BotOff`). Neutral: neither is a status.
-  - Settings → Access & safety has a **Read by agents** card: a `.table` of when, chat (its id in mono, a
-    link), tool (mono), shared project (the teammate's name, then the share key in muted mono), and
-    what (the kind and "N records" in mono), with a refresh icon button; with no row it is the compact
-    `Empty`, no illustration.
-  - The chat header's `.teammate-reads-tag` and the tool row's `.teammate-read` are described above
-    (in "Guards: the row, the rules sheet, the header tag…" and "Tool rows and live branches, as
-    built").
+  mono, in groups of four, with a copy button (`.lan-fingerprint*`).
 
 ### The machine: the Home widget and the Machine page, as built
 
@@ -3286,4 +3434,4 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 
 ## Related
 
-[[plans/redesign-night-shift.md]] · [[plans/changes-review.md]] · [[plans/ui-redesign.md]] · [[plans/mobile.md]] · [[plans/terminal.md]] · [[plans/claudio-designer]] · [[plans/settings-ia.md]] · [[settings.md]] · [[desktop.md]] · [[collaborators.md]] · [[resource-control.md]]
+[[plans/redesign-night-shift.md]] · [[plans/changes-review.md]] · [[plans/ui-redesign.md]] · [[plans/mobile.md]] · [[plans/terminal.md]] · [[plans/claudio-designer]] · [[plans/settings-ia.md]] · [[settings.md]] · [[desktop.md]] · [[resource-control.md]]

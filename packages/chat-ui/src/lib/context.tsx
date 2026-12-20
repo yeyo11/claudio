@@ -108,11 +108,6 @@ export interface ChatUiConfig {
     /** A patch as the app's comparator draws it: the chat package must not import the app's diff (design system §5) */
     Diff: ComponentType<{ path: string; patch: string }>;
     /**
-     * Who shares a copy a tool call read (`owner`, an install's endpoint id), in the person's words:
-     * the app knows its teammates, the chat package does not. Absent, the row names the install's id
-     */
-    Teammate?: ComponentType<{ owner: string; shareId: string | null }>;
-    /**
      * A model as the app names it ("Opus 5"; the id in mono where the list has no name for it): the
      * app holds the model list, the chat package does not. Absent, the card shows the model as given
      */

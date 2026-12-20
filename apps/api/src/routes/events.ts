@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { Core } from '@claudio/core';
+import { isDeviceActor, type Core } from '@claudio/core';
 import type { ClaudioEvent, StreamHelloEvent, StreamResyncEvent } from '@claudio/shared';
 import { isOwnerActor } from '../security.ts';
 import { openStream } from '../sse.ts';
@@ -9,12 +9,19 @@ import { openStream } from '../sse.ts';
  * sign-in for whoever enters it first, and Tailscale's URL is the sign-in itself, so they reach the
  * owner's credential (or an open install, where every caller is the person's) and nobody else: a
  * chat's token, the desktop app's tray, anything the guard did not name the owner (report §8.4).
+ * Not another of the person's devices either: a sign-in is approved on the device it is for.
  */
-const seesSignIns = (actor: string | null): boolean => actor === 'local' || isOwnerActor(actor);
+export const seesSignIns = (actor: string | null): boolean => actor === 'local' || (isOwnerActor(actor) && !isDeviceActor(actor));
 
-/** The event as a stream that is not the owner's gets it: the sign-in's state without its secrets */
-function forStream(event: ClaudioEvent, owner: boolean): ClaudioEvent {
-  if (owner || event.type !== 'login.updated') return event;
+/**
+ * The event as a stream that is not the owner's gets it: the sign-in's state without its secrets,
+ * and nothing of the person's devices. `/me` and `/devices` are the person's routes, and the status
+ * of a device that is enrolling carries the code the person types on the approving one.
+ */
+export function forStream(event: ClaudioEvent, owner: boolean): ClaudioEvent | null {
+  if (owner) return event;
+  if (event.type.startsWith('mesh.')) return null;
+  if (event.type !== 'login.updated') return event;
   return { ...event, login: { ...event.login, url: null, code: null } };
 }
 
@@ -27,7 +34,10 @@ export const eventRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { cor
     const stream = openStream(req, reply);
     // Decided once: the stream's credential does not change while it is open, replay included
     const owner = seesSignIns(req.actor);
-    const write = (event: ClaudioEvent) => stream.send(forStream(event, owner), { event: event.type, id: event.id });
+    const write = (event: ClaudioEvent) => {
+      const sent = forStream(event, owner);
+      if (sent) stream.send(sent, { event: sent.type, id: sent.id });
+    };
 
     // Nothing awaits between subscribing and replaying, so no event can slip in between them
     stream.onClose(core.events.subscribe(write));

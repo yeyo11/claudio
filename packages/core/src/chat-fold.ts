@@ -357,6 +357,18 @@ export function foldEvent(host: ChatHost, chat: LiveChat, event: DriverEvent): v
     case 'notice':
       chat.push({ kind: 'notice', text: event.text });
       return;
+
+    case 'model-fallback': {
+      const { originalModel, fallbackModel, scope } = event.fallback;
+      const models = originalModel && fallbackModel ? `from ${originalModel} to ${fallbackModel}` : fallbackModel ? `to ${fallbackModel}` : 'to another model';
+      chat.push({
+        kind: 'notice',
+        text: `The API's safeguards stopped a response, and the CLI retried it ${models}${scope === 'session' ? ' for the rest of the session' : ''}.`,
+        data: { reason: 'model-fallback', fallback: { ...event.fallback } },
+      });
+      host.emit('chat-model-fallback', chat.id, event.fallback);
+      return;
+    }
   }
 }
 

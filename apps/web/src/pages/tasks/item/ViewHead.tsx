@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, keys } from '../../../api';
-import { MoreActions } from '@claudio/ui/components/controls';
+import { MoreActions, type MenuEntry } from '@claudio/ui/components/controls';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { useConfirm } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
@@ -17,6 +17,7 @@ import { useMoveItem, type ItemActions } from './hooks';
 import { deleteWarning, workOnBlocker } from './model';
 import { ITEM_PANEL_PARAM } from './Panel';
 import { WorkOnDialog } from './WorkOn';
+import { useReadOnly } from '../board/shared';
 import { copyText } from '@claudio/ui/lib/clipboard';
 
 /** Where a work item is shown: its own page, or the panel the board opens beside itself. */
@@ -48,8 +49,10 @@ export function useItemButtons(item: WorkItemDetail, actions: ItemActions) {
   // The page's one gradient action is whichever of the pull request zone leads (a push or publish that waits, Submit review,
   // Fix failing checks, Merge); this is neutral then
   const neutral = workOnItNeutral(useLeadingAction(item.pullRequest));
+  // An item that takes no writes now offers neither: moving and starting a chat on it are refused
+  const readOnly = useReadOnly() !== null;
   const done =
-    item.status === 'done' ? null : (
+    item.status === 'done' || readOnly ? null : (
       <button type="button" className="btn workitem-done" onClick={() => move('done')} disabled={actions.move.isPending}>
         <Check {...ICON_SM} />
         {t('actions.moveToDone')}
@@ -63,7 +66,7 @@ export function useItemButtons(item: WorkItemDetail, actions: ItemActions) {
         {t('actions.openChat')}
       </Link>
     );
-  } else if (blocker === null) {
+  } else if (blocker === null && !readOnly) {
     work = (
       <button type="button" className={`btn workitem-work ${neutral ? '' : 'btn-primary'}`.trim()} onClick={() => setStarting(true)}>
         <Play {...ICON_SM} />
@@ -91,6 +94,7 @@ export function ItemMenu({ item, variant, withCopy }: { item: WorkItemDetail; va
   const here = useLocation();
   const [, setParams] = useSearchParams();
   const qc = useQueryClient();
+  const readOnly = useReadOnly() !== null;
   const remove = useMutation({
     mutationFn: () => api.deleteWorkItem(item.id),
     onSuccess: () => {
@@ -110,30 +114,27 @@ export function ItemMenu({ item, variant, withCopy }: { item: WorkItemDetail; va
     onError: (error) => toast.error(t('errors.delete'), error),
   });
   const copy = () => void copyText(`${location.origin}${taskPath(item.key)}`).then((copied) => (copied ? toast.success(t('actions.copied')) : toast.error(t('actions.copyFailed'))));
-  return (
-    <MoreActions
-      label={t('actions.more')}
-      entries={[
-        ...(withCopy ? [{ id: 'copy', label: t('actions.copyLink'), icon: Link2, onSelect: copy }] : []),
-        ...(variant === 'panel' ? [{ id: 'page', label: t('actions.openPage'), icon: ExternalLink, onSelect: () => navigate(taskPath(item.key), { state: returnState(boardAddress(here)) }) }] : []),
-        {
-          id: 'delete',
-          label: t('actions.delete'),
-          icon: Trash2,
-          destructive: true,
-          onSelect: () =>
-            void confirm({
-              title: t('delete.title', { key: item.key }),
-              body: deleteWarning(item) === 'working' ? `${t('delete.body')} ${t('delete.working')}` : t('delete.body'),
-              confirmLabel: t('actions.delete'),
-              danger: true,
-            }).then(
-              (ok) => ok && remove.mutate(),
-            ),
-        },
-      ]}
-    />
-  );
+  const entries: MenuEntry[] = [
+    ...(withCopy ? [{ id: 'copy', label: t('actions.copyLink'), icon: Link2, onSelect: copy }] : []),
+    ...(variant === 'panel' ? [{ id: 'page', label: t('actions.openPage'), icon: ExternalLink, onSelect: () => navigate(taskPath(item.key), { state: returnState(boardAddress(here)) }) }] : []),
+  ];
+  // Deleting an item that takes no writes now would be refused
+  if (!readOnly)
+    entries.push({
+      id: 'delete',
+      label: t('actions.delete'),
+      icon: Trash2,
+      destructive: true,
+      onSelect: () =>
+        void confirm({
+          title: t('delete.title', { key: item.key }),
+          body: deleteWarning(item) === 'working' ? `${t('delete.body')} ${t('delete.working')}` : t('delete.body'),
+          confirmLabel: t('actions.delete'),
+          danger: true,
+        }).then((ok) => ok && remove.mutate()),
+    });
+  if (entries.length === 0) return null;
+  return <MoreActions label={t('actions.more')} entries={entries} />;
 }
 
 /** The address the panel was opened on, without the panel: what its page goes back to. */

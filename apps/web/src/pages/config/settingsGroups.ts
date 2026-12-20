@@ -20,8 +20,8 @@ const GROUPS = {
   decisions: { sections: ['engine', 'points'], details: ['history'] },
   runs: { sections: ['runs', 'spend-cap', 'evals', 'machine'], details: ['machine'] },
   access: {
-    sections: ['access', 'hosts', 'remote', 'servers', 'secrets', 'guards', 'terminal', 'audit', 'agent-reads'],
-    details: ['audit', 'agent-reads'],
+    sections: ['access', 'hosts', 'remote', 'secrets', 'guards', 'terminal', 'audit'],
+    details: ['audit'],
   },
 } as const satisfies Record<string, { sections: readonly string[]; details: readonly string[] }>;
 
@@ -131,7 +131,7 @@ export const LEGACY_TABS: Readonly<Record<string, LegacyTarget>> = {
 };
 
 /** The cards of the old Security tab that are details now, by the hash their links carried. */
-const SECURITY_DETAILS: Readonly<Record<string, DetailOf<'access'>>> = { 'agent-reads': 'agent-reads', audit: 'audit' };
+const SECURITY_DETAILS: Readonly<Record<string, DetailOf<'access'>>> = { audit: 'audit' };
 
 /**
  * Where an old address lands: `null` when the URL has no `?tab=` (nothing to redirect), `/settings`

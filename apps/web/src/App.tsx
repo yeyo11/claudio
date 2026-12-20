@@ -3,31 +3,34 @@ import {
   CalendarClock,
   ChartColumn,
   UsersRound,
+  UserRound,
   FolderGit2,
   House,
   MessagesSquare,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
-  Server,
   Settings2,
   SquareCheck,
   SquareTerminal,
   Workflow,
+  CircleSlash,
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, chatListQuery, keys, useOpenTaskCount } from './api';
-import { useServersOn } from './lib/api/servers';
+import { useMeshStatus } from './lib/api/me';
+import { meshOff } from './lib/me-model';
+import { SignatureHost } from './components/SignatureHost';
 import { CommandPalette, CommandPaletteTrigger, NEW_ORCHESTRATION_PATH, RUN_WORKFLOW_EVENT } from './components/CommandPalette';
 import type { MenuItem } from '@claudio/ui/components/controls/Menu';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { DetailHost } from './components/DetailHost';
-import { MoreServer } from './components/shell/CurrentServer';
-import { BrandMark, ICON, ClaudioGlyph } from '@claudio/ui/components/icons';
+import { MoreDevice } from './components/devices/CurrentDevice';
+import { UpdateAllHost, VersionNotice } from './components/devices/UpdateAll';
+import { BrandMark, ICON, ICON_SM, ClaudioGlyph } from '@claudio/ui/components/icons';
 import { NotificationHost } from './components/Notifications';
 import { PageTransition, SlidingIndicator, StatusDot } from '@claudio/ui/components/motion';
 import { lazyPage, ReloadBanner } from './components/ReloadOffer';
@@ -78,19 +81,20 @@ const Chats = lazyPage(() => loadChats().then((m) => m.Chats));
 const NewChat = lazyPage(() => import('./pages/NewChat').then((m) => m.NewChat));
 const Orchestration = lazyPage(() => import('./pages/Orchestration').then((m) => m.Orchestration));
 const OrchestrationDetail = lazyPage(() => import('./pages/OrchestrationDetail').then((m) => m.OrchestrationDetail));
+const DeviceCopyChat = lazyPage(() => import('./pages/DeviceCopyChat').then((m) => m.DeviceCopyChat));
+const DeviceCopyOrchestration = lazyPage(() => import('./pages/DeviceCopyOrchestration').then((m) => m.DeviceCopyOrchestration));
 const Terminals = lazyPage(() => import('./pages/Terminals').then((m) => m.Terminals));
 const TerminalDock = lazyPage(() => import('./components/terminal/TerminalDock').then((m) => m.TerminalDock));
 const TerminalWindow = lazyPage(() => import('./pages/TerminalWindow').then((m) => m.TerminalWindow));
 const TerminalScreen = lazyPage(() => import('./pages/Terminals').then((m) => m.TerminalScreen));
 const Projects = lazyPage(() => import('./pages/Projects').then((m) => m.Projects));
-const Collaborators = lazyPage(() => import('./pages/Collaborators').then((m) => m.Collaborators));
-const Servers = lazyPage(() => import('./pages/Servers').then((m) => m.Servers));
-const SharedProjectPage = lazyPage(() => import('./pages/collaborators/SharedProjectPage').then((m) => m.SharedProjectPage));
 const NewProject = lazyPage(() => import('./pages/projects/NewProject').then((m) => m.NewProject));
+const JoinSharedProject = lazyPage(() => import('./pages/sharing/JoinPage').then((m) => m.JoinPage));
 const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry').then((m) => m.ClaudioAssistant));
 const AssistantPage = lazyPage(() => import('./pages/assistant/Assistant').then((m) => m.AssistantPage));
 const TasksBoard = lazyPage(() => import('./pages/tasks/Board').then((m) => m.Board));
 const Milestones = lazyPage(() => import('./pages/tasks/Milestones').then((m) => m.Milestones));
+const ForYou = lazyPage(() => import('./pages/tasks/ForYou').then((m) => m.ForYou));
 const WorkItemPage = lazyPage(() => import('./pages/tasks/WorkItem').then((m) => m.WorkItemPage));
 const RunWorkflowDialog = lazyPage(
   () => import('./components/RunWorkflowDialog').then((m) => m.RunWorkflowDialog),
@@ -100,6 +104,7 @@ const RunWorkflowDialog = lazyPage(
 const Schedules = lazyPage(() => import('./pages/Schedules').then((m) => m.Schedules));
 const ScheduleEditor = lazyPage(() => import('./pages/ScheduleEditor').then((m) => m.ScheduleEditor));
 const Usage = lazyPage(() => import('./pages/Usage').then((m) => m.Usage));
+const Me = lazyPage(() => import('./pages/Me').then((m) => m.Me));
 const Settings = lazyPage(() => import('./pages/Settings').then((m) => m.Settings));
 // Shown once, on a first start: no reason to ship it in the main bundle
 const SetupAssistant = lazyPage(() => import('./components/setup/SetupAssistant').then((m) => m.SetupAssistant));
@@ -194,6 +199,18 @@ function ScopedShell() {
   );
 }
 
+/** A page of this device asked for inside another device's scope: a full load to this device's own address */
+function ToThisDevice({ path }: { path: string }) {
+  useEffect(() => window.location.replace(path), [path]);
+  return null;
+}
+
+/** The same address on this device: the router's location is already without the scope's prefix */
+function ToThisDeviceHere() {
+  const { pathname, search } = useLocation();
+  return <ToThisDevice path={`${pathname}${search}`} />;
+}
+
 /** The terminal panel, docked above the status bar on every page; its code loads when it is first shown */
 function TerminalSlot() {
   const bar = useTerminalBar();
@@ -214,7 +231,7 @@ function Shell() {
   // the shell hiding its top bar and a page drawing its own cannot drift apart.
   const phoneHeader = usePhoneHeaderMark();
   const bare = useOwnPhoneHeader();
-  const { t } = useTranslation(['components', 'connectors', 'shell', 'home', 'terminal', 'collaborators']);
+  const { t } = useTranslation(['components', 'connectors', 'shell', 'home', 'terminal', 'me']);
   // The same queries the Home usage widgets read, so the status bar never fetches its own
   const now = useUsageNow();
   const overview = now.overview;
@@ -308,14 +325,17 @@ function Shell() {
   const terminals: NavItem = { to: '/terminals', label: t('terminal:page.title'), icon: SquareTerminal, count: { value: runningTerminals, what: t('terminal:bar.running') } };
   const schedules: NavItem = { to: '/schedules', label: t('nav.schedules'), icon: CalendarClock };
   const projects: NavItem = { to: '/projects', label: t('nav.projects'), icon: FolderGit2 };
-  // Before Projects, and only while Servers is on and this is the hub: a remote's scope has no list of its own (plan D7)
-  const serversOn = useServersOn();
-  const servers: NavItem = { to: '/servers', label: t('shell:nav.servers'), icon: Server };
-  const serverEntry = serversOn ? [servers] : [];
-  // Network, not UsersRound: that one is Accounts
-  const collaborators: NavItem = { to: '/collaborators', label: t('collaborators:nav'), icon: Network };
   const accounts: NavItem = { to: '/accounts', label: t('nav.accounts'), icon: UsersRound };
   const usage: NavItem = { to: '/usage', label: t('nav.usage'), icon: ChartColumn };
+  // The person and their devices (docs/me-page.md). Asked of this Claudio, the hub, whatever the scope.
+  // While the mesh cannot run here the entry stays, shown off with the reason (decision X5 B): the
+  // page it leads to says why and what to do
+  const meshStatus = useMeshStatus();
+  const off = meshOff(meshStatus.data);
+  const me: NavItem = { to: '/me', label: t('me:nav'), icon: UserRound, ...(off ? { off: t(`me:off.short.${off}`) } : {}) };
+  // Inside another device's scope the person's own page is this device's alone (decision 2.5 A)
+  const { deviceId } = useServerScope();
+  const meEntry = deviceId ? [] : [me];
   const settings: NavItem = {
     to: '/settings',
     label: t('nav.settings'),
@@ -326,7 +346,7 @@ function Shell() {
   // What a person does, then where it happens: the sidebar's two groups
   const groups = [
     { id: 'work', label: t('shell:nav.work'), items: [home, assistant, chats, tasks, orchestrations, schedules] },
-    { id: 'space', label: t('shell:nav.space'), items: [...serverEntry, projects, collaborators, accounts, usage, settings] },
+    { id: 'space', label: t('shell:nav.space'), items: [projects, accounts, usage, ...meEntry, settings] },
   ];
   const items = groups.flatMap((group) => group.items);
 
@@ -412,11 +432,11 @@ function Shell() {
                 const Icon = item.icon;
                 const badge = item.count?.value;
                 return (
-                  <Tooltip key={item.to} content={railTip(item.label)} side="right">
+                  <Tooltip key={item.to} content={item.off ? `${item.label} · ${item.off}` : railTip(item.label)} side="right">
                     <Link
                       to={navTarget(item)}
                       aria-current={active ? 'page' : undefined}
-                      className={`nav-link ${active ? 'is-active' : ''}`}
+                      className={`nav-link ${active ? 'is-active' : ''} ${item.off ? 'is-unavailable' : ''}`.trim()}
                       {...(item.to === '/chats' && !active ? { onPointerEnter: warmChats, onFocus: warmChats } : {})}
                     >
                       {active && <SlidingIndicator layoutId="nav-pill" className="nav-pill" />}
@@ -424,6 +444,13 @@ function Shell() {
                         <Icon {...ICON} />
                       </span>
                       <span className="nav-label">{item.label}</span>
+                      {item.off ? (
+                        <span className="nav-off">
+                          <CircleSlash {...ICON_SM} />
+                          {t('me:unavailable')}
+                          <span className="sr-only">: {item.off}</span>
+                        </span>
+                      ) : null}
                       {badge ? (
                         <span className={`nav-count ${item.count?.live ? 'is-live' : ''}`.trim()}>
                           {badge}
@@ -456,6 +483,7 @@ function Shell() {
 
         <ReloadBanner />
         <ServerSkewBanner />
+        <VersionNotice />
 
         <main id="main" ref={mainRef} tabIndex={-1} className="main">
           {/* Keyed by pathname only (Settings by its root): tab and scope switches must not replay the transition */}
@@ -469,15 +497,14 @@ function Shell() {
               <Route path="/chats/:id" element={<ChatView />} />
               <Route path="/chats/:id/changes" element={<ChatChangesReview />} />
               <Route path="/projects" element={<Projects />} />
-              <Route path="/servers" element={<Servers />} />
-              <Route path="/collaborators" element={<Collaborators />} />
-              <Route path="/collaborators/shared/:owner/:shareId" element={<SharedProjectPage />} />
               <Route path="/terminals" element={<Terminals />} />
               <Route path="/terminals/:id" element={<TerminalScreen />} />
               <Route path="/projects/new" element={<NewProject />} />
+              <Route path="/projects/join" element={<JoinSharedProject />} />
               <Route path="/projects/:id/assistant" element={<AssistantPage />} />
               <Route path="/tasks" element={<TasksBoard />} />
               <Route path="/tasks/milestones" element={<Milestones />} />
+              <Route path="/tasks/for-you" element={<ForYou />} />
               <Route path="/tasks/:key" element={<WorkItemPage />} />
               <Route path="/tasks/:key/changes" element={<WorkItemChangesReview />} />
               <Route path="/orchestration" element={<Orchestration />} />
@@ -489,6 +516,11 @@ function Shell() {
               <Route path="/schedules/new" element={<ScheduleEditor />} />
               <Route path="/schedules/:id/edit" element={<ScheduleEditor />} />
               <Route path="/usage" element={<Usage />} />
+              {/* Tú is this device's page: an address of it inside another device's scope leaves for this one */}
+              <Route path="/me" element={deviceId ? <ToThisDevice path="/me" /> : <Me />} />
+              {/* The copies this device keeps of my other devices' chats: read here, never through another device's scope */}
+              <Route path="/device-copies/:device/chats/:id" element={deviceId ? <ToThisDeviceHere /> : <DeviceCopyChat />} />
+              <Route path="/device-copies/:device/orchestrations/:id" element={deviceId ? <ToThisDeviceHere /> : <DeviceCopyOrchestration />} />
               {/* Connectors is a section of Settings → Connections now; its old address still lands there */}
               <Route path="/connectors" element={<Navigate to={settingsHref('connections', { section: 'connectors' })} replace />} />
               <Route path="/settings/:group?/:detail?" element={<Settings />} />
@@ -526,13 +558,13 @@ function Shell() {
             pathname={pathname}
             projectPage={projectPage}
             tabs={[home, chats, orchestrations]}
-            more={[assistant, tasks, ...serverEntry, projects, collaborators, accounts, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
+            more={[assistant, tasks, projects, accounts, ...meEntry, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
             start={startEntries}
             account={<AccountCard now={now} connection={connection} />}
             connection={
               <>
                 {/* Inside a remote's scope, whose it is and the way back; nothing on the hub */}
-                <MoreServer />
+                <MoreDevice />
                 {connectionLink}
               </>
             }
@@ -546,6 +578,8 @@ function Shell() {
         </Suspense>
       )}
       <CommandPalette />
+      <SignatureHost status={meshStatus.data} />
+      <UpdateAllHost />
       <NotificationHost />
       <DetailHost />
     </div>

@@ -1,0 +1,715 @@
+/* ==========================================================================
+   Tú, the Me page (docs/me-page.md; decisions in docs/design-system/mesh-previews/decisions.md): the
+   person's devices, what follows them, who they are and their recovery file, and the dialogs that
+   link, approve, revoke and confirm a signature. Nothing here is an agent working, so no --live, no
+   loop and no energy border; nothing moves but a countdown's digits. The page's two gradient
+   surfaces are its primary action (Vincular un dispositivo, .btn-primary) and the person's own round
+   mark (.person-mark.is-me). Status colours always sit beside a word and an icon.
+   ========================================================================== */
+
+.me-page {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* Two columns on a wide page, the devices and what follows them first; one column on a narrow one,
+   with who the person is on top (the columns dissolve and the cards take their order) */
+.me-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.me-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@container (max-width: 760px) {
+  .me-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .me-column {
+    display: contents;
+  }
+
+  .me-person {
+    order: -1;
+  }
+
+  .me-recovery {
+    order: 1;
+  }
+}
+
+/* ---------- A card of the page: the shared .card, its head with a count ---------- */
+.me-card {
+  gap: 12px;
+}
+
+.me-card .card-head h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-title);
+}
+
+.me-count {
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.me-card-note {
+  margin: 0;
+}
+
+.me-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A state in a word: its icon and its tone, never the tone alone */
+.me-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.me-word > svg {
+  flex: none;
+}
+
+.me-word.tone-ok {
+  color: var(--ok);
+}
+
+.me-word.tone-warn {
+  color: var(--warn);
+}
+
+.me-word.tone-bad {
+  color: var(--bad);
+}
+
+.me-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.me-problem.is-empty {
+  min-height: var(--lh-small);
+}
+
+.me-problem > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.me-problem.tone-warn {
+  color: var(--warn);
+}
+
+/* ---------- Dispositivos ---------- */
+.me-device-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.me-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.me-device-list > .me-device:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.me-device-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.me-device-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+/* A name is a name, not a heading: the token weight, never the browser's bold */
+.me-device-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-strong);
+}
+
+.me-device-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.me-device-facts {
+  min-width: 0;
+}
+
+/* A device waiting to join: the same row, its name the request's words */
+.me-device.is-waiting .me-device-name {
+  font-weight: var(--fw-regular);
+}
+
+/* A revoked device in the fold: what it was, struck and quiet */
+.me-device.is-revoked {
+  color: var(--fg-3);
+}
+
+.me-device.is-revoked .me-device-name {
+  color: var(--fg-2);
+  font-weight: var(--fw-regular);
+  text-decoration: line-through;
+}
+
+/* A fold inside a card: "Revocados · 1", "16 más" */
+.me-fold {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.me-fold > .collapsible-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.me-fold .me-device-list,
+.me-fold .me-items,
+.me-fold .me-advanced-form {
+  padding-top: 8px;
+}
+
+/* Avanzado: the relay and its token, folded at the end of the page (decision 1.9 A) */
+.me-advanced {
+  min-width: 0;
+}
+
+.me-advanced-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.me-advanced-form .pref-row-hint .mono {
+  overflow-wrap: anywhere;
+}
+
+.me-forget {
+  flex: none;
+}
+
+/* ---------- Lo que te sigue ---------- */
+.me-items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.me-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.me-items > .me-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.me-item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+/* literal: an item's name as the CLI calls it, cut at the end with the whole name in its title */
+.me-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.me-item > .me-word {
+  flex: none;
+}
+
+/* ---------- Who the person is ---------- */
+.me-person-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.me-person-who {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.me-person-name {
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-strong);
+}
+
+/* ---------- No person yet ---------- */
+.me-start-text {
+  display: block;
+  max-width: 520px;
+}
+
+.me-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.me-join-code {
+  resize: vertical;
+}
+
+/* ---------- The new device's side: the code to type on the other one ---------- */
+.me-enrolling {
+  align-items: flex-start;
+}
+
+.me-enrolling > p {
+  margin: 0;
+}
+
+/* Machine-read, so mono; large because the person reads it from this screen to type it on another.
+   Two classes, to outweigh base.css's `.mono:not(input…)`, which gives every literal its line's size */
+.me-enrolling .me-code-big {
+  display: inline-flex;
+  gap: 0.5em;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-title);
+}
+
+/* ---------- Vincular un dispositivo: the QR and its countdown ---------- */
+.me-link {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.me-link-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.me-link-qr {
+  flex: none;
+}
+
+.me-link-qr-wait {
+  display: block;
+  width: 168px;
+  height: 168px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+
+.me-link-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.me-link-text > p {
+  margin: 0;
+}
+
+.me-link-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+
+.me-link-wait > svg {
+  flex: none;
+}
+
+@container (max-width: 420px) {
+  .me-link-row {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+/* ---------- Approving a device ---------- */
+.me-approve {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.me-approve > p {
+  margin: 0;
+}
+
+.me-approve-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.me-approve-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.me-approve-name {
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-strong);
+}
+
+/* Six boxes of one digit (decision 1.3 A): 16 px so a phone does not zoom, 44 px wide to hit,
+   a wider gap after the third so the code reads 3 + 3 as the new device shows it */
+.me-code-boxes {
+  display: flex;
+  gap: 8px;
+}
+
+.me-code-box {
+  flex: none;
+  width: var(--touch);
+  min-width: var(--touch);
+  height: 52px;
+  padding: 0;
+  text-align: center;
+  font-size: var(--fs-input);
+  font-variant-numeric: tabular-nums;
+}
+
+.me-code-box.is-second {
+  margin-left: 8px;
+}
+
+.me-switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.me-switch-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Step 2: what the new device takes, each with its answer in a word */
+.me-takes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.me-take {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.me-take-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.me-take-word {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.me-take-word.tone-ok {
+  color: var(--ok);
+}
+
+/* A dialog's main button keeps its width while it waits for the signature */
+.me-submit,
+.me-approve-submit {
+  min-width: 112px;
+}
+
+/* ---------- Confirming a signature with the person key ---------- */
+.sign-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sign-body p {
+  margin: 0;
+}
+
+.sign-words {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sign-words p:first-child {
+  color: var(--fg);
+}
+
+.sign-name {
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+
+/* The daemon's own words, for a kind this build does not know: quoted, as written */
+.sign-summary {
+  color: var(--fg-2);
+}
+
+.sign-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+}
+
+.sign-key > svg {
+  flex: none;
+}
+
+.sign-submit {
+  min-width: 112px;
+}
+
+/* ---------- Phone: touch targets of 44, inputs of 16 ---------- */
+@media (max-width: 900px) {
+  .me-forget,
+  .me-fold > .collapsible-trigger {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+}
+
+/* ---------- Who wakes my agents: a row per shared project (docs/mesh-agent-card.md, 10.6 C) ---------- */
+.me-wake-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+
+.me-wake-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 48px;
+}
+
+.me-wake-item + .me-wake-item {
+  border-top: 1px solid var(--line);
+}
+
+.me-wake-project {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two classes: the controls' stylesheet loads later and gives a trigger its field's whole width */
+.select-trigger.me-wake-trigger {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 60%;
+}
+
+/* The rule wraps: its end is the daily limit, which a cut would take */
+.me-wake-trigger .select-value {
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
+/* A narrow card stacks the rule under the project's name: the whole of it reads, daily limit included */
+@container (max-width: 480px) {
+  .me-wake-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-block: 8px;
+  }
+
+  .select-trigger.me-wake-trigger {
+    max-width: 100%;
+  }
+}
+
+.me-wake-form {
+  gap: 16px;
+}
+
+/* The rule's fields come and go with who may wake: the dialog hangs from the top, so its title and
+   the choice just pressed stay where they are and only what follows them moves */
+.overlay-modal:has(.me-wake-form) {
+  align-items: flex-start;
+}
+
+.me-wake-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.me-wake-label {
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.me-wake-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* The value keeps its four digits whatever its label needs */
+.me-wake-row .number-input {
+  flex: none;
+}
+
+.me-wake-row .number-input input {
+  min-width: 64px;
+}
+
+.me-wake-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.me-wake-people {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.me-wake-person .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+
+@media (pointer: coarse) {
+  .select-trigger.me-wake-trigger,
+  .me-wake-person .check {
+    min-height: 44px;
+  }
+}
+
+/* The narrowest phones stack the rule's choices: each a whole 44 px row, never cut */
+@media (max-width: 360px) {
+  .me-wake-field .segmented {
+    display: grid;
+    grid-auto-flow: row;
+    overflow: visible;
+  }
+
+  .me-wake-field .segmented .segment {
+    min-height: var(--touch);
+  }
+
+  .me-wake-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

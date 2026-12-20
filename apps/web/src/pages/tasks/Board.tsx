@@ -40,6 +40,7 @@ import { NewTaskButton, PhoneTasksHeader, SelectButton, SuggestButton, TasksHead
 import { SUGGEST_PARAM } from './suggest/model';
 import { SuggestTasks } from './suggest/SuggestTasks';
 import { useTaskFilters } from './toolbar/useTaskFilters';
+import { BoardPresence, ReadOnlyLine, SharedBoardProvider, SharedFilterChip, useSharedAccess, useSharedBoardData } from './board/shared';
 
 /** Keys a person may be typing into: a shortcut never fires from inside them. */
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]';
@@ -93,6 +94,17 @@ function TasksBoard() {
   const shownItems = useMemo(() => columns.flatMap((column) => column.items), [columns]);
   const epics = useEpicProgress(full.data, allItems);
   const live = useLiveSources(shownItems);
+  // The board's shared projects, who holds what and who is online (docs/mesh-shared-board.md)
+  const sharedScope = useMemo(() => (scope.allProjects ? null : scope.projectId ? [scope.projectId] : []), [scope.allProjects, scope.projectId]);
+  const sharedBoard = useSharedBoardData(sharedScope, allItems);
+  // A shared project that takes no writes now (a viewer, a removed member, the mesh off): every control
+  // the server would refuse is hidden, and one line says why
+  const access = useSharedAccess(scope.allProjects ? null : scope.projectId, allItems.some((item) => item.sharedId !== undefined));
+  const readOnly = access.why !== null;
+  const sharedChip = scope.allProjects && (sharedBoard.projects.size > 0 || filters.filters.shared === '1') && (
+    <SharedFilterChip on={filters.filters.shared === '1'} onChange={(on) => filters.set({ shared: on ? '1' : undefined })} />
+  );
+  const sharedHere = scope.projectId !== null && sharedBoard.projects.has(scope.projectId);
   // A project worked by a team: its columns' roles, the runs on its cards, and the way to its flow
   const team = useBoardTeamData(scope.allProjects || scope.boardOff ? null : scope.project);
   const facets = useFacets({ allProjects: scope.allProjects, projects: scope.boardProjects, items: allItems, milestones: milestones.milestones });
@@ -133,7 +145,10 @@ function TasksBoard() {
   const [newIn, setNewIn] = useState<{ projectId: string | null; status?: WorkItemStatus } | null>(null);
   const linked = params.get(NEW_TASK_PARAM) === '1';
   const linkedStatus = params.get(NEW_TASK_COLUMN_PARAM);
-  const creating = newIn ?? (linked ? { projectId: scope.projectId, ...(isStatus(linkedStatus) ? { status: linkedStatus } : {}) } : null);
+  // All projects offers New task only into the projects that take it, and not at all when none does
+  const pickProjects = scope.allProjects ? scope.boardProjects.filter((p) => !sharedBoard.readOnly.has(p.id)).map((p) => ({ id: p.id, name: p.name })) : undefined;
+  const nowhere = readOnly || (pickProjects?.length === 0 && scope.boardProjects.length > 0);
+  const creating = nowhere ? null : (newIn ?? (linked ? { projectId: scope.projectId, ...(isStatus(linkedStatus) ? { status: linkedStatus } : {}) } : null));
   const openNew = useCallback((projectId: string | null, status?: WorkItemStatus) => setNewIn({ projectId: projectId ?? scope.projectId, ...(status ? { status } : {}) }), [scope.projectId]);
   const closeNew = () => {
     setNewIn(null);
@@ -168,7 +183,7 @@ function TasksBoard() {
   }, [created, formOpen, shownItems, allItems]);
 
   // ---- Suggest tasks: `?suggest=1`, so the palette and a link reach it and a reload keeps it open ----
-  const suggesting = params.get(SUGGEST_PARAM) === '1' && Boolean(scope.project) && !scope.boardOff;
+  const suggesting = params.get(SUGGEST_PARAM) === '1' && Boolean(scope.project) && !scope.boardOff && !readOnly;
   const setSuggesting = (on: boolean) =>
     setParams(
       (previous) => {
@@ -184,13 +199,13 @@ function TasksBoard() {
     if (phone) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n' || event.metaKey || event.ctrlKey || event.altKey) return;
-      if ((event.target as HTMLElement | null)?.closest(TYPING) || scope.boardOff) return;
+      if ((event.target as HTMLElement | null)?.closest(TYPING) || scope.boardOff || nowhere) return;
       event.preventDefault();
       openNew(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phone, openNew, scope.boardOff]);
+  }, [phone, openNew, scope.boardOff, nowhere]);
 
   // A desktop reads a card in the panel beside the board, so the board stays where it was; a phone has
   // no room beside it and opens the item's page
@@ -225,17 +240,22 @@ function TasksBoard() {
           {t('header.key')} <span className="mono">{scope.project.key}</span>
         </>
       )}
+      {sharedHere && scope.projectId && (
+        <>
+          {' · '}
+          <BoardPresence projectId={scope.projectId} />
+        </>
+      )}
     </>
   );
-  const pickProjects = scope.allProjects ? scope.boardProjects.map((p) => ({ id: p.id, name: p.name })) : undefined;
   // ---- Import issues: offered where the project has a tracker that is built ----
   const tracker = useProjectTracker(scope.allProjects || scope.boardOff ? null : scope.projectId).data;
-  const importable = scope.project && canImportFrom(tracker) ? tracker : null;
+  const importable = scope.project && !readOnly && canImportFrom(tracker) ? tracker : null;
   const [importing, setImporting] = useState(false);
   // Only an empty board on a desktop lets Import lead: it is how the project fills; New task is neutral then
   const importLeads = !phone && empty && importable !== null;
   const newTask = <NewTaskButton primary={!selecting && !empty && !scope.allProjects} projects={pickProjects} onNew={(projectId) => openNew(projectId)} />;
-  const canSelect = !empty && !scope.boardOff && total > 0;
+  const canSelect = !empty && !scope.boardOff && !readOnly && total > 0;
 
   // ---- the body ----
   let body;
@@ -252,7 +272,7 @@ function TasksBoard() {
       </Card>
     );
   } else if (empty) {
-    body = <EmptyBoard project={scope.project} phone={phone} onNew={() => openNew(null)} importLeads={importLeads} />;
+    body = <EmptyBoard project={scope.project} phone={phone} onNew={readOnly ? undefined : () => openNew(null)} importLeads={importLeads} />;
   } else if (filters.active && shownTotal === 0) {
     body = <NothingFiltered phone={phone} onReset={filters.clear} />;
   } else if (view === 'list') {
@@ -293,7 +313,7 @@ function TasksBoard() {
         doneLoading={doneLoading}
         onMoreDone={moreDone}
         onOpen={onOpen}
-        onNewTask={scope.allProjects ? undefined : (status) => openNew(null, status)}
+        onNewTask={scope.allProjects || readOnly ? undefined : (status) => openNew(null, status)}
       />
     );
   }
@@ -315,92 +335,102 @@ function TasksBoard() {
   const boardShown = view === 'board' && !phone && Boolean(answer.data) && !stale && !empty && shownTotal > 0;
 
   return (
-    <div className={`tasks-page ${boardShown ? 'is-board' : ''} ${selecting ? 'is-selecting' : ''}`.replace(/\s+/g, ' ').trim()}>
-      {phone ? (
-        <>
-          <PhoneTasksHeader
-            view={view}
-            action={
+    <SharedBoardProvider value={sharedBoard}>
+      <div className={`tasks-page ${boardShown ? 'is-board' : ''} ${selecting ? 'is-selecting' : ''}`.replace(/\s+/g, ' ').trim()}>
+        {phone ? (
+          <>
+            <PhoneTasksHeader
+              view={view}
+              action={
+                <>
+                  {importable && !selecting && <ImportIssuesButton icon leads={false} onClick={() => setImporting(true)} />}
+                  {canSelect && view === 'board' && <SelectButton icon on={selecting} onChange={(on) => (on ? setSelecting(true) : stopSelecting())} />}
+                </>
+              }
+              selecting={selecting ? { count: picked.length, project: scope.project?.name ?? t('header.allProjects'), onClose: stopSelecting } : undefined}
+            />
+            {!selecting && !scope.boardOff && !empty && (
               <>
-                {importable && !selecting && <ImportIssuesButton icon leads={false} onClick={() => setImporting(true)} />}
-                {canSelect && view === 'board' && <SelectButton icon on={selecting} onChange={(on) => (on ? setSelecting(true) : stopSelecting())} />}
-              </>
-            }
-            selecting={selecting ? { count: picked.length, project: scope.project?.name ?? t('header.allProjects'), onClose: stopSelecting } : undefined}
-          />
-          {!selecting && !scope.boardOff && !empty && (
-            <>
-              <div className="workitem-mtools">
-                <SearchField state={filters} short />
-                <FilterSheetButton facets={facets} state={filters} shown={shownTotal} />
-              </div>
-              <ActiveFilterChips facets={facets} state={filters} summary={filters.active ? t('header.shownOf', { shown: shownTotal, total }) : undefined} />
-              {checkout}
-              {team && scope.project && view === 'board' && <PhoneFlowRow team={team} projectId={scope.project.id} />}
-              {scope.allProjects && total > 0 && (
-                <div className="card workitem-all-card">
-                  <Folder size={16} strokeWidth={1.75} aria-hidden />
-                  <span>
-                    {`${t('header.open', { count: open })} ${t('header.inProjectsShort', { count: withBoard.size })}. ${t('all.noLimits')}`}
-                  </span>
+                <div className="workitem-mtools">
+                  <SearchField state={filters} short />
+                  <FilterSheetButton facets={facets} state={filters} shown={shownTotal} />
                 </div>
-              )}
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          <TasksHeader
-            view={view}
-            subtitle={subtitle}
-            lead={team && scope.project ? <FlowButton team={team} projectId={scope.project.id} /> : undefined}
-            actions={
-              <>
-                {canSelect && <SelectButton on={selecting} onChange={(on) => (on ? setSelecting(true) : stopSelecting())} />}
-                {/* Beside the flow's button the row is full (DesktopTableroEquipo): Suggest keeps its sparkle and its name as a tooltip */}
-                {importable && <ImportIssuesButton leads={importLeads} onClick={() => setImporting(true)} />}
-                {scope.project && !scope.boardOff && <SuggestButton icon={Boolean(team)} onClick={() => setSuggesting(true)} />}
-                {!scope.boardOff && newTask}
+                {sharedChip && <div className="shared-filter-row">{sharedChip}</div>}
+                {sharedHere && scope.projectId && (
+                  <p className="shared-phone-presence">
+                    <BoardPresence projectId={scope.projectId} />
+                  </p>
+                )}
+                <ActiveFilterChips facets={facets} state={filters} summary={filters.active ? t('header.shownOf', { shown: shownTotal, total }) : undefined} />
+                {checkout}
+                {team && scope.project && view === 'board' && <PhoneFlowRow team={team} projectId={scope.project.id} />}
+                {scope.allProjects && total > 0 && (
+                  <div className="card workitem-all-card">
+                    <Folder size={16} strokeWidth={1.75} aria-hidden />
+                    <span>
+                      {`${t('header.open', { count: open })} ${t('header.inProjectsShort', { count: withBoard.size })}. ${t('all.noLimits')}`}
+                    </span>
+                  </div>
+                )}
               </>
-            }
+            )}
+          </>
+        ) : (
+          <>
+            <TasksHeader
+              view={view}
+              subtitle={subtitle}
+              lead={team && scope.project ? <FlowButton team={team} projectId={scope.project.id} /> : undefined}
+              actions={
+                <>
+                  {canSelect && <SelectButton on={selecting} onChange={(on) => (on ? setSelecting(true) : stopSelecting())} />}
+                  {/* Beside the flow's button the row is full (DesktopTableroEquipo): Suggest keeps its sparkle and its name as a tooltip */}
+                  {importable && <ImportIssuesButton leads={importLeads} onClick={() => setImporting(true)} />}
+                  {scope.project && !scope.boardOff && !readOnly && <SuggestButton icon={Boolean(team)} onClick={() => setSuggesting(true)} />}
+                  {!scope.boardOff && !readOnly && (!pickProjects || pickProjects.length > 0) && newTask}
+                </>
+              }
+            />
+            {!scope.boardOff && !empty && (
+              <div className="workitem-toolbar">
+                <SearchField state={filters} />
+                <FacetChips facets={facets} state={filters} />
+                {sharedChip}
+              </div>
+            )}
+            {!scope.boardOff && checkout}
+            {allNote}
+          </>
+        )}
+
+        <ReadOnlyLine access={access} />
+        <BoardReadinessProvider value={readiness}>
+          <BoardTeamProvider value={team}>{body}</BoardTeamProvider>
+          <SpendWaitSummary />
+        </BoardReadinessProvider>
+
+        {selecting && phone && <SelectionNote selected={selectedItems} />}
+        {selecting && (phone ? <PhoneSelectionFoot projectId={selectionProject} selected={selectedItems} /> : <SelectionBar projectId={selectionProject} selected={selectedItems} onCancel={stopSelecting} />)}
+
+        <WorkItemPanelHost />
+
+        {importing && scope.project && importable && <ImportIssues project={scope.project} tracker={importable} readOnly={readOnly} onClose={() => setImporting(false)} />}
+
+        {suggesting && scope.project && <SuggestTasks project={scope.project} onClose={() => setSuggesting(false)} />}
+
+        {/* The form is open: a button to open it again would float over it */}
+        {(creating || nowhere) && <FabStandIn />}
+        {/* The form closes itself, or stays open for the next one with "Create another" */}
+        {creating && (
+          <NewTask
+            projectId={creating.projectId}
+            {...(creating.status ? { status: creating.status } : {})}
+            onClose={closeNew}
+            onCreated={(item) => setCreated(item.id)}
           />
-          {!scope.boardOff && !empty && (
-            <div className="workitem-toolbar">
-              <SearchField state={filters} />
-              <FacetChips facets={facets} state={filters} />
-            </div>
-          )}
-          {!scope.boardOff && checkout}
-          {allNote}
-        </>
-      )}
-
-      <BoardReadinessProvider value={readiness}>
-        <BoardTeamProvider value={team}>{body}</BoardTeamProvider>
-        <SpendWaitSummary />
-      </BoardReadinessProvider>
-
-      {selecting && phone && <SelectionNote selected={selectedItems} />}
-      {selecting && (phone ? <PhoneSelectionFoot projectId={selectionProject} selected={selectedItems} /> : <SelectionBar projectId={selectionProject} selected={selectedItems} onCancel={stopSelecting} />)}
-
-      <WorkItemPanelHost />
-
-      {importing && scope.project && importable && <ImportIssues project={scope.project} tracker={importable} onClose={() => setImporting(false)} />}
-
-      {suggesting && scope.project && <SuggestTasks project={scope.project} onClose={() => setSuggesting(false)} />}
-
-      {/* The form is open: a button to open it again would float over it */}
-      {creating && <FabStandIn />}
-      {/* The form closes itself, or stays open for the next one with "Create another" */}
-      {creating && (
-        <NewTask
-          projectId={creating.projectId}
-          {...(creating.status ? { status: creating.status } : {})}
-          onClose={closeNew}
-          onCreated={(item) => setCreated(item.id)}
-        />
-      )}
-    </div>
+        )}
+      </div>
+    </SharedBoardProvider>
   );
 }
 

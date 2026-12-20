@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T06:00:00Z
-updated_at: 2026-10-30T12:00:00Z
+updated_at: 2026-12-18T23:59:00Z
 tags:
     - work-items
     - pull-request
@@ -60,10 +60,18 @@ The fixed orders live in `packages/shared/src/work-items.ts`, so core, the API's
 web never disagree on them. Each is built with `valuesOf`, which checks the list against its union
 both ways, so neither can grow without the other.
 
-A work item has a key, type, title, Markdown description, status, priority, free labels, an assignee
-(the person, or a team role of the project), an epic, a milestone, an **acceptance
+A work item has a key, type, title, Markdown description, status, priority, free labels, its
+**assignees** (a list: the person, members of a shared project by person id, team roles of the
+project; the deprecated single `assignee` reads as the list's first entry), an epic, a milestone, an **acceptance
 checklist** (each entry checked on its own, recording who checked it), **relations** (`blocks` and
 `blocked_by` only), comments by the person and by agents, its history, and its links. No attachments.
+
+In a **shared project** ([mesh-shared-projects.md](mesh-shared-projects.md)) the items are the same
+rows, kept equal to the projection of the members' signed operations: the people among its
+assignees are members, by person id, and its roles stay on the device; it carries its `sharedId`;
+only a person sets Done, a viewer writes nothing, the owner's intake policy says who creates items,
+items and milestones are not deleted, and a history entry or comment by another member names them in
+`actor.person`. *For you* (`GET /for-you`) gathers what waits for the person across every project.
 
 A project's settings name the types its board offers and an optional **limit per column**. Going
 over a limit is allowed: the move succeeds and reports it, and the board shows the column in the warn
@@ -849,4 +857,4 @@ without descriptions, with Done and the lists paged (20).
 
 ## Related
 
-[[projects.md]] · [[team-and-flow.md]] · [[assistant.md]] · [[claudio-assistant.md]] · [[plans/project-ecosystem.md]] · [[plans/work-item-pull-requests.md]] · [[plans/project-ecosystem-audit.md]] · [[code-hosts.md]] · [[trackers.md]] · [[design-system.md]] · [[status.md]]
+[[projects.md]] · [[mesh-shared-projects.md]] · [[team-and-flow.md]] · [[assistant.md]] · [[claudio-assistant.md]] · [[plans/project-ecosystem.md]] · [[plans/work-item-pull-requests.md]] · [[plans/project-ecosystem-audit.md]] · [[code-hosts.md]] · [[trackers.md]] · [[design-system.md]] · [[status.md]]

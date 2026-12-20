@@ -1,7 +1,7 @@
 import type { ChatState, ChatSummary } from '@claudio/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Download, GitBranch, GitFork, Lock, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react';
-import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Download, GitBranch, GitFork, Lock, MessageSquare, Plus, Trash2, Zap, type LucideIcon } from 'lucide-react';
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, keys, useChats, useProjects } from '../api';
@@ -53,7 +53,12 @@ import { useListParams } from '../lib/list-params';
 import { ALL_PROJECTS, useProjectScope } from '../lib/project-scope';
 import { chatBusy } from '@claudio/chat-ui/lib/liveness';
 import { badOutcome, chatStateWord } from '../lib/chat-state-word';
+import { ContinuedWord } from './chat/ContinuedNotice';
 import i18n from '../i18n';
+import { isEnrolled, useMeshStatus } from '../lib/api/me';
+import { useInboxWaiting } from '../lib/api/sharing';
+import { AllDevicesChats, DevicesChoice } from '../components/devices/DevicesLists';
+import { useDevicesChoice } from '../lib/devices-choice';
 
 /*
  * Paging stays instead of `VirtualList`: that list is built for a transcript (anchored to its end,
@@ -143,6 +148,7 @@ const ChatRow = memo(function ChatRow({
   tapSelects,
   onSelect,
   onFocus,
+  waiting = 0,
 }: {
   chat: ChatSummary;
   index: number;
@@ -152,6 +158,8 @@ const ChatRow = memo(function ChatRow({
   tapSelects: boolean;
   onSelect: (id: string, on: boolean) => void;
   onFocus: (id: string) => void;
+  /** Messages from other agents waiting in its inbox for the person's wake rule (docs/mesh-agent-card.md) */
+  waiting?: number;
 }) {
   const { t } = useTranslation(['chats', 'chat', 'common']);
   const agent = useProviderLabel()(chat.provider);
@@ -228,6 +236,18 @@ const ChatRow = memo(function ChatRow({
           </span>
           <span className="crow-sub">
             <StateWord chat={chat} />
+            <ContinuedWord chat={chat} />
+            {waiting > 0 && (
+              <span className="crow-waiting" data-testid="crow-waiting" title={t('mesh.waiting.rowLabel', { count: waiting, n: formatNumber(waiting) })}>
+                <MessageSquare size={11} strokeWidth={2} aria-hidden />
+                {/* The narrowest rows keep the count and drop the word, so the project's name stays */}
+                <span aria-hidden>
+                  {formatNumber(waiting)}
+                  <span className="crow-waiting-word"> {t('mesh.waiting.rowWord', { count: waiting })}</span>
+                </span>
+                <span className="sr-only">{t('mesh.waiting.rowLabel', { count: waiting, n: formatNumber(waiting) })}</span>
+              </span>
+            )}
             {/* The table's line: the id, how the chat can be driven, and on demand its model */}
             <span className="crow-sub-wide">
               <span className="crow-id">{chat.id.slice(0, 6)}</span>
@@ -406,7 +426,27 @@ function exportMarkdown(chats: ChatSummary[]) {
 /** `removed` is the chats that ran in a worktree since deleted; anything else is one worktree's path. */
 const worktreeMatches = (chat: ChatSummary, filter: string): boolean => (filter === 'removed' ? chat.worktree?.exists === false : chat.worktree?.path === filter);
 
+/**
+ * Chats, of this device or of all the person's devices (decision 3.1 A, docs/devices-ui.md): the
+ * choice sits above the list, and the list of every device is its own view, mixed by time.
+ */
 export function Chats() {
+  const choice = useDevicesChoice();
+  return choice.all ? <AllChats onChoice={choice.set} /> : <ThisDeviceChats choice={choice.offered ? <DevicesChoice all={false} onChange={choice.set} /> : null} />;
+}
+
+function AllChats({ onChoice }: { onChoice: (all: boolean) => void }) {
+  const { t } = useTranslation('chats');
+  return (
+    <div className="chats-page">
+      <PageHeader docTitle={t('list.title')} title={t('list.title')} />
+      <DevicesChoice all onChange={onChoice} />
+      <AllDevicesChats />
+    </div>
+  );
+}
+
+function ThisDeviceChats({ choice }: { choice: ReactNode }) {
   const { t } = useTranslation(['chats', 'chat']);
   const navigate = useNavigate();
   const [address] = useSearchParams();
@@ -420,6 +460,9 @@ export function Chats() {
   const minute = useMinute();
   const coarse = useMediaQuery(COARSE);
   const compact = useMediaQuery(COMPACT);
+  // Chats with messages from other agents waiting for the wake rule ("2 esperan", decision 10.7 A)
+  const waitingList = useInboxWaiting(isEnrolled(useMeshStatus().data)).data;
+  const waiting = useMemo(() => new Map((waitingList?.chats ?? []).map((c) => [c.chatId, c.count])), [waitingList]);
 
   // The project chosen in the top bar, as every page it scopes reads it. A `?project=` link is what
   // the scope reads first; `loose`, the chats under no project, is a link the top bar has no entry for.
@@ -650,6 +693,7 @@ export function Chats() {
         }
       />
 
+      {choice}
       <ListToolbar
         className="chats-toolbar"
         search={{
@@ -770,6 +814,7 @@ export function Chats() {
                     tapSelects={selecting && coarse}
                     onSelect={toggleSelected}
                     onFocus={setCursor}
+                    waiting={waiting.get(chat.id)}
                   />
                 ))}
               </ul>

@@ -56,18 +56,18 @@ function set(change: Partial<PushDeviceState>): void {
 }
 
 /**
- * A browser's subscription belongs to its origin, which is the hub's whatever server the page drives
- * (docs/plans/claudio-servers.md, D7): a remote scope never registers it with the remote, never
- * stores the remote's key for the worker and never subscribes the origin to that key. The remote
- * cannot push to this origin, so in its scope the page's own notifications stay on.
+ * A browser's subscription belongs to its origin, which is this server's whatever device the page
+ * drives: another device's scope never registers it with that device, never stores that device's key
+ * for the worker and never subscribes the origin to that key. That device cannot push to this
+ * origin, so in its scope the page's own notifications stay on.
  */
 const hubScope = (): boolean => activeServerId() === LOCAL_SERVER_ID;
 
 /**
- * Opens the path of a notification the service worker was tapped for. A push is the hub's (only the
- * hub holds this origin's subscription), so its path is the hub's: in a remote scope the router would
- * put it under `/s/<id>/`, open another server's record by the hub's id and report the open to the
- * remote. There the page leaves for the hub's own address instead.
+ * Opens the path of a notification the service worker was tapped for. A push is this server's (only
+ * it holds this origin's subscription), so its path is this server's: in another device's scope the
+ * router would put it under `/d/<id>/`, open that device's record by this server's id and report the
+ * open to that device. There the page leaves for this server's own address instead.
  */
 export function openPushedPath(href: string, navigate: (href: string) => void, leave: (href: string) => void = (to) => window.location.assign(to)): void {
   if (hubScope()) navigate(href);

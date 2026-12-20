@@ -203,7 +203,7 @@ test("the desktop shell's own credential opens neither new write, under auth non
   assert.notEqual(download.statusCode, 403, download.body);
 });
 
-test("the owner's actors include a hub's server:* actor, so a hub can update and restart a remote", () => {
-  assert.equal(isOwnerActor('server:hub-1'), true);
+test("the desktop shell's own credential is not the owner's", () => {
+  assert.equal(isOwnerActor('token:default'), true);
   assert.equal(isOwnerActor('desktop'), false);
 });

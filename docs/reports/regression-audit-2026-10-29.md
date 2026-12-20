@@ -1168,6 +1168,6 @@ channels all consumed; workflows, Dockerfile, deploy and packaging reference no 
 ## Related
 
 [[accounts.md]] · [[guards.md]] · [[decision-engine.md]] · [[claudio-mcp-server.md]] ·
-[[claudio-assistant.md]] · [[chat-delivery.md]] · [[collaborators.md]] · [[tunnel.md]] ·
+[[claudio-assistant.md]] · [[chat-delivery.md]] · [[plans/collaborators.md]] · [[tunnel.md]] ·
 [[work-items.md]] · [[plans/assistant-everything.md]] · [[reports/chat-audit/README.md]] ·
 [[status.md]]

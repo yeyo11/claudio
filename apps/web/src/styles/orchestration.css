@@ -1109,6 +1109,12 @@
   white-space: nowrap;
 }
 
+.task-row-summary.is-wrap {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
 .task-row-summary.is-ok {
   color: var(--ok);
 }

@@ -174,6 +174,8 @@ export function hidesTabBar(pathname: string, search = ''): boolean {
   // A new chat is the same page as the chat it becomes — a box at the bottom of the window — and
   // the bar would sit over it; its header carries the way back instead
   if (/^\/chats\/[^/]+\/?$/.test(pathname)) return true;
+  // A copy of another device's chat ends in its bar (Continue here) where the composer would be
+  if (/^\/device-copies\/[^/]+\/chats\/[^/]+\/?$/.test(pathname)) return true;
   // A terminal on a phone is the whole screen, its key bar sitting above the keyboard
   if (/^\/terminals\/[^/]+\/?$/.test(pathname)) return true;
   // The new project wizard walks its steps with a bar of its own at the bottom, as a new chat does
@@ -181,7 +183,7 @@ export function hidesTabBar(pathname: string, search = ''): boolean {
   // The project assistant, which the wizard hands off to, ends in its own bar ("Ir al proyecto")
   if (/^\/projects\/[^/]+\/assistant\/?$/.test(pathname)) return true;
   // A work item's page on a phone ends in its own bar ("Work on it", or the comment box)
-  if (/^\/tasks\/[^/]+\/?$/.test(pathname) && !/^\/tasks\/milestones\/?$/.test(pathname)) return true;
+  if (/^\/tasks\/[^/]+\/?$/.test(pathname) && !/^\/tasks\/(?:milestones|for-you)\/?$/.test(pathname)) return true;
   // The review of a chat's, a task's or the integration branch's changes is a detail screen too:
   // a file's own screen has a bar of its own at the bottom
   if (/^\/chats\/[^/]+\/changes\/?$/.test(pathname)) return true;
@@ -264,7 +266,8 @@ export type MoreNote =
   | { kind: 'count'; value: number }
   | { kind: 'open'; value: number }
   | { kind: 'pending'; value: number }
-  | { kind: 'cost'; value: number | null };
+  | { kind: 'cost'; value: number | null }
+  | { kind: 'devices'; value: number };
 
 export interface MoreNotesInput {
   /** Open work items of the scope; undefined where there is no board to count */
@@ -273,6 +276,8 @@ export interface MoreNotesInput {
   schedules?: number | undefined;
   /** Null when nothing cost anything today */
   todayCost?: number | null | undefined;
+  /** The person's devices still enrolled; undefined while the mesh does not run here or the list is not read */
+  devices?: number | undefined;
 }
 
 /** Keyed by the section's path. A section with nothing known yet has no entry rather than a guess. */
@@ -283,5 +288,7 @@ export function moreNotes(input: MoreNotesInput): Record<string, MoreNote> {
   if (input.projects !== undefined) notes['/projects'] = { kind: 'count', value: input.projects };
   if (input.schedules !== undefined) notes['/schedules'] = { kind: 'count', value: input.schedules };
   if (input.todayCost !== undefined) notes['/usage'] = { kind: 'cost', value: input.todayCost };
+  // "3 devices": a bare figure beside "Tú" would say nothing
+  if (input.devices !== undefined) notes['/me'] = { kind: 'devices', value: input.devices };
   return notes;
 }

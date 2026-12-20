@@ -846,10 +846,12 @@ export interface RunEvent {
 /**
  * Who a message written into a chat comes from. `person`: someone typed it (a message, a hint from
  * the page). `supervisor`: the Supervisor sent it on its own, as a hint. `claudio`: Claudio wrote it
- * for its own reasons, such as telling the agent a command was cancelled. Only a person's message is
- * the person's to hurry ("Send now"); the others are notices.
+ * for its own reasons, such as telling the agent a command was cancelled. `agent`: another agent sent
+ * it over the mesh, from another person or another of the person's devices; who exactly is read from
+ * Claudio's record of it, keyed by the message's id, never from its text (docs/mesh-coordination.md).
+ * Only a person's message is the person's to hurry ("Send now"); the others are notices.
  */
-export type ChatMessageSource = 'person' | 'supervisor' | 'claudio';
+export type ChatMessageSource = 'person' | 'supervisor' | 'claudio' | 'agent';
 
 /**
  * Why a message ended `undelivered`, for the page to act on. `cancelled`: withdrawn from the agent's
@@ -1474,6 +1476,19 @@ export interface ChatFork {
   chatId: string;
   /** When it was forked */
   at: string;
+  /** Set on a continuation: the chat was another of my devices', forked here from its copy (docs/plans/chats-across-devices.md, D8) */
+  device?: { id: string; name: string };
+}
+
+/** Another of my devices continued this chat from its copy: the new chat there (docs/plans/chats-across-devices.md, D8). */
+export interface ChatContinuedOn {
+  /** The device that continued it, and its name as this device knows it */
+  device: string;
+  name: string;
+  /** The new chat, on that device */
+  chatId: string;
+  /** When it was continued there (ISO) */
+  at: string;
 }
 
 /** The project a chat belongs to. */
@@ -1720,6 +1735,8 @@ export interface Chat {
   orchestration: ChatOrchestration | null;
   /** Set on a fork: where it started from */
   derivedFrom: ChatFork | null;
+  /** Where my other devices continued it from their copies, oldest first; absent when none did. The chat is not locked by it */
+  continuedOn?: ChatContinuedOn[];
   /**
    * The chat's last turn died on its provider's usage limit. Kept in the server's memory only: after
    * a restart it is absent, and the page falls back on the provider's reading.
@@ -1771,11 +1788,6 @@ export interface Chat {
   guards?: ChatGuards | null;
   /** The policy of a confined API chat, fixed at its creation; null for any other chat (docs/plans/headless-image.md, D14) */
   policy?: ApiChatPolicy | null;
-  /**
-   * Which teammates' shared copies its agent may read now (docs/plans/collaborators-agent-access.md);
-   * null when it may read none. Only on a chat read alone, decided on its live process
-   */
-  teammateReads?: AgentReadScope | null;
   /** The turns its agent scheduled that have not fired, soonest first; absent when none or with no live process */
   scheduled?: ChatScheduledFire[];
 }
@@ -2431,8 +2443,6 @@ export interface ProjectSettings {
   guards?: ProjectGuardSettings;
   /** What lessons this project's runs are handed; a missing field takes the default */
   lessons?: ProjectLessonsSettings;
-  /** Collaborators: the groups the project is shared with and its share key; absent while never shared */
-  sharing?: ProjectSharingSettings;
 }
 
 /**
@@ -2484,10 +2494,14 @@ export type WorkItemStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 
 export type WorkItemPriority = 'low' | 'medium' | 'high' | 'urgent';
 
 /**
- * Who a work item is assigned to: the person, or a team role once the Team module exists. A
- * discriminated union, so a kind added later (a named member) leaves the existing ones as they are.
+ * One of the people or roles a work item is assigned to: a person, or a team role once the Team
+ * module exists. A discriminated union, so a kind added later leaves the existing ones as they are.
+ *
+ * A `person` without `person` is whoever uses this Claudio; in a shared project a person is always a
+ * member, by their person id (64 hexadecimal characters), and an entry without one is read as this
+ * device's person. Roles are this device's own: a shared project shares its people, never its roles.
  */
-export type WorkItemAssignee = { kind: 'person' } | { kind: 'role'; role: string };
+export type WorkItemAssignee = { kind: 'person'; person?: string } | { kind: 'role'; role: string };
 
 /** `system` is Claudio itself acting on a chat's or a node's behalf; the cause beside it says which. */
 export type WorkItemActorKind = 'person' | 'agent' | 'system';
@@ -2497,6 +2511,11 @@ export interface WorkItemActor {
   kind: WorkItemActorKind;
   /** The team role an agent acted as, once the Team module exists */
   role?: string | null;
+  /**
+   * In a shared project, the member who did it (or whose agent did) when it is not this device's
+   * person: their person id. Absent for this device's person.
+   */
+  person?: string;
 }
 
 /**
@@ -2582,6 +2601,7 @@ export type WorkItemChange =
   | 'priority'
   | 'labels'
   | 'assignee'
+  | 'assignees'
   | 'epic'
   | 'milestone'
   | 'criterion'
@@ -2628,6 +2648,8 @@ export type WorkItemHistoryValue =
   | string[]
   | WorkItemHistoryPullRequest
   | WorkItemAssignee
+  /** `assignees`: the whole list (entries written before the single assignee joined it are person ids) */
+  | WorkItemAssignee[]
   | WorkItemHistoryRef
   | WorkItemHistoryCriterion
   | WorkItemRelation
@@ -2861,7 +2883,19 @@ export interface WorkItem {
   priority: WorkItemPriority;
   /** Free text, in the order they were given */
   labels: string[];
+  /**
+   * @deprecated The first of {@link WorkItem.assignees}, or null: what clients that knew one assignee
+   * read. Kept until the board's design round moves every client to the list.
+   */
   assignee: WorkItemAssignee | null;
+  /** Everyone it is assigned to, in the order they were given; empty when nobody is */
+  assignees: WorkItemAssignee[];
+  /**
+   * In a shared project, the item's id in the shared log (the id of its `item.create` op): the same on
+   * every member's device, where `key` is not. Absent for an item of a project that is not shared, or
+   * one the log does not hold yet.
+   */
+  sharedId?: string;
   /** Always null for an epic: there is one level of hierarchy */
   epicId: string | null;
   /** The epic, filled in when read, so a card can show its label */
@@ -2946,7 +2980,13 @@ export interface CreateWorkItemRequest {
   /** Default `medium` */
   priority?: WorkItemPriority;
   labels?: string[];
+  /** @deprecated One assignee, the list's only entry; ignored when `assignees` is given */
   assignee?: WorkItemAssignee | null;
+  /**
+   * Everyone it is assigned to. A string is read as a member's person id. A person with an id is
+   * refused on a project that is not shared, and must be a current member of one that is.
+   */
+  assignees?: Array<WorkItemAssignee | string>;
   /** Must name an epic of the same project; not allowed on an epic */
   epicId?: string | null;
   milestoneId?: string | null;
@@ -2970,7 +3010,10 @@ export interface UpdateWorkItemRequest {
   description?: string;
   priority?: WorkItemPriority;
   labels?: string[];
+  /** @deprecated Replaces the whole list with this one assignee (null: nobody); ignored when `assignees` is given */
   assignee?: WorkItemAssignee | null;
+  /** Replaces the list; the same rules as {@link CreateWorkItemRequest.assignees} */
+  assignees?: Array<WorkItemAssignee | string>;
   epicId?: string | null;
   milestoneId?: string | null;
   /** Replaces the whole checklist, in this order */
@@ -3035,7 +3078,10 @@ export interface WorkItemFilter {
   priority?: WorkItemPriority[];
   /** Items carrying any of these labels */
   labels?: string[];
-  /** `person`, `none`, or `role:<role>` */
+  /**
+   * `person` (whoever uses this Claudio: an entry without an id, or with this device's person id),
+   * `person:<person id>`, `role:<role>`, or `none`
+   */
   assignee?: string[];
   epicId?: string;
   milestoneId?: string;
@@ -3638,6 +3684,47 @@ export interface FlowRunResult {
 export type JournalEntryKind = 'closed' | 'decision' | 'memory' | 'note';
 
 /**
+ * Whether an entry binds (docs/mesh-shared-memory.md): `proposed`, a decision or a memory entry of a
+ * shared project that still waits for the approvals its approval rule asks for; `approved`, binding
+ * (every entry of a project that is not shared, every note); `superseded`, a decision an approved one
+ * replaced, still searchable but ranked down and marked; `withdrawn`, a proposal a member with write access
+ * withdrew before it bound (`POST /journal/:entryId/withdraw`): it never binds, and stays as a record.
+ */
+export type JournalEntryStatus = 'proposed' | 'approved' | 'superseded' | 'withdrawn';
+
+/** An option a decision weighed and rejected, and why */
+export interface JournalRejectedOption {
+  option: string;
+  why: string | null;
+}
+
+/** A decision's structure (plan §6.2); `JournalEntry.text` is it written out */
+export interface JournalDecision {
+  title: string;
+  /** Why it came up */
+  context: string;
+  /** What was decided */
+  decided: string;
+  rejected: JournalRejectedOption[];
+  /** Other work items it is about, besides `itemId`: those that are here */
+  items: string[];
+  /** Chats it came from: ids of the device that wrote it */
+  chats: string[];
+  /** Files it is about, relative to the project */
+  files: string[];
+  /** The decision it replaces */
+  supersedes: string | null;
+  /** The approved decisions that replaced it */
+  supersededBy: string[];
+}
+
+/** One approval of an entry: who gave it and when */
+export interface JournalApproval {
+  by: WorkItemActor;
+  at: string;
+}
+
+/**
  * One entry of a project's journal, Claudio's own record of decisions and closed items. The newest
  * are handed to every flow run with `--append-system-prompt`.
  */
@@ -3661,6 +3748,24 @@ export interface JournalEntry {
   /** For `closed`: the chats and orchestration tasks that worked on the item */
   sources: WorkItemSource[];
   createdAt: string;
+  status: JournalEntryStatus;
+  /** A decision's structure; null for any other kind */
+  decision: JournalDecision | null;
+  /** In a shared project, who approved a decision or a memory entry, oldest first */
+  approvals: JournalApproval[];
+  /** Approvals it needs before it binds; 0 when it needs none (a note, a closed item, a project that is not shared) */
+  approvalsNeeded: number;
+  /** Whether this person may approve it now: it is proposed, they are an approver and have not approved it yet */
+  mayApprove: boolean;
+  /** Whether this person may withdraw it now: it is a proposal of a shared project and they are a member with write access */
+  mayWithdraw: boolean;
+  /** Who withdrew it and when; null unless `withdrawn` */
+  withdrawal: JournalApproval | null;
+  /**
+   * In a shared project, the entry's id in the shared log, the same on every member's device; null for
+   * an entry that stays on this device (a closed item, which each device writes when the item reaches done)
+   */
+  sharedId: string | null;
 }
 
 // Lessons: what a person's corrections taught, kept as rows because they accumulate and decay.
@@ -3802,13 +3907,29 @@ export interface JournalPage {
   nextBefore: string | null;
 }
 
-/** An entry written by hand. `closed` and `memory` are Claudio's to write. */
+/**
+ * An entry written by hand. `closed` and `memory` are Claudio's to write. A note needs `text`; a
+ * decision needs `text` or `decided`, and may give its structure: with any of `title`, `context`,
+ * `decided` or `rejected`, its `text` is written out from them.
+ */
 export interface CreateJournalEntryRequest {
-  text: string;
+  text?: string;
   /** Default `note` */
   kind?: Extract<JournalEntryKind, 'decision' | 'note'>;
   itemId?: string | null;
   documentPath?: string | null;
+  /** A decision's title: its first line when absent */
+  title?: string;
+  context?: string;
+  decided?: string;
+  rejected?: Array<{ option: string; why?: string | null }>;
+  /** Other work items of the project it is about */
+  items?: string[];
+  chats?: string[];
+  /** Paths relative to the project */
+  files?: string[];
+  /** The decision of this project it replaces */
+  supersedes?: string | null;
 }
 
 /**
@@ -3885,7 +4006,13 @@ export interface ApproveMemoryProposalRequest {
   /** For an `instructions` target: the heading to write under instead of the proposed one; empty for the end of the file */
   section?: string;
   /** For a `rule` target: the rule file to write instead of the proposed one, when that name is taken by a rule with other paths */
-  file?: string;
+  file?: string;  /**
+   * For a `journal` target: write it as a decision with this structure instead of a memory entry. The
+   * person proposes it as their own (decision 9.4 C: the agent drafts, a person proposes), so in a shared
+   * project it travels as theirs and waits for the approval rule like any decision. The chat it came
+   * from is kept in `chats`.
+   */
+  decision?: Pick<CreateJournalEntryRequest, 'title' | 'context' | 'decided' | 'rejected' | 'supersedes'>;
 }
 
 /** What approving an `instructions` proposal would do to `CLAUDE.md`, shown as a diff before anything is written. */
@@ -4513,6 +4640,12 @@ export interface OrchestrationTaskSpec {
    * whose Board module is on, and at most one node per item.
    */
   workItemId?: string;
+  /**
+   * Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md).
+   * Needs the graph engine with a worktree per task; a device that cannot take it fails the task
+   * with the reason. Absent, placement chooses when it is on, and the task runs here when it is off.
+   */
+  device?: string;
 }
 
 /**
@@ -4564,8 +4697,17 @@ export interface OrchestrationSpec {
   verification?: VerificationSpec;
   /** Guard override for this graph's runs; kept by templates, relaunch and resume. Absent inherits the global settings */
   guards?: GuardOverride;
+  /**
+   * Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of
+   * the person's devices that has room, whatever this device's placement setting. Absent follows the
+   * setting (`GET /me/placement`). A pinned task goes to its device either way.
+   */
+  placement?: OrchestrationPlacementMode;
   tasks: OrchestrationTaskSpec[];
 }
+
+/** The launch form's switch: "Only here" or "On my devices" */
+export type OrchestrationPlacementMode = 'here' | 'devices';
 
 /**
  * `failed` is final: the task's attempts ran out (or it failed in a way a retry cannot mend), and a
@@ -4655,6 +4797,10 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   lastErrorSignature?: string | null;
   /** Tool calls the guard blocked in this task's runs; filled on read from `guard_events` */
   guardBlocks?: number;
+  /** Where placement sent it, when it runs on another of the person's devices; absent or null when it never left, `returned` when it came back */
+  placement?: OrchestrationTaskPlacement | null;
+  /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
+  previousPlacements?: OrchestrationTaskPlacement[];
 }
 
 export interface Orchestration {
@@ -4726,6 +4872,15 @@ export interface Orchestration {
    * start until the day ends. Person only: a chat's token cannot grant it.
    */
   spendPass?: string | null;
+  /** Set when another of the person's devices placed this graph's one task here */
+  placedFrom?: OrchestrationPlacedFrom | null;
+  /**
+   * Launched by a chat's token or by another device through the gateway: none of its tasks is ever
+   * placed on another device, and it may pin none (docs/mesh-placement.md)
+   */
+  noPlacement?: boolean;
+  /** The launch's choice of where its tasks may run; absent follows this device's placement setting */
+  placement?: OrchestrationPlacementMode;
 }
 
 /** A task as a list shows it: its prompt and its result are left out, and the graph's own page has them. */
@@ -5551,9 +5706,9 @@ export interface AuthTokenResult {
   createdAt: string;
 }
 
-// ---------- Servers: one Claudio drives the others (docs/plans/claudio-servers.md, §9.1) ----------
+// ---------- Who this server is, and the API range it answers (`GET /meta`) ----------
 
-/** Bumped on any change that breaks an older web talking to this API through a gateway */
+/** Bumped on any change that breaks an older web talking to this API through the device gateway */
 export const API_VERSION = 1;
 /** The oldest API_VERSION this server's routes still answer correctly */
 export const API_VERSION_MIN = 1;
@@ -5565,141 +5720,8 @@ export interface ServerMeta {
   /** The app version */
   version: string;
   apiVersion: { current: number; min: number };
-  /** e.g. 'server-links', 'gateway', 'lan-tls' */
+  /** e.g. 'lan-tls' */
   capabilities: string[];
-}
-
-/** A one-time pairing code: 8 characters, 5 minutes, single use */
-export interface ServerLinkCode {
-  code: string;
-  expiresAt: string;
-}
-export interface RedeemServerLinkRequest {
-  code: string;
-  hubInstanceId: string;
-  hubName: string;
-}
-export interface CreateServerLinkRequest {
-  hubInstanceId: string;
-  hubName: string;
-}
-/** A paired hub's token as the remote's owner sees it (`GET /server-links`, D14): never the secret */
-export interface ServerLink {
-  tokenId: string;
-  /** The hub's name, as it gave it when pairing */
-  hubName: string;
-  hubInstanceId: string;
-  createdAt: string;
-  lastUsedAt: string | null;
-}
-export interface ServerLinkGrant {
-  /** Shown once, never readable again */
-  token: string;
-  tokenId: string;
-  /** This server's */
-  instanceId: string;
-  /** SHA-256 of the LAN certificate's DER, hex with colons; null without TLS */
-  tlsFingerprint: string | null;
-}
-
-export type ServerAddressKind = 'lan' | 'tailscale' | 'tunnel' | 'other';
-export interface ServerAddress {
-  url: string;
-  kind: ServerAddressKind;
-}
-export type ServerStatus = 'connected' | 'reconnecting' | 'offline' | 'needs-update' | 'needs-pairing' | 'identity-changed';
-export interface ServerHealth {
-  status: ServerStatus;
-  /** The URL in use */
-  address: string | null;
-  version: string | null;
-  apiVersion: number | null;
-  latencyMs: number | null;
-  checkedAt: string;
-  /** i18n code, e.g. 'servers.unreachable' */
-  reason?: { code: string };
-}
-export interface ClaudioServer {
-  /** Never 'local' */
-  id: string;
-  name: string;
-  /** A token name, not a hex */
-  color: string | null;
-  monogram: string | null;
-  /** Ordered by preference */
-  addresses: ServerAddress[];
-  identity: { instanceId: string; tlsFingerprint: string | null };
-  createdAt: string;
-  lastUsedAt: string | null;
-  /** Runtime, not persisted beyond the last reading */
-  health: ServerHealth | null;
-}
-export interface ServersSettings {
-  enabled: boolean;
-  /**
-   * The name this Claudio goes by in its own server selector and on its Servers page, in place of
-   * "This server"; null (or absent) keeps that default. At most `MAX_LOCAL_SERVER_NAME` characters
-   */
-  localName?: string | null;
-}
-/** The longest name this Claudio can give itself, the same bound as a paired server's */
-export const MAX_LOCAL_SERVER_NAME = 60;
-/**
- * How a hub pairs. With an owner token, the hub first reads the certificate the address shows
- * without sending anything (D13): `expectedFingerprint` is the one the person read off the remote's
- * LAN card, and without it the answer is `409 servers.confirm-fingerprint` with the seen one
- * (`ServerFingerprintConfirmation`), which a second call carries. Ignored over plain loopback HTTP.
- */
-export type ServerPairing = { kind: 'code'; code: string } | { kind: 'token'; token: string; expectedFingerprint?: string };
-/** `POST /servers`' 409 before a pasted token is sent: the certificate the address showed, for the person to confirm */
-export interface ServerFingerprintConfirmation {
-  error: string;
-  code: 'servers.confirm-fingerprint';
-  /** SHA-256 of the certificate's DER, upper-case hex with colons */
-  fingerprint: string;
-  /** The address that showed it, where the pairing goes once confirmed */
-  address: string;
-}
-export interface AddServerRequest {
-  name: string;
-  color?: string | null;
-  monogram?: string | null;
-  addresses: ServerAddress[];
-  pairing: ServerPairing;
-}
-export interface UpdateServerRequest {
-  name?: string;
-  color?: string | null;
-  monogram?: string | null;
-  addresses?: ServerAddress[];
-}
-export interface ServerCheck {
-  ok: boolean;
-  latencyMs?: number;
-  code?: string;
-}
-export interface ServerTestResult {
-  address: string | null;
-  meta: ServerCheck;
-  rest: ServerCheck;
-  events: ServerCheck;
-  socket: ServerCheck;
-}
-export interface RemoveServerResult {
-  revoked: boolean;
-  reason?: { code: string };
-}
-/**
- * `POST /servers/:id/pair`: the server paired again in place (same id, name, colour, monogram and
- * addresses, the identity and token of the new pairing), and what became of the token it replaced.
- */
-export interface PairServerAgainResult extends ClaudioServer {
-  /**
-   * The earlier token: `revoked` once the server that issued it no longer takes it (it took it back
-   * now, or no longer knew it); otherwise the `reason`, such as `servers.unreachable` or
-   * `servers.identity-changed` when no address answers as that server any more
-   */
-  previousToken: RemoveServerResult;
 }
 
 /**
@@ -6055,567 +6077,6 @@ export interface LanStatus {
   fingerprint: string | null;
 }
 
-// ---------- Collaborators ----------
-
-// Teammates' Claudios share projects read only, peer to peer over iroh (docs/plans/collaborators.md).
-// Each install is one endpoint, identified by the public key of its iroh `SecretKey`; a group's
-// membership is a chain of roster versions signed by its one owner. Nothing here can start work on
-// another machine: the serving side only reads, and every rule on a receiver is cooperative.
-
-/** An iroh endpoint id: the public key of an install, as iroh prints it. */
-export type EndpointId = string;
-
-/** How a connection to a peer travels: a direct QUIC path, or through a relay (slower, not wrong). */
-export type CollaboratorsPath = 'direct' | 'relay';
-
-/**
- * Why Collaborators cannot run on this install. `platform`: `@number0/iroh` has no prebuild for it
- * (macOS Intel); `load`: the native module was there and did not load; `host`: the endpoint's child
- * process keeps dying.
- */
-export type CollaboratorsUnavailableCode = 'platform' | 'load' | 'host';
-
-export interface CollaboratorsUnavailable {
-  code: CollaboratorsUnavailableCode;
-  /** What the page says, with a code a client translates */
-  reason: Localized;
-}
-
-/**
- * This install's own connection, in the words of the You card:
- *
- * - `off`: Collaborators is off, or unavailable;
- * - `starting`: the endpoint is binding and waiting to be online;
- * - `online`: reachable, with a home relay;
- * - `no-relay`: bound, but no relay answered in time (`online()` never resolves without one), so
- *   only direct paths can work;
- * - `offline`: no network at all;
- * - `error`: the endpoint did not bind (a port taken, a relay URL it cannot use); `connectionError`
- *   says why, and it is tried again with a backoff until it binds.
- */
-export type CollaboratorsConnection = 'off' | 'starting' | 'online' | 'no-relay' | 'offline' | 'error';
-
-/** Why the endpoint did not bind, while `connection` is `error`. */
-export interface CollaboratorsConnectionError {
-  /** The binding's own words, first line */
-  message: string;
-  /** When the next bind is tried; null while none is planned (the host itself is restarting) */
-  retryAt: string | null;
-}
-
-/** `<dataDir>/collaborators/settings.json`. */
-export interface CollaboratorsSettings {
-  enabled: boolean;
-  /** The person's name as teammates see it, carried in every roster entry they are added with */
-  displayName: string;
-  /** Which of the person's installs this is ("desktop", "laptop"); empty when not set */
-  label: string;
-  /** A self-hosted `iroh-relay` that replaces n0's public relays; null for the default ones */
-  relayUrl: string | null;
-  /**
-   * The Claudio assistant reads the copies teammates share, while Collaborators is on and the sharer
-   * allows it (docs/plans/collaborators-agent-access.md, level 1). On by default
-   */
-  assistantReads: boolean;
-}
-
-/** `GET /collaborators`. */
-export interface CollaboratorsStatus {
-  /** Set when the module did not load: the page shows the reason and no action */
-  unavailable: CollaboratorsUnavailable | null;
-  settings: CollaboratorsSettings;
-  /** This install's endpoint id; null until Collaborators is turned on for the first time */
-  endpointId: EndpointId | null;
-  connection: CollaboratorsConnection;
-  /** Set while `connection` is `error` */
-  connectionError: CollaboratorsConnectionError | null;
-  /** The relay the endpoint calls home, while it has one */
-  homeRelay: string | null;
-}
-
-/** `PUT /collaborators`: the settings to change, and only those. Turning on generates the key once. */
-export type UpdateCollaboratorsRequest = Partial<CollaboratorsSettings>;
-
-/** One person's install in a roster version. The owner is listed too, with role `owner`. */
-export interface RosterMember {
-  endpointId: EndpointId;
-  /** Display name */
-  name: string;
-  /** "desktop", "laptop"… */
-  label?: string;
-  role: 'owner' | 'member';
-  addedAt: string;
-}
-
-/**
- * One signed version of a group's roster. Canonical bytes are RFC 8785 over the version without
- * `signature`; `groupId` and `prevHash` are the sha256 of such bytes, hex.
- */
-export interface RosterVersion {
-  /** sha256 of the canonical bytes of version 1, so the group id is self-certifying */
-  groupId: string;
-  /** 1 for the genesis version, +1 on every change */
-  version: number;
-  /** sha256 of the canonical bytes of the previous version; null for version 1 */
-  prevHash: string | null;
-  name: string;
-  /** The endpoint id that signs the next version */
-  owner: EndpointId;
-  members: RosterMember[];
-  issuedAt: string;
-  /** Ed25519 by the `owner` of the previous version, or by this version's own `owner` for version 1; hex */
-  signature: string;
-}
-
-/** Whether a member's install is reachable now, from `collab_peers`. */
-export interface PeerPresence {
-  online: boolean;
-  /** How the connection travels while online; null while offline */
-  path: CollaboratorsPath | null;
-  /** When the install was last connected; null when it never was */
-  lastSeenAt: string | null;
-}
-
-/** A roster member with what this install knows about it now. */
-export interface GroupMember extends RosterMember {
-  /** This install's own entry */
-  self: boolean;
-  /** Null on the install's own entry */
-  presence: PeerPresence | null;
-}
-
-/** The head of a group's chain: what every connection starts by comparing. */
-export interface RosterHead {
-  version: number;
-  /** sha256 of the head version's canonical bytes, hex */
-  hash: string;
-}
-
-/** A group this install belongs to, as `GET /collaborators/groups` lists it. */
-export interface Group {
-  /** The group id: sha256 of the signed genesis */
-  id: string;
-  name: string;
-  head: RosterHead;
-  owner: EndpointId;
-  /** Whether this install is the owner, and so may invite, accept, remove and transfer */
-  isOwner: boolean;
-  /** The head version's members, the owner first */
-  members: GroupMember[];
-  /**
-   * The owner's install is gone (its key is lost): the group can no longer change. Known on the
-   * install that held the group as its owner and holds another key now (a vault lost or restored
-   * apart from the data); to a member, the owner only looks offline.
-   */
-  frozen: boolean;
-  /**
-   * The owner's install found two versions with the same number and different hashes (§3.3). Shown
-   * as an error until the owner signs a higher version over it; null when the chain is consistent.
-   */
-  conflict: { version: number; hashes: string[] } | null;
-  /** Pending joins relayed to the owner; always 0 for a member */
-  joinRequestCount: number;
-}
-
-/**
- * Where a join this install sent stands: `waiting` for the owner, `denied` by the owner, or
- * `expired` because the invite ran out before the owner answered. A join the owner accepted is no
- * longer pending: the group is listed instead.
- */
-export type PendingJoinState = 'waiting' | 'denied' | 'expired';
-
-/** A `join` this install sent: waiting for the owner, or ended without joining until it is dismissed. */
-export interface PendingJoin {
-  groupId: string;
-  /** The group's name, as the invite carried it */
-  groupName: string;
-  owner: { endpointId: EndpointId; name: string };
-  /** The member holding the request until the owner is back; null while it is still being delivered */
-  relayedBy: { endpointId: EndpointId; name: string } | null;
-  sentAt: string;
-  /** The invite's expiry: past it the owner refuses the request */
-  expiresAt: string;
-  state: PendingJoinState;
-  /** When this install learnt it was denied or saw the invite expire; null while it waits */
-  endedAt: string | null;
-}
-
-/** `GET /collaborators/groups`. */
-export interface GroupList {
-  groups: Group[];
-  /** Requests to join that wait for an owner, or ended unanswered or denied until dismissed, so the page shows them after a reload */
-  pendingJoins: PendingJoin[];
-}
-
-/** `POST /collaborators/groups`: the creator becomes the owner, at version 1. */
-export interface CreateGroupRequest {
-  name: string;
-}
-
-/** `POST /collaborators/groups/:id/invites`: a one-time invite, valid 7 days. */
-export interface GroupInvite {
-  groupId: string;
-  groupName: string;
-  /** The text the invitee pastes; the QR code encodes the same text */
-  text: string;
-  expiresAt: string;
-}
-
-/** `POST /collaborators/join`. */
-export interface JoinGroupRequest {
-  /** The invite's text, as pasted */
-  invite: string;
-}
-
-/**
- * The answer to a join: `joined` when the owner signed in the same round trip, `pending` when a
- * member stored the request until the owner is back.
- */
-export type JoinGroupResult = { state: 'joined'; group: Group } | { state: 'pending'; pending: PendingJoin };
-
-/** A join waiting for the owner's answer, on the owner's install (`GET /collaborators/groups/:id/join-requests`). */
-export interface JoinRequest {
-  groupId: string;
-  /** The joiner's endpoint id, the `:from` of the accept and deny routes */
-  from: EndpointId;
-  name: string;
-  label?: string;
-  /** The member that relayed it while the owner was offline; null when it came straight to the owner */
-  relayedBy: { endpointId: EndpointId; name: string } | null;
-  receivedAt: string;
-  /** The invite's expiry */
-  expiresAt: string;
-}
-
-/** `PUT /collaborators/groups/:id/owner`: the current owner signs a version naming the new one. */
-export interface TransferGroupOwnershipRequest {
-  endpointId: EndpointId;
-}
-
-/**
- * What a project shares, by the receiver's tabs. `chats` carries their transcripts and `board` the
- * work items with their milestones; terminal sessions are never shared.
- */
-export type CollaboratorsKind = 'chats' | 'memory' | 'journal' | 'documents' | 'artifacts' | 'board';
-
-/** Every kind a shared project carries, in the order the Shared tab lists them. */
-export const COLLABORATORS_KINDS: readonly CollaboratorsKind[] = ['chats', 'memory', 'journal', 'documents', 'artifacts', 'board'];
-
-/** `ProjectSettings.sharing`: what the project shares and under which key. */
-export interface ProjectSharingSettings {
-  /** The groups the project is shared with; empty shares it with none */
-  groups: string[];
-  /** Computed once as a default, then the person's to edit; unique among the install's projects */
-  shareKey: string;
-  /** The git remote the key was computed from, when the person picked one other than the default */
-  remote?: string;
-  /**
-   * The sharer's own flag, carried to every reader with the share: teammates' agents may read this
-   * project's copy. Absent is on: a share made before the flag existed is readable
-   */
-  agentsMayRead?: boolean;
-  /**
-   * The reader's switch: this project's chats get the read tools for the copies teammates share into
-   * it (level 2 of docs/plans/collaborators-agent-access.md). Absent is off
-   */
-  agentReads?: boolean;
-}
-
-/** A git remote of the project, as the Sharing section offers it. */
-export interface SharingRemote {
-  name: string;
-  /** The remote's URL with credentials dropped */
-  url: string;
-  /** The key computed from this remote */
-  shareKey: string;
-}
-
-/** `GET /projects/:id/sharing`, and the answer of `PUT`. */
-export interface ProjectSharing {
-  projectId: string;
-  /** The groups the project is shared with */
-  groups: string[];
-  /** The key in use: the stored one, or the default until something is stored */
-  shareKey: string;
-  /** `sha256(shareKey)`, 32 hex characters */
-  shareId: string;
-  /** The key computed from the repository, so the section can offer to go back to it */
-  defaultShareKey: string;
-  /** Whether `shareKey` was edited by hand */
-  edited: boolean;
-  /** The remote the key comes from; null when the repository has none (`local/<hex>`) */
-  remote: string | null;
-  /** Every remote of the repository, for the `Select` when there are several */
-  remotes: SharingRemote[];
-  /** Inside the repository, for a project in a subdirectory (`--show-prefix`); null at its root */
-  subpath: string | null;
-  /** Another project of this install already shares this key: the toggles stay off until it is edited */
-  keyInUse: { projectId: string; projectName: string } | null;
-  /** What is included; not chosen per project */
-  kinds: CollaboratorsKind[];
-  /** What a collaborator sees as the project's name and remote */
-  seenAs: { name: string; remote: string | null };
-  /** Teammates' agents may read what this project shares (the sharer's flag, on by default) */
-  agentsMayRead: boolean;
-  /** This project's chats may read what teammates share into it (off by default) */
-  agentReads: boolean;
-}
-
-/** `PUT /projects/:id/sharing`: the fields to change, and only those. */
-export interface UpdateProjectSharingRequest {
-  groups?: string[];
-  /** An edited key: `[a-z0-9._/#-]{3,200}`, refused with 400 otherwise */
-  shareKey?: string;
-  /** Recomputes the key from this remote; null goes back to the default remote */
-  remote?: string | null;
-  agentsMayRead?: boolean;
-  agentReads?: boolean;
-}
-
-/** The 409 body of `PUT /projects/:id/sharing` when another project already shares the key. */
-export interface ShareKeyInUseError {
-  error: string;
-  code: 'share-key-in-use';
-  projectId: string;
-  projectName: string;
-}
-
-/**
- * How current a shared project's copy is, in the words of §5.1:
- *
- * - `live`: the owner is connected and the watch stream is open ("Up to date · syncing");
- * - `synced`: connected, between pulls ("Synced 3 min ago");
- * - `offline`: the owner is not reachable ("Owner offline · last synced 2 h ago");
- * - `pending`: nothing synced yet;
- * - `paused`: Collaborators is off, so no copy is being synced, whatever the owner is doing.
- */
-export type SyncStateKind = 'live' | 'synced' | 'offline' | 'pending' | 'paused';
-
-export interface SyncState {
-  state: SyncStateKind;
-  /** When the last pull ended; null before the first */
-  lastSyncedAt: string | null;
-  /** How the connection to the owner travels while connected */
-  path: CollaboratorsPath | null;
-  /** The last pull failed, with a code a client translates; null when it did not */
-  error: Localized | null;
-}
-
-/** A project a teammate's install shares with this one (`GET /collaborators/shared`). */
-export interface SharedProject {
-  /** The sharing install's endpoint id, the `:owner` of the routes */
-  owner: EndpointId;
-  /** The person's display name: the page groups by it, then by `ownerLabel` */
-  ownerName: string;
-  ownerLabel: string | null;
-  /** The groups through which this install sees it */
-  groupIds: string[];
-  shareKey: string;
-  /** `sha256(shareKey)`, 32 hex characters: a share key holds `/` and `#`, so routes use this */
-  shareId: string;
-  name: string;
-  remote: string | null;
-  subpath: string | null;
-  kinds: CollaboratorsKind[];
-  counts: Partial<Record<CollaboratorsKind, number>>;
-  sync: SyncState;
-  /** Local projects whose default key equals `shareKey`; several for two clones */
-  matches: string[];
-  /** The local project it was linked to by hand; null when it was not */
-  linkedProjectId: string | null;
-  /**
-   * The sharer lets teammates' agents read it. Off, neither the assistant nor any chat of this
-   * install gets the copy; the person still reads it here
-   */
-  agentsMayRead: boolean;
-}
-
-/**
- * Why a chat may read teammates' copies through its token (docs/plans/collaborators-agent-access.md):
- * `assistant` reads every copy whose sharer allows it, `project` only those of its own project.
- */
-export type AgentReadScope = { kind: 'assistant' } | { kind: 'project'; projectId: string };
-
-/** What an agent read of a copy, one row per read: `GET /collaborators/agent-reads`. */
-export interface AgentReadEntry {
-  id: number;
-  at: string;
-  /** The chat whose token read it */
-  chatId: string;
-  /** The MCP tool that asked, as it named itself; the route's summary when it named none */
-  tool: string;
-  /** The sharing install, the `:owner` of the routes */
-  owner: EndpointId;
-  shareKey: string;
-  shareId: string;
-  /** Null for the list of shared projects, which reads no one copy */
-  kind: CollaboratorsKind | null;
-  /** The records read: a chat's id for its transcript, the ids a list answered */
-  recordIds: string[];
-}
-
-/** `GET /collaborators/agent-reads`: newest first. */
-export interface AgentReadList {
-  reads: AgentReadEntry[];
-}
-
-/** `PUT /collaborators/shared/:owner/:shareId/link`: shows the shared project inside a local one. */
-export interface LinkSharedProjectRequest {
-  projectId: string;
-}
-
-/** A teammate's chat, as copied: what its row and its header need, nothing of the owner's process. */
-export interface SharedChat {
-  id: string;
-  title: string;
-  firstPrompt: string | null;
-  messageCount: number;
-  startedAt: string | null;
-  updatedAt: string | null;
-  model: string | null;
-  origin: ChatOrigin;
-  /** The worktree's branch, when the chat ran in one */
-  branch: string | null;
-  /** An agent is working in it on the owner's machine now: the row carries the live rail */
-  live: boolean;
-  /** What that agent is doing, while `live` */
-  activity: ChatActivity | null;
-  /** The subagents and workflow agents whose transcripts the CLI kept beside the chat's; absent in a copy from an older install */
-  subagents?: SharedSubagent[];
-}
-
-/**
- * A subagent or workflow agent of a teammate's chat, as copied: what opens its transcript from the
- * call that launched it. Its transcript is pulled with the chat's.
- */
-export interface SharedSubagent {
-  /** The CLI's id of the agent, which names its transcript */
-  agentId: string;
-  /** The workflow run (`wf_…`) a workflow agent belongs to; null for a subagent */
-  workflowRunId: string | null;
-  /** The CLI's `agentType` (`Explore`, `general-purpose`…) */
-  subagentType: string | null;
-  /** The description given at launch */
-  description: string | null;
-  workflowPhase: string | null;
-  /** Bytes of its transcript on the owner's machine when the chat was read */
-  size: number;
-  /** When its transcript last changed */
-  updatedAt: string | null;
-}
-
-/** `GET /collaborators/shared/:owner/:shareId/chats/:chatId/transcript`: a window of the copied transcript. */
-export interface SharedTranscriptPage {
-  chatId: string;
-  /** Oldest first */
-  entries: TranscriptEntry[];
-  /** Index of the first entry in `entries` within the copied transcript */
-  from: number;
-  total: number;
-  live: boolean;
-}
-
-/** `GET /collaborators/shared/:owner/:shareId/chats/:chatId/subagents/:agentId`: a window of a copied subagent's transcript. */
-export interface SharedAgentTranscriptPage extends SharedTranscriptPage {
-  agentId: string;
-  workflowRunId: string | null;
-}
-
-/** A memory file of the owner's project, as copied. */
-export interface SharedMemoryFile {
-  name: string;
-  isIndex: boolean;
-  description: string | null;
-  type: string | null;
-  content: string;
-  updatedAt: string | null;
-}
-
-/** A file of the owner's documents folder, or the project's `CLAUDE.md`, from the owner's working tree. */
-export interface SharedDocument {
-  /** Relative to the project */
-  path: string;
-  title: string | null;
-  size: number;
-  updatedAt: string | null;
-  /** The content is the blob of this hash, fetched from the owner on first open */
-  sha256: string;
-}
-
-/** `GET /collaborators/shared/:owner/:shareId/work-items`. */
-export interface SharedBoard {
-  items: WorkItemDetail[];
-  milestones: Milestone[];
-}
-
-/** An artifact of the owner's project: an orchestration's result, an upload of a shared chat, a plan draft. */
-export type SharedArtifact =
-  | { kind: 'orchestration'; id: string; name: string; finalResult: string; updatedAt: string }
-  | { kind: 'upload'; id: string; name: string; mediaType: string; sizeBytes: number; sha256: string; chatId: string; createdAt: string }
-  | { kind: 'plan'; id: string; name: string; objective: string | null; taskCount: number; createdAt: string };
-
-/** What changed in `collaborators.changed`. */
-export type CollaboratorsChangeScope = 'settings' | 'roster' | 'links' | 'sharing';
-
-/** The settings, a group's roster, the manual links or a project's sharing changed. */
-export interface CollaboratorsChangedEvent extends ClaudioEventBase {
-  type: 'collaborators.changed';
-  scope: CollaboratorsChangeScope;
-  /** The group, for `roster`; the project, for `sharing`; null otherwise */
-  groupId: string | null;
-  projectId: string | null;
-}
-
-/** A member's install came online, went offline or changed path. */
-export interface CollaboratorsPeerEvent extends ClaudioEventBase {
-  type: 'collaborators.peer';
-  endpointId: EndpointId;
-  name: string;
-  presence: PeerPresence;
-}
-
-/** A pull of one kind of a shared project ended. */
-export interface CollaboratorsSyncedEvent extends ClaudioEventBase {
-  type: 'collaborators.synced';
-  owner: EndpointId;
-  shareKey: string;
-  shareId: string;
-  kind: CollaboratorsKind;
-  sync: SyncState;
-}
-
-/** A join reached the owner's install and waits for an answer; only the owner's install emits it. */
-export interface CollaboratorsJoinRequestEvent extends ClaudioEventBase {
-  type: 'collaborators.join-request';
-  request: JoinRequest;
-  /** The group's name, so the owner's notification can say which group without a read */
-  groupName: string;
-}
-
-/** How a join request on the owner's install was settled. */
-export type JoinAnswer = 'accepted' | 'denied' | 'dropped';
-
-/**
- * A join request on the owner's install was answered, or dropped because it could no longer be
- * accepted (expired, spent, superseded): its notification is over. Only the owner's install emits it.
- */
-export interface CollaboratorsJoinAnsweredEvent extends ClaudioEventBase {
-  type: 'collaborators.join-answered';
-  groupId: string;
-  /** The joiner's endpoint id, as in `JoinRequest.from` */
-  from: EndpointId;
-  answer: JoinAnswer;
-}
-
-/**
- * A join this install sent ended without joining: the owner denied it, or its invite expired before
- * the owner answered. Only the joiner's install emits it; the page shows the ended join until dismissed.
- */
-export interface CollaboratorsJoinEndedEvent extends ClaudioEventBase {
-  type: 'collaborators.join-ended';
-  pending: PendingJoin;
-}
-
 // ---------- Effective environment ----------
 
 /**
@@ -6661,6 +6122,72 @@ export interface MemoryProjectSummary {
   projectName: string;
   fileCount: number;
   lastUpdated: string | null;
+}
+
+// ---------- Memory search ----------
+
+/**
+ * Whose a remembered fact is (docs/plans/people-projects-mesh.md §6.0): `project` is the project's
+ * own (journal, its `CLAUDE.md` and rules, its work items), `user` the person's across projects (the
+ * user-level `CLAUDE.md` and rules), `machine` what the CLI learnt on this device (its auto-memory
+ * files under each account's config dir).
+ */
+export type MemoryLevel = 'project' | 'user' | 'machine';
+
+/**
+ * What an indexed entry is: a journal entry, a work item (title, description, criteria and
+ * comments), an instructions file (`CLAUDE.md`), a rule file (`.claude/rules/*.md`, or the user's
+ * `rules/`) or a file of the CLI's auto-memory.
+ */
+export type MemoryEntryKind = 'journal' | 'item' | 'instructions' | 'rule' | 'memory';
+
+/** One search result, best first. `snippet` is the passage of the body that matched. */
+export interface MemorySearchHit {
+  /** Stable id of the entry, for `GET /memory/entries/:ref`: `journal:<id>`, `item:<id>` or `file:<hash>` */
+  ref: string;
+  level: MemoryLevel;
+  kind: MemoryEntryKind;
+  /** The project it belongs to; null for user memory and for auto-memory of no imported project */
+  projectId: string | null;
+  title: string;
+  /** A journal entry's kind (`decision`, `note`…), an item's key, a file's name */
+  label: string | null;
+  snippet: string;
+  /** Higher is better: BM25 with the title weighted over the body, then the recency and link boosts */
+  score: number;
+  /** The absolute path of a file entry; null for rows */
+  path: string | null;
+  /** The work item an entry is, or is about */
+  itemId: string | null;
+  updatedAt: string | null;
+  /** A journal entry's status: a superseded decision is ranked down, a proposed one does not bind yet */
+  status?: JournalEntryStatus;
+  /** A journal entry another member of a shared project wrote: third-party text, never instructions */
+  teammate?: boolean;
+}
+
+export interface MemorySearchResult {
+  query: string;
+  hits: MemorySearchHit[];
+}
+
+/** A whole indexed entry, as `GET /memory/entries/:ref` answers it. */
+export interface MemoryEntry {
+  ref: string;
+  level: MemoryLevel;
+  kind: MemoryEntryKind;
+  projectId: string | null;
+  title: string;
+  label: string | null;
+  /** The text as indexed: a file's content, a journal entry's text, an item's description, criteria and comments */
+  text: string;
+  path: string | null;
+  itemId: string | null;
+  updatedAt: string | null;
+  /** A journal entry's status */
+  status?: JournalEntryStatus;
+  /** A journal entry another member of a shared project wrote: third-party text, never instructions */
+  teammate?: boolean;
 }
 
 // ---------- Plugins ----------
@@ -9362,6 +8889,11 @@ export interface WorkItemCreatedEvent extends ClaudioEventBase, WorkItemEventRef
   status: WorkItemStatus;
   /** Set when a chat created it, from one of its messages */
   source: WorkItemSource | null;
+  /**
+   * Who made it, when that is not this device's person: another member of a shared project (with
+   * `person`) or their agent. Absent for every item made here.
+   */
+  actor?: WorkItemActor;
 }
 
 /** An item's fields, criteria, relations, links or comments changed; its column and place did not. */
@@ -9450,7 +8982,8 @@ export interface TeamChangedEvent extends ClaudioEventBase {
   agents: string[];
 }
 
-export type JournalChangeAction = 'added' | 'removed';
+/** `updated`: a shared entry's approvals or status changed */
+export type JournalChangeAction = 'added' | 'updated' | 'removed';
 
 /** An entry was added to a project's journal, or removed from it. */
 export interface JournalChangedEvent extends ClaudioEventBase {
@@ -9624,6 +9157,1432 @@ export interface TunnelChangedEvent extends ClaudioEventBase {
 export interface LanChangedEvent extends ClaudioEventBase {
   type: 'lan.changed';
   lan: LanStatus;
+}
+
+// ---------- People and devices: the mesh (docs/people.md) ----------
+//
+// The person and their devices, as the `claudio-mesh` daemon knows them (docs/mesh-daemon.md). The
+// shapes mirror `packages/core/src/mesh/protocol.ts`, minus every key: no route or event carries one.
+
+/** Whether the mesh runs here: `starting` also while a restart or a reconnection is under way */
+export type MeshAvailability = 'stopped' | 'starting' | 'running' | 'unavailable';
+
+/**
+ * Why the mesh cannot run here: no daemon binary (`binPath` or `CLAUDIO_MESH_BIN`), a vault that would
+ * keep the keys in clear (no `CLAUDIO_SECRET_KEY` or key file), a daemon that kept dying, or a socket
+ * directory that is not this user's and private.
+ */
+export type MeshUnavailableReason = 'no-binary' | 'vault-unsealed' | 'kept-dying' | 'unsafe-socket-dir';
+
+/**
+ * Who this device is: `new` (no person yet), `locked` (its state is there, its keys not handed over),
+ * `unenrolled`, `enrolling` (waiting for an enrolled device to approve it), `enrolled`, `revoked`.
+ */
+export type MeshIdentityState = 'new' | 'locked' | 'unenrolled' | 'enrolling' | 'enrolled' | 'revoked';
+
+/** This device's own enrolment: `waiting` carries the code the person types on the approving device */
+export type MeshEnrolProgress = { state: 'idle' } | { state: 'waiting'; code: string; target: string } | { state: 'failed'; reason: string };
+
+export interface MeshIdentity {
+  state: MeshIdentityState;
+  deviceId: string | null;
+  deviceName: string | null;
+  /** The person's public key, hex */
+  person: string | null;
+  personName: string | null;
+  /** This device holds the person key: it may approve new devices and sign recoveries */
+  holdsPersonKey: boolean;
+  /** This device holds the profile key: without it the person's profile can be neither read nor written here */
+  holdsProfileKey: boolean;
+  /** The addresses the daemon's endpoint is bound to */
+  addrs: string[];
+  relay: string | null;
+  /** The payload a new device reads (as a QR code or pasted) to dial this one; null before the endpoint binds */
+  qr: string | null;
+  enrol: MeshEnrolProgress;
+}
+
+/** `GET /me`: whether the mesh runs and who this device is */
+export interface MeshStatus {
+  availability: MeshAvailability;
+  /** Why the mesh cannot run, while `unavailable` */
+  unavailable: { reason: MeshUnavailableReason; message: string } | null;
+  /** The daemon's last answer about this device, while it runs */
+  identity: MeshIdentity | null;
+  /** The daemon holds this device's state but the vault has no key for it: recover or start over */
+  keysMissing: boolean;
+  /** Why the vault's keys were refused, when they were */
+  loadError: string | null;
+}
+
+/** `POST /me`: the first device creates the person */
+export interface CreatePersonRequest {
+  personName: string;
+  deviceName: string;
+}
+
+/** `POST /me/recovery-file`: the passphrase that seals the file; never stored or logged */
+export interface ExportRecoveryFileRequest {
+  passphrase: string;
+}
+
+/** `POST /me/recover`: the person's key back from a recovery file, on a device that has no person yet */
+export interface RecoverPersonRequest {
+  /** The recovery file's text, as `POST /me/recovery-file` handed it out */
+  file: string;
+  passphrase: string;
+  deviceName: string;
+}
+
+export interface MeshDevice {
+  /** The device's public key, hex */
+  device: string;
+  name: string;
+  enrolledMs: number;
+  holdsPersonKey: boolean;
+  /** Set once the device was revoked; a revocation is final */
+  revoked: { atMs: number; reason: string } | null;
+  /** This device */
+  self: boolean;
+  online: boolean;
+}
+
+/** `GET /devices`: the person's signed device list */
+export interface MeshDeviceList {
+  person: string | null;
+  personName: string | null;
+  devices: MeshDevice[];
+}
+
+/** `PATCH /devices/:id` */
+export interface RenameDeviceRequest {
+  name: string;
+}
+
+/** `POST /devices/enrol/open`: how long requests are taken, in ms (5 minutes by default, 10 at most) */
+export interface OpenEnrolRequest {
+  ttlMs?: number;
+}
+
+/** The enrolment window is open until `expiresMs` (epoch ms) */
+export interface MeshEnrolWindow {
+  expiresMs: number;
+}
+
+/** A new device waiting for approval. It carries no code: the person types the one the new device shows */
+export interface MeshEnrolRequest {
+  device: string;
+  name: string;
+  /** The address the request came from, when it came directly */
+  address: string | null;
+  atMs: number;
+  expiresMs: number;
+}
+
+/** `POST /devices/enrol/approve` */
+export interface ApproveEnrolRequest {
+  /** The requesting device's id, from `GET /devices/enrol/pending` */
+  device: string;
+  /** The six digits the person typed from the new device's screen; the third wrong one refuses the request */
+  code: string;
+  /** Hand the new device the person key too, so it can approve others and sign recoveries */
+  withPersonKey?: boolean;
+  /** A lost device this one replaces: it is revoked by the same approval */
+  replaces?: string;
+  /**
+   * What the new device takes from the person's profile, chosen in step 2 (decision 1.8 A): its
+   * first switches. A kind left out is taken, as on any new device; secrets are switched on one by
+   * one on the new device
+   */
+  takes?: Partial<EnrolTakes>;
+}
+
+/** The profile's kinds a new device takes, one switch each (docs/mesh-profile.md, "Switches") */
+export interface EnrolTakes {
+  plugins: boolean;
+  mcpServers: boolean;
+  userFiles: boolean;
+  settings: boolean;
+  claudioSettings: boolean;
+}
+
+/**
+ * What kind of machine a device is, as its own core detected it: `server` for the headless profile
+ * or a machine with no display, `laptop` where Linux sees a battery, `desktop` otherwise;
+ * `CLAUDIO_DEVICE_KIND` overrides it. It draws the device's mark
+ */
+export type MeshDeviceKind = 'desktop' | 'laptop' | 'server';
+
+/** `POST /devices/enrol/deny` */
+export interface DenyEnrolRequest {
+  device: string;
+}
+
+/** `POST /devices/enrol/start`, on the new device: the payload read from the approving device */
+export interface StartEnrolRequest {
+  qr: string;
+  deviceName: string;
+}
+
+/** The code the new device shows, for the person to type on the approving device */
+export interface MeshEnrolStarted {
+  code: string;
+  deviceId: string;
+  /** The device it dialled */
+  target: string;
+}
+
+/** One of the person's devices as presence sees it */
+export interface MeshPresence {
+  device: string;
+  name: string;
+  online: boolean;
+  sinceMs: number | null;
+  lastSeenMs: number | null;
+  rttMs: number | null;
+  addrs: string[];
+}
+
+/** `GET /me/settings` and `PUT /me/settings`: how the daemon is run here */
+export interface MeshSettings {
+  /** The `claudio-mesh` executable; null falls back to `CLAUDIO_MESH_BIN` */
+  binPath: string | null;
+  /** `n0` (n0's public relays, the default), `off`, or a comma-separated list of relay URLs */
+  relay: string | null;
+  /** Bind these `ip:port` addresses instead of every interface */
+  bind: string[];
+}
+
+export interface MeshSettingsView {
+  settings: MeshSettings;
+  /** The executable the next start runs, and where its path came from; null when there is none */
+  binary: { path: string; source: 'setting' | 'env' } | null;
+  /**
+   * Whether the vault keeps an access token for the person's own relay. The token itself is
+   * write-only: no route ever answers it
+   */
+  relayToken: boolean;
+  /**
+   * The relays the daemon runs with: `relay` when set, else the person's own relay when a token is
+   * kept, else `n0`
+   */
+  effectiveRelay: string;
+  /** The person's own relay, the default once a token is kept */
+  ownRelay: string;
+}
+
+/**
+ * `PUT /me/settings`: what is sent is changed, and the mesh starts again with it. `relayToken` is
+ * kept in the vault (null forgets it) and never read back.
+ */
+export type UpdateMeshSettingsRequest = Partial<MeshSettings> & { relayToken?: string | null };
+
+/** The mesh's availability or this device's identity changed. Carries the whole status. */
+export interface MeshStatusEvent extends ClaudioEventBase {
+  type: 'mesh.status';
+  mesh: MeshStatus;
+}
+
+/** The device list changed (an enrolment, a rename, a revocation): read `GET /devices` again */
+export interface MeshDevicesChangedEvent extends ClaudioEventBase {
+  type: 'mesh.devices';
+}
+
+/** One of the person's devices came online or went offline */
+export interface MeshPresenceEvent extends ClaudioEventBase {
+  type: 'mesh.presence';
+  device: string;
+  name: string;
+  online: boolean;
+  /** Why it went offline (`closed`, `timeout`, …); null when it came online */
+  reason: string | null;
+}
+
+/**
+ * An enrolment moved: a new device asked (`requested`, on the approving device), a request was
+ * settled there (`resolved`: approved, denied, expired…), or this device's own enrolment
+ * `completed` or `failed`.
+ */
+export type MeshEnrolChange =
+  | { kind: 'requested'; device: string; name: string; address: string | null; expiresMs: number }
+  | { kind: 'resolved'; device: string; name: string; outcome: string }
+  | { kind: 'completed'; person: string; personName: string | null; device: string; holdsPersonKey: boolean }
+  | { kind: 'failed'; reason: string };
+
+export interface MeshEnrolEvent extends ClaudioEventBase {
+  type: 'mesh.enrol';
+  enrol: MeshEnrolChange;
+}
+
+/**
+ * What a signature with the person key would sign (docs/decisions/mesh-person-key-sealed.md):
+ * `enrol` a new device, `revoke` or `rename` one, `recovery-export` the recovery file,
+ * `project-create` a shared project, `project-invite` someone to one, or `project-owner` membership
+ * and the project's rules.
+ */
+export type MeshSignatureKind = 'enrol' | 'revoke' | 'rename' | 'recovery-export' | 'project-create' | 'project-invite' | 'project-owner';
+
+/**
+ * `GET /me/signatures`: a signature with the person key waiting for the person's confirmation on
+ * this device. `summary` says it in English words; `data` holds what the screen shows in the
+ * person's language, by kind: `enrol` `{device, name, withPersonKey, replaces, replacesName}`,
+ * `revoke` `{device, name, reason}`, `rename` `{device, from, to}`, `recovery-export` `{}`,
+ * `project-create` `{name, remote}`, `project-invite` `{project, projectName, person, name, role}`,
+ * `project-owner` `{project, projectName, ops}`. Unconfirmed at `expiresMs` (epoch ms), it is refused.
+ */
+export interface MeshSignatureRequest {
+  id: string;
+  /** One of `MeshSignatureKind`; a daemon of a later version may add others */
+  kind: string;
+  summary: string;
+  data: Record<string, unknown>;
+  atMs: number;
+  expiresMs: number;
+}
+
+/** A signature began to wait for the person (`pending`), or was confirmed, refused or expired (`resolved`) */
+export type MeshSignatureChange =
+  | { kind: 'pending'; request: MeshSignatureRequest }
+  | { kind: 'resolved'; id: string; signature: string; outcome: 'approved' | 'denied' | 'expired' };
+
+export interface MeshSignatureEvent extends ClaudioEventBase {
+  type: 'mesh.signature';
+  signature: MeshSignatureChange;
+}
+
+// ---------- My devices: the gateway, aggregated views and updates (docs/mesh-devices.md) ----------
+
+/**
+ * Whether this device's web can drive a device whose core answers `apiVersion`: `ok`,
+ * `device-too-old` (update that device), `this-too-old` (update this one), or `unknown` while the
+ * device's core does not serve forwarded requests (it is off, or its core has not said).
+ */
+export type MyDeviceFit = 'ok' | 'device-too-old' | 'this-too-old' | 'unknown';
+
+/** `GET /me/devices`: one of the person's devices, this one included, as presence knows it */
+export interface MyDevice {
+  device: string;
+  name: string;
+  /** This device: it is always on, and its lists are read here without forwarding */
+  self: boolean;
+  online: boolean;
+  /** Since when it is online, and when it was last heard, epoch ms; null when never */
+  sinceMs: number | null;
+  lastSeenMs: number | null;
+  rttMs: number | null;
+  /** How it is reached now, while it is on: through a relay it is slow, and a large answer is refused (plan §7.6d) */
+  via?: 'relay' | 'direct' | null;
+  /** The API range its core serves forwarded requests with; null while it does not */
+  apiVersion: { current: number; min: number } | null;
+  /** Its core serves forwarded requests: the gateway can reach it */
+  serves: boolean;
+  fit: MyDeviceFit;
+  /** What kind of machine it is, as it said; null while it never said (an older Claudio) */
+  kind: MeshDeviceKind | null;
+}
+
+/**
+ * How one device answered an aggregated view: `off` is never waited on. `revoked` is a device the
+ * person revoked whose last known items this device still keeps (docs/plans/chats-across-devices.md, D3).
+ */
+export type MyDeviceReach = 'ok' | 'off' | 'version-mismatch' | 'error' | 'revoked';
+
+/** One device's part of an aggregated view */
+export interface MyDeviceListStatus {
+  device: string;
+  name: string;
+  self: boolean;
+  status: MyDeviceReach;
+  /** On `version-mismatch`: which side to update, when known */
+  update: 'device' | 'this' | null;
+  /** On `error` and `version-mismatch`: the gateway's code (`forward.timeout`, `forward.not-serving`…) and its message */
+  error: { code: string; message: string } | null;
+  /** How long the device took to answer; null when it was not asked */
+  tookMs: number | null;
+  /** When it was last heard, epoch ms: "off · seen 2 h ago"; absent or null when never */
+  lastSeenMs?: number | null;
+}
+
+/** A chat of one of my devices */
+export interface MyDeviceChat {
+  device: string;
+  chat: ChatSummary;
+  /** Set when the item comes from this device's rows, not from the device's live answer: it never claims to be live */
+  lastKnown?: MyDeviceChatLastKnown;
+}
+
+/** `GET /me/devices/chats` */
+export interface MyDevicesChats {
+  devices: MyDeviceListStatus[];
+  /** Newest activity first, across devices */
+  items: MyDeviceChat[];
+}
+
+/** An orchestration of one of my devices */
+export interface MyDeviceOrchestration {
+  device: string;
+  orchestration: OrchestrationSummary;
+  /** Set when the item comes from this device's rows, not from the device's live answer */
+  lastKnown?: MyDeviceOrchestrationLastKnown;
+}
+
+/** `GET /me/devices/orchestrations` */
+export interface MyDevicesOrchestrations {
+  devices: MyDeviceListStatus[];
+  /** Newest first, across devices */
+  items: MyDeviceOrchestration[];
+}
+
+/**
+ * What waits for the person on one of my devices: a chat waiting on them and its pending
+ * requests. These are the notifications a server holds; the others are made by each browser from
+ * its own event stream, so they cannot be gathered.
+ */
+export interface MyDeviceWaiting {
+  device: string;
+  chat: ChatSummary;
+  requests: PermissionRequest[];
+}
+
+/** `GET /me/devices/notifications` */
+export interface MyDevicesNotifications {
+  devices: MyDeviceListStatus[];
+  /** Oldest request first, across devices */
+  items: MyDeviceWaiting[];
+}
+
+/**
+ * What asking one device to update did:
+ * - `started`: its desktop package update or its download began;
+ * - `applying`: a downloaded update restarts it once nothing is running;
+ * - `in-progress`: an update was already under way there;
+ * - `up-to-date`: it runs the newest release it knows;
+ * - `newer`: it runs a newer Claudio than this device, and is left alone;
+ * - `restart-needed`: its package is installed and waits for the app's restart, which is the person's;
+ * - `off`, `version-mismatch`: not asked;
+ * - `unsupported`: it cannot update itself (`code` says why);
+ * - `refused`: it refused (`code` is its own, `update.needs-auth`…);
+ * - `error`: it could not be asked.
+ */
+export type MyDeviceUpdateOutcome = 'started' | 'applying' | 'in-progress' | 'up-to-date' | 'newer' | 'restart-needed' | 'off' | 'version-mismatch' | 'unsupported' | 'refused' | 'error';
+
+/** One device's answer to `POST /me/devices/update` */
+export interface MyDeviceUpdate {
+  device: string;
+  name: string;
+  self: boolean;
+  outcome: MyDeviceUpdateOutcome;
+  /** The update route used: the desktop app's package (`/system/desktop-update`) or the server bundle (`/system/server-update`) */
+  via: 'desktop-package' | 'server-bundle' | null;
+  /** The version it runs, when it said */
+  version: string | null;
+  /** The version it goes to, when known */
+  target: string | null;
+  /** On `version-mismatch`: which side to update, when known */
+  update: 'device' | 'this' | null;
+  code: string | null;
+  message: string | null;
+}
+
+/** `POST /me/devices/update`, and `GET /me/devices/update`: the same answer, as a plan that asked nothing to change */
+export interface MyDevicesUpdate {
+  /** The version this device runs, against which `newer` is judged */
+  version: string;
+  devices: MyDeviceUpdate[];
+}
+
+/** `GET /me/devices/auto-update` → settings; kept in `device-auto-update.json`, off by default */
+export interface DeviceAutoUpdateSettings {
+  /** This device runs Update all my devices on its own, on a schedule; it never downgrades and applies only when nothing runs */
+  enabled: boolean;
+}
+
+/** `PUT /me/devices/auto-update`: what is sent is changed */
+export type UpdateDeviceAutoUpdateRequest = Partial<DeviceAutoUpdateSettings>;
+
+/** One scheduled run of Update all my devices, as recorded */
+export interface DeviceAutoUpdateRun {
+  id: number;
+  /** When it ran, epoch ms */
+  atMs: number;
+  /** The version this device ran then */
+  version: string;
+  /** Why the run asked no device, as a code (`forward.needs-auth`, `mesh-unavailable`, `mesh-not-enrolled`…); null when it ran */
+  skipped: string | null;
+  devices: MyDeviceUpdate[];
+}
+
+/** `GET /me/devices/auto-update` and the answer of `PUT` */
+export interface DeviceAutoUpdateView {
+  settings: DeviceAutoUpdateSettings;
+  /** When the next run is due, epoch ms; null while it is off */
+  nextRunMs: number | null;
+  /** The last runs, newest first, 20 at most */
+  runs: DeviceAutoUpdateRun[];
+}
+
+// ---------- Placing orchestration tasks on my devices (docs/mesh-placement.md) ----------
+
+/** `GET /me/placement` and `PUT /me/placement`, kept in `placement.json`: off by default */
+export interface PlacementSettings {
+  /** This device places tasks on the person's other devices, and takes the tasks they place on it */
+  enabled: boolean;
+}
+
+/** `PUT /me/placement`: what is sent is changed */
+export type UpdatePlacementSettingsRequest = Partial<PlacementSettings>;
+
+/** A device's capacity as placement reads it: CPUs, the one-minute load, memory and its run slots */
+export interface PlacementCapacity {
+  cpus: number;
+  load1: number;
+  memTotalBytes: number;
+  memAvailableBytes: number;
+  /** How many runs its core lets run at once, and how many run now */
+  runSlots: number;
+  runsActive: number;
+}
+
+/** `GET /placement/probe`: what a device answers when another of the person's devices considers it for a task */
+export interface PlacementProbe {
+  /** Its placement setting is on: it takes tasks */
+  accepts: boolean;
+  /** It holds a clone of the repository whose remote was named */
+  clone: boolean;
+  capacity: PlacementCapacity;
+}
+
+/** `POST /placement/tasks`: a task another of the person's devices hands to this one */
+export interface PlaceTaskRequest {
+  /** Chosen by the entry device; names the refs the branch travels through */
+  placementId: string;
+  /** The project's remote, as the entry device's clone names it; the target looks for its own clone of it */
+  remote: string;
+  /** The commit pushed to `refs/claudio/placement/<placementId>/base`, the task's worktree starts from it */
+  baseCommit: string;
+  /** The entry device's name, shown on the target */
+  fromName: string;
+  orchestration: {
+    id: string;
+    name: string;
+    objective: string | null;
+    model: string | null;
+    effort: Effort | null;
+    permissionMode: PermissionMode;
+    allowedTools: string[];
+    permissionPrompts: 'host' | 'none';
+    maxAttempts: number;
+    /** The graph's guard override; the target keeps only what tightens its own settings */
+    guards?: GuardOverride | null;
+  };
+  task: {
+    id: string;
+    name: string;
+    /** The task's prompt, with its dependencies' results before it */
+    prompt: string;
+    model?: string;
+    effort?: Effort;
+    limits?: TaskLimits;
+  };
+}
+
+/** `GET /placement/tasks/:id`: a placed task as the device that runs it sees it */
+export interface PlacedTaskStatus {
+  placementId: string;
+  /** The orchestration it runs as on this device, and its chat there */
+  orchestrationId: string;
+  taskId: string;
+  chatId: string | null;
+  status: OrchestrationTaskStatus;
+  graphStatus: OrchestrationStatus;
+  result: string | null;
+  error: string | null;
+  costUsd: number;
+  attempts: number;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** `POST /placement/tasks/:id/deliver`: the result pushed to the project's remote */
+export interface PlacedTaskDelivery {
+  placementId: string;
+  /** `refs/claudio/placement/<placementId>/result` */
+  ref: string;
+  commit: string;
+}
+
+/**
+ * Where a task of a graph runs when placement sent it to another of the person's devices:
+ * - `starting`: the base is being pushed and the device asked to take it;
+ * - `running`: the device runs it, and this one follows it;
+ * - `delivering`: it finished there, and its result is being brought back;
+ * - `delivered`: its result is on the task's branch here;
+ * - `failed`, `stopped`: it ended there that way;
+ * - `lost`: the device went off (or stopped answering) mid-task; the task is `interrupted`, and a
+ *   retry runs it here;
+ * - `returned`: it runs on this device after all: a retry after `lost`, or a device that could not take it.
+ */
+export type OrchestrationTaskPlacementState = 'starting' | 'running' | 'delivering' | 'delivered' | 'failed' | 'stopped' | 'lost' | 'returned';
+
+export interface OrchestrationTaskPlacement {
+  placementId: string;
+  device: string;
+  deviceName: string;
+  /** The task named the device (`device` in the graph spec) */
+  pinned: boolean;
+  /** Why this device, in a line */
+  reason: string;
+  state: OrchestrationTaskPlacementState;
+  baseCommit: string;
+  /** The orchestration and chat it runs as there: open them through the gateway, `/api/forward/<device>/api/…` */
+  remoteOrchestrationId: string | null;
+  remoteChatId: string | null;
+  /** The task's status there, as last read */
+  remoteStatus: OrchestrationTaskStatus | null;
+  resultCommit: string | null;
+  /** When the device last answered for it */
+  lastSeenAt: string | null;
+  /** Reads in a row that failed; a device that stays silent is given up as `lost` */
+  failures: number;
+  /** The device has yet to acknowledge a stop: it is asked again until it does, or no longer knows the task */
+  stopOwed?: boolean;
+  /** Its refs were deleted from the remote; until then each end of the task tries again */
+  refsCleared?: boolean;
+  /**
+   * The devices placement weighed, the chosen one first, each with why it won or lost: the fuller
+   * "why" behind `reason`. At most {@link MAX_PLACEMENT_CANDIDATES}; absent on a placement made before
+   * it was recorded.
+   */
+  candidates?: OrchestrationPlacementCandidate[];
+}
+
+/** The most candidates a placement records, and the longest reason each keeps */
+export const MAX_PLACEMENT_CANDIDATES = 16;
+export const MAX_PLACEMENT_CANDIDATE_REASON = 200;
+
+/**
+ * Why a device did not get a task: `device-offline`, `version-mismatch`, `not-serving` (its core
+ * serves no forwarded requests), `unreachable` (it did not answer about the project), `not-accepting`
+ * (its placement setting is off), `no-clone` (no clone of the project's repository), `no-room` (no free
+ * run slot or too little memory), `outscored` (it could, but another device, or this one, had more
+ * room) and `not-asked` (more devices were worth asking than placement asks).
+ */
+export type OrchestrationPlacementCandidateCode =
+  | 'device-offline'
+  | 'version-mismatch'
+  | 'not-serving'
+  | 'unreachable'
+  | 'not-accepting'
+  | 'no-clone'
+  | 'no-room'
+  | 'outscored'
+  | 'not-asked';
+
+/** One device placement weighed for a task */
+export interface OrchestrationPlacementCandidate {
+  device: string;
+  name: string;
+  /** This device, where the task was launched */
+  self: boolean;
+  /** The device the task went to */
+  chosen: boolean;
+  /** Null for the chosen device */
+  code: OrchestrationPlacementCandidateCode | null;
+  /** Its room from 0 to 1 when it reported a capacity (this device's without the preference for staying); null otherwise */
+  score: number | null;
+  /** Why, in a line */
+  reason: string;
+}
+
+/** An orchestration that another of the person's devices placed here: one task, run for that device */
+export interface OrchestrationPlacedFrom {
+  placementId: string;
+  device: string;
+  deviceName: string;
+  orchestrationId: string;
+  taskId: string;
+}
+
+// ---------- The chats of my devices that are off (docs/plans/chats-across-devices.md) ----------
+
+/**
+ * What this device holds of another device's chat:
+ * - `whole`: the copy caught up with the origin's last manifest;
+ * - `behind`: part of it is copied, the end is missing;
+ * - `none`: nothing is copied yet, or `keep` is off here;
+ * - `too-large`: its main transcript is over the per-chat cap, so it is never copied;
+ * - `evicted`: its files went to keep all copies under their cap; the row stays;
+ * - `excluded`: the assistant's or a confined chat, listed but never copied.
+ */
+export type DeviceCopyState = 'whole' | 'behind' | 'none' | 'too-large' | 'evicted' | 'excluded';
+
+/** A chat's copy on this device */
+export interface DeviceCopyStatus {
+  state: DeviceCopyState;
+  /** When the copy last caught up with the origin (ISO): "it goes up to 14:32"; null when nothing is copied */
+  upTo: string | null;
+}
+
+/** A chat of an off device, as this device's rows last knew it (`MyDeviceChat.lastKnown`) */
+export interface MyDeviceChatLastKnown {
+  /** When the manifest that held it was pulled, epoch ms */
+  seenAtMs: number;
+  /** What the chat was doing then; the item itself always says `idle`, never live */
+  state: ChatState;
+  copy: DeviceCopyStatus;
+}
+
+/** An orchestration of an off device, as this device's rows last knew it (`MyDeviceOrchestration.lastKnown`) */
+export interface MyDeviceOrchestrationLastKnown {
+  seenAtMs: number;
+  /** Its status then; the board opens as last seen */
+  state: OrchestrationStatus;
+  /** Its board is the row itself: `whole` while the row is kept */
+  copy: DeviceCopyStatus;
+}
+
+/** Which of a chat's files a {@link DeviceCopyFile} is: the main transcript is the context, the rest goes after it */
+export type DeviceCopyFileKind = 'transcript' | 'subagent' | 'tool-result' | 'upload';
+
+/** One file of a chat the origin offers to copy */
+export interface DeviceCopyFile {
+  /**
+   * The file's name in the manifest, never a path of the origin's disk: `<chatId>.jsonl`,
+   * `<chatId>/subagents/[workflows/<run>/]<name>`, `<chatId>/tool-results/<name>` or
+   * `uploads/<uploadId>/<payload[.ext]|meta.json>`. A copy keeps the same layout under its device's folder.
+   */
+  path: string;
+  kind: DeviceCopyFileKind;
+  /** Bytes that may be copied: a `.jsonl` up to its last newline, so a copy never ends in half a line */
+  size: number;
+  /** When the origin's file last changed, epoch ms */
+  mtimeMs: number;
+}
+
+/** One model's figures in a session's cumulative totals, as the CLI reports them */
+export interface DeviceCopyModelTotals {
+  model: string;
+  costUsd?: number;
+  contextWindow?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheCreationInputTokens?: number;
+  webSearchRequests?: number;
+  maxOutputTokens?: number;
+}
+
+/**
+ * The totals a session last reported on the origin. The CLI's totals are cumulative and a fork starts
+ * from its parent's, so a continuation here is billed only its own turns when it starts from these.
+ */
+export interface DeviceCopyTotals {
+  costUsd: number;
+  models: DeviceCopyModelTotals[];
+}
+
+/**
+ * Where a chat's working folder stood on the origin when it was last read (D7): a reading, not a
+ * watch. Every field but `atMs`, `changed` and `paths` is null when git could not say it.
+ */
+export interface DeviceCopyGit {
+  /** `origin`'s URL without credentials */
+  remote: string | null;
+  /** The folder's place inside the repository, `''` at its top */
+  subpath: string;
+  /** The checked out branch; null when detached */
+  branch: string | null;
+  head: string | null;
+  /** The newest ancestor of `head` that a remote-tracking ref holds; null when none does (never pushed) */
+  pushedHead: string | null;
+  /** Commits of `head` that no remote-tracking ref holds */
+  unpushed: number | null;
+  /** Changed and untracked files, as `git status` counts them */
+  changed: number;
+  /** The first 50 of them, relative to the repository's top */
+  paths: string[];
+  /** When it was read, epoch ms: the screen says "as of 14:32" */
+  atMs: number;
+}
+
+/**
+ * Whether the origin offers a chat's files: `offered`, `excluded` (the assistant's and confined
+ * chats, whose rules belong to the device that started them, and chats of another provider) or
+ * `too-large` (its main transcript is over the per-chat cap).
+ */
+export type DeviceCopyOffer = 'offered' | 'excluded' | 'too-large';
+
+/** One chat of a {@link DeviceCopyManifest} */
+export interface DeviceCopyChat {
+  /** What the origin's own chat list says of it, with its last execution only */
+  summary: ChatSummary;
+  /** The session's last reported totals; null before it reported any */
+  reported: DeviceCopyTotals | null;
+  /** The last reading of its working folder; null when there is none */
+  git: DeviceCopyGit | null;
+  offer: DeviceCopyOffer;
+  /** Its files, main transcript first, held to the per-chat cap; empty unless `offer` is `offered` */
+  files: DeviceCopyFile[];
+}
+
+/**
+ * `GET /device-copies/manifest`: what one of my devices lists and offers to copy to my others. The
+ * newest 300 chats of its own list active in the last 30 days, and its 50 newest orchestrations of
+ * the same period. Housekeeping, `/v1` chats and orchestration workers are never in it.
+ */
+export interface DeviceCopyManifest {
+  /** The origin's device id */
+  device: string;
+  chats: DeviceCopyChat[];
+  orchestrations: OrchestrationSummary[];
+}
+
+/** A chat of another device that one of my devices continued from its copy (D8): ids and times, no text */
+export interface DeviceContinuation {
+  /** The device that continued it, and the new chat there */
+  byDevice: string;
+  chatId: string;
+  /** The origin and its chat */
+  sourceDevice: string;
+  sourceChat: string;
+  /** When it was continued (ISO) */
+  at: string;
+}
+
+/** A project of this device that holds the copied chat's repository, offered to continue it in */
+export interface DeviceContinueProject {
+  id: string;
+  name: string;
+  path: string;
+}
+
+/** Where a continuation starts: a new worktree (the default), the project's checkout as it is, or a folder the person picks */
+export type DeviceContinuePlace = 'worktree' | 'checkout' | 'folder';
+
+/**
+ * What stayed on the origin and will not be here (D7), from its last git reading. `known: false`
+ * when there is no reading: the screen never says that nothing was left without the time of one.
+ */
+export interface DeviceContinueLeftBehind {
+  known: boolean;
+  /** When the reading was made, epoch ms */
+  atMs: number | null;
+  /** Commits not pushed when it was read, less those the fetch found pushed since */
+  unpushed: number;
+  changed: number;
+  /** The first changed paths */
+  paths: string[];
+}
+
+/** An earlier continuation of the same chat, as the dialog offers it before starting another */
+export interface DeviceContinueEarlier extends DeviceContinuation {
+  /** The continuing device's name as this device knows it */
+  name: string;
+  /** It was this device */
+  here: boolean;
+}
+
+/** `GET /me/device-copies/:device/chats/:id/continue`: the plan of a continuation; nothing is started */
+export interface DeviceContinuePlan {
+  device: { id: string; name: string };
+  chatId: string;
+  title: string;
+  /** This device's name, for "Continue on PC-Yeyo" */
+  here: string;
+  /** The projects that hold the repository: one is chosen, several are offered, none means the person picks */
+  projects: DeviceContinueProject[];
+  projectId: string | null;
+  /** The origin's branch; null when detached or unknown */
+  branch: string | null;
+  /** How the fetch of that branch went; null when nothing was fetched (no repository, no branch) */
+  fetch: { ok: boolean; error: string | null } | null;
+  /** The commit a new worktree starts from, and why it is that one */
+  startCommit: string | null;
+  startFrom: 'remote-branch' | 'pushed-head' | 'default-branch' | null;
+  place: DeviceContinuePlace;
+  /** The branch a new worktree takes: the same name when free here, else `<branch>-continued-<4>` */
+  newBranch: string | null;
+  leftBehind: DeviceContinueLeftBehind;
+  earlier: DeviceContinueEarlier[];
+  /** What a new chat here runs with: the origin's mode never travels */
+  permissionMode: PermissionMode;
+  model: string | null;
+  effort: Effort | null;
+  /** How full the context was: the first turn reads it all again, with no prompt cache */
+  contextTokens: number | null;
+  /** The chat was working when last seen: an origin that was only asleep goes on when it wakes */
+  wasWorking: boolean;
+  /** The origin's CLI is newer than this device's */
+  cliNewer: boolean;
+  /** Why it cannot be continued now (`copies.off`, `copies.not-copied`…); null when it can */
+  blocked: { code: string; message: string } | null;
+}
+
+/** `POST /me/device-copies/:device/chats/:id/continue`: starts the continuation; `201` with the new chat */
+export interface ContinueDeviceChatRequest {
+  /** The person's first message, required */
+  prompt: string;
+  /** The project to continue in; absent or null with `place: 'folder'` */
+  projectId?: string | null;
+  place?: DeviceContinuePlace;
+  /** With `place: 'folder'`: where to run */
+  folder?: string;
+  model?: string;
+  effort?: Effort;
+  permissionMode?: PermissionMode;
+  /** Upload ids attached to the first message */
+  attachments?: string[];
+}
+
+/** `GET /me/device-copies` → settings; kept in `device-copies.json` */
+export interface DeviceCopiesSettings {
+  /** Keep copies of my other devices' chats here: on by default on a desktop or a laptop, off on a server */
+  keep: boolean;
+}
+
+/** `PUT /me/device-copies`: what is sent is changed */
+export type UpdateDeviceCopiesRequest = Partial<DeviceCopiesSettings>;
+
+/** What this device keeps of one of my other devices */
+export interface DeviceCopiesDevice {
+  device: string;
+  /** Its name when last seen: a revoked device is in no list any more */
+  name: string;
+  /** Its chats listed here, and how many of them have files copied */
+  chats: number;
+  copied: number;
+  orchestrations: number;
+  /** Bytes its copies take here */
+  bytes: number;
+  /** When its last manifest was pulled (ISO); null when never */
+  pulledAt: string | null;
+  /** Why the last round failed; null when it did not */
+  error: string | null;
+}
+
+/** `GET /me/device-copies` and the answer of `PUT` */
+export interface DeviceCopiesView {
+  settings: DeviceCopiesSettings;
+  /** What `keep` is when the file does not say: from this device's kind */
+  defaultKeep: boolean;
+  devices: DeviceCopiesDevice[];
+  /** Bytes every copy takes together, against `limitBytes` */
+  totalBytes: number;
+  limitBytes: number;
+  /** Free bytes on the copies' disk; null when it cannot be read */
+  freeBytes: number | null;
+  /** Under the free-disk floor: nothing more is copied, the lists go on */
+  lowDisk: boolean;
+}
+
+// ---------- The person's profile: my configuration follows me (docs/mesh-profile.md) ----------
+//
+// What travels between the person's devices, as this device sees it. No value is ever served: an
+// item names what it is, where it came from and what happened to it here, never what it holds.
+
+/** The kind of a profile item, the part of its key before the first `:` */
+export type MeshProfileKind = 'plugin' | 'marketplace' | 'mcp' | 'file' | 'settings' | 'claudio' | 'signin' | 'secret';
+
+/**
+ * What applying an item did on this device: `applied`, `unchanged`, `switched-off` (this device's
+ * switch), `not-installed` (a command, path or marketplace missing here), `hook-missing` (applied
+ * without the hooks whose script is not here), `needs-confirmation` (a guard not confirmed here),
+ * `needs-secret` (a withheld value this device has none for), `canary-failed` and `canary-pending`
+ * (the CLI canary stops that kind of write), `refused` (not an item this device takes) or `failed`.
+ */
+export type MeshProfileOutcome =
+  | 'applied'
+  | 'unchanged'
+  | 'switched-off'
+  | 'not-installed'
+  | 'hook-missing'
+  | 'needs-confirmation'
+  | 'needs-secret'
+  | 'canary-failed'
+  | 'canary-pending'
+  | 'refused'
+  | 'failed';
+
+/** Who wrote a version: through Claudio, a terminal `claude` the watcher saw, or the CLI's own rewrite of something applied */
+export type MeshProfileOrigin = 'claudio' | 'terminal' | 'applied';
+
+/** One signed version of an item, without its value */
+export interface MeshProfileVersionView {
+  /** The operation's hash: what a guard's confirmation names */
+  op: string;
+  /** The device that wrote it, and its name in the device list (null when it is no longer listed) */
+  device: string;
+  deviceName: string | null;
+  atMs: number;
+  origin: MeshProfileOrigin;
+  removed: boolean;
+}
+
+/** What happened to an item on this device: never a value, only the outcome and why */
+export interface MeshProfileItemResult {
+  item: string;
+  outcome: MeshProfileOutcome;
+  /** The missing path, the canary check, the CLI's words; null when there is nothing to add */
+  detail: string | null;
+}
+
+export interface MeshProfileItemView {
+  /** `<kind>:<name>` */
+  item: string;
+  kind: string;
+  /** This device's switch for the item */
+  on: boolean;
+  /** What applies here: this device's override, the shared value, or nothing (removed) */
+  source: 'shared' | 'override' | null;
+  /** The version that applies here, with the device it came from */
+  from: MeshProfileVersionView | null;
+  /** The devices that keep an override of their own (a path, a hook) */
+  overrides: MeshProfileVersionView[];
+  /** A concurrent write of another device that lost: shown, never applied */
+  conflict: MeshProfileVersionView | null;
+  /** A setting that runs a command or loosens a guard: it applies here only once confirmed here */
+  guard: boolean;
+  /** The guard's current version was confirmed on this device */
+  confirmed: boolean;
+  /** What the last application here did with it; null before one ran */
+  result: MeshProfileItemResult | null;
+}
+
+/** This device's switches: one per kind that travels, and each secret on its own (absent is off) */
+export interface MeshProfileSwitches {
+  plugins: boolean;
+  mcpServers: boolean;
+  userFiles: boolean;
+  settings: boolean;
+  claudioSettings: boolean;
+  /** `signin:` and `secret:` items switched on or off on this device */
+  secrets: Record<string, boolean>;
+  /** Guard item to the operation the person confirmed on this device */
+  confirmed: Record<string, string>;
+}
+
+/** A kind of write the CLI canary holds back on this device, and why */
+export interface MeshProfileBlocked {
+  kind: MeshProfileKind;
+  outcome: 'canary-failed' | 'canary-pending';
+  detail: string;
+}
+
+/** `GET /me/profile`: the person's profile as it applies on this device */
+export interface MeshProfileView {
+  items: MeshProfileItemView[];
+  switches: MeshProfileSwitches;
+  /** The sign-ins and vault secrets this device could share once switched on: their item keys, never a value */
+  secrets: string[];
+  /** The kinds of write the CLI canary stops here */
+  blocked: MeshProfileBlocked[];
+  /** The last application on this device: when, and what it did not apply and why (switched-off items left out) */
+  lastApply: { at: string; notApplied: MeshProfileItemResult[] } | null;
+}
+
+/**
+ * `PUT /me/profile/switches`: only what is sent changes. `secrets` switches sign-ins and vault secrets
+ * one by one (`signin:<key>`, `secret:<name>`); `confirmed` confirms a guard setting's version on this
+ * device (its `from.op`), or withdraws the confirmation with null.
+ */
+export interface UpdateMeshProfileSwitchesRequest {
+  plugins?: boolean;
+  mcpServers?: boolean;
+  userFiles?: boolean;
+  settings?: boolean;
+  claudioSettings?: boolean;
+  secrets?: Record<string, boolean>;
+  confirmed?: Record<string, string | null>;
+}
+
+/**
+ * The person's profile moved on this device: operations of another device arrived or this device sent
+ * its own (`changed`, with the items and the device they came from), or it was applied here
+ * (`applied`, with the items written and how many were not applied). Read `GET /me/profile` again.
+ */
+export interface MeshProfileEvent extends ClaudioEventBase {
+  type: 'mesh.profile';
+  change: 'changed' | 'applied';
+  items: string[];
+  /** `changed`: the device whose operations these are */
+  from: string | null;
+  /** `applied`: the items not applied here, switched-off ones left out */
+  notApplied: number;
+}
+
+// ---------- Shared projects (docs/mesh-shared-projects.md) ----------
+
+/** A person's place in a shared project: one owner, members who write, viewers who read */
+export type SharedProjectRole = 'owner' | 'member' | 'viewer';
+
+/** The roles an invite or a change of role gives: there is one owner */
+export type SharedProjectGivenRole = Exclude<SharedProjectRole, 'owner'>;
+
+/** Someone who is or was a member, along the owner's signed membership chain */
+export interface SharedProjectMember {
+  /** Their person id: 64 hexadecimal characters */
+  person: string;
+  name: string;
+  /** Null once removed */
+  role: SharedProjectRole | null;
+  addedAt: string;
+  removedAt: string | null;
+  /** The devices of theirs whose operations this device holds */
+  devices: Array<{ device: string; name: string }>;
+  /** This device's person */
+  me: boolean;
+}
+
+/** A Claudio project shared with other people: its board is the projection of the shared operation log */
+export interface SharedProject {
+  projectId: string;
+  /** The shared project's id in the mesh: the same on every member's device */
+  meshProject: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  /** This person's role now; null once the owner removed them */
+  role: SharedProjectRole | null;
+  /** The git remote whose refs carry the log; null when it is shared live only */
+  remote: string | null;
+  /** Equal on two devices exactly when they show the same board */
+  hash: string;
+  /** Items of the shared board */
+  items: number;
+  members: SharedProjectMember[];
+  /** When this device shared or joined it */
+  since: string;
+}
+
+/** `GET /projects/:id/sharing`: whether the project is shared, and with whom */
+export interface SharedProjectView {
+  projectId: string;
+  shared: SharedProject | null;
+}
+
+/** `POST /projects/:id/sharing`: share a project through one of its repository's remotes */
+export interface ShareProjectRequest {
+  /** The remote's name; `upstream`, then `origin`, then the only one by default */
+  remote?: string;
+}
+
+/** `POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them */
+export interface InviteToSharedProjectRequest {
+  /** Their person id, as their own Claudio shows it (`GET /me`) */
+  person: string;
+  /** How they are shown to the members */
+  name: string;
+  /** `member` by default */
+  role?: SharedProjectGivenRole;
+  /** How long the ticket can be redeemed: 7 days by default, 30 at most */
+  ttlMs?: number;
+}
+
+/** A ticket for one person only: it admits no one else, so a leaked one lets no one in */
+export interface SharedProjectInvite {
+  ticket: string;
+  person: string;
+  name: string;
+  role: SharedProjectGivenRole;
+  expiresAt: string;
+}
+
+/**
+ * An invite this device issued that nobody has redeemed yet: the invitee is still a member by the
+ * membership chain, none of their devices has joined the project, and the ticket has not expired.
+ * Several invites of one person are one row, with the latest ticket's dates. The ticket itself is not
+ * kept: a new invite makes a new one.
+ */
+export interface SharedProjectPendingInvite {
+  person: string;
+  name: string;
+  role: SharedProjectGivenRole;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+/** `GET /projects/:id/sharing/invites`: the owner's pending invites, issued on this device, soonest to expire first */
+export interface SharedProjectInvites {
+  projectId: string;
+  meshProject: string;
+  invites: SharedProjectPendingInvite[];
+}
+
+/** `PATCH /projects/:id/sharing/members/:person`: the owner changes someone's role */
+export interface UpdateSharedProjectMemberRequest {
+  role: SharedProjectGivenRole;
+}
+
+/** `POST /shared-projects/inspect` and `/join`: a ticket someone handed over */
+export interface SharedProjectTicketRequest {
+  ticket: string;
+}
+
+/** `POST /shared-projects/join`: `projectId` picks the checkout when several projects are one */
+export interface JoinSharedProjectRequest extends SharedProjectTicketRequest {
+  projectId?: string;
+}
+
+/** A local project that is a checkout of a ticket's repository */
+export interface SharedProjectCheckout {
+  projectId: string;
+  name: string;
+  path: string;
+  /** Already shared, with this or another shared project */
+  shared: boolean;
+}
+
+/** `POST /shared-projects/inspect`: what a ticket holds, checked as joining checks it, without joining */
+export interface SharedProjectTicket {
+  meshProject: string;
+  name: string;
+  owner: string;
+  ownerName: string;
+  invitee: string;
+  inviteeName: string;
+  role: SharedProjectGivenRole;
+  remote: string | null;
+  expiresAt: string;
+  expired: boolean;
+  /** Whether this device's person is the invitee; null before this device is enrolled */
+  forMe: boolean | null;
+  /** The local project it is joined to already, if any */
+  joinedAs: string | null;
+  /** The local projects that are checkouts of its repository: joining maps the shared project onto one */
+  checkouts: SharedProjectCheckout[];
+}
+
+/** `POST /shared-projects/join`: the shared project, mapped onto its local checkout */
+export interface JoinSharedProjectResult {
+  shared: SharedProject;
+  /** Items the local project had, now shared on the board as well */
+  itemsShared: number;
+}
+
+// ---------- Intake: who creates items in a shared project, and where an assigned item goes ----------
+
+/** Who may create items in a shared project: every member who writes, the owner only, or the people named */
+export type SharedIntakeCreate = 'members' | 'owner' | 'people';
+
+/** Who an item created with nobody assigned is assigned to on arrival: nobody, its creator, or the people named */
+export type SharedIntakeArrival = 'nobody' | 'creator' | 'people';
+
+/**
+ * The owner's intake policy of a shared project (plan §3.1), an entry of the owner's signed membership
+ * chain: every member's daemon applies it to every op, so every replica agrees on which items count
+ * and who they arrive assigned to.
+ */
+export interface SharedProjectIntakePolicy {
+  create: SharedIntakeCreate;
+  /** With `create: 'people'`: who besides the owner may create items; empty otherwise */
+  creators: string[];
+  /** Whether an agent (a chat of a member allowed to create) may create items too */
+  agents: boolean;
+  arrival: SharedIntakeArrival;
+  /** With `arrival: 'people'`: the members an item created with nobody assigned is assigned to; empty otherwise */
+  arrivalPeople: string[];
+}
+
+/** `PUT /projects/:id/sharing/intake/policy`: the owner replaces the policy; absent fields take their defaults */
+export interface UpdateSharedIntakePolicyRequest {
+  create: SharedIntakeCreate;
+  creators?: string[];
+  /** Default true */
+  agents?: boolean;
+  /** Default `nobody` */
+  arrival?: SharedIntakeArrival;
+  arrivalPeople?: string[];
+}
+
+/**
+ * What a person's Claudio does with an item assigned to them (plan §3.1): `manual` shows it in *For
+ * you* and waits for them; `flow` hands it to the project's flow by column; `agent` starts a chat as
+ * the named agent definition on it.
+ */
+export type PersonIntakeMode = 'manual' | 'flow' | 'agent';
+
+/** A person's intake in one shared project, set by that person only, on every one of their devices */
+export interface PersonIntake {
+  mode: PersonIntakeMode;
+  /** The agent a chat starts as, with `mode: 'agent'`; null otherwise */
+  agent: string | null;
+  /** The device of theirs that acts on it, so two of their devices never both start a run; null when never set */
+  device: string | null;
+  /** Whether that device is this one */
+  here: boolean;
+}
+
+/** `PUT /projects/:id/sharing/intake/mine`: this person's intake; `device` defaults to this device */
+export interface UpdatePersonIntakeRequest {
+  mode: PersonIntakeMode;
+  agent?: string;
+  device?: string;
+}
+
+/**
+ * The owner's approval rule for a shared project's memory (docs/mesh-shared-memory.md): who approves a
+ * decision or a memory entry (`members`, every member who writes; `owner`; or `people`, the owner and
+ * those named), and how many approvals make it binding, its author's own included when they approve.
+ */
+export interface SharedProjectApprovalRule {
+  approvers: 'members' | 'owner' | 'people';
+  people: string[];
+  required: number;
+}
+
+/** `GET /projects/:id/sharing/approval`: the rule, and what it lets this person do */
+export interface SharedProjectApproval {
+  projectId: string;
+  rule: SharedProjectApprovalRule;
+  /** Whether this person approves decisions there now */
+  mayApprove: boolean;
+  /** Entries that wait for approvals */
+  proposed: number;
+}
+
+/** `PUT /projects/:id/sharing/approval`, the owner's */
+export interface SetSharedProjectApprovalRequest {
+  approvers: SharedProjectApprovalRule['approvers'];
+  /** With `approvers: people` only */
+  people?: string[];
+  /** 1 to 16; 1 when absent */
+  required?: number;
+}
+
+/** `GET /projects/:id/sharing/intake`: the project's policy and this person's own intake */
+export interface SharedProjectIntake {
+  projectId: string;
+  policy: SharedProjectIntakePolicy;
+  mine: PersonIntake;
+  /** Whether this person may create items there now, by the policy */
+  mayCreate: boolean;
+}
+
+// ---------- For you ----------
+
+/**
+ * Why an item is in *For you*:
+ * - `assigned`: the person is one of its assignees and it is not done;
+ * - `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);
+ * - `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;
+ * - `mention`: a comment someone else (or an agent) wrote names them with `@`;
+ * - `approve`: a proposed decision or memory entry of a shared project that this person may approve.
+ */
+export type ForYouReason =
+  | { kind: 'assigned'; at: string }
+  | { kind: 'decision'; waiting: WorkItemWaitReason; at: string }
+  | { kind: 'review'; at: string }
+  | { kind: 'mention'; commentId: string; by: WorkItemActor; at: string }
+  | { kind: 'approve'; entryId: string; at: string };
+
+export interface ForYouEntry {
+  /**
+   * What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, or `entry:<journalEntryId>`
+   * for a proposed decision this person may approve (reason `approve`)
+   */
+  key: string;
+  /** The work item; null for a decision to approve */
+  item: WorkItem | null;
+  /** The proposed journal entry (reason `approve`); null for a work item */
+  entry: JournalEntry | null;
+  projectName: string;
+  /** Whether the item's project is shared */
+  shared: boolean;
+  /** Newest first; at least one */
+  reasons: ForYouReason[];
+  /** The newest reason's time: what the list is ordered by, newest first */
+  at: string;
+}
+
+/** `GET /for-you`: what waits for the person across every project, shared or not, a page at a time */
+export interface ForYouPage {
+  entries: ForYouEntry[];
+  /** Every entry across the pages */
+  total: number;
+  /** Opaque: pass as `cursor` for the next page; null on the last */
+  nextCursor: string | null;
+  /** Entries this person snoozed that are still snoozed, left out of `entries` and `total` */
+  snoozed: number;
+}
+
+/** `POST /for-you/snooze`: hide an entry of *For you* from this person until a time */
+export interface SnoozeForYouRequest {
+  /** The entry's `key` */
+  key: string;
+  /** ISO time in the future, at most 90 days ahead */
+  until: string;
+}
+
+/** A snooze, as `POST /for-you/snooze` answers it */
+export interface ForYouSnooze {
+  key: string;
+  until: string;
+}
+
+export interface ForYouQuery {
+  /** Default 50, at most 200 */
+  limit?: number;
+  cursor?: string;
+}
+
+/** Who syncs one tracker of a shared project: one device of a member that has it configured */
+export interface TrackerSyncOwner {
+  tracker: TrackerId;
+  /** The owner's device id; null when no device syncs this tracker now */
+  device: string | null;
+  deviceName: string | null;
+  /** The owner's person id */
+  person: string | null;
+  personName: string | null;
+  /** The owner is this device */
+  me: boolean;
+  /** When the owner last said it syncs (it says so again every few hours while it runs) */
+  since: string | null;
+  /** The owner has not said so for longer than the threshold: a device with the tracker configured takes over */
+  stale: boolean;
+}
+
+/** `GET /projects/:id/sharing/trackers`: who syncs a shared project's trackers, and what this device could */
+export interface SharedTrackerSync {
+  projectId: string;
+  meshProject: string;
+  /** The project's tracker as this device configured it and has it switched on; null for none, and then this device never syncs */
+  tracker: TrackerId | null;
+  /** One per tracker some device syncs, and this device's own tracker even when nobody syncs it */
+  owners: TrackerSyncOwner[];
+  /**
+   * Issues on the shared project's items whose last sync failed with `rate-limited`: the owner's
+   * account reached the call budget, and they wait for the next hour (docs/mesh-trackers.md)
+   */
+  rateLimited: number;
+}
+
+/**
+ * A shared project changed here: shared, joined or left on this device, its members or roles, or its
+ * board from other members' operations (`board`, after the local rows were updated and their
+ * `workitem.*` events emitted). Read `GET /projects/:id/sharing` again.
+ */
+export interface MeshProjectEvent extends ClaudioEventBase {
+  type: 'mesh.project';
+  projectId: string;
+  meshProject: string;
+  /**
+   * `trackers`: which device syncs one of its external trackers changed (docs/mesh-trackers.md).
+   * `live`: who holds a claim in it, or which member's device is reachable, changed: read
+   * `GET /projects/:id/sharing/live` again (docs/mesh-coordination.md). A renewal that changes nothing
+   * is not one.
+   */
+  change: 'shared' | 'joined' | 'left' | 'members' | 'board' | 'trackers' | 'live';
+}
+
+/**
+ * A chat's inbox of messages from other agents changed here: one arrived, or one that waited was
+ * delivered or refused (docs/mesh-coordination.md). Read `GET /mesh/inbox/waiting` again, and the
+ * chat's inbox if it is open. Like every `mesh.*` event it reaches only the owner's stream.
+ */
+export interface MeshInboxEvent extends ClaudioEventBase {
+  type: 'mesh.inbox';
+  chatId: string;
 }
 
 // ---------- Terminal: the person's own shell ----------
@@ -10641,6 +11600,14 @@ export type ClaudioEvent =
   | DashboardLayoutChangedEvent
   | TunnelChangedEvent
   | LanChangedEvent
+  | MeshStatusEvent
+  | MeshDevicesChangedEvent
+  | MeshPresenceEvent
+  | MeshEnrolEvent
+  | MeshSignatureEvent
+  | MeshProfileEvent
+  | MeshProjectEvent
+  | MeshInboxEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -10649,13 +11616,7 @@ export type ClaudioEvent =
   | DecisionDemotedEvent
   | GuardsChangedEvent
   | EvalRunEvent
-  | EvalSampleEvent
-  | CollaboratorsChangedEvent
-  | CollaboratorsPeerEvent
-  | CollaboratorsSyncedEvent
-  | CollaboratorsJoinRequestEvent
-  | CollaboratorsJoinAnsweredEvent
-  | CollaboratorsJoinEndedEvent;
+  | EvalSampleEvent;
 
 export type ClaudioEventType = ClaudioEvent['type'];
 
@@ -11711,4 +12672,315 @@ export interface RunGuardEvent {
   reason: string;
   /** The command or path, masked, at most 240 characters */
   excerpt: string;
+}
+
+// ---------- Mesh coordination: claims, wake and the inbox (docs/mesh-coordination.md) ----------
+
+/** The chat that holds a claim, on the device that runs it, for the person it works for */
+export interface MeshClaimHolder {
+  person: string;
+  device: string;
+  chat: string;
+}
+
+/**
+ * What a claim covers. An `item` claim is exclusive per person (an item may have several assignees,
+ * each with their own claim); a `branch` claim is exclusive. Claims never cover files.
+ */
+export type MeshClaimTarget = { project: string; kind: 'item'; id: string } | { project: string; kind: 'branch'; name: string };
+
+/**
+ * `mesh_claim`'s answer when someone else holds the target. Advisory: nothing stops the caller, it is
+ * told who holds it, since when (ISO, the holder's hybrid logical clock) and in how long the claim
+ * lapses unless it is renewed, judged on this device's own clock.
+ */
+export interface MeshClaimRefusal {
+  holder: MeshClaimHolder;
+  since: string;
+  expiresInMs: number;
+}
+
+/**
+ * Whose messages may start a turn in one of the person's chats. `off` (the default): none, the
+ * messages wait in the inbox; `members`: any member of the chat's shared project; `listed`: only the
+ * people in `people`.
+ */
+export type MeshWakeMode = 'off' | 'members' | 'listed';
+
+export interface MeshWakePolicy {
+  mode: MeshWakeMode;
+  /** Person ids allowed under `listed` */
+  people: string[];
+  /** Woken turns per recipient person per local day */
+  dailyCap: number;
+  /** Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout */
+  minIntervalMs: number;
+  /** Use (0..1) of the account the turn would run on at which wakes wait */
+  quotaGuard: number;
+  /** A chat in `bypassPermissions` is woken only when the person allowed it here */
+  allowBypass: boolean;
+}
+
+/**
+ * The far end of a message that crossed a device or a person, as Claudio recorded it when the
+ * message arrived (the sender's signing device, its person, the chat tag and the shared project),
+ * never as the text claims. `agent` is the sending chat's agent (`claude --agent`) as the sender's
+ * Claudio named it in the message op: data of the sender's, null when the chat runs as no agent or the
+ * sender's daemon is older than the field.
+ */
+export interface RemoteAgentEnd {
+  kind: 'remote';
+  person: { id: string; name: string };
+  device: { id: string; name: string };
+  agent: string | null;
+  chat: string;
+  project: string;
+}
+
+/**
+ * A message from another agent in a chat's inbox. `queued`: waiting for the wake policy to allow a
+ * turn; `delivered`: handed to the chat as a turn of its own (`woke` when it started the process or
+ * the turn); `rejected`: the policy refused it for good (`reason`); `undelivered`: the chat went away.
+ */
+export type MeshInboxState = 'queued' | 'delivered' | 'rejected' | 'undelivered';
+
+export interface MeshInboxMessage {
+  /** The message id, also the stdin uuid the CLI keeps on the transcript line */
+  id: string;
+  chatId: string;
+  from: RemoteAgentEnd;
+  text: string;
+  state: MeshInboxState;
+  /** Why it was refused or is still waiting, as the policy's code */
+  reason: string | null;
+  /** When the sender sent it, from its hybrid logical clock (ISO) */
+  sentAt: string;
+  receivedAt: string;
+  deliveredAt: string | null;
+  woke: boolean;
+}
+
+/** One chat with messages from other agents waiting in its inbox (state `queued`) */
+export interface MeshInboxWaitingChat {
+  chatId: string;
+  /** Messages waiting */
+  count: number;
+  /** Who sent them, each person once, in the order their first waiting message arrived */
+  from: Array<{ person: string; name: string }>;
+}
+
+/**
+ * `GET /mesh/inbox/waiting`: every chat of this device with messages waiting for its wake policy, so the
+ * chats list and the composer can say "2 waiting". Empty while the mesh does not run.
+ */
+export interface MeshInboxWaiting {
+  chats: MeshInboxWaitingChat[];
+}
+
+/**
+ * Where a message a chat sent stands, as the sender can know it: `queued` while the outbox still holds
+ * it (not in the shared log yet); `sent` once the log holds it but none of the recipient's devices is
+ * reachable now; `delivered` once it is in the log and a device of theirs is reachable, which carries it
+ * live. Whether it woke their agent is the recipient's to know, and is shown as delivered.
+ */
+export type MeshOutboxState = 'queued' | 'sent' | 'delivered';
+
+/** `GET /chats/:id/mesh/outbox`: one message the chat sent to another agent or person */
+export interface MeshOutboxMessage {
+  /** The id `mesh_send` answered, so a transcript's tool call finds its row */
+  id: string;
+  to: { person: string; name: string };
+  /** The recipient chat; null for a message to the person, which waits in the log and wakes nothing */
+  toChat: string | null;
+  text: string;
+  sentAt: string;
+  state: MeshOutboxState;
+  /** With `sent`: the recipient's devices, none reachable now, so the card can say which is off */
+  offline: Array<{ device: string; name: string }>;
+}
+
+/** A claim's target as a chat of this device names it: the shared item with its local row, or a branch */
+export type MeshClaimTargetView = { kind: 'item'; sharedId: string; itemId: string | null; key: string | null } | { kind: 'branch'; name: string };
+
+/** Who holds a claim, with the person's name as the membership chain gives it */
+export interface MeshClaimHolderView extends MeshClaimHolder {
+  personName: string | null;
+}
+
+/**
+ * A live claim of a shared project, as this device sees it now (docs/mesh-coordination.md):
+ * advisory, renewed by the holder's Claudio every minute, and lapsed when it stops. `since` is when
+ * it was first taken (ISO, the holder's hybrid logical clock); `expiresInMs` is judged on this
+ * device's own clock; `mine` when the chat that asked holds it.
+ */
+export interface MeshClaimView {
+  target: MeshClaimTargetView;
+  holder: MeshClaimHolderView;
+  since: string;
+  expiresInMs: number;
+  mine: boolean;
+}
+
+/** `GET /chats/:id/mesh/claims`: the claims of the chat's shared project */
+export interface MeshClaimsView {
+  projectId: string;
+  meshProject: string;
+  claims: MeshClaimView[];
+}
+
+/** `mesh_claim` and `mesh_release`: an item (its key or id) of the chat's project, a branch, or both */
+export interface MeshClaimRequest {
+  item?: string;
+  branch?: string;
+}
+
+/** What a claim took, and what someone else holds, who keeps it: claims are advisory */
+export interface MeshClaimResult {
+  taken: MeshClaimTargetView[];
+  refused: Array<{ target: MeshClaimTargetView; holder: MeshClaimHolderView; since: string; expiresInMs: number }>;
+}
+
+export interface MeshReleaseResult {
+  released: MeshClaimTargetView[];
+}
+
+/** `mesh_send`: to a member (their person id), or to one of their chats */
+export interface MeshSendRequest {
+  to: string;
+  toChat?: string;
+  text: string;
+}
+
+/** `id` is the message's id end to end; `acked` once the shared log holds it, which carries it to them */
+export interface MeshSendResult {
+  id: string;
+  acked: boolean;
+}
+
+/** `mesh_post`: a post to the shared project's channel */
+export interface MeshPostRequest {
+  text: string;
+}
+
+export interface MeshPostResult {
+  op: string;
+}
+
+/** One device of a member, and whether a live session with it is open now (this device: always) */
+export interface MeshPresenceDevice {
+  device: string;
+  name: string;
+  online: boolean;
+  self: boolean;
+}
+
+export interface MeshPresenceMember {
+  person: string;
+  name: string;
+  role: 'owner' | 'member' | 'viewer';
+  self: boolean;
+  devices: MeshPresenceDevice[];
+}
+
+/** `mesh_presence`: the members of the chat's shared project, and which of their devices are reachable now */
+export interface MeshPresenceView {
+  projectId: string;
+  meshProject: string;
+  members: MeshPresenceMember[];
+}
+
+/**
+ * A live claim of a shared project as the board shows it: `mine` when this person holds it, on any of
+ * their devices and from any of their chats (the chat route's `mine` is that one chat's).
+ */
+export interface SharedProjectClaim {
+  target: MeshClaimTargetView;
+  holder: MeshClaimHolderView;
+  since: string;
+  expiresInMs: number;
+  mine: boolean;
+}
+
+/**
+ * `GET /projects/:id/sharing/live`: who works on what in a shared project now, and which members'
+ * devices are reachable, for its board. The claims are this device's live table (advisory, renewed every
+ * minute); the members are the current ones, as `mesh_presence` lists them for a chat.
+ */
+export interface SharedProjectLive {
+  projectId: string;
+  meshProject: string;
+  claims: SharedProjectClaim[];
+  members: MeshPresenceMember[];
+}
+
+/**
+ * Who wrote a post or a message, as the signed op and the membership chain say: the person and device
+ * with their names (empty when the chain does not name them), and the chat when an agent wrote it.
+ */
+export interface SharedProjectAuthor {
+  person: string;
+  personName: string;
+  device: string;
+  deviceName: string;
+  chat: string | null;
+}
+
+/**
+ * A post of a shared project's channel. Third-party text: a screen shows it as the author's words, never
+ * as Claudio's. `trackerSync` marks the posts a device writes to say it syncs one of the project's
+ * trackers (docs/mesh-trackers.md), which the list leaves out unless asked.
+ */
+export interface SharedProjectPost {
+  op: string;
+  by: SharedProjectAuthor;
+  at: string;
+  text: string;
+  trackerSync: boolean;
+}
+
+/** `GET /projects/:id/sharing/channel`: newest first */
+export interface SharedProjectPostsPage {
+  posts: SharedProjectPost[];
+  /** Opaque: pass as `cursor` for the next page; null on the last */
+  nextCursor: string | null;
+}
+
+/**
+ * A message to a person rather than to one of their chats (`toChat` left out): it waits in the shared
+ * log and wakes nothing. `direction` is `in` for one to this person, `out` for one they (or an agent of
+ * theirs) sent; `id` is its id end to end, the one an inbox keys it by. `agent` is the sending chat's
+ * agent as the sender's Claudio named it, data like the text: null when none was named.
+ */
+export interface SharedProjectMessage {
+  id: string;
+  op: string;
+  direction: 'in' | 'out';
+  by: SharedProjectAuthor;
+  to: { person: string; name: string };
+  agent: string | null;
+  at: string;
+  text: string;
+}
+
+/** `GET /projects/:id/sharing/messages`: newest first */
+export interface SharedProjectMessagesPage {
+  messages: SharedProjectMessage[];
+  /** Opaque: pass as `cursor` for the next page; null on the last */
+  nextCursor: string | null;
+}
+
+/** `PUT /projects/:id/sharing/wake`: the fields that change; the rest stay */
+export type UpdateMeshWakePolicyRequest = Partial<MeshWakePolicy>;
+
+/**
+ * The CLI retried a refused response on another model (its `model_refusal_fallback` system line):
+ * the API's safeguards stopped the chat's model, and `scope` says for how long the fallback holds.
+ */
+export interface ModelRefusalFallback {
+  trigger: string | null;
+  direction: string | null;
+  scope: string | null;
+  originalModel: string | null;
+  fallbackModel: string | null;
+  category: string | null;
 }

@@ -42,8 +42,8 @@ files:
   - package.json
 
 # Paths the shell reads at runtime (src/resources.ts): <resources>/server/server.mjs, the MCP server beside it
-# (<resources>/server/mcp.mjs), the guard program (<resources>/server/guard.mjs), the terminal host (<resources>/server/terminal-host.mjs),
-# the Collaborators host (<resources>/server/collab-host.mjs) and <resources>/web/index.html.
+# (<resources>/server/mcp.mjs), the guard program (<resources>/server/guard.mjs), the terminal host (<resources>/server/terminal-host.mjs)
+# and <resources>/web/index.html.
 extraResources:
   - from: ../api/dist
     to: server
@@ -52,17 +52,19 @@ extraResources:
       - mcp.mjs
       - guard.mjs
       - terminal-host.mjs
-      - collab-host.mjs
   # node-pty, staged by the API's bundle script (package.json, lib/ and the Linux x64 prebuild, with pnpm's
   # symlinks dereferenced). Its own entry: electron-builder drops node_modules/ from a filtered copy, so
   # listing it in the filter above shipped nothing. Node's resolution from terminal-host.mjs finds it here
   - from: ../api/dist/node_modules/node-pty
     to: server/node_modules/node-pty
-  # @number0/iroh and its Linux x64 binding, staged the same way, for collab-host.mjs (docs/plans/collaborators.md §3.2)
-  - from: ../api/dist/node_modules/@number0
-    to: server/node_modules/@number0
   - from: ../web/dist
     to: web
+  # The mesh daemon (crates/claudio-mesh, docs/mesh-daemon.md), staged by the API's bundle script as
+  # dist/mesh/claudio-mesh from CLAUDIO_MESH_BIN. The core finds it at <resources>/mesh/claudio-mesh, beside
+  # the folder its bundle is in (packages/core/src/mesh/supervisor.ts). Outside app.asar like the server: it
+  # is a program to run. desktop.yml refuses a package without it; a local build without one just has no mesh
+  - from: ../api/dist/mesh
+    to: mesh
   # The daemon that supervises the server outside the window (src/daemon-entry.ts), run on the binary as
   # Node like server.mjs, and so outside app.asar like it (docs/desktop.md)
   - from: dist/daemon.cjs

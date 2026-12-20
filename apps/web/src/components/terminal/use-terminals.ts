@@ -1,3 +1,4 @@
+import { activeDeviceId } from '@claudio/ui/lib/server-scope';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import type { CreateTerminalRequest, Terminal, TerminalChangedEvent, TerminalStatus } from '@claudio/shared';
@@ -84,7 +85,9 @@ export function useTerminalStatus() {
  * until it is true; Settings is the only place that says why it is not.
  */
 export function useTerminalAccess(): boolean {
-  return useTerminalStatus().data?.available === true;
+  const status = useTerminalStatus();
+  // Another device's terminal is not offered through the switcher (decision 2.6 B, docs/devices-ui.md)
+  return activeDeviceId() === null && status.data?.available === true;
 }
 
 /** The terminals of a scope; never asked while the status says a terminal cannot be opened from here, which the route would answer with a refusal */

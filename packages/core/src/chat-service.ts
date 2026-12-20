@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { ChatNotFoundError } from './chat-errors.ts';
 import { AgentMessageRefusal, BRIDGE_WAIT_MAX_S } from './agent-messages.ts';
-import { scheduleCancelText, AGENT_MESSAGE_AUTO_PREFIX, AGENT_MESSAGE_PERSON_PREFIX, AGENT_MESSAGE_SUPERVISOR_PREFIX, relayToSubagent, type RelayTarget, AUTO_CANCEL_NOTICE_PREFIX, AUTO_HINT_PREFIX, SUPERVISOR_HINT_PREFIX, NotFoundError, type BridgeNextResponse, type BridgeReport, type SubagentMessageReceipt, CANCEL_NOTICE_PREFIX, CHAT_HINT_PREFIX, EFFORT_LEVELS, entrySearchText, errorMessage, isEffort, recommendedEffort, runsElapsedMs, searchPattern, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentReadScope, type AgentTranscript, type ApiChatPolicy, type BackgroundTaskOutput, type CancelCommandRequest, type CancelCommandResult, type Chat, type ChatBackgroundTaskEntry, type ChatCompactAvailability, type ChatControl, type ChatDetail, type ChatEnvironment, type ChatExport, type ChatInterruptRequest, type ChatMcpServers, type ChatMessageReceipt, type ChatMessageRequest, type ChatMessageResponse, type ChatMessageSource, type ChatOrchestration, type ChatOrigin, type ChatProject, type ChatRef, type ChatSettingsUpdate, type ChatStartOptions, type ChatState, type ChatSubagentEntry, type ChatSummary, type ChatToolConfig, type ChatWorkflowEntry, type ChatWorktree, type ClaudioAssistantMarker, type EditStep, type Execution, type ForkChatRequest, type ModelOption, type NewChatRequest, type OrchestrationChatRole, type ProjectProvidersSettings, type ProviderCapability, type ProviderId, type ProviderMove, type ProviderMoveDecider, type ProviderMoveSubjectKind, type ProvidersSettings, type ProviderStatus, type ResumeChatRequest, type RunEvent, type ToolPolicy, type ToolPreset, type TranscriptEntry, type TranscriptSearchResult, type UsageBreakdown, type UsageBucket, type UsageReport, type UsageSeries } from '@claudio/shared';
+import { scheduleCancelText, AGENT_MESSAGE_AUTO_PREFIX, AGENT_MESSAGE_PERSON_PREFIX, AGENT_MESSAGE_SUPERVISOR_PREFIX, relayToSubagent, type RelayTarget, AUTO_CANCEL_NOTICE_PREFIX, AUTO_HINT_PREFIX, SUPERVISOR_HINT_PREFIX, NotFoundError, type BridgeNextResponse, type BridgeReport, type SubagentMessageReceipt, CANCEL_NOTICE_PREFIX, CHAT_HINT_PREFIX, EFFORT_LEVELS, entrySearchText, errorMessage, isEffort, recommendedEffort, runsElapsedMs, searchPattern, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentTranscript, type ApiChatPolicy, type BackgroundTaskOutput, type CancelCommandRequest, type CancelCommandResult, type Chat, type ChatBackgroundTaskEntry, type ChatCompactAvailability, type ChatContinuedOn, type ChatControl, type ChatDetail, type ChatEnvironment, type ChatExport, type ChatInterruptRequest, type ChatMcpServers, type ChatMessageReceipt, type ChatMessageRequest, type ChatMessageResponse, type ChatMessageSource, type ChatOrchestration, type ChatOrigin, type ChatProject, type ChatRef, type ChatSettingsUpdate, type ChatStartOptions, type ChatState, type ChatSubagentEntry, type ChatSummary, type ChatToolConfig, type ChatWorkflowEntry, type ChatWorktree, type ClaudioAssistantMarker, type Effort, type EditStep, type Execution, type ForkChatRequest, type ModelOption, type NewChatRequest, type OrchestrationChatRole, type PermissionMode, type ProjectProvidersSettings, type ProviderCapability, type ProviderId, type ProviderMove, type ProviderMoveDecider, type ProviderMoveSubjectKind, type ProvidersSettings, type ProviderStatus, type ResumeChatRequest, type RunEvent, type ToolPolicy, type ToolPreset, type TranscriptEntry, type TranscriptSearchResult, type UsageBreakdown, type UsageBucket, type UsageReport, type UsageSeries } from '@claudio/shared';
 import { randomUUID } from 'node:crypto';
 import { TYPED_COMPACT } from './context-notes.ts';
 import { editStepsFromEntries, editStepsOf } from './edit-steps.ts';
@@ -16,7 +16,7 @@ import { chatControl, chatState, lastEndedOf, sessionHolder, type SessionHolder 
 import type { ChatTools } from './chat-tools.ts';
 import { LEGACY_PROVIDER } from './chat-records.ts';
 import { DECISION_EFFORTS } from './decisions/settings.ts';
-import type { AdoptedChat, ChatManager, ChatRuntime, ExecutionExtras, NewChat } from './chats.ts';
+import type { AdoptedChat, ChatManager, ChatRuntime, ExecutionExtras, ForkFromCopy, NewChat } from './chats.ts';
 import type { ChatGuardPlan } from './live-chat.ts';
 import { apiChatPolicy, ChatStartRefusal, CONFINED_PERMISSION_MODE, cwdMissing, declaredRules } from './confined-chat.ts';
 import type { DeclaredGuardRequest } from './guards/declared.ts';
@@ -175,8 +175,6 @@ export interface ChatServiceDeps {
   memberChat?: (chatId: string) => boolean;
   /** Whether Compact now is offered on a chat read alone, and why not (`ContextControl.availability`) */
   compact?: (chat: Chat) => ChatCompactAvailability;
-  /** The teammates' copies a chat's agent may read now, null for none (`Core.agentReadScope`) */
-  teammateReads?: (chatId: string) => AgentReadScope | null;
   /**
    * A message typed into an idle chat that is a `/compact`: handled as the person's compaction, and
    * answered with how it was taken; null when it is an ordinary message after all
@@ -196,6 +194,24 @@ export interface ChatServiceDeps {
   workspaces?: Pick<Workspaces, 'resolve' | 'touch' | 'overlaps' | 'insideRoot'>;
   /** Arms the `declared-tools` guard of a confined API chat (`guards/declared.ts`); without it such a chat is refused */
   declaredGuard?: (request: DeclaredGuardRequest) => Promise<ChatGuardPlan>;
+  /** Where my other devices continued a chat of this one from their copies (docs/plans/chats-across-devices.md, D8) */
+  continuedOn?: (chatId: string) => ChatContinuedOn[];
+}
+
+/** What a continuation of another device's chat starts with here: the person's choices and this device's folder */
+export interface ContinueCopyRequest {
+  prompt: string;
+  /** The folder it runs in here, which already exists */
+  cwd: string;
+  /** The origin's title: the chat goes on under it */
+  title: string;
+  /** What the person picked in the dialog; absent ones are this device's defaults */
+  model?: string;
+  effort?: Effort;
+  permissionMode?: PermissionMode;
+  /** The origin's model, used only when this device lists it */
+  originModel?: string | null;
+  attachments?: string[];
 }
 
 /** The run, task or item a chat works for: what makes its limit the rotation's rather than a person's. */
@@ -255,6 +271,9 @@ function parseCursor(cursor: string): { updatedAt: string; id: string } {
   if (at < 0 || at === cursor.length - 1) throw Object.assign(new Error('after must be the next cursor of a previous page'), { statusCode: 400 });
   return { updatedAt: cursor.slice(0, at), id: cursor.slice(at + 1) };
 }
+
+/** `continuedOn` is absent on a chat no other device continued, as the contract says */
+const continued = (rows: ChatContinuedOn[] | undefined): { continuedOn?: ChatContinuedOn[] } => (rows?.length ? { continuedOn: rows } : {});
 
 /** Where a chat works: the worktree its transcript recorded, the folder it started in, or the runtime's. */
 const dirOf = (summary: TranscriptSummary | null, runtime: ChatRuntime | null): string =>
@@ -480,6 +499,7 @@ export class ChatService {
       origin,
       orchestration: orchestration ? { id: orchestration.id, name: orchestration.name, role: orchestration.role, taskId: orchestration.taskId, taskName: orchestration.taskName } : null,
       derivedFrom: runtime?.derivedFrom ?? null,
+      ...continued(this.deps.continuedOn?.(id)),
       ...(runtime?.claudioAssistant ? { claudioAssistant: runtime.claudioAssistant } : {}),
       ...(runtime && this.deps.runtime.atLimit(runtime.id) ? { atLimit: true } : {}),
       ...(runtime?.account ? { account: runtime.account } : {}),
@@ -691,7 +711,6 @@ export class ChatService {
       environment: env ? { ...toChatEnvironment(env.env), source: env.source } : null,
       health,
       tools: runtime?.tools ?? null,
-      ...(this.deps.teammateReads ? { teammateReads: this.deps.teammateReads(id) } : {}),
     };
     return this.deps.compact ? { ...chat, compact: this.deps.compact(chat) } : chat;
   }
@@ -1414,6 +1433,51 @@ export class ChatService {
     // A fork of the assistant is the assistant, which is never guarded
     const guards = this.deps.runtime.get(id)?.claudioAssistant ? null : ((await this.deps.guardsForChat?.(adoption.cwd)) ?? null);
     const forked = this.deps.runtime.fork(id, { ...request, ...chosen, provider, guards, purpose: 'person', ...(handBack ? { handBack } : {}) }, adoption);
+    return this.require(forked.id);
+  }
+
+  /**
+   * Continues here a chat of another of my devices, from its copy staged in the CLI's projects folder
+   * (docs/plans/chats-across-devices.md, D6): today's fork, run as a **new** chat here would be. The
+   * origin's permission mode, tools, servers, account and guards never travel: a device's loosened
+   * guard stays on it. Only the person's choices in the dialog and the origin's model (when this
+   * device lists it) shape the run.
+   */
+  async continueCopy(sourceId: string, body: ContinueCopyRequest, copy: ForkFromCopy): Promise<ChatSummary> {
+    const provider = this.gate(undefined, body.effort !== undefined ? { effort: body.effort } : {}, { fork: true });
+    if (body.model !== undefined) await this.checkModel(provider, body.model);
+    let model = body.model;
+    if (model === undefined && body.originModel) {
+      // The origin's model is a fact about another machine: kept when this one offers it, else the default
+      model = await this.checkModel(provider, body.originModel).then(
+        () => body.originModel ?? undefined,
+        () => undefined,
+      );
+    }
+    const fallback = this.deps.tools.presets.defaultPreset();
+    const chosen = await this.deps.tools.resolve(fallback ? { toolPreset: fallback.id } : {}, body.cwd, null);
+    const guards = (await this.deps.guardsForChat?.(body.cwd)) ?? null;
+    let forked: ChatRuntime;
+    try {
+      forked = this.deps.runtime.fork(
+        sourceId,
+        {
+          prompt: body.prompt,
+          ...(body.attachments?.length ? { attachments: body.attachments } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(body.effort !== undefined ? { effort: body.effort } : {}),
+          ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
+          ...chosen,
+          provider,
+          guards,
+          purpose: 'person',
+        },
+        { cwd: body.cwd, name: body.title, model: model ?? null },
+        copy,
+      );
+    } catch (err) {
+      throw startFailure(err);
+    }
     return this.require(forked.id);
   }
 

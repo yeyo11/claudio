@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { CLAUDIO_MCP_READ_TOOL_NAMES } from '../src/names.ts';
-import { chatRows, documentRows, flowRunRows, journalRows, orchestrationRows, providerRows, accountRows, teamRows } from '../src/fields.ts';
+import { chatRows, documentRows, flowRunRows, journalRows, memoryEntry, memoryHits, orchestrationRows, providerRows, accountRows, teamRows } from '../src/fields.ts';
 import { seed, type Seeded } from './fixture.ts';
 
 let s: Seeded;
@@ -21,6 +21,7 @@ test('no read tool indents its answer: compact JSON is one line', async () => {
     list_agents: { projectId: s.project.id },
     list_flow_runs: { projectId: s.project.id },
     get_journal: { projectId: s.project.id },
+    memory_search: { query: 'shop' },
     list_documents: { projectId: s.project.id },
     read_document: { projectId: s.project.id, path: 'docs/plan.md' },
     list_milestones: { projectId: s.project.id },
@@ -29,8 +30,10 @@ test('no read tool indents its answer: compact JSON is one line', async () => {
     run_query: { code: 'return (await api.get("/projects")).map((p) => ({ name: p.name, modules: p.modules }));' },
   };
   for (const name of CLAUDIO_MCP_READ_TOOL_NAMES) {
-    // Each needs a record the seed does not have: a chat, a planner's draft, a schedule, a template
-    if (name === 'get_chat' || name === 'get_orchestration_plan' || name === 'get_schedule_runs' || name === 'get_orchestration_template') continue;
+    // Each needs a record the seed does not have: a chat, a planner's draft, a schedule, a template,
+    // or a chat Claudio started in a shared project (the mesh reads)
+    if (name === 'get_chat' || name === 'get_orchestration_plan' || name === 'get_schedule_runs' || name === 'get_orchestration_template' || name === 'memory_get') continue;
+    if (name.startsWith('mesh_')) continue;
     const { isError, text } = await s.call(name, args[name] ?? {});
     assert.equal(isError, false, name);
     assert.ok(!text.includes('\n'), `${name} is not on one line`);
@@ -91,6 +94,32 @@ test('team, journal, runs, documents and orchestrations drop the weight', () => 
   const docs = documentRows({ root: 'docs', exists: true, fileCount: 1, tiedCount: 0, tree: [{ name: 'a', path: 'docs/a', type: 'dir', fileCount: 1, ties: [], children: [{ name: 'b.md', path: 'docs/a/b.md', type: 'file', title: 'B', size: 3, ties: [] }] }] });
   assert.deepEqual(docs, { root: 'docs', exists: true, fileCount: 1, tree: [{ path: 'docs/a', type: 'dir', fileCount: 1, children: [{ path: 'docs/a/b.md', type: 'file', title: 'B' }] }] });
   assert.deepEqual(orchestrationRows([{ id: 'o', status: 'done', tasks: [{ status: 'done' }, { status: 'failed' }], verification: { status: 'passed', commands: [] } }]), [{ id: 'o', status: 'done', tasks: { total: 2, done: 1, failed: 1 }, verification: 'passed' }]);
+});
+
+test("shared memory says what does not bind and what a teammate wrote, and nothing of a binding entry of this person's", () => {
+  const teammate = { kind: 'person', role: null, person: 'b'.repeat(64) };
+  const journal = journalRows({
+    entries: [
+      { id: 'j1', kind: 'decision', text: 'Use FTS5', status: 'superseded', author: teammate, createdAt: 'c' },
+      { id: 'j2', kind: 'decision', text: 'Use Tantivy', status: 'proposed', author: { kind: 'person', role: null }, createdAt: 'c' },
+      { id: 'j3', kind: 'note', text: 'n', status: 'approved', author: { kind: 'person', role: null }, createdAt: 'c' },
+    ],
+    total: 3,
+  }) as { entries: unknown[] };
+  assert.deepEqual(journal.entries, [
+    { id: 'j1', kind: 'decision', text: 'Use FTS5', createdAt: 'c', status: 'superseded', author: 'person', teammate: true },
+    { id: 'j2', kind: 'decision', text: 'Use Tantivy', createdAt: 'c', status: 'proposed', author: 'person' },
+    { id: 'j3', kind: 'note', text: 'n', createdAt: 'c', author: 'person' },
+  ]);
+  const hit = { ref: 'journal:j1', level: 'project', kind: 'journal', title: 'Use FTS5', snippet: 's', score: 2, status: 'superseded', teammate: true };
+  assert.deepEqual(memoryHits({ query: 'q', hits: [hit, { ...hit, ref: 'item:i', status: undefined, teammate: undefined }] }), {
+    query: 'q',
+    hits: [
+      { ref: 'journal:j1', level: 'project', kind: 'journal', title: 'Use FTS5', snippet: 's', status: 'superseded', teammate: true },
+      { ref: 'item:i', level: 'project', kind: 'journal', title: 'Use FTS5', snippet: 's' },
+    ],
+  });
+  assert.deepEqual(memoryEntry({ ref: 'journal:j1', text: 't', status: 'approved', teammate: true }), { ref: 'journal:j1', text: 't', teammate: true });
 });
 
 test('list_flow_runs takes the nextCursor it hands out, so a model can read the next page', async () => {

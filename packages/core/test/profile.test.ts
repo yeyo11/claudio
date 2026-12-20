@@ -61,7 +61,7 @@ test('a headless core starts only what the headless profile keeps, and never wha
   await core.restored;
   const expected = constructorSubsystems.filter((name) => runsIn('headless', name));
   assert.deepEqual([...core.started].sort(), expected.sort());
-  for (const dropped of ['sampler', 'lessonQueue', 'lessons', 'schedules', 'pullRequestWatcher', 'collaborators', 'serverUpdates', 'flow', 'orchestrationRecovery'] as const) {
+  for (const dropped of ['sampler', 'lessonQueue', 'lessons', 'schedules', 'pullRequestWatcher', 'serverUpdates', 'flow', 'orchestrationRecovery'] as const) {
     assert.equal(core.started.has(dropped), false, dropped);
   }
   for (const kept of ['spend', 'healthMonitor', 'rotation', 'accountsWatch', 'guardSelfTest', 'chatRetention'] as const) {

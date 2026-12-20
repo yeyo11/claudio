@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-20T09:00:00Z
+updated_at: 2026-12-20T12:00:00Z
 tags:
     - pwa
     - phone
@@ -81,7 +81,8 @@ doubling to 30 s, and at once on `online`, on focus and when the tab becomes vis
 answers again the app goes on **without a reload**: queries are refetched and the events feed
 reopens; if the version changed meanwhile, the update banner appears then. Before the app has
 started, the boot guard's plain fallback says the same words when the network was the cause.
-The servers feature will reuse the component for a remote that is offline while the hub is up.
+Another of the person's devices that does not answer through the gateway gets its own screen
+([devices-ui.md](devices-ui.md)).
 
 **Restarting.** When the person restarts Claudio from the Updates card
 ([updates.md](updates.md#the-desktop-app-package-the-update-unit-and-restart)), the server going

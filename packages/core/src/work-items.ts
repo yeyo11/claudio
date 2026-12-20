@@ -30,6 +30,7 @@ import {
   type MilestoneChangeAction,
   type MilestoneProgress,
   type MilestoneState,
+  type WorkItemAssignee,
   type MoveWorkItemRequest,
   type MoveWorkItemResult,
   type OrchestrationTaskStatus,
@@ -65,7 +66,7 @@ import { doneLimitOf, newestDone, pageOf } from './work-item-pages.ts';
 import { RANK_REBALANCE_LENGTH, rankBetween, spreadRanks } from './work-item-rank.ts';
 import {
   actorOf,
-  assigneeOf,
+  assigneesOf,
   commentOf,
   emptyProgress,
   emptySource,
@@ -99,7 +100,9 @@ import {
   WorkItemError,
   actorFrom,
   assignee,
+  assigneesList,
   body,
+  sameAssignee,
   commentBody,
   criteriaList,
   filterOf,
@@ -155,7 +158,58 @@ export interface WorkItemServiceDeps {
   linkState?: (link: WorkItemLink) => WorkItemLinkState | null;
   /** The decision engine, for `board.triage`; without it nothing is suggested */
   decisions?: Pick<DecisionEngine, 'ask' | 'effective'>;
+  /**
+   * What a shared project allows here (docs/mesh-shared-projects.md); null for a project that is not
+   * shared, whose items keep today's rules. Without it no project is shared.
+   */
+  shared?: (projectId: string) => SharedItemsPolicy | null;
+  /** The shared ids of items of shared projects (docs/mesh-shared-projects.md), served on `WorkItem.sharedId` */
+  sharedIds?: (itemIds: readonly string[]) => ReadonlyMap<string, string>;
+  /** This device's person id when it has one: what the `person` assignee filter also matches */
+  person?: () => string | null;
 }
+
+/** What writing a shared project's items is allowed here, as its last projection says */
+export interface SharedItemsPolicy {
+  /** Why no write goes through now (a viewer, a person the owner removed, the mesh not running); null when one may */
+  refusal: { message: string; statusCode: 403 | 503 } | null;
+  /** The current members' person ids: the only people an item is assigned to */
+  members: ReadonlySet<string>;
+  /** This device's person: an assignee entry without an id names them */
+  me: string | null;
+  /**
+   * Why the owner's intake policy refuses a new item here (docs/mesh-shared-projects.md, "Intake"):
+   * to this person, and to an agent of theirs; null where it does not
+   */
+  create: { person: string | null; agent: string | null };
+}
+
+/** A shared item's fields as the projection holds them, checked, with its epic as a local item id */
+export interface SharedItemSnapshot {
+  type: WorkItemType;
+  title: string;
+  description: string;
+  status: WorkItemStatus;
+  priority: WorkItemPriority;
+  labels: string[];
+  /** The members it is assigned to, as person ids; this device's roles on it are its own and stay */
+  assignees: string[];
+  criteria: Array<{ text: string; checked: boolean }>;
+  epicId: string | null;
+  /** The local milestone its shared milestone is mapped onto, if any */
+  milestoneId: string | null;
+  rank: string;
+}
+
+/** A shared milestone as the projection holds it, checked */
+export interface SharedMilestoneSnapshot {
+  name: string;
+  description: string;
+  state: MilestoneState;
+}
+
+/** Issues one item links at most (docs/mesh-trackers.md: the same bound as a shared item's issue fields) */
+export const ISSUES_PER_ITEM_MAX = 20;
 
 const TRIAGE_ITEMS_MAX = 60;
 const TRIAGE_TEXT_MAX = 500;
@@ -336,7 +390,7 @@ export class WorkItemService {
       change: r.change as WorkItemChange,
       from: readValue(r.from_value, prefix),
       to: readValue(r.to_value, prefix),
-      actor: actorOf(r.actor_kind, r.actor_role),
+      actor: actorOf(r.actor_kind, r.actor_role, r.actor_person),
       cause:
         r.cause_kind && r.cause_event
           ? { ...(sourceOf(r.cause_kind, r.cause_chat_id, r.cause_orchestration_id, r.cause_task_id) ?? emptySource()), event: r.cause_event }
@@ -388,12 +442,13 @@ export class WorkItemService {
     const itemTitle = title(input.title);
     const description = input.description === undefined ? '' : text(input.description, 'description');
     const itemLabels = input.labels === undefined ? [] : labels(input.labels);
-    const itemAssignee = input.assignee === undefined ? null : assignee(input.assignee);
+    const requested = assigneesInputOf(input);
     const criteria = input.acceptanceCriteria === undefined || input.acceptanceCriteria === null ? [] : criteriaList(input.acceptanceCriteria).map((c) => c.text);
     const epicInput = optionalId(input.epicId, 'epicId');
     const milestoneInput = optionalId(input.milestoneId, 'milestoneId');
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    const itemAssignees = this.sharedGuard(projectId, actor, { create: true, done: status === 'done', assignees: requested ?? [] }) ?? [];
 
     const id = randomUUID();
     const row = this.write(() => {
@@ -410,9 +465,9 @@ export class WorkItemService {
       const now = new Date().toISOString();
       this.sql
         .prepare(
-          `INSERT INTO work_items (id, project_id, number, type, title, description, status, priority, assignee_kind, assignee_role,
-             epic_id, milestone_id, rank, worktree, branch, created_at, updated_at, closed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
+          `INSERT INTO work_items (id, project_id, number, type, title, description, status, priority,
+             epic_id, milestone_id, rank, worktree, branch, created_at, updated_at, closed_at, assignees)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -423,14 +478,13 @@ export class WorkItemService {
           description,
           status,
           priority,
-          itemAssignee?.kind ?? null,
-          itemAssignee?.kind === 'role' ? itemAssignee.role : null,
           epicId,
           milestoneId,
           this.rankAtEnd(projectId, status, id),
           now,
           now,
           status === 'done' ? now : null,
+          JSON.stringify(itemAssignees),
         );
       this.writeLabels(id, itemLabels);
       const insert = this.sql.prepare('INSERT INTO work_item_criteria (id, item_id, position, text, checked) VALUES (?, ?, ?, ?, 0)');
@@ -496,8 +550,10 @@ export class WorkItemService {
     const epicInput = optionalId(input.epicId, 'epicId');
     const milestoneInput = optionalId(input.milestoneId, 'milestoneId');
     const criteriaInput = input.acceptanceCriteria === undefined ? undefined : criteriaList(input.acceptanceCriteria);
+    const requested = assigneesInputOf(input);
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    const assigneesInput = this.sharedGuard(this.mustRow(itemId).project_id, actor, requested === undefined ? {} : { assignees: requested });
     const result = this.write(() => {
       const before = this.mustRow(itemId);
       const prefix = this.prefixOf(before.project_id);
@@ -547,13 +603,11 @@ export class WorkItemService {
           entries.push({ itemId, change: 'labels', from: previous, to: next });
         }
       }
-      if (input.assignee !== undefined) {
-        const previous = assigneeOf(before);
-        const next = assignee(input.assignee);
-        if (JSON.stringify(previous) !== JSON.stringify(next)) {
-          set('assignee_kind', next?.kind ?? null);
-          set('assignee_role', next?.kind === 'role' ? next.role : null);
-          entries.push({ itemId, change: 'assignee', from: previous, to: next });
+      if (assigneesInput !== undefined) {
+        const previous = assigneesOf(before);
+        if (JSON.stringify(previous) !== JSON.stringify(assigneesInput)) {
+          set('assignees', JSON.stringify(assigneesInput));
+          entries.push({ itemId, change: 'assignees', from: previous, to: assigneesInput });
         }
       }
       const epicId = input.epicId === undefined ? before.epic_id : epicInput === null ? null : this.checkEpic(before.project_id, epicInput, type, itemId);
@@ -602,6 +656,7 @@ export class WorkItemService {
     const afterId = input.afterId === undefined || input.afterId === null ? input.afterId : optionalId(input.afterId, 'afterId');
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    this.sharedGuard(this.mustRow(itemId).project_id, actor, { done: status === 'done' });
     const result = this.write(() => {
       const before = this.mustRow(itemId);
       // Already between the neighbours it was asked to go between: its rank stays, and nothing moved
@@ -666,7 +721,14 @@ export class WorkItemService {
    */
   remove(itemId: string, ctx?: WorkItemContext): void {
     const actor = actorFrom(ctx);
-    const cause = ctx?.cause ?? null;
+    if (this.deps.shared?.(this.mustRow(itemId).project_id)) {
+      // The operation log has no deletion: what every member sees stays, and Done is where it ends
+      throw new WorkItemError("a shared project's items are not deleted: move it to Done instead", 409);
+    }
+    this.removeRow(itemId, actor, ctx?.cause ?? null);
+  }
+
+  private removeRow(itemId: string, actor: WorkItemActor, cause: WorkItemCause | null): void {
     const { row, touched } = this.write(() => {
       const row = this.mustRow(itemId);
       const entries: PendingEntry[] = [];
@@ -763,6 +825,12 @@ export class WorkItemService {
   /** The issues an item is linked to, oldest first. */
   issuesOf(itemId: string): IssueRef[] {
     return this.issueRows(itemId).map(issueRefOf);
+  }
+
+  /** Issues on the project's items whose last sync failed because the tracker's call budget ran out (`rate-limited`) */
+  rateLimitedIssues(projectId: string): number {
+    const row = this.sql.prepare("SELECT COUNT(*) AS n FROM work_item_issues WHERE project_id = ? AND sync_state = 'failed' AND sync_reason = 'rate-limited'").get(projectId) as { n: number } | undefined;
+    return row?.n ?? 0;
   }
 
   /** The item an issue of this scope was imported or linked as in a project; null when it is not. The same number in another scope is another issue. */
@@ -871,6 +939,9 @@ export class WorkItemService {
       .prepare('SELECT item_id FROM work_item_issues WHERE project_id = ? AND tracker = ? AND scope = ? AND key = ?')
       .get(projectId, issue.tracker, issue.scope, issue.key) as { item_id: string } | undefined;
     if (taken) throw new WorkItemError(`issue ${issue.key} is already imported in this project`, 409);
+    // Each link is a field of a shared item that every member's device reads: an item carries a bounded number
+    const count = (this.sql.prepare('SELECT COUNT(*) AS n FROM work_item_issues WHERE item_id = ?').get(itemId) as { n: number }).n;
+    if (count >= ISSUES_PER_ITEM_MAX) throw new WorkItemError(`an item links at most ${String(ISSUES_PER_ITEM_MAX)} issues`, 409);
     this.sql
       .prepare(
         `INSERT INTO work_item_issues (id, project_id, item_id, tracker, scope, key, external_id, title, state, url, imported_at)
@@ -887,6 +958,7 @@ export class WorkItemService {
     const input = { checked };
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    this.sharedGuard(this.mustRow(itemId).project_id, actor, {});
     const result = this.write(() => {
       this.mustRow(itemId);
       const c = this.sql.prepare('SELECT * FROM work_item_criteria WHERE id = ? AND item_id = ?').get(criterionId, itemId) as CriterionRow | undefined;
@@ -922,6 +994,7 @@ export class WorkItemService {
     const bodyText = commentBody(body(request).body);
     const actor = actorFrom(ctx);
     const source = ctx?.source ?? null;
+    this.sharedGuard(this.mustRow(itemId).project_id, actor, {});
     const comment = this.write(() => {
       this.mustRow(itemId);
       const now = new Date().toISOString();
@@ -966,6 +1039,7 @@ export class WorkItemService {
     if (otherId === itemId) throw new WorkItemError('an item cannot be related to itself', 400);
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    this.sharedGuard(this.mustRow(itemId).project_id, actor, {});
     const result = this.write(() => {
       const self = this.mustRow(itemId);
       const other = this.row(otherId);
@@ -1004,6 +1078,7 @@ export class WorkItemService {
   unrelate(itemId: string, otherId: string, ctx?: WorkItemContext): WorkItem {
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    this.sharedGuard(this.mustRow(itemId).project_id, actor, {});
     const row = this.write(() => {
       const self = this.mustRow(itemId);
       const edge = this.edgesOf(itemId).find((e) => e.blocker_id === otherId || e.blocked_id === otherId);
@@ -1181,6 +1256,7 @@ export class WorkItemService {
 
   createMilestone(projectId: string, request: CreateMilestoneRequest): Milestone {
     if (!this.deps.project(projectId)) throw new WorkItemError('project not found', 404);
+    this.sharedGuard(projectId, { kind: 'person', role: null }, {});
     const input = body(request);
     const name = milestoneName(input.name);
     const description = input.description === undefined ? '' : text(input.description, 'description', MILESTONE_DESCRIPTION_MAX);
@@ -1198,12 +1274,23 @@ export class WorkItemService {
 
   updateMilestone(milestoneId: string, request: UpdateMilestoneRequest): Milestone {
     const input = body(request);
+    const found = this.sql.prepare('SELECT * FROM milestones WHERE id = ?').get(milestoneId) as MilestoneRow | undefined;
+    if (!found) throw new WorkItemError('milestone not found', 404);
+    this.sharedGuard(found.project_id, { kind: 'person', role: null }, {});
+    return this.writeMilestone(milestoneId, {
+      ...(input.name === undefined ? {} : { name: milestoneName(input.name) }),
+      ...(input.description === undefined ? {} : { description: text(input.description, 'description', MILESTONE_DESCRIPTION_MAX) }),
+      ...(input.state === undefined ? {} : { state: oneOf(input.state, ['open', 'closed'] as const, 'state') }),
+    });
+  }
+
+  private writeMilestone(milestoneId: string, next: Partial<SharedMilestoneSnapshot>): Milestone {
     const action = this.write((): MilestoneChangeAction | null => {
       const row = this.sql.prepare('SELECT * FROM milestones WHERE id = ?').get(milestoneId) as MilestoneRow | undefined;
       if (!row) throw new WorkItemError('milestone not found', 404);
-      const name = input.name === undefined ? row.name : milestoneName(input.name);
-      const description = input.description === undefined ? row.description : text(input.description, 'description', MILESTONE_DESCRIPTION_MAX);
-      const state = input.state === undefined ? (row.state as MilestoneState) : oneOf(input.state, ['open', 'closed'] as const, 'state');
+      const name = next.name ?? row.name;
+      const description = next.description ?? row.description;
+      const state = next.state ?? (row.state as MilestoneState);
       if (name === row.name && description === row.description && state === row.state) return null;
       const now = new Date().toISOString();
       const closedAt = state === 'closed' ? (row.state === 'closed' ? row.closed_at : now) : null;
@@ -1222,6 +1309,10 @@ export class WorkItemService {
   deleteMilestone(milestoneId: string, ctx?: WorkItemContext): void {
     const actor = actorFrom(ctx);
     const cause = ctx?.cause ?? null;
+    const found = this.sql.prepare('SELECT project_id FROM milestones WHERE id = ?').get(milestoneId) as { project_id: string } | undefined;
+    if (found && this.deps.shared?.(found.project_id)) {
+      throw new WorkItemError("a shared project's log has no deletion: close the milestone instead", 409);
+    }
     const { row, items } = this.write(() => {
       const row = this.sql.prepare('SELECT * FROM milestones WHERE id = ?').get(milestoneId) as MilestoneRow | undefined;
       if (!row) throw new WorkItemError('milestone not found', 404);
@@ -1302,6 +1393,314 @@ export class WorkItemService {
       milestoneName: milestone.name,
       action,
     });
+  }
+
+  // ---------- shared projects (docs/mesh-shared-projects.md) ----------
+
+  /**
+   * The rules a shared project adds before a write: nothing while its policy refuses (a viewer, a
+   * removed person, the mesh not running), a new item only from whom the owner's intake policy lets
+   * create one, Done only by a person, and people among its members. A project that is not shared
+   * takes no member's person id. Answers the assignees as they are stored: in a shared project a
+   * person entry without an id is this device's person, by their id.
+   */
+  private sharedGuard(
+    projectId: string,
+    actor: WorkItemActor,
+    write: { create?: boolean; done?: boolean; assignees?: readonly WorkItemAssignee[] },
+  ): WorkItemAssignee[] | undefined {
+    const policy = this.deps.shared?.(projectId) ?? null;
+    if (!policy) {
+      if (write.assignees?.some((a) => a.kind === 'person' && a.person !== undefined)) {
+        throw new WorkItemError("an assignee named by a person id is a member of a shared project, and this project is not shared: assign {kind: 'person'} instead", 400);
+      }
+      return write.assignees ? [...write.assignees] : undefined;
+    }
+    if (policy.refusal) throw new WorkItemError(policy.refusal.message, policy.refusal.statusCode);
+    if (write.create) {
+      const refusal = actor.kind === 'person' ? policy.create.person : policy.create.agent;
+      if (refusal) throw new WorkItemError(refusal, 403);
+    }
+    if (write.done && actor.kind !== 'person') throw new WorkItemError('in a shared project only a person sets an item Done, never an agent', 403);
+    if (!write.assignees) return undefined;
+    const out: WorkItemAssignee[] = [];
+    for (const entry of write.assignees) {
+      let next = entry;
+      if (entry.kind === 'person') {
+        const person = entry.person ?? policy.me;
+        if (!person) throw new WorkItemError('this device has no person yet, so it cannot be assigned in a shared project', 409);
+        if (!policy.members.has(person)) throw new WorkItemError(`assignees: ${person.slice(0, 8)} is not a member of the shared project`, 400);
+        next = { kind: 'person', person };
+      }
+      if (!out.some((a) => sameAssignee(a, next))) out.push(next);
+    }
+    return out;
+  }
+
+  /**
+   * Writes a shared item as the projection of its project's log holds it: a new row when `itemId` is
+   * null, else only what differs, with one history entry per field and the usual events, recorded as
+   * `actor`. No guard applies: the daemon checked every op before it counted.
+   */
+  applyShared(projectId: string, itemId: string | null, snap: SharedItemSnapshot, actor: WorkItemActor): WorkItem {
+    if (itemId === null) return this.createShared(projectId, snap, actor);
+    const result = this.write(() => {
+      const before = this.mustRow(itemId);
+      const entries: PendingEntry[] = [];
+      const sets: string[] = [];
+      const params: SQLInputValue[] = [];
+      const set = (column: string, value: SQLInputValue): void => {
+        sets.push(`${column} = ?`);
+        params.push(value);
+      };
+      const field = (change: WorkItemChange, column: string, from: string, to: string): void => {
+        if (from === to) return;
+        set(column, to);
+        entries.push({ itemId, change, from, to });
+      };
+      field('type', 'type', before.type, snap.type);
+      field('title', 'title', before.title, snap.title);
+      field('description', 'description', before.description, snap.description);
+      field('priority', 'priority', before.priority, snap.priority);
+      const labelsBefore = this.labelsOf([itemId]).get(itemId) ?? [];
+      if (JSON.stringify(labelsBefore) !== JSON.stringify(snap.labels)) {
+        this.writeLabels(itemId, snap.labels);
+        entries.push({ itemId, change: 'labels', from: labelsBefore, to: snap.labels });
+      }
+      const assigneesBefore = assigneesOf(before);
+      const assigneesNext = sharedAssignees(snap.assignees, assigneesBefore);
+      if (JSON.stringify(assigneesBefore) !== JSON.stringify(assigneesNext)) {
+        set('assignees', JSON.stringify(assigneesNext));
+        entries.push({ itemId, change: 'assignees', from: assigneesBefore, to: assigneesNext });
+      }
+      const milestoneId = this.sharedMilestone(projectId, snap.milestoneId);
+      if (milestoneId !== before.milestone_id) {
+        set('milestone_id', milestoneId);
+        entries.push({ itemId, change: 'milestone', from: this.milestoneSnapshot(before.milestone_id), to: this.milestoneSnapshot(milestoneId) });
+      }
+      const epicId = this.sharedEpic(projectId, snap.epicId, snap.type, itemId);
+      if (epicId !== before.epic_id) {
+        set('epic_id', epicId);
+        entries.push({ itemId, change: 'epic', from: this.itemSnapshot(before.epic_id), to: this.itemSnapshot(epicId) });
+      }
+      entries.push(...this.setSharedCriteria(itemId, snap.criteria, actor));
+      const statusChanged = before.status !== snap.status;
+      const moved = statusChanged || before.rank !== snap.rank;
+      if (moved) {
+        set('status', snap.status);
+        set('rank', snap.rank);
+        set('closed_at', snap.status === 'done' ? (statusChanged ? new Date().toISOString() : before.closed_at) : null);
+        if (statusChanged) entries.push({ itemId, change: 'status', from: before.status, to: snap.status });
+      }
+      if (!entries.length && !moved) return { row: before, changes: [] as WorkItemChange[], moved: false, previous: before.status as WorkItemStatus };
+      const now = new Date().toISOString();
+      set('updated_at', now);
+      this.sql.prepare(`UPDATE work_items SET ${sets.join(', ')} WHERE id = ?`).run(...params, itemId);
+      this.record(entries, actor, null, now);
+      const changes = unique(entries.map((e) => e.change).filter((c) => c !== 'status'));
+      return { row: this.mustRow(itemId), changes, moved, previous: before.status as WorkItemStatus };
+    });
+    const item = this.mustHydrate(result.row);
+    if (result.changes.length) this.emitUpdated(item, result.changes, actor, null);
+    if (result.moved) {
+      const column = this.columnSummary(item.projectId, item.status);
+      this.emit({
+        type: 'workitem.moved',
+        title: result.previous === item.status ? `Reordered ${item.key} in ${COLUMN_NAMES[item.status]}` : `Moved ${item.key} to ${COLUMN_NAMES[item.status]}`,
+        ...eventRef(item),
+        status: item.status,
+        previousStatus: result.previous,
+        overLimit: column.overLimit,
+        actor,
+        cause: null,
+      });
+    }
+    return item;
+  }
+
+  /** A shared item that left the projection (its author's op no longer counts): its row goes, with no guard */
+  removeShared(itemId: string, actor: WorkItemActor): void {
+    if (this.row(itemId)) this.removeRow(itemId, actor, null);
+  }
+
+  /** A comment from a shared project's log, written as `actor` at the time it was made */
+  addSharedComment(itemId: string, comment: { body: string; at: string; actor: WorkItemActor }): WorkItemComment {
+    const created = this.write(() => {
+      this.mustRow(itemId);
+      const id = randomUUID();
+      this.sql
+        .prepare(
+          `INSERT INTO work_item_comments (id, item_id, author_kind, author_role, author_person, body, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, itemId, comment.actor.kind, comment.actor.role ?? null, comment.actor.person ?? null, comment.body, comment.at, comment.at);
+      this.sql.prepare('UPDATE work_items SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), itemId);
+      return commentOf(this.sql.prepare('SELECT * FROM work_item_comments WHERE id = ?').get(id) as unknown as CommentRow);
+    });
+    const item = this.find(itemId);
+    if (item) this.emitUpdated(item, ['comment'], comment.actor, null);
+    return created;
+  }
+
+  private createShared(projectId: string, snap: SharedItemSnapshot, actor: WorkItemActor): WorkItem {
+    const id = randomUUID();
+    const row = this.write(() => {
+      const counter = this.sql
+        .prepare(
+          `INSERT INTO work_item_counters (project_id, last_number) VALUES (?, 1)
+           ON CONFLICT (project_id) DO UPDATE SET last_number = last_number + 1
+           RETURNING last_number`,
+        )
+        .get(projectId) as { last_number: number } | undefined;
+      if (!counter) throw new Error('the work item counter returned nothing');
+      const now = new Date().toISOString();
+      this.sql
+        .prepare(
+          `INSERT INTO work_items (id, project_id, number, type, title, description, status, priority,
+             epic_id, milestone_id, rank, worktree, branch, created_at, updated_at, closed_at, assignees)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          projectId,
+          counter.last_number,
+          snap.type,
+          snap.title,
+          snap.description,
+          snap.status,
+          snap.priority,
+          this.sharedEpic(projectId, snap.epicId, snap.type, id),
+          this.sharedMilestone(projectId, snap.milestoneId),
+          snap.rank,
+          now,
+          now,
+          snap.status === 'done' ? now : null,
+          JSON.stringify(sharedAssignees(snap.assignees, [])),
+        );
+      this.writeLabels(id, snap.labels);
+      this.setSharedCriteria(id, snap.criteria, actor);
+      this.record([{ itemId: id, change: 'created', from: null, to: snap.title }], actor, null, now);
+      return this.mustRow(id);
+    });
+    const item = this.mustHydrate(row);
+    this.emit({
+      type: 'workitem.created',
+      title: `Created ${item.key}: ${item.title}`,
+      ...eventRef(item),
+      itemType: item.type,
+      status: item.status,
+      source: null,
+      ...(actor.kind !== 'person' || actor.person ? { actor } : {}),
+    });
+    return item;
+  }
+
+  /** The milestone a shared item names, when it is one of the same project */
+  private sharedMilestone(projectId: string, milestoneId: string | null): string | null {
+    if (!milestoneId) return null;
+    const row = this.sql.prepare('SELECT project_id FROM milestones WHERE id = ?').get(milestoneId) as { project_id: string } | undefined;
+    return row?.project_id === projectId ? milestoneId : null;
+  }
+
+  /**
+   * The items a shared item blocks, as the projection holds them: the item's `blocks` edges are
+   * replaced with these, each item of the same project, and an edge that would close a cycle (two
+   * members relating two items both ways at once) left out. The other end's history says so too.
+   */
+  applySharedRelations(itemId: string, blocks: readonly string[], actor: WorkItemActor): void {
+    const touched = this.write(() => {
+      const self = this.mustRow(itemId);
+      const current = (this.sql.prepare('SELECT blocked_id FROM work_item_relations WHERE blocker_id = ?').all(itemId) as Array<{ blocked_id: string }>).map((r) => r.blocked_id);
+      const wanted = [...new Set(blocks)].filter((id) => id !== itemId);
+      const entries: PendingEntry[] = [];
+      const now = new Date().toISOString();
+      const changed = new Set<string>();
+      for (const gone of current.filter((id) => !wanted.includes(id))) {
+        const other = this.mustRow(gone);
+        this.sql.prepare('DELETE FROM work_item_relations WHERE blocker_id = ? AND blocked_id = ?').run(itemId, gone);
+        entries.push(
+          { itemId, change: 'relation', from: { type: 'blocks', item: this.storedRef(other) }, to: null },
+          { itemId: gone, change: 'relation', from: { type: 'blocked_by', item: this.storedRef(self) }, to: null },
+        );
+        changed.add(gone);
+      }
+      for (const next of wanted.filter((id) => !current.includes(id))) {
+        const other = this.row(next);
+        if (!other || other.project_id !== self.project_id || this.reaches(next, itemId)) continue;
+        this.sql.prepare('INSERT INTO work_item_relations (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)').run(itemId, next, now);
+        entries.push(
+          { itemId, change: 'relation', from: null, to: { type: 'blocks', item: this.storedRef(other) } },
+          { itemId: next, change: 'relation', from: null, to: { type: 'blocked_by', item: this.storedRef(self) } },
+        );
+        changed.add(next);
+      }
+      if (!entries.length) return [];
+      changed.add(itemId);
+      this.sql.prepare('UPDATE work_items SET updated_at = ? WHERE id IN (SELECT value FROM json_each(?))').run(now, inList([...changed]));
+      this.record(entries, actor, null, now);
+      return [...changed];
+    });
+    for (const id of touched) {
+      const item = this.find(id);
+      if (item) this.emitUpdated(item, ['relation'], actor, null);
+    }
+  }
+
+  /**
+   * Writes a shared milestone as the projection holds it: a new one when `milestoneId` is null, else
+   * what differs, with the usual `milestone.changed` event. No guard: the daemon checked the ops.
+   */
+  applySharedMilestone(projectId: string, milestoneId: string | null, snap: SharedMilestoneSnapshot): Milestone {
+    if (milestoneId === null) {
+      const id = randomUUID();
+      this.write(() => {
+        const now = new Date().toISOString();
+        this.sql
+          .prepare('INSERT INTO milestones (id, project_id, name, description, state, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(id, projectId, snap.name, snap.description, snap.state, now, now, snap.state === 'closed' ? now : null);
+      });
+      const milestone = this.milestone(id);
+      this.emitMilestone(milestone, 'created');
+      return milestone;
+    }
+    return this.writeMilestone(milestoneId, snap);
+  }
+
+  /** The epic a shared item names, when it is an epic of the same project and the item is not one itself */
+  private sharedEpic(projectId: string, epicId: string | null, type: WorkItemType, itemId: string): string | null {
+    if (!epicId || type === 'epic' || epicId === itemId) return null;
+    const epic = this.row(epicId);
+    return epic && epic.project_id === projectId && epic.type === 'epic' ? epicId : null;
+  }
+
+  /**
+   * The checklist a shared item holds: replaced when its texts or checks differ, an entry keeping its
+   * id where the text at its place is the same. One history entry per place that changed.
+   */
+  private setSharedCriteria(itemId: string, next: ReadonlyArray<{ text: string; checked: boolean }>, actor: WorkItemActor): PendingEntry[] {
+    const current = this.sql.prepare('SELECT * FROM work_item_criteria WHERE item_id = ? ORDER BY position').all(itemId) as unknown as CriterionRow[];
+    const same = current.length === next.length && current.every((c, i) => c.text === next[i]?.text && Boolean(c.checked) === next[i]?.checked);
+    if (same) return [];
+    this.sql.prepare('DELETE FROM work_item_criteria WHERE item_id = ?').run(itemId);
+    const insert = this.sql.prepare(
+      'INSERT INTO work_item_criteria (id, item_id, position, text, checked, checked_by_kind, checked_by_role) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    const entries: PendingEntry[] = [];
+    for (let i = 0; i < Math.max(current.length, next.length); i += 1) {
+      const was = current[i];
+      const now = next[i];
+      const id = was && now && was.text === now.text ? was.id : randomUUID();
+      if (now) {
+        const kept = was !== undefined && was.id === id && Boolean(was.checked) === now.checked;
+        const byKind = now.checked ? (kept ? was.checked_by_kind : actor.kind) : null;
+        const byRole = now.checked ? (kept ? was.checked_by_role : (actor.role ?? null)) : null;
+        insert.run(id, itemId, i, now.text, now.checked ? 1 : 0, byKind, byRole);
+      }
+      const from = was ? { id: was.id, text: was.text, checked: Boolean(was.checked) } : null;
+      const to = now ? { id, text: now.text, checked: now.checked } : null;
+      if (JSON.stringify(from) !== JSON.stringify(to)) entries.push({ itemId, change: 'criterion', from, to });
+    }
+    return entries;
   }
 
   private row(itemId: string): ItemRow | undefined {
@@ -1418,9 +1817,9 @@ export class WorkItemService {
 
   private record(entries: readonly PendingEntry[], actor: WorkItemActor, cause: WorkItemCause | null, at: string): void {
     const insert = this.sql.prepare(
-      `INSERT INTO work_item_history (id, item_id, change, from_value, to_value, actor_kind, actor_role,
+      `INSERT INTO work_item_history (id, item_id, change, from_value, to_value, actor_kind, actor_role, actor_person,
          cause_kind, cause_event, cause_chat_id, cause_orchestration_id, cause_task_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const e of entries) {
       insert.run(
@@ -1431,6 +1830,7 @@ export class WorkItemService {
         e.to === null ? null : JSON.stringify(e.to),
         actor.kind,
         actor.role ?? null,
+        actor.person ?? null,
         cause?.kind ?? null,
         cause?.event ?? null,
         cause?.chatId ?? null,
@@ -1527,13 +1927,19 @@ export class WorkItemService {
     within('w.priority', filter.priority);
     if (filter.assignee?.length) {
       const alternatives: string[] = [];
+      const entry = "EXISTS (SELECT 1 FROM json_each(w.assignees) a WHERE json_extract(a.value, '$.kind') = ?";
       for (const a of filter.assignee) {
-        if (a === 'person') alternatives.push("w.assignee_kind = 'person'");
-        else if (a === 'none') alternatives.push('w.assignee_kind IS NULL');
-        else if (a.startsWith('role:') && a.length > 5) {
-          alternatives.push("(w.assignee_kind = 'role' AND w.assignee_role = ?)");
-          params.push(a.slice(5));
-        } else throw new WorkItemError('assignee must be person, none or role:<role>', 400);
+        if (a === 'person') {
+          alternatives.push(`${entry} AND (json_extract(a.value, '$.person') IS NULL OR json_extract(a.value, '$.person') = ?))`);
+          params.push('person', this.deps.person?.() ?? '');
+        } else if (a === 'none') alternatives.push("json_array_length(w.assignees) = 0");
+        else if (a.startsWith('person:') && a.length > 7) {
+          alternatives.push(`${entry} AND json_extract(a.value, '$.person') = ?)`);
+          params.push('person', a.slice(7).toLowerCase());
+        } else if (a.startsWith('role:') && a.length > 5) {
+          alternatives.push(`${entry} AND json_extract(a.value, '$.role') = ?)`);
+          params.push('role', a.slice(5));
+        } else throw new WorkItemError('assignee must be person, person:<person id>, none or role:<role>', 400);
       }
       where.push(`(${alternatives.join(' OR ')})`);
     }
@@ -1671,6 +2077,7 @@ export class WorkItemService {
       if (wanted.has(e.blocked_id) && blocker) relations.set(e.blocked_id, [...(relations.get(e.blocked_id) ?? []), { type: 'blocked_by', item: blocker }]);
     }
     const links = this.deps.linkState ? this.linksOf(ids) : new Map<string, WorkItemLink[]>();
+    const sharedIds = this.deps.sharedIds?.(ids) ?? new Map<string, string>();
     const issues = new Map<string, IssueRef[]>();
     for (const r of this.sql
       .prepare('SELECT * FROM work_item_issues WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY imported_at, rowid')
@@ -1711,7 +2118,9 @@ export class WorkItemService {
       status: row.status as WorkItemStatus,
       priority: row.priority as WorkItemPriority,
       labels: labelMap.get(row.id) ?? [],
-      assignee: assigneeOf(row),
+      assignee: assigneesOf(row)[0] ?? null,
+      assignees: assigneesOf(row),
+      ...(sharedIds.has(row.id) ? { sharedId: sharedIds.get(row.id) } : {}),
       epicId: row.epic_id,
       epic: row.epic_id ? (refs.get(row.epic_id) ?? null) : null,
       milestoneId: row.milestone_id,
@@ -1779,6 +2188,24 @@ function unique<T>(values: readonly T[]): T[] {
 
 function sourcePart(cause: WorkItemCause): WorkItemSource {
   return { kind: cause.kind, chatId: cause.chatId, orchestrationId: cause.orchestrationId, taskId: cause.taskId };
+}
+
+/**
+ * The assignees a create or an update asks for: `assignees` when given, else the deprecated single
+ * `assignee` as the whole list; undefined when neither is.
+ */
+function assigneesInputOf(input: { assignee?: unknown; assignees?: unknown }): WorkItemAssignee[] | undefined {
+  if (input.assignees !== undefined) return assigneesList(input.assignees);
+  if (input.assignee !== undefined) {
+    const one = assignee(input.assignee);
+    return one ? [one] : [];
+  }
+  return undefined;
+}
+
+/** A shared item's members as the projection holds them, then this device's roles on it, which stay its own */
+function sharedAssignees(people: readonly string[], before: readonly WorkItemAssignee[]): WorkItemAssignee[] {
+  return [...people.map((person): WorkItemAssignee => ({ kind: 'person', person })), ...before.filter((a) => a.kind === 'role')];
 }
 
 function eventRef(item: WorkItem): { projectId: string; itemId: string; key: string } {

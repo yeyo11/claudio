@@ -7,6 +7,7 @@ import { FLOW_RESTART_PREFIX, CLAUDIO_LANGUAGES, DEFAULT_FLOW_MAX_PARALLEL, DOCU
 import type { RunResult } from './chats.ts';
 import type { ChatWork } from './chat-service.ts';
 import type { Db } from './db.ts';
+import type { JournalTopic } from './journal.ts';
 import { flatten } from './health.ts';
 import type { ClaudioEventInput } from './events.ts';
 import { RECORDS_IN_ENGLISH, roleTitle, roleTitleIn } from './team.ts';
@@ -191,7 +192,7 @@ export interface FlowDeps {
   /** Null when the project is not imported: its items keep their rows, but nothing runs there */
   project: (projectId: string) => FlowProject | null;
   /** The journal as it is handed to a run, for `--append-system-prompt`; `topic` is what the run is about (`journal.relevance`) */
-  handoff: (projectId: string, topic: { title: string; criteria: string[] }) => string | Promise<string>;
+  handoff: (projectId: string, topic: JournalTopic) => string | Promise<string>;
   propose: (projectId: string, proposal: FlowMemoryProposal, origin: { proposedBy: WorkItemActor; source: WorkItemSource; flowRunId: string; itemId: string }) => void;
   tie: (itemId: string, document: FlowRunDocument, options: { role: FlowStage; teamRole: string; chatId: string; actor: WorkItemActor; cause: WorkItemCause }) => Promise<void>;
   /**
@@ -1081,6 +1082,19 @@ export class FlowService {
 
   // ---------- what starts it ----------
 
+  /**
+   * A shared project's item handed to the flow by its assignee's intake (`flow`, plan §3.1): the run
+   * of the role that answers for its column, as if it had just entered it. False when the flow of its
+   * project is off, so the intake can say why nothing started.
+   */
+  admit(itemId: string): boolean {
+    const item = this.deps.items.find(itemId);
+    const project = item ? this.deps.project(item.projectId) : null;
+    if (!item || !project || !active(project.settings)) return false;
+    this.trigger(itemId, item.status);
+    return true;
+  }
+
   /** Everything on the feed goes through here; handlers swallow their failures, as they run inside someone else's event. */
   observe(event: ClaudioEvent): void {
     try {
@@ -1099,7 +1113,9 @@ export class FlowService {
           break;
         case 'workitem.created':
           // Every path that makes a card is a person's doing (the board, "create a task from this
-          // message"); an orchestration never makes one (decision 23)
+          // message"); an orchestration never makes one (decision 23). Another member's card in a
+          // shared project starts nothing here: the intake of whoever it is assigned to decides
+          if (event.actor?.person) break;
           this.trigger(event.itemId, event.status);
           break;
         case 'workitem.removed':
@@ -1131,6 +1147,9 @@ export class FlowService {
    * own work (`system`), or by an agent outside the flow, starts nothing.
    */
   private startsRuns(actor: WorkItemActor, cause: WorkItemCause | null): boolean {
+    // Another member of a shared project moving a card does not spend this person's quota: their
+    // intake hands it to the flow ({@link FlowService.admit}) when it is assigned to them
+    if (actor.person) return false;
     if (actor.kind === 'person') return true;
     return actor.kind === 'agent' && !!cause?.event.startsWith('flow.');
   }
@@ -1500,7 +1519,12 @@ export class FlowService {
                 fix,
                 checkCommands,
               })),
-        appendSystemPrompt: await this.deps.handoff(item.projectId, { title: item.title, criteria: item.acceptanceCriteria.map((c) => c.text) }),
+        appendSystemPrompt: await this.deps.handoff(item.projectId, {
+          title: item.title,
+          description: item.description,
+          criteria: item.acceptanceCriteria.map((c) => c.text),
+          itemId: item.id,
+        }),
         jsonSchema: flowResultSchema(stage),
         permissionMode,
         policy,

@@ -27,7 +27,6 @@ export const SUBSYSTEMS = {
   pullRequestWatcher: { full: true, headless: false, why: 'Polls code hosts for pull requests; no gh or glab in the image and no code-host routes' },
   schedules: { full: true, headless: false, why: 'Starts scheduled chats and orchestrations; no schedule routes in headless' },
   rotation: { full: true, headless: true, why: 'Moves work between accounts at a usage limit: several accounts and rotation stay (D3)' },
-  collaborators: { full: true, headless: false, why: 'The iroh collaborators host; not in the image, and no collaborator routes' },
   terminalStrays: { full: true, headless: false, why: 'Ends shells a previous server left; headless opens no terminals' },
   guardSelfTest: { full: true, headless: true, why: "Checks the guard program before the first launch: the confined API chat's declared-tools rule runs in it (D14.5)" },
   guardSweep: { full: true, headless: true, why: "Removes the guard folder's rules and settings files no live process names, a week after their last use; confined API chats write them too" },
@@ -45,6 +44,7 @@ export const SUBSYSTEMS = {
   providersWatch: { full: true, headless: true, why: 'Detects the CLI and its sign-in, which `/api/ready`, `/api/health` and `/api/system` answer from' },
   codeHostsWatch: { full: true, headless: false, why: 'Detects gh and glab; neither is in the image' },
   tunnel: { full: true, headless: false, why: "Claudio's own Tailscale tunnel; the image sets CLAUDIO_TUNNEL=off and the host's proxy serves it" },
+  mesh: { full: true, headless: false, why: "Runs the `claudio-mesh` daemon for the person's devices (docs/people.md); headless has no person and serves no `/me` route" },
   lan: { full: true, headless: true, why: 'The listener on the local network; the image sets CLAUDIO_LAN=off, and a headless start under `none` is refused before it (D2)' },
 } as const satisfies Record<string, SubsystemRule>;
 

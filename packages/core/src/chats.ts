@@ -19,7 +19,7 @@ import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-
 import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
 import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER } from '@claudio/mcp';
 import { EnvironmentIndex } from './environments.ts';
-import type { AssistantChatOptions, ClaudioMcpIdentity, CollabMcpLaunch } from './claudio-mcp.ts';
+import type { AssistantChatOptions, ChatMcpLaunch, ClaudioMcpIdentity } from './claudio-mcp.ts';
 import { chatsFromRuns, LEGACY_PROVIDER, type LegacyRun, type StoredChat } from './chat-records.ts';
 import type { Db } from './db.ts';
 import { RunEventPublisher } from './event-sources.ts';
@@ -61,8 +61,10 @@ import { cliProcessOf, commandRoots, descendantsOf, processTable, terminateTree,
 import { ClaudeCodeDriver } from './providers/claude-code/driver.ts';
 import type { BranchTracker, DriverEvent, DriverSession, InterruptReceipt, ModelUsage, ProviderDriver, SessionAdoption, SessionLaunch } from './providers/driver.ts';
 import { providerLimitOf } from './providers/limits.ts';
-import { noTotals } from './session-totals.ts';
+import { noTotals, type SessionTotals } from './session-totals.ts';
 import { classOfChat, classOfStart, InteractiveHold, QUEUE_YIELD_PREFIX, type StartClass } from './admission-queue.ts';
+import type { WakeChatView } from './coordination/wake.ts';
+import type { WakeChatState } from './coordination/wake-policy.ts';
 import { admissionLimitsFrom, readSystemLoad } from './system-load.ts';
 import { PROVIDER_MANIFESTS, ProviderRegistry } from './providers/registry.ts';
 import type { SessionStore } from './sessions.ts';
@@ -313,6 +315,20 @@ interface SavedChat {
  * Each LiveChat is a live conversation: it accepts multiple turns over stdin and, if the
  * process already exited, it is respawned with `--resume` when a new message arrives.
  */
+/**
+ * A fork of another of my devices' chat, from its copy (docs/plans/chats-across-devices.md, D6): the
+ * source is no chat of this manager's, so what a plain fork reads from the source comes from here.
+ */
+export interface ForkFromCopy {
+  /** The new chat's id, chosen by the caller so the row that tracks it exists before the fork */
+  id: string;
+  device: { id: string; name: string };
+  /** The totals the origin last reported: the copy's first result reports them plus its own turn */
+  reported: SessionTotals | null;
+  /** Told once whether the CLI made the copy, or the execution ended before it did */
+  settled: (created: boolean) => void;
+}
+
 export class ChatManager extends EventEmitter {
   /** Working and lately ended chats in memory, the rest retired to their summary and woken from their row (`ChatTable`) */
   private readonly chats = new ChatTable((id) => this.wake(id));
@@ -364,14 +380,13 @@ export class ChatManager extends EventEmitter {
   assistantLaunch: ((marker: ClaudioAssistantMarker) => AssistantChatOptions) | null = null;
   /**
    * Claudio's own server for a process of a chat that is not the assistant, or null when it gets
-   * none: the reads of teammates' copies, decided at every process from its directory and its mode
-   * (docs/plans/collaborators-agent-access.md), and all of Claudio's tools when the person switched
-   * them on for the chat (`claudioMcp`). Core sets it. `mcpConfig` is the file of the servers the chat chose.
+   * none: all of Claudio's tools when the person switched them on for the chat (`claudioMcp`). Core
+   * sets it. `mcpConfig` is the file of the servers the chat chose.
    */
-  agentReadsLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }) => CollabMcpLaunch | null) | null = null;
+  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }) => ChatMcpLaunch | null) | null = null;
   /**
    * The `claudio` server a live process is handed with `mcp_set_servers`: all of Claudio's tools when
-   * `claudio`, else the reads of teammates' copies alone when the chat's scope allows them, else null.
+   * `claudio`, else null.
    * Throws when the server cannot be built here (no API address). Core sets it.
    */
   claudioServer: ((chat: { dir: string; permissionMode: PermissionMode; claudio: boolean } & ClaudioMcpIdentity) => Record<string, unknown> | null) | null = null;
@@ -1397,26 +1412,29 @@ export class ChatManager extends EventEmitter {
    * The copy's id is chosen here and imposed on the CLI (`--session-id` beside `--fork-session`), so
    * the chat exists under its final id from the first instant and no other row can stand for it.
    */
-  fork(sourceId: string, request: ResumeChatRequest & ResolvedTools & Pick<ExecutionExtras, 'handBack' | 'purpose' | 'guards'>, source: AdoptedChat): ChatRuntime {
+  fork(sourceId: string, request: ResumeChatRequest & ResolvedTools & Pick<ExecutionExtras, 'handBack' | 'purpose' | 'guards'>, source: AdoptedChat, copy?: ForkFromCopy): ChatRuntime {
     if (!request.prompt?.trim() && !request.attachments?.length) throw new ChatRefusal('prompt is required');
-    const known = this.chats.get(sourceId);
+    if (copy && this.chats.has(copy.id)) throw new ChatRefusal('a chat with that id exists already', 409);
+    // Another device's chat is nothing of this one's: no mode, account, tools or marker of a local chat may carry over
+    const known = copy ? undefined : this.chats.get(sourceId);
     if (known?.opts.apiPolicy) throw new ChatRefusal('a confined API chat cannot be forked: start a new chat with the policy it needs', 409);
     const driver = known?.driver ?? this.driverFor(request.provider);
     const room = this.admit(request, driver, classOfStart({ purpose: request.purpose }), source.cwd);
     const attachments = this.resolveAttachments(request.attachments);
     const chat = new LiveChat(
-      randomUUID(),
+      copy?.id ?? randomUUID(),
       {
         prompt: request.prompt,
         cwd: source.cwd,
-        name: `${source.name} (fork)`.slice(0, 60),
+        // A continuation goes on under the origin's title: it is the same conversation, carried here
+        name: (copy ? source.name : `${source.name} (fork)`).slice(0, 60),
         ...(source.model ? { model: source.model } : {}),
         // A fork thinks as hard as its source did, unless the request says otherwise
         ...(known?.effort ? { effort: known.effort } : {}),
       },
       {},
       'claudio',
-      { chatId: sourceId, at: now() },
+      { chatId: sourceId, at: now(), ...(copy ? { device: copy.device } : {}) },
       this.chatDefaults(),
       driver,
     );
@@ -1435,8 +1453,38 @@ export class ChatManager extends EventEmitter {
       // The copy's first result reports the source's totals plus its own turn: only the turn is its
       chat.reported = known.reported;
     }
+    // The same for a continuation, from the totals the origin last reported
+    if (copy?.reported) chat.reported = copy.reported;
     this.applyStartOptions(chat, request);
-    return this.begin(chat, request.prompt, attachments, room);
+    const started = this.begin(chat, request.prompt, attachments, room);
+    if (copy) this.watchCopy(chat, copy.settled);
+    return started;
+  }
+
+  /**
+   * Tells a continuation once whether the CLI made its copy: its first `init` (where `forkFrom` is
+   * cleared) says it did; an execution that ended before one says it did not. Either way the staged
+   * source file is no longer needed (spike 1 of docs/plans/chats-across-devices.md).
+   */
+  private watchCopy(chat: LiveChat, settled: (created: boolean) => void): void {
+    let done = false;
+    const finish = (created: boolean): void => {
+      if (done) return;
+      done = true;
+      chat.emitter.off('event', onEvent);
+      this.off('chat-context', onContext);
+      settled(created);
+    };
+    const onEvent = (): void => {
+      if (chat.created) finish(true);
+    };
+    const onContext = (id: string, signal: ContextSignal): void => {
+      if (id === chat.id && signal.kind === 'ended') finish(chat.created);
+    };
+    chat.emitter.on('event', onEvent);
+    this.on('chat-context', onContext);
+    // An init read before the listeners were on (never today: the process answers on a later tick)
+    if (chat.created) finish(true);
   }
 
   /**
@@ -1701,6 +1749,12 @@ export class ChatManager extends EventEmitter {
       const unread = attachments.find((a) => a.kind === 'file' && !known.has(a.path));
       if (unread) throw new ChatStartRefusal(`a confined API chat reads attached files only from its start or a resume: ${unread.name} cannot be read now`, 400);
     }
+    // Another agent's message is only ever a turn of its own (docs/mesh-coordination.md): written into a
+    // running turn it would be absorbed at the next tool result, and held for a replacement it would
+    // start a turn nobody decided on. The wake policy asked first; this holds the line if the chat changed since
+    if (from.source === 'agent' && (this.leaving(chat) || (chat.alive && chat.status !== 'idle'))) {
+      throw new ChatRefusal('the chat is working: a message from another agent waits for it to be idle', 409);
+    }
     const message: SentMessage = { id: messageId ?? randomUUID(), text, attachments, sentAt: now(), source: from.source ?? 'person', ...(from.words !== undefined ? { words: from.words } : {}) };
     // The person has seen the chat since: what was lost before is theirs to have sent again or not
     chat.undelivered = [];
@@ -1722,7 +1776,8 @@ export class ChatManager extends EventEmitter {
       chat.push({ kind: 'message', entry: userEntry(message, message.text) });
       taken = 'held';
     } else if (!chat.alive) {
-      const room = this.admit({}, chat.driver, purpose ? 'other' : classOfChat(chat.origin));
+      // A wake is a worker's start: it gives way to a person waiting for a place, and its refusal holds none
+      const room = this.admit({}, chat.driver, purpose ? 'other' : from.source === 'agent' ? 'worker' : classOfChat(chat.origin));
       chat.purpose = purpose ?? null;
       try {
         this.spawnProcess(chat, message, room);
@@ -1748,6 +1803,53 @@ export class ChatManager extends EventEmitter {
     // limit's own replay of a turn. Housekeeping turns (`purpose`) are not a person's words
     if (message.source === 'person' && !purpose && !this.replaying.has(id)) this.emit('person-message', id);
     return receipt;
+  }
+
+  /**
+   * What the wake policy reads of a chat (docs/mesh-coordination.md), changing nothing: where its
+   * process is, its mode, whether a respawn would find a slot, and the account its turn would run on
+   * with that account's use. Null when the chat is not here.
+   */
+  wakeView(id: string): WakeChatView | null {
+    const chat = this.chats.get(id);
+    if (!chat) return null;
+    const state: WakeChatState = this.leaving(chat) ? 'leaving' : !chat.alive ? 'no-process' : chat.status === 'idle' ? 'idle' : chat.status === 'starting' ? 'starting' : 'busy';
+    const account = this.wakeAccount(chat);
+    const limits = account ? this.accounts?.find(account)?.limits : undefined;
+    return {
+      state,
+      permissionMode: chat.permissionMode,
+      admission: state === 'no-process' ? this.roomForWorker() : { room: true },
+      quota: { account, utilization: limits?.utilization ?? null, out: isOut(limits, Date.now()) },
+    };
+  }
+
+  /**
+   * The account a wake would run on: the live process's, or for a respawn the one {@link chooseAccount}
+   * would take now, worked out without its side effects (no pending switch applied, no move consumed,
+   * nothing announced).
+   */
+  private wakeAccount(chat: LiveChat): string | null {
+    const store = this.accounts;
+    if (!store) return null;
+    if (chat.alive) return chat.account ?? DEFAULT_ID;
+    if (chat.forcedAccount) return chat.forcedAccount;
+    if (chat.pendingAccount) return chat.pendingAccount;
+    if (chat.account !== null && this.onceOn.get(chat) === chat.account) return chat.account;
+    const rule = this.ruleOf(chat, store);
+    const choice = store.pick({ current: chat.account, pinned: chat.opts.account ?? null, ...rule, now: Date.now(), model: askedModel(chat) });
+    return choice.account ?? this.stayOrAllowed(chat, store, rule.policy);
+  }
+
+  /**
+   * Whether a worker's start would be admitted now, asked without taking a slot: no interactive hold
+   * is set and no warm process is ended, whatever the answer.
+   */
+  private roomForWorker(): { room: boolean; reason?: string } {
+    if (this.interactive.active()) return { room: false, reason: `${QUEUE_YIELD_PREFIX}: a chat a person asked for is waiting for a place` };
+    if (this.evictionFor(this.defaults.maxConcurrentRuns) === null) return { room: false, reason: 'every run slot is taken' };
+    const { refusal } = readSystemLoad(this.admission);
+    return refusal ? { room: false, reason: refusal } : { room: true };
   }
 
   /**
@@ -2130,7 +2232,6 @@ export class ChatManager extends EventEmitter {
     const identity = { chatId: chat.id, token: this.procTokens.get(proc) ?? null };
     let entry: Record<string, unknown> | null;
     try {
-      // Off keeps the reads of teammates' copies the chat's scope gives it, as its next process would have
       entry = this.claudioEntry(chat, enabled, identity);
     } catch (err) {
       if (enabled) throw new ChatRefusal(errorMessage(err), 503);
@@ -2467,41 +2568,40 @@ export class ChatManager extends EventEmitter {
   }
 
   /**
-   * Claudio's own server for this process, or null: the reads of teammates' copies when the scope
-   * says so, and all of its tools when the person switched it on for the chat. The assistant has its
-   * own launch, and housekeeping and confined chats get none.
+   * Claudio's own server for this process, or null: all of its tools when the person switched it on
+   * for the chat. The assistant has its own launch, and housekeeping and confined chats get none.
    */
-  private agentReads(chat: LiveChat): CollabMcpLaunch | null {
+  private claudioMcpOf(chat: LiveChat): ChatMcpLaunch | null {
     const { opts } = chat;
-    if (!this.agentReadsLaunch || opts.claudioAssistant || opts.confine || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
+    if (!this.chatMcpLaunch || opts.claudioAssistant || opts.confine || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
     const claudioMcp = opts.toolConfig?.claudioMcp === true;
     try {
-      return this.agentReadsLaunch({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, mcpConfig: opts.mcp?.config ?? null, claudioMcp });
+      return this.chatMcpLaunch({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, mcpConfig: opts.mcp?.config ?? null, claudioMcp });
     } catch (err) {
       // The chat runs without them rather than not at all
       const why = errorMessage(err);
-      chat.push({ kind: 'notice', text: claudioMcp ? `This process starts without Claudio's MCP server: ${why}` : `This process cannot read what teammates share: ${why}` });
+      chat.push({ kind: 'notice', text: `This process starts without Claudio's MCP server: ${why}` });
       return null;
     }
   }
 
   /**
-   * The `--mcp-config` of a process: the servers the chat chose (or Claudio's reads joined to them),
+   * The `--mcp-config` of a process: the servers the chat chose (or Claudio's server joined to them),
    * plus the servers core's callers add (`extraMcpServers`) in one file, since the CLI is given one.
    * Added servers keep the chat's choice as it was: a chat that chose none still loads the servers
    * the CLI finds on its own, so the file only adds to them.
    */
-  private mcpLaunch(chat: LiveChat, reads: CollabMcpLaunch | null): Pick<SessionLaunch, 'mcpConfig' | 'mcpConfigAdds' | 'strictMcpConfig'> {
+  private mcpLaunch(chat: LiveChat, claudio: ChatMcpLaunch | null): Pick<SessionLaunch, 'mcpConfig' | 'mcpConfigAdds' | 'strictMcpConfig'> {
     if (chat.opts.apiPolicy) {
       // Only what core adds, and nothing the CLI would find on its own: a repository's `.mcp.json` included
       const added = chat.opts.extraMcpServers;
       return added && Object.keys(added).length ? { mcpConfig: writeChatExtrasConfigSync(this.config.dataDir, chat.id, added) } : { strictMcpConfig: true };
     }
-    const base = reads ? reads.mcpConfig : (chat.opts.mcp?.config ?? null);
-    const adds = reads ? reads.adds : base === null;
+    const base = claudio ? claudio.mcpConfig : (chat.opts.mcp?.config ?? null);
+    const adds = claudio ? claudio.adds : base === null;
     const extra = chat.opts.extraMcpServers;
     if (!extra || Object.keys(extra).length === 0) return base ? { mcpConfig: base, ...(adds ? { mcpConfigAdds: true } : {}) } : {};
-    const servers = base ? this.baseServers(chat, base, reads !== null) : {};
+    const servers = base ? this.baseServers(chat, base, claudio !== null) : {};
     return { mcpConfig: writeChatExtrasConfigSync(this.config.dataDir, chat.id, { ...servers, ...extra }), ...(adds ? { mcpConfigAdds: true } : {}) };
   }
 
@@ -2509,7 +2609,7 @@ export class ChatManager extends EventEmitter {
    * The servers of the chat's config file, to join the added ones to. A file that is gone or not a
    * config (edited by hand, a disk cleaned up) is no reason to refuse the spawn: the process starts
    * with the added servers only, and the chat says why. `claudios` is Claudio's own file (its server
-   * joined to the chat's choice, `agentReadsLaunch`), which nobody picked and nobody can pick again.
+   * joined to the chat's choice, `chatMcpLaunch`), which nobody picked and nobody can pick again.
    */
   private baseServers(chat: LiveChat, base: string, claudios: boolean): Record<string, Record<string, unknown>> {
     let text: string;
@@ -2550,7 +2650,7 @@ export class ChatManager extends EventEmitter {
   /** What a process of the chat is started from: the driver turns it into a command line. */
   private launchSpec(chat: LiveChat, account: AccountRef | null): SessionLaunch {
     const { opts } = chat;
-    const reads = this.agentReads(chat);
+    const claudio = this.claudioMcpOf(chat);
     return {
       ...(account ? { account } : {}),
       id: chat.id,
@@ -2563,9 +2663,9 @@ export class ChatManager extends EventEmitter {
       ...(opts.model ? { model: opts.model } : {}),
       ...(chat.effort ? { effort: chat.effort } : {}),
       ...this.appendedPrompt(chat),
-      ...(opts.allowedTools || reads ? { allowedTools: [...(opts.allowedTools ?? []), ...(reads?.allowedTools ?? [])] } : {}),
+      ...(opts.allowedTools || claudio ? { allowedTools: [...(opts.allowedTools ?? []), ...(claudio?.allowedTools ?? [])] } : {}),
       ...(opts.disallowedTools ? { disallowedTools: opts.disallowedTools } : {}),
-      ...this.mcpLaunch(chat, reads),
+      ...this.mcpLaunch(chat, claudio),
       // From the policy its `/v1` request declared, on every process of the chat, a resume's too
       ...(!opts.confine && opts.apiAsked?.builtinTools ? { builtinTools: [...opts.apiAsked.builtinTools] } : {}),
       ...(opts.confine ? { confine: opts.confine } : {}),
@@ -3140,6 +3240,8 @@ export class ChatManager extends EventEmitter {
       this.emit('process-closed', chat.account ?? DEFAULT_ID);
       if (!current()) return;
       chat.procClosed = true;
+      // The chat's own process is gone: its claims are released now rather than left to expire
+      this.emit('chat-process-exited', chat.id);
       // Nothing it scheduled can fire any more: each one says so where it would have fired
       for (const fire of chat.scheduled.drain()) this.scheduleEvent(chat, 'dropped', fire);
       if (chat.guardState === 'arming' && !chat.stopRequested) this.guardUnarmed(chat, 'the process ended before the guard started');

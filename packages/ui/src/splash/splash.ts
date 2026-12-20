@@ -1,10 +1,8 @@
 // design-lint-ok-file: the brand kit's own colours and path data; the splash paints before any stylesheet or token has loaded
 /*
- * Claudio's splash: "Eat the code" (docs/plans/splash-eat-the-code.md). It plays in two places:
- *
- * - the desktop shell's first page, while its server starts (`splashHtml()`, a whole document);
- * - the web app and the installed PWA, over the page while the bundle loads and the UI renders
- *   (`splashOverlay()`, which apps/web's build writes into index.html).
+ * Claudio's splash: "Eat the code" (docs/plans/splash-eat-the-code.md). It plays in one place: the
+ * desktop shell's first page, while its server starts (`splashHtml()`, a whole document). The web and
+ * the installed PWA open straight on the app (the owner, 2026-12-20).
  *
  * A single four-second performance. The symbol arrives in the centre and opens its mouth wide in
  * anticipation. The cursor feeds it two bits of code, which it takes in two deliberate bites; a last
@@ -41,7 +39,7 @@ const FADE_SECONDS = 0.3;
  */
 export const SPLASH_HANDOFF_MAX_MS = Math.ceil((SPLASH_INTRO_SECONDS + HOLD_SECONDS + FADE_SECONDS) * 1000) + 500;
 
-/** The element the splash lives in, in both of its forms */
+/** The element the splash lives in */
 export const SPLASH_ID = 'claudio-splash';
 
 // The brand palette (BRAND-GUIDE.md)
@@ -70,23 +68,19 @@ const LOCKUP_WIDTH = 'min(50vw, 860px, 137vh)';
 const BIT = { width: 4.6, height: 7.1, rx: 1.26 };
 
 /** The words the splash carries for screen readers, and for a long wait without motion */
-export interface SplashCopy {
+interface SplashCopy {
   /** Announced while the splash shows ("Starting Claudio…") */
   status: string;
   /** Shown under the still lockup when motion is off and the wait is long ("Starting…") */
   starting: string;
 }
-export type SplashStrings = Record<'en' | 'es', SplashCopy>;
 
 /** The desktop shell's pages are English, like its error page */
-const SHELL_COPY: SplashStrings = {
-  en: { status: 'Starting Claudio…', starting: 'Starting…' },
-  es: { status: 'Starting Claudio…', starting: 'Starting…' },
-};
+const COPY: SplashCopy = { status: 'Starting Claudio…', starting: 'Starting…' };
 
 const LIGHT_VARIABLES = `--splash-bg: ${LIGHT_SURFACE.bg}; --splash-accent: ${ELECTRIC_BLUE}; --splash-name: ${DEEP_SPACE}; --splash-track: ${LIGHT_SURFACE.line}; --splash-light: 0.5; color-scheme: light;`;
 
-/** Everything is scoped to the splash's own element: in the web app it shares the page with the UI */
+/** Everything is scoped to the splash's own element */
 const STYLE = `
   #${SPLASH_ID} { --splash-bg: ${DEEP_SPACE}; --splash-accent: ${CYBER_CYAN}; --splash-name: ${ICE_WHITE}; --splash-track: ${SLATE_NAVY}; --splash-light: 1;
     color-scheme: dark; position: fixed; inset: 0; z-index: 2147483647; overflow: hidden; background: var(--splash-bg);
@@ -163,8 +157,6 @@ declare global {
   interface Window {
     /** Set by the splash's script; absent where no splash was written into the page */
     claudioSplash?: SplashHandle;
-    /** Set before the page's scripts by a harness that must not wait four seconds (the e2e driver) */
-    __claudioNoSplash?: boolean;
   }
 }
 
@@ -176,7 +168,6 @@ type PageNode = {
   getBBox?(): Box;
   remove?(): void;
   textContent: string | null;
-  inert?: boolean;
 };
 type PageWindow = {
   document: { getElementById(id: string): PageNode | null };
@@ -184,15 +175,10 @@ type PageWindow = {
   matchMedia(query: string): { matches: boolean };
   requestAnimationFrame(callback: (now: number) => void): number;
   setTimeout(callback: () => void, ms: number): unknown;
-  localStorage?: { getItem(key: string): string | null };
-  navigator?: { languages?: readonly string[]; language?: string };
-  claudioDesktop?: unknown;
-  __claudioNoSplash?: boolean;
   claudioSplash?: SplashHandle;
 };
 
-type Mode = 'document' | 'overlay';
-type IntroOptions = { mode: Mode; intro: number; hold: number; fade: number; brandC: string; strings: SplashStrings; id: string };
+type IntroOptions = { intro: number; hold: number; fade: number; brandC: string; id: string };
 
 /*
  * The choreography, in seconds. It runs in the page, so it is a function serialised into the splash
@@ -201,46 +187,8 @@ type IntroOptions = { mode: Mode; intro: number; hold: number; fade: number; bra
 function intro(options: IntroOptions, page: PageWindow): void {
   const el = (id: string) => page.document.getElementById(id) as PageNode;
   const splash = el(options.id);
-  const overlay = options.mode === 'overlay';
   const handle: SplashHandle = { handOff: () => Promise.resolve() };
   page.claudioSplash = handle;
-
-  // The app's UI under an overlay stays out of reach (pointer, keyboard, screen reader) until the splash is gone
-  const root = overlay ? page.document.getElementById('root') : null;
-  const finish = () => {
-    if (!overlay) return;
-    splash.remove?.();
-    if (root) root.inert = false;
-  };
-  // The desktop shell already played the intro in its own first page, and a test harness opts out
-  if (overlay && (page.claudioDesktop || page.__claudioNoSplash)) {
-    finish();
-    return;
-  }
-  if (root) root.inert = true;
-
-  const stored = (key: string) => {
-    try {
-      return page.localStorage?.getItem(key) ?? null;
-    } catch {
-      // blocked storage: the defaults
-      return null;
-    }
-  };
-  // The app's own words for the two lines it carries, in the language the app will open in
-  const language = (() => {
-    const chosen = stored('claudio-language');
-    if (chosen === 'en' || chosen === 'es') return chosen;
-    const tags = page.navigator?.languages ?? [page.navigator?.language ?? ''];
-    for (const tag of tags) {
-      const code = String(tag || '').toLowerCase().split(/[-_.@]/)[0];
-      if (code === 'en' || code === 'es') return code;
-    }
-    return 'en';
-  })();
-  const copy = options.strings[language];
-  el('splash-status').textContent = copy.status;
-  el('splash-still').textContent = copy.starting;
 
   const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
   const span = (t: number, from: number, to: number) => clamp((t - from) / (to - from));
@@ -420,13 +368,10 @@ function intro(options: IntroOptions, page: PageWindow): void {
     set(nodes.loaderSeg, { x: 174.5 + 78 * inOutSine(phase) });
   }
 
-  // The preview's controls (docs/design-system/splash/eat-the-code.html); never read in the app,
-  // whose own query strings mean something else
-  const params = overlay ? new URLSearchParams() : new URLSearchParams(page.location.search);
+  // The preview's controls (docs/design-system/splash/eat-the-code.html); the app's page has no query string
+  const params = new URLSearchParams(page.location.search);
   const frozen = params.get('t');
-  // The app's motion level (packages/ui/src/lib/motion.ts): 'subtle' and 'off' stop every animation
-  const motion = overlay ? stored('claudio-motion') : null;
-  const still = page.matchMedia('(prefers-reduced-motion: reduce)').matches || motion === 'subtle' || motion === 'off';
+  const still = page.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let release: (() => void) | undefined;
 
   if (frozen !== null) {
@@ -438,10 +383,6 @@ function intro(options: IntroOptions, page: PageWindow): void {
     // Nothing moves: the finished lockup until the app is ready, then it simply goes
     render(options.intro);
     page.setTimeout(() => (el('splash-still').style.visibility = 'visible'), (options.intro + 0.8) * 1000);
-    handle.handOff = () => {
-      finish();
-      return Promise.resolve();
-    };
     return;
   }
 
@@ -450,7 +391,7 @@ function intro(options: IntroOptions, page: PageWindow): void {
   let fadeFrom: number | undefined;
 
   // The intro always plays to its end: a ready app waits for it, then for a short pause. Asked
-  // twice (React's strict mode runs effects twice), it answers with the same wait
+  // twice, it answers with the same wait
   let handedOff: Promise<void> | undefined;
   handle.handOff = () => (handedOff ??= new Promise<void>((resolve) => (release = resolve)));
 
@@ -467,7 +408,6 @@ function intro(options: IntroOptions, page: PageWindow): void {
       const out = span(clock, fadeFrom, fadeFrom + options.fade);
       splash.style.opacity = String(1 - inOutSine(out));
       if (out >= 1) {
-        finish();
         release?.();
         return;
       }
@@ -482,8 +422,8 @@ function intro(options: IntroOptions, page: PageWindow): void {
   if (theme === 'light' || theme === 'dark') el('preview-root').setAttribute('data-theme', theme);
 }
 
-const script = (mode: Mode, strings: SplashStrings) => {
-  const options: IntroOptions = { mode, intro: SPLASH_INTRO_SECONDS, hold: HOLD_SECONDS, fade: FADE_SECONDS, brandC: BRAND_C, strings, id: SPLASH_ID };
+const script = () => {
+  const options: IntroOptions = { intro: SPLASH_INTRO_SECONDS, hold: HOLD_SECONDS, fade: FADE_SECONDS, brandC: BRAND_C, id: SPLASH_ID };
   // `<` escaped so no string can close the element early. The bundle serialises `intro` as written,
   // but tsx (tests, the preview) keeps names by wrapping functions in its own __name() helper, which
   // the page has to provide
@@ -493,22 +433,6 @@ const script = (mode: Mode, strings: SplashStrings) => {
 /** The desktop shell's first page: the splash as a whole document, always on the dark theme */
 export function splashHtml(): string {
   return `<!doctype html><html lang="en" id="preview-root"><meta charset="utf-8"><title>Claudio</title><style>html, body { margin: 0; height: 100%; background: ${DEEP_SPACE}; }${STYLE}</style><body>
-${markup(SHELL_COPY.en)}
-${script('document', SHELL_COPY)}</body></html>`;
-}
-
-/**
- * The splash as the web app writes it into index.html, after #root and before the bundle: its
- * style, its element and its script, in the language and the theme the app will open in. The app
- * calls `window.claudioSplash.handOff()` once its first screen is on the page.
- */
-export function splashOverlay(strings: SplashStrings): string {
-  const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const safe: SplashStrings = {
-    en: { status: escape(strings.en.status), starting: escape(strings.en.starting) },
-    es: { status: escape(strings.es.status), starting: escape(strings.es.starting) },
-  };
-  return `<style>${STYLE}</style>
-${markup(safe.en)}
-${script('overlay', strings)}`;
+${markup(COPY)}
+${script()}</body></html>`;
 }

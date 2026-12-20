@@ -94,8 +94,7 @@ export function readLanCertificate(dataDir: string): LanCertificate | null {
 }
 
 /**
- * The fingerprint of this server's LAN certificate, for the pairing grant (`ServerLinkGrant.tlsFingerprint`)
- * and the LAN card; null until the listener has made one. Read from the files, so it is the one the
+ * The fingerprint of this server's LAN certificate, for the LAN card; null until the listener has made one. Read from the files, so it is the one the
  * listener serves whichever object asks. Pass the core's data dir; the default is the environment's.
  */
 export function lanCertificateFingerprint(dataDir: string = dataDirFrom()): string | null {

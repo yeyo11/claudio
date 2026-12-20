@@ -22,9 +22,9 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all ten `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 1,986 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 11,714 lines of `packages/shared/src/types.ts` |
-| REST | 48 route files, documented as OpenAPI 3.1 and served at `/docs` |
-| Tests | 758 unit and integration test files, plus 112 browser specs under `e2e/specs/` |
+| Source | 2,088 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 12,986 lines of `packages/shared/src/types.ts` |
+| REST | 56 route files, documented as OpenAPI 3.1 and served at `/docs` |
+| Tests | 793 unit and integration test files, plus 117 browser specs under `e2e/specs/` |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
@@ -140,10 +140,9 @@ chat ([claudio-mcp-server.md](claudio-mcp-server.md#on-demand-in-any-chat)).
 
 From 2026-11-07 to 2026-11-11:
 
-- **Servers** (#99, #105): one Claudio, the hub, drives others through a gateway, each server keeping
-  its own accounts, chats and settings. #99 is the engine (pairing, the gateway, the scope of every
-  request); #105 completed it with the selector, the Servers page, the pairing dialogs, five engine
-  gaps and the e2e specs. It is off by default ([servers.md](servers.md),
+- **Servers** (#99, #105), since removed: one Claudio, the hub, drove others through a gateway. It
+  was off by default until the person's devices over the mesh replaced it
+  ([decisions/remove-servers.md](decisions/remove-servers.md); the record of what was built is
   [plans/claudio-servers.md](plans/claudio-servers.md)).
 - **Remote, passwordless updates** (#100): the desktop updates through a systemd unit and a polkit rule
   instead of a password prompt, a Restart action and a restarting screen, kept asset builds against
@@ -180,12 +179,6 @@ From 2026-11-07 to 2026-11-11:
 - **The headless image.** The review findings of its integration branch are merged (#94). The owner's
   two headless Claudios run `0.12.0-headless` (pinned in the infra repository); moving them to a newer
   tag is a change there.
-- **Servers, what B left** ([plans/claudio-servers.md](plans/claudio-servers.md#left-open-after-b)). The
-  remote-scope status bar, the More card and the Reconnecting spinner were only covered by unit tests,
-  because no paired remote was running during the review; "Needs an update" and a row's **Update** have
-  no e2e, which needs a non-loopback IPv4 address; `useConfirm` focuses the destructive button
-  app-wide, so Enter twice from a row's "⋯" menu removes a server, a change to every confirmation that
-  is its own decision; and the full `ui-check` of `/chats` under load is still to run.
 - **Remote updates, what the follow-up left**
   ([plans/remote-updates.md](plans/remote-updates.md#follow-up-after-the-owners-review-2026-11-09)).
   Nothing of it was run on a real machine (no `.deb` built, no `roundtrip.sh`); Ubuntu 22.04's polkit
@@ -295,7 +288,7 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/terminal-menu-schedules-v1-tools.md`](plans/terminal-menu-schedules-v1-tools.md) | Landed (#84): the terminal's context menu and the phone paste sheet, the dock close, the schedule tools in the MCP and the `/v1` client tools named like Claude Code's |
 | [`plans/start-chat-agent.md`](plans/start-chat-agent.md) | Landed (#96, CLD-3): a chat starts as an agent by name, without widening its permissions |
 | [`plans/remote-updates.md`](plans/remote-updates.md) | Landed (#100): remote, passwordless desktop updates, kept asset builds against stale chunks and the unreachable-server screen; nothing of it was run on a real machine, see its [Outcome](plans/remote-updates.md#6-outcome) |
-| [`plans/claudio-servers.md`](plans/claudio-servers.md) | Landed (#99, the engine; #105, the UI and the gaps): one Claudio drives others through a hub gateway, off by default. What stays open is in [Left open (after B)](plans/claudio-servers.md#left-open-after-b) |
+| [`plans/claudio-servers.md`](plans/claudio-servers.md) | Landed (#99, the engine; #105, the UI and the gaps) and removed on 2026-12-20, replaced by the devices over the mesh: [decisions/remove-servers.md](decisions/remove-servers.md) |
 | [`plans/ci-flaky-tests-2026-11-09.md`](plans/ci-flaky-tests-2026-11-09.md) | Landed with #105: the CI's flaky tests fixed at their causes, two real orchestrator races among them |
 | [`plans/agent-messages.md`](plans/agent-messages.md) | Landed (#106), with the follow-ups #108, #110, #111, #113, #114 and #116: messages between agents, a composer for subagents and Claudio's own messages as notes. See [Outcome](plans/agent-messages.md#outcome) |
 

@@ -25,6 +25,9 @@ const ALGORITHMS: Record<string, { hash: string; options?: Omit<VerifyKeyObjectI
   ES512: { hash: 'sha512', options: { dsaEncoding: 'ieee-p1363' } },
 };
 
+/** Claudio's own actor names and prefixes (`device:`, `server:`, `chat:`, `local`…): never an identity provider's subject */
+const RESERVED_SUBJECT = /^(?:(?:device|server|chat|token|runtime|webhook):|(?:local|desktop|anonymous|webhook|env|claudio)$)/i;
+
 /** Clocks between an issuer and this host are never exactly the same. */
 const SKEW_SECONDS = 60;
 const KEYS_TTL_MS = 10 * 60_000;
@@ -157,6 +160,9 @@ export class OidcVerifier {
     if (claims.exp + SKEW_SECONDS < now) throw new Error('the token has expired');
     if (typeof claims.nbf === 'number' && claims.nbf - SKEW_SECONDS > now) throw new Error('the token is not valid yet');
     if (!claims.sub) throw new Error('the token has no subject');
+    // The subject is the actor as it is: one spelled like Claudio's own actors would pass, in the
+    // audit and in the one-hop and owner rules, for another device, a paired hub or a chat
+    if (RESERVED_SUBJECT.test(claims.sub)) throw new Error("the token's subject is spelled like one of Claudio's own actors");
 
     const data = Buffer.from(`${rawHeader}.${rawPayload}`, 'utf8');
     const signature = Buffer.from(rawSignature, 'base64url');

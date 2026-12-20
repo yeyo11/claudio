@@ -56,6 +56,11 @@ event), `--model` (`sonnet` → `claude-sonnet-5`; a full name is kept), `--perm
 `<repo>/.claude/worktrees/<name>` on a branch `worktree-<name>` (or reuses it) and works there, which
 is the `cwd` of its `init`; outside one it says so on stderr and works in place.
 
+With a transcript kept (below), `--resume <parent> --fork-session` starts the new session's file
+with the parent's lines under the new id, as the CLI's fork does; the parent is read from this
+folder's projects entry, where a continuation from another device stages it, and a `fork` line in
+the log says whether it was found.
+
 **On start:** `{"type":"system","subtype":"init", cwd, model, permissionMode, tools:["Agent","Bash"], mcp_servers:[], claude_code_version, capabilities:["interrupt_receipt_v1","ask_user_question_unanswered_v1"], …}`.
 No transcript is written to the config directory, unless `CLAUDIO_FAKE_CLI_TRANSCRIPT=1` or the
 scripts file has `"@transcript": true` (read when the process starts) and `CLAUDE_CONFIG_DIR` is set:
@@ -317,6 +322,7 @@ With `CLAUDIO_FAKE_CLI_LOG` set, one JSON object per line, each with `at`, `pid`
 | `event` | Fields |
 | --- | --- |
 | `started` | `argv`, `cwd` |
+| `fork` | `from`, `found`, `lines` — `--resume <from> --fork-session` with a transcript kept: whether the parent's file was in this folder's projects entry, and how many of its lines the new file starts with |
 | `stdin` | `text` — every user message, as it arrives |
 | `turn` | `text`, `commands` |
 | `command` | `toolUseId`, `command`, `commandPid` — logged before the `tool_use` is emitted |

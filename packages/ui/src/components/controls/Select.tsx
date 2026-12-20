@@ -48,8 +48,10 @@ export function Select<T extends string>({
   invalid?: boolean;
   'aria-label'?: string;
 }) {
+  // `""` with no such option is "nothing chosen yet": Radix shows the placeholder for its own empty value only
+  const chosen = value === '' && !options.some((option) => option.value === '') ? '' : encode(value);
   return (
-    <RadixSelect.Root value={encode(value)} onValueChange={(v) => onChange(decode(v) as T)} disabled={disabled}>
+    <RadixSelect.Root value={chosen} onValueChange={(v) => onChange(decode(v) as T)} disabled={disabled}>
       <RadixSelect.Trigger id={id} aria-label={ariaLabel} className={`select-trigger ${invalid ? 'is-invalid' : ''} ${className}`}>
         <span className="select-value">
           <RadixSelect.Value placeholder={placeholder} />

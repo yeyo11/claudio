@@ -13,19 +13,67 @@ import { ProjectDecisions } from './ProjectDecisions';
 import { ProjectGeneral } from './ProjectGeneral';
 import { ProjectLessons } from './ProjectLessons';
 import { ProjectTracker } from './ProjectTracker';
-import { SharingSection } from '../project/SharingSection';
 import { ProjectRuleCard } from '../accounts/ProjectRuleCard';
+import { isEnrolled, useMeshStatus } from '../../lib/api/me';
+import { useSharedProject } from '../../lib/api/sharing';
+import { ShareTab } from './sharing/ShareTab';
 
 // The ids double as the dirty keys the tabs register, which is what marks a section as unsaved
 const SECTIONS = ['instructions', 'settings', 'mcp', 'files'] as const;
 
 type SectionId = (typeof SECTIONS)[number];
 
+// General is everything a project has; Compartir only a shared project's (decision 6.4 A)
+const PANES = ['general', 'share'] as const;
+type PaneId = (typeof PANES)[number];
+
 /**
  * A project's settings: Claudio's own first (name, key prefix, modules, board limits), then the
  * Claude Code configuration that lives in the project: CLAUDE.md, settings, MCP servers and files.
  */
 export function ProjectSettings({ project }: { project: Project }) {
+  const { t } = useTranslation(['projects', 'config', 'sharedWork']);
+  const [params, setParams] = useSearchParams();
+  const shared = useSharedProject(project.id, isEnrolled(useMeshStatus().data));
+  const paneGroup = useTabGroup();
+  const pane: PaneId = shared ? (PANES.find((p) => p === params.get('pane')) ?? 'general') : 'general';
+  const guard = useLeaveGuard();
+  // Leaving General unmounts its forms: unsaved edits are asked about, as between its own sections
+  const selectPane = (next: PaneId) =>
+    void guard().then(
+      (ok) =>
+        ok &&
+        setParams(
+          (previous) => {
+            const query = new URLSearchParams(previous);
+            if (next === 'general') query.delete('pane');
+            else query.set('pane', next);
+            return query;
+          },
+          { replace: true },
+        ),
+    );
+  if (!shared) return <GeneralSettings project={project} />;
+  return (
+    <>
+      <div className="shared-panes">
+      <Tabs
+        label={t('sharedWork:settings.panes')}
+        group={paneGroup}
+        value={pane}
+        tabs={PANES.map((p) => ({ id: p, label: t(`sharedWork:settings.${p}`) }))}
+        onChange={selectPane}
+      />
+      </div>
+      <TabPanel className="tab-panel shared-settings-pane" group={paneGroup} tab={pane}>
+        {pane === 'share' ? <ShareTab shared={shared} /> : <GeneralSettings project={project} />}
+      </TabPanel>
+    </>
+  );
+}
+
+/** What every project's settings hold: Claudio's own, then the Claude Code configuration in the project */
+function GeneralSettings({ project }: { project: Project }) {
   const { t } = useTranslation(['projects', 'config']);
   const [params, setParams] = useSearchParams();
   const dirtyKeys = useDirtyKeys();
@@ -55,7 +103,6 @@ export function ProjectSettings({ project }: { project: Project }) {
       <ProjectTracker project={project} />
       <ProjectDecisions project={project} />
       <ProjectLessons project={project} />
-      <SharingSection project={project} />
       <ProjectRuleCard project={project} />
 
       <div className="project-cli-head">

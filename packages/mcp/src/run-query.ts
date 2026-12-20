@@ -22,8 +22,8 @@ const QUERY_KEY = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 /**
  * The routes a program may call: the `GET` routes the read tools declare, and nothing else. Built
- * from them, so the list can hold no write, and the teammates' reads and the chat export, which no
- * read tool calls, are left out.
+ * from them, so the list can hold no write, and the chat export, which no read tool calls, is left
+ * out.
  */
 export function allowedRoutes(reads: readonly Tool[]): string[][] {
   const patterns = new Set<string>();

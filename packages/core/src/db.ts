@@ -4,7 +4,6 @@ import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlit
 import { canaryState, DEFAULT_LEVEL, KINDS, LEVELS, type NotificationKind, type NotificationLevel } from '@claudio/shared';
 import type {
   ChatScheduleEvent,
-  AgentReadEntry,
   AuditEntry,
   AuditFilter,
   HealthSignalAgent,
@@ -14,8 +13,6 @@ import type {
   ChatNoteSource,
   ChatNoteState,
   ChatSessionNote,
-  CollaboratorsKind,
-  CollaboratorsPath,
   CompactionFailure,
   CompactionOrigin,
   CompactionState,
@@ -39,7 +36,6 @@ import type {
   DecisionSubjectKind,
   DecisionUnavailableReason,
   EffectiveEnvironment,
-  EndpointId,
   Execution,
   Orchestration,
   OrchestrationSpec,
@@ -81,8 +77,6 @@ const KEEP_ROTATION_EVENTS = 2_000;
 const KEEP_USAGE_MS = 90 * 24 * 60 * 60 * 1000;
 /** Guard events kept: the newest rows */
 export const KEEP_GUARD_EVENTS = 20_000;
-/** Agents' reads of teammates' copies kept: the newest rows */
-export const KEEP_AGENT_READS = 20_000;
 
 /**
  * Every table that holds rows of one chat by its `chat_id`, beside `executions` (which goes with its
@@ -101,6 +95,7 @@ const CHAT_ROW_TABLES = [
   'openai_chat_prompts',
   'agent_messages',
   'chat_schedule_events',
+  'mesh_inbox',
 ] as const;
 
 /**
@@ -1358,7 +1353,7 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
   `ALTER TABLE assistant_runs ADD COLUMN eval_name TEXT;`,
   // Collaborators (docs/plans/collaborators.md §4.3): the copies of what teammates share, their
   // presence, the joins a member relays and the invite secrets an owner has spent. The roster chain,
-  // links and cursors are a document per group (`collab/groups-store.ts`), not rows
+  // links and cursors were a document per group, not rows
   `CREATE TABLE collab_records (
      owner_id TEXT NOT NULL,
      share_key TEXT NOT NULL,
@@ -1412,7 +1407,7 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      scanned_at TEXT NOT NULL
    );`,
   // The joins an owner denied, kept until the invite would have expired, so the joiner and the
-  // members that held its request can be told (docs/collaborators.md, joins). The owner's row has the
+  // members that held its request can be told (docs/plans/collaborators.md). The owner's row has the
   // secret's hash; a member's has only the tag the joiner asks with
   `CREATE TABLE collab_join_denials (
      group_id TEXT NOT NULL,
@@ -1806,6 +1801,268 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
   // Whether a push is held back while the install's own page is open and in front (docs/push-while-open.md).
   // On for rows from before it: the owner's request, and the page re-registers with its choice anyway.
   `ALTER TABLE push_subscriptions ADD COLUMN skip_while_open INTEGER NOT NULL DEFAULT 1;`,
+  // The memory search index (docs/plans/people-projects-mesh.md §6.3): an FTS5 projection of the
+  // journal, the work items and the memory files, derived and never synced. `memory_index_docs` holds
+  // what each entry was built from (`stamp`) and its FTS rowid, so a pass reindexes only what changed;
+  // `memory_index_meta` holds the index's version. The search service drops and rebuilds the FTS
+  // table when its version differs from the stored one (a tokenizer change, a new column), so this
+  // migration only has to give it a first shape.
+  `CREATE TABLE memory_index_meta (
+     key   TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );
+   CREATE TABLE memory_index_docs (
+     ref       TEXT PRIMARY KEY,
+     doc_rowid INTEGER NOT NULL,
+     source    TEXT NOT NULL,
+     stamp     TEXT NOT NULL
+   );
+   CREATE INDEX memory_index_docs_source ON memory_index_docs (source);
+   CREATE VIRTUAL TABLE memory_index USING fts5(
+     title, body, ref UNINDEXED, level UNINDEXED, kind UNINDEXED, project_id UNINDEXED, label UNINDEXED,
+     path UNINDEXED, item_id UNINDEXED, updated_at UNINDEXED,
+     tokenize = 'porter unicode61 remove_diacritics 2'
+   );`,
+
+  // Collaborators is removed, with no migration of what it held (docs/decisions/remove-collaborators.md):
+  // the copies of teammates' work, their presence, the joins and the agents' reads go with their tables
+  `DROP TABLE IF EXISTS collab_records;
+   DROP TABLE IF EXISTS collab_transcript_lines;
+   DROP TABLE IF EXISTS collab_peers;
+   DROP TABLE IF EXISTS collab_join_requests;
+   DROP TABLE IF EXISTS collab_used_invites;
+   DROP TABLE IF EXISTS collab_join_denials;
+   DROP TABLE IF EXISTS collab_agent_reads;`,
+
+  // Messages from other agents over the mesh (docs/mesh-coordination.md). The inbox holds each one
+  // a chat of this device received, under the id that is also its stdin uuid, so a resend is
+  // recognised and the card reads its sender from here rather than from the text; `woke` rows are
+  // what the daily cap counts. The outbox keeps what this device sent until the recipient's core
+  // acked it as in its inbox, and sends it again on every new session.
+  `CREATE TABLE mesh_inbox (
+     id                 TEXT PRIMARY KEY,
+     chat_id            TEXT NOT NULL,
+     project            TEXT NOT NULL,
+     recipient          TEXT NOT NULL,
+     sender_person      TEXT NOT NULL,
+     sender_person_name TEXT NOT NULL,
+     sender_device      TEXT NOT NULL,
+     sender_device_name TEXT NOT NULL,
+     sender_chat        TEXT NOT NULL,
+     sender_agent       TEXT,
+     text               TEXT NOT NULL,
+     sent_hlc           TEXT NOT NULL,
+     sent_at            TEXT NOT NULL,
+     received_at        TEXT NOT NULL,
+     state              TEXT NOT NULL,
+     reason             TEXT,
+     delivered_at       TEXT,
+     woke               INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX mesh_inbox_chat ON mesh_inbox (chat_id, state);
+   CREATE INDEX mesh_inbox_woken ON mesh_inbox (recipient, delivered_at) WHERE woke = 1;
+   CREATE TABLE mesh_outbox (
+     id           TEXT PRIMARY KEY,
+     recipient    TEXT NOT NULL,
+     message      TEXT NOT NULL,
+     created_at   TEXT NOT NULL,
+     attempts     INTEGER NOT NULL DEFAULT 0,
+     last_sent_at TEXT,
+     acked_at     TEXT
+   );
+   CREATE INDEX mesh_outbox_pending ON mesh_outbox (recipient) WHERE acked_at IS NULL;`,
+  // Shared projects (docs/mesh-shared-projects.md): a shared project's items stay rows of
+  // work_items, kept equal to the projection of its operation log. `shared_items` maps each to the
+  // shared item (the id of its `item.create` op), `shared_comments` each comment to its op, so an
+  // op is written into the rows once and a local row is sent as an op once. Assignees are members'
+  // person ids, and the person columns say which member did something when it was not this
+  // device's person.
+  `ALTER TABLE work_items ADD COLUMN assignees TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE work_item_history ADD COLUMN actor_person TEXT;
+   ALTER TABLE work_item_comments ADD COLUMN author_person TEXT;
+   CREATE TABLE shared_items (
+     mesh_project TEXT NOT NULL,
+     mesh_item    TEXT NOT NULL,
+     item_id      TEXT NOT NULL UNIQUE REFERENCES work_items (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, mesh_item)
+   );
+   CREATE TABLE shared_comments (
+     mesh_project TEXT NOT NULL,
+     op           TEXT NOT NULL,
+     comment_id   TEXT NOT NULL UNIQUE REFERENCES work_item_comments (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, op)
+   );`,
+  // Several assignees (docs/mesh-shared-projects.md, plan §3.1): the single assignee (the person or
+  // a team role, two columns) joins the `assignees` list as its first entry, and the members' person
+  // ids already there become `{kind: 'person', person}` entries, so one list says who an item is
+  // assigned to on every project, shared or not. The two columns go: nothing reads them any more.
+  (db: DatabaseSync): void => {
+    const rows = db.prepare('SELECT id, assignee_kind, assignee_role, assignees FROM work_items').all() as Array<{
+      id: string;
+      assignee_kind: string | null;
+      assignee_role: string | null;
+      assignees: string;
+    }>;
+    const update = db.prepare('UPDATE work_items SET assignees = ? WHERE id = ?');
+    for (const row of rows) {
+      const list: Array<Record<string, string>> = [];
+      if (row.assignee_kind === 'person') list.push({ kind: 'person' });
+      else if (row.assignee_kind === 'role' && row.assignee_role) list.push({ kind: 'role', role: row.assignee_role });
+      let people: unknown = [];
+      try {
+        people = JSON.parse(row.assignees);
+      } catch {
+        people = [];
+      }
+      if (Array.isArray(people)) for (const p of people) if (typeof p === 'string') list.push({ kind: 'person', person: p });
+      if (list.length) update.run(JSON.stringify(list), row.id);
+    }
+    db.exec('ALTER TABLE work_items DROP COLUMN assignee_kind; ALTER TABLE work_items DROP COLUMN assignee_role;');
+  },
+  // Shared projects' milestones and intake (docs/mesh-shared-projects.md). `shared_milestones` maps
+  // each local milestone to its shared one (the id of its `milestone.create` op). `intake_arrivals`
+  // records each item this person was assigned to in a shared project, and what their intake did
+  // with it, so an item arrives once: the row goes when they stop being an assignee.
+  `CREATE TABLE shared_milestones (
+     mesh_project   TEXT NOT NULL,
+     mesh_milestone TEXT NOT NULL,
+     milestone_id   TEXT NOT NULL UNIQUE REFERENCES milestones (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, mesh_milestone)
+   );
+   CREATE TABLE intake_arrivals (
+     item_id    TEXT PRIMARY KEY REFERENCES work_items (id) ON DELETE CASCADE,
+     project_id TEXT NOT NULL,
+     mode       TEXT NOT NULL,
+     outcome    TEXT NOT NULL,
+     detail     TEXT,
+     arrived_at TEXT NOT NULL
+   );`,
+  // Shared project memory (docs/mesh-shared-memory.md): a journal entry's status, a decision's
+  // structure (JSON) and the decision it supersedes, its approvals (JSON) and how many it needs, and the
+  // member who wrote it when it is not this device's person. Every entry written before was binding.
+  // `shared_journal` maps each entry to its shared one (the id of its `entry.create` op).
+  `ALTER TABLE journal_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'approved';
+   ALTER TABLE journal_entries ADD COLUMN decision TEXT;
+   ALTER TABLE journal_entries ADD COLUMN supersedes TEXT;
+   ALTER TABLE journal_entries ADD COLUMN approvals TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE journal_entries ADD COLUMN approvals_needed INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE journal_entries ADD COLUMN author_person TEXT;
+   CREATE INDEX journal_entries_supersedes ON journal_entries (supersedes) WHERE supersedes IS NOT NULL;
+   CREATE TABLE shared_journal (
+     mesh_project TEXT NOT NULL,
+     mesh_entry   TEXT NOT NULL,
+     entry_id     TEXT NOT NULL UNIQUE REFERENCES journal_entries (id) ON DELETE CASCADE,
+     PRIMARY KEY (mesh_project, mesh_entry)
+   );`,
+  // The owner's invites to a shared project (docs/mesh-shared-projects.md), one row per invitee with
+  // the latest ticket's dates: what the pending-invite list reads. The ticket itself is not kept.
+  `CREATE TABLE mesh_invites (
+     mesh_project TEXT NOT NULL,
+     person       TEXT NOT NULL,
+     name         TEXT NOT NULL,
+     role         TEXT NOT NULL,
+     issued_at    TEXT NOT NULL,
+     expires_at   TEXT NOT NULL,
+     revoked_at   TEXT,
+     PRIMARY KEY (mesh_project, person)
+   );`,
+  // Revoked devices the person deleted from the Me page (docs/me-page.md): left out of every device
+  // list this device answers. The signed revocation stays in the person's chain; this hides it here only.
+  `CREATE TABLE mesh_forgotten_devices (
+     device       TEXT PRIMARY KEY,
+     forgotten_at TEXT NOT NULL
+   );`,
+  // The scheduled runs of Update all my devices (docs/mesh-devices.md, "Automatic updates"): one row
+  // per run, the newest 50 kept. `devices` is the per-device answer, read whole and never queried.
+  `CREATE TABLE device_auto_update_runs (
+     id      INTEGER PRIMARY KEY AUTOINCREMENT,
+     at_ms   INTEGER NOT NULL,
+     version TEXT NOT NULL,
+     skipped TEXT,
+     devices TEXT NOT NULL
+   );`,
+  // Who withdrew a proposed memory entry of a shared project, and when (JSON, a journal approval's shape;
+  // NULL unless its status is 'withdrawn'): a copy of what the shared log's projection says.
+  `ALTER TABLE journal_entries ADD COLUMN withdrawal TEXT;`,
+  // What a person snoozed in "For you" (docs/mesh-shared-projects.md): per person, so two people on one
+  // device keep their own; '' stands for a device that has no person yet. A row past `until` is dead and is
+  // pruned when it is next read.
+  `CREATE TABLE for_you_snoozes (
+     person     TEXT NOT NULL,
+     key        TEXT NOT NULL,
+     until      TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (person, key)
+   );`,
+  // The chat card of a message an agent sent (docs/mesh-coordination.md, "Delivery to the sender"):
+  // which chat sent each outbox row, and the id `mesh_send` answered for it, the daemon's own once the
+  // log held it at once, so the transcript's tool call finds its row.
+  `ALTER TABLE mesh_outbox ADD COLUMN chat_id TEXT;
+   ALTER TABLE mesh_outbox ADD COLUMN answered_id TEXT;
+   UPDATE mesh_outbox SET chat_id = json_extract(message, '$.from.chat') WHERE json_valid(message);
+   CREATE INDEX mesh_outbox_chat ON mesh_outbox (chat_id) WHERE chat_id IS NOT NULL;`,
+  // What this device last knew of my other devices' chats and orchestrations, pulled from each one's
+  // manifest, so they stay listed while that device is off (docs/plans/chats-across-devices.md).
+  // `entry` and `summary` are read whole; a copy's progress per file has no table, the file's size is it.
+  // `missing_at` is the first manifest that no longer held the row: it is hidden then, deleted a day later.
+  // `device_pulls` keeps each device's name because a revoked device is in no list any more.
+  // `device_continuations` holds the chats this device continued from a copy (`by_device` is this one)
+  // and those my other devices said they continued, taken from the device that answered; `staged_ino`
+  // and `staged_size` say which file the staging made, so a crash's clean-up never removes another.
+  // `device_copy_files` is the version (size and mtime on the origin) each copied file was completed
+  // against, and that of a rewrite in progress (`.part`): a rewrite of the same size, or shorter, is
+  // fetched again, and a `.part` of another version is never renamed over the copy.
+  `CREATE TABLE device_chats (
+     device      TEXT NOT NULL,
+     chat_id     TEXT NOT NULL,
+     entry       TEXT NOT NULL,
+     updated_at  TEXT NOT NULL,
+     seen_at     TEXT NOT NULL,
+     missing_at  TEXT,
+     copy_state  TEXT NOT NULL,
+     copied_to   TEXT,
+     bytes       INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (device, chat_id)
+   );
+   CREATE INDEX device_chats_recent ON device_chats (updated_at DESC);
+   CREATE TABLE device_orchestrations (
+     device           TEXT NOT NULL,
+     orchestration_id TEXT NOT NULL,
+     summary          TEXT NOT NULL,
+     created_at       TEXT NOT NULL,
+     seen_at          TEXT NOT NULL,
+     missing_at       TEXT,
+     PRIMARY KEY (device, orchestration_id)
+   );
+   CREATE TABLE device_pulls (
+     device    TEXT PRIMARY KEY,
+     name      TEXT NOT NULL,
+     etag      TEXT,
+     pulled_at TEXT,
+     error     TEXT
+   );
+   CREATE TABLE device_continuations (
+     by_device     TEXT NOT NULL,
+     chat_id       TEXT NOT NULL,
+     source_device TEXT NOT NULL,
+     source_chat   TEXT NOT NULL,
+     state         TEXT NOT NULL,
+     staged_path   TEXT,
+     staged_ino    INTEGER,
+     staged_size   INTEGER,
+     at            TEXT NOT NULL,
+     PRIMARY KEY (by_device, chat_id)
+   );
+   CREATE INDEX device_continuations_source ON device_continuations (source_device, source_chat);
+   CREATE TABLE device_copy_files (
+     device     TEXT NOT NULL,
+     path       TEXT NOT NULL,
+     done_size  INTEGER,
+     done_mtime INTEGER,
+     part_size  INTEGER,
+     part_mtime INTEGER,
+     PRIMARY KEY (device, path)
+   );`,
 ];
 
 /**
@@ -1816,7 +2073,9 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
 export const JEV_COST_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes("provider = 'jev' AND cost_usd IS NULL")) + 1;
 /** The version that added the spend ledger and its alerts, for the test that upgrades a database from the one before */
 export const SPEND_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE spend_ledger')) + 1;
-export const WORK_ITEMS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE work_item_counters')) + 1;
+/** The version that added the shared milestones and intake, right after the assignees fold, for the test that upgrades across the fold */
+export const SHARED_MILESTONES_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE shared_milestones')) + 1;
+export const WORK_ITEMS_SCHEMA_VERSION =MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE work_item_counters')) + 1;
 
 /** The version that added the flow's runs, for the test that upgrades a database from the one before */
 export const FLOW_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE flow_runs')) + 1;
@@ -1842,14 +2101,6 @@ export const GUARD_EVENTS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m 
 export function pruneGuardEvents(db: DatabaseSync, keep = KEEP_GUARD_EVENTS): number {
   const result = db
     .prepare('DELETE FROM guard_events WHERE seq <= COALESCE((SELECT seq FROM guard_events ORDER BY seq DESC LIMIT 1 OFFSET ?), -1)')
-    .run(keep);
-  return Number(result.changes);
-}
-
-/** Drops all but the newest `keep` agent reads of teammates' copies; returns how many went. */
-export function pruneAgentReads(db: DatabaseSync, keep = KEEP_AGENT_READS): number {
-  const result = db
-    .prepare('DELETE FROM collab_agent_reads WHERE id <= COALESCE((SELECT id FROM collab_agent_reads ORDER BY id DESC LIMIT 1 OFFSET ?), -1)')
     .run(keep);
   return Number(result.changes);
 }
@@ -1900,10 +2151,11 @@ export const REVIEW_GATE_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m =
 /** The migration that added the lessons tables: a test starts a database from just before it */
 export const LESSONS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE lessons')) + 1;
 export const EVALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE eval_runs')) + 1;
-/** The migration that added the Collaborators tables: a test starts a database from just before it */
-export const COLLAB_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE collab_records')) + 1;
-/** The migration that added the denied joins: a test starts a database from just before it */
-export const COLLAB_DENIALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE collab_join_denials')) + 1;
+/** The migration that dropped the tables of the removed Collaborators: a test starts a database from just before it */
+export const COLLAB_REMOVED_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('DROP TABLE IF EXISTS collab_records')) + 1;
+
+/** The migration that added the mesh inbox and outbox: a test starts a database from just before it */
+export const MESH_INBOX_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE mesh_inbox')) + 1;
 
 /** The migration that keyed the environments by chat: a test starts a database from just before it */
 export const ENVIRONMENTS_BY_CHAT_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE environments_by_chat')) + 1;
@@ -2305,7 +2557,6 @@ export class Db {
     this.pruneAudit();
     pruneWebhookDeliveries(this.db);
     pruneGuardEvents(this.db);
-    pruneAgentReads(this.db);
     this.pruneHistory();
     // A server that stays up for weeks prunes the history daily too; unref'd so it never keeps a process alive
     this.historyPruneTimer = setInterval(() => this.pruneHistory(), 24 * 60 * 60 * 1000);
@@ -4050,469 +4301,4 @@ function decisionWhere(filter: DecisionFilter): { where: string[]; params: SQLIn
   add('at >= ?', filter.since);
   add('at <= ?', filter.until);
   return { where, params };
-}
-
-// ---------- Collaborators ----------
-
-/** A copied record as the receiving side stores it: `json` is the record as the owner served it. */
-export interface CollabRecord {
-  ownerId: EndpointId;
-  shareKey: string;
-  kind: CollaboratorsKind;
-  recordId: string;
-  /** The owner's version of the record (`updatedAt` + id, mtime + sha256, `seq`…), compared on reconcile */
-  version: string;
-  json: string;
-  syncedAt: string;
-}
-
-/** One copy, `(owner, share key)`: what a teammate's install shares under one key. */
-export interface CollabShareRef {
-  ownerId: EndpointId;
-  shareKey: string;
-}
-
-export interface CollabPeer {
-  endpointId: EndpointId;
-  lastSeenAt: string;
-  /** How the last connection travelled; null when it is not known */
-  path: CollaboratorsPath | null;
-}
-
-/** A join held for an owner: relayed by a member, or on the owner's install until a person answers. */
-export interface CollabJoinRequest {
-  groupId: string;
-  fromEndpointId: EndpointId;
-  /** `{secret, name, label, endpointId}` sealed to the owner's key; opaque to everyone else */
-  sealed: string;
-  /** The member that relayed it; null when it came straight to this install */
-  relayedBy: EndpointId | null;
-  /** The invite's expiry as the joiner sent it in the clear, so a relay can drop it; null when unknown */
-  expiresAt: string | null;
-  receivedAt: string;
-  /** When a relaying member handed it to the owner; null until then */
-  forwardedAt: string | null;
-}
-
-/**
- * A join the owner denied. `tag` is `denialTag` of the invite's secret hash (`collab/invite.ts`): what
- * the joiner asks with, so the hash an owner spends invites by never travels. `secretHash` is kept on
- * the owner's install only; `expiresAt` is the invite's, after which the row is pruned.
- */
-export interface CollabJoinDenial {
-  groupId: string;
-  endpointId: EndpointId;
-  tag: string;
-  secretHash: string | null;
-  deniedAt: string;
-  expiresAt: string;
-}
-
-interface CollabDenialRow {
-  group_id: string;
-  endpoint_id: string;
-  tag: string;
-  secret_hash: string | null;
-  denied_at: string;
-  expires_at: string;
-}
-
-const collabDenialOf = (r: CollabDenialRow): CollabJoinDenial => ({
-  groupId: r.group_id,
-  endpointId: r.endpoint_id,
-  tag: r.tag,
-  secretHash: r.secret_hash,
-  deniedAt: r.denied_at,
-  expiresAt: r.expires_at,
-});
-
-interface CollabRecordRow {
-  owner_id: string;
-  share_key: string;
-  kind: string;
-  record_id: string;
-  version: string;
-  json: string;
-  synced_at: string;
-}
-
-interface CollabPeerRow {
-  endpoint_id: string;
-  last_seen_at: string;
-  path: CollaboratorsPath | null;
-}
-
-interface CollabJoinRow {
-  group_id: string;
-  from_endpoint_id: string;
-  sealed: string;
-  relayed_by: string | null;
-  expires_at: string | null;
-  received_at: string;
-  forwarded_at: string | null;
-}
-
-const collabRecordOf = (r: CollabRecordRow): CollabRecord => ({
-  ownerId: r.owner_id,
-  shareKey: r.share_key,
-  kind: r.kind as CollaboratorsKind,
-  recordId: r.record_id,
-  version: r.version,
-  json: r.json,
-  syncedAt: r.synced_at,
-});
-
-interface AgentReadRow {
-  id: number;
-  at: string;
-  chat_id: string;
-  tool: string;
-  owner_id: string;
-  share_key: string;
-  share_id: string;
-  kind: CollaboratorsKind | null;
-  record_ids: string;
-}
-
-function agentReadOf(r: AgentReadRow): AgentReadEntry {
-  let recordIds: string[] = [];
-  try {
-    const parsed = JSON.parse(r.record_ids) as unknown;
-    if (Array.isArray(parsed)) recordIds = parsed.filter((id): id is string => typeof id === 'string');
-  } catch {
-    // A row written by hand that does not parse names no records
-  }
-  return { id: r.id, at: r.at, chatId: r.chat_id, tool: r.tool, owner: r.owner_id, shareKey: r.share_key, shareId: r.share_id, kind: r.kind, recordIds };
-}
-
-const collabPeerOf = (r: CollabPeerRow): CollabPeer => ({ endpointId: r.endpoint_id, lastSeenAt: r.last_seen_at, path: r.path });
-
-const collabJoinOf = (r: CollabJoinRow): CollabJoinRequest => ({
-  groupId: r.group_id,
-  fromEndpointId: r.from_endpoint_id,
-  sealed: r.sealed,
-  relayedBy: r.relayed_by,
-  expiresAt: r.expires_at,
-  receivedAt: r.received_at,
-  forwardedAt: r.forwarded_at,
-});
-
-/**
- * The rows of Collaborators (§4.3), over the shared connection like `work-items.ts`: the copies a
- * receiver keeps, peers' presence, relayed joins and spent invite secrets. Copies are keyed by the
- * owner's endpoint id and share key, never by a local project id, since a share matches a local
- * project only through its key or a manual link, and may match none.
- */
-export class CollabStore {
-  constructor(private readonly sql: DatabaseSync) {}
-
-  // agents' reads
-
-  appendAgentRead(read: Omit<AgentReadEntry, 'id'>): AgentReadEntry {
-    const row = this.sql
-      .prepare('INSERT INTO collab_agent_reads (at, chat_id, tool, owner_id, share_key, share_id, kind, record_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
-      .get(read.at, read.chatId, read.tool, read.owner, read.shareKey, read.shareId, read.kind, JSON.stringify(read.recordIds)) as { id: number };
-    return { id: row.id, ...read, recordIds: [...read.recordIds] };
-  }
-
-  /** Newest first; `since` keeps the rows at or after it, `limit` is at most 1000. */
-  agentReads(filter: { owner?: string; shareId?: string; chatId?: string; since?: string; limit?: number } = {}): AgentReadEntry[] {
-    const where: string[] = [];
-    const params: SQLInputValue[] = [];
-    if (filter.owner !== undefined) {
-      where.push('owner_id = ?');
-      params.push(filter.owner);
-    }
-    if (filter.shareId !== undefined) {
-      where.push('share_id = ?');
-      params.push(filter.shareId);
-    }
-    if (filter.chatId !== undefined) {
-      where.push('chat_id = ?');
-      params.push(filter.chatId);
-    }
-    if (filter.since !== undefined) {
-      where.push('at >= ?');
-      params.push(filter.since);
-    }
-    const limit = Math.min(Math.max(Math.trunc(filter.limit ?? 200), 1), 1000);
-    const rows = this.sql
-      .prepare(`SELECT * FROM collab_agent_reads ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`)
-      .all(...params, limit) as unknown as AgentReadRow[];
-    return rows.map(agentReadOf);
-  }
-
-  /** IMMEDIATE for the same reason as `Db.tx`: a deferred transaction that reads before it writes cannot wait for the lock */
-  private tx<T>(fn: () => T): T {
-    this.sql.exec('BEGIN IMMEDIATE');
-    try {
-      const out = fn();
-      this.sql.exec('COMMIT');
-      return out;
-    } catch (err) {
-      rollback(this.sql);
-      throw err;
-    }
-  }
-
-  // records
-
-  /** Stores a batch of one kind as pulled, replacing what an earlier pull left under the same ids. */
-  upsertRecords(
-    share: CollabShareRef,
-    kind: CollaboratorsKind,
-    records: ReadonlyArray<{ recordId: string; version: string; json: string }>,
-    syncedAt: string,
-  ): void {
-    if (!records.length) return;
-    const upsert = this.sql.prepare(
-      `INSERT INTO collab_records (owner_id, share_key, kind, record_id, version, json, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (owner_id, share_key, kind, record_id) DO UPDATE SET version = excluded.version, json = excluded.json, synced_at = excluded.synced_at`,
-    );
-    this.tx(() => {
-      for (const r of records) upsert.run(share.ownerId, share.shareKey, kind, r.recordId, r.version, r.json, syncedAt);
-    });
-  }
-
-  record(share: CollabShareRef, kind: CollaboratorsKind, recordId: string): CollabRecord | null {
-    const row = this.sql
-      .prepare('SELECT * FROM collab_records WHERE owner_id = ? AND share_key = ? AND kind = ? AND record_id = ?')
-      .get(share.ownerId, share.shareKey, kind, recordId) as CollabRecordRow | undefined;
-    return row ? collabRecordOf(row) : null;
-  }
-
-  records(share: CollabShareRef, kind: CollaboratorsKind): CollabRecord[] {
-    const rows = this.sql
-      .prepare('SELECT * FROM collab_records WHERE owner_id = ? AND share_key = ? AND kind = ? ORDER BY record_id')
-      .all(share.ownerId, share.shareKey, kind) as unknown as CollabRecordRow[];
-    return rows.map(collabRecordOf);
-  }
-
-  /** Every stored id of a kind with its version, for the catalog reconcile to compare with the owner's. */
-  recordVersions(share: CollabShareRef, kind: CollaboratorsKind): Map<string, string> {
-    const rows = this.sql
-      .prepare('SELECT record_id, version FROM collab_records WHERE owner_id = ? AND share_key = ? AND kind = ?')
-      .all(share.ownerId, share.shareKey, kind) as unknown as Array<{ record_id: string; version: string }>;
-    return new Map(rows.map((r) => [r.record_id, r.version]));
-  }
-
-  /** Drops records the owner no longer lists; returns how many went. */
-  deleteRecords(share: CollabShareRef, kind: CollaboratorsKind, recordIds: readonly string[]): number {
-    if (!recordIds.length) return 0;
-    const del = this.sql.prepare('DELETE FROM collab_records WHERE owner_id = ? AND share_key = ? AND kind = ? AND record_id = ?');
-    return this.tx(() => recordIds.reduce((n, id) => n + Number(del.run(share.ownerId, share.shareKey, kind, id).changes), 0));
-  }
-
-  /** How many records of each kind a copy holds; a kind with none is left out. */
-  recordCounts(share: CollabShareRef): Partial<Record<CollaboratorsKind, number>> {
-    const rows = this.sql
-      .prepare('SELECT kind, COUNT(*) AS n FROM collab_records WHERE owner_id = ? AND share_key = ? GROUP BY kind')
-      .all(share.ownerId, share.shareKey) as unknown as Array<{ kind: CollaboratorsKind; n: number }>;
-    return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
-  }
-
-  /** Every copy held, from records or transcripts, so a leave or an unshare can find what to drop. */
-  shares(): CollabShareRef[] {
-    const rows = this.sql
-      .prepare(
-        `SELECT owner_id, share_key FROM collab_records
-         UNION SELECT owner_id, share_key FROM collab_transcript_lines
-         ORDER BY owner_id, share_key`,
-      )
-      .all() as unknown as Array<{ owner_id: string; share_key: string }>;
-    return rows.map((r) => ({ ownerId: r.owner_id, shareKey: r.share_key }));
-  }
-
-  /** Deletes a whole copy, records and transcripts: the owner stopped sharing it, or the group was left. */
-  dropShare(share: CollabShareRef): void {
-    this.tx(() => {
-      this.sql.prepare('DELETE FROM collab_records WHERE owner_id = ? AND share_key = ?').run(share.ownerId, share.shareKey);
-      this.sql.prepare('DELETE FROM collab_transcript_lines WHERE owner_id = ? AND share_key = ?').run(share.ownerId, share.shareKey);
-    });
-  }
-
-  // transcripts
-
-  /**
-   * Appends the lines pulled after the stored offset and returns the next seq. The byte offset is a
-   * cursor in the group document, written after this returns: a crash between the two pulls the same
-   * bytes again, so a caller that knows where those bytes began passes `fromSeq` and they replace
-   * what is held from there instead of being appended twice.
-   */
-  appendTranscriptLines(share: CollabShareRef, sessionId: string, lines: readonly string[], fromSeq?: number): number {
-    const insert = this.sql.prepare('INSERT OR REPLACE INTO collab_transcript_lines (owner_id, share_key, session_id, seq, line) VALUES (?, ?, ?, ?, ?)');
-    return this.tx(() => {
-      if (fromSeq !== undefined) {
-        this.sql
-          .prepare('DELETE FROM collab_transcript_lines WHERE owner_id = ? AND share_key = ? AND session_id = ? AND seq >= ?')
-          .run(share.ownerId, share.shareKey, sessionId, fromSeq);
-      }
-      // Counted after the delete, so a `fromSeq` past the end appends without leaving a gap
-      let next = this.transcriptLineCount(share, sessionId);
-      for (const line of lines) insert.run(share.ownerId, share.shareKey, sessionId, next++, line);
-      return next;
-    });
-  }
-
-  /** Lines oldest first after `after` (a seq, exclusive), at most `limit`. */
-  transcriptLines(share: CollabShareRef, sessionId: string, opts: { after?: number; limit?: number } = {}): Array<{ seq: number; line: string }> {
-    const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 500), 1), 5_000);
-    const rows = this.sql
-      .prepare('SELECT seq, line FROM collab_transcript_lines WHERE owner_id = ? AND share_key = ? AND session_id = ? AND seq > ? ORDER BY seq LIMIT ?')
-      .all(share.ownerId, share.shareKey, sessionId, opts.after ?? -1, limit) as unknown as Array<{ seq: number; line: string }>;
-    return rows.map((r) => ({ seq: r.seq, line: r.line }));
-  }
-
-  /** How many lines are held, which is also the next seq: seqs start at 0 and have no gaps. */
-  transcriptLineCount(share: CollabShareRef, sessionId: string): number {
-    const row = this.sql
-      .prepare('SELECT COALESCE(MAX(seq) + 1, 0) AS n FROM collab_transcript_lines WHERE owner_id = ? AND share_key = ? AND session_id = ?')
-      .get(share.ownerId, share.shareKey, sessionId) as { n: number };
-    return row.n;
-  }
-
-  deleteTranscript(share: CollabShareRef, sessionId: string): void {
-    this.sql.prepare('DELETE FROM collab_transcript_lines WHERE owner_id = ? AND share_key = ? AND session_id = ?').run(share.ownerId, share.shareKey, sessionId);
-  }
-
-  /**
-   * A chat's transcript and its agents' (held as `<chatId>/<agent file>`, `collab/client.ts`): the
-   * chat is no longer shared.
-   */
-  deleteChatTranscripts(share: CollabShareRef, chatId: string): void {
-    const prefix = `${chatId}/`;
-    this.sql
-      .prepare('DELETE FROM collab_transcript_lines WHERE owner_id = ? AND share_key = ? AND (session_id = ? OR substr(session_id, 1, ?) = ?)')
-      .run(share.ownerId, share.shareKey, chatId, prefix.length, prefix);
-  }
-
-  // peers
-
-  /** Records a connection to a peer; a `path` of null keeps the one stored. */
-  seePeer(endpointId: EndpointId, at: string, path: CollaboratorsPath | null): void {
-    this.sql
-      .prepare(
-        `INSERT INTO collab_peers (endpoint_id, last_seen_at, path) VALUES (?, ?, ?)
-         ON CONFLICT (endpoint_id) DO UPDATE SET last_seen_at = excluded.last_seen_at, path = COALESCE(excluded.path, collab_peers.path)`,
-      )
-      .run(endpointId, at, path);
-  }
-
-  peer(endpointId: EndpointId): CollabPeer | null {
-    const row = this.sql.prepare('SELECT * FROM collab_peers WHERE endpoint_id = ?').get(endpointId) as CollabPeerRow | undefined;
-    return row ? collabPeerOf(row) : null;
-  }
-
-  peers(): CollabPeer[] {
-    return (this.sql.prepare('SELECT * FROM collab_peers ORDER BY endpoint_id').all() as unknown as CollabPeerRow[]).map(collabPeerOf);
-  }
-
-  forgetPeer(endpointId: EndpointId): void {
-    this.sql.prepare('DELETE FROM collab_peers WHERE endpoint_id = ?').run(endpointId);
-  }
-
-  // join requests
-
-  /** Holds a join; the same joiner asking again for the same group replaces its earlier request. */
-  putJoinRequest(request: Omit<CollabJoinRequest, 'forwardedAt'>): void {
-    this.sql
-      .prepare(
-        `INSERT OR REPLACE INTO collab_join_requests (group_id, from_endpoint_id, sealed, relayed_by, expires_at, received_at, forwarded_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-      )
-      .run(request.groupId, request.fromEndpointId, request.sealed, request.relayedBy, request.expiresAt, request.receivedAt);
-  }
-
-  joinRequest(groupId: string, fromEndpointId: EndpointId): CollabJoinRequest | null {
-    const row = this.sql.prepare('SELECT * FROM collab_join_requests WHERE group_id = ? AND from_endpoint_id = ?').get(groupId, fromEndpointId) as
-      | CollabJoinRow
-      | undefined;
-    return row ? collabJoinOf(row) : null;
-  }
-
-  /** Oldest first; `pending` keeps those not forwarded yet, which is what a relay still has to deliver. */
-  joinRequests(opts: { groupId?: string; pending?: boolean } = {}): CollabJoinRequest[] {
-    const where: string[] = [];
-    const params: SQLInputValue[] = [];
-    if (opts.groupId !== undefined) {
-      where.push('group_id = ?');
-      params.push(opts.groupId);
-    }
-    if (opts.pending) where.push('forwarded_at IS NULL');
-    const rows = this.sql
-      .prepare(`SELECT * FROM collab_join_requests ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY received_at, from_endpoint_id`)
-      .all(...params) as unknown as CollabJoinRow[];
-    return rows.map(collabJoinOf);
-  }
-
-  markJoinForwarded(groupId: string, fromEndpointId: EndpointId, at: string): void {
-    this.sql.prepare('UPDATE collab_join_requests SET forwarded_at = ? WHERE group_id = ? AND from_endpoint_id = ?').run(at, groupId, fromEndpointId);
-  }
-
-  deleteJoinRequest(groupId: string, fromEndpointId: EndpointId): void {
-    this.sql.prepare('DELETE FROM collab_join_requests WHERE group_id = ? AND from_endpoint_id = ?').run(groupId, fromEndpointId);
-  }
-
-  /** Drops the requests already forwarded and those whose invite expired by `now`; returns how many went. */
-  pruneJoinRequests(now: string): number {
-    const result = this.sql.prepare('DELETE FROM collab_join_requests WHERE forwarded_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= ?)').run(now);
-    return Number(result.changes);
-  }
-
-  // used invites
-
-  /**
-   * Spends an invite secret: true the first time, false when it was already spent. The insert is what
-   * decides, so two joins racing with one secret cannot both get true, in one process or in two.
-   */
-  useInvite(groupId: string, secretHash: string, at: string): boolean {
-    const result = this.sql.prepare('INSERT OR IGNORE INTO collab_used_invites (group_id, secret_hash, used_at) VALUES (?, ?, ?)').run(groupId, secretHash, at);
-    return Number(result.changes) === 1;
-  }
-
-  isInviteUsed(groupId: string, secretHash: string): boolean {
-    return this.sql.prepare('SELECT 1 FROM collab_used_invites WHERE group_id = ? AND secret_hash = ?').get(groupId, secretHash) !== undefined;
-  }
-
-  // denied joins
-
-  /** Records a denial; the same joiner denied again with the same invite only refreshes it. */
-  putJoinDenial(denial: CollabJoinDenial): void {
-    this.sql
-      .prepare(
-        `INSERT INTO collab_join_denials (group_id, endpoint_id, tag, secret_hash, denied_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (group_id, endpoint_id, tag) DO UPDATE SET secret_hash = COALESCE(excluded.secret_hash, secret_hash), denied_at = excluded.denied_at, expires_at = excluded.expires_at`,
-      )
-      .run(denial.groupId, denial.endpointId, denial.tag, denial.secretHash, denial.deniedAt, denial.expiresAt);
-  }
-
-  /** The denial of this joiner's request with the invite `tag` names, while that invite is still valid at `now`. */
-  joinDenial(groupId: string, endpointId: EndpointId, tag: string, now: string): CollabJoinDenial | null {
-    const row = this.sql
-      .prepare('SELECT * FROM collab_join_denials WHERE group_id = ? AND endpoint_id = ? AND tag = ? AND expires_at > ?')
-      .get(groupId, endpointId, tag, now) as CollabDenialRow | undefined;
-    return row ? collabDenialOf(row) : null;
-  }
-
-  /** Every denial of a group still within its invite's validity, oldest first. */
-  joinDenials(groupId: string, now: string): CollabJoinDenial[] {
-    const rows = this.sql
-      .prepare('SELECT * FROM collab_join_denials WHERE group_id = ? AND expires_at > ? ORDER BY denied_at, endpoint_id')
-      .all(groupId, now) as unknown as CollabDenialRow[];
-    return rows.map(collabDenialOf);
-  }
-
-  /** Forgets the denials whose invite has expired by `now`: nobody can ask with it any more. */
-  pruneJoinDenials(now: string): number {
-    return Number(this.sql.prepare('DELETE FROM collab_join_denials WHERE expires_at <= ?').run(now).changes);
-  }
-
-  /** Forgets the rows of a group this install left: its relayed joins, denials and spent secrets. */
-  dropGroup(groupId: string): void {
-    this.tx(() => {
-      this.sql.prepare('DELETE FROM collab_join_requests WHERE group_id = ?').run(groupId);
-      this.sql.prepare('DELETE FROM collab_join_denials WHERE group_id = ?').run(groupId);
-      this.sql.prepare('DELETE FROM collab_used_invites WHERE group_id = ?').run(groupId);
-    });
-  }
 }

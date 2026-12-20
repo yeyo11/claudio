@@ -653,12 +653,10 @@
       "access": "Access",
       "hosts": "Allowed hosts",
       "remote": "Remote access",
-      "servers": "Servers",
       "secrets": "Secrets",
       "guards": "Guards",
       "terminal": "Terminal",
       "audit": "Audit log",
-      "agent-reads": "Agent reads",
       "machine": "Machine"
     },
     "details": {
@@ -678,7 +676,6 @@
       "tool-presets": "Tool presets",
       "history": "Every decision",
       "audit": "Audit log",
-      "agent-reads": "Agent reads",
       "machine": "Machine"
     },
     "rows": {
@@ -834,9 +831,6 @@
       "audit": {
         "log": "Audit log"
       },
-      "agent-reads": {
-        "log": "What agents read"
-      },
       "machine": {
         "history": "Memory, pressure and chats over time"
       },
@@ -844,9 +838,6 @@
         "enabled": "Local network",
         "port": "Local network port",
         "bind": "Local network interfaces"
-      },
-      "servers": {
-        "enabled": "Use servers"
       }
     },
     "keywords": {
@@ -1041,10 +1032,6 @@
         "section": "writes requests history",
         "log": "requests filter"
       },
-      "agent-reads": {
-        "section": "collaborators shared",
-        "log": "collaborators shared"
-      },
       "machine": {
         "section": "memory pressure load cpu chats rss resources server",
         "history": "memory pressure load cpu chats history charts"
@@ -1053,10 +1040,6 @@
         "enabled": "lan wifi network home listen phone",
         "port": "lan wifi network 8791",
         "bind": "lan wifi network interface address ip"
-      },
-      "servers": {
-        "section": "servers remote claudio hub pair other machines",
-        "enabled": "servers switch remote pairing hub"
       }
     },
     "consequences": {
@@ -2011,7 +1994,7 @@
     },
     "fingerprint": {
       "label": "Certificate fingerprint",
-      "hint": "What a browser shows in its certificate warning, and what another Claudio asks you to compare when it pairs with a token.",
+      "hint": "What a browser shows in its certificate warning: compare it before you accept the certificate.",
       "copy": "Copy the fingerprint"
     },
     "saveFailed": "Could not save the local network setting",
@@ -2145,16 +2128,5 @@
     "colCpu": "CPU time",
     "untitled": "Untitled chat",
     "mb": "{{mb}} MB"
-  },
-  "servers": {
-    "title": "Servers",
-    "switch": "Use servers",
-    "open": "Manage servers",
-    "toast": {
-      "on": "Servers on",
-      "off": "Servers off. Your list is kept.",
-      "saveFailed": "Could not change Servers"
-    },
-    "hint": "Off disconnects every server and keeps the list."
   }
 }

@@ -40,10 +40,10 @@
  *      the empty Team screen's "Ask for a proposal"
  *    - `suggestion`: what every suggestion run draws the same way (components/assistant/run.tsx):
  *      its facts, what it read, its live head, a proposed work item's line
+ *    - `devices`: the device switcher, the pages of another device, the lists across devices, the
+ *      bell's other devices and Update all my devices (components/devices/*, docs/devices-ui.md)
  *    - `schedules`: the Schedules page and its form (pages/Schedules, pages/schedules/*)
  *    - `usage`: the Usage page (pages/Usage)
- *    - `collaborators`: the Collaborators page (pages/Collaborators, pages/collaborators/*), and under
- *      `shared.*` and `sharing.*` a project's Shared tab and its Sharing section
  *    - `work`: what is left of the pages the chats redesign removed (Dashboard, Agents, Sessions…)
  *    - `server`: sentences the server writes with a stable code (health signals, connector steps),
  *      keyed by that code and read through lib/server-strings, never with `t` directly

@@ -25,6 +25,7 @@ import '../notifications.css';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
+import { useOtherDevicesWaiting } from './devices/OtherDevicesWaiting';
 
 // The panel (list, preferences, motion) loads on the first click; the shell only carries the bell
 const NotificationPanel = lazy(() => import('./NotificationPanel').then((m) => ({ default: m.NotificationPanel })));
@@ -32,8 +33,10 @@ const NotificationPanel = lazy(() => import('./NotificationPanel').then((m) => (
 /** Bell with the unread count. Opens the notification panel under it. */
 export function NotificationBell() {
   const items = useNotifications();
-  const unread = unreadCount(items);
-  const urgent = hasUrgent(items);
+  // What waits on the person's other devices counts too (decision 3.4 A): the bell is theirs, not this machine's
+  const others = useOtherDevicesWaiting();
+  const unread = unreadCount(items) + others.length;
+  const urgent = hasUrgent(items) || others.length > 0;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -63,7 +66,7 @@ export function NotificationBell() {
       </Tooltip>
       {open && (
         <Suspense fallback={null}>
-          <NotificationPanel id={panelId} anchor={button} onClose={() => setOpen(false)} />
+          <NotificationPanel id={panelId} anchor={button} others={others} onClose={() => setOpen(false)} />
         </Suspense>
       )}
     </>

@@ -364,5 +364,35 @@
     "cancelFailed": "Could not cancel it: {{error}}",
     "show": "Show the scheduled turns",
     "hide": "Hide the scheduled turns"
+  },
+  "mesh": {
+    "claim": {
+      "someone": "Someone",
+      "holds": "<who>{{person}}</who> holds the claim",
+      "holdsOf": "<who>{{person}}</who> holds the claim on <key>{{key}}</key>",
+      "yours": "<who>Another chat of yours</who> holds the claim",
+      "yoursOf": "<who>Another chat of yours</who> holds the claim on <key>{{key}}</key>",
+      "holdMany": "<who>{{people}}</who> hold the claim",
+      "holdManyOf": "<who>{{people}}</who> hold the claim on <key>{{key}}</key>",
+      "yourChat": "another chat of yours"
+    },
+    "waiting": {
+      "title": "Messages waiting",
+      "count_one": "{{n}} message waits",
+      "count_other": "{{n}} messages wait",
+      "see": "See",
+      "show": "Show the messages waiting",
+      "hide": "Hide the messages waiting",
+      "agentOf": "{{agent}} of {{person}}",
+      "rule": "They do not wake your agent until your wake rule allows it.",
+      "change": "Change who wakes my agents",
+      "rowLabel_one": "{{n}} message from another agent waits",
+      "rowLabel_other": "{{n}} messages from other agents wait",
+      "hideWord": "Hide",
+      "more": "Show all",
+      "less": "Show less",
+      "rowWord_one": "waiting",
+      "rowWord_other": "waiting"
+    }
   }
 }

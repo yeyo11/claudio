@@ -2,11 +2,11 @@
   "tabs": {
     "summary": "Overview",
     "board": "Board",
+    "people": "People",
     "team": "Team",
     "settings": "Settings",
     "documents": "Documents",
     "memory": "Memory",
-    "shared": "Shared",
     "resources": "Resources",
     "worktrees": "Worktrees"
   },
@@ -92,6 +92,10 @@
     "widgetFailed": "The {{title}} widget could not be shown"
   },
   "widgets": {
+    "forYou": {
+      "title": "For you",
+      "about": "What waits for you across every project: decisions, reviews, mentions and what is assigned to you."
+    },
     "kpis": {
       "title": "Figures",
       "about": "The day in figures: agents working, answers waiting and what today has cost."
@@ -255,7 +259,7 @@
     "working_other": "{{n}} agents working in {{where}}.",
     "nothingWorking": "No agent is working right now.",
     "waitingNone": "No permission or question pending.",
-    "waitingSome": "What waits for you is at the top of In progress.",
+    "waitingSome": "What waits for you is in For you and at the top of In progress.",
     "newOrchestration": "New orchestration",
     "newChat": "New chat"
   },
@@ -339,12 +343,15 @@
       "decision": "Decision: {{text}}",
       "memory": "Memory: “{{text}}”",
       "approvedDone": "you approved the move to Done",
+      "approvedDoneNamed": "approved the move to Done",
+      "approvedDoneBy": "{{name}} approved the move to Done",
       "closedBy": "moved to Done",
       "agent": "An agent",
       "byYou": "written by you",
       "you": "You",
       "fromItem": "from {{key}}",
       "approvedByYou": "approved by you",
+      "approvedByName": "approved by {{name}}",
       "kind": {
         "closed": "Task closed",
         "decision": "Decision",

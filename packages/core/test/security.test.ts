@@ -120,6 +120,23 @@ test("the desktop app's secret names its tray, only from this machine, and never
   assert.equal(await new AuthStore(config, {}).actorFor(secret, true), null);
 });
 
+test("a hub's token an older version kept for Servers no longer opens anything, and leaves the disk on the next write", async () => {
+  const config = tempConfig();
+  const store = new AuthStore(config, {});
+  await store.setToken();
+  await store.update({ mode: 'token' });
+  const file = join(config.dataDir, 'auth.json');
+  const hub = 'a-hub-token-a-paired-claudio-held';
+  const serverTokens = [{ id: 'hub1', name: 'Desk', hubInstanceId: 'hub-1', tokenHash: createHash('sha256').update(hub).digest('hex'), createdAt: '2026-11-08T00:00:00Z', lastUsedAt: null }];
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), serverTokens }));
+
+  const reopened = new AuthStore(config, {});
+  assert.equal(await reopened.actorFor(hub), null);
+  assert.equal(reopened.isOwnSecret(hub), false);
+  await reopened.update({ readOnly: false });
+  assert.equal('serverTokens' in JSON.parse(readFileSync(file, 'utf8')), false);
+});
+
 test("the desktop app's secret also opens an OIDC wrapper without a call to the issuer", async () => {
   const secret = 'a-per-launch-secret-of-32-random-bytes';
   const store = new AuthStore(tempConfig(), { CLAUDIO_DESKTOP_TOKEN: secret });
@@ -338,6 +355,18 @@ test('an OIDC token is accepted only when its signature, audience and expiry all
   // `none` is not an algorithm anyone accepts
   const unsigned = `${Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url')}.${Buffer.from(JSON.stringify(good)).toString('base64url')}.`;
   await assert.rejects(verifier.verify(unsigned, config), /not a signed JWT|unsupported algorithm/);
+});
+
+test("an OIDC subject spelled like one of Claudio's own actors is refused, so it never passes for another device, a hub or a chat", async (t) => {
+  const issuer = await startIssuer();
+  t.after(() => issuer.close());
+  const config: OidcConfig = { issuer: issuer.url, audience: 'claudio', clientId: '' };
+  const verifier = new OidcVerifier();
+  const now = Math.floor(Date.now() / 1000);
+  for (const sub of [`device:${'a'.repeat(64)}`, 'server:abc', 'chat:123', 'token:1', 'DEVICE:x', 'local', 'desktop', 'anonymous', 'webhook']) {
+    await assert.rejects(verifier.verify(issuer.jwt({ iss: issuer.url, aud: 'claudio', sub, exp: now + 600 }), config), /spelled like one of Claudio's own actors/, sub);
+  }
+  assert.equal(await verifier.verify(issuer.jwt({ iss: issuer.url, aud: 'claudio', sub: 'devices-team@example.test', exp: now + 600 }), config), 'devices-team@example.test');
 });
 
 test('a configured client id rejects a token issued to another client', async (t) => {

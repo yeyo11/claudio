@@ -41,12 +41,12 @@ async function stopAndSettle(id: string): Promise<void> {
 }
 
 /** Calls a tool and holds every request it made to the route table; `ok` says whether the call must succeed */
-async function write(name: string, args: Record<string, unknown>, ok = true): Promise<{ isError: boolean; text: string; json: unknown }> {
-  const from = s.seen.length;
-  const out = await s.call(name, args);
+async function write(name: string, args: Record<string, unknown>, ok = true, on: Seeded = s): Promise<{ isError: boolean; text: string; json: unknown }> {
+  const from = on.seen.length;
+  const out = await on.call(name, args);
   const tool = [...WRITE_TOOLS, ...OWNER_TOOLS].find((t) => t.name === name);
   assert.ok(tool, name);
-  const made = s.seen.slice(from);
+  const made = on.seen.slice(from);
   assert.ok(made.length > 0, `${name} made no request: ${out.text}`);
   for (const request of made) {
     const label = `${name}: ${request.method} ${request.url}`;
@@ -289,6 +289,26 @@ test('the check catches a tool that calls a route the API does not have', async 
   // A handler's own 404 is a route that exists
   await injectFetch(s.app, seen)('http://wrapper.test/api/orchestrations/nope', { method: 'GET', headers: {}, signal: AbortSignal.timeout(5_000) });
   assert.deepEqual([seen[1]?.status, seen[1]?.routed], [404, true]);
+});
+
+test("the mesh tools reach their routes for the chat the server runs in, and only that chat's", async () => {
+  // A server started for a chat this wrapper does not hold: each route is reached and answers 404
+  const m = await seed({ chatId: 'chat-mesh' });
+  try {
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ['mesh_claim', { branch: 'feat/x' }],
+      ['mesh_release', {}],
+      ['mesh_send', { to: 'a'.repeat(64), text: 'hi' }],
+      ['mesh_post', { text: 'hi' }],
+    ];
+    for (const [name, args] of calls) {
+      const out = await write(name, args, false, m);
+      assert.match(out.text, /failed: 404/, name);
+      assert.ok(m.seen.at(-1)?.url.includes('/chats/chat-mesh/mesh/'), name);
+    }
+  } finally {
+    await m.close();
+  }
 });
 
 test('every write tool was driven against the real API', () => {

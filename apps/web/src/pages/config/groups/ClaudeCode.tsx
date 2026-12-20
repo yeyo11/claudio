@@ -7,6 +7,7 @@ import { detailLabel, sectionLabel, settingsHref } from '../settingsGroups';
 import { Overridden } from '../SettingChange';
 import { SignInSection } from '../SignInSection';
 import { SettingsDetailRow, SettingsSection, type GroupScreenProps } from './Section';
+import { useHubOnlyHidden } from '../../../lib/server-scope';
 
 // The user scope is the empty one: no project id means the account's own files
 const USER_SCOPE: Scope = {};
@@ -18,13 +19,17 @@ const USER_SCOPE: Scope = {};
  */
 export function ClaudeCode({ detail }: GroupScreenProps<'claude-code'>) {
   const { t } = useTranslation(['config']);
+  // Another device's Claude credentials are written on that device only (decision 2.5 A)
+  const hideSignIn = useHubOnlyHidden('/settings/claude-code#sign-in');
   if (detail === 'behaviour') return <SettingsTab scope={USER_SCOPE} scopeKey="user" filesHref={settingsHref('claude-code', { detail: 'files' })} />;
   if (detail === 'files') return <FilesTab scope={USER_SCOPE} />;
   return (
     <div className="settings-group">
-      <SettingsSection id="sign-in" title={t(sectionLabel('sign-in'))}>
-        <SignInSection />
-      </SettingsSection>
+      {!hideSignIn && (
+        <SettingsSection id="sign-in" title={t(sectionLabel('sign-in'))}>
+          <SignInSection />
+        </SettingsSection>
+      )}
       {/* Projects override the provider's limits as a whole: the section says so on its head line (plan D7) */}
       <SettingsSection id="provider" title={t(sectionLabel('provider'))} aside={<Overridden id="provider.limits" bare />}>
         <ProvidersTab />

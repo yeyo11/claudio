@@ -245,7 +245,7 @@ MEDIA_KEEP=1 pnpm media    # keep the sandbox (/tmp/claudio-demo) and the tour's
 | File | What it is |
 |---|---|
 | `tour.gif`, `chat-streaming.gif`, `orchestration.gif` | 800 px wide, under 3 MB each, dark theme; only live things move |
-| `home.png`, `chat.png`, `changes.png`, `orchestration.png`, `accounts.png`, `schedules.png`, `collaborators.png` | 1280 × 800, dark |
+| `home.png`, `chat.png`, `changes.png`, `orchestration.png`, `accounts.png`, `schedules.png` | 1280 × 800, dark |
 | `chat-mobile.png` | 390 × 844, the phone layout |
 | `home-light.png` | the one light-theme still |
 | `social-preview.png` | 1280 × 640, built by Chrome from an HTML page the script writes out of `tokens.css`, the logo and `home.png` (so run `stills` first) |
