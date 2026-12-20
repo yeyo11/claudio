@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Orchestration } from '@claudio/shared';
 import { Core } from '../src/index.ts';
 import { signInDefault, tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // A task retried in the same chat chooses its account again (R4), and a limit hit by the retried
 // turn moves it to another account instead of ending the task failed (R5). The fake Claude fails
@@ -51,7 +52,7 @@ async function rig() {
     alpha: alpha.id,
     alphaDir: core.accounts.ref(alpha.id).dir,
     defaultDir: config.configDir,
-    dirs: (): (string | null)[] => (existsSync(spawns) ? readFileSync(spawns, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { dir: string | null }).dir) : []),
+    dirs: (): (string | null)[] => jsonLog<{ dir: string | null }>(spawns).map((l) => l.dir),
     close: () => {
       core.shutdown();
       for (const [name, value] of [['CLAUDE_CONFIG_DIR', saved.dir], ['FAKE_CLAUDE_ACCOUNTS', saved.spawns], ['FAKE_CLAUDE_LIMITED_DIRS', saved.limited]] as const) {

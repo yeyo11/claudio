@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -10,6 +10,7 @@ import { Db } from '../src/db.ts';
 import { EventBus, type ClaudioEventInput } from '../src/events.ts';
 import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
 import { tempConfig } from './helpers.ts';
+import { jsonLog } from './fixtures/json-log.ts';
 
 // Switching a chat's account on demand: at once when the chat is idle, queued while a turn runs, and
 // the next execution carries the new account's variables and none of the old one's.
@@ -57,7 +58,7 @@ async function rig(opts: { lite?: (ids: Record<string, string>) => string[] } = 
     /** A prompt whose turn works until `release()`: the switch's own awaits (the model lists it reads) can outlast any fixed nap. */
     held: `FAKE-WAIT-FOR ${join(config.dataDir, 'release-turn')}`,
     release: () => writeFileSync(join(config.dataDir, 'release-turn'), ''),
-    spawns: (): Spawn[] => (existsSync(spawns) ? readFileSync(spawns, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Spawn) : []),
+    spawns: (): Spawn[] => jsonLog<Spawn>(spawns),
     close: () => {
       chats.stopAll();
       db.close();
