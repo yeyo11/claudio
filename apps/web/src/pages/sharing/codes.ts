@@ -139,6 +139,7 @@ const KNOWN = [
   'bad-request',
   'not-shared',
   'unread',
+  'unmeetable-rule',
 ] as const;
 type Known = (typeof KNOWN)[number];
 const isKnown = (code: string): code is Known => (KNOWN as readonly string[]).includes(code);

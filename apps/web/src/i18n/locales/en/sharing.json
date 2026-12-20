@@ -212,6 +212,7 @@
     "mesh-timeout": "Your devices took too long to answer: nothing changed. Try again in a moment.",
     "bad-request": "Something in the request was not valid: nothing changed.",
     "fallback": "That did not work and nothing changed: try again in a moment.",
-    "from-agent": "Only you sign this with your personal key, never an agent: nothing changed. Do it yourself in Claudio."
+    "from-agent": "Only you sign this with your personal key, never an agent: nothing changed. Do it yourself in Claudio.",
+    "unmeetable-rule": "The rule asks for more approvals than people who may approve: no decision would ever be approved."
   }
 }

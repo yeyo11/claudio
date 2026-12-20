@@ -212,6 +212,7 @@
     "mesh-timeout": "Tus dispositivos han tardado demasiado en responder: no ha cambiado nada. Vuelve a intentarlo en un momento.",
     "bad-request": "Algo de la petición no era válido: no ha cambiado nada.",
     "fallback": "No ha funcionado y no ha cambiado nada: vuelve a intentarlo en un momento.",
-    "from-agent": "Esto solo lo firmas tú con tu clave personal, nunca un agente: no ha cambiado nada. Hazlo tú en Claudio."
+    "from-agent": "Esto solo lo firmas tú con tu clave personal, nunca un agente: no ha cambiado nada. Hazlo tú en Claudio.",
+    "unmeetable-rule": "La regla pide más aprobaciones que personas que pueden aprobar: ninguna decisión llegaría a aprobarse."
   }
 }
