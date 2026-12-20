@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-20T21:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -382,7 +382,7 @@ What held, checked and left as it is:
   sender is no member at decision time, and one from a revoked device of the person's own.
 - **Prompt injection.** The only path that hands another member's words to the CLI as a message is
   the wake envelope (`meshEnvelope`): a header in Claudio's voice, the text as JSON in a fence
-  longer than any run of backticks in it, and every `@` in the text and in the names written `@`
+  longer than any run of backticks in it, and every `@` in the text and in the names written `\u0040`
   (docs/decisions/escape-at-mentions.md). Other members' titles, descriptions, checklists and
   comments become rows and reach prompts through the paths that already frame and escape them.
   Notices (a claim lost or refused) go to the page, never to the CLI. `mesh_inbox` returns the text
