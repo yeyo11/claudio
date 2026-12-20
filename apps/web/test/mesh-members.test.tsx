@@ -122,7 +122,7 @@ test('a viewer and a removed member are told why they change nothing', async () 
 
 test('a rule that asks for more approvals than people who approve says nothing would ever bind', async () => {
   assert.match(await tab(status(), [shared()], 3), /Only 2 people can approve/);
-  assert.ok(!(await tab(status(), [shared()], 2)).includes('people can approve, so'));
+  assert.ok(!(await tab(status(), [shared()], 2)).includes('people can approve:'));
 });
 
 test('the approvals needed stop at the people who may approve, and an unmeetable rule cannot be saved', async () => {
@@ -130,7 +130,7 @@ test('the approvals needed stop at the people who may approve, and an unmeetable
   const stepper = (html: string) => /<input[^>]*aria-label="Approvals needed"[^>]*>/.exec(html)?.[0] ?? '';
   assert.match(stepper(await tab(status(), [shared()], 1)), /max="2"/);
   const over = await tab(status(), [shared()], 3);
-  assert.match(over, /ask for 2 approvals or fewer to save the rule/);
+  assert.match(over, /Only 2 people can approve: ask for 2 approvals or fewer/);
   assert.equal(requiredCap(2), 2);
   assert.equal(requiredCap(0), 1, 'a rule asks for one approval at least');
   assert.equal(requiredCap(40), 16, "the daemon's own bound still holds");

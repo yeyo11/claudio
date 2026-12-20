@@ -164,7 +164,7 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
           onChange={(value) => setDraft((d) => ({ ...d, required: Math.min(cap, Math.max(1, Math.round(value ?? 1))) }))}
         />
       </div>
-      <p className={`people-problem ${unmeetable || !ruleReady(draft) ? 'tone-warn' : 'is-empty'}`} role={unmeetable || !ruleReady(draft) ? 'status' : undefined} data-testid="people-rule-unmeetable">
+      <p className={`people-problem ${unmeetable || !ruleReady(draft) ? 'tone-warn' : 'is-empty'}`} role="status" data-testid="people-rule-unmeetable">
         {!ruleReady(draft) ? (
           <>
             <TriangleAlert {...ICON_SM} aria-hidden />
