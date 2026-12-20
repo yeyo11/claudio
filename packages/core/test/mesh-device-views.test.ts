@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { API_VERSION } from '@claudio/shared';
-import type { MyDevice } from '@claudio/shared';
-import { PER_DEVICE_CONCURRENCY, VIEW_BUDGET_BYTES, devicesChats, devicesNotifications, readJsonAnswer, updateDevices, type DeviceCall, type DeviceCaller } from '../src/mesh/device-views.ts';
+import type { ChatSummary, DeviceCopyChat, MyDevice, OrchestrationSummary } from '@claudio/shared';
+import { DatabaseSync } from 'node:sqlite';
+import { migrate } from '../src/db.ts';
+import { DeviceCopyStore } from '../src/copies/store.ts';
+import { PER_DEVICE_CONCURRENCY, VIEW_BUDGET_BYTES, devicesChats, devicesNotifications, devicesOrchestrations, readJsonAnswer, updateDevices, type DeviceCall, type DeviceCaller } from '../src/mesh/device-views.ts';
 import { Readable } from 'node:stream';
 import { MeshError } from '../src/mesh/protocol.ts';
 
@@ -227,4 +230,55 @@ test('an answer is read only up to its cap, and an aborted read gives the stream
   abort.abort();
   await assert.rejects(reading);
   assert.equal(endless.destroyed, true);
+});
+
+test('a device that does not answer lists its last known chats from the rows, idle and never live, and a revoked one is added from them', async () => {
+  const db = new DatabaseSync(':memory:');
+  migrate(db);
+  const store = new DeviceCopyStore(db);
+  const off = device('Off', { online: false, serves: false, apiVersion: null, fit: 'unknown', lastSeenMs: 1234 });
+  const gone = 'r'.padEnd(64, '0');
+  const summary = (id: string, state: string, updatedAt: string): ChatSummary => ({ id, state, alive: true, execution: { id: 'e' }, activity: { kind: 'tool' }, updatedAt, executions: [] }) as unknown as ChatSummary;
+  const entry = (chat: ChatSummary): DeviceCopyChat => ({ summary: chat, reported: null, git: null, offer: 'offered', files: [] });
+  store.applyManifest(off.device, { device: off.device, chats: [entry(summary('was-working', 'working', '2026-12-18T12:00:00Z'))], orchestrations: [{ id: 'o-off', createdAt: '2026-12-18T09:00:00Z', status: 'running' } as unknown as OrchestrationSummary] }, '2026-12-18T12:30:00.000Z');
+  store.setCopy(off.device, 'was-working', { state: 'behind', copiedTo: '2026-12-18T12:00:00.000Z' });
+  store.notePull(off.device, { name: 'Off', pulledAt: '2026-12-18T12:30:00.000Z' });
+  store.applyManifest(gone, { device: gone, chats: [entry(summary('lost', 'idle', '2026-12-17T12:00:00Z'))], orchestrations: [] }, '2026-12-17T12:30:00.000Z');
+  store.notePull(gone, { name: 'Lost', pulledAt: '2026-12-17T12:30:00.000Z' });
+  // A live device's own rows are never used while it answers
+  const live = device('B');
+  store.applyManifest(live.device, { device: live.device, chats: [entry(summary('stale-of-b', 'idle', '2026-12-19T12:00:00Z'))], orchestrations: [] });
+  const caller: DeviceCaller = async (d) => ({ status: 200, bytes: 10, body: d.name === 'B' ? [{ id: 'b-live', updatedAt: '2026-12-19T13:00:00Z', createdAt: '2026-12-19T13:00:00Z' }] : [] });
+  const lastKnown = { store, revoked: [{ device: gone, name: 'Lost' }] };
+  const devices = [device('A', { self: true }), live, off];
+
+  const view = await devicesChats(devices, caller, { limit: 10, lastKnown });
+  assert.deepEqual(
+    view.devices.map((d) => [d.name, d.status, d.lastSeenMs ?? null]),
+    [
+      ['A', 'ok', null],
+      ['B', 'ok', 1],
+      ['Off', 'off', 1234],
+      ['Lost', 'revoked', Date.parse('2026-12-17T12:30:00.000Z')],
+    ],
+  );
+  assert.deepEqual(view.items.map((i) => i.chat.id), ['b-live', 'was-working', 'lost']);
+  const stale = view.items.find((i) => i.chat.id === 'was-working');
+  assert.deepEqual([stale?.chat.state, stale?.chat.alive, stale?.chat.execution, stale?.chat.activity], ['idle', false, null, null]);
+  assert.deepEqual(stale?.lastKnown, { seenAtMs: Date.parse('2026-12-18T12:30:00.000Z'), state: 'working', copy: { state: 'behind', upTo: '2026-12-18T12:00:00.000Z' } });
+  assert.equal(view.items.find((i) => i.chat.id === 'b-live')?.lastKnown, undefined);
+
+  assert.equal(stale?.chat.continuedOn, undefined, 'nobody continued it yet');
+
+  // Continued here since: the off device cannot say it, this one does
+  const here = devices[0]?.device ?? '';
+  store.putContinuation({ byDevice: here, chatId: 'new-here', sourceDevice: off.device, sourceChat: 'was-working', at: '2026-12-18T13:00:00.000Z', state: 'started', stagedPath: null });
+  const after = await devicesChats(devices, caller, { limit: 10, lastKnown });
+  assert.deepEqual(after.items.find((i) => i.chat.id === 'was-working')?.chat.continuedOn, [{ device: here, name: 'A', chatId: 'new-here', at: '2026-12-18T13:00:00.000Z' }]);
+
+  const working = await devicesChats(devices, caller, { limit: 10, state: 'working', lastKnown });
+  assert.deepEqual(working.items.map((i) => i.chat.id), ['b-live'], 'a stale chat never matches working or waiting');
+
+  const orchestrations = await devicesOrchestrations(devices, caller, { limit: 10, lastKnown });
+  assert.deepEqual(orchestrations.items.map((i) => [i.orchestration.id, i.lastKnown?.state ?? null]), [['b-live', null], ['o-off', 'running']]);
 });

@@ -627,6 +627,18 @@
   font-size: var(--fs-small);
 }
 
+/* The note of a chat continued from another device: the bubble takes its open width while closed, so
+   the trigger just clicked does not move sideways when it opens */
+.fold-continued {
+  width: 100%;
+}
+
+/* Its lines are kept, and its long paths wrap */
+.fold-continued .fold-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .fold-icon {
   flex: none;
   color: var(--text-muted);

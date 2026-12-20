@@ -8,7 +8,8 @@ import { meshErrors } from './me.ts';
 /**
  * The person's devices seen together (docs/mesh-devices.md): the aggregated views and Update all my
  * devices. Every other device is asked through the
- * gateway, as the person through this device; this one is asked in-process, as the caller. Three
+ * gateway, as the person through this device; this one is asked in-process, as the caller. A device
+ * that does not answer lists what this device last knew of it, from its rows. Three
  * routes rather than one with a kind: each answers its own typed list, and the OpenAPI document and
  * the web client stay typed per view.
  */
@@ -94,6 +95,24 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
   const callerFor = (req: FastifyRequest): DeviceCaller => callerAs(req.actor ?? 'local');
 
   /**
+   * What this device last knew of the others (docs/plans/chats-across-devices.md, D1, D3): its rows,
+   * and the revoked devices among those the rows hold, which presence no longer lists. A device the
+   * person deleted from the list is in neither, and its copies are on their way out.
+   */
+  const lastKnownFor = async (listed: MyDevice[]): Promise<{ store: typeof core.copies.store; revoked: Array<{ device: string; name: string }> }> => {
+    const store = core.copies.store;
+    const here = new Set(listed.map((d) => d.device));
+    const unlisted = store.devices().filter((device) => !here.has(device));
+    if (unlisted.length === 0) return { store, revoked: [] };
+    const signed = await mesh.devices().catch(() => null);
+    const revoked = unlisted.flatMap((device) => {
+      const found = signed?.devices.find((d) => d.device === device);
+      return found?.revoked ? [{ device, name: found.name || (store.pull(device)?.name ?? device.slice(0, 12)) }] : [];
+    });
+    return { store, revoked };
+  };
+
+  /**
    * The scheduled run is the person through this device, as a forwarded request would be: the
    * target's guard accepts `device:<id>` as the owner and its audit names the device. It asks this
    * device in-process, so that is the id it signs as; before the mesh runs the run is skipped anyway.
@@ -121,13 +140,15 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
     if (refused(req, reply)) return reply;
     const state = req.query.state;
     if (state !== undefined && state !== 'working' && state !== 'waiting' && state !== 'idle') return reply.status(400).send({ error: 'state is working, waiting or idle', code: 'mesh-bad-request' });
-    const answer: MyDevicesChats = await devicesChats(await mesh.myDevices(), callerFor(req), { limit: limitOf(req.query.limit), ...(state ? { state } : {}) });
+    const devices = await mesh.myDevices();
+    const answer: MyDevicesChats = await devicesChats(devices, callerFor(req), { limit: limitOf(req.query.limit), ...(state ? { state } : {}), lastKnown: await lastKnownFor(devices) });
     return answer;
   });
 
   app.get<{ Querystring: { limit?: string } }>('/me/devices/orchestrations', async (req, reply) => {
     if (refused(req, reply)) return reply;
-    const answer: MyDevicesOrchestrations = await devicesOrchestrations(await mesh.myDevices(), callerFor(req), { limit: limitOf(req.query.limit) });
+    const devices = await mesh.myDevices();
+    const answer: MyDevicesOrchestrations = await devicesOrchestrations(devices, callerFor(req), { limit: limitOf(req.query.limit), lastKnown: await lastKnownFor(devices) });
     return answer;
   });
 

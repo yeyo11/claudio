@@ -600,6 +600,11 @@ export class SessionStore {
   private gen = 0;
   /** Transcript file → its entry offsets, for the chats being read; most recently read last */
   private readonly pages = new Map<string, Promise<Paged | null>>();
+  /**
+   * Sessions whose transcript sits in the projects folder without being a chat of this device: another
+   * device's copy, staged for the moment a continuation forks it (docs/plans/chats-across-devices.md, D6)
+   */
+  private readonly hidden = new Set<string>();
 
   constructor(
     private readonly config: CoreConfig,
@@ -620,6 +625,21 @@ export class SessionStore {
   /** Raised whenever what {@link listSessions} returns changes: what a result derived from the listing is kept against. */
   get generation(): number {
     return this.gen;
+  }
+
+  /** Leaves a session out of the listing and every read, while its file is not a chat of this device */
+  hide(sessionId: string): void {
+    if (this.hidden.has(sessionId)) return;
+    this.hidden.add(sessionId);
+    this.sorted = null;
+    this.gen++;
+  }
+
+  /** Ends {@link hide}: once its staged file is gone there is nothing left to show anyway */
+  unhide(sessionId: string): void {
+    if (!this.hidden.delete(sessionId)) return;
+    this.sorted = null;
+    this.gen++;
   }
 
   /** The watcher started (every change from now on is reported) or stopped. Either way, what happened unwatched is unknown. */
@@ -676,7 +696,7 @@ export class SessionStore {
     // ISO times, so their text sorts as their instants do
     this.sorted ??= [...this.listed.values()]
       .map((entry) => entry.summary)
-      .filter((s): s is TranscriptSummary => s !== null && s !== undefined)
+      .filter((s): s is TranscriptSummary => s !== null && s !== undefined && !this.hidden.has(s.id))
       .sort((a, b) => ((b.updatedAt ?? '') > (a.updatedAt ?? '') ? 1 : (b.updatedAt ?? '') < (a.updatedAt ?? '') ? -1 : 0));
     return projectId === undefined ? [...this.sorted] : this.sorted.filter((s) => s.projectId === projectId);
   }
@@ -872,7 +892,7 @@ export class SessionStore {
   }
 
   private async findFile(sessionId: string): Promise<{ projectId: string; file: string } | null> {
-    if (!/^[\w-]+$/.test(sessionId)) return null;
+    if (!/^[\w-]+$/.test(sessionId) || this.hidden.has(sessionId)) return null;
     const known = this.files.get(sessionId);
     if (known) {
       if (this.current(known.file) || (await stat(known.file).then(() => true, () => false))) return known;

@@ -44,7 +44,7 @@ const HUB_ONLY_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
  * its scope (decision 2.5 A), rather than drawn and failing. The person's own page (Tú) and the
  * terminal (decision 2.6 B: not offered through the switcher) are this device's alone.
  */
-const DEVICE_FORBIDDEN_PAGES: readonly string[] = ['/me', '/terminals'];
+const DEVICE_FORBIDDEN_PAGES: readonly string[] = ['/me', '/terminals', '/device-copies'];
 const DEVICE_FORBIDDEN_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
   // The allowed hosts, the guards and the terminal's policy are written through refused routes
   'hosts',

@@ -309,6 +309,9 @@ One word each; never a second translation.
 | Member (another person, where their text reaches a transcript) | Miembro, the quiet word "· miembro" after their name |
 | This device / all my devices (the lists' choice) | "Este dispositivo · Todos mis dispositivos" |
 | Off (a device) / online | Apagado ("Portátil está apagado · visto hace 2 h") / En línea |
+| Copy (another device's chat kept here) / read only | Copia: "Copia de PC-Rati" / Solo lectura |
+| Continue here (a copy, as a new chat on this device) | "Continuar aquí"; done, "Continuado en PC-Yeyo", "Ya se continuó en PC-Yeyo"; never "reanudar", which is a chat of this device going on |
+| Left behind (code that stayed on the device that is off) | "Quedó atrás": "En PC-Rati quedaron 2 commits sin subir" |
 | Update all my devices | "Actualizar todos mis dispositivos" in menus, "Actualizar todos" on a button |
 | Keep my devices up to date (automatic updates) | "Mantener mis dispositivos al día" |
 | Back to (this device) | "Volver a PC-Yeyo" |

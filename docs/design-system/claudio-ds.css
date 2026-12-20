@@ -3142,6 +3142,36 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .update-device-word { display: inline-flex; align-items: flex-start; gap: 6px; font-size: var(--fs-small); }
 .update-auto { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 
+/* ---------- Chats of a device that is off (plans/chats-across-devices.md; screens 1 A, 2 B, 3 C, 4 A) ---------- */
+/* 1 A: an off device's rows keep their place by time, in the quiet tokens (never opacity), the power glyph for the dot, nothing live */
+.drow.is-stale .drow-title { color: var(--fg-2); }
+.drow.is-stale .drow-mark, .drow.is-stale .drow-sub { color: var(--fg-3); }
+.drow-cover::after { position: absolute; inset: 0; content: ''; }
+.drow-inline-link { position: relative; z-index: 1; color: var(--accent); }
+.drow-reach { display: inline-flex; align-items: flex-start; gap: 4px; color: var(--fg-3); font-size: var(--fs-small); }
+.drow-list:has(.drow.is-stale) { --drow-cols: 18px minmax(0, 1fr) minmax(0, 200px) 88px; }
+/* 2 B: the copy's header chip, and the bar in the composer's place with "Continuar aquí" (the zone's one gradient) */
+.copy-chip { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-1); color: var(--fg-2); font-size: var(--fs-small); }
+.copy-bar { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--bg-elev); }
+.copy-notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-1); color: var(--fg-2); font-size: var(--fs-small); }
+/* 3 C: what was left first — warn when something was, ok when nothing was as of a reading, quiet when it is not known */
+.continue-lost { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--radius-lg); background: var(--bg-1); font-size: var(--fs-small); }
+.continue-lost.is-left { background: var(--warn-soft); }
+.continue-lost.is-left .continue-lost-icon, .continue-lost.is-left .continue-lost-lead { color: var(--warn); }
+.continue-lost.is-nothing { background: var(--ok-soft); }
+.continue-lost.is-nothing .continue-lost-icon, .continue-lost.is-nothing .continue-lost-lead { color: var(--ok); }
+.continue-line { display: flex; align-items: flex-start; gap: 8px; color: var(--fg-2); font-size: var(--fs-small); }
+.continue-line.is-warn > svg { color: var(--warn); }
+.continue-where { display: flex; align-items: flex-start; gap: 10px; }
+/* 4 A: the original's notice, quiet; warn while its turn goes on, with Detener */
+.continued-notice { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-1); font-size: var(--fs-small); }
+.continued-notice.is-working { border-color: transparent; background: var(--warn-soft); }
+.continued-notice.is-working .continued-icon, .continued-notice.is-working .continued-lead { color: var(--warn); }
+.crow-continued { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); }
+/* Tú: the switch row, the low-disk line, a row per device with Eliminar */
+.copies-device { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 0; }
+.copies-device + .copies-device { border-top: 1px solid var(--border); }
+
 /* ---------- The Me page, "Tú": two columns (devices and what follows you; who you are and recovery) that become one, person first ---------- */
 .me-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
 .me-device { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; border-top: 1px solid var(--border); }

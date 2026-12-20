@@ -1,7 +1,7 @@
-import type { ChatSummary, MyDeviceListStatus, OrchestrationSummary } from '@claudio/shared';
+import type { ChatSummary, MyDeviceChat, MyDeviceListStatus, MyDeviceOrchestration, OrchestrationSummary } from '@claudio/shared';
 import { displayTitle } from '@claudio/chat-ui/lib/chat-model';
 import { chatBusy } from '@claudio/chat-ui/lib/liveness';
-import { RefreshCw, TriangleAlert, WifiOff, CircleAlert } from 'lucide-react';
+import { ArrowUpRight, Ban, CircleAlert, EyeOff, Pause, Power, RefreshCw, TriangleAlert, WifiOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -16,6 +16,7 @@ import { useMyDevices } from '../../lib/api/me';
 import { badOutcome, chatStateWord } from '../../lib/chat-state-word';
 import { codeKey, deviceHref, knownCode, missingDevices } from '../../lib/devices-model';
 import { useMinute } from '../../lib/minute';
+import { continuationHref, copyChatPath, copyOrchestrationPath, readable, staleLine, staleProgress, staleReach, unlistedMissing, type StaleReach } from '../../lib/copies-model';
 import { orchestrationProgress } from '../../lib/orchestration-steps';
 import { BoardStatusBadge } from '../OrchestrationBoard';
 import { openUpdateAll } from './update-store';
@@ -65,20 +66,31 @@ function RowLink({ self, href, className, children }: { self: boolean; href: str
  * One line per device the view could not read (decision 3.3 A): off with when it was seen, out of
  * range with Update when updating this device would help, or the reason it did not answer.
  */
-export function MissingDevices({ devices, lastSeen }: { devices: readonly MyDeviceListStatus[]; lastSeen: ReadonlyMap<string, number | null> }) {
+export function MissingDevices({
+  devices,
+  lastSeen,
+  items = [],
+}: {
+  devices: readonly MyDeviceListStatus[];
+  lastSeen: ReadonlyMap<string, number | null>;
+  /** What the list shows: a device whose last known rows are in it already says it is off on each of them */
+  items?: readonly (MyDeviceChat | MyDeviceOrchestration)[];
+}) {
   const { t } = useTranslation('devices');
-  const missing = missingDevices(devices);
+  const missing = items.length > 0 ? unlistedMissing(devices, items) : missingDevices(devices);
   if (missing.length === 0) return null;
   const name = <span className="drow-missing-name" />;
   return (
     <ul className="drow-missing list-plain" data-testid="devices-missing">
       {missing.map((device) => {
-        const seen = lastSeen.get(device.device) ?? null;
-        const Icon = device.status === 'off' ? WifiOff : device.status === 'version-mismatch' ? TriangleAlert : CircleAlert;
+        const seen = lastSeen.get(device.device) ?? device.lastSeenMs ?? null;
+        const Icon = device.status === 'off' ? WifiOff : device.status === 'version-mismatch' ? TriangleAlert : device.status === 'revoked' ? Ban : CircleAlert;
         const code = knownCode(device.error?.code);
         let text: ReactNode;
         if (device.status === 'off') {
           text = <Trans t={t} i18nKey={seen ? 'lists.missingOffSeen' : 'lists.missingOff'} values={{ name: device.name, when: seen ? timeAgo(seen) : '' }} components={{ name }} />;
+        } else if (device.status === 'revoked') {
+          text = <Trans t={t} i18nKey="copies.list.missingRevoked" values={{ name: device.name }} components={{ name }} />;
         } else if (device.status === 'version-mismatch') {
           text = <Trans t={t} i18nKey={device.update === 'this' ? 'lists.missingThisOld' : 'lists.missingDeviceOld'} values={{ name: device.name }} components={{ name }} />;
         } else if (code) {
@@ -172,6 +184,165 @@ function DeviceOrchestrationRow({ orch, device, name, self }: { orch: Orchestrat
   );
 }
 
+/** "Off · seen 2 h ago", "Not answering · seen 5 min ago" or "Revoked": the device of a row it no longer answers for */
+function ReachWords({ reach, seen }: { reach: StaleReach; seen: number | null }) {
+  const { t } = useTranslation('devices');
+  useMinute();
+  if (reach === 'revoked') return <>{t('copies.list.revoked')}</>;
+  const key = reach === 'off' ? 'off' : 'notAnswering';
+  return <>{seen ? t(`copies.list.${key}Seen`, { when: timeAgo(seen) }) : t(`copies.list.${key}`)}</>;
+}
+
+/**
+ * The device column of a row from this device's rows (1 A): its mark and name, and under them why it
+ * did not answer, in the quiet tone with the power glyph. Nothing here is live: no hue, nothing moves.
+ */
+function StaleDevice({ device, name, reach, seen }: { device: string; name: string; reach: StaleReach; seen: number | null }) {
+  return (
+    <span className="drow-device-stack">
+      <span className="drow-device">
+        <MyDeviceMark device={device} name={name} size={20} className={reach === 'revoked' ? 'is-revoked' : undefined} />
+        <FullText className="drow-device-name ellipsis">{name}</FullText>
+      </span>
+      <span className="drow-reach">
+        {reach === 'revoked' ? <Ban {...ICON_SM} aria-hidden /> : <Power {...ICON_SM} aria-hidden />}
+        <span>
+          <ReachWords reach={reach} seen={seen} />
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** What a narrow list says in place of the device column: "PC-Rati · Off · seen 2 h ago", on a line of its own */
+function StaleDeviceLine({ name, reach, seen }: { name: string; reach: StaleReach; seen: number | null }) {
+  return (
+    <FullText className="drow-stale-device">
+      {name} · <ReachWords reach={reach} seen={seen} />
+    </FullText>
+  );
+}
+
+/** The second line of an off device's chat: where it was continued, that it cannot be opened here, what it was doing, or its place */
+function StaleChatLine({ item, self, names }: { item: MyDeviceChat; self: string | null; names: ReadonlyMap<string, string> }) {
+  const { t } = useTranslation(['devices', 'chats']);
+  useMinute();
+  const line = staleLine(item);
+  switch (line.kind) {
+    case 'continued': {
+      const name = names.get(line.on.device) ?? line.on.name;
+      const when = timeAgo(line.on.at);
+      return (
+        <>
+          <span className="drow-word">
+            <ArrowUpRight {...ICON_SM} aria-hidden />
+            <FullText className="ellipsis">{line.count > 1 ? t('copies.list.continuedTimes', { n: line.count, name, when }) : t('copies.list.continued', { name, when })}</FullText>
+          </span>
+          {/* Above the row's own link, so it opens the continuation and not the copy */}
+          <a href={continuationHref(line.on, self)} className="drow-inline-link" aria-label={t('copies.list.openContinuation', { name })} data-testid="devices-continued-open">
+            {t('copies.list.open')}
+          </a>
+        </>
+      );
+    }
+    case 'no-copy':
+      return (
+        <span className="drow-word">
+          <EyeOff {...ICON_SM} aria-hidden />
+          <FullText className="ellipsis">{t('copies.list.noCopy')}</FullText>
+        </span>
+      );
+    case 'was-working':
+    case 'was-waiting':
+      return (
+        <span className="drow-word">
+          <Pause {...ICON_SM} aria-hidden />
+          <FullText className="ellipsis">{t(line.kind === 'was-working' ? 'copies.list.wasWorking' : 'copies.list.wasWaiting')}</FullText>
+        </span>
+      );
+    default:
+      return <FullText className="drow-place ellipsis">{item.chat.project?.name ?? t('chats:list.noProject')}</FullText>;
+  }
+}
+
+/**
+ * A chat of a device that is off, from this device's rows (1 A): in its place by time, in the quiet
+ * text tone (never by opacity), the power glyph instead of the state dot, and the copy on this device
+ * as what it opens. A row with no copy here opens nothing.
+ */
+function StaleChatRow({ item, name, reach, seen, self, names }: { item: MyDeviceChat; name: string; reach: StaleReach; seen: number | null; self: string | null; names: ReadonlyMap<string, string> }) {
+  const { chat, device } = item;
+  const openable = item.lastKnown ? readable(item.lastKnown.copy.state) : false;
+  const title = <FullText className="drow-title">{displayTitle(chat)}</FullText>;
+  return (
+    <li className="drow is-stale" data-testid="devices-chat" data-device={device} data-id={chat.id} data-stale={reach}>
+      <div className="drow-link">
+        <span className="drow-mark">{reach === 'revoked' ? <Ban {...ICON_SM} aria-hidden /> : <Power {...ICON_SM} aria-hidden />}</span>
+        <span className="drow-main">
+          {openable ? (
+            <Link to={copyChatPath(device, chat.id)} className="drow-cover">
+              {title}
+            </Link>
+          ) : (
+            title
+          )}
+          <span className="drow-sub">
+            <StaleChatLine item={item} self={self} names={names} />
+          </span>
+          <StaleDeviceLine name={name} reach={reach} seen={seen} />
+        </span>
+        <StaleDevice device={device} name={name} reach={reach} seen={seen} />
+        <time className="drow-time" dateTime={chat.updatedAt ?? undefined}>
+          <span className="sr-only">{formatDateTime(chat.updatedAt)}</span>
+          <span aria-hidden>
+            <Ago at={chat.updatedAt} />
+          </span>
+        </time>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * An orchestration of a device that is off: its board as last seen opens here, read only. A graph
+ * that was running says so in words, with no spinner: nothing on it runs now that anyone can see.
+ */
+function StaleOrchestrationRow({ item, name, reach, seen }: { item: MyDeviceOrchestration; name: string; reach: StaleReach; seen: number | null }) {
+  const { t } = useTranslation(['devices', 'orchestration']);
+  const { orchestration: orch, device } = item;
+  const status = item.lastKnown?.state ?? orch.status;
+  return (
+    <li className="drow is-stale" data-testid="devices-orchestration" data-device={device} data-id={orch.id} data-stale={reach}>
+      <div className="drow-link">
+        <span className="drow-main">
+          <Link to={copyOrchestrationPath(device, orch.id)} className="drow-cover">
+            <FullText className="drow-title">{orch.name}</FullText>
+          </Link>
+          <span className="drow-sub">
+            {status === 'running' ? (
+              <span className="drow-word">
+                <Pause {...ICON_SM} aria-hidden />
+                <FullText className="ellipsis">{t('copies.list.wasRunning')}</FullText>
+              </span>
+            ) : (
+              <BoardStatusBadge status={status} />
+            )}
+            <ProgressBar variant="segments" counts={staleProgress(orchestrationProgress(orch.tasks))} unit={t('orchestration:board.tasksUnit')} className="drow-progress" />
+          </span>
+          <StaleDeviceLine name={name} reach={reach} seen={seen} />
+        </span>
+        <StaleDevice device={device} name={name} reach={reach} seen={seen} />
+        <time className="drow-time" dateTime={orch.createdAt}>
+          <span className="sr-only">{formatDateTime(orch.createdAt)}</span>
+          <span aria-hidden>
+            <Ago at={orch.createdAt} />
+          </span>
+        </time>
+      </div>
+    </li>
+  );
+}
+
 /** The column heads, which a screen reader does not need: each cell says what it is */
 function Columns({ first, marked = false }: { first: string; marked?: boolean }) {
   const { t } = useTranslation('devices');
@@ -217,13 +388,15 @@ function RefreshButton({ busy, onClick }: { busy: boolean; onClick: () => void }
 export function AllDevicesChats() {
   const { t } = useTranslation('devices');
   const view = useDevicesChats(true);
-  const { names, lastSeen } = useDeviceFacts();
+  const { names, lastSeen, self: selfId } = useDeviceFacts();
   if (view.isPending) return <Waiting />;
   if (view.error) return <ErrorBox error={view.error} title={t('lists.failed')} />;
   const { devices } = view.data;
   // A working chat's time reads "now", and its last write may be old: newest first puts it first
   const items = [...view.data.items].sort((a, b) => Number(chatBusy(b.chat)) - Number(chatBusy(a.chat)));
-  const answered = devices.filter((device) => device.status === 'ok').length;
+  // A device off whose last known rows are listed counts with the ones that answered: its chats are here
+  const shown = new Set(items.filter((item) => item.lastKnown).map((item) => item.device));
+  const answered = devices.filter((device) => device.status === 'ok' || shown.has(device.device)).length;
   return (
     <div className="stack drow-view" data-testid="devices-chats">
       <div className="drow-summary small muted">
@@ -241,12 +414,18 @@ export function AllDevicesChats() {
         <div className="card scard drow-list">
           <Columns first={t('lists.chat')} marked />
           <ul className="list-plain">
-            {items.map(({ device, chat }) => {
-              const self = devices.find((d) => d.device === device)?.self ?? false;
-              return <DeviceChatRow key={`${device}:${chat.id}`} chat={chat} device={device} name={names.get(device) ?? devices.find((d) => d.device === device)?.name ?? device.slice(0, 8)} self={self} />;
+            {items.map((item) => {
+              const { device, chat } = item;
+              const status = devices.find((d) => d.device === device);
+              const name = names.get(device) ?? status?.name ?? device.slice(0, 8);
+              if (item.lastKnown) {
+                const seen = lastSeen.get(device) ?? status?.lastSeenMs ?? item.lastKnown.seenAtMs;
+                return <StaleChatRow key={`${device}:${chat.id}`} item={item} name={name} reach={staleReach(status?.status)} seen={seen} self={selfId} names={names} />;
+              }
+              return <DeviceChatRow key={`${device}:${chat.id}`} chat={chat} device={device} name={name} self={status?.self ?? false} />;
             })}
           </ul>
-          <MissingDevices devices={devices} lastSeen={lastSeen} />
+          <MissingDevices devices={devices} lastSeen={lastSeen} items={items} />
         </div>
       )}
     </div>
@@ -261,7 +440,9 @@ export function AllDevicesOrchestrations() {
   if (view.isPending) return <Waiting />;
   if (view.error) return <ErrorBox error={view.error} title={t('lists.failed')} />;
   const { items, devices } = view.data;
-  const answered = devices.filter((device) => device.status === 'ok').length;
+  // A device off whose last known rows are listed counts with the ones that answered: its chats are here
+  const shown = new Set(items.filter((item) => item.lastKnown).map((item) => item.device));
+  const answered = devices.filter((device) => device.status === 'ok' || shown.has(device.device)).length;
   return (
     <div className="stack drow-view" data-testid="devices-orchestrations">
       <div className="drow-summary small muted">
@@ -279,12 +460,18 @@ export function AllDevicesOrchestrations() {
         <div className="card scard drow-list is-orchestrations">
           <Columns first={t('lists.orchestration')} />
           <ul className="list-plain">
-            {items.map(({ device, orchestration }) => {
-              const self = devices.find((d) => d.device === device)?.self ?? false;
-              return <DeviceOrchestrationRow key={`${device}:${orchestration.id}`} orch={orchestration} device={device} name={names.get(device) ?? devices.find((d) => d.device === device)?.name ?? device.slice(0, 8)} self={self} />;
+            {items.map((item) => {
+              const { device, orchestration } = item;
+              const status = devices.find((d) => d.device === device);
+              const name = names.get(device) ?? status?.name ?? device.slice(0, 8);
+              if (item.lastKnown) {
+                const seen = lastSeen.get(device) ?? status?.lastSeenMs ?? item.lastKnown.seenAtMs;
+                return <StaleOrchestrationRow key={`${device}:${orchestration.id}`} item={item} name={name} reach={staleReach(status?.status)} seen={seen} />;
+              }
+              return <DeviceOrchestrationRow key={`${device}:${orchestration.id}`} orch={orchestration} device={device} name={name} self={status?.self ?? false} />;
             })}
           </ul>
-          <MissingDevices devices={devices} lastSeen={lastSeen} />
+          <MissingDevices devices={devices} lastSeen={lastSeen} items={items} />
         </div>
       )}
     </div>

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-20T12:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - design-system
     - web
@@ -2404,6 +2404,64 @@ cards. Classes: `.device-switcher`, `.device-item`, `.device-state`, `.devices-c
   spinner beside "Descargando").
 - **"Mantener mis dispositivos al día"** (4.4 B) is a settings row at the foot of the device list
   (`.update-auto`): name, one line of consequence, the last run and the next one, and a `Switch`.
+
+### Chats of a device that is off: the rows, the copy, Continue here and the original
+
+Decided in the preview round of [plans/chats-across-devices.md](plans/chats-across-devices.md#the-screens-as-the-owner-chose-them-2026-12-20)
+(1 A, 2 B, 3 C, 4 A); the feature is [devices-ui.md](devices-ui.md#chats-of-a-device-that-is-off). It
+restyles `.drow` rows, the chat page's header and composer place, `Dialog`/`Sheet` and the Tú cards.
+Classes: `.drow.is-stale`, `.drow-cover`, `.drow-inline-link`, `.drow-reach`, `.drow-stale-device`,
+`.drow-word`, `.copy-*`, `.continue-*`, `.continued-*`, `.crow-continued`, `.copies-*` (`devices.css`,
+`claudio-ds.css`). Nothing here is an agent working: no `--live`, no loop, no energy border.
+
+- **Rows of an off device** (1 A) keep their place by time in "Todos mis dispositivos". They are quiet
+  by token, never by opacity: the title in `--fg-2`, the rest in `--fg-3` (both 4.5:1 in either theme).
+  The power glyph stands where the state dot was (`Ban` for a revoked device), and the device column
+  says "Apagado · visto hace 2 h", "Sin respuesta · visto hace 5 min" or "Revocado" under the name,
+  wrapping rather than cutting its time; a list with such rows widens that column to 200 px. Below
+  560 px of the list the device's words move to a third line of the row (`.drow-stale-device`).
+  The second line says, in this order: "Ya se continuó en PC-Yeyo hace 1 h · Abrir" (the link sits
+  above the row's own, `.drow-inline-link`), "Sin copia en este dispositivo" (the row then opens
+  nothing and does not light up), "Estaba trabajando" / "Te esperaba" with the pause glyph, or the
+  project. An orchestration that was running says "Estaba en marcha" in words; its segmented bar counts
+  what was running with what is left, so it carries no cyan. The title is the row's link
+  (`.drow-cover`, its box covering the row). A device whose rows are listed gets no line under the list:
+  it would say it twice.
+- **The copy's page** (2 B) is the chat page with nothing that writes: no composer, Changes, logs, task
+  output, menu or Stop; absent, not disabled. The header carries the project, the branch in mono and
+  a `.copy-chip` "Copia de PC-Rati" with the device's mark. The composer's place holds `.copy-bar`:
+  the eye glyph, "Solo lectura. Llega hasta las 14:32." and, when behind, a warn line "Falta el final:
+  …" with its icon; then "Continuar aquí", the zone's one gradient. When the device is back the bar
+  leads with "PC-Rati ya está en línea · Abrir el chat" and the page does not jump. On a phone the
+  button takes the whole width under the text (44 px) and the tab bar steps aside, as on a chat. Search
+  and subagents are the local chat's (a subagent opens in a drawer `Dialog`).
+- **Continue here** (3 C) is a `Dialog` of 520 px, a bottom `Sheet` on a phone with the buttons stacked,
+  Continuar aquí first. First what was left (`.continue-lost`): warn with its icon, "Quedó atrás." and the
+  files in a `Collapsible` fold; ok with its icon, "Nada que perder. Todo estaba subido a las 14:32.";
+  or quiet, "Sin datos." Never "nothing" without the time of a reading. A device that was working adds
+  "si PC-Rati solo está suspendido, seguirá al despertar". Then `.continue-line`s: already continued
+  (with Abrir), the repository missing (warn, "Elegir otro proyecto · Importarlo"), a fetch that failed,
+  a start from the default branch, an older CLI. Then one sentence of where it opens (`.continue-where`)
+  with "Cambiar", which unfolds two `Select`s (project, place) and a folder field; the first message
+  (required); and one line "Modo: Preguntar · Opus · la primera respuesta relee ≈ 84.000 tokens, sin
+  caché". A plan the server blocks shows why in words and offers only Cerrar. The dialog is anchored
+  at the top, so a fold or Cambiar that opens grows it downwards; its links are 24 px targets (44 px on
+  a phone), as is "Abrir" on a row.
+- **The original** (4 A), once its device knows: `.continued-notice` over the chat, quiet, "Continuado
+  en PC-Yeyo hace 2 h. Este chat sigue aquí, sin bloquear." and "Abrir en PC-Yeyo"; continued twice,
+  "Continuado 2 veces en PC-Yeyo · hace 2 h y hace 20 min. Cada una en su rama." and "Ver las 2" (a menu).
+  While its turn goes on it turns warn, "Sigue trabajando aquí." with Detener. An action is never cut:
+  a long device name wraps inside its button, and the sentence gives way to the buttons. In the chats list the row says
+  "Continuado en PC-Yeyo hace 2 h" in `--fg-3` with the same glyph (`.crow-continued`), never a badge.
+- **Tú** gains "Chats de mis otros dispositivos" (`.copies-card`): the switch row (`.update-auto`'s
+  layout) with its consequence, which changes with the switch, and "Espacio de las copias: 340,0 MB
+  de 1,0 GB"; "Queda poco espacio: no se copian más chats" in warn with its icon; and one `.copies-device`
+  row per device (mark, name, "40 de 42 chats copiados · 340,0 MB · actualizado hace 2 h") with
+  Eliminar, which asks first. The caps are constants: said, never set.
+- **The continuation's first message** draws the note Claudio adds for the agent as a plain `.fold`
+  (`.fold-continued`, `transcript.css`) under the person's words, closed: "Continuado desde PC-Rati: lo
+  que Claudio le dijo al agente" with the arrow glyph, its lines kept as written (`pre-wrap`). It is
+  not a new look: the trigger is the muted line every fold has.
 
 ### Where a task runs, For you, and a shared project's decisions
 

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T22:00:00Z
-updated_at: 2026-12-20T12:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - mesh
     - devices
@@ -106,6 +106,52 @@ before the project's, and so the phone's top bar too.
   when the next run is due. The setting and its scheduled run are described in
   [mesh-devices.md](mesh-devices.md#automatic-updates).
 
+## Chats of a device that is off
+
+The screens of [plans/chats-across-devices.md](plans/chats-across-devices.md) (choices 1 A, 2 B, 3 C, 4 A),
+over the routes of [rest-api.md](rest-api.md) (`/me/device-copies/*`, and `lastKnown` on the views).
+The design rules are in [design-system.md](design-system.md#chats-of-a-device-that-is-off-the-rows-the-copy-continue-here-and-the-original).
+
+- **The lists** (1 A). An item with `lastKnown` is drawn by `StaleChatRow` or `StaleOrchestrationRow`
+  (`DevicesLists.tsx`): quiet, the power glyph, the device's reach under its name ("Apagado · visto
+  hace 2 h", "Sin respuesta · …", "Revocado"), and a second line chosen by `staleLine`
+  (`apps/web/src/lib/copies-model.ts`): where it was continued, no copy here, what it was doing, or the
+  project. A chat opens its copy at `/device-copies/<device>/chats/<id>`, **of this device**; one whose
+  copy is `none`, `too-large`, `evicted` or `excluded` opens nothing. An orchestration opens its board
+  as last seen at `/device-copies/<device>/orchestrations/<id>`, read only, its tasks' chats not linked.
+  `unlistedMissing` keeps the line under the list only for a device with no rows in it, so "off" is
+  not said twice; the summary counts such a device with those that answered.
+- **The copy's page** (2 B, `pages/DeviceCopyChat.tsx`). The transcript comes through
+  `useStaticTranscript` (`@claudio/chat-ui/lib/chats`): the same pages and reading back as a local chat,
+  under its own keys (`['device-copy', device, id]`, never `['chat', id]`, so this device's events never
+  touch it) and never read again by itself. `Transcript` gets `readOnly`; search goes to the copy's
+  search route; a subagent opens in a drawer read from the copy's subagent route. The bar in the
+  composer's place reads the copy's state and `upTo` from the chats view, and offers the live chat once
+  the device is back and serving (`switchState` is `open`). Under another device's scope the address
+  leaves for this device (`ToThisDeviceHere`); `isHubOnly` lists `/device-copies` for a device scope.
+- **Continue here** (3 C, `components/devices/ContinueHere.tsx`) reads `GET …/continue` on every
+  opening and starts nothing; the start is `POST …/continue` with the first message, the project, the
+  place and the folder. It counts as a new chat for the daily spending cap (`spendScope` answers
+  `new-chat`), so the cap's dialog asks as for any start. On success the new chat opens and the views
+  are read again. A plan with `blocked` shows why and has no start button.
+- **The original** (4 A, `pages/chat/ContinuedNotice.tsx`): `ContinuedNotice` over a chat whose
+  `continuedOn` is not empty, with Detener (the chat's own Stop) while `chatBusy`; `ContinuedWord` in the
+  chats list. The continuation opens inside the app when it is this device's, else under its `/d/<id>`
+  address. A continuation's facts (`derivedFrom.device`) link to the copy, which offers the live chat.
+- **Tú** (`pages/me/CopiesCard.tsx`): the `keep` switch (`PUT /me/device-copies`), the space against the
+  cap (`formatStorage`, GB from 1 GiB), the low-disk line, and per device what is kept, with Eliminar
+  (`DELETE /me/device-copies/:device`) after a confirmation.
+- **Words.** Strings are under `devices:copies.*`. Every code these routes answer (`copies.*`,
+  `forward.needs-auth`, `forward.device-forbidden`, `chat-forbidden`, `spend-cap`) is said in words
+  (`copyCode`, `useCopyErrorWords`); anything else gets the action's own sentence, never the server's
+  English. `501 copies.not-built` is one more failure.
+- **The continuation's first message.** The note Claudio adds for the agent (`<continued-from-device>`)
+  is drawn folded under the person's words, "Continued from PC-Rati: what Claudio told the agent"
+  (`splitContinued`, `packages/chat-ui/src/lib/continued-note.ts`), as the attached files are drawn
+  apart from them; copying the message takes the person's words only.
+- **Tests**: `apps/web/test/device-copies-ui.test.tsx` draws every state in both languages;
+  `e2e/specs/devices-off-chats.spec.mjs` runs the whole path in a browser (below).
+
 ## Words
 
 Strings are in the `devices` namespace (`apps/web/src/i18n/locales/*/devices.json`); every gateway and
@@ -128,6 +174,13 @@ server's message otherwise. The vocabulary is in [GLOSSARY.md](../apps/web/src/i
   orchestrations' view, PC-Rati's permission in PC-Yeyo's bell answered through the gateway, Update
   all's confirmation with every device's sentence and (with the answers stubbed, since the sandbox
   offers no release) its result card until Close, and the automatic updates switch.
+- `e2e/specs/devices-off-chats.spec.mjs`: PC-Rati's chat in a clone with an unpushed commit and an
+  uncommitted file, copied to PC-Yeyo byte for byte (0600 in a 0700 folder); PC-Rati stopped, the chat
+  listed off and read only from its copy with no composer; Continue here saying what was left behind and
+  opening a fork in a new worktree of the same branch, from what was pushed, whose transcript holds the
+  copied conversation and whose note is folded; the list saying it was continued; the sheet and its
+  44 px targets at 390 px; PC-Rati back, its chat's notice naming PC-Yeyo, and the copy offering the
+  live chat. It needs 5 GiB free where the sandbox lives (the copies' floor), and says so when not.
 
 ## A device that goes off while its pages are open
 
@@ -149,4 +202,4 @@ has not answered.
 
 ## Related
 
-[[mesh-devices.md]] · [[me-page.md]] · [[decisions/remove-servers.md]] · [[updates.md]] · [[plans/mesh-screens-design-round.md]] · [[plans/people-projects-mesh.md]] · [[design-system.md]] · [[rest-api.md]]
+[[mesh-devices.md]] · [[me-page.md]] · [[decisions/remove-servers.md]] · [[updates.md]] · [[plans/mesh-screens-design-round.md]] · [[plans/people-projects-mesh.md]] · [[design-system.md]] · [[rest-api.md]] · [[chats-across-devices.md]]

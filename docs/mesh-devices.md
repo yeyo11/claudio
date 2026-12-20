@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-20T12:00:00Z
+updated_at: 2026-12-20T20:00:00Z
 tags:
     - mesh
     - remote-access
@@ -211,6 +211,12 @@ own query (`state` for chats).
 - **The wait is bounded**: 5 s per device (`VIEW_TIMEOUT_MS`), after which the device is `error:
   forward.timeout` and its forwarded request is given up.
 - **Each item is tagged with its device**: `{ device, chat }`, `{ device, orchestration }`.
+- **A device that does not answer keeps its items.** For a device that is `off`, `version-mismatch`
+  or `error`, the chats and orchestrations views fill its part from the rows this device pulled from it
+  while it was on, each with `lastKnown: { seenAtMs, state, copy }` and served as stale (`alive:
+  false`, `state: 'idle'`, what it was doing in `lastKnown.state`), so a `state` filter never
+  matches one and its requests never reach the bell. A revoked device's rows are listed with status
+  `revoked`. How those rows and the copies behind them are kept: [chats-across-devices.md](chats-across-devices.md).
 - **Chats** are each device's `GET /chats?limit=` (with `state`), newest activity first across
   devices. **Orchestrations** are each device's `GET /orchestrations`, newest first. `limit` is 1–200,
   50 by default.
@@ -316,6 +322,13 @@ sealed at rest, and the daemon opens it only to sign what the person confirmed o
   every request ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)).
 - Under auth mode `none` on the entry device, nothing reaches another device through it
   (`forward.needs-auth`).
+- **Copies of my other devices' chats.** Each device that keeps them pulls the transcripts of the
+  others through this gateway, as `device:<id>` on routes no other actor may call, and keeps them as
+  plain files only the person can read ([chats-across-devices.md](chats-across-devices.md)). A
+  compromised device of mine could already read the others' chats through the gateway; copies add those
+  of devices that are off, and each device that keeps them is one more place they can be stolen from.
+  What another device serves is checked as hostile input (paths against a fixed pattern, ids as UUIDs,
+  sizes and counts held to caps, every request under a deadline).
 - An OIDC subject spelled like one of Claudio's own actors (`device:`, `server:`, `chat:`, `token:`,
   `local`, `desktop`…) is refused at sign-in, so no identity provider's user can pass for another
   device in the audit or the one-hop rule (`server:` stays on that list: an older version used it).
@@ -408,4 +421,4 @@ another device through the gateway.
 ## Related
 
 [[plans/people-projects-mesh.md]] · [[devices-ui.md]] · [[mesh-daemon.md]] · [[mesh-profile.md]] · [[decisions/remove-servers.md]] ·
-[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]] · [[decisions/mesh-person-key-sealed.md]]
+[[reports/mesh-forwarding.md]] · [[mesh-placement.md]] · [[rest-api.md]] · [[security-model.md]] · [[updates.md]] · [[decisions/mesh-person-key-sealed.md]] · [[chats-across-devices.md]]

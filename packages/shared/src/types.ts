@@ -1476,6 +1476,19 @@ export interface ChatFork {
   chatId: string;
   /** When it was forked */
   at: string;
+  /** Set on a continuation: the chat was another of my devices', forked here from its copy (docs/plans/chats-across-devices.md, D8) */
+  device?: { id: string; name: string };
+}
+
+/** Another of my devices continued this chat from its copy: the new chat there (docs/plans/chats-across-devices.md, D8). */
+export interface ChatContinuedOn {
+  /** The device that continued it, and its name as this device knows it */
+  device: string;
+  name: string;
+  /** The new chat, on that device */
+  chatId: string;
+  /** When it was continued there (ISO) */
+  at: string;
 }
 
 /** The project a chat belongs to. */
@@ -1722,6 +1735,8 @@ export interface Chat {
   orchestration: ChatOrchestration | null;
   /** Set on a fork: where it started from */
   derivedFrom: ChatFork | null;
+  /** Where my other devices continued it from their copies, oldest first; absent when none did. The chat is not locked by it */
+  continuedOn?: ChatContinuedOn[];
   /**
    * The chat's last turn died on its provider's usage limit. Kept in the server's memory only: after
    * a restart it is absent, and the page falls back on the provider's reading.
@@ -9466,8 +9481,11 @@ export interface MyDevice {
   kind: MeshDeviceKind | null;
 }
 
-/** How one device answered an aggregated view: `off` is never waited on */
-export type MyDeviceReach = 'ok' | 'off' | 'version-mismatch' | 'error';
+/**
+ * How one device answered an aggregated view: `off` is never waited on. `revoked` is a device the
+ * person revoked whose last known items this device still keeps (docs/plans/chats-across-devices.md, D3).
+ */
+export type MyDeviceReach = 'ok' | 'off' | 'version-mismatch' | 'error' | 'revoked';
 
 /** One device's part of an aggregated view */
 export interface MyDeviceListStatus {
@@ -9481,12 +9499,16 @@ export interface MyDeviceListStatus {
   error: { code: string; message: string } | null;
   /** How long the device took to answer; null when it was not asked */
   tookMs: number | null;
+  /** When it was last heard, epoch ms: "off · seen 2 h ago"; absent or null when never */
+  lastSeenMs?: number | null;
 }
 
 /** A chat of one of my devices */
 export interface MyDeviceChat {
   device: string;
   chat: ChatSummary;
+  /** Set when the item comes from this device's rows, not from the device's live answer: it never claims to be live */
+  lastKnown?: MyDeviceChatLastKnown;
 }
 
 /** `GET /me/devices/chats` */
@@ -9500,6 +9522,8 @@ export interface MyDevicesChats {
 export interface MyDeviceOrchestration {
   device: string;
   orchestration: OrchestrationSummary;
+  /** Set when the item comes from this device's rows, not from the device's live answer */
+  lastKnown?: MyDeviceOrchestrationLastKnown;
 }
 
 /** `GET /me/devices/orchestrations` */
@@ -9777,6 +9801,278 @@ export interface OrchestrationPlacedFrom {
   deviceName: string;
   orchestrationId: string;
   taskId: string;
+}
+
+// ---------- The chats of my devices that are off (docs/plans/chats-across-devices.md) ----------
+
+/**
+ * What this device holds of another device's chat:
+ * - `whole`: the copy caught up with the origin's last manifest;
+ * - `behind`: part of it is copied, the end is missing;
+ * - `none`: nothing is copied yet, or `keep` is off here;
+ * - `too-large`: its main transcript is over the per-chat cap, so it is never copied;
+ * - `evicted`: its files went to keep all copies under their cap; the row stays;
+ * - `excluded`: the assistant's or a confined chat, listed but never copied.
+ */
+export type DeviceCopyState = 'whole' | 'behind' | 'none' | 'too-large' | 'evicted' | 'excluded';
+
+/** A chat's copy on this device */
+export interface DeviceCopyStatus {
+  state: DeviceCopyState;
+  /** When the copy last caught up with the origin (ISO): "it goes up to 14:32"; null when nothing is copied */
+  upTo: string | null;
+}
+
+/** A chat of an off device, as this device's rows last knew it (`MyDeviceChat.lastKnown`) */
+export interface MyDeviceChatLastKnown {
+  /** When the manifest that held it was pulled, epoch ms */
+  seenAtMs: number;
+  /** What the chat was doing then; the item itself always says `idle`, never live */
+  state: ChatState;
+  copy: DeviceCopyStatus;
+}
+
+/** An orchestration of an off device, as this device's rows last knew it (`MyDeviceOrchestration.lastKnown`) */
+export interface MyDeviceOrchestrationLastKnown {
+  seenAtMs: number;
+  /** Its status then; the board opens as last seen */
+  state: OrchestrationStatus;
+  /** Its board is the row itself: `whole` while the row is kept */
+  copy: DeviceCopyStatus;
+}
+
+/** Which of a chat's files a {@link DeviceCopyFile} is: the main transcript is the context, the rest goes after it */
+export type DeviceCopyFileKind = 'transcript' | 'subagent' | 'tool-result' | 'upload';
+
+/** One file of a chat the origin offers to copy */
+export interface DeviceCopyFile {
+  /**
+   * The file's name in the manifest, never a path of the origin's disk: `<chatId>.jsonl`,
+   * `<chatId>/subagents/[workflows/<run>/]<name>`, `<chatId>/tool-results/<name>` or
+   * `uploads/<uploadId>/<payload[.ext]|meta.json>`. A copy keeps the same layout under its device's folder.
+   */
+  path: string;
+  kind: DeviceCopyFileKind;
+  /** Bytes that may be copied: a `.jsonl` up to its last newline, so a copy never ends in half a line */
+  size: number;
+  /** When the origin's file last changed, epoch ms */
+  mtimeMs: number;
+}
+
+/** One model's figures in a session's cumulative totals, as the CLI reports them */
+export interface DeviceCopyModelTotals {
+  model: string;
+  costUsd?: number;
+  contextWindow?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheCreationInputTokens?: number;
+  webSearchRequests?: number;
+  maxOutputTokens?: number;
+}
+
+/**
+ * The totals a session last reported on the origin. The CLI's totals are cumulative and a fork starts
+ * from its parent's, so a continuation here is billed only its own turns when it starts from these.
+ */
+export interface DeviceCopyTotals {
+  costUsd: number;
+  models: DeviceCopyModelTotals[];
+}
+
+/**
+ * Where a chat's working folder stood on the origin when it was last read (D7): a reading, not a
+ * watch. Every field but `atMs`, `changed` and `paths` is null when git could not say it.
+ */
+export interface DeviceCopyGit {
+  /** `origin`'s URL without credentials */
+  remote: string | null;
+  /** The folder's place inside the repository, `''` at its top */
+  subpath: string;
+  /** The checked out branch; null when detached */
+  branch: string | null;
+  head: string | null;
+  /** The newest ancestor of `head` that a remote-tracking ref holds; null when none does (never pushed) */
+  pushedHead: string | null;
+  /** Commits of `head` that no remote-tracking ref holds */
+  unpushed: number | null;
+  /** Changed and untracked files, as `git status` counts them */
+  changed: number;
+  /** The first 50 of them, relative to the repository's top */
+  paths: string[];
+  /** When it was read, epoch ms: the screen says "as of 14:32" */
+  atMs: number;
+}
+
+/**
+ * Whether the origin offers a chat's files: `offered`, `excluded` (the assistant's and confined
+ * chats, whose rules belong to the device that started them, and chats of another provider) or
+ * `too-large` (its main transcript is over the per-chat cap).
+ */
+export type DeviceCopyOffer = 'offered' | 'excluded' | 'too-large';
+
+/** One chat of a {@link DeviceCopyManifest} */
+export interface DeviceCopyChat {
+  /** What the origin's own chat list says of it, with its last execution only */
+  summary: ChatSummary;
+  /** The session's last reported totals; null before it reported any */
+  reported: DeviceCopyTotals | null;
+  /** The last reading of its working folder; null when there is none */
+  git: DeviceCopyGit | null;
+  offer: DeviceCopyOffer;
+  /** Its files, main transcript first, held to the per-chat cap; empty unless `offer` is `offered` */
+  files: DeviceCopyFile[];
+}
+
+/**
+ * `GET /device-copies/manifest`: what one of my devices lists and offers to copy to my others. The
+ * newest 300 chats of its own list active in the last 30 days, and its 50 newest orchestrations of
+ * the same period. Housekeeping, `/v1` chats and orchestration workers are never in it.
+ */
+export interface DeviceCopyManifest {
+  /** The origin's device id */
+  device: string;
+  chats: DeviceCopyChat[];
+  orchestrations: OrchestrationSummary[];
+}
+
+/** A chat of another device that one of my devices continued from its copy (D8): ids and times, no text */
+export interface DeviceContinuation {
+  /** The device that continued it, and the new chat there */
+  byDevice: string;
+  chatId: string;
+  /** The origin and its chat */
+  sourceDevice: string;
+  sourceChat: string;
+  /** When it was continued (ISO) */
+  at: string;
+}
+
+/** A project of this device that holds the copied chat's repository, offered to continue it in */
+export interface DeviceContinueProject {
+  id: string;
+  name: string;
+  path: string;
+}
+
+/** Where a continuation starts: a new worktree (the default), the project's checkout as it is, or a folder the person picks */
+export type DeviceContinuePlace = 'worktree' | 'checkout' | 'folder';
+
+/**
+ * What stayed on the origin and will not be here (D7), from its last git reading. `known: false`
+ * when there is no reading: the screen never says that nothing was left without the time of one.
+ */
+export interface DeviceContinueLeftBehind {
+  known: boolean;
+  /** When the reading was made, epoch ms */
+  atMs: number | null;
+  /** Commits not pushed when it was read, less those the fetch found pushed since */
+  unpushed: number;
+  changed: number;
+  /** The first changed paths */
+  paths: string[];
+}
+
+/** An earlier continuation of the same chat, as the dialog offers it before starting another */
+export interface DeviceContinueEarlier extends DeviceContinuation {
+  /** The continuing device's name as this device knows it */
+  name: string;
+  /** It was this device */
+  here: boolean;
+}
+
+/** `GET /me/device-copies/:device/chats/:id/continue`: the plan of a continuation; nothing is started */
+export interface DeviceContinuePlan {
+  device: { id: string; name: string };
+  chatId: string;
+  title: string;
+  /** This device's name, for "Continue on PC-Yeyo" */
+  here: string;
+  /** The projects that hold the repository: one is chosen, several are offered, none means the person picks */
+  projects: DeviceContinueProject[];
+  projectId: string | null;
+  /** The origin's branch; null when detached or unknown */
+  branch: string | null;
+  /** How the fetch of that branch went; null when nothing was fetched (no repository, no branch) */
+  fetch: { ok: boolean; error: string | null } | null;
+  /** The commit a new worktree starts from, and why it is that one */
+  startCommit: string | null;
+  startFrom: 'remote-branch' | 'pushed-head' | 'default-branch' | null;
+  place: DeviceContinuePlace;
+  /** The branch a new worktree takes: the same name when free here, else `<branch>-continued-<4>` */
+  newBranch: string | null;
+  leftBehind: DeviceContinueLeftBehind;
+  earlier: DeviceContinueEarlier[];
+  /** What a new chat here runs with: the origin's mode never travels */
+  permissionMode: PermissionMode;
+  model: string | null;
+  effort: Effort | null;
+  /** How full the context was: the first turn reads it all again, with no prompt cache */
+  contextTokens: number | null;
+  /** The chat was working when last seen: an origin that was only asleep goes on when it wakes */
+  wasWorking: boolean;
+  /** The origin's CLI is newer than this device's */
+  cliNewer: boolean;
+  /** Why it cannot be continued now (`copies.off`, `copies.not-copied`…); null when it can */
+  blocked: { code: string; message: string } | null;
+}
+
+/** `POST /me/device-copies/:device/chats/:id/continue`: starts the continuation; `201` with the new chat */
+export interface ContinueDeviceChatRequest {
+  /** The person's first message, required */
+  prompt: string;
+  /** The project to continue in; absent or null with `place: 'folder'` */
+  projectId?: string | null;
+  place?: DeviceContinuePlace;
+  /** With `place: 'folder'`: where to run */
+  folder?: string;
+  model?: string;
+  effort?: Effort;
+  permissionMode?: PermissionMode;
+  /** Upload ids attached to the first message */
+  attachments?: string[];
+}
+
+/** `GET /me/device-copies` → settings; kept in `device-copies.json` */
+export interface DeviceCopiesSettings {
+  /** Keep copies of my other devices' chats here: on by default on a desktop or a laptop, off on a server */
+  keep: boolean;
+}
+
+/** `PUT /me/device-copies`: what is sent is changed */
+export type UpdateDeviceCopiesRequest = Partial<DeviceCopiesSettings>;
+
+/** What this device keeps of one of my other devices */
+export interface DeviceCopiesDevice {
+  device: string;
+  /** Its name when last seen: a revoked device is in no list any more */
+  name: string;
+  /** Its chats listed here, and how many of them have files copied */
+  chats: number;
+  copied: number;
+  orchestrations: number;
+  /** Bytes its copies take here */
+  bytes: number;
+  /** When its last manifest was pulled (ISO); null when never */
+  pulledAt: string | null;
+  /** Why the last round failed; null when it did not */
+  error: string | null;
+}
+
+/** `GET /me/device-copies` and the answer of `PUT` */
+export interface DeviceCopiesView {
+  settings: DeviceCopiesSettings;
+  /** What `keep` is when the file does not say: from this device's kind */
+  defaultKeep: boolean;
+  devices: DeviceCopiesDevice[];
+  /** Bytes every copy takes together, against `limitBytes` */
+  totalBytes: number;
+  limitBytes: number;
+  /** Free bytes on the copies' disk; null when it cannot be read */
+  freeBytes: number | null;
+  /** Under the free-disk floor: nothing more is copied, the lists go on */
+  lowDisk: boolean;
 }
 
 // ---------- The person's profile: my configuration follows me (docs/mesh-profile.md) ----------

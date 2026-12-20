@@ -43,6 +43,7 @@ import { ScheduledTurns } from './chat/ScheduledTurns';
 import { ContextControlProvider } from './chat/ContextPanel';
 import { Inspector, useInspector } from './chat/Inspector';
 import { PartOf } from './chat/PartOf';
+import { ContinuedNotice } from './chat/ContinuedNotice';
 import { useQueuedMessages } from '@claudio/chat-ui/composer/queued';
 import { QueuedCards } from '@claudio/chat-ui/composer/QueuedCards';
 import { HISTORY_LIMIT } from '@claudio/chat-ui/composer/history';
@@ -421,6 +422,8 @@ export function ChatView() {
             )}
           </div>
         )}
+        {/* Another of my devices continued it from its copy (4 A): said over the chat, which stays open */}
+        {chat.continuedOn && chat.continuedOn.length > 0 && <ContinuedNotice chat={chat} stop={{ run: () => stopChat(), pending: stopping }} />}
         {chat.orchestration && <PartOf link={chat.orchestration} />}
         {itemLinks.map((link) => (
           <WorkItemPartOf key={link.item.id} link={link} chatId={chat.id} aside={<PartOfClaim mesh={mesh} itemId={link.item.id} />} />

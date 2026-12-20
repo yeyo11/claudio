@@ -1603,6 +1603,13 @@
         ],
         "description": "Set on a fork: where it started from"
       },
+      "continuedOn": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatContinuedOn"
+        },
+        "description": "Where my other devices continued it from their copies, oldest first; absent when none did. The chat is not locked by it"
+      },
       "atLimit": {
         "type": "boolean",
         "description": "The chat's last turn died on its provider's usage limit. Kept in the server's memory only: after a restart it is absent, and the page falls back on the provider's reading."
@@ -1878,6 +1885,22 @@
       "at": {
         "type": "string",
         "description": "When it was forked"
+      },
+      "device": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "Set on a continuation: the chat was another of my devices', forked here from its copy (docs/plans/chats-across-devices.md, D8)"
       }
     },
     "required": [
@@ -1885,6 +1908,33 @@
       "at"
     ],
     "description": "Where a fork came from."
+  },
+  "ChatContinuedOn": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string",
+        "description": "The device that continued it, and its name as this device knows it"
+      },
+      "name": {
+        "type": "string"
+      },
+      "chatId": {
+        "type": "string",
+        "description": "The new chat, on that device"
+      },
+      "at": {
+        "type": "string",
+        "description": "When it was continued there (ISO)"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "chatId",
+      "at"
+    ],
+    "description": "Another of my devices continued this chat from its copy: the new chat there (docs/plans/chats-across-devices.md, D8)."
   },
   "AccountChoiceWhy": {
     "type": "object",
@@ -16849,6 +16899,13 @@
         ],
         "description": "Set on a fork: where it started from"
       },
+      "continuedOn": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatContinuedOn"
+        },
+        "description": "Where my other devices continued it from their copies, oldest first; absent when none did. The chat is not locked by it"
+      },
       "atLimit": {
         "type": "boolean",
         "description": "The chat's last turn died on its provider's usage limit. Kept in the server's memory only: after a restart it is absent, and the page falls back on the provider's reading."
@@ -18599,6 +18656,13 @@
           }
         ],
         "description": "Set on a fork: where it started from"
+      },
+      "continuedOn": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ChatContinuedOn"
+        },
+        "description": "Where my other devices continued it from their copies, oldest first; absent when none did. The chat is not locked by it"
       },
       "atLimit": {
         "type": "boolean",
@@ -26095,6 +26159,13 @@
           "null"
         ],
         "description": "How long the device took to answer; null when it was not asked"
+      },
+      "lastSeenMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "When it was last heard, epoch ms: \"off · seen 2 h ago\"; absent or null when never"
       }
     },
     "required": [
@@ -26114,9 +26185,10 @@
       "ok",
       "off",
       "version-mismatch",
-      "error"
+      "error",
+      "revoked"
     ],
-    "description": "How one device answered an aggregated view: `off` is never waited on"
+    "description": "How one device answered an aggregated view: `off` is never waited on. `revoked` is a device the person revoked whose last known items this device still keeps (docs/plans/chats-across-devices.md, D3)."
   },
   "MyDeviceChat": {
     "type": "object",
@@ -26126,6 +26198,10 @@
       },
       "chat": {
         "$ref": "#/components/schemas/ChatSummary"
+      },
+      "lastKnown": {
+        "$ref": "#/components/schemas/MyDeviceChatLastKnown",
+        "description": "Set when the item comes from this device's rows, not from the device's live answer: it never claims to be live"
       }
     },
     "required": [
@@ -26133,6 +26209,60 @@
       "chat"
     ],
     "description": "A chat of one of my devices"
+  },
+  "MyDeviceChatLastKnown": {
+    "type": "object",
+    "properties": {
+      "seenAtMs": {
+        "type": "number",
+        "description": "When the manifest that held it was pulled, epoch ms"
+      },
+      "state": {
+        "$ref": "#/components/schemas/ChatState",
+        "description": "What the chat was doing then; the item itself always says `idle`, never live"
+      },
+      "copy": {
+        "$ref": "#/components/schemas/DeviceCopyStatus"
+      }
+    },
+    "required": [
+      "seenAtMs",
+      "state",
+      "copy"
+    ],
+    "description": "A chat of an off device, as this device's rows last knew it (`MyDeviceChat.lastKnown`)"
+  },
+  "DeviceCopyStatus": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "$ref": "#/components/schemas/DeviceCopyState"
+      },
+      "upTo": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When the copy last caught up with the origin (ISO): \"it goes up to 14:32\"; null when nothing is copied"
+      }
+    },
+    "required": [
+      "state",
+      "upTo"
+    ],
+    "description": "A chat's copy on this device"
+  },
+  "DeviceCopyState": {
+    "type": "string",
+    "enum": [
+      "whole",
+      "behind",
+      "none",
+      "too-large",
+      "evicted",
+      "excluded"
+    ],
+    "description": "What this device holds of another device's chat:\n- `whole`: the copy caught up with the origin's last manifest;\n- `behind`: part of it is copied, the end is missing;\n- `none`: nothing is copied yet, or `keep` is off here;\n- `too-large`: its main transcript is over the per-chat cap, so it is never copied;\n- `evicted`: its files went to keep all copies under their cap; the row stays;\n- `excluded`: the assistant's or a confined chat, listed but never copied."
   },
   "MyDevicesOrchestrations": {
     "type": "object",
@@ -26165,6 +26295,10 @@
       },
       "orchestration": {
         "$ref": "#/components/schemas/OrchestrationSummary"
+      },
+      "lastKnown": {
+        "$ref": "#/components/schemas/MyDeviceOrchestrationLastKnown",
+        "description": "Set when the item comes from this device's rows, not from the device's live answer"
       }
     },
     "required": [
@@ -26172,6 +26306,28 @@
       "orchestration"
     ],
     "description": "An orchestration of one of my devices"
+  },
+  "MyDeviceOrchestrationLastKnown": {
+    "type": "object",
+    "properties": {
+      "seenAtMs": {
+        "type": "number"
+      },
+      "state": {
+        "$ref": "#/components/schemas/OrchestrationStatus",
+        "description": "Its status then; the board opens as last seen"
+      },
+      "copy": {
+        "$ref": "#/components/schemas/DeviceCopyStatus",
+        "description": "Its board is the row itself: `whole` while the row is kept"
+      }
+    },
+    "required": [
+      "seenAtMs",
+      "state",
+      "copy"
+    ],
+    "description": "An orchestration of an off device, as this device's rows last knew it (`MyDeviceOrchestration.lastKnown`)"
   },
   "MyDevicesNotifications": {
     "type": "object",
@@ -26729,6 +26885,751 @@
       "commit"
     ],
     "description": "`POST /placement/tasks/:id/deliver`: the result pushed to the project's remote"
+  },
+  "DeviceCopyManifest": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string",
+        "description": "The origin's device id"
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DeviceCopyChat"
+        }
+      },
+      "orchestrations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OrchestrationSummary"
+        }
+      }
+    },
+    "required": [
+      "device",
+      "chats",
+      "orchestrations"
+    ],
+    "description": "`GET /device-copies/manifest`: what one of my devices lists and offers to copy to my others. The newest 300 chats of its own list active in the last 30 days, and its 50 newest orchestrations of the same period. Housekeeping, `/v1` chats and orchestration workers are never in it."
+  },
+  "DeviceCopyChat": {
+    "type": "object",
+    "properties": {
+      "summary": {
+        "$ref": "#/components/schemas/ChatSummary",
+        "description": "What the origin's own chat list says of it, with its last execution only"
+      },
+      "reported": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeviceCopyTotals"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The session's last reported totals; null before it reported any"
+      },
+      "git": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeviceCopyGit"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The last reading of its working folder; null when there is none"
+      },
+      "offer": {
+        "$ref": "#/components/schemas/DeviceCopyOffer"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DeviceCopyFile"
+        },
+        "description": "Its files, main transcript first, held to the per-chat cap; empty unless `offer` is `offered`"
+      }
+    },
+    "required": [
+      "summary",
+      "reported",
+      "git",
+      "offer",
+      "files"
+    ],
+    "description": "One chat of a  {@link  DeviceCopyManifest }"
+  },
+  "DeviceCopyTotals": {
+    "type": "object",
+    "properties": {
+      "costUsd": {
+        "type": "number"
+      },
+      "models": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DeviceCopyModelTotals"
+        }
+      }
+    },
+    "required": [
+      "costUsd",
+      "models"
+    ],
+    "description": "The totals a session last reported on the origin. The CLI's totals are cumulative and a fork starts from its parent's, so a continuation here is billed only its own turns when it starts from these."
+  },
+  "DeviceCopyModelTotals": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string"
+      },
+      "costUsd": {
+        "type": "number"
+      },
+      "contextWindow": {
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadInputTokens": {
+        "type": "number"
+      },
+      "cacheCreationInputTokens": {
+        "type": "number"
+      },
+      "webSearchRequests": {
+        "type": "number"
+      },
+      "maxOutputTokens": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "model"
+    ],
+    "description": "One model's figures in a session's cumulative totals, as the CLI reports them"
+  },
+  "DeviceCopyGit": {
+    "type": "object",
+    "properties": {
+      "remote": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`origin`'s URL without credentials"
+      },
+      "subpath": {
+        "type": "string",
+        "description": "The folder's place inside the repository, `''` at its top"
+      },
+      "branch": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The checked out branch; null when detached"
+      },
+      "head": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "pushedHead": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The newest ancestor of `head` that a remote-tracking ref holds; null when none does (never pushed)"
+      },
+      "unpushed": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Commits of `head` that no remote-tracking ref holds"
+      },
+      "changed": {
+        "type": "number",
+        "description": "Changed and untracked files, as `git status` counts them"
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The first 50 of them, relative to the repository's top"
+      },
+      "atMs": {
+        "type": "number",
+        "description": "When it was read, epoch ms: the screen says \"as of 14:32\""
+      }
+    },
+    "required": [
+      "remote",
+      "subpath",
+      "branch",
+      "head",
+      "pushedHead",
+      "unpushed",
+      "changed",
+      "paths",
+      "atMs"
+    ],
+    "description": "Where a chat's working folder stood on the origin when it was last read (D7): a reading, not a watch. Every field but `atMs`, `changed` and `paths` is null when git could not say it."
+  },
+  "DeviceCopyOffer": {
+    "type": "string",
+    "enum": [
+      "offered",
+      "excluded",
+      "too-large"
+    ],
+    "description": "Whether the origin offers a chat's files: `offered`, `excluded` (the assistant's and confined chats, whose rules belong to the device that started them, and chats of another provider) or `too-large` (its main transcript is over the per-chat cap)."
+  },
+  "DeviceCopyFile": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "The file's name in the manifest, never a path of the origin's disk: `<chatId>.jsonl`, `<chatId>/subagents/[workflows/<run>/]<name>`, `<chatId>/tool-results/<name>` or `uploads/<uploadId>/<payload[.ext]|meta.json>`. A copy keeps the same layout under its device's folder."
+      },
+      "kind": {
+        "$ref": "#/components/schemas/DeviceCopyFileKind"
+      },
+      "size": {
+        "type": "number",
+        "description": "Bytes that may be copied: a `.jsonl` up to its last newline, so a copy never ends in half a line"
+      },
+      "mtimeMs": {
+        "type": "number",
+        "description": "When the origin's file last changed, epoch ms"
+      }
+    },
+    "required": [
+      "path",
+      "kind",
+      "size",
+      "mtimeMs"
+    ],
+    "description": "One file of a chat the origin offers to copy"
+  },
+  "DeviceCopyFileKind": {
+    "type": "string",
+    "enum": [
+      "transcript",
+      "subagent",
+      "tool-result",
+      "upload"
+    ],
+    "description": "Which of a chat's files a  {@link  DeviceCopyFile }  is: the main transcript is the context, the rest goes after it"
+  },
+  "DeviceContinuation": {
+    "type": "object",
+    "properties": {
+      "byDevice": {
+        "type": "string",
+        "description": "The device that continued it, and the new chat there"
+      },
+      "chatId": {
+        "type": "string"
+      },
+      "sourceDevice": {
+        "type": "string",
+        "description": "The origin and its chat"
+      },
+      "sourceChat": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "description": "When it was continued (ISO)"
+      }
+    },
+    "required": [
+      "byDevice",
+      "chatId",
+      "sourceDevice",
+      "sourceChat",
+      "at"
+    ],
+    "description": "A chat of another device that one of my devices continued from its copy (D8): ids and times, no text"
+  },
+  "DeviceCopiesView": {
+    "type": "object",
+    "properties": {
+      "settings": {
+        "$ref": "#/components/schemas/DeviceCopiesSettings"
+      },
+      "defaultKeep": {
+        "type": "boolean",
+        "description": "What `keep` is when the file does not say: from this device's kind"
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DeviceCopiesDevice"
+        }
+      },
+      "totalBytes": {
+        "type": "number",
+        "description": "Bytes every copy takes together, against `limitBytes`"
+      },
+      "limitBytes": {
+        "type": "number"
+      },
+      "freeBytes": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Free bytes on the copies' disk; null when it cannot be read"
+      },
+      "lowDisk": {
+        "type": "boolean",
+        "description": "Under the free-disk floor: nothing more is copied, the lists go on"
+      }
+    },
+    "required": [
+      "settings",
+      "defaultKeep",
+      "devices",
+      "totalBytes",
+      "limitBytes",
+      "freeBytes",
+      "lowDisk"
+    ],
+    "description": "`GET /me/device-copies` and the answer of `PUT`"
+  },
+  "DeviceCopiesSettings": {
+    "type": "object",
+    "properties": {
+      "keep": {
+        "type": "boolean",
+        "description": "Keep copies of my other devices' chats here: on by default on a desktop or a laptop, off on a server"
+      }
+    },
+    "required": [
+      "keep"
+    ],
+    "description": "`GET /me/device-copies` → settings; kept in `device-copies.json`"
+  },
+  "DeviceCopiesDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string",
+        "description": "Its name when last seen: a revoked device is in no list any more"
+      },
+      "chats": {
+        "type": "number",
+        "description": "Its chats listed here, and how many of them have files copied"
+      },
+      "copied": {
+        "type": "number"
+      },
+      "orchestrations": {
+        "type": "number"
+      },
+      "bytes": {
+        "type": "number",
+        "description": "Bytes its copies take here"
+      },
+      "pulledAt": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When its last manifest was pulled (ISO); null when never"
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why the last round failed; null when it did not"
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "chats",
+      "copied",
+      "orchestrations",
+      "bytes",
+      "pulledAt",
+      "error"
+    ],
+    "description": "What this device keeps of one of my other devices"
+  },
+  "UpdateDeviceCopiesRequest": {
+    "type": "object",
+    "properties": {
+      "keep": {
+        "type": "boolean",
+        "description": "Keep copies of my other devices' chats here: on by default on a desktop or a laptop, off on a server"
+      }
+    },
+    "additionalProperties": false,
+    "description": "`PUT /me/device-copies`: what is sent is changed"
+  },
+  "DeviceContinuePlan": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "chatId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "here": {
+        "type": "string",
+        "description": "This device's name, for \"Continue on PC-Yeyo\""
+      },
+      "projects": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DeviceContinueProject"
+        },
+        "description": "The projects that hold the repository: one is chosen, several are offered, none means the person picks"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "branch": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The origin's branch; null when detached or unknown"
+      },
+      "fetch": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "error"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "How the fetch of that branch went; null when nothing was fetched (no repository, no branch)"
+      },
+      "startCommit": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The commit a new worktree starts from, and why it is that one"
+      },
+      "startFrom": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "remote-branch",
+          "pushed-head",
+          "default-branch",
+          null
+        ]
+      },
+      "place": {
+        "$ref": "#/components/schemas/DeviceContinuePlace"
+      },
+      "newBranch": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The branch a new worktree takes: the same name when free here, else `<branch>-continued-<4>`"
+      },
+      "leftBehind": {
+        "$ref": "#/components/schemas/DeviceContinueLeftBehind"
+      },
+      "earlier": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DeviceContinueEarlier"
+        }
+      },
+      "permissionMode": {
+        "$ref": "#/components/schemas/PermissionMode",
+        "description": "What a new chat here runs with: the origin's mode never travels"
+      },
+      "model": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "effort": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Effort"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "contextTokens": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "How full the context was: the first turn reads it all again, with no prompt cache"
+      },
+      "wasWorking": {
+        "type": "boolean",
+        "description": "The chat was working when last seen: an origin that was only asleep goes on when it wakes"
+      },
+      "cliNewer": {
+        "type": "boolean",
+        "description": "The origin's CLI is newer than this device's"
+      },
+      "blocked": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why it cannot be continued now (`copies.off`, `copies.not-copied`…); null when it can"
+      }
+    },
+    "required": [
+      "device",
+      "chatId",
+      "title",
+      "here",
+      "projects",
+      "projectId",
+      "branch",
+      "fetch",
+      "startCommit",
+      "startFrom",
+      "place",
+      "newBranch",
+      "leftBehind",
+      "earlier",
+      "permissionMode",
+      "model",
+      "effort",
+      "contextTokens",
+      "wasWorking",
+      "cliNewer",
+      "blocked"
+    ],
+    "description": "`GET /me/device-copies/:device/chats/:id/continue`: the plan of a continuation; nothing is started"
+  },
+  "DeviceContinueProject": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "path"
+    ],
+    "description": "A project of this device that holds the copied chat's repository, offered to continue it in"
+  },
+  "DeviceContinuePlace": {
+    "type": "string",
+    "enum": [
+      "worktree",
+      "checkout",
+      "folder"
+    ],
+    "description": "Where a continuation starts: a new worktree (the default), the project's checkout as it is, or a folder the person picks"
+  },
+  "DeviceContinueLeftBehind": {
+    "type": "object",
+    "properties": {
+      "known": {
+        "type": "boolean"
+      },
+      "atMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "When the reading was made, epoch ms"
+      },
+      "unpushed": {
+        "type": "number",
+        "description": "Commits not pushed when it was read, less those the fetch found pushed since"
+      },
+      "changed": {
+        "type": "number"
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The first changed paths"
+      }
+    },
+    "required": [
+      "known",
+      "atMs",
+      "unpushed",
+      "changed",
+      "paths"
+    ],
+    "description": "What stayed on the origin and will not be here (D7), from its last git reading. `known: false` when there is no reading: the screen never says that nothing was left without the time of one."
+  },
+  "DeviceContinueEarlier": {
+    "type": "object",
+    "properties": {
+      "byDevice": {
+        "type": "string",
+        "description": "The device that continued it, and the new chat there"
+      },
+      "chatId": {
+        "type": "string"
+      },
+      "sourceDevice": {
+        "type": "string",
+        "description": "The origin and its chat"
+      },
+      "sourceChat": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string",
+        "description": "When it was continued (ISO)"
+      },
+      "name": {
+        "type": "string",
+        "description": "The continuing device's name as this device knows it"
+      },
+      "here": {
+        "type": "boolean",
+        "description": "It was this device"
+      }
+    },
+    "required": [
+      "at",
+      "byDevice",
+      "chatId",
+      "here",
+      "name",
+      "sourceChat",
+      "sourceDevice"
+    ],
+    "description": "An earlier continuation of the same chat, as the dialog offers it before starting another"
+  },
+  "ContinueDeviceChatRequest": {
+    "type": "object",
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "description": "The person's first message, required"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The project to continue in; absent or null with `place: 'folder'`"
+      },
+      "place": {
+        "$ref": "#/components/schemas/DeviceContinuePlace"
+      },
+      "folder": {
+        "type": "string",
+        "description": "With `place: 'folder'`: where to run"
+      },
+      "model": {
+        "type": "string"
+      },
+      "effort": {
+        "$ref": "#/components/schemas/Effort"
+      },
+      "permissionMode": {
+        "$ref": "#/components/schemas/PermissionMode"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Upload ids attached to the first message"
+      }
+    },
+    "required": [
+      "prompt"
+    ],
+    "description": "`POST /me/device-copies/:device/chats/:id/continue`: starts the continuation; `201` with the new chat"
   },
   "GuardSettingsView": {
     "type": "object",

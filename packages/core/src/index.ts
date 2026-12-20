@@ -131,6 +131,7 @@ import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
 import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
+import { DeviceCopies } from './copies/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
@@ -205,7 +206,7 @@ import { LessonStore } from './lessons/store.ts';
 import { MemoryProposalService } from './memory-proposals.ts';
 import { ReviewStore } from './review-store.ts';
 import { DEFAULT_ROLE_BODIES, readRole, REVIEW_ROLES, roleFileName, type ReviewRole } from './review-roles.ts';
-import { Orchestrator, PUSH_DENIED, validateEffort, type LaunchOrigin } from './orchestrator.ts';
+import { Orchestrator, PUSH_DENIED, summarizeOrchestration, validateEffort, type LaunchOrigin } from './orchestrator.ts';
 import { orchestrationTimings } from './orchestration-timings.ts';
 import { loadConfig, type CoreConfig } from './paths.ts';
 import { admissionLimitsFrom, chatProcessUsage, readSystemLoad } from './system-load.ts';
@@ -290,6 +291,38 @@ export { dataDirFrom, headlessStartProblems, loadConfig, PROVIDER_HOME_ENV, type
 export { DEFAULT_LAN_PORT, LanListener, LanRefusedError, type LanNetwork, type LanRequestHandler, type LanUpgradeHandler } from './lan.ts';
 export { LAN_TLS_CAPABILITY, ensureLanCertificate, lanCertificateFingerprint } from './lan-tls.ts';
 export * from './placement/index.ts';
+export {
+  COPIES_CAP_BYTES,
+  COPIES_FREE_FLOOR_BYTES,
+  COPIES_MAX_AGE_DAYS,
+  COPIES_MISSING_GRACE_MS,
+  COPY_PROJECT,
+  CopiesError,
+  copyCheck,
+  CopyContinuer,
+  CopyPuller,
+  CopyReader,
+  CopySource,
+  Continuations,
+  DEVICE_COPIES_DIR,
+  DEVICE_COPIES_SETTINGS_FILE,
+  DeviceCopies,
+  DeviceCopiesSettingsStore,
+  DeviceCopyStore,
+  GitFacts,
+  isCopyDevice,
+  isCopyPath,
+  PIECE_BYTES,
+  readGitFacts,
+  type CopiesContext,
+  type CopyPiece,
+  type DeviceChatRow,
+  type DeviceContinuationRow,
+  type DeviceCopiesDeps,
+  type DeviceOrchestrationRow,
+  type DevicePullRow,
+  type ManifestAnswer,
+} from './copies/index.ts';
 export { DEFAULT_MESH_SETTINGS, MESH_DATA_DIR, MESH_SETTINGS_FILE, MeshHost, MeshRequestError, meshArgs, meshEventFor, parseProfileSwitches, PROFILE_LEDGER_FILE, type MeshHostOptions } from './mesh-host.ts';
 export {
   DeviceRefused,
@@ -441,6 +474,21 @@ interface OverviewChats {
 
 /** How long a shutdown waits for what it ended to write its last rows before the database closes: past a chat's stop grace */
 const SHUTDOWN_GRACE_MS = 8_000;
+/**
+ * How long a restart waits for my other devices to say which of its cut turns they continued
+ * (docs/plans/chats-across-devices.md, "The origin comes back"); past it, it goes on as before copies
+ */
+const CONTINUATIONS_WAIT_MS = 10_000;
+
+/** Resolves when `work` settles or after `ms`, whichever comes first; never rejects */
+function boundedWait(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
+  return Promise.race([work.then(() => undefined, () => undefined), deadline]).finally(() => clearTimeout(timer));
+}
 /** A memory search ref that names a journal entry */
 const JOURNAL_REF = 'journal:';
 /** What a superseded decision keeps of its score: still found, below what holds (docs/mesh-shared-memory.md) */
@@ -601,6 +649,8 @@ export class Core {
   /** The setting of Update all my devices on a schedule and its recorded runs; the API starts the scheduler (docs/mesh-devices.md) */
   readonly deviceAutoUpdate: { settings: DeviceAutoUpdateStore; runs: DeviceAutoUpdateRuns };
   readonly placement: { settings: PlacementSettingsStore; entry: PlacementEntry; target: PlacementTarget };
+  /** The chats of my devices that are off: what this device serves of its own, and keeps of theirs (docs/plans/chats-across-devices.md) */
+  readonly copies: DeviceCopies;
   /** Who this server is to another Claudio: `instance.json`, the API range, the capabilities (`GET /meta`) */
   readonly identity: ServerIdentity;
   readonly uploads: UploadStore;
@@ -1265,6 +1315,8 @@ export class Core {
       rewound: (chat, resumeSessionAt) => void this.lessonSignals.rewound({ chatId: chat.id, projectId: chat.project?.id ?? null }, resumeSessionAt),
       workspaces: this.workspaces,
       declaredGuard: (request) => declaredToolsGuard(this.guardLauncher, request),
+      // The copies are built further down: a list read before then has no continuation to show
+      continuedOn: (chatId) => (this.copies as DeviceCopies | undefined)?.continuations.of(chatId) ?? [],
     });
     this.notes = new ChatNotes({
       db: this.db,
@@ -1843,8 +1895,16 @@ export class Core {
         void this.rotation.recover();
         // A person's turn the restart cut goes on by itself, or offers Continue (docs/plans/survive-restarts.md, D7)
         this.startSubsystem('restartResume', () => {
-          const report = continueCutTurns({ runtime: this.runtime, db: this.db, now: () => Date.now(), held: (chatId) => openWaitOf(this.db, chatId) !== null });
-          for (const { chatId, error } of report.failed) console.warn(`restart: the cut turn of chat ${chatId} was not continued: ${error}`);
+          const resume = (): void => {
+            if (this.closed) return;
+            // A chat another of my devices continued is offered Resume, like an old cut: two agents must not do the same work
+            const report = continueCutTurns({ runtime: this.runtime, db: this.db, now: () => Date.now(), held: (chatId) => openWaitOf(this.db, chatId) !== null || this.copies.continuations.held(chatId) });
+            for (const { chatId, error } of report.failed) console.warn(`restart: the cut turn of chat ${chatId} was not continued: ${error}`);
+          };
+          // What my other devices continued while this one was off arrives with their first round, which is waited for, bounded
+          const round = this.copies.continuations.firstRound();
+          if (round === null) resume();
+          else void boundedWait(round, CONTINUATIONS_WAIT_MS).then(resume);
         });
         // After the chats are back, so a merge moves an item nothing is about to resume on
         this.startSubsystem('pullRequestWatcher', () => this.pullRequestWatcher.start());
@@ -2092,6 +2152,26 @@ export class Core {
       }),
     };
     this.orchestrator.placer = this.placement.entry;
+    this.copies = new DeviceCopies({
+      config,
+      db: this.db,
+      kind: () => deviceKind,
+      mesh: this.mesh,
+      authMode: () => this.security.mode,
+      chats: this.chats,
+      runtime: this.runtime,
+      sessions: this.sessions,
+      projects: this.projectStore,
+      uploads: this.uploads,
+      chatUploads: this.chatUploads,
+      orchestrations: () => this.orchestrator.list().map((o) => summarizeOrchestration(this.orchestrator.view(o))),
+      transcriptFile,
+      // A device reading this one's chats is a person's device: audited under its own actor, as a forwarded write is
+      audit: (row) => this.db.appendAudit({ at: new Date().toISOString(), ...row }),
+      log: (message) => console.warn(message),
+    });
+    // Before the chats come back: a continuation a crash left staged must not show as a local chat
+    this.copies.recover();
     this.settings = createSettingsRegistry({
       appSettings: this.appSettings,
       providers: this.providersSettings,
@@ -4521,6 +4601,7 @@ export class Core {
     this.forgetSecrets();
     this.releaseVault();
     this.pullRequestWatcher.stop();
+    this.copies.stop();
     // First, while the database is still open for the row that says its host left; taking its
     // Serve rule away goes on, bounded, and the returned promise waits for it
     const tunnel = this.tunnel.shutdown();

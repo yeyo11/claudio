@@ -215,6 +215,37 @@ const replay = (text, uuid) => {
 };
 const transcriptFile = transcriptOn() ? join(env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`) : null;
 let lastLine = null;
+/**
+ * `--resume <parent> --fork-session` with a transcript kept: the new session's file starts with the
+ * parent's lines under the new id, as the CLI's fork does, so a page reading the fork shows what came
+ * before. The parent is looked for where the CLI looks, this folder's projects entry; a continuation
+ * from another device stages it there first (docs/plans/chats-across-devices.md, D6). Not found, the
+ * fork starts empty and the log says so: the spec decides whether that is a failure.
+ */
+const forkedFrom = argv.includes('--fork-session') ? flag('--resume') : undefined;
+if (forkedFrom && transcriptFile && !existsSync(transcriptFile)) {
+  let parent = [];
+  try {
+    parent = readFileSync(join(dirname(transcriptFile), `${forkedFrom}.jsonl`), 'utf8').split('\n').filter(Boolean);
+  } catch {
+    parent = null;
+  }
+  const copied = [];
+  for (const raw of parent ?? []) {
+    try {
+      const line = JSON.parse(raw);
+      copied.push(JSON.stringify(line.sessionId === undefined ? line : { ...line, sessionId }));
+      if (typeof line.uuid === 'string' && !line.isSidechain) lastLine = line.uuid;
+    } catch {
+      // half a line at the end of a copy: the CLI skips it too
+    }
+  }
+  if (copied.length) {
+    mkdirSync(dirname(transcriptFile), { recursive: true });
+    appendFileSync(transcriptFile, `${copied.join('\n')}\n`);
+  }
+  log('fork', { from: forkedFrom, found: parent !== null, lines: copied.length });
+}
 function record(line) {
   if (!transcriptFile) return;
   const at = new Date().toISOString();

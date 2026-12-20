@@ -81,6 +81,8 @@ const Chats = lazyPage(() => loadChats().then((m) => m.Chats));
 const NewChat = lazyPage(() => import('./pages/NewChat').then((m) => m.NewChat));
 const Orchestration = lazyPage(() => import('./pages/Orchestration').then((m) => m.Orchestration));
 const OrchestrationDetail = lazyPage(() => import('./pages/OrchestrationDetail').then((m) => m.OrchestrationDetail));
+const DeviceCopyChat = lazyPage(() => import('./pages/DeviceCopyChat').then((m) => m.DeviceCopyChat));
+const DeviceCopyOrchestration = lazyPage(() => import('./pages/DeviceCopyOrchestration').then((m) => m.DeviceCopyOrchestration));
 const Terminals = lazyPage(() => import('./pages/Terminals').then((m) => m.Terminals));
 const TerminalDock = lazyPage(() => import('./components/terminal/TerminalDock').then((m) => m.TerminalDock));
 const TerminalWindow = lazyPage(() => import('./pages/TerminalWindow').then((m) => m.TerminalWindow));
@@ -201,6 +203,12 @@ function ScopedShell() {
 function ToThisDevice({ path }: { path: string }) {
   useEffect(() => window.location.replace(path), [path]);
   return null;
+}
+
+/** The same address on this device: the router's location is already without the scope's prefix */
+function ToThisDeviceHere() {
+  const { pathname, search } = useLocation();
+  return <ToThisDevice path={`${pathname}${search}`} />;
 }
 
 /** The terminal panel, docked above the status bar on every page; its code loads when it is first shown */
@@ -510,6 +518,9 @@ function Shell() {
               <Route path="/usage" element={<Usage />} />
               {/* Tú is this device's page: an address of it inside another device's scope leaves for this one */}
               <Route path="/me" element={deviceId ? <ToThisDevice path="/me" /> : <Me />} />
+              {/* The copies this device keeps of my other devices' chats: read here, never through another device's scope */}
+              <Route path="/device-copies/:device/chats/:id" element={deviceId ? <ToThisDeviceHere /> : <DeviceCopyChat />} />
+              <Route path="/device-copies/:device/orchestrations/:id" element={deviceId ? <ToThisDeviceHere /> : <DeviceCopyOrchestration />} />
               {/* Connectors is a section of Settings → Connections now; its old address still lands there */}
               <Route path="/connectors" element={<Navigate to={settingsHref('connections', { section: 'connectors' })} replace />} />
               <Route path="/settings/:group?/:detail?" element={<Settings />} />

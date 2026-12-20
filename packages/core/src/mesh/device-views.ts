@@ -1,5 +1,6 @@
-import type {
+import type { ChatContinuedOn,
   ChatSummary,
+  DeviceCopyStatus,
   DesktopUpdateStatus,
   MyDevice,
   MyDeviceChat,
@@ -13,6 +14,7 @@ import type {
   ServerUpdateStatus,
 } from '@claudio/shared';
 import { errorMessage, isRecord } from '@claudio/shared';
+import type { DeviceChatRow, DeviceCopyStore, DevicePullRow } from '../copies/store.ts';
 import { compareVersions } from '../launcher/protocol.ts';
 import { forwardFailure, sideToUpdate } from './gateway.ts';
 import { MeshError } from './protocol.ts';
@@ -23,7 +25,9 @@ import { MeshError } from './protocol.ts';
  * on), and Update all my devices. Each device is
  * asked through the gateway, in parallel, by a `DeviceCaller` the API hands in; this device is asked
  * in-process, as the same person. A device that is off is reported off and never asked; one out of
- * the version range is reported, never half-used; the wait is bounded per device.
+ * the version range is reported, never half-used; the wait is bounded per device. What a device that
+ * does not answer last listed comes from this device's rows (docs/plans/chats-across-devices.md, D1),
+ * marked `lastKnown` and never live; a revoked device whose rows are still kept is added from them.
  */
 
 /** One answer of a device, its body read whole (these are lists and statuses, never streams) */
@@ -207,13 +211,21 @@ function errorStatus(device: MyDevice, error: unknown): Pick<MyDeviceListStatus,
  * Each device has at most `PER_DEVICE_CONCURRENCY` requests in flight, and all of them together
  * read at most `VIEW_BUDGET_BYTES`: a device whose answers would pass it is an `error`.
  */
-async function gather<T>(devices: MyDevice[], caller: DeviceCaller, timeoutMs: number, read: (device: MyDevice, ask: ViewAsk) => Promise<T[]>): Promise<{ devices: MyDeviceListStatus[]; items: T[] }> {
+async function gather<T>(
+  devices: MyDevice[],
+  caller: DeviceCaller,
+  timeoutMs: number,
+  read: (device: MyDevice, ask: ViewAsk) => Promise<T[]>,
+  fallback?: (device: string) => T[],
+): Promise<{ devices: MyDeviceListStatus[]; items: T[] }> {
   const budget = new ViewBudget(VIEW_BUDGET_BYTES);
   const results = await Promise.all(
     devices.map(async (device): Promise<{ status: MyDeviceListStatus; items: T[] }> => {
-      const base = { device: device.device, name: device.name, self: device.self };
+      const base = { device: device.device, name: device.name, self: device.self, ...(device.self ? {} : { lastSeenMs: device.lastSeenMs }) };
+      // A device that does not answer lists what this device last knew of it
+      const known = (): T[] => (device.self || !fallback ? [] : fallback(device.device));
       const unreachable = reachability(device);
-      if (unreachable) return { status: { ...base, ...unreachable, tookMs: null }, items: [] };
+      if (unreachable) return { status: { ...base, ...unreachable, tookMs: null }, items: known() };
       const started = Date.now();
       const slots = limited(caller, PER_DEVICE_CONCURRENCY);
       try {
@@ -228,7 +240,7 @@ async function gather<T>(devices: MyDevice[], caller: DeviceCaller, timeoutMs: n
         );
         return { status: { ...base, status: 'ok', update: null, error: null, tookMs: Date.now() - started }, items };
       } catch (error) {
-        return { status: { ...base, ...errorStatus(device, error), tookMs: Date.now() - started }, items: [] };
+        return { status: { ...base, ...errorStatus(device, error), tookMs: Date.now() - started }, items: known() };
       }
     }),
   );
@@ -250,28 +262,130 @@ export interface ViewOptions {
   timeoutMs?: number;
 }
 
+/** A revoked device whose rows this device still keeps: presence no longer lists it */
+export interface RevokedDevice {
+  device: string;
+  name: string;
+}
+
+/** What this device last knew of the others, for the devices that do not answer (docs/plans/chats-across-devices.md, D1) */
+export interface LastKnown {
+  store: DeviceCopyStore;
+  /** Revoked devices among those the rows hold; their copies stay until they age or the person deletes the device */
+  revoked: RevokedDevice[];
+}
+
+/**
+ * What the screens say of a chat's copy. A whole copy matched the origin at the last round that
+ * reached it, even when that round's manifest was a `304`; any other copy goes up to when it last
+ * caught up.
+ */
+export function copyStatusOf(row: Pick<DeviceChatRow, 'copyState' | 'copiedTo'>, pull: Pick<DevicePullRow, 'pulledAt'> | null): DeviceCopyStatus {
+  if (row.copyState !== 'whole') return { state: row.copyState, upTo: row.copiedTo };
+  const pulled = pull?.pulledAt ?? null;
+  const upTo = pulled !== null && (row.copiedTo === null || pulled > row.copiedTo) ? pulled : row.copiedTo;
+  return { state: 'whole', upTo };
+}
+
+const msOf = (iso: string | null | undefined): number | null => {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/**
+ * The chats of a device that does not answer, from its rows: never alive, never working, with no
+ * live execution, so a `working` or `waiting` filter never matches one and nothing of it reaches the
+ * bell. What it was doing is `lastKnown.state`. A chat continued since, here or on a third device, says
+ * where: the device itself is off and cannot have said it.
+ */
+export function lastKnownChats(store: DeviceCopyStore, device: string, nameOf: (device: string) => string = (id) => store.pull(id)?.name ?? id.slice(0, 12)): MyDeviceChat[] {
+  const pull = store.pull(device);
+  const continued = new Map<string, ChatContinuedOn[]>();
+  for (const row of store.continuations({ sourceDevice: device, state: 'started' })) {
+    continued.set(row.sourceChat, [...(continued.get(row.sourceChat) ?? []), { device: row.byDevice, name: nameOf(row.byDevice), chatId: row.chatId, at: row.at }]);
+  }
+  return store.chats({ device }).map((row) => {
+    const chat = row.entry.summary;
+    const on = continued.get(row.chatId) ?? chat.continuedOn;
+    return {
+      device,
+      chat: { ...chat, state: 'idle', alive: false, execution: null, activity: null, ...(on ? { continuedOn: on } : {}) },
+      lastKnown: { seenAtMs: msOf(row.seenAt) ?? 0, state: chat.state, copy: copyStatusOf(row, pull) },
+    };
+  });
+}
+
+/** The orchestrations of a device that does not answer, as last seen: the board is the row itself */
+export function lastKnownOrchestrations(store: DeviceCopyStore, device: string): MyDeviceOrchestration[] {
+  return store.orchestrations({ device }).map((row) => ({
+    device,
+    orchestration: row.summary,
+    lastKnown: { seenAtMs: msOf(row.seenAt) ?? 0, state: row.summary.status, copy: { state: 'whole', upTo: row.seenAt } },
+  }));
+}
+
+/** "Seen 2 h ago" for a device presence never heard of since this core started: when this device last pulled from it */
+function withSeen(statuses: MyDeviceListStatus[], known: LastKnown | undefined): MyDeviceListStatus[] {
+  if (!known) return statuses;
+  return statuses.map((s) => (s.self || (s.lastSeenMs !== undefined && s.lastSeenMs !== null) ? s : { ...s, lastSeenMs: msOf(known.store.pull(s.device)?.pulledAt) }));
+}
+
+/** The revoked devices' part of a view: a status each, and their items from the rows */
+function revokedPart<T>(known: LastKnown | undefined, listed: MyDevice[], items: (device: string) => T[]): { devices: MyDeviceListStatus[]; items: T[] } {
+  if (!known) return { devices: [], items: [] };
+  const seen = new Set(listed.map((d) => d.device));
+  const devices: MyDeviceListStatus[] = [];
+  const out: T[] = [];
+  for (const device of known.revoked) {
+    if (seen.has(device.device)) continue;
+    seen.add(device.device);
+    devices.push({ device: device.device, name: device.name, self: false, status: 'revoked', update: null, error: null, tookMs: null, lastSeenMs: msOf(known.store.pull(device.device)?.pulledAt) });
+    out.push(...items(device.device));
+  }
+  return { devices, items: out };
+}
+
 /** `GET /me/devices/chats`: each device's newest chats (its `GET /chats`), newest activity first across devices */
-export async function devicesChats(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions & { state?: string }) {
+export async function devicesChats(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions & { state?: string; lastKnown?: LastKnown }) {
   const query = new URLSearchParams({ limit: String(options.limit) });
   if (options.state) query.set('state', options.state);
-  const gathered = await gather<MyDeviceChat>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, ask) => {
-    const body = await ask(`/api/chats?${query.toString()}`, LIST_ANSWER_BYTES);
-    return arrayOf(body, 'its chats').filter(isChat).map((chat) => ({ device: device.device, chat }));
-  });
-  gathered.items.sort((a, b) => timeOf(b.chat.updatedAt) - timeOf(a.chat.updatedAt));
-  return { devices: gathered.devices, items: gathered.items.slice(0, options.limit) };
+  const known = options.lastKnown;
+  // A chat from the rows is idle by construction: only an `idle` filter, or none, can match it
+  const stale = known && (options.state === undefined || options.state === 'idle') ? (device: string) => lastKnownChats(known.store, device, (id) => devices.find((d) => d.device === id)?.name ?? known.store.pull(id)?.name ?? id.slice(0, 12)) : undefined;
+  const gathered = await gather<MyDeviceChat>(
+    devices,
+    caller,
+    options.timeoutMs ?? VIEW_TIMEOUT_MS,
+    async (device, ask) => {
+      const body = await ask(`/api/chats?${query.toString()}`, LIST_ANSWER_BYTES);
+      return arrayOf(body, 'its chats').filter(isChat).map((chat) => ({ device: device.device, chat }));
+    },
+    stale,
+  );
+  const revoked = revokedPart(known, devices, (device) => stale?.(device) ?? []);
+  const items = [...gathered.items, ...revoked.items].sort((a, b) => timeOf(b.chat.updatedAt) - timeOf(a.chat.updatedAt));
+  return { devices: [...withSeen(gathered.devices, known), ...revoked.devices], items: items.slice(0, options.limit) };
 }
 
 /** `GET /me/devices/orchestrations`: each device's orchestrations (its `GET /orchestrations`), newest first */
-export async function devicesOrchestrations(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions) {
-  const gathered = await gather<MyDeviceOrchestration>(devices, caller, options.timeoutMs ?? VIEW_TIMEOUT_MS, async (device, ask) => {
-    const body = await ask('/api/orchestrations', LIST_ANSWER_BYTES);
-    return arrayOf(body, 'its orchestrations')
-      .filter(isOrchestration)
-      .map((orchestration) => ({ device: device.device, orchestration }));
-  });
-  gathered.items.sort((a, b) => timeOf(b.orchestration.createdAt) - timeOf(a.orchestration.createdAt));
-  return { devices: gathered.devices, items: gathered.items.slice(0, options.limit) };
+export async function devicesOrchestrations(devices: MyDevice[], caller: DeviceCaller, options: ViewOptions & { lastKnown?: LastKnown }) {
+  const known = options.lastKnown;
+  const stale = known ? (device: string) => lastKnownOrchestrations(known.store, device) : undefined;
+  const gathered = await gather<MyDeviceOrchestration>(
+    devices,
+    caller,
+    options.timeoutMs ?? VIEW_TIMEOUT_MS,
+    async (device, ask) => {
+      const body = await ask('/api/orchestrations', LIST_ANSWER_BYTES);
+      return arrayOf(body, 'its orchestrations')
+        .filter(isOrchestration)
+        .map((orchestration) => ({ device: device.device, orchestration }));
+    },
+    stale,
+  );
+  const revoked = revokedPart(known, devices, (device) => stale?.(device) ?? []);
+  const items = [...gathered.items, ...revoked.items].sort((a, b) => timeOf(b.orchestration.createdAt) - timeOf(a.orchestration.createdAt));
+  return { devices: [...withSeen(gathered.devices, known), ...revoked.devices], items: items.slice(0, options.limit) };
 }
 
 /**
