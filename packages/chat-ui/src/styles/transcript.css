@@ -1747,7 +1747,7 @@
 
 /* The names of a message across devices or people are real names, long ones too: they give way
    before the delivery word and the time, down to a stub */
-.agent-msg.is-mesh .agent-msg-name {
+.agent-msg.is-mesh .agent-msg-name:not(.is-short) {
   flex: 0 1 auto;
   min-width: 4ch;
 }

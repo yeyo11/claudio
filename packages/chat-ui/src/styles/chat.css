@@ -3334,6 +3334,13 @@ a.attachment-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Where the chips and the whole claim do not fit side by side, the claim takes the next line rather
+   than cutting the holder's name to nothing */
+.composer-foot:has(> .composer-claim) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 /* It gives way before the status chips, down to its key: the permission mode's chip stays in view */
 .composer-claim {
   display: inline-flex;
