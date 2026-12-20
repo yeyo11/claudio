@@ -16,7 +16,7 @@ import { meKeys } from '../src/lib/api/me';
 import { sharingKeys } from '../src/lib/api/sharing';
 import { ProjectPeople } from '../src/pages/home/people/People';
 import { approversOf, daysUntil, decodeRequest, encodeRequest, isPersonId, listedMembers, REQUEST_PREFIX, sharingErrorWords, sharingRefusal, ticketIn, ticketProblem } from '../src/pages/sharing/codes';
-import { ruleReady, ruleSentence } from '../src/pages/home/people/ApprovalRule';
+import { requiredCap, ruleReady, ruleSavable, ruleSentence } from '../src/pages/home/people/ApprovalRule';
 import { sharedErrorWords } from '../src/pages/home/sharing/words';
 
 // The members of a shared project (docs/mesh-members-screen.md): the request code, recognising an
@@ -122,7 +122,22 @@ test('a viewer and a removed member are told why they change nothing', async () 
 
 test('a rule that asks for more approvals than people who approve says nothing would ever bind', async () => {
   assert.match(await tab(status(), [shared()], 3), /Only 2 people can approve/);
-  assert.ok(!(await tab(status(), [shared()], 2)).includes('people can approve: decisions'));
+  assert.ok(!(await tab(status(), [shared()], 2)).includes('people can approve, so'));
+});
+
+test('the approvals needed stop at the people who may approve, and an unmeetable rule cannot be saved', async () => {
+  // Two people write in the project (Yeyo and Ana): the stepper goes no further than 2
+  const stepper = (html: string) => /<input[^>]*aria-label="Approvals needed"[^>]*>/.exec(html)?.[0] ?? '';
+  assert.match(stepper(await tab(status(), [shared()], 1)), /max="2"/);
+  const over = await tab(status(), [shared()], 3);
+  assert.match(over, /ask for 2 approvals or fewer to save the rule/);
+  assert.equal(requiredCap(2), 2);
+  assert.equal(requiredCap(0), 1, 'a rule asks for one approval at least');
+  assert.equal(requiredCap(40), 16, "the daemon's own bound still holds");
+  assert.equal(ruleSavable({ approvers: 'members', people: [], required: 3 }, 2), false);
+  assert.equal(ruleSavable({ approvers: 'members', people: [], required: 2 }, 2), true);
+  assert.equal(ruleSavable({ approvers: 'owner', people: [], required: 2 }, 1), false, '"only me" binds with one approval');
+  assert.equal(ruleSavable({ approvers: 'people', people: [], required: 1 }, 1), false);
 });
 
 test('a local project offers sharing, and says why where it cannot', async () => {

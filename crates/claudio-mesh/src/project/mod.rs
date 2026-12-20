@@ -638,6 +638,16 @@ impl Project {
         };
         let rule = Approval { approvers, required };
         rule.check().map_err(|e| RpcError::params(format!("{e:#}")))?;
+        // Checked only when this device signs a new rule, never when a peer's entry is taken: the
+        // members can shrink after a rule is set, and a rule a removal left unmeetable must not make
+        // the chain, or any op judged by it, invalid (docs/mesh-shared-projects.md).
+        let able = self.chain.approvers_now(&rule);
+        if usize::from(required) > able {
+            return Err(RpcError::app(
+                "unmeetable-rule",
+                format!("required: {required} approvals, and only {able} of the members may approve"),
+            ));
+        }
         Ok(rule)
     }
 
@@ -870,10 +880,9 @@ impl Project {
         }
         let mut rep = Ingest::default();
         let mut out = Vec::new();
-        if !self.logs.contains_key(&me.device) && reqs.iter().any(|r| !r.is_member_op()) {
-            let (op, _) = self.sign_op(me, None, Body::Device { cert: me.cert.clone() }, now);
-            self.take_own(op, &mut rep)?;
-        }
+        // Whatever it writes, a device with no log here announces itself first: an owner's device of a
+        // project made before `create` announced it heals at its next write, member ops included
+        self.announce_device(me, now, &mut rep)?;
         for r in reqs {
             let kind = r.kind();
             let body = match r {
@@ -1663,7 +1672,11 @@ impl Projects {
         let disk = Disk::open(&self.data_dir, &id).map_err(rpc_err("bad-state"))?;
         disk.append_entries(&[genesis]).map_err(rpc_err("bad-state"))?;
         let meta = Meta { v: 1, remote, peers: Vec::new(), clock, joined_ms: now };
-        let proj = Project::new(chain, meta, Some(disk));
+        let mut proj = Project::new(chain, meta, Some(disk));
+        // The creating device writes its certificate at once, as a joiner's does: until it has a log
+        // the members list the owner with no device (the run of 2026-12-20, defect 6)
+        let mut rep = Ingest::default();
+        proj.announce_device(me, now, &mut rep)?;
         proj.persist_meta();
         let answer = proj.summary_json(Some(&me.person));
         let changed = Changed {
@@ -1671,7 +1684,7 @@ impl Projects {
             hash: proj.hash(),
             items: Vec::new(),
             rebuilt: false,
-            ops: Vec::new(),
+            ops: rep.added,
             entries: Vec::new(),
         };
         self.map.insert(id, proj);
@@ -1697,6 +1710,8 @@ impl Projects {
         }
         let owner = me.person_sk.clone().ok_or_else(needs_person_key)?;
         let mut rep = Ingest::default();
+        // An owner's device of a project made before `create` announced it heals here too
+        proj.announce_device(me, now, &mut rep)?;
         // Invited again with the same role: the same membership, a new ticket
         let body = match proj.chain.role_now(&person) {
             Some(r) if r == role => None,
