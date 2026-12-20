@@ -37,10 +37,12 @@ function daemonBinary(): { bin: string } | { skip: string } {
 
 const found = daemonBinary();
 const scratch = mkdtempSync(join(tmpdir(), 'mesh-daemon-'));
-after(() => rmSync(scratch, { recursive: true, force: true }));
 const services: MeshService[] = [];
+// The daemons stop first: one still writing to its directory makes the removal fail, and a hook that
+// throws leaves the next ones out, with the daemons keeping this file alive until the runner's timeout
 after(async () => {
   await Promise.all(services.map((s) => s.stop()));
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
 async function until<T>(what: string, probe: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 15_000): Promise<T> {
