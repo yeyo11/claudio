@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { DeviceMark } from '@claudio/ui/components/marks';
 import { activeDeviceId, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
 import { useMyDevices } from '../../lib/api/me';
 import { addressOnServer } from '../../lib/server-routes';
+import { MyDeviceMark } from './MyDeviceMark';
 
 /**
  * The device this page drives and this one, while the page is another device's (`/d/<id>/…`); null
@@ -37,7 +37,7 @@ export function StatusBarDevice() {
   return (
     <>
       <span className="statusbar-item statusbar-server" data-testid="statusbar-device">
-        <DeviceMark device={current.device} name={current.name} size={16} />
+        <MyDeviceMark device={current.device} name={current.name} size={16} />
         <span className="ellipsis" title={current.name}>
           {current.name}
         </span>
@@ -58,7 +58,7 @@ export function MoreDevice() {
   const { current, self } = scope;
   return (
     <a href={back} className="more-connection more-server" data-testid="more-device">
-      <DeviceMark device={current.device} name={current.name} size={28} />
+      <MyDeviceMark device={current.device} name={current.name} size={28} />
       <span className="more-connection-text">
         <span className="more-connection-title ellipsis" title={current.name}>
           {current.name}

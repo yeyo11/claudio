@@ -72,8 +72,11 @@
     "refresh": "Refresh",
     "empty": "No chats on any of your devices",
     "emptyBody": "When a chat starts on one of your devices, it shows here with its device.",
+    "emptySome": "No chats on the devices that answered",
+    "emptySomeBody": "What the others have shows when they answer again.",
     "emptyOrchestrations": "No orchestrations on any of your devices",
     "emptyOrchestrationsBody": "When an orchestration starts on one of your devices, it shows here with its device.",
+    "emptySomeOrchestrations": "No orchestrations on the devices that answered",
     "failed": "Your devices could not be read",
     "openOn": "Open on {{name}}",
     "noTitle": "Untitled"

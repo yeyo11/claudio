@@ -8,15 +8,14 @@ import type { MenuEntry, MenuItem } from '@claudio/ui/components/controls/Menu';
 import { MoreActions } from '@claudio/ui/components/controls/MoreActions';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON_SM } from '@claudio/ui/components/icons';
-import { DeviceMark } from '@claudio/ui/components/marks';
 import { useToast } from '@claudio/ui/components/Toast';
 import { formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { isEnrolled, useMeshStatus, useMyDevices } from '../../lib/api/me';
 import { outOfRange, switcherOrder, switchState } from '../../lib/devices-model';
 import { meshOff } from '../../lib/me-model';
 import { useServerScope } from '../../lib/server-scope';
-import { thisDeviceKind as selfKind } from './kind';
 import { openUpdateAll } from './update-store';
+import { MyDeviceMark } from './MyDeviceMark';
 
 /** A device's presence and fit as the switcher's second line: a word, never a colour alone */
 export function deviceStateWord(device: MyDevice, t: TFunction<'devices'>): string {
@@ -93,7 +92,7 @@ export function switcherEntries(devices: readonly MyDevice[], current: string | 
       text: device.name,
       label: (
         <span className={`device-item ${choosable ? '' : 'is-off'}`.trim()} data-testid="device-item" data-device={device.device} data-state={state}>
-          <DeviceMark device={device.device} name={device.name} kind={device.self ? selfKind() : 'unknown'} size={28} />
+          <MyDeviceMark device={device.device} name={device.name} size={28} />
           <NameTip name={device.name} className="device-item-name" />
         </span>
       ),
@@ -202,7 +201,7 @@ export function DeviceSwitcher() {
           <button type="button" className="select-trigger project-selector device-switcher" data-testid="device-switcher" data-device={current?.device} data-remote={deviceId ? '' : undefined}>
             <span className="sr-only">{`${t('switcher.label')}: `}</span>
             <span className="select-value device-switcher-value">
-              {current ? <DeviceMark device={current.device} name={current.name} kind={current.self ? selfKind() : 'unknown'} size={20} /> : <Monitor {...ICON_SM} aria-hidden />}
+              {current ? <MyDeviceMark device={current.device} name={current.name} size={20} /> : <Monitor {...ICON_SM} aria-hidden />}
               <NameTip name={name} className="device-switcher-name" />
             </span>
             <ChevronDown {...ICON_SM} className="select-chevron" aria-hidden />

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -9,9 +9,12 @@ import { ApiRequestError } from '../../api';
 import { useMyDevices } from '../../lib/api/me';
 import { useAuthChallenge, useAuthSettled, useHostRefusal } from '../../lib/auth';
 import { codeKey, knownCode, switchState } from '../../lib/devices-model';
-import { compatibility, readMeta } from '../../lib/server-meta';
+import { compatibility, readMeta, SERVER_META_KEY } from '../../lib/server-meta';
 import { addressOnServer } from '../../lib/server-routes';
 import { Unreachable } from '../Unreachable';
+
+/** How often the list is read again while its pages are open: it is this Claudio's own, so it is cheap, and it is how a quiet page learns the device went off, and that it is back */
+const DEVICE_POLL_MS = 5_000;
 
 /** A state of the gate drawn with no shell around it, as `RouteError` is, and the tab named after it */
 function GateState({ title, children }: { title: string; children: ReactNode }) {
@@ -26,7 +29,8 @@ function GateState({ title, children }: { title: string; children: ReactNode }) 
  * device to be known and to answer: a device that is off, not serving, out of range or no longer the
  * person's gets a plain screen that says so, with the way back to this device, instead of pages that
  * fail one by one. The device list is this Claudio's
- * (the hub's); `/meta` is the device's own, through the mesh gateway.
+ * (the hub's); `/meta` is the device's own, through the mesh gateway. A device that goes off with its
+ * pages open is the same: their first refused read asks both again (main.tsx, `deviceGone`).
  */
 export function DeviceScopeGate({ device, children }: { device: string; children: ReactNode }) {
   const { t } = useTranslation('devices');
@@ -35,14 +39,23 @@ export function DeviceScopeGate({ device, children }: { device: string; children
   const refusal = useHostRefusal();
   const settled = useAuthSettled();
   const hubFirst = challenge !== null || refusal !== null || !settled;
-  const devices = useMyDevices(!hubFirst);
+  const devices = useMyDevices(!hubFirst, DEVICE_POLL_MS);
   const known = devices.data?.find((d) => d.device === device);
   const state = known ? switchState(known) : null;
   // Only a device that can answer is asked: an off one is said at once, never waited on
-  const meta = useQuery({ queryKey: ['server-meta'], queryFn: ({ signal }) => readMeta(signal), enabled: !hubFirst && state === 'open', retry: 1, staleTime: 30_000 });
+  const meta = useQuery({ queryKey: SERVER_META_KEY, queryFn: ({ signal }) => readMeta(signal), enabled: !hubFirst && state === 'open', retry: 1, staleTime: 30_000, refetchInterval: (query) => (query.state.status === 'error' ? DEVICE_POLL_MS : false) });
   // A retry puts the query back to pending: the screen stays, with Retry saying it is trying
   const wasDown = useRef(false);
   if (meta.isError) wasDown.current = true;
+
+  // Back again: what its pages asked while it was away and was refused is asked anew
+  const client = useQueryClient();
+  const away = known !== undefined && (state === 'off' || state === 'not-serving' || meta.isError);
+  const wasAway = useRef(false);
+  useEffect(() => {
+    if (wasAway.current && !away) void client.invalidateQueries({ predicate: (query) => query.state.status === 'error' });
+    wasAway.current = away;
+  }, [away, client]);
 
   if (!settled) return null;
   if (hubFirst) return <>{children}</>;

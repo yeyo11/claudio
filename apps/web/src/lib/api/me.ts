@@ -91,8 +91,9 @@ export function useMeshDevices(enabled: boolean) {
   return useQuery({ queryKey: meKeys.devices, queryFn: ({ signal }) => meApi.devices({ signal }), enabled });
 }
 
-export function useMyDevices(enabled: boolean) {
-  return useQuery({ queryKey: meKeys.myDevices, queryFn: ({ signal }) => meApi.myDevices({ signal }), enabled, retry: false });
+/** `every`: how often to ask again, for a page that lives on another device and has no event of its going off */
+export function useMyDevices(enabled: boolean, every?: number) {
+  return useQuery({ queryKey: meKeys.myDevices, queryFn: ({ signal }) => meApi.myDevices({ signal }), enabled, retry: false, refetchInterval: every ?? false });
 }
 
 export function useEnrolPending(enabled: boolean) {

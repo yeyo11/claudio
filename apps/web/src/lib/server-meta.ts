@@ -42,3 +42,6 @@ export function isNewerVersion(a: string | null | undefined, b: string | null | 
 /** `GET /meta` of the server this page is scoped to, through the gateway when it is a remote */
 export const readMeta = (signal?: AbortSignal): Promise<ServerMeta> =>
   requestAt<ServerMeta>(activeBase(), '/meta', { timeoutMs: 10_000, ...(signal ? { signal } : {}) });
+
+/** The `/meta` of the server or device the page is on, as its gate reads it */
+export const SERVER_META_KEY = ['server-meta'] as const;

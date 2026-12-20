@@ -72,8 +72,11 @@
     "refresh": "Actualizar la lista",
     "empty": "No hay chats en ninguno de tus dispositivos",
     "emptyBody": "Cuando empiece un chat en uno de tus dispositivos, aparecerá aquí con su dispositivo.",
+    "emptySome": "No hay chats en los dispositivos que han respondido",
+    "emptySomeBody": "Lo que haya en los demás aparecerá cuando vuelvan a responder.",
     "emptyOrchestrations": "No hay orquestaciones en ninguno de tus dispositivos",
     "emptyOrchestrationsBody": "Cuando empiece una orquestación en uno de tus dispositivos, aparecerá aquí con su dispositivo.",
+    "emptySomeOrchestrations": "No hay orquestaciones en los dispositivos que han respondido",
     "failed": "No se han podido leer tus dispositivos",
     "openOn": "Abrir en {{name}}",
     "noTitle": "Sin título"

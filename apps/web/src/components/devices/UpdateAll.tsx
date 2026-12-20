@@ -8,7 +8,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Switch } from '@claudio/ui/components/controls/Toggle';
 import { Dialog } from '@claudio/ui/components/Dialog';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
-import { DeviceMark } from '@claudio/ui/components/marks';
 import { Spinner } from '@claudio/ui/components/Spinner';
 import { useToast } from '@claudio/ui/components/Toast';
 import { ErrorBox, Skeleton } from '@claudio/ui/components/ui';
@@ -18,8 +17,8 @@ import { ApiRequestError } from '../../api';
 import { devicesApi, devicesKeys, useAutoUpdate, useUpdatePlan } from '../../lib/api/devices';
 import { isEnrolled, meKeys, useMeshStatus, useMyDevices } from '../../lib/api/me';
 import { actingCount, codeKey, hasOtherDevices, knownCode, outcomeKey, outcomeTone, outOfRange, switcherOrder, updateOrder, updateTarget } from '../../lib/devices-model';
-import { thisDeviceKind as selfKind } from './kind';
 import { onOpenUpdateAll, openUpdateAll, setUpdateResult, useUpdateResult } from './update-store';
+import { MyDeviceMark } from './MyDeviceMark';
 
 const TONE_ICON: Record<ReturnType<typeof outcomeTone>, LucideIcon> = { ok: CircleCheck, warn: TriangleAlert, bad: CircleAlert, muted: Info };
 
@@ -55,7 +54,7 @@ function DeviceOutcome({ device, kind }: { device: MyDeviceUpdate; kind: 'plan' 
   const line = versionLine(t, device);
   return (
     <li className="update-device" data-testid="update-device" data-device={device.device} data-outcome={device.outcome}>
-      <DeviceMark device={device.device} name={device.name} kind={device.self ? selfKind() : 'unknown'} size={32} />
+      <MyDeviceMark device={device.device} name={device.name} size={32} />
       <div className="update-device-main">
         <span className="update-device-name">{device.name}</span>
         <span className={`update-device-word ${tone === 'muted' ? 'muted' : `tone-${tone}`}`}>
@@ -134,7 +133,7 @@ function UpdateAllDialog({ onClose }: { onClose: () => void }) {
           <ul className="update-list list-plain" aria-busy="true">
             {switcherOrder(known ?? []).map((device) => (
               <li key={device.device} className="update-device">
-                <DeviceMark device={device.device} name={device.name} kind={device.self ? selfKind() : 'unknown'} size={32} />
+                <MyDeviceMark device={device.device} name={device.name} size={32} />
                 <div className="update-device-main">
                   <span className="update-device-name">{device.name}</span>
                   <Skeleton rows={1} height={14} />

@@ -165,3 +165,10 @@ type Underscored<S extends string> = S extends `${infer A}.${infer B}` ? `${A}_$
 
 /** `forward.device-offline` → `forward_device-offline`: i18next reads a dot as a level */
 export const codeKey = (code: KnownCode): Underscored<KnownCode> => code.replace('.', '_') as Underscored<KnownCode>;
+
+/**
+ * The gateway's refusals that mean the device is not there to answer, rather than that it said no. A
+ * page open on it when it goes off learns it from the next thing it asks.
+ */
+const GONE: ReadonlySet<unknown> = new Set(['forward.device-offline', 'forward.not-serving', 'forward.failed']);
+export const deviceGone = (error: unknown): boolean => typeof error === 'object' && error !== null && GONE.has((error as { code?: unknown }).code);
