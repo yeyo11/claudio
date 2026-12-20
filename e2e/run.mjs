@@ -36,7 +36,7 @@
 // shards like any other, and each shard runs its own last, behind one restart of its server. See
 // e2e/shards.mjs. E2E_TIMINGS=<file> writes the seconds of each spec that passed there as JSON, the
 // way e2e/timings.json holds them; CI uploads it from every shard (e2e/timings-update.mjs).
-// Collaborators (docs/plans/collaborators.md, C4): a spec that exports `peers = ['ben', …]` gets one
+// Other installs: a spec that exports `peers = ['ben', …]` gets one
 // more wrapper per name, each with a sandbox, a port and a fake `claude` of its own, started before
 // it and stopped after it; its context gains `peers.<name>` (`api`, `dirs`, `fakeCli`, `baseUrl`,
 // `page`, the same browser tab with `goto` aimed at that wrapper, `openTab()`, a tab of its own at
@@ -44,10 +44,7 @@
 // the spec, it is captured on a failure and closed after the spec), and `restart()`, which starts its
 // server again on the same port and directories). Every spec's context also has `capture(label)`,
 // the failure screenshots taken now (from a spec's `catch`, before its cleanup changes the page), and
-// `serverLog(pattern?)`, the stderr lines every server wrote during the spec. Every wrapper of a run binds
-// its iroh endpoint on the minimal preset to a fixed loopback port (CLAUDIO_COLLAB_PRESET,
-// CLAUDIO_COLLAB_BIND): no relay and no discovery, so installs reach each other by their loopback
-// tickets and the suite needs no network, and an invite stays good across a turn off and on.
+// `serverLog(pattern?)`, the stderr lines every server wrote during the spec.
 // Servers (docs/plans/claudio-servers.md §12.3): a spec that exports `peerEnv = { remote: env }` (or a
 // function `({ freePort }) => env`, sync or async, per name) starts that peer with those variables on top
 // of its own, which is how a peer becomes a guarded remote (CLAUDIO_AUTH_MODE=token with its
@@ -223,7 +220,7 @@ const progress = createReporter();
 setInterval(progress.beat, 1000).unref();
 
 // Sluice may admit two e2e jobs at once (two worktrees, a budget with room): each takes a free port
-const PORT = Number(process.env.E2E_PORT || (process.env.SLUICE_JOB ? await freePort('tcp') : 8809));
+const PORT = Number(process.env.E2E_PORT || (process.env.SLUICE_JOB ? await freePort() : 8809));
 const baseUrl = `http://127.0.0.1:${PORT}`;
 
 // GitHub's latest-release shape, reduced to the fields the check reads
@@ -245,9 +242,6 @@ await once(releaseFixture, 'listening');
 // It must not keep the run alive on its own; the process ending closes it
 releaseFixture.unref();
 const releasesUrl = `http://127.0.0.1:${releaseFixture.address().port}/repos/yeyo11/claudio/releases/latest`;
-
-/** Collaborators on loopback only, at a UDP port the wrapper keeps for the whole run (see the header) */
-const collabEnv = async () => ({ CLAUDIO_COLLAB_PRESET: 'minimal', CLAUDIO_COLLAB_BIND: `127.0.0.1:${await freePort('udp')}` });
 
 const sandbox = mkdtempSync(join(tmpdir(), 'claudio-e2e-'));
 progress.path(sandbox);
@@ -339,7 +333,6 @@ const env = {
   ZDOTDIR: zdotdir,
   // Live specs need the real login; everything else runs against an empty config dir
   ...(live ? {} : { CLAUDE_CONFIG_DIR: join(sandbox, 'claude') }),
-  ...(await collabEnv()),
 };
 // Claudio's MCP server runs from this checkout's source, never from a bundle the environment pointed
 // at: a desktop install exports CLAUDIO_MCP_ENTRY for its own packaged server, which lacks the tools
@@ -517,7 +510,7 @@ function apiAt(url, headers = {}) {
 }
 const api = apiAt(baseUrl);
 
-// ---------- peers: the other wrappers of a Collaborators spec ----------
+// ---------- peers: the other wrappers a spec asks for ----------
 
 /** The peers running now, by name; started for one spec and stopped after it */
 const peers = new Map();
@@ -554,7 +547,7 @@ async function startPeer(name, page, browser, extraEnv = {}) {
   const peerDirs = { configDir: join(home, 'claude'), workspaceDir: join(home, 'workspace'), dataDir: join(home, 'data') };
   for (const dir of Object.values(peerDirs)) mkdirSync(dir, { recursive: true });
   writeFileSync(join(peerDirs.dataDir, 'app-settings.json'), `${JSON.stringify({ setupSeen: true }, null, 2)}\n`);
-  const port = await freePort('tcp');
+  const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const peerFake = { bin: fakeCli.bin, log: join(home, 'fake-cli.jsonl'), scripts: join(home, 'fake-cli-scripts.json') };
   // Kept for a restart: the same port, directories and iroh bind, so the peer comes back as itself
@@ -568,7 +561,6 @@ async function startPeer(name, page, browser, extraEnv = {}) {
     CLAUDIO_FAKE_CLI_SCRIPTS: peerFake.scripts,
     FAKE_TAILSCALE_STATE: join(home, 'tailscale-node.json'),
     FAKE_STATE_DIR: peerDirs.dataDir,
-    ...(await collabEnv()),
     // The spec's own variables go last: a guarded remote replaces the suite's auth mode `none`
     ...extraEnv,
   };
