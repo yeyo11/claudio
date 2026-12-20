@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { AccountStore, readingFromEvent } from '@claudio/accounts';
-import { LIMIT_CONTINUE_TEXT, type Account, type ProviderMove } from '@claudio/shared';
+import { LIMIT_RESET_TEXT, type Account, type ProviderMove } from '@claudio/shared';
 import { ChatManager } from '../src/chats.ts';
 import { Db, LIMIT_HOLDS_SCHEMA_VERSION, migrate } from '../src/db.ts';
 import { ClaudeCodeDriver } from '../src/providers/claude-code/driver.ts';
@@ -281,7 +281,7 @@ test('a wait with no reset ends when get_usage says an account is back', async (
   }
 });
 
-test('after a restart the wait replays the turn that died, from its row, not the nudge', async () => {
+test('after a restart the wait continues the turn the session holds, as its row says, and does not send the message again', async () => {
   const prompt = 'FAKE-LIMIT-REPORTED-ONCE\nPaint the blue door';
   const first = boot();
   let id = '';
@@ -306,8 +306,7 @@ test('after a restart the wait replays the turn that died, from its row, not the
     second.skip(2 * HOUR);
     await second.rotation.recover();
     await waitFor(() => second.db.providerMove(waitId)?.state === 'resumed');
-    assert.deepEqual(sent, [prompt], 'the person\'s turn went again, word for word');
-    assert.ok(!sent.includes(LIMIT_CONTINUE_TEXT));
+    assert.deepEqual(sent, [LIMIT_RESET_TEXT]);
     await waitFor(() => (second.chats.get(id)?.executions.length ?? 0) >= 2);
   } finally {
     second.close();

@@ -9,6 +9,8 @@ import {
   CANCEL_NOTICE_PREFIX,
   CHAT_HINT_PREFIX,
   LIMIT_CONTINUE_TEXT,
+  LIMIT_MOVED_TEXT,
+  LIMIT_RESET_TEXT,
   normalizeMessage,
   ORCHESTRATION_HINT_PREFIX,
   SUPERVISOR_HINT_PREFIX,
@@ -131,6 +133,8 @@ test('each of Claudio\'s texts in the lead is a system row with its own label', 
     [`${CANCEL_NOTICE_PREFIX} \`pnpm test\`.`, 'system.cancel'],
     [`${AUTO_CANCEL_NOTICE_PREFIX}: \`sleep 600\`.`, 'system.autoCancel'],
     [LIMIT_CONTINUE_TEXT, 'system.auto'],
+    [LIMIT_MOVED_TEXT, 'system.auto'],
+    [LIMIT_RESET_TEXT, 'system.auto'],
   ];
   for (const [text, label] of cases) {
     const read = readAgentEntry(typed(text));

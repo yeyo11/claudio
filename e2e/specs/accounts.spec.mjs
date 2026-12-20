@@ -85,6 +85,15 @@ export default async ({ page, api, check, dirs }) => {
     check(accounts[0] === limited.body.id, `the first process ran on the limited account (${accounts.join(', ')})`);
     check(accounts.some((a) => a && a !== limited.body.id), `the turn was replayed on another account, in the same chat (${accounts.join(', ')})`);
 
+    // The session holds the message already: the chat goes on with Claudio's sentence, not with the message again
+    let said = [];
+    for (let i = 0; i < 40 && !said.some((t) => t.includes('it now runs on another account')); i++) {
+      if (i > 0) await sleep(250);
+      said = ((await api.get(`/chats/${chatId}`)).body?.entries ?? []).filter((e) => e.role === 'user').map((e) => JSON.stringify(e.blocks));
+    }
+    check(said.some((t) => t.includes('it now runs on another account')), `the moved chat is told what happened (${said.join(' | ')})`);
+    check(said.filter((t) => t.includes('FAKE-LIMIT-ACCOUNT')).length === 1, 'and the message is in the chat once');
+
     const events = await api.get('/accounts/events');
     check(events.status === 200 && events.body.some((e) => e.event === 'switch' && e.from === limited.body.id), 'the switch is recorded in the rotation events');
 

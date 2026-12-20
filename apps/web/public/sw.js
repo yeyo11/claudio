@@ -159,7 +159,8 @@ const APPLE_PUSH_HOST = /(^|\.)push\.apple\.com$/;
  * the tests assert the two agree). The tunnel's address is stable, but it can still move: the node
  * renamed in the admin console, or another port (`CLAUDIO_TUNNEL_PORT`). An install made on the old
  * one outlives it: the push subscription does not change, and the worker keeps receiving pushes for
- * an origin that no longer answers.
+ * an origin that may no longer answer. Whether it does is asked at click time, not assumed from the
+ * address differing: Tailscale can serve the same server on two ports at once.
  */
 const TUNNEL_SUFFIX = '.ts.net';
 
@@ -222,26 +223,55 @@ async function mustShow(payload) {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data;
-  event.waitUntil(openUrl(destination(data)));
+  event.waitUntil(destination(data).then(openUrl));
 });
 
 const tunnelHost = (hostname) => hostname.endsWith(TUNNEL_SUFFIX) && hostname.length > TUNNEL_SUFFIX.length;
 
+/** How long the click waits for its own origin to answer before it takes the origin to be gone. */
+const PROBE_MS = 1500;
+
 /**
- * Where a click goes: the notification's path on this origin, unless this install was made on a
- * tunnel address and the server has since moved to another one. Only then is `url` followed, and
- * only to another tunnel address over https: a phone installed on the LAN or at the desk keeps
- * opening its own origin while a tunnel happens to be open, rather than being sent through the
- * tailnet.
+ * Where a click goes: the notification's path on this origin, so the click stays inside the app
+ * that was installed from it. `url` is followed only when this install was made on a tunnel address
+ * and that origin no longer serves Claudio, and then only to another tunnel address over https: a
+ * phone installed on the LAN or at the desk keeps opening its own origin while a tunnel happens to
+ * be open, rather than being sent through the tailnet.
  */
-function destination(data) {
-  const target = chooseTarget(data);
+async function destination(data) {
+  const target = await chooseTarget(data);
   // The page reports the open (once) and removes this; it is how `notification.urgency` learns the push was read
   if (data && typeof data.key === 'string' && data.key !== '') target.searchParams.set('notification', data.key);
   return target;
 }
 
-function chooseTarget(data) {
+/**
+ * Whether this worker's own origin still answers as Claudio. Tailscale can serve the one server on
+ * several ports at once, so the server's current address differing from this origin does not mean
+ * this one is gone: leaving it for the other would open a browser outside the installed app (iOS
+ * Safari), whose storage, and so whose token, is that origin's own. Only an origin that fails, times
+ * out or answers as something else is given up.
+ */
+async function ownOriginServes() {
+  let timer = null;
+  const limit = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), PROBE_MS);
+  });
+  const probe = fetch('/api/health', { cache: 'no-store' })
+    .then(async (res) => {
+      if (!res.ok) return false;
+      const body = await res.json();
+      return Boolean(body) && typeof body.ok === 'boolean';
+    })
+    .catch(() => false);
+  try {
+    return await Promise.race([probe, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function chooseTarget(data) {
   const own = new URL(self.location.origin);
   const here = new URL((data && data.href) || '/', own.origin);
   let current = null;
@@ -252,6 +282,8 @@ function chooseTarget(data) {
   }
   if (!current || current.origin === own.origin) return here;
   if (current.protocol !== 'https:' || !tunnelHost(current.hostname) || !tunnelHost(own.hostname)) return here;
+  // The probe goes last: it is the only step that costs a round trip
+  if (await ownOriginServes()) return here;
   return current;
 }
 

@@ -173,11 +173,11 @@
     "resetsOn": "Se restablece {{at}}",
     "resetUnknown": "No se conoce la hora del reinicio · última lectura {{age}}",
     "resetNotKnown": "No se sabe cuándo se restablece",
-    "waitingNote": "Entonces se vuelve a enviar tu último mensaje en este mismo chat.",
+    "waitingNote": "Entonces el agente continúa donde lo dejó en este mismo chat, sin volver a enviar tu mensaje.",
     "wait": "Esperar al reinicio",
     "waitFailed": "No se ha podido poner la espera",
     "switchAccount": "Cambiar de cuenta",
-    "noteWait": "Al esperar, tu último mensaje se vuelve a enviar en este chat cuando se restablezca el límite.",
+    "noteWait": "Al esperar, el agente continúa donde lo dejó en este chat cuando se restablezca el límite.",
     "stopped": "{{name}} se ha detenido: ha llegado a su límite.",
     "composer": {
       "aria": "Mensaje",

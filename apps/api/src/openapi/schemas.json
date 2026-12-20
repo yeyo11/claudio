@@ -5155,7 +5155,7 @@
           "waiting",
           "resuming"
         ],
-        "description": "`resuming` while the turn is being sent again; `waiting` otherwise. Absent on a wait an older Claudio served"
+        "description": "`resuming` while the turn is being continued; `waiting` otherwise. Absent on a wait an older Claudio served"
       },
       "rule": {
         "$ref": "#/components/schemas/NoRoomRule",
@@ -5776,7 +5776,7 @@
           "waiting",
           "resuming"
         ],
-        "description": "`resuming` while the turn is being sent again; `waiting` otherwise. Absent on a wait an older Claudio served"
+        "description": "`resuming` while the turn is being continued; `waiting` otherwise. Absent on a wait an older Claudio served"
       },
       "rule": {
         "$ref": "#/components/schemas/NoRoomRule",
