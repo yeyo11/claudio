@@ -180,7 +180,7 @@ export function ForYouRow({
   return (
     <li className="for-you-row">
       <Link to={href} className="for-you-open">
-        {entry.item ? <span className="workitem-key for-you-key">{entry.item.key}</span> : <span className="for-you-key" aria-hidden />}
+        {entry.item ? <span className="workitem-key for-you-key">{entry.item.key}</span> : <span className="workitem-key for-you-key" aria-hidden />}
         <span className="for-you-main">
           <FullText className="for-you-title ellipsis">{title}</FullText>
           <span className="for-you-meta small muted">

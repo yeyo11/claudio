@@ -52,13 +52,19 @@
   white-space: nowrap;
 }
 
-/* On a desktop the device's name stays readable beside a long task name, which is cut instead (5.2 A) */
-@media (min-width: 901px) {
-  .placement-mark,
-  .placement-mark.is-pinned {
-    flex-shrink: 0;
-    max-width: 10em;
-  }
+/* A stage card keeps both names readable (5.2 A): where the card is too narrow for the task's name and
+   the device's side by side, the device and the numbers take the line below */
+.task-row:not(.is-summary) .task-row-head:has(.placement-mark) {
+  flex-wrap: wrap;
+}
+
+.task-row:not(.is-summary) .task-row-head:has(.placement-mark) > .task-row-name {
+  flex: 1 1 12em;
+}
+
+.task-row:not(.is-summary) .placement-mark {
+  flex-shrink: 0;
+  max-width: 10em;
 }
 
 .placement-why-state {
@@ -199,7 +205,7 @@
 }
 
 /* A decision has no key: its title still lines up with the rows around it, unless none of them has one */
-.for-you-list:not(:has(.workitem-key)) .for-you-key {
+.for-you-list:not(:has(.workitem-key:not(:empty))) .for-you-key {
   display: none;
 }
 

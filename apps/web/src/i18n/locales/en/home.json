@@ -343,6 +343,7 @@
       "decision": "Decision: {{text}}",
       "memory": "Memory: “{{text}}”",
       "approvedDone": "you approved the move to Done",
+      "approvedDoneNamed": "approved the move to Done",
       "approvedDoneBy": "{{name}} approved the move to Done",
       "closedBy": "moved to Done",
       "agent": "An agent",

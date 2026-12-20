@@ -78,10 +78,11 @@ test('another member is named as themselves, never as the person here, and a sha
   const page: JournalPage = {
     entries: [
       entry('n', { text: 'From Ana', author: { kind: 'person', person: ana }, sharedId: 's1' }),
+      entry('c', { kind: 'closed', text: 'Closed by Ana', approvedBy: { kind: 'person', person: ana } }),
       entry('d', { kind: 'decision', text: 'Hers too', author: { kind: 'person', person: ana }, sharedId: 's2' }),
     ],
-    total: 2,
-    handed: { entries: 2, bytes: 10, lessons: 0, lessonBytes: 0 },
+    total: 3,
+    handed: { entries: 3, bytes: 10, lessons: 0, lessonBytes: 0 },
     nextBefore: null,
   };
   client.setQueryData(keys.journalPage('p', { limit: 30 }), page);
@@ -101,6 +102,8 @@ test('another member is named as themselves, never as the person here, and a sha
   for (const html of [draw(false), draw(true)]) {
     assert.ok(html.includes('Ana'), html);
     assert.ok(!html.includes('written by you') && !html.includes('>You<'), html);
-    assert.ok(!html.includes('journal-delete'));
+    assert.ok(!html.includes('You<') && !html.includes('you approved'), html);
   }
+  // Only the closed item is this device's own: the two shared entries offer no Delete
+  assert.equal(draw(false).split('journal-delete').length - 1, 1);
 });
