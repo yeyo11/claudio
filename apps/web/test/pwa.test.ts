@@ -154,11 +154,14 @@ interface WorkerOptions {
   fireTimers?: boolean;
   /** The origin the worker was installed from; a tunnel address in the tests about domain changes */
   origin?: string;
+  /** How the worker's own origin answers `/api/health`: as Claudio, not at all, as something else, or never */
+  own?: 'claudio' | 'down' | 'other' | 'hang';
 }
 
 interface Worker {
   caches: FakeCaches;
   fetched: string[];
+  probes: Array<{ cache?: string } | undefined>;
   sent: Sent[];
   shown: Shown[];
   clients: FakeClient[];
@@ -177,7 +180,7 @@ interface Worker {
 
 /** Runs sw.js in a sandbox with the globals a service worker actually has. */
 function load(shell: readonly string[] = SHELL, options: WorkerOptions = {}): Worker {
-  const { broken = false, seeded = [], clients: specs = [], pushState = null, held = null, renewed = null, postOk = true, fireTimers = false, origin = ORIGIN } = options;
+  const { broken = false, seeded = [], clients: specs = [], pushState = null, held = null, renewed = null, postOk = true, fireTimers = false, origin = ORIGIN, own = 'claudio' } = options;
   const handlers = new Map<string, (event: Record<string, unknown>) => void>();
   const fakeCaches = new FakeCaches(broken);
   for (const name of seeded) void fakeCaches.open(name);
@@ -185,6 +188,7 @@ function load(shell: readonly string[] = SHELL, options: WorkerOptions = {}): Wo
     void fakeCaches.open('claudio-push').then((cache) => cache.entries.set('/__claudio-push-state', { json: () => Promise.resolve(pushState) }));
   }
   const fetched: string[] = [];
+  const probes: Array<{ cache?: string } | undefined> = [];
   const sent: Sent[] = [];
   const shown: Shown[] = [];
   const opened: string[] = [];
@@ -225,7 +229,13 @@ function load(shell: readonly string[] = SHELL, options: WorkerOptions = {}): Wo
       },
     },
     caches: fakeCaches,
-    fetch: (req: SwRequest | string, init?: { method?: string; body?: string }) => {
+    fetch: (req: SwRequest | string, init?: { method?: string; body?: string; cache?: string }) => {
+      if (req === '/api/health') {
+        probes.push(init);
+        if (own === 'down') return Promise.reject(new TypeError('network error'));
+        if (own === 'hang') return new Promise(() => undefined);
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(own === 'other' ? { welcome: 'nginx' } : { ok: true, cli: true, loggedIn: true }) });
+      }
       if (typeof req === 'string') {
         sent.push({ url: req, method: init?.method ?? 'GET', body: JSON.parse(init?.body ?? '{}') as Record<string, unknown> });
         return Promise.resolve({ ok: postOk });
@@ -235,8 +245,9 @@ function load(shell: readonly string[] = SHELL, options: WorkerOptions = {}): Wo
     },
     // A hand-off either answers at once or never: the worker's own timer decides the rest, and a
     // real 600 ms wait would only make this file slow.
-    setTimeout: (fn: () => void) => {
-      if (fireTimers) queueMicrotask(fn);
+    setTimeout: (fn: () => void, ms?: number) => {
+      // The probe's limit is fired by its own test, through `own: 'hang'`
+      if (fireTimers || (own === 'hang' && ms === 1500)) queueMicrotask(fn);
       return 1;
     },
     clearTimeout: () => undefined,
@@ -264,6 +275,7 @@ function load(shell: readonly string[] = SHELL, options: WorkerOptions = {}): Wo
   return {
     caches: fakeCaches,
     fetched,
+    probes,
     sent,
     shown,
     clients,
@@ -646,7 +658,7 @@ const NEW = 'https://claudio-test.tail0000.ts.net:8443';
 const MOVED = { ...WAITING, url: `${NEW}/chats/run1?prompt=p1` };
 
 test('a notification sent after the domain changed opens the new address', async () => {
-  const worker = await ready(SHELL, { origin: OLD });
+  const worker = await ready(SHELL, { origin: OLD, own: 'down' });
   await worker.push(MOVED);
   const data = { ...(worker.shown[0]?.options['data'] as object) };
   assert.deepEqual(data, { href: MOVED.href, url: MOVED.url, key: MOVED.key }, 'the current address travels with the notification');
@@ -656,7 +668,7 @@ test('a notification sent after the domain changed opens the new address', async
 });
 
 test('a page still open on the old address is navigated to the new one, not handed a path', async () => {
-  const worker = await ready(SHELL, { origin: OLD, clients: [{ url: `${OLD}/usage`, acks: true }] });
+  const worker = await ready(SHELL, { origin: OLD, own: 'down', clients: [{ url: `${OLD}/usage`, acks: true }] });
   await worker.click({ href: MOVED.href, url: MOVED.url });
   const client = worker.clients[0];
   assert.equal(client?.focused, true);
@@ -667,7 +679,7 @@ test('a page still open on the old address is navigated to the new one, not hand
 });
 
 test('an old page the worker may not navigate gets a new window on the new address', async () => {
-  const worker = await ready(SHELL, { origin: OLD, clients: [{ url: `${OLD}/usage`, navigable: false }] });
+  const worker = await ready(SHELL, { origin: OLD, own: 'down', clients: [{ url: `${OLD}/usage`, navigable: false }] });
   await worker.click({ href: MOVED.href, url: MOVED.url });
   assert.deepEqual(worker.opened, [MOVED.url]);
 });
@@ -677,9 +689,35 @@ test('an install on the current address, or with no tunnel open, opens its own o
   await current.click({ href: MOVED.href, url: MOVED.url });
   assert.deepEqual(current.opened, [MOVED.url]);
 
-  const stopped = await ready(SHELL, { origin: OLD });
+  const stopped = await ready(SHELL, { origin: OLD, own: 'down' });
   await stopped.click({ href: MOVED.href, url: null });
   assert.deepEqual(stopped.opened, [`${OLD}/chats/run1?prompt=p1`]);
+});
+
+test('an install whose own address still answers stays inside the app when the tunnel reports another port of the same host', async () => {
+  const sameHost = { ...MOVED, url: 'https://old-node.tail0000.ts.net:8447/chats/run1?prompt=p1' };
+  const worker = await ready(SHELL, { origin: OLD, clients: [{ url: `${OLD}/usage`, acks: true }] });
+  await worker.click({ href: sameHost.href, url: sameHost.url });
+  assert.deepEqual(worker.probes.map((init) => ({ ...init })), [{ cache: 'no-store' }], 'its own origin was asked, uncached');
+  assert.deepEqual(worker.opened, []);
+  assert.equal(worker.clients[0]?.navigated, null, 'no window left for another origin');
+  assert.deepEqual(worker.clients[0]?.messages.map((message) => ({ ...(message as object) })), [{ type: 'claudio:open', href: '/chats/run1?prompt=p1' }], 'the open page routes it in place');
+
+  const bare = await ready(SHELL, { origin: OLD });
+  await bare.click({ href: sameHost.href, url: sameHost.url });
+  assert.deepEqual(bare.opened, [`${OLD}/chats/run1?prompt=p1`]);
+});
+
+test('an own address that answers as something other than Claudio is given up for the tunnel address', async () => {
+  const worker = await ready(SHELL, { origin: OLD, own: 'other' });
+  await worker.click({ href: MOVED.href, url: MOVED.url });
+  assert.deepEqual(worker.opened, [MOVED.url]);
+});
+
+test('an own address that does not answer in time is given up for the tunnel address', async () => {
+  const worker = await ready(SHELL, { origin: OLD, own: 'hang' });
+  await worker.click({ href: MOVED.href, url: MOVED.url });
+  assert.deepEqual(worker.opened, [MOVED.url]);
 });
 
 test('an install at the desk or on the LAN is never sent through the tunnel', async () => {
@@ -687,6 +725,7 @@ test('an install at the desk or on the LAN is never sent through the tunnel', as
     const worker = await ready(SHELL, { origin });
     await worker.click({ href: MOVED.href, url: MOVED.url });
     assert.deepEqual(worker.opened, [`${origin}/chats/run1?prompt=p1`], origin);
+    assert.deepEqual(worker.probes, [], `${origin} is not even probed`);
   }
 });
 
@@ -698,7 +737,7 @@ test('an address that is not another tunnel over https is not followed', async (
     'https://.ts.net/chats/run1',
     'not a url',
   ]) {
-    const worker = await ready(SHELL, { origin: OLD });
+    const worker = await ready(SHELL, { origin: OLD, own: 'down' });
     await worker.click({ href: MOVED.href, url });
     assert.deepEqual(worker.opened, [`${OLD}/chats/run1?prompt=p1`], url);
   }

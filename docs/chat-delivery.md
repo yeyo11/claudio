@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-08T18:00:00Z
-updated_at: 2026-11-10T14:00:00Z
+updated_at: 2026-12-19T19:00:00Z
 tags:
     - chats
     - providers
@@ -110,8 +110,8 @@ pending into `undelivered` ("Claudio restarted before the agent read it").
     `delivered` per id it holds.
   - `undelivered` with the message when it is lost (stop, crash, a refused respawn, `reason:
     'not-read'`), or withdrawn (`reason: 'cancelled'`).
-  - `carried` with `chatId` when a limit replay sends it on: `replayLastTurn` sends the turn that died
-    again with what waited, and `replayWith` sends the caller's turn and then what waited, each under
+  - `carried` with `chatId` when a chat that goes on after a limit sends it on: `replayLastTurn` sends
+    Claudio's sentence and then what never reached the agent, and `replayWith` sends the caller's turn and then what waited, each under
     the id the page knows it by. Nothing that waited is reported lost by the stop that precedes the
     replay.
 - The status stays `busy` while the agent has messages of ours to read, within the bounds above, so a
@@ -213,8 +213,11 @@ work still running at its ceiling.
   are destroyed, which closes it, and the chat stops being "on its way out".
 - An ACP interrupt that times out fails the turn, and the next prompt waits for the agent's late reply
   instead of running beside it; each prompt is numbered, so a reply ends only its own turn.
-- A limit replay sends the turn that died again: its first message and every message written during
-  it, the ones still pending under their own ids.
+- A chat that goes on after a limit is sent one sentence of Claudio's, never a message its session
+  already holds. The evidence is the read-back, or the message's id in the transcript. A message
+  with neither never reached the agent and is sent once, under its own id, and so is what waited
+  behind it, in order ([decision 8](decisions/limit-refusals-that-pass.md)). A turn held to a JSON
+  schema gets its exact prompt again.
 - Sends to one chat are serialized, hints and notices included, so they reach the agent in the order
   sent.
 

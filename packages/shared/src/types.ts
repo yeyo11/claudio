@@ -4714,7 +4714,7 @@ export interface LimitWait {
   moveId: string;
   /** ISO time the wait looks again (its reset, or the next probe of an unknown one); null when due now */
   nextLookAt?: string | null;
-  /** `resuming` while the turn is being sent again; `waiting` otherwise. Absent on a wait an older Claudio served */
+  /** `resuming` while the turn is being continued; `waiting` otherwise. Absent on a wait an older Claudio served */
   state?: 'waiting' | 'resuming';
   /** The project's rule, when it is why no account had room; absent otherwise */
   rule?: NoRoomRule;
@@ -7388,6 +7388,11 @@ export interface RegisterPushSubscriptionRequest {
   kinds?: NotificationKind[];
   /** How much this install may be interrupted; `important` when omitted */
   level?: NotificationLevel;
+  /**
+   * Do not push to this install while its page says it is open and in front (`POST
+   * /push/presence`); `true` when omitted
+   */
+  skipWhileOpen?: boolean;
   /** What the Settings list calls this install, e.g. "Pixel 8 · Chrome". Derived from the user agent */
   label?: string;
 }
@@ -7404,6 +7409,8 @@ export interface PushSubscriptionSummary {
   label: string;
   kinds: NotificationKind[];
   level: NotificationLevel;
+  /** No push while this install's page is open and in front */
+  skipWhileOpen: boolean;
   createdAt: string;
   /** Last time this install registered or refreshed */
   lastSeenAt: string;
@@ -7413,6 +7420,16 @@ export interface PushSubscriptionSummary {
 export interface RemovePushSubscriptionRequest {
   endpoint?: string;
   id?: string;
+}
+
+/**
+ * `POST /push/presence`: this install's page is open and in front right now. The endpoint is the
+ * proof the caller holds the subscription: the id in the list is derived from it and is not enough.
+ */
+export interface PushPresenceRequest {
+  endpoint: string;
+  /** `false` when the page leaves the front, so the mark ends at once and not when it expires; `true` when omitted */
+  present?: boolean;
 }
 
 /** `POST /push/test`: one install by endpoint or id, or every registered install when both are omitted. */

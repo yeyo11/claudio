@@ -904,6 +904,31 @@ export class SessionStore {
     return at;
   }
 
+  /**
+   * Which of these messages the session's transcript holds, by position. The CLI writes a message's
+   * `user` line, with the id it was sent under, before it asks the API anything, so one refused at its
+   * first request is there too (checked on 2.1.353 against a server that only answers 429); one read
+   * mid-turn is an attachment with that id as its `source_uuid`. A message with no id (kept by an
+   * older Claudio) is looked for by its text.
+   */
+  async holdsMessages(sessionId: string, messages: readonly { id?: string | undefined; text: string }[]): Promise<boolean[]> {
+    const held = messages.map(() => false);
+    const found = await this.findFile(sessionId);
+    if (!found) return held;
+    const marks = messages.map(({ id, text }) => (id ? [`"uuid":${JSON.stringify(id)}`, `"source_uuid":${JSON.stringify(id)}`] : text.trim() ? [JSON.stringify(text.trim()).slice(1, -1)] : []));
+    const lines = createInterface({ input: createReadStream(found.file, 'utf8'), crlfDelay: Infinity });
+    for await (const line of lines) {
+      // The CLI also notes prompts on lines of its own (its queue, the last prompt) before it takes them
+      if (!line.includes('"type":"user"') && !line.includes('"type":"attachment"')) continue;
+      marks.forEach((of, i) => {
+        if (!held[i] && of.some((mark) => line.includes(mark))) held[i] = true;
+      });
+      if (!held.includes(false)) break;
+    }
+    lines.close();
+    return held;
+  }
+
   /** What the listing holds of one transcript, looked at again unless a watcher says it is current. */
   private async summaryAt(found: { projectId: string; file: string }): Promise<TranscriptSummary | null> {
     if (this.current(found.file)) return this.listed.get(found.file)?.summary ?? null;

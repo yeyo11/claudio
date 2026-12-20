@@ -16,11 +16,16 @@
 //                                 fault a retry cannot mend, which the resumed prompt no longer names
 //   FAKE-BUDGET                   ends the turn as the CLI does when --max-budget-usd ran out
 //   FAKE-LIMIT-ONCE               the session's first turn dies against the rate limit (a 429), and
-//                                 the same prompt sent again (the rotation's replay) goes on as usual
+//                                 goes on as usual once the session does: on the sentence that
+//                                 continues it after a limit, or on the same prompt sent again
 //   FAKE-LIMIT-REPORTED-ONCE      the same, with the rejected rate_limit_event the CLI sends before the 429
 //                                 (replay/rate-limit.jsonl), which is what records the provider's limit
 //   FAKE_CLAUDE_LIMIT_ONCE_IF=<re> the same as FAKE-LIMIT-ONCE for a session whose first prompt matches the
 //                                 regular expression: a graph's integrator, synthesis, fixer or reviewer
+//
+//   FAKE-UNREAD                   a message that never reaches the session: nothing is read back of it. With
+//                                 `--replay-user-messages` every other one is, as the CLI does before its
+//                                 first request, one refused with a 429 included (checked on CLI 2.1.353)
 //
 //   FAKE-TEXT-ONCE <text>         the session's first turn ends with that text as its result, and every
 //                                 later turn answers `continued: <the prompt it got>`: a worker that
@@ -225,6 +230,12 @@ if (resumesCut) {
     setTimeout(() => {
       out({ type: 'system', subtype: 'init', session_id: startedSession, cwd: dir, model: flag('--model') || 'fake', tools: [] });
       out({ type: 'assistant', session_id: startedSession, message: { role: 'assistant', content: [{ type: 'text', text: 'Carrying on.' }] } });
+      // $FAKE_CLAUDE_CONTINUE_LIMIT=1: the continued turn dies against the rate limit, as one that a
+      // restart cut and whose account ran out meanwhile does
+      if (process.env.FAKE_CLAUDE_CONTINUE_LIMIT === '1') {
+        out({ type: 'result', subtype: 'error_during_execution', is_error: true, api_error_status: 429, num_turns: 1, total_cost_usd: 0.01, result: "You've hit your usage limit" });
+        return;
+      }
       out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0.01, result: `continued: ${prompt}` });
     }, 50);
   }
@@ -295,10 +306,16 @@ lines.on('line', async (line) => {
   handled = true;
   mark('message');
   const content = JSON.parse(line).message?.content;
-  const prompt = typeof content === 'string' ? content : content.map((b) => b.text ?? '').join('\n');
+  let prompt = typeof content === 'string' ? content : content.map((b) => b.text ?? '').join('\n');
   const sessionId = startedSession;
   out({ type: 'system', subtype: 'init', session_id: sessionId, cwd: dir, model: process.env.FAKE_CLAUDE_RESOLVED_MODEL || flag('--model') || 'fake', tools: [] });
   if (process.env.FAKE_CLAUDE_PROMPTS) appendFileSync(process.env.FAKE_CLAUDE_PROMPTS, `${JSON.stringify({ cwd: dir, resume: flag('--resume') ?? null, prompt })}\n`);
+  const { uuid } = JSON.parse(line);
+  if (uuid && args.includes('--replay-user-messages') && !/^FAKE-UNREAD$/m.test(prompt)) out({ type: 'user', isReplay: true, uuid, session_id: sessionId, message: { role: 'user', content } });
+  // Continued after a limit, the session still holds the prompt of the turn that died, which is what
+  // the agent goes on with. Kept per session, as its history is
+  const cutPrompt = join(tmpdir(), `fake-claude-limit-prompt-${sessionId}`);
+  if (prompt.startsWith('The turn stopped because the account') && existsSync(cutPrompt)) prompt = readFileSync(cutPrompt, 'utf8');
 
   if (process.env.CLAUDE_CONFIG_DIR && (process.env.FAKE_CLAUDE_OVERAGE_DIRS ?? '').split(',').includes(process.env.CLAUDE_CONFIG_DIR)) {
     const resetsAt = Math.floor(Date.now() / 1000) + 3600;
@@ -361,6 +378,7 @@ lines.on('line', async (line) => {
     return;
   }
   if (process.env.CLAUDE_CONFIG_DIR && (process.env.FAKE_CLAUDE_LIMITED_DIRS ?? '').split(',').includes(process.env.CLAUDE_CONFIG_DIR)) {
+    writeFileSync(cutPrompt, prompt);
     const resetsIn = Number(process.env.FAKE_CLAUDE_LIMIT_RESETS_IN ?? '');
     if (Number.isFinite(resetsIn) && resetsIn > 0) {
       out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + resetsIn, unifiedWindows: { five_hour: { utilization: 1, resetsAt: Math.floor(Date.now() / 1000) + resetsIn } } } });
@@ -369,6 +387,7 @@ lines.on('line', async (line) => {
     return;
   }
   if (process.env.CLAUDE_CONFIG_DIR && (process.env.FAKE_CLAUDE_EXPIRED_DIRS ?? '').split(',').includes(process.env.CLAUDE_CONFIG_DIR)) {
+    writeFileSync(cutPrompt, prompt);
     for (const recorded of readFileSync(new URL('./replay/auth-expired.jsonl', import.meta.url), 'utf8').trim().split('\n')) out(JSON.parse(recorded));
     return;
   }
@@ -378,6 +397,7 @@ lines.on('line', async (line) => {
   const matching = process.env.FAKE_CLAUDE_LIMIT_ONCE_IF ? new RegExp(process.env.FAKE_CLAUDE_LIMIT_ONCE_IF, 'm').test(prompt) : false;
   if ((reported || matching || /^FAKE-LIMIT-ONCE$/m.test(prompt)) && !existsSync(limited)) {
     writeFileSync(limited, '1');
+    writeFileSync(cutPrompt, prompt);
     if (reported) {
       const resetsAt = Math.floor(Date.now() / 1000) + 3600;
       out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { '5h': { utilization: 1 } } } });

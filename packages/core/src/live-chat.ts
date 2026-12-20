@@ -72,6 +72,8 @@ export interface SentMessage {
   source: ChatMessageSource;
   /** The words without the framing Claudio wrote around them for the agent (a hint's prefix), when there is one */
   words?: string;
+  /** The agent read it back, so its session holds it: a limit continues such a message, never sends it again */
+  read?: boolean;
 }
 
 /** A message the agent has not taken yet: in its own queue (`written`), or held for the next process. */
@@ -675,7 +677,7 @@ export class LiveChat {
    * new process, whose CLI may be another version
    */
   capabilities: readonly string[] = [];
-  /** The messages of the turn under way, or of the last one: what a limit replay sends again */
+  /** The messages of the turn under way, or of the last one: what a limit continues, or sends when the session never got them */
   turnMessages: SentMessage[] = [];
   /** A result arrived since the last message: the next one starts the list again */
   turnOver = true;
@@ -698,6 +700,13 @@ export class LiveChat {
   nativeId: string | null = null;
   /** The last message sent, files included: a chat with none has no turn a limit could replay */
   lastUserTurn: { text: string; attachments: string[] } | null = null;
+  /**
+   * The open turn is one no message of this server's started: the agent opened it by itself, an
+   * adopted process was on it, or it continues a turn a restart cut. At a limit it goes on with the
+   * nudge, never with the last message, which an earlier turn already answered (O1 and O3 of
+   * docs/plans/limit-authority.md)
+   */
+  unwrittenTurn = false;
   /** The turn died against its provider's usage limit */
   rateLimited = false;
   /**

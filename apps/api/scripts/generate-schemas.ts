@@ -79,7 +79,7 @@ const ROOT_TYPES = [
   // Server strings a client translates by code, and the supervisor
   'Localized', 'SupervisorConfig', 'UpdateSupervisorConfigRequest', 'SupervisorProposal',
   // Web Push
-  'PushKeyInfo', 'RegisterPushSubscriptionRequest', 'PushSubscriptionSummary', 'RemovePushSubscriptionRequest', 'SendTestPushRequest', 'PushSendResult', 'PushPayload',
+  'PushKeyInfo', 'RegisterPushSubscriptionRequest', 'PushSubscriptionSummary', 'RemovePushSubscriptionRequest', 'PushPresenceRequest', 'SendTestPushRequest', 'PushSendResult', 'PushPayload',
   // Packaging
   'CliVersionInfo', 'ClaudioReleaseInfo', 'StorageReport', 'ServerUpdateStatus', 'ServerUpdateApplyRequest', 'LiveWork',
   'DesktopUpdateStatus', 'RestartRequest', 'RestartResult',

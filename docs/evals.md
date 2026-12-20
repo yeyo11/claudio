@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T14:00:00Z
-updated_at: 2026-12-05T12:00:00Z
+updated_at: 2026-12-18T12:00:00Z
 tags:
     - evals
     - team
@@ -79,6 +79,10 @@ chat code. Claudio folds the tool calls out of the stream and checks them in pla
   `core.fsmonitor=false`).
 - **At a usage limit a sample is not scored.** It is run again from scratch after the reset, never
   replayed: a housekeeping chat keeps no transcript to resume, and a replay would mix two accounts.
+  While no account has room the run is `waiting`, and its row (`resets_at`) is the wait: a restart
+  leaves a run that waits with nothing in flight as it is, and the next start takes it over under
+  the ceiling the person confirmed (O4 of [limit-authority](plans/limit-authority.md)). One that
+  cannot be taken over (no repo, no consent, a variant not kept) ends `interrupted` as before.
 - **One live run per project**, enforced by a partial unique index.
 
 ## Expectations

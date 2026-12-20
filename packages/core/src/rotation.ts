@@ -10,7 +10,7 @@ import type { ClaudioEventInput } from './events.ts';
 import { runRef } from './event-sources.ts';
 import { noRoomRuleOf, noRoomWords } from './project-activity.ts';
 import { defaultRotationSettings } from './providers/settings.ts';
-import { LIMIT_CONTINUE_TEXT, errorMessage } from '@claudio/shared';
+import { LIMIT_RESET_TEXT, errorMessage } from '@claudio/shared';
 
 /*
  * What happens when Claude Code reaches its usage limit. The chat manager announces `limit-hit` once
@@ -20,8 +20,9 @@ import { LIMIT_CONTINUE_TEXT, errorMessage } from '@claudio/shared';
  *   marks the account signed out, which keeps `choose` from picking it until it signs in again, and
  *   the rotation records `reason: 'auth'`. A wait then ends when an account can take the turn.
  * - With several accounts the limited account is marked out until its reset (the chat manager does
- *   it as the limit is read), the next one is chosen, and the turn is replayed in the same chat,
- *   resumed on it. Automated work always does; a person's chat does when `rotateOnLimit` is on.
+ *   it as the limit is read), the next one is chosen, and the turn goes on in the same chat,
+ *   resumed on it. A message the session already holds is never sent again: the chat gets a sentence
+ *   that says what happened (decision 8 of docs/decisions/limit-refusals-that-pass.md). Automated work always does; a person's chat does when `rotateOnLimit` is on.
  *   A pinned chat moves only within its policy.
  * - With no account left, a chat waits for the earliest reset on its own (plan decision 4 of
  *   docs/plans/claude-only-fork.md; docs/plans/limit-resume-and-credits.md D1): automated work always,
@@ -36,8 +37,12 @@ import { LIMIT_CONTINUE_TEXT, errorMessage } from '@claudio/shared';
  *   does not let it (D4 of docs/plans/limit-resume-and-credits.md) takes the limit's path, recorded
  *   with `reason: 'credits'`; so is a move onto an account whose credits pay for the turn.
  * - A chat of housekeeping (`internal`) runs with no persisted session, so there is nothing to
- *   resume: it ends at a limit and its owner runs it again (D6). A `/v1` client's chat is moved,
- *   never held: its request was answered already.
+ *   resume: it ends at a limit and its owner runs it again (D6). A `/v1` client's chat is neither
+ *   moved nor held: its request was answered already, with a 429 and `Retry-After`.
+ * - A refusal that passes by itself (a run slot, memory, a session the last process is still letting
+ *   go of) never ends a wait: the wait holds off and looks again (docs/plans/limit-authority.md, I2).
+ * - At start-up, a chat restored at its limit with nothing decided about it since gets its decision
+ *   now (I3); one whose wait ended keeps that end.
  * - A wait is a row in `provider_moves`, the hold, and the row is all there is to it (t8 of
  *   docs/plans/limit-resume-and-credits.md): it keeps when it looks again (`next_look_at`), the turn
  *   it replays (`turn`) and how many times it asked `get_usage` (`probe_count`). One sweeper per
@@ -84,6 +89,8 @@ const HOUR_MS = 3_600_000;
 const AUTH_WAIT = 'sign-in expired';
 const CHAT_GONE = 'its chat is gone';
 const TOOK_OVER = 'a person took over the chat';
+/** The reason a wait carries when an account had room but the runtime could not start the turn yet */
+const BLOCKED = 'an account has room, but the turn cannot start yet';
 
 export type WaitEnd = 'resumed' | 'failed' | 'cancelled';
 
@@ -101,8 +108,8 @@ export class RunNowRefusal extends Error {
 }
 
 export interface RotationDeps {
-  db: Pick<Db, 'insertProviderMove' | 'providerMove' | 'providerMoveTurn' | 'claimProviderMove' | 'closeProviderMove' | 'openHolds' | 'scheduleProviderMove' | 'appendRotationEvent' | 'storedChats'>;
-  runtime: Pick<ChatManager, 'on' | 'off' | 'get' | 'providers' | 'limitResetOf' | 'limitTurnOf' | 'replayLastTurn' | 'send' | 'notice' | 'heldToSchema' | 'limitComing' | 'chooseNext' | 'roomFor' | 'warmModels' | 'accountOf' | 'rotatesOnLimit' | 'signInFailed'>;
+  db: Pick<Db, 'insertProviderMove' | 'providerMove' | 'providerMoves' | 'providerMoveTurn' | 'claimProviderMove' | 'closeProviderMove' | 'openHolds' | 'scheduleProviderMove' | 'appendRotationEvent' | 'storedChats'>;
+  runtime: Pick<ChatManager, 'on' | 'off' | 'get' | 'list' | 'atLimit' | 'providers' | 'limitResetOf' | 'limitTurnOf' | 'replayLastTurn' | 'send' | 'notice' | 'heldToSchema' | 'limitComing' | 'chooseNext' | 'roomFor' | 'warmModels' | 'accountOf' | 'rotatesOnLimit' | 'signInFailed'>;
   /** `providers.json`, as it stands now */
   settings: () => ProvidersSettings;
   /** A project's own providers settings; null when it sets none */
@@ -192,9 +199,9 @@ function turnOf(json: string | null): LimitTurnMessage[] | undefined {
     const turn: LimitTurnMessage[] = [];
     for (const m of parsed as unknown[]) {
       if (typeof m !== 'object' || m === null) return undefined;
-      const { text, attachments, source, words } = m as Record<string, unknown>;
+      const { id, read, text, attachments, source, words } = m as Record<string, unknown>;
       if (typeof text !== 'string' || !Array.isArray(attachments) || !attachments.every((a) => typeof a === 'string') || typeof source !== 'string' || !SOURCES.has(source)) return undefined;
-      turn.push({ text, attachments: attachments as string[], source: source as LimitTurnMessage['source'], ...(typeof words === 'string' ? { words } : {}) });
+      turn.push({ ...(typeof id === 'string' ? { id } : {}), ...(read === true ? { read } : {}), text, attachments: attachments as string[], source: source as LimitTurnMessage['source'], ...(typeof words === 'string' ? { words } : {}) });
     }
     return turn.length ? turn : undefined;
   } catch {
@@ -322,13 +329,13 @@ export class ProviderRotation {
   }
 
   /** Announces the limit and, for automated work, acts on it. Never throws: it runs from an event. */
-  async onLimitHit(run: ChatRuntime, limitResetsAt: string | null): Promise<void> {
+  async onLimitHit(run: ChatRuntime, limitResetsAt: string | null, announce = true): Promise<void> {
     const provider = run.provider ?? LEGACY_PROVIDER;
     const auth = this.deps.runtime.signInFailed(run.id);
     // Read now: the replay's launch clears it
     const credits = auth ? null : (this.deps.creditsStop?.(run.id) ?? null);
     // A sign-in failure is no limit: it has its notice below, and the account's own state says it needs signing in
-    if (!auth) this.deps.emit({ type: 'run.rateLimited', title: `${run.name} hit its rate limit`, ...runRef(run), provider, resetsAt: limitResetsAt });
+    if (!auth && announce) this.deps.emit({ type: 'run.rateLimited', title: `${run.name} hit its rate limit`, ...runRef(run), provider, resetsAt: limitResetsAt });
     // A sample is run again from scratch on whichever account has room: replaying it would mix two accounts' behaviour
     if (this.deps.evalSample?.(run.id)) return;
     // Housekeeping runs with no persisted session, so its `--resume` always fails (case C7 of
@@ -342,6 +349,7 @@ export class ProviderRotation {
     const automated = this.isAutomated(run, work);
     // A person's chat moves to another account only when they asked for it; otherwise it has its banner
     if (!automated && !this.deps.runtime.rotatesOnLimit()) {
+      if (!announce) return;
       if (auth) this.deps.runtime.notice(run.id, 'The sign-in of the chat\'s account expired; sign in to it again, or move the chat to another account.');
       else this.tellRule(run);
       return;
@@ -372,6 +380,17 @@ export class ProviderRotation {
       this.startWait(run, work, { decidedBy: 'setting', decisionId: null, reason, resetsAt, projectId: this.deps.projectOf(run.workingDir ?? run.cwd), ...(moved.rule ? { rule: moved.rule } : {}) });
     } catch (error) {
       const why = errorMessage(error);
+      // The account to go on with was found, but the runtime cannot start the turn this moment: the
+      // last process is still letting go of the session, or every run slot is taken. That passes by
+      // itself, so the chat waits for it, says so, and looks again a claim from now, not at the reset
+      // (on 2026-12-17 this path ended a person's chat for good with three accounts free)
+      if (isTransientRefusal(error) && !this.waits.has(run.id)) {
+        try {
+          if (this.startWait(run, work, { decidedBy: 'setting', decisionId: null, reason: `${BLOCKED}: ${why}`, resetsAt: limitResetsAt, projectId: this.deps.projectOf(run.workingDir ?? run.cwd), lookAt: this.now() + this.claimMs })) return;
+        } catch {
+          /* falls through to the notice and the fallback below */
+        }
+      }
       this.deps.runtime.notice(run.id, `Handling the ${auth ? 'sign-in failure' : 'usage limit'} failed: ${why}`);
       // Flows and tasks keep the run open while the rotation holds it: with neither a move nor a
       // wait behind it, nothing would ever end it. Waiting is all there is to fall back to.
@@ -466,7 +485,7 @@ export class ProviderRotation {
   private startWait(
     run: ChatRuntime,
     work: ChatWork | null,
-    opts: { decidedBy: ProviderMoveDecider; decisionId: string | null; reason: string | null; resetsAt: string | null; projectId: string | null; rule?: NoRoomRule },
+    opts: { decidedBy: ProviderMoveDecider; decisionId: string | null; reason: string | null; resetsAt: string | null; projectId: string | null; rule?: NoRoomRule; lookAt?: number },
   ): ProviderMove | null {
     const now = this.now();
     const at = new Date(now).toISOString();
@@ -493,7 +512,7 @@ export class ProviderRotation {
       updatedAt: at,
       probeCount: 0,
     };
-    move.nextLookAt = new Date(this.firstLook(move, now)).toISOString();
+    move.nextLookAt = new Date(opts.lookAt !== undefined ? Math.min(opts.lookAt, this.firstLook(move, now)) : this.firstLook(move, now)).toISOString();
     // The turn that died goes into the row: a restart empties the chat's memory of it, not the row
     const turn = this.deps.runtime.limitTurnOf(run.id);
     if (!this.deps.db.insertProviderMove(move, turn ? JSON.stringify(turn) : null)) return null;
@@ -505,6 +524,8 @@ export class ProviderRotation {
       run.id,
       opts.reason === AUTH_WAIT
         ? `No account can take the turn: the sign-in of ${label}'s accounts expired. Sign in again to one of them; the turn goes on then, waiting up to ${this.maxWaitHours(move)} h.`
+        : opts.reason?.startsWith(BLOCKED)
+        ? `${label} reached its usage limit. Another account has room, but the turn cannot start yet (${opts.reason.slice(BLOCKED.length + 2)}); Claudio tries again in ${String(Math.max(1, Math.round(this.claimMs / 60_000)))} min.`
         : move.resetsAt
         ? `${label} reached its usage limit. Waiting for it to reset at ${move.resetsAt}; the turn goes on then.${opts.reason ? ` (${opts.reason})` : ''}`
         : `${label} reached its usage limit and gave no reset time. Waiting up to ${this.maxWaitHours(move)} h; the turn goes on when it does.${opts.reason ? ` (${opts.reason})` : ''}`,
@@ -836,16 +857,16 @@ export class ProviderRotation {
       } else {
         // A restart emptied the chat's memory of the turn that died; the row kept it
         replayed = await this.deps.runtime.replayLastTurn(run.id, account, turnOf(this.deps.db.providerMoveTurn(row.id)));
-        // A row with no turn (opened by an older Claudio): the session resumes with a nudge instead
+        // A turn held to a schema whose replays on this account ran out: the session goes on with the nudge instead
         if (!replayed) {
-          this.deps.runtime.send(run.id, LIMIT_CONTINUE_TEXT);
+          this.deps.runtime.send(run.id, LIMIT_RESET_TEXT, [], undefined, { source: 'claudio' });
           replayed = true;
         }
       }
     } catch (error) {
       // A full run table or a short memory clears within moments: the wait looks again instead of ending
       // failed with the person's turn lost (case C8)
-      if (isTransientRefusal(error) && this.holdOff(row, run, error)) {
+      if (isTransientRefusal(error) && this.holdOff(row, run, error, account)) {
         if (decidedBy === 'person') throw error;
         return false;
       }
@@ -867,7 +888,7 @@ export class ProviderRotation {
    * the back-off, and no other process can take the row before it lapses. False once the refusals
    * have lasted `maxWaitHours`, when the wait ends failed as before.
    */
-  private holdOff(row: ProviderMove, run: ChatRuntime, error: Error): boolean {
+  private holdOff(row: ProviderMove, run: ChatRuntime, error: Error, account?: string): boolean {
     const now = this.now();
     const first = !this.refused.has(row.id);
     const since = this.refused.get(row.id)?.since ?? now;
@@ -876,7 +897,8 @@ export class ProviderRotation {
     this.waits.set(row.fromChat, row.id);
     this.deps.db.scheduleProviderMove(row.id, new Date(now).toISOString(), new Date(now + this.claimMs + 1).toISOString());
     this.schedule();
-    if (first) this.deps.runtime.notice(run.id, `The usage limit reset, but Claudio cannot start the turn yet (${errorMessage(error)}); it looks again in ${String(Math.max(1, Math.round(this.claimMs / 60_000)))} min.`);
+    // A wait that began blocked said so already
+    if (first && !row.reason?.startsWith(BLOCKED)) this.deps.runtime.notice(run.id, `${account ? `Account ${account} has room` : 'The usage limit reset'}, but Claudio cannot start the turn yet (${errorMessage(error)}); it looks again in ${String(Math.max(1, Math.round(this.claimMs / 60_000)))} min.`);
     return true;
   }
 
@@ -962,6 +984,30 @@ export class ProviderRotation {
       // A closed database (shutting down): nothing may start anyway
       return Promise.resolve();
     }
-    return this.sweep();
+    const missed = this.missedLimits();
+    return Promise.all([this.sweep(), ...missed.map((run) => this.onLimitHit(run, this.deps.runtime.limitResetOf(run.id), false))]).then(() => undefined);
+  }
+
+  /**
+   * The chats this process restored at a limit that nothing ever decided about: the process before
+   * stopped between the turn's death and its wait (a restart for an update, a crash). Their limit
+   * was announced already, so nothing announces it again, and without this they sat at their limit
+   * until a person clicked. A chat whose limit had a wait or a move, whatever became of it, is not
+   * one: that decision stands. Never throws.
+   */
+  private missedLimits(): ChatRuntime[] {
+    try {
+      return this.deps.runtime.list().filter((run) => {
+        if (!this.deps.runtime.atLimit(run.id) || this.waits.has(run.id) || this.handling.has(run.id)) return false;
+        // Since the execution that died began, not since it ended: the limit is announced at the
+        // turn's result, and the process ends after its wait was opened
+        const began = run.executions[run.executions.length - 1]?.startedAt;
+        if (!began) return false;
+        const latest = this.deps.db.providerMoves({ chatId: run.id, limit: 1 })[0];
+        return !latest || latest.at < began;
+      });
+    } catch {
+      return [];
+    }
   }
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { ProviderMove } from '@claudio/shared';
-import { LIMIT_CONTINUE_TEXT } from '@claudio/shared';
+import { LIMIT_RESET_TEXT } from '@claudio/shared';
 import type { ChatWork } from '../src/chat-service.ts';
 import { RunSlotRefusal } from '../src/chat-errors.ts';
 import { ChatManager, limitedTailAt } from '../src/chats.ts';
@@ -137,7 +137,7 @@ test('a chat whose last turn went through is not at a limit after a restart', as
   }
 });
 
-test('a resume the runtime refuses leaves the chat at its limit and is retried as the turn it was', async (t) => {
+test('a resume the runtime refuses leaves the chat at its limit and is continued once there is room', async (t) => {
   const p = boot({ claimMs: 50 });
   try {
     const id = await p.limited();
@@ -159,8 +159,8 @@ test('a resume the runtime refuses leaves the chat at its limit and is retried a
     await waitFor(() => p.db.providerMove(wait.id)?.state === 'resumed');
     await waitFor(() => (p.chats.get(id)?.executions.length ?? 0) >= 2);
     const texts = sent.mock.calls.map((call) => call.arguments[1]);
-    assert.ok(texts.includes(LIMITED), 'the turn that died was sent again');
-    assert.ok(!texts.includes(LIMIT_CONTINUE_TEXT), 'and not the nudge a counted replay falls back to');
+    assert.deepEqual([...new Set(texts)], [LIMIT_RESET_TEXT], 'every try continued the session, none sent the message again');
+    assert.equal(sent.mock.calls.filter((call) => !call.error).length, 1, 'and one went through');
   } finally {
     p.close();
   }
@@ -241,4 +241,61 @@ test('the reset a limit failure recorded survives in the executions that name th
     { account: 'b', at: Date.parse('2026-11-12T15:25:50.000Z'), until: null },
     { account: 'a', at: Date.parse('2026-11-12T15:25:50.000Z'), until: Date.parse('2026-11-12T17:00:00.000Z') },
   ]);
+});
+
+// ---------- docs/plans/limit-authority.md, case M2: a restart between a limit and its decision ----------
+
+test('a chat a restart left at its limit before anything decided about it opens its wait at start-up and goes on by itself', async () => {
+  const work: ChatWork = { subjectKind: 'flow_run', subjectId: 'run-missed' };
+  const first = boot({ work });
+  let id = '';
+  try {
+    // The process stops between the turn's death and its wait: nothing listens for the limit
+    await first.rotation.close();
+    id = await first.limited();
+    assert.equal(first.chats.atLimit(id), true);
+    assert.equal(first.db.providerMoves({ chatId: id }).length, 0, 'no decision was taken before the restart');
+  } finally {
+    first.close();
+  }
+
+  const second = boot({ config: first.config, work });
+  try {
+    await second.chats.restore(new SessionStore(first.config));
+    second.skip(2 * HOUR);
+    await second.rotation.recover();
+    await waitFor(() => second.db.providerMoves({ chatId: id }).some((m) => m.state === 'resumed'));
+    await waitFor(() => (second.chats.get(id)?.executions.length ?? 0) >= 2);
+  } finally {
+    second.close();
+  }
+});
+
+test('a chat a restart left at its limit after its wait ended is left as that wait decided', async () => {
+  const work: ChatWork = { subjectKind: 'flow_run', subjectId: 'run-decided' };
+  const first = boot({ work });
+  let id = '';
+  try {
+    id = await first.limited();
+    await waitFor(() => first.db.providerMoves({ chatId: id }).length > 0);
+    const [wait] = first.db.providerMoves({ chatId: id });
+    assert.ok(wait && first.rotation.cancel(wait.id), 'a person stopped waiting');
+  } finally {
+    first.close();
+  }
+
+  const second = boot({ config: first.config, work });
+  try {
+    await second.chats.restore(new SessionStore(first.config));
+    second.skip(2 * HOUR);
+    await second.rotation.recover();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(
+      second.db.providerMoves({ chatId: id }).map((m) => m.state),
+      ['cancelled'],
+      "no new wait over the person's decision",
+    );
+  } finally {
+    second.close();
+  }
 });

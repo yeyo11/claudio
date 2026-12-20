@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { RESTART_CONTINUE_TEXT, type ChatOrigin, type Orchestration, type SpendPurpose } from '@claudio/shared';
+import { LIMIT_RESET_TEXT, RESTART_CONTINUE_TEXT, type ChatOrigin, type Orchestration, type SpendPurpose } from '@claudio/shared';
 import { ChatManager, type CutTurn } from '../src/chats.ts';
 import type { WorkflowRun } from '../src/cli-facts.ts';
 import type { CoreConfig } from '../src/paths.ts';
@@ -432,4 +432,48 @@ test('a workflow a restart cut resumes from its cache in its own session, instea
   const done = await until(() => after.orchestrator.get(started.id) as Orchestration, (o) => o.status !== 'running', 'the workflow to end');
   assert.equal(done.status, 'completed', JSON.stringify(done.tasks.map((x) => [x.id, x.status, x.error])));
   assert.equal(after.db.restartContinuations(started.id, ''), 1);
+});
+
+// ---------- O1 of docs/plans/limit-authority.md ----------
+
+test('a turn continued after a restart that dies at its limit is announced, and goes on with the nudge, never with a message an earlier turn answered', async (t) => {
+  const { config, prompts } = sandbox(t);
+  process.env.FAKE_CLAUDE_CONTINUE_LIMIT = '1';
+  t.after(() => {
+    delete process.env.FAKE_CLAUDE_CONTINUE_LIMIT;
+  });
+  const [id] = previousServer(config, [{ cutAt: new Date(Date.now() - 10 * MINUTE).toISOString() }]) as [string];
+  const s = await start(config);
+  t.after(async () => {
+    await s.runs.stopAll();
+    s.db.close();
+  });
+  const hits: string[] = [];
+  s.runs.on('limit-hit', (run: { id: string }) => hits.push(run.id));
+  assert.deepEqual(pass(s, Date.now()).continued, [id]);
+  await until(() => hits, (h) => h.length > 0, 'the limit of the continued turn to be announced');
+  assert.deepEqual(hits, [id]);
+  delete process.env.FAKE_CLAUDE_CONTINUE_LIMIT;
+  assert.equal(await s.runs.replayLastTurn(id), true, 'no message of ours opened the turn, and it still goes on');
+  await until(() => promptsOf(prompts), (p) => p.some((x) => x.prompt === LIMIT_RESET_TEXT), 'the nudge');
+  assert.ok(!promptsOf(prompts).some((x) => x.prompt === 'work on it'), 'never the first prompt, which an earlier turn answered');
+});
+
+// ---------- O3 of docs/plans/limit-authority.md ----------
+
+test("a refusal a workflow's journal reports for a turn that continues after a restart is taken as a limit, as any other turn's", async (t) => {
+  const { config } = sandbox(t);
+  const [id] = previousServer(config, [{ cutAt: new Date(Date.now() - 10 * MINUTE).toISOString() }]) as [string];
+  const s = await start(config);
+  t.after(async () => {
+    await s.runs.stopAll();
+    s.db.close();
+  });
+  const hits: string[] = [];
+  s.runs.on('limit-hit', (run: { id: string }) => hits.push(run.id));
+  assert.deepEqual(pass(s, Date.now()).continued, [id]);
+  // What the orchestrator calls when the lead's journal names a subagent refused at the limit
+  assert.equal(s.runs.limitReached(id, { resetsAt: null, rateLimitType: 'seven_day', auth: false }), true, 'a turn no message of ours opened is still a turn at its limit');
+  await until(() => hits, (h) => h.length > 0, 'the limit to be announced');
+  assert.deepEqual(hits, [id]);
 });

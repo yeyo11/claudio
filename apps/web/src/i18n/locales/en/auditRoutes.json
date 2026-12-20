@@ -243,6 +243,7 @@
   "POST /projects/candidates/unhide": "Show a hidden suggestion again",
   "POST /projects/import": "Import a directory as a project",
   "POST /providers/refresh": "Detect the providers again now",
+  "POST /push/presence": "Say this install's page is open and in front",
   "POST /push/subscriptions": "Register or refresh a subscription",
   "POST /push/test": "Send one test notification",
   "POST /schedules": "Create a schedule",
