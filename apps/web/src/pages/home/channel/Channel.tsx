@@ -131,7 +131,11 @@ const streamRow = (op: string) => document.querySelector<HTMLElement>(`.ch-strea
 /** Focus goes to the message's own way into its thread */
 const focusRow = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.ch-thread, .ch-actions button, .ch-more')?.focus();
 
-/** How much of the window's bottom an element that sticks there takes, as it grows and shrinks */
+/**
+ * How much of the window's bottom an element that sticks there takes, as it grows and shrinks. From its
+ * height and where its scroller ends, never from where it stands: it moves as the page is laid out, and
+ * no observer tells of a move.
+ */
 function useCovered(): [number, (node: HTMLElement | null) => void] {
   const [covered, setCovered] = useState(0);
   const stop = useRef<(() => void) | null>(null);
@@ -139,9 +143,15 @@ function useCovered(): [number, (node: HTMLElement | null) => void] {
     stop.current?.();
     stop.current = null;
     if (!node || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setCovered(Math.max(0, Math.round(window.innerHeight - node.getBoundingClientRect().top)));
+    let scroller = node.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const measure = () => {
+      const below = scroller ? Math.max(0, window.innerHeight - scroller.getBoundingClientRect().bottom) : 0;
+      setCovered(Math.round(below + node.offsetHeight));
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(node);
+    if (scroller) observer.observe(scroller);
     window.addEventListener('resize', measure);
     stop.current = () => {
       observer.disconnect();
