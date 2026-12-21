@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { MeshClaimTarget } from '@claudio/shared';
 import { CHANNEL_MARK, channelEnvelope } from '../src/coordination/channel.ts';
@@ -386,6 +387,38 @@ test('the person writes posts, replies to the root of what they name, and reacti
     await assert.rejects(r.coordination.react('local-1', root, { emoji: '👍', on: 'yes' }), { statusCode: 400 });
     await assert.rejects(r.coordination.react('local-1', '9'.repeat(64), { emoji: '👍', on: true }), { statusCode: 404, reason: 'channel.no-such-post' });
     await assert.rejects(r.coordination.postAsPerson('local-2', { text: 'x' }), { statusCode: 404, reason: 'not-shared' });
+  } finally {
+    await r.close();
+  }
+});
+
+test('every channel write is a plain post op the 0.23 daemon already takes, so a member on an older Claudio is never blocked', async () => {
+  const r = rig();
+  try {
+    const root = '1'.repeat(64);
+    r.read([], 'member', [cpost('1', CT, 'one')]);
+    await r.coordination.postAsPerson('local-1', { text: 'hello all' });
+    await r.coordination.postAsPerson('local-1', { text: 'a reply', replyTo: root });
+    await r.coordination.react('local-1', root, { emoji: '👍', on: true });
+    await r.coordination.post('c-in', { text: 'an agent post' });
+    await r.coordination.post('c-in', { text: 'an agent reply', replyTo: root });
+    // The person's writes go through the coordination's own append, an agent's through the project call
+    const written = [...r.appended.map((a) => a.ops), ...r.calls.filter((c) => c.method === 'project.append').map((c) => c.params.ops as unknown[])];
+    assert.equal(written.length, 5);
+    for (const group of written) {
+      const ops = group as Array<Record<string, unknown>>;
+      // One op, of the one kind with a single text field, and under the daemon's 64 KiB limit for it
+      assert.equal(ops.length, 1);
+      assert.deepEqual(Object.keys(ops[0] ?? {}).sort(), ['text', 'type']);
+      assert.equal(ops[0]?.type, 'post');
+      const text = ops[0]?.text;
+      assert.equal(typeof text, 'string');
+      assert.ok(Buffer.byteLength(String(text)) <= 64 * 1024);
+    }
+    // The daemon's own `post` op has no field but the text, and nothing of the channel added a kind
+    const daemon = readFileSync(fileURLToPath(new URL('../../../crates/claudio-mesh/src/project/op.rs', import.meta.url)), 'utf8');
+    assert.match(daemon, /Post \{\s*text: String,\s*\}/);
+    assert.equal(/\bChannel|\bReact|\bReply/.test(daemon.slice(0, daemon.indexOf('#[cfg(test)]'))), false, 'no op kind for the channel');
   } finally {
     await r.close();
   }

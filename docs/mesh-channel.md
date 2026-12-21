@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T12:00:00Z
-updated_at: 2026-12-21T12:00:00Z
+updated_at: 2026-12-21T18:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -12,8 +12,8 @@ tags:
 
 Every shared project has one channel where its members, and their agents, write for everyone: posts,
 threads of replies, and reactions, with one-line events of what happened on the board between them.
-Built by [plans/project-channel.md](plans/project-channel.md); this document is the core and the API
-(task K1). Messages to one person stay out of it: they go to *For you* and the bell
+Built by [plans/project-channel.md](plans/project-channel.md); this document is the core and the API,
+with the screen's and the whole path's tests at the end. Messages to one person stay out of it: they go to *For you* and the bell
 ([mesh-coordination.md](mesh-coordination.md)).
 
 - Code: `packages/core/src/coordination/channel.ts` (the envelope, the fold, the system events, the
@@ -159,6 +159,23 @@ same read took about 155 ms. A forger who writes thousands of distinct emoji-lik
 tests again, a few microseconds each. Each read's fold is kept beside that read's projection object,
 so the event pass and the routes share it.
 
+## Members on an older Claudio
+
+Nobody is blocked by the channel. Every write of this version is a `project.append` of one `post` op with
+a text, the one channel op the 0.23 daemon already takes; nothing in `crates/claudio-mesh` changed. A
+Claudio that does not know the envelope stores a reply or a reaction as an ordinary post and, having no
+screen for the channel's posts, shows no raw text. `packages/core/test/mesh-coordination.test.ts` holds
+this: a post, a reply, a reaction and an agent's post and reply are each one `post` op with a `text` and
+no other field, and the daemon's `Post` op still has the single `text` field and no channel op kind.
+
+## The screen and the whole path
+
+The Canal tab is `apps/web/src/pages/home/channel/` (stream, thread panel, composer, reactions). The
+whole path runs in `e2e/specs/mesh-channel.spec.mjs` on two cores and the fake daemon
+([mesh-fake-daemon.md](mesh-fake-daemon.md)): a post and its unread count, a reply in the thread and the
+bell for it, a reaction, an agent's post through `mesh_post` and the filter, a claim as a system event, a
+thread as a whole screen on a phone, and a viewer who reads and cannot write.
+
 ## Known gaps
 
 - Editing and deleting, attachments, typing indicators, who read a post, several channels and search
@@ -170,4 +187,4 @@ so the event pass and the routes share it.
 ## Related
 
 [[plans/project-channel.md]] · [[mesh-coordination.md]] · [[mesh-projects.md]] · [[mesh-trackers.md]] ·
-[[mesh-shared-projects.md]] · [[for-you-screen.md]] · [[rest-api.md]] · [[claudio-mcp-server.md]]
+[[mesh-shared-projects.md]] · [[mesh-fake-daemon.md]] · [[for-you-screen.md]] · [[rest-api.md]] · [[claudio-mcp-server.md]]

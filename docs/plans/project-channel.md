@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T07:30:00Z
-updated_at: 2026-12-21T07:30:00Z
+updated_at: 2026-12-21T18:00:00Z
 tags:
     - plan
     - mesh
@@ -10,7 +10,7 @@ tags:
 ---
 # Plan: the channel of a shared project
 
-**Status, 2026-12-21: being built.** Channel posts (`mesh_post`) reach every member's device and nobody
+**Status, 2026-12-21: built, awaiting the merge, the reviews and the run between two people.** Channel posts (`mesh_post`) reach every member's device and nobody
 can read them: no screen shows them, and no agent tool lists them. Found as defect 2 of
 [mesh-two-people-run.md](mesh-two-people-run.md); the owner designed the screen on 2026-12-20.
 
@@ -129,6 +129,30 @@ read a post, several channels per project, and search (part of the search inside
 ## Outcome
 
 - 2026-12-21: plan written; K1 to K4 launched as an orchestration on PC-Rati.
+- 2026-12-21: K1 to K4 built. Core and routes ([mesh-channel.md](../mesh-channel.md)), the Canal tab, the
+  agent tools and the bell, and `e2e/specs/mesh-channel.spec.mjs` for the whole path (two cores on the fake
+  daemon, a phantom for an event; written but not run in the orchestration's worktree, where Chrome refuses
+  its long temporary path). No file of `crates/claudio-mesh` changed, and a core test holds it: every write
+  of the channel is a `project.append` of one `post` op with a text, as 0.23 takes it.
+
+### What differed from the plan
+
+- **Markdown renderer.** The screen needed `Markdown` to render a message without block layout, so
+  `packages/ui/src/components/Markdown.tsx` gained an optional `inline` prop (K2; existing callers are
+  unchanged).
+- **Layout.** The thread is a sticky 400 px column inside the tab, not a full-height column beside the page,
+  and the composer sticks to the bottom of the page's scroll; this avoided changing the shell.
+- **Own avatar.** A person's own posts carry a plain round mark: the gradient one would put a gradient surface
+  on every post they write.
+- **Not built.** Presence ("Ana is online") and the chat's title in its link: an agent's post links to the
+  chat with "Open the chat", only when the chat is the person's own, on this device.
+- **Phone styles** hang off a `.ch-phone` class set from JavaScript, not a media query, because the thread
+  panel and the phone's full-screen thread need the same class on a wide touch screen too.
+- **The bell.** A reply or a mention gives a `message` notification linking to `view=channel&post=<op>`; the
+  texts are `meshChannelReply` and `meshChannelMention` (K3).
+- **Known, left alone.** A reply newer than every post keeps a count until its thread is opened, with no
+  marker where it is; opening or closing the thread panel moves the stream by a fraction of its width; on a
+  touch tablet the targets are 28 px; the tab strip overflows at 1280 px.
 
 ## Related
 

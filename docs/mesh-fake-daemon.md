@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-20T02:00:00Z
+updated_at: 2026-12-21T18:00:00Z
 tags:
     - mesh
     - e2e
@@ -57,8 +57,13 @@ messages a person or one of their chats as an agent, posts, says they sync a tra
 approves decisions, written straight into the store. `addPhantom` invites them and joins their device.
 
 Specs on it: `mesh-fake-shared` (the fake itself through two cores), `mesh-shared-board`,
-`mesh-members` and `mesh-agent-messages` ([mesh-shared-board.md](mesh-shared-board.md),
-[mesh-members-screen.md](mesh-members-screen.md), [mesh-agent-card.md](mesh-agent-card.md)).
+`mesh-members`, `mesh-agent-messages` and `mesh-channel` ([mesh-shared-board.md](mesh-shared-board.md),
+[mesh-members-screen.md](mesh-members-screen.md), [mesh-agent-card.md](mesh-agent-card.md),
+[mesh-channel.md](mesh-channel.md)). The channel needs nothing of the fake beyond `project.append`: a
+reply and a reaction are `post` ops whose text carries the envelope, so the fake stores them as it stores
+any post, and the channel's fold reads them back. The spec reads and writes the channel through each
+person's own API, uses `phantom.claim` for a system event, and makes Ana a viewer by `PATCH
+/projects/:id/sharing/members/:person` with the signature confirmed (`confirmSignatures`).
 
 ## A pair for UI work
 
@@ -74,4 +79,4 @@ process an agent started, so the seed writes the shared project into the store a
 
 ## Related
 
-[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[me-page.md]] · [[mesh-shared-board.md]] · [[mesh-members-screen.md]] · [[mesh-agent-card.md]] · [[decisions/e2e-through-sluice.md]]
+[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[me-page.md]] · [[mesh-shared-board.md]] · [[mesh-members-screen.md]] · [[mesh-agent-card.md]] · [[mesh-channel.md]] · [[decisions/e2e-through-sluice.md]]
