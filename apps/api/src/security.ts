@@ -8,9 +8,9 @@ import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
 /**
  * The guard in front of every route, and the audit trail behind every write.
  *
- * Both are hooks on the root instance rather than a plugin around the API: `/docs` and
- * `/openapi.json` are registered outside the `/api` prefix and must be guarded too, and a hook is
- * the only thing a hijacked reply (the event streams) still goes through.
+ * Both are hooks on the root instance rather than a plugin around the API: `/openapi.json`
+ * is registered outside the `/api` prefix and must be guarded too, and a hook is the only thing a
+ * hijacked reply (the event streams) still goes through.
  */
 
 const API_PREFIX = '/api';
@@ -546,8 +546,8 @@ const READ_ONLY_ALLOWED = new Set([
 /** The OpenAI-compatible surface, which needs a credential in every mode */
 const OPENAI_SURFACE = new RegExp(`^${API_PREFIX}/v1(?:/|$)`);
 
-/** A path this process serves itself and guards: the API and its documentation */
-const guardedPath = (path: string): boolean => path === '/openapi.json' || path === '/docs' || path.startsWith('/docs/') || path.startsWith(`${API_PREFIX}/`);
+/** A path this process serves itself and guards: the API and its OpenAPI document */
+const guardedPath = (path: string): boolean => path === '/openapi.json' || path.startsWith(`${API_PREFIX}/`);
 
 /**
  * Whether a request is guarded. The matched route decides: Fastify routes on the decoded path, so
@@ -662,7 +662,7 @@ function prefersHtml(accept: string | undefined): boolean {
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /**
- * What a person sees when they type an unlisted host's `/api/...` or `/docs` into a browser. Plain
+ * What a person sees when they type an unlisted host's `/api/...` or `/openapi.json` into a browser. Plain
  * HTML with no script and no stylesheet, English only (there is no locale before the app loads); the
  * app's own screen at `/` is where the token form lives.
  */

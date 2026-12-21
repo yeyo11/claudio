@@ -75,8 +75,7 @@ export default defineConfig({
     port: 5181,
     strictPort: true,
     proxy: {
-      // API reference (Scalar) and its OpenAPI document are served by the API
-      '/docs': { target: API_TARGET, changeOrigin: true },
+      // The OpenAPI document is served by the API
       '/openapi.json': { target: API_TARGET, changeOrigin: true },
       // The terminal's WebSocket. Its own entry, before `/api`, because the API checks the Origin
       // against the Host: `changeOrigin: true` would hand it `localhost:8797` beside the page's

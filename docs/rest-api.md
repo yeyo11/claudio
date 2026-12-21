@@ -21,12 +21,11 @@ A row starts with the method (or several, separated by `/`) and the route withou
 prefix, in backticks, with any query string after a `?`. One route per row: the test reads the
 route cell literally.
 
-**Interactive reference: <http://localhost:8797/docs>** (Scalar) · OpenAPI 3.1 document at
-`/openapi.json`. Component schemas are generated from the shared TypeScript types
+The OpenAPI 3.1 document is at `/openapi.json`. Component schemas are generated from the shared TypeScript types
 (`pnpm --filter @claudio/api openapi:schemas` after changing `packages/shared/src/types.ts`), route
 docs live in [`apps/api/src/openapi/routes.ts`](../apps/api/src/openapi/routes.ts), and a test fails
-when a route is added without documentation. The reference is self-hosted: Scalar's cloud
-features and telemetry are disabled.
+when a route is added without documentation. No page of the app draws it
+([decisions/no-api-reference-page.md](decisions/no-api-reference-page.md)).
 
 All routes are under `/api` and speak JSON. A refusal is `{ "error": "…" }` with a 4xx status and a
 message meant to be read. Anything that fails for a reason nobody planned for is
@@ -97,7 +96,7 @@ or an answer; every write, and reading a sign-in, is refused to a chat's token. 
 
 Authentication is off by default (`mode: none`), which is what a local install on loopback wants.
 With `token` every route needs `Authorization: Bearer …`; with `oidc` it needs a JWT the issuer's
-JWKS validates (`aud` and `exp` are checked). `GET /api/health` stays open, `/docs` does not, and
+JWKS validates (`aud` and `exp` are checked). `GET /api/health` stays open, `/openapi.json` does not, and
 only the nine GETs a browser makes without headers — `/events`, `/chats/:id/stream`,
 `/uploads/:id/content`, `/chats/:id/media/:toolUseId/:index`,
 `/me/device-copies/:device/chats/:id/media/:toolUseId/:index`, `/chats/:id/export`, `/projects/:id/export`, `/eval-runs/:runId/export` and

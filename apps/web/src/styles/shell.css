@@ -234,11 +234,6 @@
   color: var(--live);
 }
 
-.nav-link-ext {
-  flex: none;
-  margin-top: auto;
-}
-
 /* ---- Live: what is running and what waits for a person, under the navigation ---- */
 .live-section {
   display: flex;
@@ -1458,16 +1453,6 @@ a.link-more {
   font: var(--fw-regular) var(--fs-small) var(--sans);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
-}
-
-.more-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 4px;
-  color: var(--fg-2);
-  font-size: var(--fs-section);
 }
 
 .more-link:hover {

@@ -64,10 +64,8 @@ test('every API route is documented in the OpenAPI document', async () => {
   // of them that took seconds of CPU and kept the event loop from anything else meanwhile
   for (const [name, schema] of Object.entries(generatedSchemas)) assert.deepEqual(spec.components.schemas[name], schema, name);
 
-  let docs = await app.inject('/docs');
-  if (docs.statusCode === 301 || docs.statusCode === 302) docs = await app.inject(docs.headers.location as string);
-  assert.equal(docs.statusCode, 200);
-  assert.match(docs.headers['content-type'] as string, /text\/html/);
+  // No page draws it, and no reference UI ships with the app (docs/decisions/no-api-reference-page.md)
+  assert.doesNotMatch((await app.inject('/docs')).body, /scalar|api-reference/i);
 });
 
 test('reports what the machine is doing and whether it admits a chat, from the same reading the admission takes', async () => {

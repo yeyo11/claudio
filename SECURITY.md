@@ -63,7 +63,7 @@ Claudio can now guard the API, but it starts with the guard **off**, and turning
   merely stored: a token whose `azp` names another client is refused. A token that carries no `azp` is
   still accepted — OIDC Core 1.0 §3.1.3.7 only requires the claim when the authorized party differs
   from the audience, and demanding it would lock out the issuers that omit it. Only `GET /api/health`
-  and the built UI bundle stay open. `/docs` and `/openapi.json` are guarded.
+  and the built UI bundle stay open. `/openapi.json` is guarded.
 - **Guessing the token is slowed down.** Ten failed authentications from a client address are free;
   after that the answer is `429` with a `Retry-After` that doubles from one second to a minute, and an
   address that stops failing is forgotten after fifteen quiet minutes. Only a presented credential that

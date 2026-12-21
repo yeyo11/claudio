@@ -70,8 +70,8 @@ directory it wins over the environment).
   so no third party sees the requests; every member of your tailnet who can reach the node can reach
   the address. See [docs/tunnel.md](tunnel.md).
 - **What stays open.** `GET /api/health`, so a probe needs no credential, and the built UI bundle,
-  which is what gives a `401` a sign-in screen instead of a blank page. `/docs` and `/openapi.json`
-  are guarded like everything else.
+  which is what gives a `401` a sign-in screen instead of a blank page. `/openapi.json`
+  is guarded like everything else.
 - **`?token=`.** A browser cannot put a header on an `EventSource`, an `<img>` or a download link,
   so nine GETs also accept the credential in the query string: `/api/events`,
   `/api/chats/:id/stream`, `/api/uploads/:id/content`, `/api/chats/:id/media/:toolUseId/:index`,
@@ -116,7 +116,7 @@ directory it wins over the environment).
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that
   names the SHA-256 of its one inline script instead of allowing inline script at all. `style-src`
   keeps `'unsafe-inline'`: Vite's build hands out no nonce. The `tls` profile's Caddy sets the three
-  simple headers on everything it proxies that did not already send them, `/docs` included, and
+  simple headers on everything it proxies that did not already send them, and
   deliberately sets no policy of its own.
 
 ## On the local network

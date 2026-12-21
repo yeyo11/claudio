@@ -34,7 +34,7 @@ const counts = {
 // Each row is written whole; the words around the numbers are this script's, not the page's
 const rows = {
   Source: `${number(counts.source)} tracked \`.ts\`/\`.tsx\` files (1,620 at Agentry 0.37.0, before the fork); the API contract is ${number(counts.contract)} lines of \`packages/shared/src/types.ts\``,
-  REST: `${number(counts.routes)} route files, documented as OpenAPI 3.1 and served at \`/docs\``,
+  REST: `${number(counts.routes)} route files, documented as OpenAPI 3.1 at \`/openapi.json\``,
   Tests: `${number(counts.tests)} unit and integration test files, plus ${number(counts.specs)} browser specs under \`e2e/specs/\``,
 };
 

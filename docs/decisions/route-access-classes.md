@@ -36,7 +36,7 @@ Two defects met in `apps/api/src/security.ts` (the audit's §8.1–8.6):
 ## The rule
 
 - **The guard decides on the matched route**, `req.routeOptions.url`, never on the raw URL. A request
-  no route took is guarded under `/api`, `/docs` and `/openapi.json`, and is the web app's own
+  no route took is guarded under `/api` and `/openapi.json`, and is the web app's own
   anywhere else. Before any other check, a request target that is not a plain path answers
   `400 request-target`: absolute form, `.` and `..` segments, broken escapes and percent-encoded
   unreserved characters. The two layers work independently; each alone stops the three spellings

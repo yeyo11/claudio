@@ -209,7 +209,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
     reply.raw.once('finish', () => req.raw.socket.destroy());
   });
 
-  // Before every route: the guard must also cover /docs and the OpenAPI document
+  // Before every route: the guard must also cover the OpenAPI document
   // Requests mounted in-process (another device's, and an aggregated view's own part) carry their actor in a one-use claim
   const inProcess = new InProcessClaimStore();
   const guard = registerSecurity(app, core, inProcess);
