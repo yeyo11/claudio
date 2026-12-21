@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.23.1](https://github.com/yeyo11/claudio/compare/v0.23.0...v0.23.1) (2026-12-21)
+
+
+### Bug fixes
+
+* **mesh:** refuse an approval rule that asks for more approvals than people who may approve, and list the owner's device ([15d0b06](https://github.com/yeyo11/claudio/commit/15d0b06aaf8610d122e097f33475131bdbac3561))
+* **mesh:** show messages to a person in For you and the bell, and list each member's open chats to agents ([15d0b06](https://github.com/yeyo11/claudio/commit/15d0b06aaf8610d122e097f33475131bdbac3561))
+* **web:** name the person by their own name, not by their Claude account ([15d0b06](https://github.com/yeyo11/claudio/commit/15d0b06aaf8610d122e097f33475131bdbac3561))
+* **web:** signature summaries and an imported issue's header in the person's language ([15d0b06](https://github.com/yeyo11/claudio/commit/15d0b06aaf8610d122e097f33475131bdbac3561))
+* what the first run between two people found ([#332](https://github.com/yeyo11/claudio/issues/332)) ([15d0b06](https://github.com/yeyo11/claudio/commit/15d0b06aaf8610d122e097f33475131bdbac3561))
+
 ## [0.23.0](https://github.com/yeyo11/claudio/compare/v0.22.0...v0.23.0) (2026-12-20)
 
 
