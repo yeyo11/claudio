@@ -8,11 +8,17 @@ const LITERAL = /<(https?:\/\/[^\s<>]+)>|(?<![\w/.@-])(?:https?:\/\/|www\.)[^\s<
 /** Drops the punctuation a sentence puts after a URL, and a closing paren the URL did not open. */
 function trimTrailing(url: string): string {
   let end = url.length;
+  // How many more parens close than open in what is kept, counted once: counting again at every step
+  // would cost the square of the length of a URL that ends in thousands of them
+  let unopened = 0;
+  for (const c of url) unopened += c === ')' ? 1 : c === '(' ? -1 : 0;
   while (end > 0) {
     const last = url[end - 1] ?? '';
     if ('?!.,:;*_~\'"'.includes(last)) end--;
-    else if (last === ')' && url.slice(0, end).split(')').length > url.slice(0, end).split('(').length) end--;
-    else break;
+    else if (last === ')' && unopened > 0) {
+      end--;
+      unopened--;
+    } else break;
   }
   return url.slice(0, end);
 }
