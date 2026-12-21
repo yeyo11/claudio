@@ -18,6 +18,7 @@ let app: FastifyInstance;
 let core: Core;
 let root: string;
 let project: Project;
+const OP = 'c'.repeat(64);
 
 const inject = (method: string, url: string, body?: unknown) =>
   app.inject({ method: method as 'GET', url, ...(body === undefined ? {} : { payload: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) });
@@ -58,6 +59,7 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
     ['GET', '/api/chats/nope/mesh/outbox'],
     ['POST', '/api/chats/nope/mesh/messages'],
     ['POST', '/api/chats/nope/mesh/posts'],
+    ['GET', '/api/chats/nope/mesh/channel'],
   ] as const) {
     const res = await inject(method, url, method === 'POST' ? {} : undefined);
     assert.equal(res.statusCode, 404, `${method} ${url}: ${res.body}`);
@@ -68,7 +70,7 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
   assert.equal(wake.json<{ code?: string }>().code, 'not-shared');
   assert.equal((await inject('PUT', `/api/projects/${project.id}/sharing/wake`, { mode: 'members' })).statusCode, 404);
   // The board's live view, the channel and the messages without a chat are a shared project's only
-  for (const path of ['live', 'channel', 'messages', 'channel?trackerSync=true&limit=10']) {
+  for (const path of ['live', 'channel', 'messages', 'channel?filter=people&limit=10', `channel/${OP}`]) {
     const res = await inject('GET', `/api/projects/${project.id}/sharing/${path}`);
     assert.equal(res.statusCode, 404, `${path}: ${res.body}`);
     assert.equal(res.json<{ code?: string }>().code, 'not-shared', path);
@@ -77,6 +79,16 @@ test('a chat that is not here is 404, and a project that is not shared has no wa
   const write = await inject('POST', `/api/projects/${project.id}/sharing/messages`, { to: '2'.repeat(64), text: 'hello' });
   assert.equal(write.statusCode, 404, write.body);
   assert.equal(write.json<{ code?: string }>().code, 'not-shared');
+  // And so is the channel's writing: a post, a reaction, the read position
+  for (const [method, path, body] of [
+    ['POST', 'channel', { text: 'hello' }],
+    ['PUT', `channel/${OP}/reactions`, { emoji: '👍', on: true }],
+    ['PUT', 'channel/seen', { op: OP }],
+  ] as const) {
+    const res = await inject(method, `/api/projects/${project.id}/sharing/${path}`, body);
+    assert.equal(res.statusCode, 404, `${method} ${path}: ${res.body}`);
+    assert.equal(res.json<{ code?: string }>().code, 'not-shared', path);
+  }
 });
 
 test('the chats with messages waiting answer an empty list while the mesh does not run, never 503', async () => {
@@ -91,7 +103,7 @@ test("a chat's token is refused the board's live view, the channel and the messa
   assert.equal((await inject('PUT', '/api/security/auth', { mode: 'token' })).statusCode, 200);
   try {
     const chat = core.security.chatTokens.mint('chat-7');
-    for (const path of ['live', 'channel', 'messages', 'wake']) {
+    for (const path of ['live', 'channel', 'messages', 'wake', `channel/${OP}`]) {
       const res = await app.inject({ method: 'GET', url: `/api/projects/${project.id}/sharing/${path}`, headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
       assert.equal(res.statusCode, 403, path);
       assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', path);
@@ -105,6 +117,21 @@ test("a chat's token is refused the board's live view, the channel and the messa
     });
     assert.equal(write.statusCode, 403, write.body);
     assert.equal(write.json<{ code: string }>().code, 'chat-forbidden');
+    // Nor write in the channel as the person: its own posts go through its chat, and it never reacts
+    for (const [method, path, body] of [
+      ['POST', 'channel', { text: 'from an agent' }],
+      ['PUT', `channel/${OP}/reactions`, { emoji: '👍', on: true }],
+      ['PUT', 'channel/seen', { op: OP }],
+    ] as const) {
+      const res = await app.inject({
+        method,
+        url: `/api/projects/${project.id}/sharing/${path}`,
+        payload: JSON.stringify(body),
+        headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}`, 'content-type': 'application/json' },
+      });
+      assert.equal(res.statusCode, 403, `${method} ${path}: ${res.body}`);
+      assert.equal(res.json<{ code: string }>().code, 'chat-forbidden', path);
+    }
     // A chat's token never reads For you, where the person's messages are
     const forYou = await app.inject({ method: 'GET', url: '/api/for-you', headers: { host: '127.0.0.1:34331', authorization: `Bearer ${chat}` } });
     assert.equal(forYou.statusCode, 403);
@@ -131,8 +158,8 @@ test('the wake policy takes only the fields it knows, in range, and keeps the re
 
 test("every coordination route is documented under its tag; the chat's writes take only their fields, and the policy is the person's", () => {
   const docs = ROUTE_DOCS as Record<string, { tags: string[]; access?: string; workFields?: readonly string[] }>;
-  const routes = Object.keys(docs).filter((r) => r.includes('/mesh/') || /\/sharing\/(?:wake|live|channel|messages)$/.test(r));
-  assert.equal(routes.length, 15);
+  const routes = Object.keys(docs).filter((r) => r.includes('/mesh/') || /\/sharing\/(?:wake|live|channel|messages)(?:\/|$)/.test(r));
+  assert.equal(routes.length, 20);
   for (const route of routes) assert.deepEqual(docs[route]?.tags, ['Mesh coordination'], route);
   for (const route of routes.filter((r) => r.startsWith('POST /chats/'))) {
     assert.equal(docs[route]?.access, 'work', route);

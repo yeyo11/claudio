@@ -2063,6 +2063,19 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      part_mtime INTEGER,
      PRIMARY KEY (device, path)
    );`,
+  // Where each person read a shared project's channel up to, on this device (docs/mesh-channel.md):
+  // Claudio's own state and never an op, since a read position is nobody else's business, so two
+  // devices of one person may disagree. Per person, as the snoozes of For you ('' for a device with no
+  // person yet). `op` is NULL when the channel was empty at the first look; `at_ms` is the op's clock,
+  // the log's order the position is compared in; `seen_at` is when the person moved it.
+  `CREATE TABLE channel_reads (
+     person       TEXT NOT NULL,
+     mesh_project TEXT NOT NULL,
+     op           TEXT,
+     at_ms        REAL NOT NULL,
+     seen_at      TEXT NOT NULL,
+     PRIMARY KEY (person, mesh_project)
+   );`,
 ];
 
 /**

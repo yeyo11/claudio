@@ -122,7 +122,7 @@ const FIELD_OF: Partial<Record<WorkItemChange, string>> = {
 export class SharedProjectError extends Error {
   constructor(
     message: string,
-    readonly statusCode: 400 | 403 | 404 | 409 | 503,
+    readonly statusCode: 400 | 403 | 404 | 409 | 429 | 503,
     readonly reason: string,
   ) {
     super(message);

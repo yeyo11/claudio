@@ -200,7 +200,8 @@ function mentions(opts: ForYouOptions, items: ReadonlyMap<string, WorkItem>): Ar
     body: string;
     created_at: string;
   }>;
-  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_@])@(${names.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'iu');
+  const pattern = mentionPattern(names);
+  if (!pattern) return [];
   const me = opts.person();
   const out: Array<{ itemId: string; reason: ForYouReason }> = [];
   for (const row of rows) {
@@ -210,6 +211,26 @@ function mentions(opts: ForYouOptions, items: ReadonlyMap<string, WorkItem>): Ar
     out.push({ itemId: row.item_id, reason: { kind: 'mention', commentId: row.id, by: actorOf(row.author_kind, row.author_role, row.author_person), at: row.created_at } });
   }
   return out;
+}
+
+/**
+ * The names a text mentions the person by, with `@`: their person's name and its first word, each of
+ * two characters or more. What *For you* and the channel's bell look for.
+ */
+export function mentionNames(personName: string | null | undefined): string[] {
+  const name = personName?.trim() ?? '';
+  if (!name) return [];
+  return [...new Set([name, name.split(/\s+/)[0] ?? name])].filter((n) => n.length >= NAME_MIN);
+}
+
+/**
+ * The mention rule: `@` and one of `names` as a whole word, in any case, not inside another word or
+ * an address; null when there is no name to look for
+ */
+export function mentionPattern(names: readonly string[]): RegExp | null {
+  const usable = names.map((n) => n.trim()).filter((n) => n.length >= NAME_MIN);
+  if (!usable.length) return null;
+  return new RegExp(`(^|[^\\p{L}\\p{N}_@])@(${usable.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'iu');
 }
 
 function escapeRegExp(text: string): string {

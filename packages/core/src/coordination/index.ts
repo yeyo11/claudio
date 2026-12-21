@@ -14,3 +14,37 @@ export { MeshInbox, MeshOutbox } from './inbox.ts';
 export { COORDINATION_VERSION, type ClaimMessage, type ClaimRefusedMessage, type CoordinationMessage, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
 export { WakeService, type WakeChatView, type WakeDeps, type WakeHost, type WakeOutcome } from './wake.ts';
 export { decideWake, DEFAULT_WAKE_POLICY, type WakeChatState, type WakeDecision, type WakeInput, type WakeQueueReason, type WakeRejectReason } from './wake-policy.ts';
+export {
+  byOther,
+  CHANNEL_MARK,
+  CHANNEL_TEXT_MAX,
+  channelEnvelope,
+  channelEvents,
+  ChannelView,
+  compareNodes,
+  envelopeFits,
+  eventByPerson,
+  foldChannel,
+  isAfter,
+  isChannelEmoji,
+  isReservedText,
+  MAX_EMOJI_BYTES,
+  MAX_ENVELOPE_BYTES,
+  namesOf,
+  newestPosition,
+  parseChannelText,
+  repliesToThreadOf,
+  RESERVED_PREFIX,
+  unreadCount,
+  type ChannelEnvelope,
+  type ChannelFold,
+  type ChannelNode,
+  type ChannelPosition,
+  type ChannelReactionMark,
+  type ChannelSystemEvent,
+  type ChannelText,
+  type ChannelThread,
+  type ChannelTrackerStart,
+  type ChannelViewContext,
+} from './channel.ts';
+export { ChannelReads } from './channel-reads.ts';
