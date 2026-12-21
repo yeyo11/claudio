@@ -187,7 +187,8 @@
   align-self: flex-start;
   gap: 6px;
   max-width: 100%;
-  margin-top: 6px;
+  min-height: 24px;
+  margin-top: 2px;
   color: var(--accent);
   font-size: var(--fs-small);
   line-height: var(--lh-small);
@@ -433,6 +434,13 @@ button.ch-react:hover .pill {
   line-height: var(--lh-body);
 }
 
+/* The box's border is the focus mark: the field inside draws no second ring */
+.ch-input textarea:focus,
+.ch-input textarea:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
 .ch-input textarea::placeholder {
   color: var(--fg-3);
 }
@@ -490,6 +498,13 @@ button.ch-react:hover .pill {
 .ch-mention-menu .menu-item {
   gap: 10px;
   min-height: 40px;
+}
+
+/* "tú" beside this person in the @ list: a word, so sans */
+.ch-mention-you {
+  margin-left: auto;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
 }
 
 /* The thread: a side panel beside the stream on a desktop */

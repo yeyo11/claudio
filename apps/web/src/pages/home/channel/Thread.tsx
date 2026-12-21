@@ -77,7 +77,15 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
   }
 
   return (
-    <aside className="ch-panel" aria-label={`${title} ${where}`} data-testid="channel-thread">
+    <aside
+      className="ch-panel"
+      aria-label={`${title} ${where}`}
+      data-testid="channel-thread"
+      // Escape from inside the panel closes it; a menu or a list open in it takes its own Escape first
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) onClose();
+      }}
+    >
       <header className="ch-panel-head">
         <h2 className="ch-panel-title">
           {title} <span className="ch-panel-where">{where}</span>

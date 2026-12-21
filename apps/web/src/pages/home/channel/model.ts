@@ -216,6 +216,15 @@ export function channelInline(names: readonly string[], keyPrefix: string | null
   return { name: 'channel-marks', transformInline: (nodes) => (pattern ? mark(nodes, pattern) : nodes) };
 }
 
+/** A post as one plain line, for a sheet's description: the Markdown marks and the line breaks go */
+export function plainText(text: string): string {
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~#>|]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The address of this person's own chat, the only one an agent's post links to */
 export function ownChatPath(by: SharedProjectAuthor, me: { person: string | null; device: string | null }): string | null {
   if (!by.chat || by.person !== me.person || by.device !== me.device) return null;

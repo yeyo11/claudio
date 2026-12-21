@@ -48,6 +48,7 @@ export function EmojiGrid({ onPick, purpose, className = '' }: { onPick: (emoji:
 
 /** The picker in a popover by its trigger: the "+" under a message, the floating bar's button, the composer's */
 export function PickerPopover({ trigger, onPick, purpose, onOpenChange }: { trigger: ReactNode; onPick: (emoji: string) => void; purpose: 'react' | 'insert'; onOpenChange?: (open: boolean) => void }) {
+  const { t } = useTranslation('channel');
   const [open, setOpen] = useState(false);
   const change = (next: boolean) => {
     setOpen(next);
@@ -57,7 +58,7 @@ export function PickerPopover({ trigger, onPick, purpose, onOpenChange }: { trig
     <RadixPopover.Root open={open} onOpenChange={change}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Portal>
-        <RadixPopover.Content {...LAYER_ATTR} className="menu ch-picker-pop" side="top" align="end" sideOffset={6} collisionPadding={layerCollisionPadding()}>
+        <RadixPopover.Content {...LAYER_ATTR} aria-label={t('reaction.picker')} className="menu ch-picker-pop" side="top" align="end" sideOffset={6} collisionPadding={layerCollisionPadding()}>
           <EmojiGrid
             purpose={purpose}
             onPick={(emoji) => {

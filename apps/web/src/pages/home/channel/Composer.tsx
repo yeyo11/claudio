@@ -197,6 +197,7 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
         </RadixPopover.Anchor>
         <RadixPopover.Portal>
           <RadixPopover.Content
+            aria-label={t('composer.members', { project: scope.projectName })}
             {...LAYER_ATTR}
             className="menu ch-mention-menu"
             side="top"
@@ -223,7 +224,7 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
                 >
                   <PersonMark person={person.person} name={person.name} size={24} />
                   <span className="menu-item-text">{person.name}</span>
-                  {person.me && <span className="menu-item-key">{t('composer.you')}</span>}
+                  {person.me && <span className="ch-mention-you">{t('composer.you')}</span>}
                 </div>
               ))}
             </div>

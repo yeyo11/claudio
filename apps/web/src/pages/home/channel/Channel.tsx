@@ -15,7 +15,7 @@ import { sharingApi, sharingKeys, useChannelPages, useSharedProject } from '../.
 import { channelRefusal, Composer } from './Composer';
 import { ChannelContext, type ChannelScope, type ChannelTarget } from './context';
 import { EventLine, Message } from './Message';
-import { channelInline, channelRows, firstUnread, mentionables, newestUnreadOf, readingOrder } from './model';
+import { channelInline, channelRows, firstUnread, mentionables, newestUnreadOf, plainText, readingOrder } from './model';
 import { EmojiGrid, StableLabel } from './Picker';
 import { Thread } from './Thread';
 
@@ -294,7 +294,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
         </div>
       )}
       {target && (
-        <Sheet open onOpenChange={(open) => !open && setSheet(null)} title={t('sheet.title', { name: target.author })} description={`${timeAgo(target.at)} · ${truncate(target.text.replace(/\s+/g, ' '), 120)}`} side="bottom">
+        <Sheet open onOpenChange={(open) => !open && setSheet(null)} title={t('sheet.title', { name: target.author })} description={`${timeAgo(target.at)} · ${truncate(plainText(target.text), 120)}`} side="bottom">
           <div className="ch-sheet">
             {writes && (
               <EmojiGrid

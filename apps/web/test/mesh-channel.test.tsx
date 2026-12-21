@@ -37,6 +37,7 @@ import {
   mentionQuery,
   newestUnreadOf,
   ownChatPath,
+  plainText,
   readingOrder,
 } from '../src/pages/home/channel/model';
 import { threadSeenOp } from '../src/pages/home/channel/Thread';
@@ -200,6 +201,10 @@ test("a post's mentions of members and the project's keys are marked, never insi
   const marked = out.flatMap((n) => (n.type === 'inlineComponent' ? [`${String(n.properties?.className)}:${n.children.map((c) => (c.type === 'text' ? c.value : '')).join('')}`] : []));
   assert.deepEqual(marked, ['ch-mention:@Ana María', 'ch-mention:@Jose', 'workitem-key boxed:SCR-12']);
   assert.equal(out.at(-1)?.type, 'inlineCode');
+});
+
+test("a sheet's description is the post as one plain line", () => {
+  assert.equal(plainText('**los tests e2e** en `db.ts`\n\n> ver [el PR](https://x.test)'), 'los tests e2e en db.ts ver el PR');
 });
 
 test("an agent's chat is a link only for this person's own chat on this device", () => {
