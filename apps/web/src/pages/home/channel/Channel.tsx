@@ -43,7 +43,7 @@ export function ProjectChannel({ project }: { project: Project }) {
 /** Marks as seen the newest unread post on screen while the tab is in view; the position never goes back */
 function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
   const client = useQueryClient();
-  const sent = useRef<number>(-1);
+  const sent = useRef<string | null>(null);
   const visible = useRef(new Set<string>());
   const latest = useRef(entries);
   latest.current = entries;
@@ -51,6 +51,13 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
     mutationFn: (op: string) => sharingApi.channelSeen(projectId, op),
     onSuccess: (result) => {
       client.setQueryData<SharedProjectChannelPage>(sharingKeys.channelUnread(projectId), (page) => (page ? { ...page, unread: result.unread } : page));
+      // A count asked for before this mark may still be on its way, and would bring the old figure back
+      const queryKey = sharingKeys.channelUnread(projectId);
+      void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
+    },
+    // The next look tries again
+    onError: () => {
+      sent.current = null;
     },
   });
   const mark = useRef(seen.mutate);
@@ -60,9 +67,10 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
     if (document.visibilityState !== 'visible') return;
     const op = newestUnreadOf(latest.current, visible.current);
     if (!op) return;
-    const index = latest.current.findIndex((e) => e.type === 'post' && e.op === op);
-    if (index <= sent.current) return;
-    sent.current = index;
+    // By op and not by index: older pages and the filter move where an entry stands
+    const at = (wanted: string | null) => latest.current.findIndex((e) => e.type === 'post' && e.op === wanted);
+    if (at(op) <= at(sent.current)) return;
+    sent.current = op;
     mark.current(op);
   }, []);
 

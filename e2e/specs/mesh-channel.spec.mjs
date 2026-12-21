@@ -52,8 +52,12 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await until(async () => (await ana.api.get(`/projects/${hers}/sharing/channel`)).status === 200, "Ana's first read of the channel", 30_000);
 
   // ---------- 1. a post, unread, and the tab ----------
-  const his = yeyo.page;
-  const herPage = ana.page;
+  // A tab each: a peer's `page` is the run's one tab, and the two of them look at the same time
+  const his = await yeyo.openTab();
+  const herPage = await ana.openTab();
+  // Only a tab in view marks what it shows as seen, and the browser has just one in front
+  await his.emulateFocus();
+  await herPage.emulateFocus();
   await his.viewport(1440, 900);
   await his.goto(`/?project=${pid}`, 1500);
   await herPage.viewport(1440, 900);
@@ -66,7 +70,9 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await his.waitFor(`return !!document.querySelector('[data-testid=channel-message]')`, { label: 'the stream', timeout: 30_000 });
   check((await messageText(his, POST))?.includes('Ana'), "the post is signed with Ana's own name");
   check(await his.eval(`return !!document.querySelector('[data-testid=channel-new]')`), 'the "New messages" marker stands over what Yeyo has not read');
-  await his.waitFor(`return !document.querySelector('.count-idle[aria-label*="unread"]')`, { label: 'the count goes once the post is on screen', timeout: 30_000 });
+  await his.waitFor(`return !document.querySelector('.count-idle[aria-label*="unread"]')`, { label: 'the count goes once the post is on screen', timeout: 30_000 }).catch(async (error) => {
+    throw new Error(`${error.message}\n${JSON.stringify({ visibility: await his.eval('return document.visibilityState'), channel: (await yeyo.api.get(`/projects/${pid}/sharing/channel`)).body })}`);
+  });
   await his.shot('mesh-channel-stream');
 
   // ---------- 2. a reply in the thread, the bell, a reaction ----------
@@ -77,11 +83,14 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await his.click('[data-testid=channel-reply-send]', undefined, 300);
   await until(async () => (await yeyo.api.get(`/projects/${pid}/sharing/channel/${root}`)).body?.replies?.some((r) => r.text === REPLY) ?? false, "the reply in Yeyo's thread", 30_000);
   await until(async () => (await ana.api.get(`/projects/${hers}/sharing/channel/${root}`)).body?.replies?.some((r) => r.text === REPLY) ?? false, "the reply on Ana's device", 30_000);
-  await herPage.waitFor(`return document.body.innerText.includes('Yeyo replied in a thread of yours')`, { label: 'the bell tells Ana of the reply', timeout: 30_000 });
-  check(await herPage.eval(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`), 'the bell counts it');
+  // A reply goes to the bell without a toast (only a mention breaks in), so the panel is where it is read
+  await herPage.waitFor(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`, { label: 'the bell counts the reply', timeout: 30_000 });
+  await herPage.click('.bell', undefined, 300);
+  await herPage.waitFor(`return document.querySelector('.notif-panel')?.innerText.includes('Yeyo replied in a thread of yours') ?? false`, { label: 'the bell tells Ana of the reply' });
+  await herPage.key('Escape');
   await his.shot('mesh-channel-thread');
-  // Not a thread of Yeyo's own, so a post of Ana's to the channel alone never rings his bell
-  check(!(await his.eval(`return document.body.innerText.includes('replied in a thread of yours')`)), 'what Yeyo wrote himself rings nothing for him');
+  // Ana's post was in no thread of his, and the reply is his own
+  check(!(await his.eval(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`)), 'neither her post nor his own reply rings his bell');
 
   await press(his, POST, 'Add a reaction');
   await his.click('.ch-quick', '👍', 400);
@@ -120,8 +129,10 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await his.viewport(390, 844);
   await his.goto(`/?project=${pid}&view=channel&thread=${root}`, 1000);
   await his.waitFor(`return !!document.querySelector('[data-testid=channel-thread].ch-thread-screen')`, { label: 'the thread as a screen of its own', timeout: 30_000 });
-  const fills = await his.eval(`const r = document.querySelector('[data-testid=channel-thread]').getBoundingClientRect(); return r.width >= window.innerWidth - 1`);
-  check(fills, 'the thread takes the width of the phone');
+  // The page keeps its side padding, as every phone screen does; the stream is not behind it
+  const fills = await his.eval(`const r = document.querySelector('[data-testid=channel-thread]').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(window.innerWidth - r.right), stream: !!document.querySelector('[data-testid=channel-stream]') }`);
+  // The right side may also hold the scrollbar
+  check(fills.left <= 20 && fills.right <= 36 && !fills.stream, `the thread is the whole screen of the phone (${JSON.stringify(fills)})`);
   check((await his.text('[data-testid=channel-thread]')).includes(REPLY), 'and holds the reply');
   await his.fill('[data-testid=channel-reply-input]', LATE);
   await his.click('[data-testid=channel-reply-send]', undefined, 300);
