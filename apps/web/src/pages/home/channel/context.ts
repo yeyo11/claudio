@@ -1,6 +1,6 @@
 import type { MarkdownExtension } from '@tanstack/markdown';
 import { createContext, useContext } from 'react';
-import type { Mentionable } from './model';
+import type { Drafts, Mentionable } from './model';
 
 /** What a message of the channel names, for the actions on it: the post, or a reply in its thread */
 export interface ChannelTarget {
@@ -22,12 +22,12 @@ export interface ChannelScope {
   /** The owner and the members write and react; a viewer reads */
   writes: boolean;
   narrow: boolean;
-  /** A coarse pointer: no hover bar, a long press opens the message's sheet instead */
+  /** A coarse pointer: no hover bar, a message's "⋯" or a long press opens its sheet instead */
   touch: boolean;
   people: Mentionable[];
+  drafts: Drafts;
   openThread: (root: string) => void;
   react: (op: string, emoji: string, on: boolean) => void;
-  /** On a phone a long press opens the message's sheet */
   openSheet: (target: ChannelTarget) => void;
   copy: (text: string) => void;
 }

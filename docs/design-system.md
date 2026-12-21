@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-21T14:00:00Z
+updated_at: 2026-12-21T21:00:00Z
 tags:
     - design-system
     - web
@@ -2636,18 +2636,25 @@ Decided in the channel's design round (C1–C5 in
   (`aria-pressed`), each named by who reacted. The short picker is 👍 ✅ 👀 🎉 and "+" for a dozen more.
   A viewer sees the pills as words, not buttons.
 - **The floating bar** (`.ch-actions`): react, reply in thread and "⋯" (Copiar texto), shown on hover and
-  while focus is inside the message, so Tab reaches it. "3 respuestas · última hace 2 min" opens the thread.
+  while focus is inside the message, so Tab reaches it. It straddles the message's top edge, over its head
+  and never its text; a folded post has no head, so there it stands above the row, touching it.
+  "3 respuestas · 1 nueva · última hace 2 min" opens the thread; "1 nueva" (`.ch-thread-new`, in
+  `--fw-strong`) shows only while a reply is unread.
 - **The thread** (C5): a side panel beside the stream on a desktop (`.ch-layout.has-thread`, 400 wide,
   sticky), the root on top and the replies oldest first, with its own box; on a phone the whole screen with
   a back arrow to Canal. The address carries it (`?view=channel&thread=<op>`).
 - **The box** (`.ch-composer`): a chat's composer without the energy border, since a draft is a person's.
   `@` lists the members (arrows, Enter or Tab, Escape), the emoji button inserts from the same picker, Enter
-  sends. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
+  sends. It holds the bottom of the screen however few messages there are (the stream takes what is left,
+  and its messages end just above), on the stream and on a phone's thread. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
   line saying why there is no box.
+- **The project's tabs** (`.project-tabs`): with ten of them (a shared project with every module on), the
+  strip closes its gap to 12 px below 1240 px of its own width and drops its icons below 1100 px, so every
+  tab and its count show in a 1440 px window and in a 1280 px one.
 - **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
 - **A phone** (`.ch-phone`): the filter spans the width, 44 px targets, the box at 16 px with "@" and send
-  at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: a long press
-  opens a `Sheet` with the quick reactions, "Responder en hilo" and
+  at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: each
+  message has its "⋯" (`.ch-more`, 44 px, in a column of its own), which opens, as a long press does, a `Sheet` with the quick reactions, "Responder en hilo" and
   "Copiar texto".
 - Nothing here moves: no `--live`, no loop, no energy border. Seen is marked only for what is on screen
   (half a row in view, the tab visible), never before.

@@ -1,5 +1,5 @@
 import type { SharedProjectAuthor, SharedProjectChannelEvent, SharedProjectChannelItem, SharedProjectChannelReaction, SharedProjectChannelReplies } from '@claudio/shared';
-import { CircleCheck, Copy, Lock, MessageSquare, RefreshCw, Reply, ShieldCheck, Smile, Sparkles, UserPlus, type LucideIcon } from 'lucide-react';
+import { CircleCheck, Copy, Ellipsis, Lock, MessageSquare, Plus, RefreshCw, Reply, ShieldCheck, Smile, Sparkles, UserPlus, type LucideIcon } from 'lucide-react';
 import { useRef, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -76,7 +76,7 @@ export function Reactions({ op, reactions }: { op: string; reactions: readonly S
           trigger={
             <button type="button" className="ch-react add" aria-label={t('actions.react')}>
               <span className="pill">
-                <Smile {...ICON_SM} />
+                <Plus {...ICON_SM} />
               </span>
             </button>
           }
@@ -94,6 +94,7 @@ function ThreadLink({ root, replies }: { root: string; replies: SharedProjectCha
     <button type="button" className="ch-thread" onClick={() => scope.openThread(root)} data-testid="channel-thread-link">
       <Reply {...ICON_SM} />
       <span>{t('replies', { count: replies.count, n: formatNumber(replies.count) })}</span>
+      {replies.unread > 0 && <span className="ch-thread-new">· {t('newReplies', { count: replies.unread, n: formatNumber(replies.unread) })}</span>}
       {replies.lastAt && <span className="ch-thread-last">· {t('lastReply', { when: timeAgo(replies.lastAt) })}</span>}
     </button>
   );
@@ -177,10 +178,10 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
   return (
     <article
       ref={rowRef}
-      className={['ch-msg', cont ? 'cont' : '', agent ? 'agent' : ''].filter(Boolean).join(' ')}
+      className={['ch-msg', cont ? 'cont' : '', agent ? 'agent' : '', scope.touch ? 'touch' : ''].filter(Boolean).join(' ')}
       data-op={data.op}
       data-unread={unread || undefined}
-      aria-label={cont ? undefined : name}
+      aria-label={name}
       data-testid="channel-message"
       {...(scope.touch ? press : {})}
       onContextMenu={scope.touch ? (event) => event.preventDefault() : undefined}
@@ -211,7 +212,14 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
           </Link>
         )}
       </div>
-      {!scope.touch && <ActionBar target={target} inThread={inThread} />}
+      {scope.touch ? (
+        // The long press is a shortcut nobody is told about: this is the way in that shows, and that a keyboard reaches
+        <button type="button" className="icon-btn ch-more" aria-label={t('actions.more')} aria-haspopup="dialog" onClick={() => scope.openSheet(target)}>
+          <Ellipsis {...ICON_SM} />
+        </button>
+      ) : (
+        <ActionBar target={target} inThread={inThread} />
+      )}
     </article>
   );
 }
@@ -251,9 +259,19 @@ export function EventLine({ event }: { event: SharedProjectChannelEvent }) {
     case 'done':
       text = <Trans t={t} i18nKey="event.done" components={{ item: <Item item={event.item} /> }} />;
       break;
-    case 'tracker':
-      text = <Trans t={t} i18nKey="event.tracker" values={{ device: event.by.deviceName || event.by.personName, tracker: trackerWords(event.tracker).label }} components={{ who }} />;
+    case 'tracker': {
+      // The member first: a device's name is its owner's choice, so alone it could read as another person
+      const named = event.by.personName !== '' && event.by.deviceName !== '';
+      text = (
+        <Trans
+          t={t}
+          i18nKey={named ? 'event.tracker' : 'event.trackerOneName'}
+          values={{ name: event.by.personName || event.by.deviceName, device: event.by.deviceName, tracker: trackerWords(event.tracker).label }}
+          components={{ who }}
+        />
+      );
       break;
+    }
     case 'joined':
       text = <Trans t={t} i18nKey="event.joined" values={{ name: event.person.name }} components={{ who }} />;
       break;

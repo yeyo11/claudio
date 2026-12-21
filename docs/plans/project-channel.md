@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T07:30:00Z
-updated_at: 2026-12-21T18:00:00Z
+updated_at: 2026-12-21T21:00:00Z
 tags:
     - plan
     - mesh
@@ -145,14 +145,16 @@ read a post, several channels per project, and search (part of the search inside
 - **Own avatar.** A person's own posts carry a plain round mark: the gradient one would put a gradient surface
   on every post they write.
 - **Not built.** Presence ("Ana is online") and the chat's title in its link: an agent's post links to the
-  chat with "Open the chat", only when the chat is the person's own, on this device.
+  chat with "Open the chat", only when the chat is the person's own, on this device. Nor the "working"
+  state the previews draw on an agent's post (the braille spinner and "trabajando" beside its name): a
+  post says nothing of whether its chat is running, and another device's chats are not known here.
 - **Phone styles** hang off a `.ch-phone` class set from JavaScript, not a media query, because the thread
   panel and the phone's full-screen thread need the same class on a wide touch screen too.
 - **The bell.** A reply or a mention gives a `message` notification linking to `view=channel&post=<op>`; the
   texts are `meshChannelReply` and `meshChannelMention` (K3).
-- **Known, left alone.** A reply newer than every post keeps a count until its thread is opened, with no
-  marker where it is; opening or closing the thread panel moves the stream by a fraction of its width; on a
-  touch tablet the targets are 28 px; the tab strip overflows at 1280 px.
+- **Known, left alone.** A reply newer than every post keeps a count until its thread is opened (its
+  thread's link says "1 new"); opening or closing the thread panel moves the stream by a fraction of its width; on a
+  touch tablet the reaction pills and the thread's link are 28 px.
 
 ## Related
 

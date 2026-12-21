@@ -15,6 +15,7 @@ import type {
   SharedProjectMember,
 } from '@claudio/shared';
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
@@ -31,6 +32,7 @@ import {
   applyMention,
   channelInline,
   channelRows,
+  createDrafts,
   firstUnread,
   matchMentionables,
   mentionables,
@@ -40,6 +42,9 @@ import {
   plainText,
   readingOrder,
 } from '../src/pages/home/channel/model';
+import { ChannelContext, type ChannelScope } from '../src/pages/home/channel/context';
+import { EventLine, Message } from '../src/pages/home/channel/Message';
+import { EmojiGrid } from '../src/pages/home/channel/Picker';
 import { threadSeenOp } from '../src/pages/home/channel/Thread';
 
 // The Canal tab of a shared project (docs/plans/project-channel.md, task K2): the rows it draws from
@@ -221,10 +226,83 @@ test('a refusal of the channel reads in words, any other as nothing changed', ()
   assert.equal(channelRefusal(new Error('boom')), 'fallback');
 });
 
+test('a draft belongs to its box, and sending empties it only while it holds what was sent', () => {
+  const drafts = createDrafts();
+  let told = 0;
+  const stop = drafts.subscribe(() => (told += 1));
+  drafts.set(op(1), 'for thread one');
+  assert.deepEqual([drafts.get(op(1)), drafts.get(op(2)), drafts.get('')], ['for thread one', '', '']);
+  drafts.set('', ' hello ');
+  assert.equal(drafts.clearSent('', 'hello'), true, 'what goes out is trimmed');
+  assert.equal(drafts.get(''), '');
+  drafts.set('', 'hello and more, typed while it was on its way');
+  assert.equal(drafts.clearSent('', 'hello'), false);
+  assert.equal(drafts.get(''), 'hello and more, typed while it was on its way');
+  assert.equal(drafts.get(op(1)), 'for thread one');
+  stop();
+  drafts.set('', 'x');
+  assert.equal(told, 4);
+});
+
+/** One message or part of the tab as a person on this kind of screen gets it */
+async function part(node: ReactNode, extra: Partial<ChannelScope> = {}): Promise<string> {
+  await i18n.changeLanguage('en');
+  const nothing = () => undefined;
+  const scope: ChannelScope = {
+    projectId: 'p1',
+    projectName: 'scratch',
+    inline: channelInline([], null),
+    me: { person: ME, device: MY_DEVICE },
+    writes: true,
+    narrow: false,
+    touch: false,
+    people: [],
+    drafts: createDrafts(),
+    openThread: nothing,
+    react: nothing,
+    openSheet: nothing,
+    copy: nothing,
+    ...extra,
+  };
+  return renderToStaticMarkup(
+    <MemoryRouter>
+      <TooltipProvider>
+        <ChannelContext.Provider value={scope}>{node}</ChannelContext.Provider>
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+}
+
+test('on a touch screen every message has a button to its actions, not only a long press', async () => {
+  const message = <Message data={{ ...post(1, ana, 1, 'hi'), root: op(1) }} cont />;
+  const touch = await part(message, { touch: true });
+  assert.match(touch, /<button[^>]*class="icon-btn ch-more"[^>]*aria-label="More actions"[^>]*aria-haspopup="dialog"/);
+  assert.ok(!touch.includes('ch-actions'));
+  const mouse = await part(message);
+  assert.ok(mouse.includes('ch-actions') && !mouse.includes('ch-more'));
+});
+
+test('a folded post still says whose it is to a screen reader', async () => {
+  assert.match(await part(<Message data={{ ...post(1, anasAgent, 1, 'hi'), root: op(1) }} cont />), /<article[^>]*aria-label="Ana&#x27;s agent"/);
+});
+
+test('the emoji picker is named by what it does: react to a message, or write in the box', async () => {
+  const react = await part(<EmojiGrid purpose="react" onPick={() => undefined} />);
+  assert.ok(react.includes('aria-label="Reactions"') && react.includes('aria-label="More reactions"'));
+  const insert = await part(<EmojiGrid purpose="insert" onPick={() => undefined} />);
+  assert.ok(insert.includes('aria-label="Emoji"') && insert.includes('aria-label="More emoji"') && !insert.includes('eactions'));
+});
+
+test('the line of a tracker sync names the member before the device, which its owner may call anything', async () => {
+  const text = async (by: SharedProjectAuthor) => (await part(<EventLine event={{ type: 'event', id: 't', kind: 'tracker', at: ago(1), tracker: 'github-issues', by }} />)).replace(/<[^>]+>/g, '');
+  assert.match(await text({ ...jose, deviceName: 'Ana' }), /^Jose syncs GitHub.* from Ana/);
+  assert.match(await text({ ...jose, personName: '' }), /^PC-Yeyo syncs GitHub/);
+});
+
 for (const lang of ['en', 'es'] as const) {
   const words = {
-    en: { agent: 'Ana&#x27;s agent', replies: '3 replies', fresh: 'New messages', claim: 'took the claim on', decision: 'Decision approved by Jose', today: 'Today', open: 'Open the chat', hint: 'Everyone in the project sees', older: 'Show older messages', empty: 'Nothing in the channel yet', viewer: 'your role in this project is Reader', thread: 'in the scratch channel', none: 'No replies yet.', fail: 'The channel could not be read.' },
-    es: { agent: 'Agente de Ana', replies: '3 respuestas', fresh: 'Mensajes nuevos', claim: 'tomó la reserva de', decision: 'Decisión aprobada por Jose', today: 'Hoy', open: 'Abrir el chat', hint: 'Lo que escribas aquí lo ve todo el proyecto', older: 'Ver mensajes anteriores', empty: 'Aún no hay nada en el canal', viewer: 'tu rol en este proyecto es Lector', thread: 'en el canal de scratch', none: 'Aún no hay respuestas.', fail: 'No se ha podido leer el canal.' },
+    en: { agent: 'Ana&#x27;s agent', replies: '3 replies', newReply: '· 1 new', fresh: 'New messages', claim: 'took the claim on', decision: 'Decision approved by Jose', today: 'Today', open: 'Open the chat', hint: 'Everyone in the project sees', older: 'Show older messages', empty: 'Nothing in the channel yet', viewer: 'your role in this project is Viewer', thread: 'in the scratch channel', none: 'No replies yet.', fail: 'The channel could not be read.' },
+    es: { agent: 'Agente de Ana', replies: '3 respuestas', newReply: '· 1 nueva', fresh: 'Mensajes nuevos', claim: 'tomó la reserva de', decision: 'Decisión aprobada por Jose', today: 'Hoy', open: 'Abrir el chat', hint: 'Lo que escribas aquí lo ve todo el proyecto', older: 'Ver mensajes anteriores', empty: 'Aún no hay nada en el canal', viewer: 'tu rol en este proyecto es Lector', thread: 'en el canal de scratch', none: 'Aún no hay respuestas.', fail: 'No se ha podido leer el canal.' },
   }[lang];
 
   test(`${lang}: the stream draws posts, events, the marker, reactions, threads and the box`, async () => {
@@ -234,10 +312,10 @@ for (const lang of ['en', 'es'] as const) {
     assert.equal(html.match(/data-testid="channel-event"/g)?.length, 2);
     assert.ok(html.includes(words.agent), 'an agent signs as its person\'s agent');
     assert.ok(html.includes('>Jose<'), 'the person signs with their own name (C3)');
-    assert.ok(html.includes(words.fresh));
+    assert.ok(!html.includes(words.fresh), 'the marker waits for an answer of this visit: these pages are the cache of an earlier one');
     assert.ok(html.includes(words.claim) && html.includes(words.decision));
     assert.ok(html.includes(words.today));
-    assert.ok(html.includes(words.replies));
+    assert.ok(html.includes(words.replies) && html.includes(words.newReply), 'the link says where the unread reply is');
     assert.match(html, /class="ch-react mine"[^>]*aria-pressed="true"/);
     assert.match(html, /class="ch-mention">@Jose</);
     assert.match(html, /class="workitem-key boxed">SCR-2</);

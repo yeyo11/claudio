@@ -3302,12 +3302,19 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .ch-reacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .ch-react { display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 .ch-react .pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: var(--r-full); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--fg-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
-.ch-react.mine .pill { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--fg); }
+.ch-react.mine .pill { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
 .ch-react.add { opacity: 0; }
 .ch-msg:hover .ch-react.add, .ch-msg:focus-within .ch-react.add { opacity: 1; }
-.ch-thread { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-small); cursor: pointer; }
-/* The floating bar: on hover and while focus is inside the message, so the keyboard reaches it */
-.ch-actions { position: absolute; top: 4px; right: 12px; display: flex; gap: 2px; padding: 2px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-2); box-shadow: var(--shadow); opacity: 0; pointer-events: none; }
+.ch-thread { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; align-self: flex-start; min-height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-small); cursor: pointer; }
+.ch-thread-new { font-weight: var(--fw-strong); }
+/* The floating bar: on hover and while focus is inside the message, so the keyboard reaches it. Over the
+   message's top edge, never its text; above a folded post, which has no head */
+.ch-actions { position: absolute; top: -14px; z-index: 1; right: 12px; display: flex; gap: 2px; padding: 2px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-2); box-shadow: var(--shadow); opacity: 0; pointer-events: none; }
+.ch-msg.cont > .ch-actions { top: -34px; }
+/* A finger has no hover: the message's "⋯" is always there, in a column of its own */
+.ch-msg.touch { grid-template-columns: 28px minmax(0, 1fr) auto; }
+.ch-more { grid-column: 3; width: var(--touch); height: var(--touch); margin: -8px -8px 0 -12px; }
+.ch-msg.touch.cont > .ch-body { align-self: center; }
 .ch-msg:hover > .ch-actions, .ch-msg:focus-within > .ch-actions { opacity: 1; pointer-events: auto; }
 .ch-quick { display: grid; place-items: center; min-width: 36px; min-height: 36px; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: var(--bg-3); font-size: var(--fs-section); cursor: pointer; }
 .ch-composer { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 6px 14px; border-radius: var(--r-xl); border: 1px solid var(--line-2); background: var(--bg-2); }
@@ -3316,7 +3323,7 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .ch-panel { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-1); }
 .ch-panel-head { min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 20px; border-bottom: 1px solid var(--line); }
 .ch-panel-body { padding: 16px 20px; display: flex; flex-direction: column; overflow-y: auto; }
-/* A phone (.ch-phone): 44 px targets, a 16 px box, a long press opens a Sheet, a thread is the whole screen (C5) */
+/* A phone (.ch-phone): 44 px targets, a 16 px box, "⋯" or a long press opens a Sheet, a thread is the whole screen (C5) */
 .ch-phone .ch-thread, .ch-phone .ch-chatlink, .ch-phone .ch-react { min-height: var(--touch); }
 .ch-phone .ch-composer-phone { flex-direction: row; align-items: flex-end; gap: 4px; padding: 4px; }
 .ch-phone .ch-composer-phone textarea { font-size: var(--fs-input); }

@@ -46,9 +46,14 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
   const where = t('thread.in', { project: scope.projectName });
   const body = !data ? (
     thread.isError ? (
-      <p className="ch-problem tone-bad" role="alert">
-        {t('thread.loadFailed')}
-      </p>
+      <div className="ch-problem-row">
+        <p className="ch-problem tone-bad" role="alert">
+          {t('thread.loadFailed')}
+        </p>
+        <button type="button" className="btn btn-small" onClick={() => void thread.refetch()}>
+          {t('errors.retry')}
+        </button>
+      </div>
     ) : (
       <Skeleton rows={3} height={18} />
     )
@@ -69,7 +74,7 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
         <div className="ch-panel-body">{body}</div>
         {scope.writes && data && (
           <div className="ch-panel-foot">
-            <Composer replyTo={data.root.op} />
+            <Composer key={data.root.op} replyTo={data.root.op} />
           </div>
         )}
       </div>
@@ -97,7 +102,7 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
       <div className="ch-panel-body">{body}</div>
       {scope.writes && data && (
         <div className="ch-panel-foot">
-          <Composer replyTo={data.root.op} />
+          <Composer key={data.root.op} replyTo={data.root.op} />
         </div>
       )}
     </aside>

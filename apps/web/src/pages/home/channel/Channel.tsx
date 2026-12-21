@@ -15,7 +15,7 @@ import { sharingApi, sharingKeys, useChannelPages, useSharedProject } from '../.
 import { channelRefusal, Composer } from './Composer';
 import { ChannelContext, type ChannelScope, type ChannelTarget } from './context';
 import { EventLine, Message } from './Message';
-import { channelInline, channelRows, firstUnread, mentionables, newestUnreadOf, plainText, readingOrder } from './model';
+import { channelInline, channelRows, createDrafts, firstUnread, MIDDLE_LINE, mentionables, newestUnreadOf, plainText, readingOrder } from './model';
 import { EmojiGrid, StableLabel } from './Picker';
 import { Thread } from './Thread';
 
@@ -37,16 +37,25 @@ export function ProjectChannel({ project }: { project: Project }) {
   // The tab is only offered for a shared project; an address that names it for another lands here
   if (shared === null) return null;
   const identity = status.data?.identity ?? null;
-  return <ChannelScreen project={project} shared={shared} person={identity?.person ?? null} device={identity?.deviceId ?? null} />;
+  // Keyed: a draft, the marker and the reading place belong to one project's channel
+  return <ChannelScreen key={project.id} project={project} shared={shared} person={identity?.person ?? null} device={identity?.deviceId ?? null} />;
 }
 
-/** Marks as seen the newest unread post on screen while the tab is in view; the position never goes back */
-function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
+/**
+ * Marks as seen the newest unread post on screen while the tab is in view; the position never goes
+ * back. It is one place in the log, so it moves only while `active`: every post drawn (under a filter
+ * it would pass over the hidden ones), from an answer of this visit.
+ */
+function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>, active: boolean) {
   const client = useQueryClient();
   const sent = useRef<string | null>(null);
-  const visible = useRef(new Set<string>());
+  /** The rows half on screen, and those across its middle, which holds the posts taller than it */
+  const half = useRef(new Set<string>());
+  const middle = useRef(new Set<string>());
   const latest = useRef(entries);
   latest.current = entries;
+  const on = useRef(active);
+  on.current = active;
   const seen = useMutation({
     mutationFn: (op: string) => sharingApi.channelSeen(projectId, op),
     onSuccess: (result) => {
@@ -54,6 +63,8 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
       // A count asked for before this mark may still be on its way, and would bring the old figure back
       const queryKey = sharingKeys.channelUnread(projectId);
       void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
+      // "1 new" on a thread's link comes with the pages: a mark may have covered those replies too
+      if (latest.current.some((e) => e.type === 'post' && e.replies.unread > 0)) void client.invalidateQueries({ queryKey: sharingKeys.channel(projectId) });
     },
     // The next look tries again
     onError: () => {
@@ -64,8 +75,8 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
   mark.current = seen.mutate;
 
   const evaluate = useCallback(() => {
-    if (document.visibilityState !== 'visible') return;
-    const op = newestUnreadOf(latest.current, visible.current);
+    if (!on.current || document.visibilityState !== 'visible') return;
+    const op = newestUnreadOf(latest.current, new Set([...half.current, ...middle.current]));
     if (!op) return;
     // By op and not by index: older pages and the filter move where an entry stands
     const at = (wanted: string | null) => latest.current.findIndex((e) => e.type === 'post' && e.op === wanted);
@@ -74,42 +85,48 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>) {
     mark.current(op);
   }, []);
 
-  // One observer for every message: a row counts as on screen once half of it is
-  const observer = useMemo(
-    () =>
-      typeof IntersectionObserver === 'undefined'
-        ? null
-        : new IntersectionObserver(
-            (records) => {
-              for (const record of records) {
-                const op = (record.target as HTMLElement).dataset.op;
-                if (!op) continue;
-                if (record.isIntersecting) visible.current.add(op);
-                else visible.current.delete(op);
-              }
-              evaluate();
-            },
-            { threshold: 0.5 },
-          ),
-    [evaluate],
+  // Shared by every message: a row counts as on screen once half of it is, or once it fills half the screen
+  const observers = useMemo(() => {
+    if (typeof IntersectionObserver === 'undefined') return [];
+    const into = (rows: Set<string>, options: IntersectionObserverInit) =>
+      new IntersectionObserver((records) => {
+        for (const record of records) {
+          const op = (record.target as HTMLElement).dataset.op;
+          if (!op) continue;
+          if (record.isIntersecting) rows.add(op);
+          else rows.delete(op);
+        }
+        evaluate();
+      }, options);
+    return [into(half.current, { threshold: 0.5 }), into(middle.current, { rootMargin: MIDDLE_LINE })];
+  }, [evaluate]);
+  useEffect(
+    () => () => {
+      for (const observer of observers) observer.disconnect();
+    },
+    [observers],
   );
-  useEffect(() => () => observer?.disconnect(), [observer]);
   useEffect(() => {
     document.addEventListener('visibilitychange', evaluate);
     return () => document.removeEventListener('visibilitychange', evaluate);
   }, [evaluate]);
   // A refreshed page can bring an unread post into rows already on screen
-  useEffect(evaluate, [entries, evaluate]);
+  useEffect(evaluate, [entries, active, evaluate]);
 
   const observe = useCallback(
     (node: HTMLElement | null) => {
-      if (node && observer) observer.observe(node);
+      if (node) for (const observer of observers) observer.observe(node);
     },
-    [observer],
+    [observers],
   );
   const markOne = useCallback((op: string) => mark.current(op), []);
   return { observe, markOne };
 }
+
+const streamRow = (op: string) => document.querySelector<HTMLElement>(`.ch-stream [data-op="${CSS.escape(op)}"]`);
+
+/** Focus goes to the message's own way into its thread */
+const focusRow = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.ch-thread, .ch-actions button, .ch-more')?.focus();
 
 function ChannelScreen({ project, shared, person, device }: { project: Project; shared: SharedProject; person: string | null; device: string | null }) {
   const { t } = useTranslation('channel');
@@ -126,11 +143,15 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
   const pages = useChannelPages(project.id, filter, true);
   const entries = useMemo(() => readingOrder(pages.data?.pages.map((p) => p.entries) ?? []), [pages.data]);
 
-  // Where "Mensajes nuevos" goes is read once, from the first answer: marking posts as seen must not move it
+  // The cached pages of an earlier visit are drawn at once, but what they call unread was read since
+  const fresh = pages.isFetchedAfterMount;
+
+  // Where "Mensajes nuevos" goes is read once, from this visit's first answer: marking posts as seen must not move it
   const [marker, setMarker] = useState<string | null | undefined>(undefined);
-  if (marker === undefined && pages.data && filter === 'all') setMarker(firstUnread(entries));
+  if (marker === undefined && fresh && pages.data && filter === 'all') setMarker(firstUnread(entries));
   const rows = useMemo(() => channelRows(entries, marker ?? null), [entries, marker]);
-  const { observe, markOne } = useSeen(project.id, entries);
+  const { observe, markOne } = useSeen(project.id, entries, fresh && filter === 'all');
+  const [drafts] = useState(createDrafts);
 
   const people = useMemo(() => mentionables(shared.members), [shared.members]);
   const inline = useMemo(() => channelInline(people.map((p) => p.name), project.key || null), [people, project.key]);
@@ -151,8 +172,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     setThread(null);
     if (!root) return;
     requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`.ch-stream [data-op="${CSS.escape(root)}"]`);
-      row?.querySelector<HTMLElement>('.ch-thread, .ch-actions button')?.focus();
+      focusRow(streamRow(root));
     });
   };
 
@@ -174,6 +194,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
       narrow,
       touch,
       people,
+      drafts,
       openThread: (root) => setThread(root),
       react: (op, emoji, on) => reactNow.current({ op, emoji, on }),
       openSheet: setSheet,
@@ -184,36 +205,61 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
         );
       },
     }),
-    [project.id, project.name, inline, me, writes, narrow, touch, people, setThread, toast, t],
+    [project.id, project.name, inline, me, writes, narrow, touch, people, drafts, setThread, toast, t],
   );
 
   // The stream opens at its "new messages" marker, or at its end; a live post follows while the person is at the end
-  const end = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement | null>(null);
+  const endWatch = useRef<IntersectionObserver | null>(null);
   const newRow = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
   const atEnd = useRef(true);
+  /** The thread a phone shows in the stream's place: closing it comes back to its message */
+  const phoneThread = useRef<string | null>(null);
   const newest = entries[entries.length - 1];
   const newestKey = newest ? (newest.type === 'post' ? newest.op : newest.id) : null;
-  useEffect(() => {
-    const node = end.current;
+  // A callback, since the stream comes and goes: an empty channel, a filter with nothing, a phone's thread
+  const watchEnd = useCallback((node: HTMLDivElement | null) => {
+    end.current = node;
+    endWatch.current?.disconnect();
+    endWatch.current = null;
     if (!node || typeof IntersectionObserver === 'undefined') return;
-    const watch = new IntersectionObserver((records) => {
+    endWatch.current = new IntersectionObserver((records) => {
       for (const record of records) atEnd.current = record.isIntersecting;
     });
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, [pages.isSuccess]);
+    endWatch.current.observe(node);
+  }, []);
   useLayoutEffect(() => {
-    if (!pages.data || entries.length === 0) return;
+    if (narrow && thread) {
+      phoneThread.current = thread;
+      return;
+    }
+    // Without the stream drawn there is nothing to place: it keeps its first scroll for when it is
+    if (!fresh || !end.current) return;
+    const back = phoneThread.current;
+    phoneThread.current = null;
+    const row = back && !thread ? streamRow(back) : null;
+    if (row) {
+      placed.current = true;
+      atEnd.current = false;
+      row.scrollIntoView({ block: 'center' });
+      focusRow(row);
+      return;
+    }
     if (!placed.current) {
       placed.current = true;
       (newRow.current ?? end.current)?.scrollIntoView({ block: newRow.current ? 'center' : 'end' });
       return;
     }
     if (atEnd.current) end.current?.scrollIntoView({ block: 'end' });
-  }, [newestKey, pages.data, entries.length]);
+  }, [newestKey, fresh, entries.length, narrow, thread]);
 
-  const toEnd = () => requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }));
+  const posted = () => {
+    // A person's post is not an agent's: under that filter it would vanish as it is sent
+    if (filter === 'agents') setFilter('all');
+    atEnd.current = true;
+    requestAnimationFrame(() => end.current?.scrollIntoView({ block: 'end' }));
+  };
 
   const readOnly = shared.role === 'viewer' ? t('readOnly.viewer') : shared.role === null ? t('readOnly.removed') : null;
   const empty = pages.isSuccess && entries.length === 0;
@@ -285,7 +331,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
               return <Message key={row.key} data={{ ...row.post, root: row.post.op }} cont={row.cont} unread={row.post.unread} rowRef={observe} />;
           }
         })}
-        <div ref={end} className="ch-end" aria-hidden />
+        <div ref={watchEnd} className="ch-end" aria-hidden />
       </div>
     );
 
@@ -294,7 +340,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
       {readOnly}
     </p>
   ) : (
-    <Composer onPosted={toEnd} />
+    <Composer onPosted={posted} />
   );
 
   const target = sheet;

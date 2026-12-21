@@ -19,6 +19,8 @@
   "openChat": "Open the chat",
   "replies_one": "{{n}} reply",
   "replies_other": "{{n}} replies",
+  "newReplies_one": "{{n}} new",
+  "newReplies_other": "{{n}} new",
   "lastReply": "latest {{when}}",
   "actions": {
     "bar": "Message actions",
@@ -37,7 +39,9 @@
     "picker": "Reactions",
     "with": "React with {{emoji}}",
     "more": "More reactions",
-    "insert": "Insert {{emoji}}"
+    "insert": "Insert {{emoji}}",
+    "insertPicker": "Emoji",
+    "insertMore": "More emoji"
   },
   "event": {
     "claim": "<who>{{name}}</who> took the claim on <item/>",
@@ -45,7 +49,8 @@
     "decision": "<who>Decision approved by {{names}}</who> · {{title}}",
     "decisionNoNames": "<who>Decision approved</who> · {{title}}",
     "done": "<item/> moved to Done",
-    "tracker": "<who>{{device}}</who> syncs {{tracker}}",
+    "tracker": "<who>{{name}}</who> syncs {{tracker}} from {{device}}",
+    "trackerOneName": "<who>{{name}}</who> syncs {{tracker}}",
     "joined": "<who>{{name}}</who> joined the project"
   },
   "composer": {
@@ -64,7 +69,7 @@
     "you": "you"
   },
   "readOnly": {
-    "viewer": "You can read the channel but not write in it: your role in this project is Reader.",
+    "viewer": "You can read the channel but not write in it: your role in this project is Viewer.",
     "removed": "You are no longer a member of this project, so the channel is read only."
   },
   "thread": {

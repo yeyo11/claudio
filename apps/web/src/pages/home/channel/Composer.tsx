@@ -1,7 +1,7 @@
 import * as RadixPopover from '@radix-ui/react-popover';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AtSign, SendHorizontal, Smile } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { LAYER_ATTR, layerCollisionPadding } from '@claudio/ui/components/controls/layer';
 import { ICON_SM } from '@claudio/ui/components/icons';
@@ -29,7 +29,8 @@ const MENTION_ROWS = 6;
 /**
  * The channel's box: a chat's composer without the energy border, since a draft is a person's, not
  * an agent's turn. `@` lists the members as the person types (the arrows move, Enter or Tab picks,
- * Escape closes) and Enter sends. With `replyTo` it answers in that thread.
+ * Escape closes) and Enter sends. With `replyTo` it answers in that thread; key it by that op, so
+ * a refusal or a post on its way in one thread never shows in another.
  */
 export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null; onPosted?: () => void }) {
   const { t } = useTranslation('channel');
@@ -37,7 +38,13 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
   const client = useQueryClient();
   const box = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
-  const [text, setText] = useState('');
+  const draftKey = replyTo ?? '';
+  const text = useSyncExternalStore(
+    scope.drafts.subscribe,
+    () => scope.drafts.get(draftKey),
+    () => scope.drafts.get(draftKey),
+  );
+  const setText = (next: string) => scope.drafts.set(draftKey, next);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -50,9 +57,8 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
 
   const post = useMutation({
     mutationFn: (body: string) => sharingApi.channelPost(scope.projectId, { text: body, ...(replyTo ? { replyTo } : {}) }),
-    onSuccess: () => {
-      setText('');
-      setCaret(0);
+    onSuccess: (_, body) => {
+      if (scope.drafts.clearSent(draftKey, body)) setCaret(0);
       void client.invalidateQueries({ queryKey: sharingKeys.channel(scope.projectId) });
       onPosted?.();
     },

@@ -188,7 +188,8 @@ export const CHANNEL_PAGE = 50;
 
 /**
  * The channel, newest first, a page at a time: `fetchNextPage` loads older entries. `mesh.channel`
- * refreshes every page loaded, each from the one before it, so a live post leaves no gap.
+ * refreshes every page loaded, each from the one before it, so a live post leaves no gap. A visit
+ * always asks again, however recent the cache: where it opens depends on what is unread now.
  */
 export function useChannelPages(projectId: string, filter: SharedProjectChannelFilter, enabled: boolean) {
   return useInfiniteQuery({
@@ -197,6 +198,7 @@ export function useChannelPages(projectId: string, filter: SharedProjectChannelF
     initialPageParam: '',
     getNextPageParam: (last: SharedProjectChannelPage) => last.nextCursor ?? undefined,
     enabled,
+    refetchOnMount: 'always',
     retry: false,
   });
 }

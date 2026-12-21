@@ -19,6 +19,8 @@
   "openChat": "Abrir el chat",
   "replies_one": "{{n}} respuesta",
   "replies_other": "{{n}} respuestas",
+  "newReplies_one": "{{n}} nueva",
+  "newReplies_other": "{{n}} nuevas",
   "lastReply": "última {{when}}",
   "actions": {
     "bar": "Acciones del mensaje",
@@ -37,7 +39,9 @@
     "picker": "Reacciones",
     "with": "Reaccionar con {{emoji}}",
     "more": "Más reacciones",
-    "insert": "Insertar {{emoji}}"
+    "insert": "Insertar {{emoji}}",
+    "insertPicker": "Emojis",
+    "insertMore": "Más emojis"
   },
   "event": {
     "claim": "<who>{{name}}</who> tomó la reserva de <item/>",
@@ -45,7 +49,8 @@
     "decision": "<who>Decisión aprobada por {{names}}</who> · {{title}}",
     "decisionNoNames": "<who>Decisión aprobada</who> · {{title}}",
     "done": "<item/> pasó a Hecho",
-    "tracker": "<who>{{device}}</who> sincroniza {{tracker}}",
+    "tracker": "<who>{{name}}</who> sincroniza {{tracker}} desde {{device}}",
+    "trackerOneName": "<who>{{name}}</who> sincroniza {{tracker}}",
     "joined": "<who>{{name}}</who> se unió al proyecto"
   },
   "composer": {

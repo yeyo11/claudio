@@ -20,7 +20,7 @@ export function EmojiGrid({ onPick, purpose, className = '' }: { onPick: (emoji:
   }, [more]);
   const name = (emoji: string) => (purpose === 'react' ? t('reaction.with', { emoji }) : t('reaction.insert', { emoji }));
   return (
-    <div className={`ch-picker ${className}`.trim()} role="group" aria-label={t('reaction.picker')}>
+    <div className={`ch-picker ${className}`.trim()} role="group" aria-label={t(purpose === 'react' ? 'reaction.picker' : 'reaction.insertPicker')}>
       <div className="ch-picker-row">
         {QUICK_REACTIONS.map((emoji) => (
           <button key={emoji} type="button" className="ch-quick" aria-label={name(emoji)} onClick={() => onPick(emoji)}>
@@ -28,7 +28,7 @@ export function EmojiGrid({ onPick, purpose, className = '' }: { onPick: (emoji:
           </button>
         ))}
         {!more && (
-          <button type="button" className="ch-quick" aria-label={t('reaction.more')} aria-expanded={false} onClick={() => setMore(true)}>
+          <button type="button" className="ch-quick" aria-label={t(purpose === 'react' ? 'reaction.more' : 'reaction.insertMore')} aria-expanded={false} onClick={() => setMore(true)}>
             <Plus {...ICON_SM} />
           </button>
         )}
@@ -58,7 +58,7 @@ export function PickerPopover({ trigger, onPick, purpose, onOpenChange }: { trig
     <RadixPopover.Root open={open} onOpenChange={change}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Portal>
-        <RadixPopover.Content {...LAYER_ATTR} aria-label={t('reaction.picker')} className="menu ch-picker-pop" side="top" align="end" sideOffset={6} collisionPadding={layerCollisionPadding()}>
+        <RadixPopover.Content {...LAYER_ATTR} aria-label={t(purpose === 'react' ? 'reaction.picker' : 'reaction.insertPicker')} className="menu ch-picker-pop" side="top" align="end" sideOffset={6} collisionPadding={layerCollisionPadding()}>
           <EmojiGrid
             purpose={purpose}
             onPick={(emoji) => {

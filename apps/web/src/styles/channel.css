@@ -6,6 +6,20 @@
    without it, since a draft is a person's. The only colour is the accent on what is new or mine.
    ========================================================================== */
 
+/* The box sits at the bottom of the screen however few messages there are, as the previews draw it:
+   the page fills the window (as the empty team's does) and the stream takes what is left */
+.page:has(> .tab-panel > .ch-layout),
+.page:has(> .tab-panel > .ch-thread-screen) {
+  min-height: 100%;
+}
+
+.page > .tab-panel:has(> .ch-layout),
+.page > .tab-panel:has(> .ch-thread-screen),
+.tab-panel > .ch-layout,
+.tab-panel > .ch-thread-screen {
+  flex: 1 1 auto;
+}
+
 .ch-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -34,7 +48,9 @@
 
 .ch-stream {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  justify-content: flex-end;
   min-width: 0;
   padding-bottom: 4px;
 }
@@ -44,8 +60,11 @@
   margin-bottom: 8px;
 }
 
+/* What is scrolled to for the last message. The box sticks over the end of the stream, so the margin,
+   more than the tallest box, takes the page to its very bottom rather than leave that message under it */
 .ch-end {
   height: 1px;
+  scroll-margin-bottom: 320px;
 }
 
 /* Day separators and the unread marker */
@@ -279,7 +298,7 @@ button.ch-react:hover .pill {
 }
 
 .ch-react.mine .pill {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--fg);
 }
@@ -303,7 +322,9 @@ button.ch-react:hover .pill {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  max-width: 100%;
   min-height: 28px;
   margin-top: 2px;
   padding: 0 8px 0 4px;
@@ -320,14 +341,21 @@ button.ch-react:hover .pill {
   background: var(--bg-3);
 }
 
+.ch-thread-new {
+  font-weight: var(--fw-strong);
+}
+
 .ch-thread-last {
   color: var(--fg-3);
 }
 
-/* The floating bar: on hover, and while focus is inside the message, so the keyboard reaches it */
+/* The floating bar: on hover, and while focus is inside the message, so the keyboard reaches it. It
+   straddles the message's top edge, over its head and never its text; a folded post has no head, so
+   there it stands above the row, still touching it so the pointer can cross */
 .ch-actions {
   position: absolute;
-  top: 4px;
+  top: -14px;
+  z-index: 1;
   right: 12px;
   display: flex;
   gap: 2px;
@@ -340,10 +368,35 @@ button.ch-react:hover .pill {
   pointer-events: none;
 }
 
+.ch-msg.cont > .ch-actions {
+  top: -34px;
+}
+
 .ch-msg:hover > .ch-actions,
 .ch-msg:focus-within > .ch-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* A finger has no hover: the message's "⋯" is always there, in a column of its own */
+.ch-msg.touch {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+.ch-more {
+  grid-column: 3;
+  width: var(--touch);
+  height: var(--touch);
+  margin: -8px -8px 0 -12px;
+}
+
+/* A folded post is as tall as its button: its words sit level with the dots */
+.ch-msg.touch.cont > .ch-body {
+  align-self: center;
+}
+
+.ch-msg.cont > .ch-more {
+  margin-block: -1px -3px;
 }
 
 /* The short picker */
@@ -572,7 +625,7 @@ button.ch-react:hover .pill {
 
 /* Empty */
 .ch-empty {
-  align-self: center;
+  margin: auto;
   max-width: 520px;
 }
 
@@ -585,6 +638,7 @@ button.ch-react:hover .pill {
 
 .ch-sheet-picker .ch-quick {
   flex: 1 1 0;
+  min-width: var(--touch);
   min-height: var(--touch);
 }
 
@@ -674,6 +728,10 @@ button.ch-react:hover .pill {
   flex-shrink: 0;
   width: var(--touch);
   height: var(--touch);
+}
+
+.ch-phone .ch-composer-phone .btn {
+  min-height: var(--touch);
 }
 
 .ch-thread-screen {

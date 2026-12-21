@@ -111,6 +111,54 @@ export function newestUnreadOf(oldestFirst: readonly SharedProjectChannelEntry[]
   return null;
 }
 
+// ---------- Seen ----------
+
+/**
+ * Margins that shrink the viewport to its middle line. A row that crosses it either is whole on screen
+ * or reaches past an edge, and then fills at least half the viewport: how a post too tall to ever be
+ * half visible counts as seen.
+ */
+export const MIDDLE_LINE = '-50% 0px -50% 0px';
+
+// ---------- Drafts ----------
+
+/**
+ * What the person has typed and not sent, by box: the channel's (`''`) and each thread's (its root's
+ * op). Kept above the boxes, which come and go: a phone's thread takes the stream's place, and the
+ * panel changes thread. Outside React's state so a key typed redraws its box and not every message.
+ */
+export interface Drafts {
+  get: (box: string) => string;
+  set: (box: string, text: string) => void;
+  /** Empties the box only if it still holds what was sent: text typed meanwhile stays. Whether it did */
+  clearSent: (box: string, sent: string) => boolean;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export function createDrafts(): Drafts {
+  const texts = new Map<string, string>();
+  const listeners = new Set<() => void>();
+  const get = (box: string) => texts.get(box) ?? '';
+  const set = (box: string, text: string) => {
+    if (text === '') texts.delete(box);
+    else texts.set(box, text);
+    for (const listener of listeners) listener();
+  };
+  return {
+    get,
+    set,
+    clearSent: (box, sent) => {
+      if (get(box).trim() !== sent) return false;
+      set(box, '');
+      return true;
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
 // ---------- Mentions ----------
 
 /** Someone a draft can name with `@`: the members who are still in the project */
