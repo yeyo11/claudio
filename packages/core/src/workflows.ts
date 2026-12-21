@@ -4,6 +4,7 @@ import type { WorkflowDefinition } from '@claudio/shared';
 import type { WorkflowAgentState, WorkflowRun } from './cli-facts.ts';
 import { JsonlCache } from './jsonl-cache.ts';
 import { readJson } from './config/files.ts';
+import { isoTime, isTime } from './coordination/hlc.ts';
 
 // Claude Code workflows: scripts started with the Workflow tool that orchestrate subagents inside
 // one session. The CLI reports them live as `local_workflow` tasks whose `task_progress` events carry
@@ -19,7 +20,7 @@ import { readJson } from './config/files.ts';
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const iso = (ms: unknown): string | null => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const iso = (ms: unknown): string | null => (isTime(ms) ? isoTime(ms) : null);
 
 /** The CLI's task statuses, in the four the panel shows. */
 export function workflowStatus(status: unknown): WorkflowRun['status'] {

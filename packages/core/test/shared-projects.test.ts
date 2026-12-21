@@ -1518,3 +1518,35 @@ test('a memory entry written while the mesh is down is shared at the next read, 
   assert.equal(ops.length, 1);
   assert.deepEqual(ops[0]?.type === 'entry.create' ? ops[0].fields : null, { kind: 'memory', text: 'Run the e2e suite through Sluice' });
 });
+
+test('a member whose dates are no time a Date holds stops neither the board, the members nor the memory from being read', async () => {
+  const { items, journal, shared, daemon, place, settle } = memorySetup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const [meshProject] = [...daemon.projects.keys()];
+  const project = meshProject ? daemon.projects.get(meshProject) : undefined;
+  assert.ok(meshProject && project);
+  daemon.setRole(meshProject, ANA, 'member');
+  const never = 9e15;
+  const first = daemon.remote(meshProject, { type: 'item.create', fields: { title: 'First', status: 'todo' } });
+  assert.ok(first);
+  daemon.remote(meshProject, { type: 'item.comment', item: first, text: 'dated nowhere' });
+  daemon.remote(meshProject, { type: 'entry.create', fields: { kind: 'decision', title: 'Keep it', decided: 'Yes' } });
+  // Before the core reads any of it: the changes above are told on a later turn
+  for (const item of project.items) for (const c of item.comments) c.atMs = never;
+  for (const e of project.memory ?? []) {
+    e.createdMs = never;
+    for (const a of e.approvals) a.atMs = never;
+  }
+  for (const m of project.members) if (m.person === ANA) Object.assign(m, { addedMs: never, removedMs: never });
+  daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Second', status: 'todo' } });
+  await settle();
+  const rows = items.list({ projectId: 'p1' });
+  const theirs = rows.find((i) => i.title === 'First');
+  assert.ok(theirs && rows.some((i) => i.title === 'Second'), 'the items after it are read too');
+  assert.deepEqual(items.comments(theirs.id).map((c) => [c.body, c.createdAt]), [['dated nowhere', '1970-01-01T00:00:00.000Z']]);
+  assert.deepEqual(journal.page('p1').entries.map((e) => e.decision?.title), ['Keep it']);
+  const ana = (await shared.sharing('p1')).shared?.members.find((m) => m.person === ANA);
+  assert.deepEqual([ana?.addedAt, ana?.removedAt], ['1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z']);
+});

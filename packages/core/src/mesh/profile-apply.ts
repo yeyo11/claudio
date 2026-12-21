@@ -21,6 +21,7 @@ import {
   type PluginStep,
 } from '@claudio/accounts';
 import { errorMessage, isRecord, withoutServerEnv, type CliCanary, type CliCanaryCheckId } from '@claudio/shared';
+import { isoTime } from '../coordination/hlc.ts';
 import { readLocal, SKILLS_DIR, valuesOf, type LocalState, type ProfileSources } from './profile-collect.ts';
 import { effectiveOp, holdsPath, isGuard, isLocalSource, isStdio, itemOn, parseItem, restoreWithheld, sameValue, valueHash, type ProfileKind } from './profile-items.ts';
 import type { MeshProfile, MeshProfileItem } from './protocol.ts';
@@ -569,7 +570,7 @@ async function applyPlugins(ctx: Ctx, items: MeshProfileItem[]): Promise<void> {
       say(ctx, item.item, 'refused', 'a plugin carries { version, enabled }');
       continue;
     }
-    const plugin: InstalledPlugin = { version: value.version, updated: typeof value.updated === 'string' ? value.updated : new Date(item.shared?.atMs ?? 0).toISOString() };
+    const plugin: InstalledPlugin = { version: value.version, updated: typeof value.updated === 'string' ? value.updated : isoTime(item.shared?.atMs ?? 0) };
     if (typeof value.key === 'string' && value.key !== '') plugin.key = value.key;
     def.installed.set(parsed.name, plugin);
     def.enabled.set(parsed.name, value.enabled);

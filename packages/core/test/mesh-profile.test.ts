@@ -103,6 +103,9 @@ test('a received profile is applied through the CLI and the files it reads, and 
   chmodSync(join(c, '.credentials.json'), 0o600);
   const claudio = docs();
   const secrets = docs();
+  // The other device's clock may say anything: a time no Date holds does not stop the apply
+  const formatter = shared('plugin:fmt@tools', { version: '1.3.0', enabled: true });
+  if (formatter.shared) formatter.shared.atMs = 9e15;
   const p = profile(
     [
       shared('file:CLAUDE.md', { text: 'from the other device\n' }),
@@ -113,7 +116,7 @@ test('a received profile is applied through the CLI and the files it reads, and 
       shared('mcp:remote', { type: 'http', url: 'https://new', headers: { Authorization: WITHHELD } }),
       shared('mcp:local', { command: 'node', args: ['s.js'] }),
       shared('marketplace:tools', { source: market }),
-      shared('plugin:fmt@tools', { version: '1.3.0', enabled: true }),
+      formatter,
       shared('plugin:lint@tools', { version: '2.0.0', enabled: false }),
       shared('claudio:guards', { rules: [2] }),
       shared('secret:youtrack', { token: 'yt' }),
