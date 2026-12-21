@@ -11,7 +11,7 @@ import { Empty, Segmented, Skeleton } from '@claudio/ui/components/ui';
 import { formatDate, timeAgo, truncate } from '@claudio/ui/lib/format';
 import { COARSE, NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
-import { sharingApi, sharingKeys, useChannelPages, useSharedProject } from '../../../lib/api/sharing';
+import { sharingApi, sharingKeys, useChannelPages, useChannelThread, useSharedProject } from '../../../lib/api/sharing';
 import { channelRefusal, Composer } from './Composer';
 import { ChannelContext, type ChannelScope, type ChannelTarget } from './context';
 import { EventLine, Message } from './Message';
@@ -166,6 +166,23 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     [params, setParams],
   );
 
+  // A link to one message (the bell's `post`) opens the thread that holds it, whether it is the root or a
+  // reply and however old, and brings the root into view behind it
+  const post = params.get('post');
+  const wanted = useChannelThread(project.id, post, post !== null);
+  const wantedRoot = wanted.data?.root.op;
+  const [aim, setAim] = useState<{ op: string; root: string } | null>(null);
+  useEffect(() => {
+    if (!post || (!wantedRoot && !wanted.isError)) return;
+    const next = new URLSearchParams(params);
+    next.delete('post');
+    if (wantedRoot) {
+      next.set('thread', wantedRoot);
+      setAim({ op: post, root: wantedRoot });
+    } else toast.error(t('thread.loadFailed'));
+    setParams(next, { replace: true });
+  }, [post, wantedRoot, wanted.isError, params, setParams, toast, t]);
+
   // Closing the panel gives focus back to the message whose thread it was, not to the page
   const closeThread = () => {
     const root = thread;
@@ -253,6 +270,14 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     }
     if (atEnd.current) end.current?.scrollIntoView({ block: 'end' });
   }, [newestKey, fresh, entries.length, narrow, thread]);
+
+  // After the stream's own first scroll, which would otherwise win
+  useEffect(() => {
+    const row = aim && fresh ? streamRow(aim.root) : null;
+    if (!row) return;
+    atEnd.current = false;
+    row.scrollIntoView({ block: 'center' });
+  }, [aim, fresh]);
 
   const posted = () => {
     // A person's post is not an agent's: under that filter it would vanish as it is sent
@@ -347,7 +372,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
   return (
     <ChannelContext.Provider value={scope}>
       {narrow && thread ? (
-        <Thread op={thread} onClose={() => setThread(null)} onSeen={markOne} />
+        <Thread aim={aim?.root === thread ? aim.op : null} op={thread} onClose={() => setThread(null)} onSeen={markOne} />
       ) : (
         <div className={['ch-layout', thread && !narrow ? 'has-thread' : '', narrow ? 'ch-phone' : ''].filter(Boolean).join(' ')} data-testid="channel">
           <div className="ch-main">
@@ -355,7 +380,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
             {stream}
             <div className="ch-foot">{foot}</div>
           </div>
-          {thread && !narrow && <Thread op={thread} onClose={closeThread} onSeen={markOne} />}
+          {thread && !narrow && <Thread aim={aim?.root === thread ? aim.op : null} op={thread} onClose={closeThread} onSeen={markOne} />}
         </div>
       )}
       {target && (

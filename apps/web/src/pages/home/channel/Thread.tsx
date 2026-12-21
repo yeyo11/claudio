@@ -24,7 +24,7 @@ export function threadSeenOp(thread: SharedProjectChannelThread): string | null 
  * A thread: its root on top, the replies oldest first, and the box to reply. A side panel beside
  * the stream on a desktop; on a phone the whole screen, with a back arrow to the channel (decision C5).
  */
-export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => void; onSeen: (op: string) => void }) {
+export function Thread({ op, aim, onClose, onSeen }: { op: string; aim: string | null; onClose: () => void; onSeen: (op: string) => void }) {
   const { t } = useTranslation('channel');
   const scope = useChannelScope();
   const thread = useChannelThread(scope.projectId, op, true);
@@ -41,6 +41,12 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
   }, [seen, onSeen]);
+
+  // A link to one reply (the bell's) shows that reply, which may be far down a long thread
+  const holdsAim = aim !== null && (data?.replies.some((r) => r.op === aim) ?? false);
+  useEffect(() => {
+    if (holdsAim && aim) document.querySelector(`[data-testid=channel-thread] [data-op="${CSS.escape(aim)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [holdsAim, aim]);
 
   const title = t('thread.title');
   const where = t('thread.in', { project: scope.projectName });
@@ -60,7 +66,8 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
   ) : (
     <>
       <Message data={{ ...data.root, root: data.root.op }} inThread unread={data.root.unread} />
-      <div className="ch-day ch-day-thread">{data.replies.length > 0 ? t('replies', { count: data.replies.length, n: formatNumber(data.replies.length) }) : t('thread.none')}</div>
+      <div className="ch-day ch-day-thread">{data.replies.length > 0 ? t('replies', { count: data.root.replies.count, n: formatNumber(data.root.replies.count) }) : t('thread.none')}</div>
+      {data.omitted !== undefined && data.omitted > 0 && <p className="muted">{t('thread.omitted', { count: data.omitted, n: formatNumber(data.omitted) })}</p>}
       {data.replies.map((reply) => (
         <Message key={reply.op} data={reply} inThread unread={reply.unread} />
       ))}

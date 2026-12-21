@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import {
   CHANNEL_MARK,
+  CHANNEL_TEXT_MAX,
   channelEnvelope,
   channelEvents,
   ChannelView,
@@ -13,9 +14,13 @@ import {
   MAX_ENVELOPE_BYTES,
   newestPosition,
   parseChannelText,
-  repliesToThreadOf,
+  REACTIONS_MAX,
+  readUpTo,
+  repliesToMine,
   unreadCount,
 } from '../src/coordination/channel.ts';
+import { isHlc, isoTime } from '../src/coordination/hlc.ts';
+import { RING_WINDOW_MS, RINGS_MAX, RingLimit } from '../src/coordination/ring-limit.ts';
 import { mentionNames, mentionPattern } from '../src/for-you.ts';
 import type { MeshProjectAuthor, MeshProjectMember, MeshProjectMembers, MeshProjectPost, MeshProjectState } from '../src/mesh/index.ts';
 import { ownerPost } from '../src/trackers/mesh-sync.ts';
@@ -143,7 +148,7 @@ test('a reaction is one per person, target and emoji: the last by clock and op w
   const joseLooks = tie[1] === opId('tie-1');
   const looking = joseLooks ? ['Ana', 'Jose Garcia'] : ['Ana'];
   assert.deepEqual(
-    view.reactions(root.op).map((r) => [r.emoji, r.count, r.people.map((p) => p.name), r.mine]),
+    view.reactions(root.op).reactions.map((r) => [r.emoji, r.count, r.people.map((p) => p.name), r.mine]),
     [
       ['👍', 2, ['Ana', 'Jose Garcia'], true],
       ['👀', looking.length, looking, joseLooks],
@@ -167,7 +172,7 @@ test('unread counts posts and replies by others after the position, in the log�
   const r1 = reply('r1', ana, T + 30, p1.op);
   const fold = foldChannel([p1, p2, p3, r1, react('rx', ana, T + 40, p2.op, '👍')], MEMBERS);
   assert.equal(unreadCount(fold, JOSE, null), 0, 'no position yet');
-  const start = newestPosition(fold);
+  const start = newestPosition(fold, Date.now());
   assert.equal(start.op, r1.op);
   assert.equal(unreadCount(fold, JOSE, start), 0);
   assert.equal(unreadCount(fold, JOSE, { op: p1.op, atMs: p1.atMs }), 2, "the agent's post and Ana's reply; Jose's own and the reaction never");
@@ -175,7 +180,7 @@ test('unread counts posts and replies by others after the position, in the log�
   const late = post('late', ana, T - 5, 'late');
   assert.equal(unreadCount(foldChannel([p1, p2, p3, r1, late], MEMBERS), JOSE, start), 0);
   // The channel was empty at the first look: everything since is new
-  assert.equal(unreadCount(fold, JOSE, newestPosition(foldChannel([], MEMBERS))), 3);
+  assert.equal(unreadCount(fold, JOSE, newestPosition(foldChannel([], MEMBERS), T)), 3);
   assert.equal(isAfter({ atMs: T, op: 'b' }, { atMs: T, op: 'a' }), true);
   assert.equal(isAfter({ atMs: T, op: 'a' }, { atMs: T, op: 'a' }), false);
 });
@@ -201,10 +206,14 @@ test('a reply rings the bell of whoever wrote in its thread by hand before it, a
   const fold = foldChannel([root, r0, r1, r2], MEMBERS);
   const thread = fold.threads[0];
   assert.ok(thread);
-  assert.equal(repliesToThreadOf(thread, thread.replies[2] ?? thread, JOSE), true, "Jose's reply came before Ana's");
-  assert.equal(repliesToThreadOf(thread, thread.replies[1] ?? thread, JOSE), false, 'nothing of his before his own');
-  assert.equal(repliesToThreadOf(thread, thread.replies[0] ?? thread, JOSE), false);
-  assert.equal(repliesToThreadOf(thread, thread.replies[2] ?? thread, ANA), true, 'the root is hers');
+  const [first, second, third] = thread.replies;
+  assert.ok(first && second && third);
+  const joses = repliesToMine(JOSE);
+  assert.equal(joses(thread, third), true, "Jose's reply came before Ana's");
+  assert.equal(joses(thread, second), false, 'nothing of his before his own');
+  assert.equal(joses(thread, first), false);
+  assert.equal(repliesToMine(ANA)(thread, third), true, 'the root is hers');
+  assert.equal(repliesToMine(null)(thread, third), false);
   const pattern = mentionPattern(mentionNames('Jose Garcia'));
   assert.ok(pattern);
   for (const yes of ['@Jose can you?', 'ping @jose garcia', '(@JOSE)']) assert.equal(pattern.test(yes), true, yes);
@@ -320,4 +329,95 @@ test('a deep chain of replies to replies resolves without recursion and in linea
   const fold = foldChannel(chain.reverse(), MEMBERS);
   assert.equal(fold.threads[0]?.replies.length, 20_000);
   assert.ok(performance.now() - start < 1000);
+});
+
+test('who wrote in a thread before each of its 10,000 new replies is found once, not once per reply', () => {
+  const root = post('root', ana, T, 'r');
+  const fold = foldChannel([root, ...Array.from({ length: 10_000 }, (_, i) => reply(`n${String(i)}`, ana, T + 1 + i, root.op))], MEMBERS);
+  const thread = fold.threads[0];
+  assert.ok(thread);
+  const start = performance.now();
+  const mine = repliesToMine(JOSE);
+  assert.equal(thread.replies.some((r) => mine(thread, r)), false);
+  const took = performance.now() - start;
+  console.log(`10,000 replies asked for: ${took.toFixed(1)} ms`);
+  // Asking the thread again for each reply took 5 s on a quiet machine
+  assert.ok(took < 500, `${took.toFixed(1)} ms`);
+});
+
+test('a post longer than Claudio writes is left out, as an oversized reply is', () => {
+  const fits = post('fits', ana, T, 'x'.repeat(CHANNEL_TEXT_MAX));
+  const long = post('long', ana, T + 1, 'x'.repeat(CHANNEL_TEXT_MAX + 1));
+  assert.deepEqual(foldChannel([fits, long], MEMBERS).nodes.map((n) => n.op), [fits.op]);
+});
+
+test('an entry whose clock is no time a Date holds is left out, and the rest of the channel reads', () => {
+  const root = post('root', ana, T, 'fine');
+  const never = 9e15;
+  const fold = foldChannel([root, post('p', ana, never, 'x'), reply('r', ana, never, root.op), react('x', ana, never, root.op, '👍'), post('nan', ana, Number.NaN, 'x')], MEMBERS);
+  assert.deepEqual(fold.nodes.map((n) => n.op), [root.op]);
+  assert.equal(fold.reactionOps.length, 0);
+  const item = { id: 'i1', createdMs: T, updatedMs: never, createdBy: ana, fields: { title: 'One', status: 'done' }, claims: [{ device: 'da', chat: null, atMs: never, ttlMs: 1 }], comments: [], conflicts: [] };
+  const entry = { id: 'm1', status: 'approved', required: 1, createdMs: T, fields: { kind: 'decision', title: 'D' }, approvals: [{ person: ANA, atMs: never, op: opId('a') }] };
+  const members = { ...MEMBERS, members: MEMBERS.members.map((m) => ({ ...m, addedMs: never })) };
+  const state = { items: [item], memory: [entry] } as unknown as Pick<MeshProjectState, 'items' | 'memory'>;
+  assert.deepEqual(channelEvents(state, members, fold), []);
+  assert.equal(isoTime(never), '1970-01-01T00:00:00.000Z', 'and the writer of a time never throws');
+  assert.equal(isHlc({ wall: never, counter: 0, node: 'da' }), false);
+});
+
+test('a post dated ahead moves the read position no further than this clock, and itself stays read', () => {
+  const now = T + 1000;
+  const early = post('early', ana, T, 'before');
+  const aheadA = post('ahead-a', ana, now + 300_000, 'ahead');
+  const aheadB = post('ahead-b', ana, now + 600_000, 'further ahead');
+  const fold = foldChannel([early, aheadA, aheadB], MEMBERS);
+  const node = fold.byOp.get(aheadB.op);
+  assert.ok(node);
+  const read = readUpTo(fold, node, null, now);
+  assert.equal(read.atMs, now);
+  assert.equal(unreadCount(fold, JOSE, read), 0, 'everything up to it was read, the other one ahead included');
+  // Someone writes a minute later, on an honest clock: its date is before the posts dated ahead
+  const next = post('next', ana, now + 60_000, 'new');
+  const later = foldChannel([early, aheadA, aheadB, next], MEMBERS);
+  assert.equal(unreadCount(later, JOSE, read), 1, 'the new post is not hidden');
+  const nextNode = later.byOp.get(next.op);
+  const aNode = later.byOp.get(aheadA.op);
+  assert.ok(nextNode && aNode);
+  const after = readUpTo(later, nextNode, read, now + 61_000);
+  assert.deepEqual([after.op, unreadCount(later, JOSE, after)], [next.op, 0], 'reading it leaves nothing unread');
+  assert.equal(unreadCount(later, JOSE, readUpTo(later, aNode, after, now + 62_000)), 0, 'nor does reading an older one again');
+  // Once their date passes, a later post covers them and nothing is kept one by one
+  const last = post('last', ana, now + 700_000, 'later still');
+  const end = foldChannel([early, aheadA, aheadB, next, last], MEMBERS);
+  const lastNode = end.byOp.get(last.op);
+  assert.ok(lastNode);
+  const settled = readUpTo(end, lastNode, after, now + 700_001);
+  assert.deepEqual([settled.atMs, settled.ahead?.size, unreadCount(end, JOSE, settled)], [now + 700_000, 0, 0]);
+  // The first look caps it too
+  assert.equal(newestPosition(fold, now).atMs, now);
+});
+
+test('a target shows at most twenty distinct emoji, this person’s own and those of most people first, and counts the rest', () => {
+  const root = post('root', ana, T, 'hi');
+  const flags = Array.from({ length: 26 }, (_, i) => String.fromCodePoint(0x1f466 + i)).filter((e) => isChannelEmoji(e)).slice(0, 24);
+  assert.equal(flags.length, 24);
+  const own = flags[23] ?? '';
+  const shared = flags[22] ?? '';
+  const fold = foldChannel([root, ...flags.map((e, i) => react(`e${String(i)}`, ana, T + 1 + i, root.op, e)), react('own', jose, T + 50, root.op, own), react('bea', { ...ana, person: BEA }, T + 51, root.op, shared)], MEMBERS);
+  const shown = new ChannelView(fold, { me: JOSE, members: MEMBERS, position: null, item: () => ({ itemId: null, key: null }) }).reactions(root.op);
+  assert.equal(shown.reactions.length, REACTIONS_MAX);
+  assert.equal(shown.reactionsOmitted, 4);
+  assert.deepEqual(shown.reactions.slice(-2).map((r) => [r.emoji, r.count, r.mine]), [[shared, 2, false], [own, 2, true]], 'in the order they first stood');
+});
+
+test('one author rings ten times in ten minutes, then once for the rest, and another author still rings', () => {
+  let now = 0;
+  const rings = new RingLimit(() => now);
+  assert.deepEqual(Array.from({ length: RINGS_MAX + 3 }, () => rings.take('ana')), [...Array.from({ length: RINGS_MAX }, () => 'each'), 'summary', 'none', 'none']);
+  assert.equal(rings.take('bea'), 'each');
+  now = RING_WINDOW_MS - 1;
+  assert.equal(rings.take('ana'), 'none');
+  now = RING_WINDOW_MS;
+  assert.equal(rings.take('ana'), 'each', 'the window passed');
 });

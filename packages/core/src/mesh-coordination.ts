@@ -50,9 +50,13 @@ import {
   isReservedText,
   namesOf,
   newestPosition,
-  repliesToThreadOf,
+  readUpTo,
+  repliesToMine,
+  RingLimit,
+  THREAD_REPLIES_MAX,
   unreadCount,
   type ChannelFold,
+  type ChannelNode,
   type ChannelPosition,
   ChatDirectory,
   CHATS_RENEW_MS,
@@ -61,6 +65,7 @@ import {
   DaemonTransport,
   DEFAULT_WAKE_POLICY,
   hlcIso,
+  isoTime,
   HybridClock,
   MAX_CHAT_TITLE,
   MAX_PEER_CHATS,
@@ -71,6 +76,7 @@ import {
   type ClaimLostNotice,
   type MeshSigner,
   type PeerChat,
+  type Ring,
   type WakeHost,
 } from './coordination/index.ts';
 import type { Db } from './db.ts';
@@ -298,7 +304,7 @@ function messageView(m: MeshProjectMessage, me: string, members: MeshProjectMemb
     by: authorOf(m.by, members),
     to: { person: m.to, name: members.members.find((p) => p.person === m.to)?.name ?? '' },
     agent: agentNameOf(m.agent),
-    at: new Date(m.atMs).toISOString(),
+    at: isoTime(m.atMs),
     text: m.text,
   };
 }
@@ -335,6 +341,8 @@ export class MeshCoordination {
   private readonly channelKnown = new Map<string, { nodes: Set<string>; reactions: Set<string> }>();
   /** Each read's channel folded once, whoever asks: the projection is a new object at every read */
   private readonly folds = new WeakMap<MeshProjectState, { members: MeshProjectMembers; fold: ChannelFold }>();
+  /** How often each member rang this person's bell lately, by project */
+  private readonly rings = new RingLimit();
   /** What each chat of this device posted lately, before a read shows it: the hourly bound counts them */
   private readonly chatPosts = new Map<string, Array<{ op: string; atMs: number }>>();
 
@@ -526,7 +534,10 @@ export class MeshCoordination {
     return { entries: entries.map((e) => e.entry()), nextCursor, unread: unreadCount(fold, me, position), lastSeen: position.op };
   }
 
-  /** `GET /projects/:id/sharing/channel/:op`: the thread of a post, or of a reply's root, its replies oldest first */
+  /**
+   * `GET /projects/:id/sharing/channel/:op`: the thread of a post, or of a reply's root, its newest
+   * {@link THREAD_REPLIES_MAX} replies oldest first, with how many older ones are left out
+   */
   async thread(projectId: string, op: string): Promise<SharedProjectChannelThread> {
     const meshProject = this.sharedProject(projectId);
     const read = await this.opts.shared.projectRead(projectId);
@@ -535,7 +546,7 @@ export class MeshCoordination {
     const thread = node ? fold.threadOf.get(node.root) : undefined;
     if (!thread) throw noSuchPost();
     const view = this.channelView(meshProject, read, fold, this.positionOf(this.opts.shared.person(), meshProject, fold));
-    return { root: view.post(thread), replies: thread.replies.map((r) => view.reply(r)) };
+    return view.thread(thread, THREAD_REPLIES_MAX);
   }
 
   /**
@@ -574,13 +585,14 @@ export class MeshCoordination {
     const me = this.opts.shared.person();
     const view = this.channelView(meshProject, read, fold, null);
     const stands = fold.reactions.get(op)?.get(emoji)?.some((m) => m.person === me) ?? false;
-    if (stands === on || !me) return { op: null, reactions: view.reactions(op) };
+    if (stands === on || !me) return { op: null, ...view.reactions(op) };
     const written = (await this.opts.shared.appendOps(projectId, [{ type: 'post', text: channelEnvelope({ kind: 'react', to: op, emoji, on }) }]))[0]?.op;
     if (!written) throw new SharedProjectError('the daemon wrote no reaction', 503, 'mesh-unavailable');
     await this.opts.shared.refresh(projectId).catch((error: unknown) => this.opts.log?.(`mesh coordination: ${errorMessage(error)}`));
     const after = this.opts.shared.lastRead(meshProject);
-    if (after?.state.channel.some((p) => p.op === written)) return { op: written, reactions: this.channelView(meshProject, after, this.foldOf(after), null).reactions(op) };
-    return { op: written, reactions: withReaction(view.reactions(op), emoji, on, view.person(me)) };
+    if (after?.state.channel.some((p) => p.op === written)) return { op: written, ...this.channelView(meshProject, after, this.foldOf(after), null).reactions(op) };
+    const shown = view.reactions(op);
+    return { op: written, ...shown, reactions: withReaction(shown.reactions, emoji, on, view.person(me)) };
   }
 
   /** `PUT /projects/:id/sharing/channel/seen`: this person read up to a post or a reply; the position never goes back */
@@ -594,7 +606,9 @@ export class MeshCoordination {
     const node = fold.byOp.get(op);
     if (!node) throw noSuchPost();
     const me = this.opts.shared.person();
-    const position = new ChannelReads(this.opts.db.connection).advance(me, meshProject, { op: node.op, atMs: node.atMs });
+    const reads = new ChannelReads(this.opts.db.connection);
+    const position = readUpTo(fold, node, reads.get(me, meshProject), Date.now());
+    reads.set(me, meshProject, position);
     return { lastSeen: position.op, unread: unreadCount(fold, me, position) };
   }
 
@@ -613,7 +627,7 @@ export class MeshCoordination {
     return {
       projectId,
       meshProject,
-      threads: newest.slice(0, limit).map((t) => ({ root: view.post(t), replies: t.replies.slice(-CHAT_REPLIES).map((r) => view.reply(r)) })),
+      threads: newest.slice(0, limit).map((t) => view.thread(t, CHAT_REPLIES)),
       more: newest.length > limit,
     };
   }
@@ -735,7 +749,7 @@ export class MeshCoordination {
       if (m.by.chat !== chatId || m.by.device !== running.self.device) continue;
       const id = m.toChat === null ? m.op : messageIdOf(m.op);
       if (listed.has(id)) continue;
-      out.push({ id, to: { person: m.to, name: nameOf(m.to) }, toChat: m.toChat, text: m.text, sentAt: new Date(m.atMs).toISOString(), ...where(m.to, true), atMs: m.atMs });
+      out.push({ id, to: { person: m.to, name: nameOf(m.to) }, toChat: m.toChat, text: m.text, sentAt: isoTime(m.atMs), ...where(m.to, true), atMs: m.atMs });
     }
     return out
       .sort((a, b) => b.atMs - a.atMs)
@@ -887,7 +901,7 @@ export class MeshCoordination {
   /** This person's read position in a channel; the first look puts it where the channel ends */
   private positionOf(me: string | null, meshProject: string, fold: ChannelFold): ChannelPosition {
     const reads = new ChannelReads(this.opts.db.connection);
-    return reads.get(me, meshProject) ?? reads.start(me, meshProject, newestPosition(fold));
+    return reads.get(me, meshProject) ?? reads.start(me, meshProject, newestPosition(fold, Date.now()));
   }
 
   private channelView(meshProject: string, read: { members: MeshProjectMembers }, fold: ChannelFold, position: ChannelPosition | null): ChannelView {
@@ -931,10 +945,11 @@ export class MeshCoordination {
   }
 
   /**
-   * What a read brought to the channel: each post and reply not seen before is told as `mesh.channel`,
-   * with whether it replies in a thread this person wrote in or mentions them, for the bell; reactions
-   * only as one event per read, for the screen. The first read of a project since Claudio started only
-   * learns what is there, as for the messages to a person.
+   * What a read brought to the channel, told as `mesh.channel`. What rings the bell (a reply in a thread
+   * this person wrote in, a mention) is told one by one, as far as {@link RingLimit} lets its author; the
+   * other posts and replies as one event, the newest of them, and the reactions as another, for the
+   * screens: a burst costs them one refresh, not one per post. The first read of a project since
+   * Claudio started only learns what is there, as for the messages to a person.
    */
   private channelIn(read: SharedProjectRead): void {
     if (!this.opts.emit) return;
@@ -944,17 +959,12 @@ export class MeshCoordination {
     if (!known) this.channelKnown.set(read.meshProject, seen);
     const me = this.opts.shared.person();
     const names = namesOf(read.members);
+    const inMyThread = repliesToMine(me);
     let mention: RegExp | null | undefined;
-    for (const node of fold.nodes) {
-      if (seen.nodes.has(node.op)) continue;
-      seen.nodes.add(node.op);
-      if (!known) continue;
+    const tell = (node: ChannelNode, ring: Ring | null, repliesToMyThread: boolean, mentionsMe: boolean) => {
       const reply = node.root !== node.op;
-      const other = byOther(node.by, me);
-      const thread = fold.threadOf.get(node.root);
-      if (mention === undefined) mention = mentionPattern(mentionNames(this.opts.mesh.status.identity?.personName));
       const name = names.person(node.by.person);
-      this.opts.emit({
+      this.opts.emit?.({
         type: 'mesh.channel',
         title: `${name || 'A member'}${node.by.chat ? "'s agent" : ''} ${reply ? 'replied in a thread' : 'posted'} in the channel of ${read.state.name}`,
         projectId: read.projectId,
@@ -963,11 +973,27 @@ export class MeshCoordination {
         op: node.op,
         root: node.root,
         from: { person: node.by.person, name, chat: node.by.chat },
-        repliesToMyThread: other && reply && thread !== undefined && repliesToThreadOf(thread, node, me),
-        mentionsMe: other && mention !== null && mention.test(node.text),
+        repliesToMyThread,
+        mentionsMe,
+        ...bellOf(ring),
         excerpt: node.text.slice(0, EXCERPT),
       });
+    };
+    let quiet: { node: ChannelNode; ring: Ring | null; repliesToMyThread: boolean; mentionsMe: boolean } | null = null;
+    for (const node of fold.nodes) {
+      if (seen.nodes.has(node.op)) continue;
+      seen.nodes.add(node.op);
+      if (!known) continue;
+      const other = byOther(node.by, me);
+      const thread = fold.threadOf.get(node.root);
+      if (mention === undefined) mention = mentionPattern(mentionNames(this.opts.mesh.status.identity?.personName));
+      const repliesToMyThread = other && node.root !== node.op && thread !== undefined && inMyThread(thread, node);
+      const mentionsMe = other && mention !== null && mention.test(node.text);
+      const ring = repliesToMyThread || mentionsMe ? this.rings.take(`channel|${read.meshProject}|${node.by.person}`) : null;
+      if (ring === 'each' || ring === 'summary') tell(node, ring, repliesToMyThread, mentionsMe);
+      else quiet = { node, ring, repliesToMyThread, mentionsMe };
     }
+    if (quiet) tell(quiet.node, quiet.ring, quiet.repliesToMyThread, quiet.mentionsMe);
     let reacted: ChannelFold['reactionOps'][number] | null = null;
     for (const r of fold.reactionOps) {
       if (seen.reactions.has(r.op)) continue;
@@ -991,9 +1017,11 @@ export class MeshCoordination {
   }
 
   /**
-   * The messages to or from this person without a chat in a read: each one not seen before is told as
-   * `mesh.message`, for *For you* and the bell. The first read of a project since Claudio started only
-   * learns what is there: a restart does not ring the bell for every message the log ever held.
+   * The messages to or from this person without a chat in a read, told as `mesh.message` for *For you*
+   * and the bell: each one to them, as far as {@link RingLimit} lets its author ring, and the rest of
+   * the read (their own, and those past the limit) as one event, the newest, for the screens. The first
+   * read of a project since Claudio started only learns what is there: a restart does not ring the bell
+   * for every message the log ever held.
    */
   private personMessagesIn(read: SharedProjectRead): void {
     const me = this.opts.shared.person();
@@ -1001,23 +1029,32 @@ export class MeshCoordination {
     const known = this.personMessages.get(read.meshProject);
     const seen = known ?? new Set<string>();
     if (!known) this.personMessages.set(read.meshProject, seen);
-    for (const m of read.state.messages) {
-      if (m.toChat !== null || (m.to !== me && m.by.person !== me) || seen.has(m.op)) continue;
-      seen.add(m.op);
-      if (!known) continue;
-      const from = read.members.members.find((p) => p.person === m.by.person);
-      this.opts.emit({
+    const names = namesOf(read.members);
+    const tell = (m: MeshProjectMessage, ring: Ring | null) => {
+      const name = names.person(m.by.person);
+      this.opts.emit?.({
         type: 'mesh.message',
-        title: m.to === me ? `${from?.name || 'A member'} wrote to you` : 'You wrote to a member',
+        title: m.to === me ? `${name || 'A member'} wrote to you` : 'You wrote to a member',
         projectId: read.projectId,
         meshProject: read.meshProject,
         direction: m.to === me ? 'in' : 'out',
         messageId: messageIdOf(m.op),
-        from: { person: m.by.person, name: from?.name ?? '' },
+        from: { person: m.by.person, name },
         agent: agentNameOf(m.agent),
+        ...bellOf(ring),
         excerpt: m.text.slice(0, EXCERPT),
       });
+    };
+    let quiet: { m: MeshProjectMessage; ring: Ring | null } | null = null;
+    for (const m of read.state.messages) {
+      if (m.toChat !== null || (m.to !== me && m.by.person !== me) || seen.has(m.op)) continue;
+      seen.add(m.op);
+      if (!known) continue;
+      const ring = m.to === me ? this.rings.take(`message|${read.meshProject}|${m.by.person}`) : null;
+      if (ring === 'each' || ring === 'summary') tell(m, ring);
+      else quiet = { m, ring };
     }
+    if (quiet) tell(quiet.m, quiet.ring);
   }
 
   /**
@@ -1307,6 +1344,11 @@ export class MeshCoordination {
       return {};
     }
   }
+}
+
+/** What an event says of the bell: nothing while each ring is its own */
+function bellOf(ring: Ring | null): { bell?: 'summary' | 'none' } {
+  return ring === 'summary' || ring === 'none' ? { bell: ring } : {};
 }
 
 function channelFilter(value: unknown): SharedProjectChannelFilter {

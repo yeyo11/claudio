@@ -354,3 +354,14 @@ test('the channel rings only for a reply in the own thread or a mention, never f
   assert.deepEqual(notificationsFor(channel('reply', false, false)), []);
   assert.deepEqual(notificationsFor(channel('reaction', true, true)), []);
 });
+
+test('a member past the ring limit rings once for all that follows, and then only refreshes the screens', () => {
+  const from = { person: 'a'.repeat(64), name: 'Ana' };
+  const message = (bell: 'summary' | 'none'): ClaudioEvent => ({ type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-1', from, agent: null, bell, excerpt: 'one more' });
+  const mention = (bell: 'summary' | 'none'): ClaudioEvent => ({ type: 'mesh.channel', ...base('c'), projectId: 'p1', meshProject: 'mp', kind: 'post', op: 'op-1', root: 'op-1', from: { ...from, chat: null }, repliesToMyThread: false, mentionsMe: true, bell, excerpt: 'one more' });
+  const many = only(notificationsFor(message('summary')));
+  assert.deepEqual([many.title, many.body], ['Ana is sending you many messages', '']);
+  const channel = only(notificationsFor(mention('summary')));
+  assert.deepEqual([channel.title, channel.body], ['Ana is writing a lot in the channel', '']);
+  assert.deepEqual([...notificationsFor(message('none')), ...notificationsFor(mention('none'))], []);
+});

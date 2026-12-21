@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-21T12:00:00Z
+updated_at: 2026-12-21T20:00:00Z
 tags:
     - mesh
     - agents
@@ -283,7 +283,9 @@ where what waits for them is:
   message that arrives with the first read after a start (sent while this device was off and synced
   before that read) is in For you without a bell. `notificationsFor` makes an `in` one a notification of
   the new kind `message` (priority high, so a toast and a push at the default level), which links to
-  `/tasks/for-you?message=<id>`.
+  `/tasks/for-you?message=<id>`. One author rings at most 10 times in 10 minutes per project, then once
+  for the rest, and what a read brings besides the rings is one event
+  ([mesh-channel.md](mesh-channel.md#the-bell-meshchannel)).
 - **The bell for the channel**: `mesh.channel` ([mesh-channel.md](mesh-channel.md#the-bell-meshchannel))
   becomes a notification of the same kind `message` only for a `reply` in a thread this person wrote
   in (`repliesToMyThread`, priority normal) or a post or reply that names them (`mentionsMe`, priority

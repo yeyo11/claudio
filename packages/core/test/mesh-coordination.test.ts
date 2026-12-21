@@ -688,3 +688,73 @@ test('this device says its open chats of each shared project to its members, and
     await r.close();
   }
 });
+
+test('a burst of posts tells the screens once, and one that rings does so ten times and then once for the rest', async () => {
+  const r = rig();
+  try {
+    r.read();
+    const op = (n: number) => n.toString(16).padStart(64, '0');
+    const posts = (from: number, count: number, text: string): MeshProjectPost[] => Array.from({ length: count }, (_, i) => ({ ...cpost('0', CT + from + i, text), op: op(from + i) }));
+    const quiet = posts(1, 500, 'nothing for you');
+    r.read([], 'member', quiet);
+    const told = () => r.events.flatMap((e) => (e.type === 'mesh.channel' ? [e] : []));
+    assert.deepEqual(told().map((e) => [e.op, e.bell]), [[op(500), undefined]], 'one event, the newest');
+    r.events.length = 0;
+    r.read([], 'member', [...quiet, ...posts(501, 50, 'hey @Jose')]);
+    assert.deepEqual(told().map((e) => e.bell), [...Array.from({ length: 10 }, () => undefined), 'summary', 'none'], 'ten rings, a summary, and one refresh for what is left');
+    r.events.length = 0;
+    r.read([], 'member', [...quiet, ...posts(501, 51, 'hey @Jose')]);
+    assert.deepEqual(told().map((e) => [e.op, e.bell]), [[op(551), 'none']], 'a later one still refreshes the screens');
+  } finally {
+    await r.close();
+  }
+});
+
+test('messages to this person ring by the same limit, and one with an impossible clock breaks no list', async () => {
+  const r = rig();
+  try {
+    r.read();
+    const sent = Array.from({ length: 30 }, (_, i): MeshProjectMessage => ({ ...message('0', ''), op: (i + 1).toString(16).padStart(64, '0'), toChat: null, atMs: i === 29 ? 9e15 : CT + i }));
+    r.read(sent);
+    const bells = r.events.flatMap((e) => (e.type === 'mesh.message' ? [e.bell] : []));
+    assert.deepEqual(bells, [...Array.from({ length: 10 }, () => undefined), 'summary', 'none']);
+    assert.equal((await r.coordination.messages('local-1')).messages.length, 30);
+    assert.equal(r.coordination.forYouMessages().some((m) => m.message.at.startsWith('1970')), true);
+  } finally {
+    await r.close();
+  }
+});
+
+test('a thread gives its newest 200 replies with the count of all, and an agent its last 20, each saying how many are left out', async () => {
+  const r = rig();
+  try {
+    const root = cpost('f', CT, 'root');
+    const replies = Array.from({ length: 250 }, (_, i): MeshProjectPost => ({ ...cpost('0', CT + 1 + i, channelEnvelope({ kind: 'reply', to: root.op, text: String(i) })), op: (i + 1).toString(16).padStart(64, '0') }));
+    r.read([], 'member', [root, ...replies]);
+    const thread = await r.coordination.thread('local-1', root.op);
+    assert.deepEqual([thread.replies.length, thread.omitted, thread.root.replies.count, thread.replies[0]?.text, thread.replies.at(-1)?.text], [200, 50, 250, '50', '249']);
+    const forAgent = (await r.coordination.chatChannel('c-in')).threads[0];
+    assert.deepEqual([forAgent?.replies.length, forAgent?.omitted], [20, 230]);
+    r.read([], 'member', [root, ...replies.slice(0, 2)]);
+    assert.equal('omitted' in (await r.coordination.thread('local-1', root.op)), false, 'absent when none is left out');
+  } finally {
+    await r.close();
+  }
+});
+
+test('what was read ahead of this clock is kept with the position, across a restart of the reader', async () => {
+  const r = rig();
+  try {
+    const now = Date.now();
+    const old = cpost('1', now - 1000, 'old');
+    r.read([], 'member', [old]);
+    await r.coordination.channel('local-1');
+    const ahead = cpost('2', now + 500_000, 'dated ahead');
+    r.read([], 'member', [old, ahead]);
+    assert.deepEqual(await r.coordination.seen('local-1', { op: ahead.op }), { lastSeen: ahead.op, unread: 0 });
+    r.read([], 'member', [old, ahead, cpost('3', now + 60_000, 'written after')]);
+    assert.equal((await r.coordination.channel('local-1')).unread, 1);
+  } finally {
+    await r.close();
+  }
+});

@@ -341,7 +341,9 @@
     "meshMessage": "{{name}} te ha escrito",
     "meshMessageAgent": "El agente {{agent}} de {{name}} te ha escrito",
     "meshChannelReply": "{{name}} ha respondido en un hilo tuyo",
-    "meshChannelMention": "{{name}} te ha mencionado en el canal"
+    "meshChannelMention": "{{name}} te ha mencionado en el canal",
+    "meshMessageMany": "{{name}} te está enviando muchos mensajes",
+    "meshChannelMany": "{{name}} está escribiendo mucho en el canal"
   },
   "projectExport": {
     "title": "Exportar {{name}}",

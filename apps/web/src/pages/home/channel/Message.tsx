@@ -37,7 +37,7 @@ function Time({ at }: { at: string }) {
   );
 }
 
-export function Reactions({ op, reactions }: { op: string; reactions: readonly SharedProjectChannelReaction[] }) {
+export function Reactions({ op, reactions, omitted = 0 }: { op: string; reactions: readonly SharedProjectChannelReaction[]; omitted?: number }) {
   const { t } = useTranslation('channel');
   const scope = useChannelScope();
   if (reactions.length === 0) return null;
@@ -69,6 +69,11 @@ export function Reactions({ op, reactions }: { op: string; reactions: readonly S
           </span>
         );
       })}
+      {omitted > 0 && (
+        <span className="ch-react" role="img" aria-label={t('reaction.omitted', { count: omitted, n: formatNumber(omitted) })}>
+          <span className="pill tnum">+{formatNumber(omitted)}</span>
+        </span>
+      )}
       {scope.writes && !scope.touch && (
         <PickerPopover
           purpose="react"
@@ -157,6 +162,8 @@ export interface MessageData {
   at: string;
   text: string;
   reactions: readonly SharedProjectChannelReaction[];
+  /** Distinct emoji left out of `reactions` */
+  reactionsOmitted?: number;
   replies?: SharedProjectChannelReplies;
 }
 
@@ -203,7 +210,7 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
         <div className="ch-text rich md">
           <Markdown text={data.text} inline={scope.inline} />
         </div>
-        <Reactions op={data.op} reactions={data.reactions} />
+        <Reactions op={data.op} reactions={data.reactions} omitted={data.reactionsOmitted} />
         {data.replies && !inThread && <ThreadLink root={data.root} replies={data.replies} />}
         {chat && (
           <Link to={chat} className="ch-chatlink">

@@ -50,7 +50,8 @@ and leaves out what does not hold together. Nothing here throws on a member's te
   that is not an op id (64 lowercase hexadecimal characters), an empty reply or one over 32 KiB, an
   envelope over 64 KiB, and any other text that starts with `claudio:` (the tracker-sync records,
   which feed the tracker event below, and a later version's marks). A post from a client that typed
-  `claudio:` by hand is left out too.
+  `claudio:` by hand is left out too. So are a plain post over 32 KiB, which the daemon takes and Claudio
+  never writes, and anything whose clock is no time a `Date` can hold.
 - **The author is the op's**: the person, device and chat the daemon verified. An envelope that names
   someone is malformed (an extra key), and nothing in the text is believed but its shape.
 - **Replies**: a reply whose `to` is not in the log yet is held back, and shows once its target
@@ -61,6 +62,8 @@ and leaves out what does not hold together. Nothing here throws on a member's te
   devices count as one. A reaction tagged with a chat (an agent's) is ignored. `emoji` is one emoji of
   the Unicode list of recommended emoji (`\p{RGI_Emoji}`: a keycap, a flag, a skin tone, a family), at
   most 32 bytes; `❤` without its presentation selector is not one, `❤️` is.
+- **Emoji shown**: at most 20 distinct ones per post or reply (`REACTIONS_MAX`), this person's own
+  always among them and then those most people set; `reactionsOmitted` counts the rest.
 - **Order**: the log's, by the hybrid clock's milliseconds and then the op id. A late post with an old
   clock lands where its clock puts it.
 
@@ -115,6 +118,11 @@ disagree, each counting from what was read on it.
   the channel ends, so it marks nothing as new. When the channel was empty then, everything that
   arrives after counts.
 - `PUT …/channel/seen` with `{ op }` (a post or a reply) moves it forward only, in the log's order.
+- The position's clock never passes this device's. A post may be dated up to ten minutes ahead (what the
+  daemon takes), and a position at its date would hide what others write until then. So the position stops
+  at the local clock, and the ops read past it are kept with it, one by one (the `ahead` column, the
+  newest 500 at most), until a later position covers them: the post dated ahead stays read, and the ones
+  written after it count.
 - `unread` counts the posts and replies after the position written by anyone but this person's own
   hand: another person, or an agent (theirs included). Reactions and events never count.
 - A post's `replies.unread` is how many of its replies are in that count, so the stream says where an
@@ -126,8 +134,9 @@ disagree, each counting from what was read on it.
 
 ## The bell: `mesh.channel`
 
-At each read of a projection, each post or reply not seen before is told as `mesh.channel` (`kind`
-`post` or `reply`) with the project, the op, its root, the author (`from`, with `chat` for an agent),
+At each read of a projection, each new post or reply that rings is told as `mesh.channel` (`kind`
+`post` or `reply`), and all the other new ones of that read as one more, the newest of them, so a burst
+refreshes the screens once. An event has the project, the op, its root, the author (`from`, with `chat` for an agent),
 an `excerpt` of 280 characters and two flags for the bell:
 
 - `repliesToMyThread`: a reply in a thread whose root, or a reply before it, this person wrote by hand;
@@ -135,14 +144,24 @@ an `excerpt` of 280 characters and two flags for the bell:
   *For you* (`mentionNames` and `mentionPattern` in `packages/core/src/for-you.ts`: their name or its
   first word, as a whole word, in any case).
 
-Both are false for what this person wrote by hand. New reactions are told once per read (`kind`
+Both are false for what this person wrote by hand. One author (a person, their agents included) rings at
+most **10 times in 10 minutes** in each project (`packages/core/src/coordination/ring-limit.ts`): the
+next one is a single summary (`bell: 'summary'`), and until the ten minutes pass the rest only refresh
+the screens (`bell: 'none'`, one event per read). `mesh.message` has the same limit, counted apart. New reactions are told once per read (`kind`
 `reaction`, empty excerpt) so a screen can refresh; they never ring. As with `mesh.message`, the
 first read of each project after Claudio starts only learns what is there. Like every `mesh.*` event
 it reaches only the owner's stream.
 
 `notificationsFor` makes a `message` notification of a `post` or `reply` with either flag, and links to
 `/?project=<id>&view=channel&post=<op>`: the project's page on the Canal tab (`view=channel`), which
-scrolls to the post (`post`) and opens its thread when it is a reply.
+opens the thread that holds the post or the reply (`post`), brings it into view and then keeps only
+`thread` in the address.
+
+## A thread
+
+`GET …/channel/:op` answers the newest 200 replies (`THREAD_REPLIES_MAX`), oldest first. The root's
+`replies.count` is always the real count, and `omitted` says how many older ones are left out (absent
+when none is).
 
 ## Reading for an agent
 
@@ -162,6 +181,24 @@ microseconds, so the answer for each string is remembered (up to 4,096 strings);
 same read took about 155 ms. A forger who writes thousands of distinct emoji-like strings costs those
 tests again, a few microseconds each. Each read's fold is kept beside that read's projection object,
 so the event pass and the routes share it.
+
+## What a hostile member cannot do
+
+A member may write anything the daemon takes, with a client of their own. Each device holds what it
+reads to these limits, so one member cannot take the channel from the others:
+
+| A member cannot | Because |
+| --- | --- |
+| stop the channel from loading | an entry that does not hold together, is too long or has an impossible clock is left out alone; a time that reaches a view is always written, never thrown |
+| freeze the core or a screen | the fold, the search for who wrote in a thread and the links in a text take time in proportion to their size; a thread gives its newest 200 replies |
+| ring without end | 10 rings per author and project in 10 minutes, then one summary |
+| hide others' posts from the unread count | the read position stops at this device's clock |
+| crowd out others' reactions | 20 distinct emoji per message, this person's own first and then the most used |
+| write as someone else | the author is the signed op's, never the text's |
+| slip text past an agent's reader | at signs, line and paragraph separators, controls and format characters (zero width, bidi, tags) reach it as JSON escapes, by the same function as the messages between agents (`escapeThirdParty` in `packages/shared/src/third-party.ts`), and the answer's 24,000 characters are measured with them |
+
+What stays possible: writing many posts (each is an op for ever, and the owner can remove the member),
+and saying false things, which is why the text is always shown and handed over as its author's words.
 
 ## Members on an older Claudio
 

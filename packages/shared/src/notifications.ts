@@ -95,6 +95,9 @@ export interface NotificationText {
   meshChannelReply?(name: string): string;
   /** A channel post or reply names the person with `@`; optional for the same reason */
   meshChannelMention?(name: string): string;
+  /** A member past the ring limit: one line for everything more they write in the next minutes */
+  meshMessageMany?(name: string): string;
+  meshChannelMany?(name: string): string;
   /**
    * A sentence the server wrote, by its stable code. A client with translations says it in the
    * person's language; without them the server's own English is already the sentence.
@@ -107,6 +110,8 @@ const meshMessageAgentEnglish = (name: string, agent: string): string => `${name
 
 const meshChannelReplyEnglish = (name: string): string => `${name} replied in a thread of yours`;
 const meshChannelMentionEnglish = (name: string): string => `${name} mentioned you in the channel`;
+const meshMessageManyEnglish = (name: string): string => `${name} is sending you many messages`;
+const meshChannelManyEnglish = (name: string): string => `${name} is writing a lot in the channel`;
 
 const limitWaitingBodyEnglish = (resetsAt: string | null): string =>
   resetsAt ? `It goes on when the limit resets, at ${resetsAt.slice(0, 16).replace('T', ' ')} UTC.` : 'It goes on when the limit resets; no reset time is known.';
@@ -174,6 +179,8 @@ export const englishNotificationText: NotificationText = {
   meshMessageAgent: meshMessageAgentEnglish,
   meshChannelReply: meshChannelReplyEnglish,
   meshChannelMention: meshChannelMentionEnglish,
+  meshMessageMany: meshMessageManyEnglish,
+  meshChannelMany: meshChannelManyEnglish,
   serverText: (_code, _params, fallback) => fallback,
 };
 
@@ -525,8 +532,9 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
 
     case 'mesh.message': {
       // What the person wrote is theirs to know already; only a message to them is news
-      if (event.direction !== 'in') return [];
+      if (event.direction !== 'in' || event.bell === 'none') return [];
       const name = event.from.name || event.from.person.slice(0, 8);
+      const many = event.bell === 'summary';
       return [
         draft(event, {
           key: `mesh-message:${event.messageId}`,
@@ -535,8 +543,12 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
           // Someone waits for an answer: it reaches the person at the default level, as an agent's notification does
           priority: 'high',
           tone: 'info',
-          title: event.agent ? (text.meshMessageAgent ?? meshMessageAgentEnglish)(name, event.agent) : (text.meshMessage ?? meshMessageEnglish)(name),
-          body: event.excerpt,
+          title: many
+            ? (text.meshMessageMany ?? meshMessageManyEnglish)(name)
+            : event.agent
+              ? (text.meshMessageAgent ?? meshMessageAgentEnglish)(name, event.agent)
+              : (text.meshMessage ?? meshMessageEnglish)(name),
+          body: many ? '' : event.excerpt,
           href: forYouMessageHref(event.messageId),
         }),
       ];
@@ -546,8 +558,9 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
       // Other posts only move the tab's unread count; the bell is for what is addressed to the person
       // (docs/mesh-channel.md). Both flags are false for what they wrote by hand, so an own post never
       // rings, and a reaction is told so a screen can refresh, never to ring.
-      if (event.kind === 'reaction' || !(event.repliesToMyThread || event.mentionsMe)) return [];
+      if (event.kind === 'reaction' || event.bell === 'none' || !(event.repliesToMyThread || event.mentionsMe)) return [];
       const name = event.from.name || event.from.person.slice(0, 8);
+      const many = event.bell === 'summary';
       return [
         draft(event, {
           key: `mesh-channel:${event.op}`,
@@ -556,8 +569,12 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
           // A mention asks for the person; a reply in their thread is worth knowing
           priority: event.mentionsMe ? 'high' : 'normal',
           tone: 'info',
-          title: event.mentionsMe ? (text.meshChannelMention ?? meshChannelMentionEnglish)(name) : (text.meshChannelReply ?? meshChannelReplyEnglish)(name),
-          body: event.excerpt,
+          title: many
+            ? (text.meshChannelMany ?? meshChannelManyEnglish)(name)
+            : event.mentionsMe
+              ? (text.meshChannelMention ?? meshChannelMentionEnglish)(name)
+              : (text.meshChannelReply ?? meshChannelReplyEnglish)(name),
+          body: many ? '' : event.excerpt,
           href: channelPostHref(event.projectId, event.op),
         }),
       ];

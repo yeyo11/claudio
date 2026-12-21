@@ -2076,6 +2076,10 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      seen_at      TEXT NOT NULL,
      PRIMARY KEY (person, mesh_project)
    );`,
+  // The ops this person read whose clock was ahead of this device's: `at_ms` stops at the local clock, so
+  // a post dated ahead hides nothing written after it, and these are how what was read stays read
+  // (docs/mesh-channel.md#unread). A bounded JSON list, written whole with its row.
+  `ALTER TABLE channel_reads ADD COLUMN ahead TEXT NOT NULL DEFAULT '[]';`,
 ];
 
 /**

@@ -36,6 +36,8 @@
     "pill": "{{emoji}} {{n}}: {{names}}",
     "pillMine": "{{emoji}} {{n}}: {{names}}; remove yours",
     "pillAdd": "{{emoji}} {{n}}: {{names}}; add yours",
+    "omitted_one": "{{n}} more reaction",
+    "omitted_other": "{{n}} more reactions",
     "picker": "Reactions",
     "with": "React with {{emoji}}",
     "more": "More reactions",
@@ -78,7 +80,9 @@
     "close": "Close the thread",
     "back": "Channel",
     "none": "No replies yet.",
-    "loadFailed": "The thread could not be read."
+    "loadFailed": "The thread could not be read.",
+    "omitted_one": "{{n}} older reply is not shown",
+    "omitted_other": "{{n}} older replies are not shown"
   },
   "sheet": {
     "title": "Message from {{name}}"

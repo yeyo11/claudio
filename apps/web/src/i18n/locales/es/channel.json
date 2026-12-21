@@ -36,6 +36,8 @@
     "pill": "{{emoji}} {{n}}: {{names}}",
     "pillMine": "{{emoji}} {{n}}: {{names}}; quitar la tuya",
     "pillAdd": "{{emoji}} {{n}}: {{names}}; añadir la tuya",
+    "omitted_one": "{{n}} reacción más",
+    "omitted_other": "{{n}} reacciones más",
     "picker": "Reacciones",
     "with": "Reaccionar con {{emoji}}",
     "more": "Más reacciones",
@@ -78,7 +80,9 @@
     "close": "Cerrar el hilo",
     "back": "Canal",
     "none": "Aún no hay respuestas.",
-    "loadFailed": "No se ha podido leer el hilo."
+    "loadFailed": "No se ha podido leer el hilo.",
+    "omitted_one": "{{n}} respuesta anterior no se muestra",
+    "omitted_other": "{{n}} respuestas anteriores no se muestran"
   },
   "sheet": {
     "title": "Mensaje de {{name}}"

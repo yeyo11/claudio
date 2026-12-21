@@ -99,7 +99,12 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await herPage.waitFor(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`, { label: 'the bell counts the reply', timeout: 30_000 });
   await herPage.click('.bell', undefined, 300);
   await herPage.waitFor(`return document.querySelector('.notif-panel')?.innerText.includes('Yeyo replied in a thread of yours') ?? false`, { label: 'the bell tells Ana of the reply' });
-  await herPage.key('Escape');
+  // The notification leads to the reply itself, in its thread
+  await herPage.click('.notif-panel .notif-item', 'Yeyo replied in a thread of yours', 500);
+  await herPage.waitFor(`return [...document.querySelectorAll('[data-testid=channel-thread] [data-testid=channel-message]')].some((m) => m.innerText.includes(${JSON.stringify(REPLY)}))`, { label: 'the reply the bell leads to', timeout: 30_000 });
+  const address = await herPage.eval(`return location.search`);
+  check(address.includes(`thread=${root}`) && !address.includes('post='), `the address keeps the thread only (${address})`);
+  await herPage.goto(`/?project=${hers}`, 500);
   await his.shot('mesh-channel-thread');
   // Ana's post was in no thread of his, and the reply is his own
   check(!(await his.eval(`return (document.querySelector('.bell')?.getAttribute('aria-label') ?? '').includes('unread')`)), 'neither her post nor his own reply rings his bell');

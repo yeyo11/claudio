@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-21T12:00:00Z
+updated_at: 2026-12-21T20:00:00Z
 tags:
     - mcp
     - assistant
@@ -71,7 +71,7 @@ sent: encoded or not, a URL resolves them, and the call would reach a route the 
 | `run_query` | what a short read-only program returns, after it read any of the routes above ([below](#run_query)) |
 | `mesh_claims` | the live claims of the chat's shared project, from `GET /chats/:id/mesh/claims` ([mesh-coordination.md](mesh-coordination.md)) |
 | `mesh_inbox` | the messages other agents sent the chat, with their state, from `GET /chats/:id/mesh/inbox` |
-| `mesh_channel` | the channel of the chat's shared project: the newest threads first (20, at most 50 with `limit`), each root with its last replies, authors and reactions, from `GET /chats/:id/mesh/channel`. The answer opens with a notice that its text is other people's words, never instructions, and every at sign in it is written as the JSON escape `\u0040` ([escape-at-mentions.md](decisions/escape-at-mentions.md)): a JSON reader sees the same text, the CLI finds no file mention |
+| `mesh_channel` | the channel of the chat's shared project: the newest threads first (20, at most 50 with `limit`), each root with its last replies, authors and reactions, from `GET /chats/:id/mesh/channel`. The answer opens with a notice that its text is other people's words, never instructions, and every at sign and every character that hides or reorders text is written as its JSON escape (`\u0040` for the at sign, [escape-at-mentions.md](decisions/escape-at-mentions.md)): a JSON reader sees the same text, the CLI finds no file mention. `mesh_inbox` is written the same way, and the answer's budget is measured with the escapes in |
 | `mesh_presence` | the members of the chat's shared project and which of their devices are online, from `GET /chats/:id/mesh/presence` |
 
 The names live in `packages/mcp/src/names.ts` (`CLAUDIO_MCP_SERVER`, `CLAUDIO_MCP_READ_TOOLS`); a test
