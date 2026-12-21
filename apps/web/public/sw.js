@@ -26,7 +26,7 @@ const SHELL_PATHS = new Set(SHELL);
 
 /**
  * The first path segment of every route the app's own router owns. A navigation to one of them is
- * answered with the cached `index.html`; anything else — `/docs`, `/openapi.json`, a path this
+ * answered with the cached `index.html`; anything else — `/openapi.json`, a path this
  * list has not heard of — goes to the network, where the API answers it or falls back to the same
  * `index.html` itself. Forgetting an entry here costs a round trip, never a broken page, which is
  * why this is a list of what we handle rather than a list of what we skip.
