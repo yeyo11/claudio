@@ -500,7 +500,19 @@ export type ContentBlock =
   | { type: 'image'; mediaType: string; name?: string; uploadId?: string }
   | { type: 'document'; mediaType: string; name?: string; uploadId?: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; toolUseId: string; content: string; isError: boolean; detail?: ToolResultDetail };
+  | { type: 'tool_result'; toolUseId: string; content: string; isError: boolean; detail?: ToolResultDetail; media?: ToolResultMedia[] };
+
+/**
+ * An image or a document a tool gave back beside its text (a `Read` of a screenshot or a PDF, an MCP
+ * server's image): what it is and where it sits, never its bytes. `GET /chats/:id/media/:toolUseId/:index`
+ * serves them.
+ */
+export interface ToolResultMedia {
+  /** Its place among the items of the result's content, which is how the route names it */
+  index: number;
+  mediaType: string;
+  sizeBytes: number;
+}
 
 /**
  * What the CLI recorded beside a tool result (`tool_use_result` on its stream, `toolUseResult` in

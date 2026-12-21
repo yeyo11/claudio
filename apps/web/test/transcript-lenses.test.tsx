@@ -11,6 +11,7 @@ import { ChatUiProvider, type ChatUiConfig } from '@claudio/chat-ui/lib/context'
 import type { StepCall } from '@claudio/chat-ui/lib/chat-steps';
 import { RawBody, ToolBody } from '@claudio/chat-ui/components/ToolBody';
 import { EntryView } from '@claudio/chat-ui/components/Transcript';
+import { StepMedia, ToolMediaSource } from '@claudio/chat-ui/components/ToolMedia';
 import { ToastProvider } from '@claudio/ui/components/Toast';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { setLanguage } from '../src/i18n';
@@ -189,4 +190,42 @@ test("a result carrying Claude Code's provenance marker shows its note above, an
   assert.match(html, /class="agent-msg-note"/);
   // The terminal is literal: what the tool printed stays as it printed it
   assert.match(html, /<pre class="call-term"[^>]*>&lt;artifact-content-authored-by-others\/&gt;/);
+});
+
+// ---------- images and PDFs a tool gave back ----------
+
+const withMedia = (name: string, input: unknown, content: string, media: { index: number; mediaType: string; sizeBytes: number }[]): StepCall => ({ kind: 'call', id: `toolu_${name}`, name, input, result: { content, isError: false, media } });
+const drawn = (one: StepCall, lang: 'en' | 'es' = 'en') =>
+  render(
+    <ToolMediaSource value={(id, index) => `/media/${id}/${index}`}>
+      <StepMedia parts={[one]}>
+        <ToolBody call={one} running={false} />
+      </StepMedia>
+    </ToolMediaSource>,
+    lang,
+  );
+
+test('a Read of an image shows the image, named by its file, and no tag or empty text', () => {
+  const html = drawn(withMedia('Read', { file_path: '/work/shots/home.png' }, '', [{ index: 0, mediaType: 'image/png', sizeBytes: 2048 }]));
+  assert.match(html, /<button[^>]*class="attachment-thumb"[^>]*><img src="\/media\/toolu_Read\/0" alt="home\.png" loading="lazy"/);
+  assert.doesNotMatch(html, /\[image\]|empty/);
+  assert.deepEqual(labels(html), ['Result']);
+});
+
+test('a PDF is a chip with its size that opens, with the text that came with it under it', () => {
+  const html = drawn(withMedia('Read', { file_path: '/work/doc.pdf' }, 'PDF file read: /work/doc.pdf (2 KB)', [{ index: 1, mediaType: 'application/pdf', sizeBytes: 2048 }]));
+  assert.match(html, /<button[^>]*class="attachment-chip"[^>]*>.*doc\.pdf<\/span>/);
+  assert.match(html, /PDF file read/);
+});
+
+test("an MCP server's images are numbered, and its input stays above them", () => {
+  const html = drawn(withMedia('mcp__playwright__browser_take_screenshot', { fullPage: true }, 'Screenshot taken', [{ index: 1, mediaType: 'image/png', sizeBytes: 1 }, { index: 2, mediaType: 'image/png', sizeBytes: 1 }]), 'es');
+  assert.deepEqual(labels(html), ['Llamada', 'Resultado']);
+  assert.match(html, /alt="Imagen \(1\)".*alt="Imagen \(2\)"/);
+});
+
+test('a picture the server does not hand over is named and said not to be shown', () => {
+  const html = drawn(withMedia('Read', { file_path: '/work/logo.svg' }, '', [{ index: 0, mediaType: 'image/svg+xml', sizeBytes: 2048 }]));
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /logo\.svg.*can&#x27;t be shown here/);
 });

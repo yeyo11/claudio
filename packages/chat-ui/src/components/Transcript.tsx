@@ -15,7 +15,7 @@ import { toolKindLabel } from '../lib/wire-words';
 import { editChips } from '../lib/edit-chips';
 import { holdsGuardBlock, readGuardResult, readNotices, type Notice, type NoticeKind } from '../lib/chat-notice';
 import { justStreamed, streamedHeight } from '../lib/chat-stream';
-import { callCount, callHint, isDelegation, rowOf, stepDuration, stepTools, transcriptRows, type StepCall, type StepPart, type TranscriptRow } from '../lib/chat-steps';
+import { callCount, callHint, isDelegation, resultOf, rowOf, stepDuration, stepTools, transcriptRows, type StepCall, type StepPart, type TranscriptRow } from '../lib/chat-steps';
 import { formatDuration, formatClock, formatDateTime, formatHour, truncate } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { CompactionDivider, type CompactionActions } from './CompactionDivider';
@@ -25,6 +25,7 @@ import { AttachedFiles, MediaBlock, splitAttached } from './Attachments';
 import { splitContinued } from '../lib/continued-note';
 import { RiskTag, useToolRisk } from './RiskTag';
 import { ToolBody } from './ToolBody';
+import { StepMedia, ToolMediaSource, type ToolMediaUrl } from './ToolMedia';
 import { Collapsible } from '@claudio/ui/components/controls/Collapsible';
 import type { MenuEntry } from '@claudio/ui/components/controls/Menu';
 import { MoreActions } from '@claudio/ui/components/controls/MoreActions';
@@ -117,8 +118,19 @@ function Block({ block, role, streaming = false }: { block: ContentBlock; role: 
     case 'tool_use':
       return <CallRow call={{ kind: 'call', id: block.id, name: block.name, input: block.input, result: null }} settled />;
     case 'tool_result':
-      return <CallRow call={{ kind: 'call', id: block.toolUseId, name: null, input: null, result: { content: block.content, isError: block.isError, ...(block.detail ? { detail: block.detail } : {}) } }} settled />;
+      return <LoneResult block={block} />;
   }
+}
+
+/** A result whose call is on a page not read yet: a row of its own, with a viewer of its own. */
+function LoneResult({ block }: { block: Extract<ContentBlock, { type: 'tool_result' }> }) {
+  const call = useMemo<StepCall>(() => ({ kind: 'call', id: block.toolUseId, name: null, input: null, result: resultOf(block) }), [block]);
+  const parts = useMemo(() => [call], [call]);
+  return (
+    <StepMedia parts={parts}>
+      <CallRow call={call} settled />
+    </StepMedia>
+  );
 }
 
 /**
@@ -549,7 +561,7 @@ function CallRow({ call, settled, subagents }: { call: StepCall; settled: boolea
   const { cwd } = useRiskContext();
   const directory = useAgentDirectory();
   const mesh = useMeshDirectory();
-  const hint = agentToolHint(call, directory, t, mesh) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || t('transcript.empty') });
+  const hint = agentToolHint(call, directory, t, mesh) ?? (call.name ? toolHint(call.name, call.input, cwd, callHint) : { text: truncate(readHarnessNotes(call.result?.content ?? '').body.replace(/\s+/g, ' '), 110) || (call.result?.media ? t('transcript.call.files', { count: call.result.media.length }) : t('transcript.empty')) });
   const hintId = useId();
   const hintText = hint.items !== undefined ? t('transcript.call.items', { count: hint.items }) : hint.findings !== undefined ? t('transcript.call.findingsCount', { count: hint.findings }) : hint.text;
   // Scored from the input, so a call still waiting for its result already shows it
@@ -675,6 +687,7 @@ export const StepView = memo(function StepView({
   const duration = stepDuration(row);
   const tools = stepTools(row.parts);
   return (
+    <StepMedia parts={row.parts}>
     <article className={`msg msg-step ${row.isSidechain ? 'msg-sidechain' : ''} ${current ? 'is-current' : ''} ${fresh ? 'is-fresh' : ''}`.trimEnd()}>
       <span className="avatar-gap" aria-hidden />
       <div className="msg-body">
@@ -713,6 +726,7 @@ export const StepView = memo(function StepView({
         <SentMessages row={row} />
       </div>
     </article>
+    </StepMedia>
   );
 });
 
@@ -825,6 +839,7 @@ export function Transcript({
   agents,
   relays,
   scheduleEvents,
+  mediaUrl,
   readOnly = false,
 }: {
   entries: TranscriptEntry[];
@@ -862,6 +877,8 @@ export function Transcript({
   relays?: SentToAgent[];
   /** The turns the agent scheduled that fired or were dropped, which no line of the transcript says: a row each, at its time */
   scheduleEvents?: ChatScheduleEvent[];
+  /** Where the images and PDFs its tools gave back are served from; stable across renders. Left out, they are named and not shown */
+  mediaUrl?: ToolMediaUrl;
 }) {
   if (readOnly) {
     messages = undefined;
@@ -903,6 +920,7 @@ export function Transcript({
   }, [agents, subagentList, openSubagent]);
   return (
     <AgentDirectoryScope value={directory}>
+    <ToolMediaSource value={mediaUrl ?? null}>
     <VirtualList className="transcript" items={listed} itemKey={(row) => row.key} pinToBottom={pinToBottom} endRef={endRef} onReachTop={onReachTop} focus={focused} estimate={estimateRow} sizeHint={sizeHint}>
       {(row) =>
         row.kind === 'relay' ? (
@@ -933,6 +951,7 @@ export function Transcript({
         )
       }
     </VirtualList>
+    </ToolMediaSource>
     </AgentDirectoryScope>
   );
 }

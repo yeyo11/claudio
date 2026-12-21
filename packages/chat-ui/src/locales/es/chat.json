@@ -473,6 +473,8 @@
       "lens": "Legible",
       "showAll_one": "Mostrar la línea",
       "showAll_other": "Mostrar las {{count}} líneas",
+      "files_one": "{{count}} archivo",
+      "files_other": "{{count}} archivos",
       "errors": "Errores",
       "stderr": "Salida de error",
       "cwdReset": "La shell volvió a <path/>",
@@ -753,7 +755,9 @@
     "attachHint": "Adjunta archivos, o suéltalos o pégalos aquí. Las imágenes y los PDF los ve {{agent}}; el resto lo lee del disco.",
     "attach": "Adjuntar",
     "uploading": "Subiendo",
-    "remove": "Quitar {{name}}"
+    "remove": "Quitar {{name}}",
+    "failed": "No se puede cargar esta imagen",
+    "notShown": "no se puede mostrar aquí"
   },
   "viewer": {
     "close": "Cerrar",
@@ -762,7 +766,8 @@
     "previous": "Archivo anterior",
     "next": "Archivo siguiente",
     "count": "{{n}} de {{total}}",
-    "noPreview": "Este archivo solo puede descargarse"
+    "noPreview": "Este archivo solo puede descargarse",
+    "failed": "No se puede cargar este archivo"
   },
   "slashMenu": {
     "label": "Comandos",

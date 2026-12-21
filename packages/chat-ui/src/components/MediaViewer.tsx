@@ -7,11 +7,12 @@
  * the tab and the download are still offered, for when that is what was wanted.
  */
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { formatBytes } from '@claudio/ui/lib/format';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
+import { Loading } from '@claudio/ui/components/ui';
 
 export interface MediaItem {
   name: string;
@@ -27,10 +28,55 @@ const isPdf = (type: string) => type === 'application/pdf';
 /** Whether this file has anything to show beyond its name: what makes a thumbnail worth pressing. */
 export const isViewable = (type: string): boolean => isImage(type) || isPdf(type);
 
+function Failed(): ReactNode {
+  const { t } = useTranslation('chat');
+  return (
+    <p className="viewer-plain" role="alert">
+      {t('viewer.failed')}
+    </p>
+  );
+}
+
+function ImageBody({ item }: { item: MediaItem }): ReactNode {
+  const [failed, setFailed] = useState(false);
+  return failed ? <Failed /> : <img className="viewer-image" src={item.url} alt={item.name} onError={() => setFailed(true)} />;
+}
+
+/**
+ * A PDF is fetched and framed as a blob: a frame pointed at the URL shows an error's JSON as if it
+ * were the document, and one that comes from another device carries `Content-Security-Policy: sandbox`,
+ * under which the browser's PDF viewer does not run.
+ */
+function PdfBody({ item }: { item: MediaItem }): ReactNode {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const stop = new AbortController();
+    let made: string | null = null;
+    fetch(item.url, { signal: stop.signal })
+      .then(async (res) => {
+        if (!res.ok || !isPdf(res.headers.get('content-type') ?? '')) throw new Error(`the PDF answered ${res.status}`);
+        const bytes = await res.arrayBuffer();
+        if (stop.signal.aborted) return;
+        made = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        setSrc(made);
+      })
+      .catch(() => {
+        if (!stop.signal.aborted) setFailed(true);
+      });
+    return () => {
+      stop.abort();
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [item.url]);
+  if (failed) return <Failed />;
+  return src ? <iframe className="viewer-pdf" src={src} title={item.name} /> : <Loading />;
+}
+
 function Body({ item }: { item: MediaItem }): ReactNode {
   const { t } = useTranslation('chat');
-  if (isImage(item.mediaType)) return <img className="viewer-image" src={item.url} alt={item.name} />;
-  if (isPdf(item.mediaType)) return <iframe className="viewer-pdf" src={item.url} title={item.name} />;
+  if (isImage(item.mediaType)) return <ImageBody item={item} />;
+  if (isPdf(item.mediaType)) return <PdfBody item={item} />;
   return <p className="viewer-plain">{t('viewer.noPreview')}</p>;
 }
 
@@ -87,7 +133,7 @@ export function MediaViewer({ items, index, onIndex, onClose }: { items: MediaIt
             <ChevronLeft {...ICON} />
           </button>
         )}
-        <Body item={item} />
+        <Body key={item.url} item={item} />
         {many && (
           <button type="button" className="viewer-step is-next" onClick={() => step(1)} aria-label={t('viewer.next')}>
             <ChevronRight {...ICON} />

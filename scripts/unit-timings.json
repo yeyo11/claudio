@@ -319,6 +319,7 @@
     "test/terminals-service.test.ts": 4,
     "test/throttled-log.test.ts": 0.2,
     "test/tool-calls.test.ts": 0.6,
+    "test/tool-media.test.ts": 1.5,
     "test/tool-policy-golden.test.ts": 0.3,
     "test/tool-policy.test.ts": 0.5,
     "test/trackers-adapters.test.ts": 0.5,

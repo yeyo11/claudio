@@ -1,4 +1,4 @@
-import type { ContentBlock, ToolResultDetail, TranscriptEntry } from '@claudio/shared';
+import type { ContentBlock, ToolResultDetail, ToolResultMedia, TranscriptEntry } from '@claudio/shared';
 
 /*
  * How a transcript reads on the chat page: a turn with twenty tool calls is one step that says
@@ -14,9 +14,17 @@ export interface StepCall {
   /** Null for a result whose call is not held */
   name: string | null;
   input: unknown;
-  /** `detail` is what the CLI recorded beside the text, which picks how the body reads */
-  result: { content: string; isError: boolean; detail?: ToolResultDetail } | null;
+  /** `detail` is what the CLI recorded beside the text, which picks how the body reads; `media`, the images and PDFs that came with it */
+  result: { content: string; isError: boolean; detail?: ToolResultDetail; media?: ToolResultMedia[] } | null;
 }
+
+/** What a call's row keeps of its result's block. */
+export const resultOf = (block: Extract<ContentBlock, { type: 'tool_result' }>): NonNullable<StepCall['result']> => ({
+  content: block.content,
+  isError: block.isError,
+  ...(block.detail ? { detail: block.detail } : {}),
+  ...(block.media ? { media: block.media } : {}),
+});
 
 export interface StepThinking {
   kind: 'thinking';
@@ -81,7 +89,7 @@ function partsOf(entries: TranscriptEntry[]): StepPart[] {
         parts.push(call);
       } else if (block.type === 'tool_result') {
         const call = calls.get(block.toolUseId);
-        const result = { content: block.content, isError: block.isError, ...(block.detail ? { detail: block.detail } : {}) };
+        const result = resultOf(block);
         if (call) call.result = result;
         else parts.push({ kind: 'call', id: block.toolUseId, name: null, input: null, result });
       }

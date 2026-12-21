@@ -1,11 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Core } from '@claudio/core';
+import { INLINE_TYPES } from '../inline-media.ts';
 
 /** The largest file accepted, plus room; the store enforces the per-kind limits. */
 export const UPLOAD_BODY_LIMIT = 51 * 1024 * 1024;
-
-/** Types that are safe to show inline in the browser. Anything else is downloaded, never rendered. */
-const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
 
 export const uploadRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core }) => {
   // The file is the body, as is. Multipart would mean another dependency for one field.
@@ -22,7 +20,7 @@ export const uploadRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { co
 
   app.get<{ Params: { id: string } }>('/uploads/:id/content', (req, reply) => {
     const { attachment, bytes } = core.uploads.read(req.params.id);
-    const inline = INLINE.has(attachment.mediaType);
+    const inline = INLINE_TYPES.has(attachment.mediaType);
     return reply
       .header('content-type', inline ? attachment.mediaType : 'application/octet-stream')
       .header('x-content-type-options', 'nosniff')

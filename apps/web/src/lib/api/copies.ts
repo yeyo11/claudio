@@ -17,6 +17,7 @@ import type {
 } from '@claudio/shared';
 import { HUB_API } from '@claudio/ui/lib/server-scope';
 import { enc, requestAt, type ReadOptions } from '../../api';
+import { withToken } from '../auth';
 
 const hub = <T>(path: string, init: Parameters<typeof requestAt>[2] = {}) => requestAt<T>(HUB_API, path, init);
 
@@ -38,6 +39,9 @@ export const copiesApi = {
   search: (device: string, chatId: string, q: string) => hub<TranscriptSearchResult>(`${chatPath(device, chatId)}/search${query({ q })}`),
   subagent: (device: string, chatId: string, agentId: string, after?: number) =>
     hub<AgentTranscript>(`${chatPath(device, chatId)}/subagents/${enc(agentId)}${query({ after })}`),
+  /** An image or a PDF a tool gave back, for an `<img>`: the copy holds the transcript it is in */
+  toolMediaUrl: (device: string, chatId: string, toolUseId: string, index: number, agent?: string) =>
+    withToken(`${HUB_API}${chatPath(device, chatId)}/media/${enc(toolUseId)}/${index}${query({ agent })}`),
   orchestration: (device: string, id: string, o: ReadOptions = {}) => hub<OrchestrationSummary>(`/me/device-copies/${enc(device)}/orchestrations/${enc(id)}`, o),
   plan: (device: string, chatId: string, o: ReadOptions = {}) => hub<DeviceContinuePlan>(`${chatPath(device, chatId)}/continue`, o),
   continue: (device: string, chatId: string, body: ContinueDeviceChatRequest) => hub<ChatSummary>(`${chatPath(device, chatId)}/continue`, { method: 'POST', body }),

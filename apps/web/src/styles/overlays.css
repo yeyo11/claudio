@@ -260,7 +260,7 @@
 .viewer-size,
 .viewer-count {
   flex: none;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font: var(--fw-regular) var(--fs-small)/var(--lh-small) var(--sans);
   font-variant-numeric: tabular-nums;
 }
@@ -328,11 +328,23 @@
   border-color: var(--accent);
 }
 
+@media (pointer: coarse), (max-width: 767px) {
+  .viewer-step {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 /* A thumbnail is a button now, and must not look like one */
 button.attachment-thumb,
 button.attachment-chip {
   font: inherit;
   cursor: pointer;
+}
+
+/* The size a chip that only links has */
+button.attachment-chip {
+  font-size: var(--fs-small);
 }
 
 /* The daily spend cap's question (SpendCapDialog): the figure, why it matters, and where to change the cap */

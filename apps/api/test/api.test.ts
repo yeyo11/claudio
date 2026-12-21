@@ -659,7 +659,7 @@ test('the UI bundle is served unframeable, unsniffable and under a policy that n
   assert.ok(policy.includes(`script-src 'self' 'sha256-${hash}'`), policy);
   // The bundled script is fetched by URL, so its tag must not have earned a hash of its own
   assert.equal(policy.match(/sha256-/g)?.length, 1);
-  for (const directive of ["default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "connect-src 'self'"]) {
+  for (const directive of ["default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "frame-src 'self' blob:", "base-uri 'self'", "connect-src 'self'"]) {
     assert.ok(policy.includes(directive), `${directive} missing from ${policy}`);
   }
   // Vite's build hands out no nonce and the UI styles from React: inline styles stay allowed

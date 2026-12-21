@@ -31,6 +31,7 @@ import type {
 } from '@claudio/shared';
 import { agentWords } from '../agent-words.ts';
 import { claudioMcpChat } from '../security.ts';
+import { sendToolMedia } from '../inline-media.ts';
 import { openStream } from '../sse.ts';
 import { spendGate } from './spend.ts';
 import { diffOptions, pathOf, type DiffQuery, type ScopeQuery } from './orchestrations.ts';
@@ -387,6 +388,17 @@ export const chatRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
     const detail = await chats.agentTranscript(req.params.id, req.params.agentId, { after: count(req.query.after, 'after') });
     if (!detail) throw new NotFoundError('subagent not found');
     return detail;
+  });
+
+  // An image or a PDF one of its tools gave back, from the transcript the result is in: the chat's
+  // own, or with `agent` (and `workflow`) a subagent's. The page asks with an `<img>`, so by `?token=`
+  app.get<{ Params: { id: string; toolUseId: string; index: string }; Querystring: { agent?: string; workflow?: string } }>('/chats/:id/media/:toolUseId/:index', async (req, reply) => {
+    const { id, toolUseId } = req.params;
+    const { agent, workflow } = req.query;
+    if (workflow && !agent) throw new Error('workflow needs the agent it launched');
+    const index = count(req.params.index, 'index') ?? 0;
+    const media = await chats.toolMedia(id, toolUseId, index, { ...(agent ? { agentId: agent } : {}), ...(workflow ? { workflowId: workflow } : {}) });
+    return sendToolMedia(reply, media, `${toolUseId}-${index}`);
   });
 
   // A person's words straight to one subagent, carried by the chat's `claudio-bridge` mod

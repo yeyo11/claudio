@@ -219,7 +219,7 @@ function entryRow(entry: Obj, index: number, full: boolean): Obj {
         break;
       case 'tool_result':
         blocks.push({
-          ...pick(block, ['type', 'toolUseId', 'isError']),
+          ...pick(block, ['type', 'toolUseId', 'isError', 'media']),
           content: full || typeof block.content !== 'string' ? block.content : clip(block.content, SUMMARY_CLIP_CHARS),
         });
         break;

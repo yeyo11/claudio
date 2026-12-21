@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-02T12:00:00Z
+updated_at: 2026-12-21T12:00:00Z
 tags:
     - security
     - authentication
@@ -73,8 +73,9 @@ directory it wins over the environment).
   which is what gives a `401` a sign-in screen instead of a blank page. `/docs` and `/openapi.json`
   are guarded like everything else.
 - **`?token=`.** A browser cannot put a header on an `EventSource`, an `<img>` or a download link,
-  so seven GETs also accept the credential in the query string: `/api/events`,
-  `/api/chats/:id/stream`, `/api/uploads/:id/content`, `/api/chats/:id/export`,
+  so nine GETs also accept the credential in the query string: `/api/events`,
+  `/api/chats/:id/stream`, `/api/uploads/:id/content`, `/api/chats/:id/media/:toolUseId/:index`,
+  `/api/me/device-copies/:device/chats/:id/media/:toolUseId/:index`, `/api/chats/:id/export`,
   `/api/projects/:id/export`, `/api/eval-runs/:runId/export` and `/api/projects/:id/lessons/export`.
   Nothing else does. A proxy's access log will record that token, so keep
   query strings out of it for those routes.

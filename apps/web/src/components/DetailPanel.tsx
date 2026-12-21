@@ -9,7 +9,7 @@ import { branchLive, chatBusy, effectiveBranch } from '@claudio/chat-ui/lib/live
 import { useOptionalChatUi } from '@claudio/chat-ui/lib/context';
 import { SubagentComposer } from '@claudio/chat-ui/composer/SubagentComposer';
 import { useAgentDetail, useChatTasks, useChatTranscript, useTaskOutput, type AgentRef } from '@claudio/chat-ui/lib/chats';
-import { keys } from '../api';
+import { api, keys } from '../api';
 import { EffortName, ModelName } from './AgentFacts';
 import { useDetailPanel, type DetailRef } from '../lib/detail';
 import { durationBetween, formatCost, formatDateTime, formatDuration, formatNumber } from '@claudio/ui/lib/format';
@@ -213,6 +213,11 @@ function AgentBody({ target }: { target: AgentTarget }) {
   const { data, error, isLoading } = useAgentDetail(agentRef(target), false, alive);
   const running = alive && data?.status === 'running';
   useTick(running);
+  const workflow = target.kind === 'workflow-agent' ? target.workflowId : undefined;
+  const mediaUrl = useCallback(
+    (toolUseId: string, index: number) => api.toolMediaUrl(target.chatId, toolUseId, index, { agent: target.agentId, ...(workflow !== undefined ? { workflow } : {}) }),
+    [target.chatId, target.agentId, workflow],
+  );
   const follow = useFollow<HTMLDivElement>(data?.total, running);
   const [showAll, setShowAll] = useState(false);
   const hidden = data && !showAll ? Math.max(0, data.entries.length - RENDERED_ENTRIES) : 0;
@@ -378,7 +383,7 @@ function AgentBody({ target }: { target: AgentTarget }) {
                 {t('detail.showEarlier', { count: hidden })}
               </button>
             )}
-            <Transcript entries={shown} {...(directory ? { agents: directory } : {})} />
+            <Transcript entries={shown} mediaUrl={mediaUrl} {...(directory ? { agents: directory } : {})} />
           </div>
         )}
       </section>
@@ -396,6 +401,7 @@ function AgentBody({ target }: { target: AgentTarget }) {
 function ChatBody({ chatId }: { chatId: string }) {
   const { t } = useTranslation('components');
   const { query, chat } = useChatTranscript(chatId);
+  const mediaUrl = useCallback((toolUseId: string, index: number) => api.toolMediaUrl(chatId, toolUseId, index), [chatId]);
   const working = chat ? chatBusy(chat) : false;
   const follow = useFollow<HTMLDivElement>(query.data?.total, working);
   const held = query.data?.entries;
@@ -453,7 +459,7 @@ function ChatBody({ chatId }: { chatId: string }) {
               </Link>
             )}
             <AgentScope chat={chat}>
-              <Transcript entries={entries} />
+              <Transcript entries={entries} mediaUrl={mediaUrl} />
             </AgentScope>
           </div>
         )}

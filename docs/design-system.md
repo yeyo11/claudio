@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-20T20:00:00Z
+updated_at: 2026-12-21T12:00:00Z
 tags:
     - design-system
     - web
@@ -1043,6 +1043,11 @@ the classes are the last section of `claudio-ds.css`.
   its checklist. Every MCP tool and anything unknown takes the generic lens: the input as a field list
   (`.call-fields`) and the result read for what it is (a JSON tree `.call-tree`, Markdown, or plain
   text). Long bodies are capped and offer "Mostrar las N líneas" (`.call-more`).
+- **Images and PDFs a tool gave back** are drawn in the result with the attachments' own pieces: the
+  thumbnail box (`.attachment-thumb`, 240 × 180, taken before the image loads) and the file chip, both
+  opening the viewer with the whole step's set. An image that will not load says so in the same box
+  (`.attachment-thumb.is-missing`, muted). Nothing opens by itself: they are inside the opened row
+  ([Tool rows](chat-tool-rows-and-branches.md#images-and-pdfs-a-tool-gave-back)).
 - **The strip** (`.chat-branches`) sits between the conversation and the composer, only while a
   subagent, a background command or a workflow runs (or ended under 5 s ago). Folded by default and
   remembered (`claudio-chat-branches` in `localStorage`): one line (`.chat-branches-bar`, 32 px; 44 px

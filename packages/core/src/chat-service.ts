@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ChatNotFoundError } from './chat-errors.ts';
 import { AgentMessageRefusal, BRIDGE_WAIT_MAX_S } from './agent-messages.ts';
 import { scheduleCancelText, AGENT_MESSAGE_AUTO_PREFIX, AGENT_MESSAGE_PERSON_PREFIX, AGENT_MESSAGE_SUPERVISOR_PREFIX, relayToSubagent, type RelayTarget, AUTO_CANCEL_NOTICE_PREFIX, AUTO_HINT_PREFIX, SUPERVISOR_HINT_PREFIX, NotFoundError, type BridgeNextResponse, type BridgeReport, type SubagentMessageReceipt, CANCEL_NOTICE_PREFIX, CHAT_HINT_PREFIX, EFFORT_LEVELS, entrySearchText, errorMessage, isEffort, recommendedEffort, runsElapsedMs, searchPattern, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentTranscript, type ApiChatPolicy, type BackgroundTaskOutput, type CancelCommandRequest, type CancelCommandResult, type Chat, type ChatBackgroundTaskEntry, type ChatCompactAvailability, type ChatContinuedOn, type ChatControl, type ChatDetail, type ChatEnvironment, type ChatExport, type ChatInterruptRequest, type ChatMcpServers, type ChatMessageReceipt, type ChatMessageRequest, type ChatMessageResponse, type ChatMessageSource, type ChatOrchestration, type ChatOrigin, type ChatProject, type ChatRef, type ChatSettingsUpdate, type ChatStartOptions, type ChatState, type ChatSubagentEntry, type ChatSummary, type ChatToolConfig, type ChatWorkflowEntry, type ChatWorktree, type ClaudioAssistantMarker, type Effort, type EditStep, type Execution, type ForkChatRequest, type ModelOption, type NewChatRequest, type OrchestrationChatRole, type PermissionMode, type ProjectProvidersSettings, type ProviderCapability, type ProviderId, type ProviderMove, type ProviderMoveDecider, type ProviderMoveSubjectKind, type ProvidersSettings, type ProviderStatus, type ResumeChatRequest, type RunEvent, type ToolPolicy, type ToolPreset, type TranscriptEntry, type TranscriptSearchResult, type UsageBreakdown, type UsageBucket, type UsageReport, type UsageSeries } from '@claudio/shared';
@@ -30,7 +31,7 @@ import type { Orchestrator } from './orchestrator.ts';
 import type { CoreConfig } from './paths.ts';
 import { drivesSession, forgetStreamJsonProcesses, recentStreamJsonProcesses, streamJsonProcesses, type CliProcess } from './processes.ts';
 import { escapeMentions } from './prompt-data.ts';
-import type { SessionStore } from './sessions.ts';
+import type { SessionStore, ToolMedia } from './sessions.ts';
 import { SessionStoreTranscripts, TranscriptUnavailable, type TranscriptStore } from './providers/transcripts.ts';
 import { emptyTokenUsage, localDay } from './usage.ts';
 import { usageReport, type ChatSpend, type DayRange } from './usage-report.ts';
@@ -321,6 +322,10 @@ interface Standing {
  * twice however many of those know it.
  */
 /** The id a client gives a message: the CLI takes it as the stream-json `uuid` */
+/** How often, and how many times, the media of a live chat is looked for before it is not there: about 2 s */
+const MEDIA_WAIT_MS = 250;
+const MEDIA_READS = 9;
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class ChatService {
@@ -1813,6 +1818,20 @@ export class ChatService {
 
   taskOutput(id: string, taskId: string, opts: { offset?: number } = {}): Promise<BackgroundTaskOutput> {
     return this.deps.sessions.taskOutput(id, taskId, opts);
+  }
+
+  /**
+   * An image or a document one of the chat's tools gave back, or one of its subagents' (`agentId`,
+   * and `workflowId` for a workflow's agent); null when there is none. The stream announces a result
+   * before the CLI has written its line, so a chat with a live process is given a moment to write it.
+   */
+  async toolMedia(id: string, toolUseId: string, index: number, opts: { agentId?: string; workflowId?: string } = {}): Promise<ToolMedia | null> {
+    const where = { ...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}), ...(opts.workflowId !== undefined ? { runId: opts.workflowId } : {}) };
+    for (let attempt = 1; ; attempt++) {
+      const media = await this.deps.sessions.toolMedia(id, toolUseId, index, where);
+      if (media || attempt === MEDIA_READS || this.deps.runtime.get(id)?.pid == null) return media;
+      await sleep(MEDIA_WAIT_MS);
+    }
   }
 
   /** A subagent's whole conversation; with `workflowId`, a workflow agent's. */

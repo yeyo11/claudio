@@ -1,10 +1,11 @@
 ---
 created_at: 2026-10-16T14:00:00Z
-updated_at: 2026-12-15T12:00:00Z
+updated_at: 2026-12-21T12:00:00Z
 tags:
     - chat
     - transcript
     - tool-calls
+    - media
     - subagents
     - background-tasks
     - design-system
@@ -150,6 +151,65 @@ Details that are not obvious from the table:
 - The CLI tools of 2.1.334 these rows cover, and why, are in
   [plans/cli-tools-audit.md](plans/cli-tools-audit.md).
 
+## Images and PDFs a tool gave back
+
+A `Read` of a screenshot, a PDF, or the picture an MCP server answers with is shown in the result of
+its row: a thumbnail per image, in the fixed box attachments have (240 × 180, so nothing moves when it
+loads), and a chip with name and size per PDF. Either opens the viewer attachments use, which holds
+**every image and PDF of the step**, an arrow away from each other. The text that came with them goes
+under them, read as any other result's. This holds for every tool, whatever its lens: `ToolBody` draws
+the lens's Call zone and then `MediaResult`. The name is the file's, when the call's input or the CLI's
+detail names one; several in one call are numbered.
+
+**What the CLI records** (checked with 2.1.353, on its stream and in its transcript):
+
+| Call | Content of the `tool_result` |
+|---|---|
+| `Read` of an image | one `image` block, `source: { type: "base64", media_type, data }` |
+| `Read` of a PDF | a line of text ("PDF file read: …") and one `document` block, `application/pdf` |
+| `Read` of a PDF with `pages` | a line of text ("PDF pages extracted: …") and one `image/jpeg` block per page |
+| An MCP tool | its own blocks in order, text and `image` mixed |
+
+The CLI repeats the bytes in `toolUseResult`, which is not read for them. No separate meta line carries
+a PDF in that version, nor in any transcript looked at (2.1.314 to 2.1.353).
+
+**The transcript JSON never carries the bytes.** `normalizeMessage` gives the block
+`media: [{ index, mediaType, sizeBytes }]` (`ToolResultMedia`), `index` being the item's place in the
+result's content, and leaves the item out of `content`. `tool_reference` items are not media and still
+read as the tool's name; an image given by URL has no bytes to serve and keeps its `[image]` tag.
+`toolMediaSource` is the one reading of the block's shape, for what announces the media and for what
+serves it. The Markdown export says them in words (`[image: image/png, 256 KB]`), search looks at the
+text only, and Claudio's MCP server hands an agent the `media` list.
+
+**The bytes** come from `GET /chats/:id/media/:toolUseId/:index`, with `?agent=` (and `&workflow=`) for
+a subagent's transcript:
+
+- `SessionStore.toolMedia` asks the index that pages the transcript (`EntryIndex.mediaRange`) which
+  line holds the call's media, reads that line and decodes that item. A transcript is parsed once, when
+  it is first opened, and from there only what it grew; an image never costs another pass over it.
+- PNG, JPEG, GIF, WebP and PDF are served, inline, with `nosniff` and a private, immutable cache. The
+  type is whatever the tool said, so anything else (an SVG can carry a script) is a `404`, and the row
+  names it with "can't be shown here".
+- It is read by whoever reads the chat. An `<img>` sends no header, so it takes `?token=`
+  ([securing.md](securing.md)). Another of the person's devices reading it is in that device's audit.
+- The stream announces a result before the CLI has written its line, so a chat with a live process is
+  given up to 2 s to write it.
+
+**On another device.** Through the gateway the route is the other device's own. From a copy of a device
+that is off, `GET /me/device-copies/:device/chats/:id/media/:toolUseId/:index` reads the same item from
+the copied transcript, which holds it whole, so nothing extra is copied. A PDF is fetched by the viewer
+and framed as a blob, since the gateway answers with `Content-Security-Policy: sandbox`, under which
+a browser's PDF viewer may refuse to run.
+
+**When the bytes do not come** (a deleted transcript, a device that went off) the thumbnail's box says
+"This image can't be loaded", and the viewer says so of a file.
+
+Known gaps: the browser's own PDF toolbar names the blob, not the file (the viewer's bar and its
+download carry the name); a relay refuses answers over 4 MiB, so a larger PDF is not shown while the other device is
+reached through one; "Open in a new tab" on a PDF of another device meets the sandbox above, where the
+download does not; an image on a chat of a provider other than Claude Code, whose store keeps no bytes, is
+named and not shown.
+
 ## The rules of the strip
 
 `packages/chat-ui/src/lib/chat-branches.ts` is a pure model (the unit tests are in
@@ -179,6 +239,7 @@ Details that are not obvious from the table:
   `agent` (`agentId`, background, model) and `data` for any other object under 8 000 characters. It
   is carried by `GET /chats/:id`, the `message` events, the subagent endpoint and the JSON export, and
   read in `partsOf` (`chat-steps.ts`) as `StepCall.result.detail`. The result text stays the record.
+- `ToolResultMedia` rides on `tool_result.media`: see [Images and PDFs a tool gave back](#images-and-pdfs-a-tool-gave-back).
 - `ChatSubagent.activity` and the `subagent.activity` event. Core keeps one `ChatActivityTracker`
   per running sidechain, keyed by the launching call's id (`live-chat.ts`, `chat-fold.ts`); a
   `tool_result` of the launching call or the agent's `task_notification` clears it. The publisher
