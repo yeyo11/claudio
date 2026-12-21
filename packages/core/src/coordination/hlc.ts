@@ -33,15 +33,28 @@ export function compareHlc(a: Hlc, b: Hlc): number {
   return a.node < b.node ? -1 : a.node > b.node ? 1 : 0;
 }
 
+/** The furthest a `Date` reaches from the epoch, either way (ECMA-262) */
+const MAX_DATE_MS = 8.64e15;
+
+/** Whether a peer's milliseconds are a time a `Date` can hold: anything else makes `toISOString` throw */
+export function isTime(ms: unknown): ms is number {
+  return typeof ms === 'number' && Math.abs(ms) <= MAX_DATE_MS;
+}
+
+/** Milliseconds as ISO, for any number: what is no time reads as the epoch rather than fail what holds it */
+export function isoTime(ms: number): string {
+  return new Date(isTime(ms) ? ms : 0).toISOString();
+}
+
 /** The wall time of a stamp as ISO, the form a person or the API reads */
 export function hlcIso(stamp: Hlc): string {
-  return new Date(stamp.wall).toISOString();
+  return isoTime(stamp.wall);
 }
 
 export function isHlc(value: unknown): value is Hlc {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.wall === 'number' && Number.isFinite(v.wall) && typeof v.counter === 'number' && Number.isInteger(v.counter) && typeof v.node === 'string';
+  return isTime(v.wall) && typeof v.counter === 'number' && Number.isInteger(v.counter) && typeof v.node === 'string';
 }
 
 export class HybridClock {

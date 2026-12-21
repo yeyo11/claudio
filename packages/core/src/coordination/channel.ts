@@ -7,9 +7,11 @@ import {
   type SharedProjectChannelPost,
   type SharedProjectChannelReaction,
   type SharedProjectChannelReply,
+  type SharedProjectChannelThread,
   type TrackerId,
 } from '@claudio/shared';
 import type { MeshProjectAuthor, MeshProjectMember, MeshProjectMembers, MeshProjectPost, MeshProjectState } from '../mesh/protocol.ts';
+import { isoTime, isTime } from './hlc.ts';
 import { isTrackerSyncPost, OWNER_STALE_MS, parseOwnerPost } from '../trackers/mesh-sync.ts';
 
 /*
@@ -36,6 +38,12 @@ export const MAX_ENVELOPE_BYTES = 64 * 1024;
 export const MAX_EMOJI_BYTES = 32;
 /** A post's or a reply's text, in UTF-16 code units, as every other text of the shared log */
 export const CHANNEL_TEXT_MAX = 32 * 1024;
+/** The replies a read of a thread gives, the newest */
+export const THREAD_REPLIES_MAX = 200;
+/** The distinct emoji a post or a reply shows; the rest are counted */
+export const REACTIONS_MAX = 20;
+/** The posts read ahead of this device's clock that a read position remembers one by one */
+const AHEAD_MAX = 500;
 
 const OP = /^[0-9a-f]{64}$/;
 // Built at run time: the `v` flag is newer than the compile target, and Node 22 has it
@@ -156,10 +164,11 @@ export const compareNodes = (a: { atMs: number; op: string }, b: { atMs: number;
  *   root; one whose target is not in the log yet, or is no post, is held back (left out until it is);
  * - a reaction is one per person, target and emoji, the last by clock and op id winning; a person's
  *   devices count as one, and an agent's reaction (a post tagged with a chat) is ignored;
- * - an envelope that does not hold together, or any other text with Claudio's mark, is left out.
+ * - an envelope that does not hold together, or any other text with Claudio's mark, is left out;
+ * - so is a post longer than Claudio writes, and anything whose clock is no time a `Date` holds.
  */
 export function foldChannel(channel: readonly MeshProjectPost[], members: Pick<MeshProjectMembers, 'owner' | 'members'>): ChannelFold {
-  const sorted = [...channel].filter((p) => typeof p.op === 'string' && typeof p.text === 'string' && Number.isFinite(p.atMs)).sort(compareNodes);
+  const sorted = [...channel].filter((p) => typeof p.op === 'string' && typeof p.text === 'string' && isTime(p.atMs)).sort(compareNodes);
   const threadOf = new Map<string, ChannelThread>();
   const replies = new Map<string, { post: MeshProjectPost; to: string; text: string }>();
   const reacts: Array<{ post: MeshProjectPost; to: string; emoji: string; on: boolean }> = [];
@@ -174,6 +183,8 @@ export function foldChannel(channel: readonly MeshProjectPost[], members: Pick<M
       continue;
     }
     if (read.kind === 'plain') {
+      // The daemon takes a text of any length; the bound Claudio writes by is also the one it reads by
+      if (post.text.length > CHANNEL_TEXT_MAX) continue;
       const thread: ChannelThread = { op: post.op, by: post.by, atMs: post.atMs, text: post.text, root: post.op, replies: [] };
       threadOf.set(post.op, thread);
       threads.push(thread);
@@ -268,10 +279,15 @@ function trackerStarts(posts: readonly MeshProjectPost[], members: Pick<MeshProj
 
 // ---------- Reading position ----------
 
-/** Where this person read up to: an op and its clock; `op` null when the channel was empty then */
+/**
+ * Where this person read up to: an op and its clock; `op` null when the channel was empty then. The
+ * clock is never ahead of this device's when it was set: `ahead` holds the ops read past it, so a post
+ * dated ahead stays read without hiding what others write before its date comes.
+ */
 export interface ChannelPosition {
   op: string | null;
   atMs: number;
+  ahead?: ReadonlySet<string>;
 }
 
 /** Written by someone other than this person's own hand: another person, or any agent, theirs included */
@@ -282,6 +298,7 @@ export function isAfter(node: { atMs: number; op: string }, position: ChannelPos
   if (!position) return false;
   // The channel was empty at the first look: whatever it holds now came after, whatever its clock says
   if (position.op === null) return true;
+  if (position.op === node.op || position.ahead?.has(node.op)) return false;
   return compareNodes(node, { atMs: position.atMs, op: position.op }) > 0;
 }
 
@@ -293,10 +310,24 @@ export function unreadCount(fold: ChannelFold, me: string | null, position: Chan
   return n;
 }
 
+/**
+ * The position once this person read up to `node`, with this device's clock at `now`: never behind
+ * `current`, and never further on than `now`. What was read past that is kept by op, the newest
+ * {@link AHEAD_MAX}; the ones a later position covers are dropped.
+ */
+export function readUpTo(fold: ChannelFold, node: ChannelNode, current: ChannelPosition | null, now: number): ChannelPosition {
+  const reached = { op: node.op, atMs: Math.min(node.atMs, now) };
+  const held = current && current.op !== null ? { op: current.op, atMs: current.atMs } : null;
+  const base = held && compareNodes(reached, held) <= 0 ? held : reached;
+  const read = (n: ChannelNode) => compareNodes(n, node) <= 0 || n.op === current?.op || (current?.ahead?.has(n.op) ?? false);
+  const ahead = fold.nodes.filter((n) => compareNodes(n, base) > 0 && read(n)).map((n) => n.op);
+  return { ...base, ahead: new Set(ahead.slice(-AHEAD_MAX)) };
+}
+
 /** The newest post or reply: where a first look puts the position, so it marks nothing as new */
-export function newestPosition(fold: ChannelFold): ChannelPosition {
+export function newestPosition(fold: ChannelFold, now: number): ChannelPosition {
   const last = fold.nodes[fold.nodes.length - 1];
-  return last ? { op: last.op, atMs: last.atMs } : { op: null, atMs: 0 };
+  return last ? readUpTo(fold, last, null, now) : { op: null, atMs: 0 };
 }
 
 // ---------- System events ----------
@@ -324,21 +355,21 @@ export function channelEvents(state: Pick<MeshProjectState, 'items' | 'memory'>,
     const title = titleOf(item.fields);
     for (const claim of item.claims) {
       const person = personOf.get(claim.device);
-      if (!person || !Number.isFinite(claim.atMs)) continue;
+      if (!person || !isTime(claim.atMs)) continue;
       out.push({ kind: 'claim', id: `claim:${item.id}:${claim.device}:${claim.chat ?? ''}`, atMs: claim.atMs, item: item.id, title, by: { person, device: claim.device, chat: claim.chat } });
     }
-    if (item.fields.status === 'done' && Number.isFinite(item.updatedMs)) out.push({ kind: 'done', id: `done:${item.id}`, atMs: item.updatedMs, item: item.id, title });
+    if (item.fields.status === 'done' && isTime(item.updatedMs)) out.push({ kind: 'done', id: `done:${item.id}`, atMs: item.updatedMs, item: item.id, title });
   }
   for (const entry of state.memory) {
     if (entry.fields.kind !== 'decision' || (entry.status !== 'approved' && entry.status !== 'superseded')) continue;
     const approvals = [...entry.approvals].sort(compareNodes);
     const binding = entry.required <= 0 ? entry.createdMs : approvals[entry.required - 1]?.atMs;
-    if (binding === undefined) continue;
+    if (!isTime(binding)) continue;
     out.push({ kind: 'decision', id: `decision:${entry.id}`, atMs: binding, entry: entry.id, title: titleOf(entry.fields), approvers: [...new Set(approvals.map((a) => a.person))] });
   }
   for (const start of fold.trackers) out.push({ kind: 'tracker', id: `tracker:${start.op}`, atMs: start.atMs, tracker: start.tracker, by: start.by });
   for (const m of members.members) {
-    if (m.person === members.owner || !Number.isFinite(m.addedMs) || m.addedMs <= 0) continue;
+    if (m.person === members.owner || !isTime(m.addedMs) || m.addedMs <= 0) continue;
     out.push({ kind: 'joined', id: `joined:${m.person}`, atMs: m.addedMs, person: m.person });
   }
   return out;
@@ -361,8 +392,6 @@ export interface ChannelViewContext {
   /** A shared item's row and key here */
   item(meshItem: string): { itemId: string | null; key: string | null };
 }
-
-const iso = (ms: number): string => new Date(ms).toISOString();
 
 /** Names by person and by device, looked up once per view rather than once per post */
 export function namesOf(members: Pick<MeshProjectMembers, 'members'>): { person: (p: string) => string; device: (d: string) => string } {
@@ -393,10 +422,18 @@ export class ChannelView {
     return { person, name: this.names.person(person) };
   }
 
-  reactions(target: string): SharedProjectChannelReaction[] {
+  /**
+   * A target's reactions, in the order each emoji first stood: at most {@link REACTIONS_MAX}, this
+   * person's own always among them and then those of most people, so one member who sets hundreds
+   * crowds out nobody else's. `reactionsOmitted` counts the distinct emoji left out, when there are any.
+   */
+  reactions(target: string): { reactions: SharedProjectChannelReaction[]; reactionsOmitted?: number } {
     const byEmoji = this.fold.reactions.get(target);
-    if (!byEmoji) return [];
-    return [...byEmoji].map(([emoji, marks]) => ({ emoji, count: marks.length, people: marks.map((m) => this.person(m.person)), mine: marks.some((m) => m.person === this.ctx.me) }));
+    if (!byEmoji) return { reactions: [] };
+    const all = [...byEmoji].map(([emoji, marks]) => ({ emoji, marks, mine: marks.some((m) => m.person === this.ctx.me) }));
+    const kept = new Set(all.length <= REACTIONS_MAX ? all : [...all].sort((a, b) => Number(b.mine) - Number(a.mine) || b.marks.length - a.marks.length).filter((r, i) => r.mine || i < REACTIONS_MAX));
+    const reactions = all.filter((r) => kept.has(r)).map(({ emoji, marks, mine }) => ({ emoji, count: marks.length, people: marks.map((m) => this.person(m.person)), mine }));
+    return { reactions, ...(all.length > reactions.length ? { reactionsOmitted: all.length - reactions.length } : {}) };
   }
 
   unread(node: ChannelNode): boolean {
@@ -411,20 +448,26 @@ export class ChannelView {
       type: 'post',
       op: thread.op,
       by: this.author(thread.by),
-      at: iso(thread.atMs),
+      at: isoTime(thread.atMs),
       text: thread.text,
-      replies: { count: thread.replies.length, lastAt: last ? iso(last.atMs) : null, people: people.map((p) => this.person(p)) },
-      reactions: this.reactions(thread.op),
+      replies: { count: thread.replies.length, lastAt: last ? isoTime(last.atMs) : null, people: people.map((p) => this.person(p)) },
+      ...this.reactions(thread.op),
       unread: this.unread(thread),
     };
   }
 
   reply(node: ChannelNode): SharedProjectChannelReply {
-    return { op: node.op, root: node.root, by: this.author(node.by), at: iso(node.atMs), text: node.text, reactions: this.reactions(node.op), unread: this.unread(node) };
+    return { op: node.op, root: node.root, by: this.author(node.by), at: isoTime(node.atMs), text: node.text, ...this.reactions(node.op), unread: this.unread(node) };
+  }
+
+  /** A thread with its newest `max` replies, oldest first, and how many older ones it leaves out */
+  thread(thread: ChannelThread, max: number): SharedProjectChannelThread {
+    const omitted = Math.max(0, thread.replies.length - max);
+    return { root: this.post(thread), replies: thread.replies.slice(omitted).map((r) => this.reply(r)), ...(omitted ? { omitted } : {}) };
   }
 
   event(event: ChannelSystemEvent): SharedProjectChannelEvent {
-    const base = { type: 'event' as const, id: event.id, at: iso(event.atMs) };
+    const base = { type: 'event' as const, id: event.id, at: isoTime(event.atMs) };
     const item = (sharedId: string, title: string): SharedProjectChannelItem => ({ sharedId, ...this.ctx.item(sharedId), title });
     switch (event.kind) {
       case 'claim':
@@ -441,14 +484,22 @@ export class ChannelView {
   }
 }
 
-/** Whether a reply goes into a thread this person wrote in by hand, its root or a reply before it */
-export function repliesToThreadOf(thread: ChannelThread, reply: ChannelNode, me: string | null): boolean {
-  if (me === null) return false;
+/**
+ * Whether a reply goes into a thread this person wrote in by hand, its root or a reply before it. Where
+ * they first wrote in each thread is found once and kept for the answers that follow: a read may bring
+ * thousands of replies to one thread. Made for one fold and thrown away with it.
+ */
+export function repliesToMine(me: string | null): (thread: ChannelThread, reply: ChannelNode) => boolean {
+  const first = new Map<string, ChannelNode | null>();
   const mine = (n: ChannelNode) => n.by.person === me && n.by.chat === null;
-  if (mine(thread)) return true;
-  for (const r of thread.replies) {
-    if (r.op === reply.op) return false;
-    if (mine(r)) return true;
-  }
-  return false;
+  return (thread, reply) => {
+    if (me === null) return false;
+    if (mine(thread)) return true;
+    let from = first.get(thread.op);
+    if (from === undefined) {
+      from = thread.replies.find(mine) ?? null;
+      first.set(thread.op, from);
+    }
+    return from !== null && compareNodes(from, reply) < 0;
+  };
 }

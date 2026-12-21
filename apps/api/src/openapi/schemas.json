@@ -15407,6 +15407,10 @@
         ],
         "description": "The sending chat's agent as the sender's Claudio named it; null for none"
       },
+      "bell": {
+        "$ref": "#/components/schemas/MeshBell",
+        "description": "Set once the author rang the bell as often as one member may: see  {@link  MeshBell }"
+      },
       "excerpt": {
         "type": "string",
         "description": "The first 280 characters of the text: third-party words, shown as theirs"
@@ -15426,6 +15430,14 @@
       "type"
     ],
     "description": "A message to a person rather than to a chat (`mesh_send` without `toChat`, or a person's reply) reached this device's projection of a shared project, to this person (`in`) or sent by them (`out`), after the first read since Claudio started: read `GET /for-you` again. The bell tells of an `in` one. Like every `mesh.*` event it reaches only the owner's stream (docs/mesh-coordination.md)."
+  },
+  "MeshBell": {
+    "type": "string",
+    "enum": [
+      "summary",
+      "none"
+    ],
+    "description": "How an event past the ring limit (ten rings per author and shared project in ten minutes) treats the bell: `summary` rings once for this one and all that follow, `none` only refreshes the screens. An event without it rings by its own rules."
   },
   "MeshChannelEvent": {
     "type": "object",
@@ -15498,6 +15510,10 @@
         "type": "boolean",
         "description": "The text names this person with `@`, by the rule the comments of a work item use for *For you*"
       },
+      "bell": {
+        "$ref": "#/components/schemas/MeshBell",
+        "description": "Set once the author rang the bell as often as one member may: see  {@link  MeshBell }"
+      },
       "excerpt": {
         "type": "string",
         "description": "The first 280 characters of the text: third-party words, shown as theirs; empty for reactions"
@@ -15518,7 +15534,7 @@
       "title",
       "type"
     ],
-    "description": "The channel of a shared project (docs/mesh-channel.md) brought something new at a read of its projection, after the first read since Claudio started: a post (`post`), a reply in a thread (`reply`), or reactions only (`reaction`, once per read). Read `GET /projects/:id/sharing/channel` again. The bell rings only for `repliesToMyThread` or `mentionsMe`; both are false for what this person wrote by hand. Like every `mesh.*` event it reaches only the owner's stream."
+    "description": "The channel of a shared project (docs/mesh-channel.md) brought something new at a read of its projection, after the first read since Claudio started: a post (`post`), a reply in a thread (`reply`), or reactions only (`reaction`, once per read). Each one that rings has its event; the other posts and replies of a read share one, the newest's. Read `GET /projects/:id/sharing/channel` again. The bell rings only for `repliesToMyThread` or `mentionsMe`; both are false for what this person wrote by hand. Like every `mesh.*` event it reaches only the owner's stream."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -26154,7 +26170,12 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/SharedProjectChannelReaction"
-        }
+        },
+        "description": "At most 20 distinct emoji (this person's own always among them), in the order each first stood"
+      },
+      "reactionsOmitted": {
+        "type": "number",
+        "description": "The distinct emoji past those; absent when none is left out"
       },
       "unread": {
         "type": "boolean",
@@ -26478,20 +26499,25 @@
     "type": "object",
     "properties": {
       "root": {
-        "$ref": "#/components/schemas/SharedProjectChannelPost"
+        "$ref": "#/components/schemas/SharedProjectChannelPost",
+        "description": "`root.replies.count` is every reply of the thread, those left out included"
       },
       "replies": {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/SharedProjectChannelReply"
         }
+      },
+      "omitted": {
+        "type": "number",
+        "description": "The older replies left out; absent when none is"
       }
     },
     "required": [
       "root",
       "replies"
     ],
-    "description": "`GET /projects/:id/sharing/channel/:op`: a thread, its replies oldest first"
+    "description": "`GET /projects/:id/sharing/channel/:op`: a thread, its newest 200 replies, oldest first"
   },
   "SharedProjectChannelReply": {
     "type": "object",
@@ -26516,6 +26542,10 @@
         "items": {
           "$ref": "#/components/schemas/SharedProjectChannelReaction"
         }
+      },
+      "reactionsOmitted": {
+        "type": "number",
+        "description": "As on a post"
       },
       "unread": {
         "type": "boolean"
@@ -26597,6 +26627,10 @@
         "items": {
           "$ref": "#/components/schemas/SharedProjectChannelReaction"
         }
+      },
+      "reactionsOmitted": {
+        "type": "number",
+        "description": "As on a post"
       }
     },
     "required": [

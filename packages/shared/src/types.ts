@@ -10610,14 +10610,24 @@ export interface MeshMessageEvent extends ClaudioEventBase {
   from: { person: string; name: string };
   /** The sending chat's agent as the sender's Claudio named it; null for none */
   agent: string | null;
+  /** Set once the author rang the bell as often as one member may: see {@link MeshBell} */
+  bell?: MeshBell;
   /** The first 280 characters of the text: third-party words, shown as theirs */
   excerpt: string;
 }
 
 /**
+ * How an event past the ring limit (ten rings per author and shared project in ten minutes) treats the
+ * bell: `summary` rings once for this one and all that follow, `none` only refreshes the screens. An
+ * event without it rings by its own rules.
+ */
+export type MeshBell = 'summary' | 'none';
+
+/**
  * The channel of a shared project (docs/mesh-channel.md) brought something new at a read of its
  * projection, after the first read since Claudio started: a post (`post`), a reply in a thread
- * (`reply`), or reactions only (`reaction`, once per read). Read `GET /projects/:id/sharing/channel`
+ * (`reply`), or reactions only (`reaction`, once per read). Each one that rings has its event; the other
+ * posts and replies of a read share one, the newest's. Read `GET /projects/:id/sharing/channel`
  * again. The bell rings only for `repliesToMyThread` or `mentionsMe`; both are false for what this
  * person wrote by hand. Like every `mesh.*` event it reaches only the owner's stream.
  */
@@ -10636,6 +10646,8 @@ export interface MeshChannelEvent extends ClaudioEventBase {
   repliesToMyThread: boolean;
   /** The text names this person with `@`, by the rule the comments of a work item use for *For you* */
   mentionsMe: boolean;
+  /** Set once the author rang the bell as often as one member may: see {@link MeshBell} */
+  bell?: MeshBell;
   /** The first 280 characters of the text: third-party words, shown as theirs; empty for reactions */
   excerpt: string;
 }
@@ -13046,7 +13058,10 @@ export interface SharedProjectChannelPost {
   at: string;
   text: string;
   replies: SharedProjectChannelReplies;
+  /** At most 20 distinct emoji (this person's own always among them), in the order each first stood */
   reactions: SharedProjectChannelReaction[];
+  /** The distinct emoji past those; absent when none is left out */
+  reactionsOmitted?: number;
   /** Written by someone else (another person, or any agent) after this person's read position */
   unread: boolean;
 }
@@ -13059,6 +13074,8 @@ export interface SharedProjectChannelReply {
   at: string;
   text: string;
   reactions: SharedProjectChannelReaction[];
+  /** As on a post */
+  reactionsOmitted?: number;
   unread: boolean;
 }
 
@@ -13145,10 +13162,13 @@ export interface SharedProjectChannelPage {
   lastSeen: string | null;
 }
 
-/** `GET /projects/:id/sharing/channel/:op`: a thread, its replies oldest first */
+/** `GET /projects/:id/sharing/channel/:op`: a thread, its newest 200 replies, oldest first */
 export interface SharedProjectChannelThread {
+  /** `root.replies.count` is every reply of the thread, those left out included */
   root: SharedProjectChannelPost;
   replies: SharedProjectChannelReply[];
+  /** The older replies left out; absent when none is */
+  omitted?: number;
 }
 
 /**
@@ -13177,6 +13197,8 @@ export interface SetSharedProjectChannelReactionRequest {
 export interface SharedProjectChannelReactionResult {
   op: string | null;
   reactions: SharedProjectChannelReaction[];
+  /** As on a post */
+  reactionsOmitted?: number;
 }
 
 /** `PUT /projects/:id/sharing/channel/seen`: read up to this post or reply; the position never goes back */
