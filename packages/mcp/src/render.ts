@@ -66,15 +66,18 @@ function capped(value: unknown, max: number, depth: number, counts: Counts, leve
   return value;
 }
 
-const size = (value: unknown): number => (JSON.stringify(value) ?? 'null').length;
+/** How compact JSON is written out: the same value to a JSON reader, though it may be longer */
+export type Escape = (json: string) => string;
+
+const asIs: Escape = (json) => json;
 
 /** The arrays of a tree with more than one entry, each with its serialized size */
-function arraysOf(value: unknown, out: Array<{ list: unknown[]; size: number }> = []): Array<{ list: unknown[]; size: number }> {
+function arraysOf(value: unknown, size: (value: unknown) => number, out: Array<{ list: unknown[]; size: number }> = []): Array<{ list: unknown[]; size: number }> {
   if (Array.isArray(value)) {
     if (value.length > 1) out.push({ list: value, size: size(value) });
-    for (const entry of value) arraysOf(entry, out);
+    for (const entry of value) arraysOf(entry, size, out);
   } else if (isPlain(value)) {
-    for (const entry of Object.values(value)) arraysOf(entry, out);
+    for (const entry of Object.values(value)) arraysOf(entry, size, out);
   }
   return out;
 }
@@ -82,9 +85,11 @@ function arraysOf(value: unknown, out: Array<{ list: unknown[]; size: number }> 
 /**
  * The value cut until its compact JSON is at most `budget` long, or null when it already fits.
  * Lists are shortened from the end, the largest first and by about what is over; strings are cut
- * shorter and objects folded shallower only when no list is left to shorten.
+ * shorter and objects folded shallower only when no list is left to shorten. The length is that of
+ * the JSON as `escape` writes it, which is what reaches the model.
  */
-export function shrink(value: unknown, budget: number, hint = DEFAULT_HINT): Truncated | null {
+export function shrink(value: unknown, budget: number, hint = DEFAULT_HINT, escape: Escape = asIs): Truncated | null {
+  const size = (v: unknown): number => escape(JSON.stringify(v) ?? 'null').length;
   if (size(value) <= budget) return null;
   const room = Math.max(1, budget - WRAPPER_CHARS - hint.length);
   let max = STRING_MAX_CHARS;
@@ -95,7 +100,7 @@ export function shrink(value: unknown, budget: number, hint = DEFAULT_HINT): Tru
   for (;;) {
     const total = size(current);
     if (total <= room) break;
-    const lists = arraysOf(current).sort((a, b) => b.size - a.size);
+    const lists = arraysOf(current, size).sort((a, b) => b.size - a.size);
     const largest = lists[0];
     if (largest) {
       const { list } = largest;
@@ -128,8 +133,8 @@ export function shrink(value: unknown, budget: number, hint = DEFAULT_HINT): Tru
   };
 }
 
-/** Compact JSON of a tool's result, cut by its structure to the budget; always valid JSON */
-export function render(value: unknown, budget = RESULT_BUDGET_CHARS, hint = DEFAULT_HINT): string {
-  const cut = shrink(value === undefined ? null : value, budget, hint);
-  return JSON.stringify(cut ?? (value === undefined ? null : value));
+/** Compact JSON of a tool's result, written with `escape` and cut by its structure to the budget; always valid JSON */
+export function render(value: unknown, budget = RESULT_BUDGET_CHARS, hint = DEFAULT_HINT, escape: Escape = asIs): string {
+  const cut = shrink(value === undefined ? null : value, budget, hint, escape);
+  return escape(JSON.stringify(cut ?? (value === undefined ? null : value)));
 }

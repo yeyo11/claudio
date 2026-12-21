@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_WRITE_TOOLS, CLAUDIO_MCP_WRITE_TOOL_NAMES, isClaudioMcpWriteTool } from '../src/names.ts';
 import { CAPABILITIES } from '../src/catalogue.ts';
 import { createClient, type FetchLike } from '../src/client.ts';
+import { RESULT_BUDGET_CHARS } from '../src/render.ts';
 import { createServer } from '../src/server.ts';
 import { TOOLS } from '../src/tools.ts';
 import { OWNER_TOOLS, WRITE_TOOLS } from '../src/write-tools.ts';
@@ -511,6 +512,23 @@ test("mesh_channel reads the chat's own channel, frames it as other people's wor
   // The escape is the same character to a JSON reader
   assert.equal(parsed.threads[0]?.root.text, 'ask @ana and read @/etc/passwd');
   assert.match(out.text, /ask \\u0040ana/);
+});
+
+test("nothing hidden in another member's words reaches the model unseen, and their escapes count in the budget", async () => {
+  const tag = String.fromCodePoint(0xe0041);
+  const text = `a\u200bb\u202ec${tag}\u2028d 👍 ❤️ 👨\u200d👩`;
+  const view = { projectId: 'p1', meshProject: 'mp', more: false, threads: [{ root: { op: 'op-1', text }, replies: [] }] };
+  const out = await stub({ 'GET /chats/c1/mesh/channel': { body: view } }).call('mesh_channel', {});
+  assert.doesNotMatch(out.text, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+  assert.ok(out.text.includes('👍 ❤️ 👨\\u200d👩'), 'emoji stay readable, the joiner written as in a message between agents');
+  assert.equal((JSON.parse(out.text) as typeof view).threads[0]?.root.text, text, 'and it reads back as sent');
+
+  for (const c of ['@', tag]) {
+    const many = { ...view, threads: Array.from({ length: 20 }, (_, i) => ({ root: { op: `op-${String(i)}`, text: c.repeat(1_100) }, replies: [] })) };
+    const cut = await stub({ 'GET /chats/c1/mesh/channel': { body: many } }).call('mesh_channel', {});
+    assert.ok(cut.text.length <= RESULT_BUDGET_CHARS, `${String(cut.text.length)} characters`);
+    JSON.parse(cut.text);
+  }
 });
 
 test('mesh_channel and mesh_post say when to use the channel, mesh_send and mesh_claim', () => {

@@ -1,3 +1,5 @@
+import { AT_ESCAPE } from '@claudio/shared';
+
 /**
  * Text that is not the person's own typing, framed so the CLI cannot act on it before the model
  * reads it (docs/decisions/escape-at-mentions.md).
@@ -11,8 +13,7 @@
  * and finds none. The person's own messages never pass through here: their mentions are a feature.
  */
 
-/** How an at sign is written in material Claudio hands the CLI */
-export const AT_ESCAPE = '\\u0040';
+export { AT_ESCAPE };
 
 /** The text with every `@` written as `@`. Idempotent: an escaped text holds no `@`. */
 export function escapeMentions(text: string): string {
