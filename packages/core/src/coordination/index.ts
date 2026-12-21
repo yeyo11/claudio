@@ -6,6 +6,7 @@
 export { CLAIM_GRACE_MS, CLAIM_RENEW_MS, CLAIM_TTL_MS, ClaimTable, claimKey, type ClaimApply, type ClaimEntry } from './claims.ts';
 export { ClaimKeeper, SecondChatRefusal, type ClaimKeeperDeps, type ClaimLostNotice, type ClaimOutcome } from './claim-keeper.ts';
 export { chatWakeHost } from './chat-host.ts';
+export { ChatDirectory, CHATS_RENEW_MS, CHATS_TTL_MS, MAX_CHAT_TITLE, MAX_PEER_CHATS, parseChatsSignal, type ChatsMessage, type PeerChat } from './chat-directory.ts';
 export { DaemonTransport, MAX_PEER_TTL_MS, messageIdOf, parseSignal, type DaemonTransportDeps } from './daemon-transport.ts';
 export { MESH_MESSAGE_PREFIX, meshEnvelope } from './envelope.ts';
 export { ClockSkewError, compareHlc, HybridClock, hlcIso, MAX_SKEW_MS, type Hlc } from './hlc.ts';

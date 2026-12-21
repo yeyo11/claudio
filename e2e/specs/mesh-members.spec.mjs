@@ -133,10 +133,12 @@ export default async ({ page, api, check, peers: { yeyo, ana } }) => {
 
   await his.goto(`/?project=${pid}&view=people`, 1500);
   await his.waitFor(`return !!document.querySelector('[data-testid=people-rule-save]')`, { label: 'the approval rule' });
-  await his.click('[data-testid=people-rule] .number-step:last-child', undefined, 300);
-  await his.waitFor(`return (document.querySelector('[data-testid=people-rule-unmeetable]')?.innerText ?? '').length > 0`, { label: 'a rule nobody could meet, warned about' });
+  // Ana is a viewer now, so only Yeyo approves: the approvals needed stop at one, and none can be added
+  check(
+    await his.eval(`const plus = document.querySelector('[data-testid=people-rule] .number-step:last-child'); return plus.disabled && document.querySelector('[data-testid=people-rule] input').max === '1'`),
+    'the approvals needed stop at the people who may approve',
+  );
   await his.shot('mesh-people-rule');
-  await his.click('[data-testid=people-rule] .number-step:first-child', undefined, 300);
   await his.click('[data-testid=people-rule] [role=radio]', 'Only me', 300);
   await his.click('[data-testid=people-rule-save]', undefined, 300);
   await confirmInPage(his, 'the approval rule');

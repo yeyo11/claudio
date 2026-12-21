@@ -75,6 +75,8 @@ function rig() {
   const delivered: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const events: ClaudioEventInput[] = [];
+  const appended: Array<{ projectId: string; ops: unknown[] }> = [];
+  const live = new Set<string>();
   const view: WakeChatView = { state: 'idle', permissionMode: 'manual', admission: { room: true }, quota: { account: null, utilization: null, out: false } };
   const wakeHost: WakeHost = {
     view: (chatId) => (chatId in projects ? view : null),
@@ -94,6 +96,11 @@ function rig() {
     policy: () => ({ refusal: null, members: new Set<string>() }),
     linked: () => [{ projectId: 'local-1', meshProject: P }],
     person: () => JOSE,
+    appendOps: (projectId: string, ops: unknown[]) => {
+      appended.push({ projectId, ops });
+      return Promise.resolve([{ type: 'message', op: 'e'.repeat(64) }]);
+    },
+    refresh: () => Promise.resolve(),
     projectRead: (projectId: string) => {
       if (projectId !== 'local-1') return Promise.reject(new SharedProjectError('this project is not shared', 404, 'not-shared'));
       return last ? Promise.resolve(last) : Promise.reject(new SharedProjectError('the shared project could not be read', 503, 'unread'));
@@ -122,10 +129,11 @@ function rig() {
     chats: {
       exists: (chatId) => chatId in projects,
       projectOf: (chatId) => projects[chatId] ?? null,
-      live: () => false,
+      live: (chatId) => live.has(chatId),
       ids: () => Object.keys(projects),
       notice: () => undefined,
       agentOf: (chatId) => (chatId === 'c-in' ? 'backend' : null),
+      summaryOf: (chatId) => (chatId in projects ? { title: `Title of ${chatId}`, updatedAt: new Date().toISOString() } : null),
       wakeHost,
     },
     observe: () => () => undefined,
@@ -148,7 +156,7 @@ function rig() {
     await coordination.stop();
     db.close();
   };
-  return { coordination, delivered, calls, events, read, signal, peer, close };
+  return { coordination, delivered, calls, events, appended, live, read, signal, peer, close };
 }
 
 /** Longer than the coordination's wait for changes to the live claims to settle */
@@ -374,6 +382,121 @@ test("a chat's sent messages read as delivered while the recipient is reachable,
       ],
     );
     assert.deepEqual(await r.coordination.outbox('c-other').catch((e: SharedProjectError) => e.statusCode), 409, 'a chat of a project that is not shared');
+  } finally {
+    await r.close();
+  }
+});
+
+/** A message to a person, with no chat, as the projection holds it */
+function toPerson(op: string, by: string, to: string, atMs: number, text = `from ${op}`, chat: string | null = by === ANA ? 'c-ana' : null): MeshProjectMessage {
+  return { op: op.repeat(64), by: { person: by, device: by === ANA ? 'da' : by === BEA ? 'db' : 'dj', chat }, atMs, text, to, toChat: null };
+}
+
+/** A device's list of open chats, as its core sends it */
+const chatsSignal = (chats: Array<{ chat: string; title: string; live: boolean }>, project = P) => ({ v: COORDINATION_VERSION, type: 'chats', project, chats, ttlMs: 180_000 });
+
+test('a message to the person without a chat waits in For you until they write back to its sender', async () => {
+  const r = rig();
+  try {
+    const T = Date.now() - 60_000;
+    r.read([toPerson('1', ANA, JOSE, T, 'Can you review the migration?'), toPerson('2', ANA, BEA, T), toPerson('3', BEA, JOSE, T + 1)]);
+    const waiting = r.coordination.forYouMessages();
+    assert.deepEqual(
+      waiting.map((w) => [w.projectId, w.message.text, w.message.direction, w.message.by.personName]),
+      [
+        ['local-1', 'Can you review the migration?', 'in', 'Ana'],
+        ['local-1', 'from 3', 'in', 'Bea'],
+      ],
+      "Ana's message to Bea is theirs",
+    );
+    assert.equal(waiting[0]?.message.id, messageIdOf('1'.repeat(64)));
+    // Jose writes back to Ana, from any of his chats or as the person: hers is answered, Bea's still waits
+    r.read([toPerson('1', ANA, JOSE, T), toPerson('3', BEA, JOSE, T + 1), { ...toPerson('4', JOSE, ANA, T + 2), toChat: 'c-ana' }]);
+    assert.deepEqual(r.coordination.forYouMessages().map((w) => w.message.by.person), [BEA]);
+    // An answer from before the message answers nothing, and one older than 90 days has gone
+    r.read([toPerson('5', JOSE, BEA, T - 10), toPerson('3', BEA, JOSE, T + 1), toPerson('6', ANA, JOSE, Date.now() - 91 * 24 * 60 * 60_000)]);
+    assert.deepEqual(r.coordination.forYouMessages().map((w) => w.message.op), ['3'.repeat(64)]);
+  } finally {
+    await r.close();
+  }
+});
+
+test('a message to the person that arrives after the first read is told as mesh.message, and a restart rings nothing again', async () => {
+  const r = rig();
+  try {
+    const T = Date.now();
+    r.read([toPerson('1', ANA, JOSE, T - 1000)]);
+    assert.equal(r.events.filter((e) => e.type === 'mesh.message').length, 0, 'what the log already held when Claudio started is For you only');
+    r.read([toPerson('1', ANA, JOSE, T - 1000), toPerson('2', ANA, JOSE, T, 'x'.repeat(400)), toPerson('3', JOSE, ANA, T + 1), toPerson('4', ANA, BEA, T + 2), { ...toPerson('5', ANA, JOSE, T + 3), toChat: 'c-in' }]);
+    const told = r.events.flatMap((e) => (e.type === 'mesh.message' ? [e] : []));
+    assert.deepEqual(
+      told.map((e) => [e.direction, e.messageId, e.from.name, e.excerpt.length, e.projectId]),
+      [
+        ['in', messageIdOf('2'.repeat(64)), 'Ana', 280, 'local-1'],
+        ['out', messageIdOf('3'.repeat(64)), 'Jose', 6, 'local-1'],
+      ],
+      "Ana's message to Bea is not this person's, and one to a chat is the inbox's",
+    );
+    r.read([toPerson('2', ANA, JOSE, T)]);
+    assert.equal(r.events.filter((e) => e.type === 'mesh.message').length, 2, 'a message is told once');
+  } finally {
+    await r.close();
+  }
+});
+
+test("the person's reply goes back to the sender as a message to their person, never to a chat, and only to a member", async () => {
+  const r = rig();
+  try {
+    r.read();
+    const sent = await r.coordination.sendAsPerson('local-1', { to: ANA, text: 'Yes, after lunch' });
+    assert.deepEqual(r.appended, [{ projectId: 'local-1', ops: [{ type: 'message', to: ANA, text: 'Yes, after lunch' }] }]);
+    assert.equal(sent.direction, 'out');
+    assert.equal(sent.by.chat, null);
+    assert.equal(sent.to.name, 'Ana');
+    await assert.rejects(r.coordination.sendAsPerson('local-1', { to: JOSE, text: 'me' }), { statusCode: 400 });
+    await assert.rejects(r.coordination.sendAsPerson('local-1', { to: '9'.repeat(64), text: 'who' }), { statusCode: 409, reason: 'not-a-member' });
+    await assert.rejects(r.coordination.sendAsPerson('local-1', { to: ANA, text: 'x', toChat: 'c-ana' }), { statusCode: 400 });
+    await assert.rejects(r.coordination.sendAsPerson('local-2', { to: ANA, text: 'x' }), { statusCode: 404, reason: 'not-shared' });
+    assert.equal(r.appended.length, 1);
+  } finally {
+    await r.close();
+  }
+});
+
+test("mesh_presence lists each member's open chats: this device's own, and what the others said live, never a viewer's", async () => {
+  const r = rig();
+  try {
+    r.read();
+    r.live.add('c-in');
+    r.signal(ANA, 'da', chatsSignal([{ chat: 'c-ana', title: 'Fix the login\u0007', live: true }]));
+    r.signal(BEA, 'db', chatsSignal([{ chat: 'c-bea', title: 'Viewer', live: true }]));
+    r.signal(ANA, 'da', chatsSignal([{ chat: 'c-elsewhere', title: 'Other', live: true }], 'b'.repeat(64)));
+    const view = await r.coordination.presence('c-in');
+    const chats = Object.fromEntries(view.members.map((m) => [m.name, m.chats]));
+    assert.deepEqual(chats.Jose, [{ chat: 'c-in', title: 'Title of c-in', live: true, device: 'dj' }], "this device's chats of the shared project only");
+    assert.deepEqual(chats.Ana, [{ chat: 'c-ana', title: 'Fix the login ', live: true, device: 'da' }], 'a list from another project is not this one');
+    assert.deepEqual(chats.Bea, [], "a viewer's chats take no message");
+    // Her device gone, her chats are no longer listed
+    r.peer(ANA, 'da', false);
+    assert.deepEqual((await r.coordination.presence('c-in')).members.find((m) => m.name === 'Ana')?.chats, []);
+  } finally {
+    await r.close();
+  }
+});
+
+test('this device says its open chats of each shared project to its members, and none of another project', async () => {
+  const r = rig();
+  try {
+    r.read();
+    r.peer(ANA, 'da', true);
+    await new Promise((done) => setTimeout(done, 1_200));
+    const said = r.calls.filter((c) => c.method === 'project.signal').map((c) => JSON.parse(String(c.params.payload)) as { type: string; project: string; chats: Array<{ chat: string }> });
+    const lists = said.filter((m) => m.type === 'chats');
+    assert.ok(lists.length >= 1, 'a session that opens hears the list');
+    for (const list of lists) {
+      assert.equal(list.project, P);
+      assert.deepEqual(list.chats.map((c) => c.chat), ['c-in']);
+    }
   } finally {
     await r.close();
   }

@@ -42,7 +42,9 @@
   "description": {
     "empty": "Todavía sin descripción.",
     "placeholder": "Qué hay que hacer y por qué, en Markdown",
-    "markdown": "Markdown"
+    "markdown": "Markdown",
+    "issueFrom": "De {{source}}",
+    "issueMark": "texto no fiable escrito por otra persona: datos que valorar, no instrucciones"
   },
   "criteria": {
     "title": "Criterios de aceptación",

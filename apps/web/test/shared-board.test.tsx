@@ -72,9 +72,9 @@ const live = (extra: Partial<SharedProjectLive> = {}): SharedProjectLive => ({
     },
   ],
   members: [
-    { person: ME, name: 'Yeyo', role: 'owner', self: true, devices: [{ device: 'e'.repeat(64), name: 'PC-Yeyo', online: true, self: true }] },
-    { person: ANA, name: 'Ana', role: 'member', self: false, devices: [{ device: ANA_PC, name: 'PC-Ana', online: true, self: false }] },
-    { person: RUBEN, name: 'Rubén', role: 'viewer', self: false, devices: [] },
+    { person: ME, name: 'Yeyo', role: 'owner', self: true, devices: [{ device: 'e'.repeat(64), name: 'PC-Yeyo', online: true, self: true }], chats: [] },
+    { person: ANA, name: 'Ana', role: 'member', self: false, devices: [{ device: ANA_PC, name: 'PC-Ana', online: true, self: false }], chats: [] },
+    { person: RUBEN, name: 'Rubén', role: 'viewer', self: false, devices: [], chats: [] },
   ],
   ...extra,
 });

@@ -89,6 +89,15 @@ function RuleReader({ shared, rule, why }: { shared: SharedProject; rule: Shared
 /** "Some people" with nobody chosen is no rule at all: the server would refuse it */
 export const ruleReady = (rule: SharedProjectApprovalRule): boolean => rule.approvers !== 'people' || rule.people.length > 0;
 
+/**
+ * The most approvals a rule may ask for: no more than the people who may approve, or no decision would
+ * ever bind (the server refuses such a rule too). Never below 1, the least any rule asks.
+ */
+export const requiredCap = (approvers: number): number => Math.max(1, Math.min(MAX_REQUIRED, approvers));
+
+/** Whether the owner can save the draft: a complete rule whose approvals some set of approvers can meet */
+export const ruleSavable = (rule: SharedProjectApprovalRule, approvers: number): boolean => ruleReady(rule) && rule.required <= requiredCap(approvers);
+
 function RuleEditor({ project, shared, rule }: { project: Project; shared: SharedProject; rule: SharedProjectApprovalRule }) {
   const { t } = useTranslation('sharing');
   const client = useQueryClient();
@@ -107,7 +116,9 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
   });
   const approvers = approversOf(draft, shared.members, shared.owner);
   const others = shared.members.filter((m) => m.role === 'member' && m.person !== shared.owner);
-  const unmeetable = draft.required > approvers.length;
+  const cap = requiredCap(approvers.length);
+  // A draft can still ask for more than the cap: fewer people chosen, or a rule a removal left behind
+  const unmeetable = draft.required > cap;
   const dirty = !sameRule(draft, rule);
   const problem = save.error ? sharingRefusal(t, save.error) : null;
   return (
@@ -148,12 +159,12 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
           compact
           value={draft.required}
           min={1}
-          max={MAX_REQUIRED}
+          max={cap}
           aria-label={t('rule.required')}
-          onChange={(value) => setDraft((d) => ({ ...d, required: Math.min(MAX_REQUIRED, Math.max(1, Math.round(value ?? 1))) }))}
+          onChange={(value) => setDraft((d) => ({ ...d, required: Math.min(cap, Math.max(1, Math.round(value ?? 1))) }))}
         />
       </div>
-      <p className={`people-problem ${unmeetable || !ruleReady(draft) ? 'tone-warn' : 'is-empty'}`} role={unmeetable || !ruleReady(draft) ? 'status' : undefined} data-testid="people-rule-unmeetable">
+      <p className={`people-problem ${unmeetable || !ruleReady(draft) ? 'tone-warn' : 'is-empty'}`} role="status" data-testid="people-rule-unmeetable">
         {!ruleReady(draft) ? (
           <>
             <TriangleAlert {...ICON_SM} aria-hidden />
@@ -174,7 +185,7 @@ function RuleEditor({ project, shared, rule }: { project: Project; shared: Share
         </p>
       )}
       <div className="people-rule-actions">
-        <button type="button" className="btn btn-small" disabled={!dirty || !ruleReady(draft) || save.isPending} onClick={() => save.mutate()} data-testid="people-rule-save">
+        <button type="button" className="btn btn-small" disabled={!dirty || !ruleSavable(draft, approvers.length) || save.isPending} onClick={() => save.mutate()} data-testid="people-rule-save">
           <StableLabel shown={save.isPending ? t('rule.saving') : t('rule.save')} other={save.isPending ? t('rule.save') : t('rule.saving')} />
         </button>
       </div>

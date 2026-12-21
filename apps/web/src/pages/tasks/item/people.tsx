@@ -17,6 +17,8 @@ import { usePersonName } from './hooks';
 
 export interface PersonView {
   name: string;
+  /** What a sentence calls them: "you" for the person here, the name for a member */
+  label: string;
   /** The person using Claudio here */
   me: boolean;
   /** Another member's person id; null for the person here */
@@ -29,7 +31,11 @@ export function usePersonView(): (person: string | null | undefined) => PersonVi
   const myName = usePersonName();
   const myId = useMeshStatus().data?.identity?.person ?? null;
   const memberName = useMemberName();
-  return (person) => (!person || person === myId ? { name: myName, me: true, person: null } : { name: memberName(person) ?? t('board.someone'), me: false, person });
+  return (person) => {
+    if (!person || person === myId) return { name: myName, label: t('board.you'), me: true, person: null };
+    const name = memberName(person) ?? t('board.someone');
+    return { name, label: name, me: false, person };
+  };
 }
 
 export interface ActorView extends PersonView {
@@ -46,7 +52,7 @@ export function useActorName(): (actor: WorkItemActor) => ActorView {
   return (actor) => {
     if (actor.kind === 'person') return { ...view(actor.person), role: null, kind: 'person' };
     const name = actor.kind === 'agent' ? (actor.role ? roleName(actor.role) : t('actor.agent')) : t('actor.system');
-    return { name, me: false, person: null, role: actor.kind === 'agent' ? (actor.role ?? null) : null, kind: actor.kind };
+    return { name, label: name, me: false, person: null, role: actor.kind === 'agent' ? (actor.role ?? null) : null, kind: actor.kind };
   };
 }
 

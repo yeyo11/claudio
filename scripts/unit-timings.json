@@ -107,6 +107,7 @@
     "test/flow-guards.test.ts": 0.8,
     "test/flow-rotation.test.ts": 2.1,
     "test/flow.test.ts": 25,
+    "test/for-you-messages.test.ts": 1.5,
     "test/git-async.test.ts": 1.3,
     "test/git-diff-drivers.test.ts": 0.3,
     "test/guard-events.test.ts": 0.7,

@@ -202,3 +202,12 @@ test('packages/mcp/src holds no default URL or port', () => {
     assert.doesNotMatch(source, /localhost:|127\.0\.0\.1:|0\.0\.0\.0:/, file);
   }
 });
+
+test("mesh_send's toChat points the agent at the open chats mesh_presence lists, and says where a message to a person goes", () => {
+  const presence = TOOLS.find((t) => t.name === 'mesh_presence');
+  const send = WRITE_TOOLS.find((t) => t.name === 'mesh_send');
+  assert.match(presence?.description ?? '', /chats each member has open/);
+  assert.match(presence?.description ?? '', /toChat/);
+  assert.match(send?.description ?? '', /mesh_presence/);
+  assert.match(send?.description ?? '', /For you/);
+});

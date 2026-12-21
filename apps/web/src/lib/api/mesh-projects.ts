@@ -14,7 +14,9 @@ import type {
   ForYouSnooze,
   JournalEntry,
   PlacementSettings,
+  SendSharedProjectMessageRequest,
   SharedProject,
+  SharedProjectMessage,
   SharedProjectView,
   SnoozeForYouRequest,
 } from '@claudio/shared';
@@ -30,6 +32,8 @@ export const meshProjectsApi = {
   forYou: (page: { limit?: number; cursor?: string } = {}, o: ReadOptions = {}) => request<ForYouPage>(`/for-you${qs({ limit: page.limit, cursor: page.cursor })}`, o),
   snooze: (body: SnoozeForYouRequest) => request<ForYouSnooze>('/for-you/snooze', { method: 'POST', body }),
   unsnooze: (key: string) => request<void>(`/for-you/snooze/${enc(key)}`, { method: 'DELETE' }),
+  /** The person's own message to a member, which waits in their *For you*: what For you's Reply sends, to the same server */
+  sendMessage: (projectId: string, body: SendSharedProjectMessageRequest) => request<SharedProjectMessage>(`/projects/${enc(projectId)}/sharing/messages`, { method: 'POST', body }),
   sharedProjects: (o: ReadOptions = {}) => request<SharedProject[]>('/shared-projects', o),
   sharing: (projectId: string, o: ReadOptions = {}) => request<SharedProjectView>(`/projects/${enc(projectId)}/sharing`, o),
   approveEntry: (entryId: string) => request<JournalEntry>(`/journal/${enc(entryId)}/approve`, { method: 'POST' }),

@@ -169,6 +169,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.profile': true,
   'mesh.project': true,
   'mesh.inbox': true,
+  'mesh.message': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -565,6 +566,10 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // A chat's messages from other agents arrived or moved: the chats list's "2 waiting", and the
       // chat's own inbox and fold
       return [[sharingKeys.waiting, NOW], [sharingKeys.chat(event.chatId), NOW]];
+    case 'mesh.message':
+      // A message to the person, or their answer, reached a shared project: For you lists what waits, and
+      // the project's list of messages without a chat
+      return [[meshProjectKeys.forYou, NOW], [sharingKeys.all, NOW]];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];

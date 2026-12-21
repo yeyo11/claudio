@@ -46,6 +46,8 @@ export interface MeshDirectory {
   me: string | null;
   received: (id: string) => MeshReceivedView | null;
   sent: (id: string) => MeshSentView | null;
+  /** A member of the chat's shared project by person id, for a message whose outbox row is not there yet */
+  member?: (person: string) => string | null;
   deviceKind: (device: string) => DeviceKind;
 }
 
