@@ -3450,6 +3450,12 @@
           },
           "detail": {
             "$ref": "#/components/schemas/ToolResultDetail"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolResultMedia"
+            }
           }
         },
         "required": [
@@ -3643,6 +3649,27 @@
       }
     ],
     "description": "What the CLI recorded beside a tool result (`tool_use_result` on its stream, `toolUseResult` in its transcript), kept only where it says something the result's text does not: the text stays the record, this tells the page how to read it."
+  },
+  "ToolResultMedia": {
+    "type": "object",
+    "properties": {
+      "index": {
+        "type": "number",
+        "description": "Its place among the items of the result's content, which is how the route names it"
+      },
+      "mediaType": {
+        "type": "string"
+      },
+      "sizeBytes": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "index",
+      "mediaType",
+      "sizeBytes"
+    ],
+    "description": "An image or a document a tool gave back beside its text (a `Read` of a screenshot or a PDF, an MCP server's image): what it is and where it sits, never its bytes. `GET /chats/:id/media/:toolUseId/:index` serves them."
   },
   "TranscriptCompaction": {
     "type": "object",

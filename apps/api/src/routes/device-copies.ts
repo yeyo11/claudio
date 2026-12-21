@@ -1,6 +1,7 @@
 import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { CopiesError, isCopyDevice, type Core } from '@claudio/core';
 import type { AgentTranscript, ApiError, ChatDetail, ChatSummary, DeviceContinuation, DeviceContinuePlan, DeviceCopiesView, OrchestrationSummary, TranscriptSearchResult } from '@claudio/shared';
+import { sendToolMedia } from '../inline-media.ts';
 import { gatewayCallerRefusal } from './forward.ts';
 import { spendGate } from './spend.ts';
 
@@ -95,6 +96,13 @@ export const deviceCopyRoutes: FastifyPluginAsync<{ core: Core }> = async (app, 
   app.get<{ Params: Params & { agentId: string }; Querystring: { after?: string } }>('/me/device-copies/:device/chats/:id/subagents/:agentId', (req): Promise<AgentTranscript> => {
     const after = countOf(req.query.after, 'after');
     return copies.reader.subagent(req.params.device, req.params.id, req.params.agentId, after !== undefined ? { after } : {});
+  });
+
+  app.get<{ Params: Params & { toolUseId: string; index: string }; Querystring: { agent?: string } }>('/me/device-copies/:device/chats/:id/media/:toolUseId/:index', async (req, reply) => {
+    const { device, id, toolUseId } = req.params;
+    const index = countOf(req.params.index, 'index') ?? 0;
+    const media = await copies.reader.toolMedia(device, id, toolUseId, index, req.query.agent ? { agentId: req.query.agent } : {});
+    return sendToolMedia(reply, media, `${toolUseId}-${index}`);
   });
 
   app.get<{ Params: Params }>('/me/device-copies/:device/orchestrations/:id', (req): OrchestrationSummary => copies.reader.orchestration(req.params.device, req.params.id));

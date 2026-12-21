@@ -178,7 +178,7 @@ test("a device actor never asks for a shared project's owner signature: share, i
 });
 
 test("another device's reads of transcripts, exports, accounts and Claude's sign-in are the audited ones", () => {
-  for (const path of ['/api/chats/abc', '/api/chats/abc/export', '/api/accounts', '/api/accounts/x/config/plan', '/api/auth', '/api/uploads/u1/content', '/api/projects/p/export', '/api/memory/p']) assert.equal(sensitiveRead('GET', path), true, path);
+  for (const path of ['/api/chats/abc', '/api/chats/abc/export', '/api/accounts', '/api/accounts/x/config/plan', '/api/auth', '/api/uploads/u1/content', '/api/chats/abc/media/toolu_1/0', '/api/projects/p/export', '/api/memory/p']) assert.equal(sensitiveRead('GET', path), true, path);
   for (const path of ['/api/chats', '/api/me', '/api/projects', '/api/orchestrations']) assert.equal(sensitiveRead('GET', path), false, path);
   assert.equal(sensitiveRead('POST', '/api/accounts'), false, 'writes are audited anyway');
 });

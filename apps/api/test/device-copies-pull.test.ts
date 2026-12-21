@@ -71,6 +71,8 @@ let b: Wrapper;
 const chatId = randomUUID();
 const started = new Date().toISOString();
 const line = (n: number, text: string): string => `${JSON.stringify({ type: 'user', uuid: `${chatId}-${String(n)}`, timestamp: started, cwd: join(scratch, 'B', 'work'), message: { role: 'user', content: text } })}\n`;
+const SHOT = Buffer.from('\x89PNG what the tool saw', 'latin1');
+const shot = (id: string): string => `${JSON.stringify({ type: 'user', uuid: `${chatId}-${id}`, timestamp: started, cwd: join(scratch, 'B', 'work'), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: SHOT.toString('base64') } }] }] } })}\n`;
 const code = (res: LightMyRequestResponse): string => res.json<{ code: string }>().code;
 const copyUrl = (suffix = ''): string => `/api/me/device-copies/${B.device}/chats/${chatId}${suffix}`;
 
@@ -83,12 +85,21 @@ before(async () => {
   (a.core.copies.puller as unknown as { freeBytes: () => Promise<number | null> }).freeBytes = () => Promise.resolve(100 * 1024 ** 3);
   const dir = join(b.core.config.projectsDir, join(scratch, 'B', 'work').replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${chatId}.jsonl`), `${line(1, 'Refactor the payment form')}${line(2, 'And add its tests')}`);
+  writeFileSync(join(dir, `${chatId}.jsonl`), `${line(1, 'Refactor the payment form')}${line(2, 'And add its tests')}${shot('toolu_main')}`);
+  mkdirSync(join(dir, chatId, 'subagents'), { recursive: true });
+  writeFileSync(join(dir, chatId, 'subagents', 'agent-a1.jsonl'), shot('toolu_sub'));
   await until('B serving, as A sees it', async () => ((await a.call('GET', '/api/me/devices')).json() as MyDevice[]).find((d) => d.device === B.device)?.serves);
   await until("A to copy B's chat whole", async () => {
     await a.core.copies.puller.round();
     return a.core.copies.store.chat(B.device, chatId)?.copyState === 'whole';
   });
+});
+
+test("an image a tool gave back on another device is served through the gateway, byte for byte", async () => {
+  const res = await a.call('GET', `/api/forward/${B.device}/api/chats/${chatId}/media/toolu_main/0`);
+  assert.equal(res.statusCode, 200, res.payload);
+  assert.equal(res.headers['content-type'], 'image/png');
+  assert.deepEqual(res.rawPayload, SHOT);
 });
 
 test('another device is refused what this one keeps of the others, through the gateway', async () => {
@@ -119,8 +130,15 @@ test("with B off, A lists B's chat from its rows, dimmed and never live, and rea
   const page = await a.call('GET', copyUrl());
   assert.equal(page.statusCode, 200, page.payload);
   const detail = page.json<ChatDetail>();
-  assert.equal(detail.total, 2);
+  assert.equal(detail.total, 3);
   assert.equal(detail.chat.control.mode, 'readOnly');
+  // The copy is the transcript, so the images in it are read here too, a subagent's included
+  for (const suffix of ['/media/toolu_main/0', '/media/toolu_sub/0?agent=a1']) {
+    const image = await a.call('GET', copyUrl(suffix));
+    assert.equal(image.statusCode, 200, suffix);
+    assert.deepEqual(image.rawPayload, SHOT, suffix);
+  }
+  assert.equal((await a.call('GET', copyUrl('/media/toolu_none/0'))).statusCode, 404);
   const search = await a.call('GET', copyUrl('/search?q=payment'));
   assert.equal(search.statusCode, 200, search.payload);
   assert.equal(search.json<TranscriptSearchResult>().hits.length, 1);

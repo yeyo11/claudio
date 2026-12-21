@@ -97,8 +97,9 @@ or an answer; every write, and reading a sign-in, is refused to a chat's token. 
 Authentication is off by default (`mode: none`), which is what a local install on loopback wants.
 With `token` every route needs `Authorization: Bearer …`; with `oidc` it needs a JWT the issuer's
 JWKS validates (`aud` and `exp` are checked). `GET /api/health` stays open, `/openapi.json` does not, and
-only the seven GETs a browser makes without headers — `/events`, `/chats/:id/stream`,
-`/uploads/:id/content`, `/chats/:id/export`, `/projects/:id/export`, `/eval-runs/:runId/export` and
+only the nine GETs a browser makes without headers — `/events`, `/chats/:id/stream`,
+`/uploads/:id/content`, `/chats/:id/media/:toolUseId/:index`,
+`/me/device-copies/:device/chats/:id/media/:toolUseId/:index`, `/chats/:id/export`, `/projects/:id/export`, `/eval-runs/:runId/export` and
 `/projects/:id/lessons/export` — also accept the credential
 as `?token=`. Only the SHA-256 of a token is stored; the token itself exists once, in the answer
 that created it. Lost it? `CLAUDIO_AUTH_TOKEN` with `CLAUDIO_AUTH_TOKEN_RESET=1` replaces it on the
@@ -200,6 +201,7 @@ and, under `none`, `403 needs-auth` for a process the peer check cannot identify
 | GET | `/me/device-copies/:device/chats/:id` | A chat of another of my devices from its copy here, read only: a `ChatDetail`, paged (`limit`, `before`, `sidechains`) |
 | GET | `/me/device-copies/:device/chats/:id/search` | Searches that copy, as `GET /chats/:id/search` |
 | GET | `/me/device-copies/:device/chats/:id/subagents/:agentId` | One subagent of that copy, as `GET /chats/:id/subagents/:agentId` |
+| GET | `/me/device-copies/:device/chats/:id/media/:toolUseId/:index` | An image or PDF a tool gave back in that copy, as `GET /chats/:id/media/:toolUseId/:index` (`?agent=`). Accepts `?token=` |
 | GET | `/me/device-copies/:device/orchestrations/:id` | An orchestration of another of my devices as last seen: its summary |
 | GET | `/me/device-copies/:device/chats/:id/continue` | The plan of continuing that chat here: projects, branch, start commit, what was left behind, earlier continuations; starts nothing |
 | POST | `/me/device-copies/:device/chats/:id/continue` | Continues it here as a fork of the copy, with the person's first message; `201` with the new chat (`409 copies.already-here`, `spend-cap`) |
@@ -743,6 +745,7 @@ dismiss.
 | POST | `/chats/:id/permissions/:requestId` | `{ behavior: "allow" \| "deny", message?, updatedInput?, updatedPermissions? }` — answer one. A question is answered by allowing it with `updatedInput.answers` (question → chosen labels); `updatedPermissions` takes the request's `suggestions` to remember them. The request must belong to this chat: one from another chat answers `404` with the same body as an id that never existed. Unanswered requests are denied after ten minutes. `403` for a chat's token, its own chat's prompts included |
 | GET | `/chats/:id/subagents` | Subagents of the chat: branches of it, whose messages live in its transcript |
 | GET | `/chats/:id/subagents/:agentId` | One subagent: prompt, outcome, token usage and full transcript (`?after=` to append) |
+| GET | `/chats/:id/media/:toolUseId/:index` | An image or PDF a tool gave back: item `index` of the `media` of that call's result, from the transcript (`?agent=` for a subagent's, with `&workflow=` for a workflow's agent). PNG, JPEG, GIF, WebP and PDF inline, `404` for anything else. Accepts `?token=` |
 | GET | `/chats/:id/tasks` | Commands the chat sent to the background, with `ownerId` for those a subagent launched |
 | GET | `/chats/:id/tasks/:taskId/output` | What one of them printed: the last 64 KiB, or with `?offset=` only what came after that byte |
 | GET | `/chats/:id/workflows` | Workflow runs (the Workflow tool) of the chat, with the progress of every agent they launched |

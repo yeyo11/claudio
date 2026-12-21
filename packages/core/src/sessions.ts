@@ -3,7 +3,7 @@ import { open, readFile, readdir, rm, stat, type FileHandle } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { agentLaunch, entrySearchText, entryText, isModelName, isWaitingOnBackground, normalizeMessage, NotFoundError, runsElapsedMs, searchPattern, TRANSCRIPT_PAGE, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentTranscript, type BackgroundTaskOutput, type ChatBranchRun, type TranscriptEntry, type TranscriptSearchResult } from '@claudio/shared';
+import { agentLaunch, entrySearchText, entryText, isModelName, isWaitingOnBackground, normalizeMessage, NotFoundError, runsElapsedMs, searchPattern, toolMediaSource, TRANSCRIPT_PAGE, TRANSCRIPT_PAGE_MAX, TranscriptSearch, type AgentTranscript, type BackgroundTaskOutput, type ChatBranchRun, type TranscriptEntry, type TranscriptSearchResult } from '@claudio/shared';
 import { toChatTask } from './chat-branches.ts';
 import { AGENT_FOLD, AGENT_ID_RE, WORKFLOW_RUN_ID_RE, agentRead, emptyAgentRead } from './agents.ts';
 import type { BackgroundTask, SubagentInfo, TranscriptPage, TranscriptSummary, WorkflowRun } from './cli-facts.ts';
@@ -174,6 +174,28 @@ interface Listed {
   summary: TranscriptSummary | null | undefined;
 }
 
+/** The calls whose results in this entry carry an image or a document */
+const mediaCalls = (entry: TranscriptEntry): string[] => entry.blocks.flatMap((b) => (b.type === 'tool_result' && b.media ? [b.toolUseId] : []));
+
+/** One image or document a tool gave back, decoded from the transcript */
+export interface ToolMedia {
+  mediaType: string;
+  bytes: Buffer;
+}
+
+/** The media at `index` of a call's result, on the line that holds it; null when it is not there */
+function mediaOnLine(line: JsonLine | null | undefined, toolUseId: string, index: number): ToolMedia | null {
+  const content = (line?.message as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return null;
+  for (const block of content as unknown[]) {
+    const b = block as { type?: unknown; tool_use_id?: unknown; content?: unknown } | null;
+    if (b?.type !== 'tool_result' || b.tool_use_id !== toolUseId || !Array.isArray(b.content)) continue;
+    const source = toolMediaSource(b.content[index]);
+    if (source) return { mediaType: source.mediaType, bytes: Buffer.from(source.data, 'base64') };
+  }
+  return null;
+}
+
 /** The byte offset of each entry of a transcript, for a chat being read: only the ones open are kept. */
 interface Paged {
   ino: number;
@@ -284,6 +306,12 @@ function completeUtf8(buffer: Buffer): number {
   const lead = buffer[i] ?? 0;
   const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
   return buffer.length - i < need ? i : buffer.length;
+}
+
+/** Where the CLI keeps the transcripts of a session's subagents, or of one workflow run's agents */
+function agentDir(transcript: string, runId?: string): string {
+  const base = transcript.slice(0, -'.jsonl'.length);
+  return runId ? join(base, 'subagents', 'workflows', runId) : join(base, 'subagents');
 }
 
 interface TaskLaunch {
@@ -1210,8 +1238,7 @@ export class SessionStore {
     const found = await this.findFile(sessionId);
     if (!found) return null;
     const live = opts.live ?? true;
-    const base = found.file.slice(0, -'.jsonl'.length);
-    const dir = opts.runId ? join(base, 'subagents', 'workflows', opts.runId) : join(base, 'subagents');
+    const dir = agentDir(found.file, opts.runId);
     const file = join(dir, `agent-${agentId}.jsonl`);
     const info = await stat(file).catch(() => null);
     let meta: { agentType?: string; description?: string; toolUseId?: string; requestShape?: string; workflowPhase?: string } | null;
@@ -1292,7 +1319,6 @@ export class SessionStore {
     // The transcript goes last: it is what finds the session, so a deletion cut short can be retried
     await rm(found.file.slice(0, -'.jsonl'.length), { recursive: true, force: true });
     await rm(found.file);
-    this.pages.delete(found.file);
     this.drop(found.file);
     this.files.delete(sessionId);
     // Its folds and its sidecar's go too: nothing else would ever let go of them
@@ -1304,6 +1330,7 @@ export class SessionStore {
     this.correctionFolds.forget(gone);
     this.agentFiles.forget(gone);
     this.workflowMemo.forget(gone);
+    for (const file of [...this.pages.keys()]) if (gone(file)) this.pages.delete(file);
   }
 
   /**
@@ -1354,6 +1381,39 @@ export class SessionStore {
   }
 
   /**
+   * An image or a document a tool gave back in a session, or with `agentId` in one of its subagents
+   * (with `runId`, a workflow's agent). Null when nothing is there. The index that pages the
+   * transcript also knows which line holds each one, so the bytes of that line are read and no others.
+   */
+  async toolMedia(sessionId: string, toolUseId: string, index: number, opts: { agentId?: string; runId?: string } = {}): Promise<ToolMedia | null> {
+    if (opts.agentId !== undefined && !AGENT_ID_RE.test(opts.agentId)) throw new Error('invalid agent id');
+    if (opts.runId !== undefined && !WORKFLOW_RUN_ID_RE.test(opts.runId)) throw new Error('invalid workflow run id');
+    const found = await this.findFile(sessionId);
+    if (!found) return null;
+    const file = opts.agentId === undefined ? found.file : join(agentDir(found.file, opts.runId), `agent-${opts.agentId}.jsonl`);
+    // An agent that is not there takes no place among the indexed files
+    if (opts.agentId !== undefined && !existsSync(file)) return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const range = (await this.paged(file, attempt > 0))?.entries.mediaRange(toolUseId);
+      if (!range) return null;
+      const handle = await open(file, 'r').catch(() => null);
+      if (!handle) return null;
+      let line: JsonLine | null | undefined;
+      try {
+        [line] = await readLines(handle, [range]);
+      } finally {
+        await handle.close();
+      }
+      const media = mediaOnLine(line, toolUseId, index);
+      if (media) return media;
+      // The line is there and has no such item: indexing the file again finds nothing else
+      const entry = line ? normalizeMessage(line) : null;
+      if (entry && mediaCalls(entry).includes(toolUseId)) return null;
+    }
+    return null;
+  }
+
+  /**
    * The entry offsets of a transcript as it is on disk now, read on from where the last pass
    * stopped. Requests for one file queue behind each other, so two of them never extend the same
    * index at once; `reindex` starts it over.
@@ -1377,18 +1437,18 @@ export class SessionStore {
       const info = await handle.stat();
       if (old && unchanged(old, info)) return old;
       const base = (await goesOn(handle, old, info)) ? old : null;
-      const added: [number, number, boolean][] = [];
+      const added: [number, number, boolean, string[]][] = [];
       const { end, tail } = await scanLines(handle, base?.end ?? 0, info.size, (o, start, lineEnd) => {
         const entry = normalizeMessage(o);
-        if (entry) added.push([start, lineEnd, entry.isSidechain]);
+        if (entry) added.push([start, lineEnd, entry.isSidechain, mediaCalls(entry)]);
       });
       // A last line without its newline yet is an entry if it parses, but stays out of what the
       // next pass goes on from: it is read again once it is finished
       const tailLine = parseLine(tail);
       const tailEntry = tailLine ? normalizeMessage(tailLine) : null;
       const entries = base?.entries ?? new EntryIndex();
-      for (const [start, lineEnd, sidechain] of added) entries.add(start, lineEnd, sidechain);
-      entries.setTail(tailEntry ? { start: end, end: end + tail.length, sidechain: tailEntry.isSidechain } : null);
+      for (const [start, lineEnd, sidechain, media] of added) entries.add(start, lineEnd, sidechain, media);
+      entries.setTail(tailEntry ? { start: end, end: end + tail.length, sidechain: tailEntry.isSidechain, media: mediaCalls(tailEntry) } : null);
       return { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, end, fingerprint: await fingerprint(handle, end), entries };
     } finally {
       await handle.close();

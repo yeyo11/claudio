@@ -100,6 +100,8 @@ function contentSecurityPolicy(indexHtml: string): string {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "connect-src 'self'",
+    // The media viewer draws a PDF from the bytes it fetched (`MediaViewer`), which is a blob of ours
+    "frame-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

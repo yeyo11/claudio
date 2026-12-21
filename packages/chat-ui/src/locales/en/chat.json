@@ -473,6 +473,8 @@
       "lens": "Readable",
       "showAll_one": "Show all {{count}} line",
       "showAll_other": "Show all {{count}} lines",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
       "errors": "Errors",
       "stderr": "Standard error",
       "cwdReset": "The shell went back to <path/>",
@@ -753,7 +755,9 @@
     "attachHint": "Attach files, or drop or paste them here. Images and PDFs are shown to {{agent}}; anything else it reads from disk.",
     "attach": "Attach",
     "uploading": "Uploading",
-    "remove": "Remove {{name}}"
+    "remove": "Remove {{name}}",
+    "failed": "This image can't be loaded",
+    "notShown": "can't be shown here"
   },
   "viewer": {
     "close": "Close",
@@ -762,7 +766,8 @@
     "previous": "Previous file",
     "next": "Next file",
     "count": "{{n}} of {{total}}",
-    "noPreview": "This file can only be downloaded"
+    "noPreview": "This file can only be downloaded",
+    "failed": "This file can't be loaded"
   },
   "slashMenu": {
     "label": "Slash commands",

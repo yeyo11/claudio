@@ -778,6 +778,9 @@ export function createApi(base: string | (() => string)) {
      */
     chatExportUrl: (id: string, format: ExportFormat) => withToken(`${baseOf()}/chats/${enc(id)}/export?format=${format}`),
     projectExportUrl: (id: string, format: ExportFormat) => withToken(`${baseOf()}/projects/${enc(id)}/export?format=${format}`),
+    /** An image or a PDF a tool gave back, for an `<img>`: from the chat's transcript, or with `agent` a subagent's */
+    toolMediaUrl: (chatId: string, toolUseId: string, index: number, from: { agent?: string; workflow?: string } = {}) =>
+      withToken(`${baseOf()}/chats/${enc(chatId)}/media/${enc(toolUseId)}/${index}${qs({ agent: from.agent, workflow: from.workflow })}`),
     schedules: (o: ReadOptions = {}) => request<Schedule[]>('/schedules', o),
     schedulePreview: (cron: string, timezone: string | undefined, count = 5, timeoutMs?: number) =>
       request<SchedulePreview>(`/schedules/preview${qs({ cron, timezone, count: String(count) })}`, timeoutMs === undefined ? {} : { timeoutMs }),

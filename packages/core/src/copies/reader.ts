@@ -1,6 +1,7 @@
 import type { AgentTranscript, Chat, ChatDetail, OrchestrationSummary, TranscriptSearchResult } from '@claudio/shared';
+import { AGENT_ID_RE } from '../agents.ts';
 import { toChildren } from '../chat-branches.ts';
-import { SessionStore } from '../sessions.ts';
+import { SessionStore, type ToolMedia } from '../sessions.ts';
 import type { CopiesContext } from './index.ts';
 import { CopiesError } from './settings.ts';
 import type { DeviceChatRow } from './store.ts';
@@ -62,6 +63,14 @@ export class CopyReader {
     }
     if (!found) throw new CopiesError(404, 'copies.not-found', 'the copy holds no such subagent');
     return found;
+  }
+
+  /** `GET /me/device-copies/:device/chats/:id/media/:toolUseId/:index`: the copy holds the transcript's own bytes */
+  async toolMedia(device: string, chatId: string, toolUseId: string, index: number, opts: { agentId?: string } = {}): Promise<ToolMedia | null> {
+    this.rowOf(device, chatId);
+    if (opts.agentId !== undefined && !AGENT_ID_RE.test(opts.agentId)) throw new CopiesError(400, 'copies.bad-request', 'invalid agent id');
+    // Not through `read`: its second look starts from a fresh store, which would index the whole transcript again for an image that is not there
+    return this.storeOf(device).toolMedia(chatId, toolUseId, index, opts);
   }
 
   /** `GET /me/device-copies/:device/orchestrations/:id`: the last known summary; its board is the row, kept whatever `keep` says */

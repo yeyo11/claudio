@@ -90,9 +90,10 @@ function CopySubagent({ device, chatId, agentId, name, onClose }: { device: stri
   const { t } = useTranslation('devices');
   const words = useCopyErrorWords();
   const agent = useCopySubagent(device, chatId, agentId);
+  const mediaUrl = useCallback((toolUseId: string, index: number) => copiesApi.toolMediaUrl(device, chatId, toolUseId, index, agentId), [device, chatId, agentId]);
   return (
     <Dialog title={t('copies.page.subagent', { name })} onClose={onClose} variant="drawer">
-      {agent.isPending ? <Loading /> : agent.error || !agent.data ? <ErrorBox error={words(t('copies.page.subagentFailed'), agent.error)} /> : <Transcript entries={agent.data.entries} readOnly />}
+      {agent.isPending ? <Loading /> : agent.error || !agent.data ? <ErrorBox error={words(t('copies.page.subagentFailed'), agent.error)} /> : <Transcript entries={agent.data.entries} mediaUrl={mediaUrl} readOnly />}
     </Dialog>
   );
 }
@@ -141,6 +142,7 @@ export function DeviceCopyChat() {
   const words = useCopyErrorWords();
   const scroller = useRef<HTMLDivElement>(null);
   const read = useCallback((page?: { limit?: number; before?: number }) => copiesApi.chat(device, id, page), [device, id]);
+  const mediaUrl = useCallback((toolUseId: string, index: number) => copiesApi.toolMediaUrl(device, id, toolUseId, index), [device, id]);
   const transcript = useStaticTranscript(copiesKeys.chat(device, id), read);
   const { chat } = transcript;
   const devices = useMyDevices(true, 15_000);
@@ -212,7 +214,7 @@ export function DeviceCopyChat() {
               {items.length === 0 ? (
                 <Empty icon={MessageSquare} title={t('copies.page.nothing')} />
               ) : (
-                <Transcript entries={items} pinToBottom={follow} endRef={listEnd} onReachTop={transcript.loadEarlier} focus={focus} subagents={subagents} readOnly />
+                <Transcript entries={items} pinToBottom={follow} endRef={listEnd} onReachTop={transcript.loadEarlier} focus={focus} subagents={subagents} mediaUrl={mediaUrl} readOnly />
               )}
             </div>
           </div>

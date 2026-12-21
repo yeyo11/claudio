@@ -269,7 +269,7 @@ test('prompt injection: a chat token on the upgrade is refused under none, by he
   const byHeader = await w.app.inject({ url: '/api/terminals/term_x/socket?ticket=x', headers: { ...upgrade, authorization: `Bearer ${chat}`, origin: 'http://localhost' } });
   assert.equal(byHeader.statusCode, 403);
   assert.equal(reasonOf(byHeader), 'chat-token');
-  // `?token=` is honoured only by the five EventSource routes: on the socket it is no credential at all
+  // `?token=` is honoured only by the GETs a browser makes without a header: on the socket it is no credential at all
   const byQuery = await w.app.inject({ url: `/api/terminals/term_x/socket?token=${chat}`, headers: { ...upgrade, origin: 'http://localhost' } });
   assert.notEqual(byQuery.statusCode, 101);
   assert.notEqual(byQuery.statusCode, 200);

@@ -15,7 +15,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -281,9 +281,27 @@ const toolResult = (toolUseId, content, isError, detail = undefined, branch = nu
 };
 const newToolId = () => `toolu_fake_${randomUUID().replaceAll('-', '').slice(0, 20)}`;
 
-/** A `Read` answered as the CLI answers it: the text, and `{ type: 'text', file }` beside it. */
+const PICTURES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+
+/**
+ * A `Read` answered as the CLI answers it: the text, and `{ type: 'text', file }` beside it. A picture
+ * and a PDF come back as the base64 block 2.1.353 writes, with the same bytes again in the detail.
+ */
 function readResult(filePath) {
   try {
+    const extension = extname(filePath).toLowerCase();
+    if (PICTURES[extension] || extension === '.pdf') {
+      const bytes = readFileSync(filePath);
+      const data = bytes.toString('base64');
+      if (extension === '.pdf') {
+        return {
+          content: [{ type: 'text', text: `PDF file read: ${filePath} (${bytes.length} bytes)` }, { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }],
+          detail: { type: 'pdf', file: { filePath, base64: data, originalSize: bytes.length } },
+        };
+      }
+      const media_type = PICTURES[extension];
+      return { content: [{ type: 'image', source: { type: 'base64', data, media_type } }], detail: { type: 'image', file: { base64: data, type: media_type, originalSize: bytes.length } } };
+    }
     const whole = readFileSync(filePath, 'utf8');
     const content = whole.slice(0, 4000);
     const lines = (text) => (text === '' ? 0 : text.replace(/\n$/, '').split('\n').length);

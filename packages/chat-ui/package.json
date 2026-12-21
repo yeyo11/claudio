@@ -13,6 +13,7 @@
     "./components/LiveBranches": "./src/components/LiveBranches.tsx",
     "./components/PermissionPrompts": "./src/components/PermissionPrompts.tsx",
     "./components/ToolBody": "./src/components/ToolBody.tsx",
+    "./components/ToolMedia": "./src/components/ToolMedia.tsx",
     "./components/Transcript": "./src/components/Transcript.tsx",
     "./components/TranscriptSearch": "./src/components/TranscriptSearch.tsx",
     "./lib/account-choice": "./src/lib/account-choice.ts",

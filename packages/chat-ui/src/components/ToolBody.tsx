@@ -38,6 +38,7 @@ import {
 } from '../lib/tool-lens';
 import { RichText } from './Transcript';
 import { HarnessNoteLines } from './AgentMessages';
+import { ResultMedia } from './ToolMedia';
 import { readHarnessNotes } from '../lib/agent-messages';
 
 /*
@@ -95,10 +96,11 @@ function Term({ text, className = 'call-term', label }: { text: string; classNam
 }
 
 /** The error a failed call came back with, as the row always showed it. */
-function ErrorResult({ text }: { text: string }) {
+function ErrorResult({ call, text }: { call: StepCall; text: string }) {
   const { t } = useTranslation('chat');
   return (
     <Zone label={t('transcript.call.output')}>
+      <ResultMedia call={call} />
       <Capped text={text}>{(shown) => <CodeBlock tone="error" code={shown || t('transcript.empty')} />}</Capped>
     </Zone>
   );
@@ -239,6 +241,18 @@ function ReadResult({ text }: { text: string }) {
   if (reading.kind === 'json') return <TreeList nodes={reading.nodes} />;
   if (reading.kind === 'markdown') return <Capped text={reading.text}>{(shown) => <RichText text={shown} />}</Capped>;
   return <Term text={reading.text} />;
+}
+
+/** A result that came with images or PDFs, whatever the tool: they are what it answered, and its text goes under them. */
+function MediaResult({ call }: { call: StepCall }) {
+  const { t } = useTranslation('chat');
+  const text = call.result?.content ?? '';
+  return (
+    <Zone label={t('transcript.call.output')}>
+      <ResultMedia call={call} />
+      {text.trim() && <ReadResult text={text} />}
+    </Zone>
+  );
 }
 
 function GenericLens({ call }: { call: StepCall }) {
@@ -619,7 +633,8 @@ export function RawBody({ call }: { call: StepCall }) {
       )}
       {call.result && (
         <Zone label={t('transcript.call.output')}>
-          <Capped text={call.result.content}>{(shown) => <CodeBlock tone={call.result?.isError ? 'error' : undefined} code={shown || t('transcript.empty')} />}</Capped>
+          <ResultMedia call={call} />
+          {(call.result.content || !call.result.media) && <Capped text={call.result.content}>{(shown) => <CodeBlock tone={call.result?.isError ? 'error' : undefined} code={shown || t('transcript.empty')} />}</Capped>}
         </Zone>
       )}
     </>
@@ -645,7 +660,12 @@ export function ToolBody({ call, running }: { call: StepCall; running: boolean }
       ) : failed && call.result ? (
         <>
           {call.name !== null && <Lens call={{ ...call, result: null }} />}
-          <ErrorResult text={call.result.content} />
+          <ErrorResult call={call} text={call.result.content} />
+        </>
+      ) : call.result?.media ? (
+        <>
+          {call.name !== null && <Lens call={{ ...call, result: null }} />}
+          <MediaResult call={call} />
         </>
       ) : (
         <Lens call={call} />
