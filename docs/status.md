@@ -24,7 +24,7 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Runtime | Node >= 22, pnpm workspace |
 | Source | 2,103 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 13,255 lines of `packages/shared/src/types.ts` |
 | REST | 56 route files, documented as OpenAPI 3.1 and served at `/docs` |
-| Tests | 797 unit and integration test files, plus 117 browser specs under `e2e/specs/` |
+| Tests | 797 unit and integration test files, plus 118 browser specs under `e2e/specs/` |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
