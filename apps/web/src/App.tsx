@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   CalendarClock,
   ChartColumn,
   UsersRound,
@@ -467,15 +466,6 @@ function Shell() {
         </nav>
 
         <LiveSection live={live} rail={collapsed} />
-
-        <Tooltip content={railTip(t('nav.apiReference'))} side="right">
-          <a href="/docs" target="_blank" rel="noopener noreferrer" className="nav-link nav-link-ext">
-            <span className="nav-icon">
-              <BookOpen {...ICON} />
-            </span>
-            <span className="nav-label">{t('nav.apiReference')}</span>
-          </a>
-        </Tooltip>
       </aside>
 
       <div className="content">

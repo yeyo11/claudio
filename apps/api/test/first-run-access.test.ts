@@ -99,7 +99,7 @@ test('the 421 says what the app needs to offer a way out', async (t) => {
 
 test('a browser typing the URL gets a page, a script gets JSON, and the host is escaped', async (t) => {
   const { app } = await wrapper(t);
-  const page = await app.inject({ url: '/docs', headers: { host: 'lan.test', accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' } });
+  const page = await app.inject({ url: '/openapi.json', headers: { host: 'lan.test', accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' } });
   assert.equal(page.statusCode, 421);
   assert.match(String(page.headers['content-type']), /text\/html/);
   assert.match(page.body, /does not answer to <code>lan\.test<\/code> yet/);

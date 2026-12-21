@@ -173,7 +173,6 @@ imperative forms wholesale (see "Terms that changed" for the full old → new li
 | Resident (memory) | Residente: "1.240 MB residentes" |
 | Config | Configuración |
 | Settings | Ajustes |
-| API reference | Referencia de la API |
 | Notifications | Notificaciones |
 | Command palette | Paleta de comandos |
 | Tool | herramienta (the tool's own name, `Bash`, `Edit`, untranslated) |

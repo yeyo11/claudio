@@ -1,5 +1,4 @@
 import swagger from '@fastify/swagger';
-import scalar from '@scalar/fastify-api-reference';
 import type { FastifyInstance } from 'fastify';
 import { routeSchema, TAGS } from './routes.ts';
 // Imported rather than read from disk so the document survives bundling into a single file
@@ -8,10 +7,10 @@ import schemas from './schemas.json' with { type: 'json' };
 const API_PREFIX = '/api';
 
 /**
- * OpenAPI 3.1 document + Scalar reference UI. Must be registered before the routes so the
+ * The OpenAPI 3.1 document, at `/openapi.json`. Must be registered before the routes so the
  * `onRoute` hook can attach each route's documentation (see routes.ts).
- *   /docs          interactive API reference
- *   /openapi.json  the raw document
+ * No page draws it: an interactive reference was noise and weight inside the app
+ * (docs/decisions/no-api-reference-page.md).
  */
 export async function registerOpenApi(app: FastifyInstance, version: string): Promise<void> {
   // Route schemas are documentation only. Input validation lives in @claudio/core (single source of
@@ -50,7 +49,7 @@ export async function registerOpenApi(app: FastifyInstance, version: string): Pr
       const { openapiObject } = document;
       // The plugin's own components (schemas nested in a route schema) come after the generated ones
       const own: object = openapiObject.components?.schemas ?? {};
-      // `never` as for `configuration` below: the 3.0, 3.1 and 3.2 document types the plugin declares
+      // `never` because the 3.0, 3.1 and 3.2 document types the plugin declares
       // do not unify, and this is the 3.1 document it built with the generated schemas added
       return { ...openapiObject, components: { ...openapiObject.components, schemas: { ...schemas, ...own } } } as never;
     },
@@ -68,21 +67,4 @@ export async function registerOpenApi(app: FastifyInstance, version: string): Pr
   });
 
   app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
-
-  // The Fastify plugin types only cover part of Scalar's configuration; the object is handed to
-  // the reference client as is, so the remaining options are valid at runtime.
-  const configuration = {
-    url: '/openapi.json',
-    theme: 'default',
-    layout: 'modern',
-    metaData: { title: 'Claudio API' },
-    hideClientButton: true,
-    // Self-hosted and private: no Scalar cloud features, no telemetry
-    showToolbar: 'never',
-    showDeveloperTools: 'never',
-    telemetry: false,
-    mcp: { disabled: true },
-    agent: { disabled: true },
-  };
-  await app.register(scalar, { routePrefix: '/docs', configuration: configuration as never });
 }

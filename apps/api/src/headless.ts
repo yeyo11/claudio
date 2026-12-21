@@ -55,12 +55,12 @@ export const HEADLESS_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/security/token',
   // Who this server is and which API it speaks, open like /health
   'GET /api/meta',
-  // The OpenAPI document and its reference, which describe only what is served
+  // The OpenAPI document, which describes only what is served
   'GET /openapi.json',
 ]);
 
-/** Whole subtrees: the OpenAI-compatible surface (D8) and the API reference's own assets */
-const HEADLESS_PREFIXES = ['/api/v1/', '/docs'];
+/** Whole subtrees: the OpenAI-compatible surface (D8) */
+const HEADLESS_PREFIXES = ['/api/v1/'];
 
 const NOT_FOUND = { error: 'route not found' } as const;
 

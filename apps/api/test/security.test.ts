@@ -94,9 +94,8 @@ test('with a token every route needs it, and health does not', async (t) => {
   assert.equal((await app.inject({ url: '/api/overview', headers: { authorization: token } })).statusCode, 401);
   assert.equal((await app.inject({ method: 'POST', url: '/api/projects', ...json({ name: 'x' }) })).statusCode, 401);
 
-  // The reference and the document it renders are part of the API, not of the public shell
+  // The OpenAPI document is part of the API, not of the public shell
   assert.equal((await app.inject('/openapi.json')).statusCode, 401);
-  assert.equal((await app.inject('/docs')).statusCode, 401);
   assert.equal((await app.inject({ url: '/openapi.json', ...bearer(token) })).statusCode, 200);
 
   // The token is never readable back, in any shape

@@ -144,8 +144,7 @@ pnpm dev          # API on :8797, UI on :5181
 4. Import the directory as a project to get its dashboard, its Tasks board and its team.
 5. Add another Claude account in **Accounts** to rotate between them at a limit.
 
-The interactive API reference is at `/docs` on the same port, and the OpenAPI 3.1 document at
-`/openapi.json`.
+The API's OpenAPI 3.1 document is at `/openapi.json` on the same port.
 
 ## Documentation
 
