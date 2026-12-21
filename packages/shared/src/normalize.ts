@@ -1,5 +1,5 @@
 import { addedDiff, unifiedOf } from './patch.ts';
-import type { ContentBlock, EntryOrigin, ToolResultDetail, TranscriptCompaction, TranscriptEntry } from './types.ts';
+import type { ContentBlock, EntryOrigin, ToolResultDetail, ToolResultMedia, TranscriptCompaction, TranscriptEntry } from './types.ts';
 
 const MAX_TOOL_RESULT = 20_000;
 
@@ -9,10 +9,37 @@ const MAX_DETAIL_DATA = 8_000;
 /** What `data` never repeats: the file, the output or the answer the result's text already holds */
 const DATA_DROPPED = new Set(['originalFile', 'content', 'stdout', 'result', 'file']);
 
+/**
+ * The base64 of an image or a document inside a tool result's content, or null for any other item
+ * (text, a `tool_reference`, a picture given by URL). The one reading of that shape, shared by what
+ * says the media is there and what serves its bytes.
+ */
+export function toolMediaSource(item: unknown): { mediaType: string; data: string } | null {
+  if (!item || typeof item !== 'object') return null;
+  const { type, source } = item as { type?: unknown; source?: unknown };
+  if ((type !== 'image' && type !== 'document') || !source || typeof source !== 'object') return null;
+  const s = source as Record<string, unknown>;
+  if (s.type !== 'base64' || typeof s.data !== 'string' || !s.data) return null;
+  return { mediaType: typeof s.media_type === 'string' && s.media_type ? s.media_type : type === 'image' ? 'image' : 'application/pdf', data: s.data };
+}
+
+/** How many bytes a base64 text decodes to, without decoding it */
+const decodedSize = (data: string): number => Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+
+function mediaOf(content: unknown): ToolResultMedia[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((item, index) => {
+    const source = toolMediaSource(item);
+    return source ? [{ index, mediaType: source.mediaType, sizeBytes: decodedSize(source.data) }] : [];
+  });
+}
+
 function stringifyToolResult(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content
+      // What `media` names is not said again as a tag in the text
+      .filter((c) => toolMediaSource(c) === null)
       .map((c) => {
         if (c && typeof c === 'object' && 'text' in c && typeof c.text === 'string') return c.text;
         // A `ToolSearch` answers with the tools it loaded; their names are what the result says
@@ -170,11 +197,13 @@ function toBlocks(content: unknown): ContentBlock[] {
         break;
       case 'tool_result': {
         const text = stringifyToolResult(b.content);
+        const media = mediaOf(b.content);
         blocks.push({
           type: 'tool_result',
           toolUseId: String(b.tool_use_id ?? ''),
           content: text.length > MAX_TOOL_RESULT ? `${text.slice(0, MAX_TOOL_RESULT)}\n… [truncated]` : text,
           isError: b.is_error === true,
+          ...(media.length > 0 ? { media } : {}),
         });
         break;
       }

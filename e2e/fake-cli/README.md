@@ -97,7 +97,9 @@ inside the orchestrator's own words, hence "contains"). The text is read line by
 - `say: <text>` — one assistant text block, in its place among the calls.
 - `read: <path>` — one `Read` call (`input: { file_path }`, the path resolved against the working
   directory), held open for `CLAUDIO_FAKE_CLI_READ_MS` (default 400) and answered with the file's
-  first 4000 characters, or `(file not found)`. It is what makes a page say "Reading <path>".
+  first 4000 characters, or `(file not found)`. It is what makes a page say "Reading <path>". A PNG,
+  JPEG, GIF or WebP comes back as a base64 `image` block, and a PDF as a line of text and a `document`
+  block, as CLI 2.1.353 answers them.
 - `edit: <path>` — one `Edit` call (`input: { file_path, old_string, new_string, replace_all }`, the path
   absolute): the file is rewritten for real, a line `edited by the fake CLI` appended, and the call is
   answered with the CLI's `tool_use_result` (`filePath`, `oldString`, `newString`, `originalFile`,

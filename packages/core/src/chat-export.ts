@@ -44,6 +44,8 @@ function details(summary: string, body: string): string {
   return `<details>\n<summary>${summary}</summary>\n\n${body}\n\n</details>`;
 }
 
+const mediaWord = (mediaType: string): string => (mediaType.startsWith('image') ? 'image' : 'document');
+
 export const usd = (n: number): string => `$${n.toFixed(n < 0.01 ? 4 : 2)}`;
 export const count = (n: number): string => n.toLocaleString('en-US');
 
@@ -92,7 +94,9 @@ export function chatToMarkdown(chat: Chat, entries: TranscriptEntry[], { depth =
   const renderResult = (result: Extract<ContentBlock, { type: 'tool_result' }>): string => {
     const cut = result.content.length > RESULT_LIMIT;
     const shown = cut ? `${result.content.slice(0, RESULT_LIMIT)}\n… ${count(result.content.length - RESULT_LIMIT)} more characters, cut here` : result.content;
-    return fence(shown || '(empty)');
+    // The images and PDFs that came with it, in words: their bytes stay in the transcript
+    const media = (result.media ?? []).map((m) => `_[${mediaWord(m.mediaType)}: ${m.mediaType}, ${count(Math.max(1, Math.round(m.sizeBytes / 1024)))} KB]_`);
+    return [...(shown || media.length === 0 ? [fence(shown || '(empty)')] : []), ...media].join('\n\n');
   };
 
   const out: string[] = [header(chat, main.filter((e) => !e.compaction), entries.length - main.length, depth)];

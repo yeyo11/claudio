@@ -150,9 +150,9 @@ test('the event stream takes the token in the query string, which EventSource ca
   assert.equal((await app.inject(`/api/forward/${device}/api/projects/nope/lessons/export`)).statusCode, 401);
   assert.notEqual((await app.inject(`/api/forward/${device}/api/projects/nope/lessons/export?token=${encodeURIComponent(token)}`)).statusCode, 401);
 
-  // The other two a browser opens without a header: a chat's own stream and an attachment shown
-  // inline. Unknown ids again, so only the guard's answer is under test.
-  for (const path of ['/api/chats/nope/stream', '/api/uploads/nope/content']) {
+  // The others a browser opens without a header: a chat's own stream, an attachment and an image a
+  // tool gave back, shown inline, of a chat here, of another device's or of its copy. Unknown ids again, so only the guard's answer is under test.
+  for (const path of ['/api/chats/nope/stream', '/api/uploads/nope/content', '/api/chats/nope/media/toolu_x/0', `/api/forward/${device}/api/chats/nope/media/toolu_x/0`, `/api/me/device-copies/${device}/chats/nope/media/toolu_x/0`]) {
     assert.equal((await app.inject(path)).statusCode, 401, path);
     assert.notEqual((await app.inject(`${path}?token=${encodeURIComponent(token)}`)).statusCode, 401, path);
   }

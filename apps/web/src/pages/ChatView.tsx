@@ -104,6 +104,7 @@ export function ChatView() {
   const inspector = useInspector();
 
   const transcript = useChatTranscript(id);
+  const mediaUrl = useCallback((toolUseId: string, index: number) => api.toolMediaUrl(id, toolUseId, index), [id]);
   const { chat } = transcript;
   const { agentNameFor } = useChatUi();
   // The stream exists only while Claudio's own process runs the chat (the API answers 404 otherwise);
@@ -474,6 +475,7 @@ export function ChatView() {
                 compactions={compactions}
                 relays={transcript.query.data?.toAgents}
                 scheduleEvents={transcript.query.data?.scheduleEvents}
+                mediaUrl={mediaUrl}
               />
             )}
             {/* Pinned under the transcript: a chat waiting on a decision is stuck until it gets one */}

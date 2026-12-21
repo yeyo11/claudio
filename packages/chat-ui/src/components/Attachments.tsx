@@ -44,7 +44,28 @@ export function splitAttached(text: string): { text: string; files: AttachedFile
 
 const isViewableImage = (type: string) => ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(type);
 
-function FileChip({ name, mediaType, sizeBytes, href, onOpen, children }: { name: string; mediaType: string; sizeBytes?: number; href?: string | null; onOpen?: () => void; children?: ReactNode }) {
+/** An image in its fixed box, which opens it; one that will not load says so in the same box. */
+export function Thumb({ name, url, onOpen }: { name: string; url: string; onOpen: () => void }) {
+  const { t } = useTranslation('chat');
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === url) {
+    return (
+      <span className="attachment-thumb is-missing" title={name}>
+        <span className="attachment-name ellipsis">{name}</span>
+        {t('attachments.failed')}
+      </span>
+    );
+  }
+  return (
+    <Tooltip content={name}>
+      <button type="button" className="attachment-thumb" onClick={onOpen}>
+        <img src={url} alt={name} loading="lazy" onError={() => setFailed(url)} />
+      </button>
+    </Tooltip>
+  );
+}
+
+export function FileChip({ name, mediaType, sizeBytes, href, onOpen, children }: { name: string; mediaType: string; sizeBytes?: number; href?: string | null; onOpen?: () => void; children?: ReactNode }) {
   const Icon = mediaType.startsWith('image/') ? ImageIcon : FileText;
   const body = (
     <>
@@ -97,11 +118,7 @@ export function AttachedFiles({ files }: { files: AttachedFile[] }) {
     <div className="attachments">
       {files.map((f, i) =>
         f.uploadId && isViewableImage(f.mediaType) ? (
-          <Tooltip key={i} content={f.name}>
-            <button type="button" className="attachment-thumb" onClick={() => setOpen(at(f))}>
-              <img src={contentUrl(f.uploadId)} alt={f.name} loading="lazy" />
-            </button>
-          </Tooltip>
+          <Thumb key={i} name={f.name} url={contentUrl(f.uploadId)} onOpen={() => setOpen(at(f))} />
         ) : (
           <FileChip
             key={i}

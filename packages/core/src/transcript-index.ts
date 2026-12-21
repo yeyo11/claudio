@@ -112,16 +112,26 @@ export class EntryIndex {
   /** Positions in `starts` of the lines that are not sidechains */
   private readonly main: number[] = [];
   /** An entry after the last newline: complete JSON, but its line may not be finished */
-  private tail: { start: number; end: number; sidechain: boolean } | null = null;
+  private tail: { start: number; end: number; sidechain: boolean; media: readonly string[] } | null = null;
+  /** Tool call id → the line whose result carries an image or a PDF, so its bytes are read without a search */
+  private readonly media = new Map<string, readonly [number, number]>();
 
-  add(start: number, end: number, sidechain: boolean): void {
+  /** `media`: the ids of the calls whose results on this line carry one */
+  add(start: number, end: number, sidechain: boolean, media: readonly string[] = []): void {
     if (!sidechain) this.main.push(this.starts.length);
     this.starts.push(start);
     this.ends.push(end);
+    for (const id of media) this.media.set(id, [start, end]);
   }
 
-  setTail(tail: { start: number; end: number; sidechain: boolean } | null): void {
+  setTail(tail: { start: number; end: number; sidechain: boolean; media: readonly string[] } | null): void {
     this.tail = tail;
+  }
+
+  /** The byte range of the line that holds the media a call gave back; null when none does. */
+  mediaRange(toolUseId: string): readonly [number, number] | null {
+    if (this.tail?.media.includes(toolUseId)) return [this.tail.start, this.tail.end];
+    return this.media.get(toolUseId) ?? null;
   }
 
   private hasTail(includeSidechains: boolean): boolean {

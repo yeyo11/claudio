@@ -154,3 +154,42 @@ test('a huge patch keeps whole hunks under the cap, and a huge new file is cut a
   assert.equal(created.patch.split('\n').filter((l) => l.startsWith('+')).length, Number(header[1]));
   assert.ok(Number(header[1]) < 5_000);
 });
+
+// ---------- images and PDFs in a tool result ----------
+// The shapes CLI 2.1.353 wrote on its stream and in its transcript for a `Read` of a PNG, of a PDF and
+// of a PDF with `pages` (recorded 2026-12-21 against a local endpoint), with the bytes shortened.
+
+const PNG = Buffer.from('not really a png, but as long as this').toString('base64');
+const PDF = Buffer.from('%PDF-1.4 four').toString('base64');
+const mediaLine = (content: unknown, toolUseResult?: unknown) => ({ type: 'user', uuid: 'm1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content }] }, ...(toolUseResult ? { toolUseResult } : {}) });
+const image = (media_type: string, data = PNG) => ({ type: 'image', source: { type: 'base64', data, media_type } });
+
+test('a result that is an image says which one it is and how big, and never carries its base64', () => {
+  const line = mediaLine([image('image/png')], { type: 'image', file: { base64: PNG, type: 'image/png', originalSize: 37 } });
+  const result = resultOf(line);
+  assert.deepEqual(result.media, [{ index: 0, mediaType: 'image/png', sizeBytes: Buffer.from(PNG, 'base64').length }]);
+  assert.equal(result.content, '');
+  assert.ok(!JSON.stringify(normalizeMessage(line)).includes(PNG.slice(0, 12)));
+});
+
+test('a PDF read whole is a document beside its line of text, and one read by pages an image per page', () => {
+  const whole = resultOf(mediaLine([{ type: 'text', text: 'PDF file read: /w/doc.pdf (13 bytes)' }, { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: PDF } }], { type: 'pdf', file: { filePath: '/w/doc.pdf', base64: PDF, originalSize: 13 } }));
+  assert.equal(whole.content, 'PDF file read: /w/doc.pdf (13 bytes)');
+  assert.deepEqual(whole.media, [{ index: 1, mediaType: 'application/pdf', sizeBytes: 13 }]);
+  assert.ok(!JSON.stringify(whole).includes(PDF.slice(0, 12)));
+  const pages = resultOf(mediaLine([{ type: 'text', text: 'PDF pages extracted: 2 page(s)' }, image('image/jpeg'), image('image/jpeg')], { type: 'parts', file: { filePath: '/w/doc.pdf', originalSize: 13, count: 2 } }));
+  assert.deepEqual(pages.media?.map((m) => m.index), [1, 2]);
+});
+
+test("an MCP server's image keeps the text on both sides of it", () => {
+  const content = [{ type: 'text', text: 'Screenshot taken' }, image('image/png'), { type: 'text', text: '[Image: source: /tmp/shot.png]' }];
+  const result = resultOf(mediaLine(content, content));
+  assert.equal(result.content, 'Screenshot taken\n[Image: source: /tmp/shot.png]');
+  assert.deepEqual(result.media?.map((m) => m.index), [1]);
+});
+
+test('a loaded tool is still its name, and an item whose bytes the transcript does not hold is still its tag', () => {
+  const result = resultOf(mediaLine([{ type: 'tool_reference', tool_name: 'WebFetch' }, { type: 'image', source: { type: 'url', url: 'https://example.com/a.png' } }]));
+  assert.equal(result.content, 'WebFetch\n[image]');
+  assert.equal('media' in result, false);
+});

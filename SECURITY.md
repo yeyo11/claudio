@@ -117,9 +117,11 @@ Claudio can now guard the API, but it starts with the guard **off**, and turning
   one failed-authentication wait, kept apart from loopback: a guess from the tailnet can make your
   phone wait for up to a minute, never the desk. In a container, the tunnel would go around the
   published port, the proxy and the Ingress, which is why it is off there by default.
-- **The token can travel in a query string** on the six GETs a browser makes without headers
-  (`/api/events`, `/api/chats/:id/stream`, `/api/uploads/:id/content`, `/api/chats/:id/export`,
-  `/api/projects/:id/export` and `/api/eval-runs/:runId/export`), so a proxy's access log may record
+- **The token can travel in a query string** on the nine GETs a browser makes without headers
+  (`/api/events`, `/api/chats/:id/stream`, `/api/uploads/:id/content`,
+  `/api/chats/:id/media/:toolUseId/:index`,
+  `/api/me/device-copies/:device/chats/:id/media/:toolUseId/:index`, `/api/chats/:id/export`,
+  `/api/projects/:id/export`, `/api/eval-runs/:runId/export` and `/api/projects/:id/lessons/export`), so a proxy's access log may record
   it.
 - **There is one credential.** Everyone who holds the token is the same user; nothing isolates one
   person's chats from another's. OIDC validates a JWT, it does not sign anyone in.
