@@ -11,6 +11,7 @@ import { EDIT_STEPS_FOLD, type EditStepsState } from './edit-steps.ts';
 import { CORRECTION_FOLD, type CorrectionState } from './lessons/signals.ts';
 import { JsonlCache, type JsonlFold } from './jsonl-cache.ts';
 import type { CoreConfig } from './paths.ts';
+import { isoTime, isTime } from './coordination/hlc.ts';
 import { toolCallsOf, type ToolCall } from './tool-calls.ts';
 import type { TranscriptFoldRow, TranscriptFolds } from './transcript-folds.ts';
 import { EntryIndex, fingerprint, parseLine, readLines, scanLines, type JsonLine } from './transcript-index.ts';
@@ -34,6 +35,15 @@ interface SummaryFold {
 function cloneFold(fold: SummaryFold): SummaryFold {
   const { spent, ...plain } = fold;
   return { ...structuredClone(plain), spent: spent.clone() };
+}
+
+/**
+ * A time some milliseconds after another, or null when that is no time a `Date` holds: a transcript may
+ * be a copy from another device, and one bad figure in it must not keep the rest from being read
+ */
+function isoAfter(at: string, ms: number): string | null {
+  const end = Date.parse(at) + ms;
+  return isTime(end) ? isoTime(end) : null;
 }
 
 function foldLine(fold: SummaryFold, o: JsonLine, entry: TranscriptEntry | null): void {
@@ -461,7 +471,7 @@ const ACTIVITY_FOLD: JsonlFold<ActivityFold> = {
           description: typeof input.description === 'string' ? input.description : null,
           backgroundedByUser: result.backgroundedByUser === true,
           // A persistent monitor reports a timeout of 0: it runs until stopped or its session ends
-          expiresAt: timeoutMs > 0 && result.persistent !== true ? new Date(Date.parse(at) + timeoutMs).toISOString() : null,
+          expiresAt: timeoutMs > 0 && result.persistent !== true ? isoAfter(at, timeoutMs) : null,
         });
       }
     }
@@ -1229,7 +1239,7 @@ export class SessionStore {
       startedAt = agent?.startedAt ?? read.firstAt;
       const finished = status === 'completed' || status === 'failed';
       durationMs = agent?.durationMs ?? null;
-      endedAt = !finished ? (live ? null : lastActivityAt) : startedAt && durationMs !== null ? new Date(Date.parse(startedAt) + durationMs).toISOString() : read.lastAt;
+      endedAt = !finished ? (live ? null : lastActivityAt) : (startedAt && durationMs !== null ? isoAfter(startedAt, durationMs) : null) ?? read.lastAt;
       description ??= agent?.label ?? null;
       workflowPhase ??= agent?.phaseTitle ?? null;
     } else {

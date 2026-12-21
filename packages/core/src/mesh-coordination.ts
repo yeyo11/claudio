@@ -691,11 +691,14 @@ export class MeshCoordination {
       const read = this.opts.shared.lastRead(meshProject);
       if (!read) continue;
       const all = read.state.messages;
+      // When this person last wrote to each member: looked up per message, not searched for in the log again
+      const answered = new Map<string, number>();
+      for (const r of all) if (r.by.person === me && r.atMs > (answered.get(r.to) ?? Number.NEGATIVE_INFINITY)) answered.set(r.to, r.atMs);
       for (const m of all) {
         if (m.toChat !== null || m.to !== me || m.atMs < since) continue;
         // What the person wrote to themselves is a note of theirs, unless an agent of theirs wrote it
         if (m.by.person === me && m.by.chat === null) continue;
-        if (m.by.person !== me && all.some((r) => r.by.person === me && r.to === m.by.person && r.atMs > m.atMs)) continue;
+        if (m.by.person !== me && (answered.get(m.by.person) ?? Number.NEGATIVE_INFINITY) > m.atMs) continue;
         out.push({ projectId, message: messageView(m, me, read.members) });
       }
     }

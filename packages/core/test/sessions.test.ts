@@ -392,6 +392,9 @@ test('monitors are read from the transcript, which names their task differently'
       started('old', '2026-01-01T09:07:00Z', 300_000),
       monitor('now', { command: 'watch-queue', description: 'Queue depth' }),
       started('now', recent, 1_800_000),
+      // A figure no date can hold, as a copy from another device may carry: the rest still reads
+      monitor('odd', { command: 'watch-odd', description: 'Odd' }),
+      started('odd', recent, 1e300),
       // A result carrying `taskId` from some other tool is not a monitor launch
       line({ type: 'user', uuid: 'x1', timestamp: '2026-01-01T09:08:00Z', toolUseResult: { taskId: 'other' } }),
     ].join('\n'),
@@ -399,8 +402,9 @@ test('monitors are read from the transcript, which names their task differently'
 
   const store = new SessionStore(config);
   const tasks = await store.backgroundTasks(sid, true);
+  assert.equal(tasks.find((t) => t.id === 'odd')?.status, 'running');
   const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
-  assert.deepEqual(Object.keys(byId).sort(), ['ci', 'logs', 'now', 'old']);
+  assert.deepEqual(Object.keys(byId).sort(), ['ci', 'logs', 'now', 'odd', 'old']);
   assert.equal(byId.ci?.type, 'monitor');
   assert.equal(byId.ci?.status, 'completed');
   assert.equal(byId.ci?.description, 'CI checks on PR #50');

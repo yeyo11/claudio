@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -754,6 +755,26 @@ test('what was read ahead of this clock is kept with the position, across a rest
     assert.deepEqual(await r.coordination.seen('local-1', { op: ahead.op }), { lastSeen: ahead.op, unread: 0 });
     r.read([], 'member', [old, ahead, cpost('3', now + 60_000, 'written after')]);
     assert.equal((await r.coordination.channel('local-1')).unread, 1);
+  } finally {
+    await r.close();
+  }
+});
+
+test('For you reads a log of 20,000 messages in time that follows its length', async () => {
+  const r = rig();
+  try {
+    const T = Date.now() - 60_000;
+    // Every one waits: the newest answer to Ana is older than all of hers
+    const sent = Array.from({ length: 20_000 }, (_, i): MeshProjectMessage => ({ ...toPerson('0', ANA, JOSE, T + 1 + i), op: (i + 1).toString(16).padStart(64, '0') }));
+    r.read([toPerson('f', JOSE, ANA, T), ...sent]);
+    const start = performance.now();
+    assert.equal(r.coordination.forYouMessages().length, 20_000);
+    const took = performance.now() - start;
+    console.log(`20,000 messages waiting: ${took.toFixed(1)} ms`);
+    assert.ok(took < 1000, `${took.toFixed(1)} ms`);
+    // The last answer, wherever it stands in the log, settles all that came before it and none after
+    r.read([toPerson('f', JOSE, ANA, T + 15_000), toPerson('e', JOSE, ANA, T), ...sent]);
+    assert.equal(r.coordination.forYouMessages().length, 5_001);
   } finally {
     await r.close();
   }
