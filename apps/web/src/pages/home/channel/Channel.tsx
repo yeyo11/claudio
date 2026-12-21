@@ -46,7 +46,7 @@ export function ProjectChannel({ project }: { project: Project }) {
  * back. It is one place in the log, so it moves only while `active`: every post drawn (under a filter
  * it would pass over the hidden ones), from an answer of this visit.
  */
-function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>, active: boolean) {
+function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>, active: boolean, covered: number) {
   const client = useQueryClient();
   const sent = useRef<string | null>(null);
   /** The rows half on screen, and those across its middle, which holds the posts taller than it */
@@ -85,7 +85,8 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>, ac
     mark.current(op);
   }, []);
 
-  // Shared by every message: a row counts as on screen once half of it is, or once it fills half the screen
+  // Shared by every message: a row counts as on screen once half of it is, or once it fills half the screen.
+  // What the box at the bottom covers is not on screen
   const observers = useMemo(() => {
     if (typeof IntersectionObserver === 'undefined') return [];
     const into = (rows: Set<string>, options: IntersectionObserverInit) =>
@@ -98,10 +99,12 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>, ac
         }
         evaluate();
       }, options);
-    return [into(half.current, { threshold: 0.5 }), into(middle.current, { rootMargin: MIDDLE_LINE })];
-  }, [evaluate]);
+    return [into(half.current, { threshold: 0.5, rootMargin: `0px 0px -${String(covered)}px 0px` }), into(middle.current, { rootMargin: MIDDLE_LINE })];
+  }, [evaluate, covered]);
   useEffect(
     () => () => {
+      half.current.clear();
+      middle.current.clear();
       for (const observer of observers) observer.disconnect();
     },
     [observers],
@@ -128,6 +131,26 @@ const streamRow = (op: string) => document.querySelector<HTMLElement>(`.ch-strea
 /** Focus goes to the message's own way into its thread */
 const focusRow = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.ch-thread, .ch-actions button, .ch-more')?.focus();
 
+/** How much of the window's bottom an element that sticks there takes, as it grows and shrinks */
+function useCovered(): [number, (node: HTMLElement | null) => void] {
+  const [covered, setCovered] = useState(0);
+  const stop = useRef<(() => void) | null>(null);
+  const watch = useCallback((node: HTMLElement | null) => {
+    stop.current?.();
+    stop.current = null;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setCovered(Math.max(0, Math.round(window.innerHeight - node.getBoundingClientRect().top)));
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    window.addEventListener('resize', measure);
+    stop.current = () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+  return [covered, watch];
+}
+
 function ChannelScreen({ project, shared, person, device }: { project: Project; shared: SharedProject; person: string | null; device: string | null }) {
   const { t } = useTranslation('channel');
   const me = useMemo(() => ({ person, device }), [person, device]);
@@ -150,7 +173,8 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
   const [marker, setMarker] = useState<string | null | undefined>(undefined);
   if (marker === undefined && fresh && pages.data && filter === 'all') setMarker(firstUnread(entries));
   const rows = useMemo(() => channelRows(entries, marker ?? null), [entries, marker]);
-  const { observe, markOne } = useSeen(project.id, entries, fresh && filter === 'all');
+  const [covered, watchFoot] = useCovered();
+  const { observe, markOne } = useSeen(project.id, entries, fresh && filter === 'all', covered);
   const [drafts] = useState(createDrafts);
 
   const people = useMemo(() => mentionables(shared.members), [shared.members]);
@@ -368,19 +392,22 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     <Composer onPosted={posted} />
   );
 
+  // A thread read before the stream has placed its "new messages" line would leave it without one
+  const threadSeen = marker !== undefined || pages.isError ? markOne : null;
+
   const target = sheet;
   return (
     <ChannelContext.Provider value={scope}>
       {narrow && thread ? (
-        <Thread aim={aim?.root === thread ? aim.op : null} op={thread} onClose={() => setThread(null)} onSeen={markOne} />
+        <Thread key={thread} aim={aim?.root === thread ? aim.op : null} op={thread} onClose={() => setThread(null)} onSeen={threadSeen} />
       ) : (
         <div className={['ch-layout', thread && !narrow ? 'has-thread' : '', narrow ? 'ch-phone' : ''].filter(Boolean).join(' ')} data-testid="channel">
           <div className="ch-main">
             {toolbar}
             {stream}
-            <div className="ch-foot">{foot}</div>
+            <div ref={watchFoot} className="ch-foot">{foot}</div>
           </div>
-          {thread && !narrow && <Thread aim={aim?.root === thread ? aim.op : null} op={thread} onClose={closeThread} onSeen={markOne} />}
+          {thread && !narrow && <Thread key={thread} aim={aim?.root === thread ? aim.op : null} op={thread} onClose={closeThread} onSeen={threadSeen} />}
         </div>
       )}
       {target && (

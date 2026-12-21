@@ -24,6 +24,7 @@ export const timeout = 360_000;
 const POST = 'The schema is merged, can someone review it?';
 const REPLY = 'I will review it after lunch.';
 const AGENT = 'Migration finished on the staging copy.';
+const LONG = 'The migration, step by step.';
 const LATE = 'One more thing for the thread.';
 const HIDDEN = 'Backfill of the old rows is done.';
 const PERSON = 'Thanks, reading it now.';
@@ -151,6 +152,21 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   check(await his.eval(`return document.querySelector('[role=radio][aria-checked=true]')?.innerText.trim() === 'All'`), 'posting under Agents goes back to All');
   check((await his.eval(`return document.querySelector('[data-testid=channel-input]').value`)) === '', 'and the box is empty again');
   await until(async () => (await unreadOf()) === 0, 'All marks what it shows', 30_000);
+
+  // A thread longer than its panel opens at the reply that is new, clear of the box, and says which it is
+  const long = (await ana.api.post(`/projects/${hers}/sharing/channel`, { text: LONG })).body.op;
+  for (let n = 1; n <= 24; n++) await ana.api.post(`/projects/${hers}/sharing/channel`, { text: `Step ${n} is done.`, replyTo: long });
+  const openLong = onMessage(LONG, `const link = el.querySelector('[data-testid=channel-thread-link]'); if (!link || !link.innerText.includes('new')) return false; link.click(); return true`);
+  await his.waitFor(onMessage(LONG, `return el.querySelector('[data-testid=channel-thread-link]')?.innerText.includes('24 replies') ?? false`), { label: 'the long thread', timeout: 30_000 });
+  await his.eval(onMessage(LONG, `el.querySelector('[data-testid=channel-thread-link]').click()`));
+  await his.waitFor(`return document.querySelector('[data-testid=channel-thread]')?.innerText.includes('Step 24 is done.') ?? false`, { label: 'its replies' });
+  await until(async () => (await unreadOf()) === 0, 'the long thread read', 30_000);
+  await his.eval(`document.querySelector('[data-testid=channel-thread] [aria-label="Close the thread"]')?.click()`);
+  await ana.api.post(`/projects/${hers}/sharing/channel`, { text: 'Step 25 is done.', replyTo: long });
+  await his.waitFor(openLong, { label: 'its new reply on the link', timeout: 30_000 });
+  await his.waitFor(`const reply = [...document.querySelectorAll('[data-testid=channel-thread] [data-testid=channel-message]')].at(-1)?.getBoundingClientRect(); const box = document.querySelector('[data-testid=channel-thread] .ch-panel-foot')?.getBoundingClientRect(); return !!document.querySelector('[data-testid=channel-thread-new]') && reply.top > 0 && reply.bottom <= box.top`, { label: 'the thread at its new reply, above the box' });
+  await his.shot('mesh-channel-long-thread');
+  await his.eval(`document.querySelector('[data-testid=channel-thread] [aria-label="Close the thread"]')?.click()`);
 
   // ---------- 4. a system event ----------
   const item = (await yeyo.api.post(`/projects/${pid}/work-items`, { title: 'Review the date parser', status: 'in_progress' })).body;

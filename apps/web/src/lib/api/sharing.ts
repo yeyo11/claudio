@@ -226,5 +226,7 @@ export function useChannelThread(projectId: string, op: string | null, enabled: 
     queryFn: ({ signal }) => sharingApi.channelThread(projectId, op ?? '', { signal }),
     enabled: enabled && op !== null,
     retry: false,
+    // Each opening asks again: what is new in it is said from this answer, never from an earlier visit's
+    refetchOnMount: 'always',
   });
 }

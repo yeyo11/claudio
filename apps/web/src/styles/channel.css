@@ -94,6 +94,12 @@
   display: none;
 }
 
+.ch-omitted {
+  margin: 0 0 6px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+}
+
 .ch-new {
   display: flex;
   align-items: center;

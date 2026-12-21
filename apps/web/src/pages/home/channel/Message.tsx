@@ -70,9 +70,11 @@ export function Reactions({ op, reactions, omitted = 0 }: { op: string; reaction
         );
       })}
       {omitted > 0 && (
-        <span className="ch-react" role="img" aria-label={t('reaction.omitted', { count: omitted, n: formatNumber(omitted) })}>
-          <span className="pill tnum">+{formatNumber(omitted)}</span>
-        </span>
+        <Tooltip content={t('reaction.omitted', { count: omitted, n: formatNumber(omitted) })}>
+          <span className="ch-react" role="img" aria-label={t('reaction.omitted', { count: omitted, n: formatNumber(omitted) })}>
+            <span className="pill tnum">+{formatNumber(omitted)}</span>
+          </span>
+        </Tooltip>
       )}
       {scope.writes && !scope.touch && (
         <PickerPopover
