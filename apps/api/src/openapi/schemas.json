@@ -26192,12 +26192,17 @@
           "$ref": "#/components/schemas/SharedProjectChannelPerson"
         },
         "description": "Who replied, each person once, in the order of their first reply"
+      },
+      "unread": {
+        "type": "number",
+        "description": "The replies written by someone else after this person's read position: they count in the page's `unread`"
       }
     },
     "required": [
       "count",
       "lastAt",
-      "people"
+      "people",
+      "unread"
     ],
     "description": "The replies of a thread as its root shows them"
   },

@@ -13033,6 +13033,8 @@ export interface SharedProjectChannelReplies {
   lastAt: string | null;
   /** Who replied, each person once, in the order of their first reply */
   people: SharedProjectChannelPerson[];
+  /** The replies written by someone else after this person's read position: they count in the page's `unread` */
+  unread: number;
 }
 
 /**

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T12:00:00Z
-updated_at: 2026-12-21T18:00:00Z
+updated_at: 2026-12-21T21:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -98,7 +98,7 @@ Derived from the projection on each read, never written or stored, never repliab
 | `claim` | each claim on an item (`item.claims`): one line per item, device and chat, since the projection keeps a claim's last writer and renewals are not ops | the claim op |
 | `decision` | a memory entry of kind `decision` that is `approved` (or was, `superseded`), with who approved it | the approval that made it binding |
 | `done` | an item whose status is `done` | the item's last change: the projection keeps no time per field, so an edit to a done item moves the line |
-| `tracker` | a device that started syncing a tracker, by the rules `syncOwners` applies to the same records: a renewal by the holder is not a line, a handover is | its record |
+| `tracker` | a device that started syncing a tracker, by the rules `syncOwners` applies to the same records: a renewal by the holder is not a line, a handover is. The line names the member first and then the device, whose name its owner chooses | its record |
 | `joined` | each member but the owner | when the chain added them |
 
 The filter: `people` keeps the posts of a person and the events a person did (a claim with no chat,
@@ -117,6 +117,10 @@ disagree, each counting from what was read on it.
 - `PUT …/channel/seen` with `{ op }` (a post or a reply) moves it forward only, in the log's order.
 - `unread` counts the posts and replies after the position written by anyone but this person's own
   hand: another person, or an agent (theirs included). Reactions and events never count.
+- A post's `replies.unread` is how many of its replies are in that count, so the stream says where an
+  unread reply is ("1 new" on the thread's link).
+- The position is one place in the log, so the screen moves it only under the filter `all`: a mark made
+  under `people` or `agents` would pass over the posts the filter hides.
 - The count is by op order, not by when a post arrived: a late post whose clock is older than the
   position is not counted.
 
@@ -178,6 +182,8 @@ thread as a whole screen on a phone, and a viewer who reads and cannot write.
 
 ## Known gaps
 
+- Opening a thread marks up to its newest unread reply, so posts older than that reply count as read
+  even when they were never on screen: the price of one position per project.
 - Editing and deleting, attachments, typing indicators, who read a post, several channels and search
   are left out (the plan's "Left out").
 - A late post can appear above the read position and is then not counted as unread.

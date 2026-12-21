@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-20T23:30:00Z
+updated_at: 2026-12-21T21:00:00Z
 tags:
     - rest-api
     - api
@@ -272,7 +272,7 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
 | PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
 | GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
-| GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&filter=`: the channel, newest first: each thread's root as a `post` with its `replies` (`count`, `lastAt`, `people`), `reactions` and `unread`, and one-line `event`s (a claim, a decision approved, an item done, a tracker's sync started, a member joined); `filter` is `all`, `people` or `agents`; `unread` and `lastSeen` are this person's ([mesh-channel.md](mesh-channel.md)) |
+| GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&filter=`: the channel, newest first: each thread's root as a `post` with its `replies` (`count`, `lastAt`, `people`, `unread`), `reactions` and `unread`, and one-line `event`s (a claim, a decision approved, an item done, a tracker's sync started, a member joined); `filter` is `all`, `people` or `agents`; `unread` and `lastSeen` are this person's ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/projects/:id/sharing/channel/:op` | A thread: the root of the post or reply `op`, and its replies oldest first; `404 channel.no-such-post` |
 | POST | `/projects/:id/sharing/channel` | `{ text, replyTo? }`: the person's post, or reply in a thread, signed by this device with no chat; `201` with `{ op, replyTo }`; `400 channel.reserved-text`, `404 channel.no-such-post`, `403` for a viewer |
 | PUT | `/projects/:id/sharing/channel/:op/reactions` | `{ emoji, on }`: sets or clears this person's reaction to a post or a reply; nothing is written when it already stands (`op: null`); `400 channel.bad-emoji` |

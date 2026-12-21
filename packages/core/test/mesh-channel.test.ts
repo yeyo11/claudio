@@ -180,6 +180,19 @@ test('unread counts posts and replies by others after the position, in the logâ€
   assert.equal(isAfter({ atMs: T, op: 'a' }, { atMs: T, op: 'a' }), false);
 });
 
+test("a post says how many of its replies are unread, by the rule the channel's count follows", () => {
+  const p1 = post('p1', ana, T, 'one');
+  const p2 = post('p2', ana, T + 5, 'two');
+  const seen = reply('seen', ana, T + 10, p1.op);
+  const fold = foldChannel([p1, p2, seen, reply('mine', jose, T + 20, p1.op), reply('new', ana, T + 30, p1.op), reply('agent', anasAgent, T + 40, p1.op)], MEMBERS);
+  const unreadReplies = (position: ConstructorParameters<typeof ChannelView>[1]['position']) => {
+    const view = new ChannelView(fold, { me: JOSE, members: MEMBERS, position, item: () => ({ itemId: null, key: null }) });
+    return fold.threads.map((t) => view.post(t).replies.unread);
+  };
+  assert.deepEqual(unreadReplies({ op: seen.op, atMs: seen.atMs }), [2, 0], "Ana's and her agent's after the position, never Jose's own");
+  assert.deepEqual(unreadReplies(null), [0, 0], 'the first look marks nothing as new');
+});
+
 test('a reply rings the bell of whoever wrote in its thread by hand before it, and a mention follows the For you rule', () => {
   const root = post('root', ana, T, 'who takes SCR-2?');
   const r1 = reply('r1', jose, T + 1, root.op);

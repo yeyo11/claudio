@@ -307,7 +307,7 @@ test('the channel lists its threads and events newest first, filters and pages, 
     );
     const hello = first.entries[2];
     assert.ok(hello?.type === 'post');
-    assert.deepEqual(hello.replies, { count: 1, lastAt: new Date(CT + 3).toISOString(), people: [{ person: JOSE, name: 'Jose' }] });
+    assert.deepEqual(hello.replies, { count: 1, lastAt: new Date(CT + 3).toISOString(), people: [{ person: JOSE, name: 'Jose' }], unread: 0 });
     assert.deepEqual(hello.reactions, [{ emoji: '👍', count: 1, people: [{ person: JOSE, name: 'Jose' }], mine: true }]);
     assert.equal(hello.at, new Date(CT).toISOString());
     // The first look marks nothing as new

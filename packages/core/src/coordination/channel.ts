@@ -413,7 +413,7 @@ export class ChannelView {
       by: this.author(thread.by),
       at: iso(thread.atMs),
       text: thread.text,
-      replies: { count: thread.replies.length, lastAt: last ? iso(last.atMs) : null, people: people.map((p) => this.person(p)) },
+      replies: { count: thread.replies.length, lastAt: last ? iso(last.atMs) : null, people: people.map((p) => this.person(p)), unread: thread.replies.filter((r) => this.unread(r)).length },
       reactions: this.reactions(thread.op),
       unread: this.unread(thread),
     };
