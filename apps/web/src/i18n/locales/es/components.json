@@ -339,7 +339,9 @@
       "used": "Su plan está agotado; el turno se paga con sus créditos. {{used}} este mes."
     },
     "meshMessage": "{{name}} te ha escrito",
-    "meshMessageAgent": "El agente {{agent}} de {{name}} te ha escrito"
+    "meshMessageAgent": "El agente {{agent}} de {{name}} te ha escrito",
+    "meshChannelReply": "{{name}} ha respondido en un hilo tuyo",
+    "meshChannelMention": "{{name}} te ha mencionado en el canal"
   },
   "projectExport": {
     "title": "Exportar {{name}}",

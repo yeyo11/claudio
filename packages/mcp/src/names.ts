@@ -36,6 +36,7 @@ export const CLAUDIO_MCP_READ_TOOL_NAMES = [
   'run_query',
   'mesh_claims',
   'mesh_inbox',
+  'mesh_channel',
   'mesh_presence',
 ] as const;
 

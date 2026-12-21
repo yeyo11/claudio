@@ -86,6 +86,8 @@ const text: NotificationText = {
   supervisorProposed: (name) => i18n.t('components:notificationText.supervisorProposed', { name }),
   meshMessage: (name) => i18n.t('components:notificationText.meshMessage', { name }),
   meshMessageAgent: (name, agent) => i18n.t('components:notificationText.meshMessageAgent', { name, agent }),
+  meshChannelReply: (name) => i18n.t('components:notificationText.meshChannelReply', { name }),
+  meshChannelMention: (name) => i18n.t('components:notificationText.meshChannelMention', { name }),
   serverText,
 };
 

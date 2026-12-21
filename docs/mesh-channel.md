@@ -136,6 +136,10 @@ Both are false for what this person wrote by hand. New reactions are told once p
 first read of each project after Claudio starts only learns what is there. Like every `mesh.*` event
 it reaches only the owner's stream.
 
+`notificationsFor` makes a `message` notification of a `post` or `reply` with either flag, and links to
+`/?project=<id>&view=channel&post=<op>`: the project's page on the Canal tab (`view=channel`), which
+scrolls to the post (`post`) and opens its thread when it is a reply.
+
 ## Reading for an agent
 
 `GET /chats/:id/mesh/channel` (`?limit=`, 20 threads by default, 50 at most) answers the channel of
