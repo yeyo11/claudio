@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T22:30:00Z
-updated_at: 2026-12-20T22:30:00Z
+updated_at: 2026-12-21T01:00:00Z
 tags:
     - plan
     - mesh
@@ -10,7 +10,7 @@ tags:
 ---
 # Plan: what the first run between two people found (0.23.1)
 
-**Status, 2026-12-20: in progress.** On 2026-12-20, after 0.23.0 was published, the shared projects
+**Status, 2026-12-21: fixed, in pull request #332.** On 2026-12-20, after 0.23.0 was published, the shared projects
 of [people-projects-mesh.md](people-projects-mesh.md) were tried for the first time between two people
 on two real machines: Jose on PC-Yeyo and Ana on PC-Rati, each a Claudio 0.23.0 instance of its own
 with its own data, reached over Tailscale, driven through the web UI. §13 of that plan asks for every
@@ -83,6 +83,16 @@ once, when the branches are merged.
 ## Outcome
 
 - 2026-12-20: the run above; this plan written; tasks A–E launched.
+- 2026-12-21: A and B ran as the coordinator's own agents on PC-Yeyo, C–E as an orchestration on PC-Rati;
+  merged into this branch with every gate and the whole e2e suite green. The For you screen's UI review
+  was shippable on its second round.
+- 2026-12-21, the run repeated on this branch (both instances updated, the daemon from this pull
+  request's CI): the owner listed with his device; the approval stepper capped at the people who may
+  approve, with the reason; signature summaries and the imported issue's header in Spanish; "Tú" and
+  "Ana" instead of account names; Ana's agent read Jose's open chats from `mesh_presence`, sent him a
+  message without a chat, which reached his For you and bell; his reply reached Ana's For you. One
+  more defect found and fixed: the Spanish signature sentences did not agree with "solo tú" and
+  translated "binding" literally; they now name who and how many without a verb to agree.
 
 ## Related
 

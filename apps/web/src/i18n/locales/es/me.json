@@ -286,9 +286,9 @@
       "who": { "members": "todos los miembros", "owner": "solo tú", "people": "tú y {{people}}" },
       "agents": { "yes": "también los agentes", "no": "ningún agente" },
       "arrival": { "creator": "quien los creó", "nobody": "nadie" },
-      "policy": "Dejar que {{who}} cree elementos ({{agents}}); los elementos asignados van a {{arrival}}.",
-      "approval_one": "Dejar que {{who}} apruebe la memoria compartida: vincula {{n}} aprobación.",
-      "approval_other": "Dejar que {{who}} apruebe la memoria compartida: vinculan {{n}} aprobaciones."
+      "policy": "Quién crea tareas: {{who}} ({{agents}}). Las tareas asignadas van a {{arrival}}.",
+      "approval_one": "Quién aprueba la memoria compartida: {{who}}. Basta con {{n}} aprobación.",
+      "approval_other": "Quién aprueba la memoria compartida: {{who}}. Hacen falta {{n}} aprobaciones."
     }
   },
   "errors": {
