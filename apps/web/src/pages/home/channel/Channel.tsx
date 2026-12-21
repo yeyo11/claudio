@@ -137,6 +137,17 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     [params, setParams],
   );
 
+  // Closing the panel gives focus back to the message whose thread it was, not to the page
+  const closeThread = () => {
+    const root = thread;
+    setThread(null);
+    if (!root) return;
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`.ch-stream [data-op="${CSS.escape(root)}"]`);
+      row?.querySelector<HTMLElement>('.ch-thread, .ch-actions button')?.focus();
+    });
+  };
+
   const react = useMutation({
     mutationFn: ({ op, emoji, on }: { op: string; emoji: string; on: boolean }) => sharingApi.channelReact(project.id, op, { emoji, on }),
     onSuccess: () => void client.invalidateQueries({ queryKey: sharingKeys.channel(project.id) }),
@@ -290,7 +301,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
             {stream}
             <div className="ch-foot">{foot}</div>
           </div>
-          {thread && !narrow && <Thread op={thread} onClose={() => setThread(null)} onSeen={markOne} />}
+          {thread && !narrow && <Thread op={thread} onClose={closeThread} onSeen={markOne} />}
         </div>
       )}
       {target && (

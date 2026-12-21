@@ -220,7 +220,9 @@ export function channelInline(names: readonly string[], keyPrefix: string | null
 export function plainText(text: string): string {
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[*_`~#>|]+/g, '')
+    // Only the marks Markdown pairs or puts at a line's start: a literal's own `_` or `|` stays
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/^\s*(?:#{1,6}|>)\s*/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

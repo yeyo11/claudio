@@ -205,6 +205,7 @@ test("a post's mentions of members and the project's keys are marked, never insi
 
 test("a sheet's description is the post as one plain line", () => {
   assert.equal(plainText('**los tests e2e** en `db.ts`\n\n> ver [el PR](https://x.test)'), 'los tests e2e en db.ts ver el PR');
+  assert.equal(plainText('the snake_case_id | stays'), 'the snake_case_id | stays');
 });
 
 test("an agent's chat is a link only for this person's own chat on this device", () => {
