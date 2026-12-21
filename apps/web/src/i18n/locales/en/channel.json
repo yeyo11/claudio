@@ -1,0 +1,95 @@
+{
+  "label": "Channel of {{project}}",
+  "unreadTab_one": "{{n}} unread message",
+  "unreadTab_other": "{{n}} unread messages",
+  "filter": {
+    "label": "Show",
+    "all": "All",
+    "people": "People",
+    "agents": "Agents"
+  },
+  "day": {
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
+  "new": "New messages",
+  "older": "Show older messages",
+  "olderLoading": "Loading older messages…",
+  "agentOf": "{{name}}'s agent",
+  "openChat": "Open the chat",
+  "replies_one": "{{n}} reply",
+  "replies_other": "{{n}} replies",
+  "lastReply": "last one {{when}}",
+  "actions": {
+    "bar": "Message actions",
+    "react": "Add a reaction",
+    "reply": "Reply in thread",
+    "openThread": "Open the thread",
+    "more": "More actions",
+    "copy": "Copy text",
+    "copied": "Text copied",
+    "copyFailed": "The text could not be copied"
+  },
+  "reaction": {
+    "pill": "{{emoji}} from {{names}}",
+    "pillMine": "{{emoji}} from {{names}}: remove yours",
+    "pillAdd": "{{emoji}} from {{names}}: add yours",
+    "picker": "Reactions",
+    "with": "React with {{emoji}}",
+    "more": "More reactions",
+    "insert": "Insert {{emoji}}"
+  },
+  "event": {
+    "claim": "<who>{{name}}</who> took the claim on <item/>",
+    "claimAgent": "<who>{{name}}'s agent</who> took the claim on <item/>",
+    "decision": "<who>Decision approved by {{names}}</who> · {{title}}",
+    "decisionNoNames": "<who>Decision approved</who> · {{title}}",
+    "done": "<item/> moved to Done",
+    "tracker": "<who>{{device}}</who> syncs {{tracker}}",
+    "joined": "<who>{{name}}</who> joined the project"
+  },
+  "composer": {
+    "label": "Message to the channel",
+    "placeholder": "Write in the {{project}} channel…",
+    "replyLabel": "Reply in the thread",
+    "replyPlaceholder": "Reply in the thread…",
+    "send": "Send",
+    "reply": "Reply",
+    "sending": "Sending…",
+    "enterSends": "<kbd>Enter</kbd> sends",
+    "mention": "Mention a member",
+    "emoji": "Insert emoji",
+    "hint": "Everyone in the project sees what you write here. To talk to one person, use their chat.",
+    "members": "Members of {{project}}",
+    "you": "you"
+  },
+  "readOnly": {
+    "viewer": "You can read the channel but not write in it: your role in this project is Reader.",
+    "removed": "You are no longer a member of this project, so the channel is read only."
+  },
+  "thread": {
+    "title": "Thread",
+    "in": "in the {{project}} channel",
+    "close": "Close the thread",
+    "back": "Channel",
+    "none": "No replies yet.",
+    "loadFailed": "The thread could not be read."
+  },
+  "sheet": {
+    "title": "Message from {{name}}"
+  },
+  "empty": {
+    "title": "Nothing in the channel yet",
+    "body": "What happens in {{project}} will show here: claims, decisions, and what people and their agents write. Write the first message below.",
+    "bodyReadOnly": "What happens in {{project}} will show here: claims, decisions, and what people and their agents write.",
+    "filtered": "Nothing here with this filter."
+  },
+  "errors": {
+    "loadFailed": "The channel could not be read.",
+    "retry": "Try again",
+    "reservedText": "A message cannot start with \"claudio:\".",
+    "noSuchPost": "That message is no longer in the channel.",
+    "badEmoji": "That reaction is not one emoji.",
+    "fallback": "It could not be sent. Nothing changed; try again."
+  }
+}

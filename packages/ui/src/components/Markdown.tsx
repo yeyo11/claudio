@@ -1,5 +1,6 @@
 // Markdown renderer for Claude's answers, split from the shell bundle: RichText loads it on first use.
 import { streamingMarkdownExtension } from '@tanstack/markdown/extensions/streaming';
+import type { MarkdownExtension } from '@tanstack/markdown';
 import { parseMarkdown } from '@tanstack/markdown/parser';
 import { Markdown as MarkdownView, type MarkdownComponentProps, type MarkdownReactOptions } from '@tanstack/markdown/react';
 import { isValidElement, memo, useRef, type ReactNode } from 'react';
@@ -131,10 +132,27 @@ function parsedOnce(text: string) {
   return document;
 }
 
+export type { MarkdownExtension };
+
+/** The options with one more inline pass after the autolinks, made once per extension */
+const withInline = new WeakMap<MarkdownExtension, MarkdownReactOptions>();
+
+function inlineOptions(inline: MarkdownExtension): MarkdownReactOptions {
+  let options = withInline.get(inline);
+  if (!options) {
+    options = { ...SETTLED, extensions: [autolink, inline] };
+    withInline.set(inline, options);
+  }
+  return options;
+}
+
 /**
  * Rendered inside RichText's wrapper, which owns the styling. `streaming` is for an answer that is
  * still growing: only its last block is parsed again on every update, into the same markup.
+ * `inline` marks up a screen's own literals in finished text (a channel's mentions and task keys);
+ * the same safe components render the rest.
  */
-export default function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+export default function Markdown({ text, streaming = false, inline }: { text: string; streaming?: boolean; inline?: MarkdownExtension }) {
+  if (inline) return <MarkdownView {...inlineOptions(inline)}>{text}</MarkdownView>;
   return streaming ? <StreamingMarkdown text={text} /> : <MarkdownView {...OPTIONS}>{parsedOnce(text)}</MarkdownView>;
 }

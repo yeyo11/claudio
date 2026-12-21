@@ -572,8 +572,8 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // the project's list of messages without a chat
       return [[meshProjectKeys.forYou, NOW], [sharingKeys.all, NOW]];
     case 'mesh.channel':
-      // A post, a reply or reactions reached a shared project's channel: every sharing read is keyed under the project
-      return [[sharingKeys.all, NOW]];
+      // A post, a reply or reactions reached a shared project's channel: its pages, threads and the tab's figure
+      return [[sharingKeys.channel(event.projectId), NOW]];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];

@@ -3276,3 +3276,48 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .chat-waiting-icon { color: var(--idle); }
 .crow-waiting { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-full); background: var(--idle-soft); color: var(--idle); font-variant-numeric: tabular-nums; }
 .me-wake-item { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+
+/* ---------- The channel of a shared project (mesh-channel.md; decisions C1–C5, mesh-previews/channel.html) ---------- */
+.ch-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+.ch-layout.has-thread { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); }
+.ch-day { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; color: var(--fg-3); font-size: var(--fs-small); line-height: var(--lh-small); }
+.ch-day::before, .ch-day::after { content: ''; flex: 1 1 auto; height: 1px; background: var(--line); }
+.ch-new { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; color: var(--accent); font-size: var(--fs-small); line-height: var(--lh-small); }
+.ch-new::after { content: ''; flex: 1 1 auto; height: 1px; background: var(--accent); }
+.ch-msg { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 6px 12px; margin: 0 -12px; border-radius: var(--r); }
+.ch-msg.cont { padding-top: 1px; padding-bottom: 3px; }
+.ch-msg.cont .ch-body { grid-column: 2; }
+.ch-msg:hover, .ch-msg:focus-within { background: var(--bg-1); }
+.ch-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ch-name { color: var(--fg); font-weight: var(--fw-strong); }
+.ch-time { margin-left: auto; padding-left: 12px; color: var(--fg-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ch-mention { padding: 0 3px; border-radius: var(--r-xs); background: var(--accent-soft); color: var(--accent); }
+/* An agent's post: a square mark and "Agente de Ana", no rail (C2) */
+.ch-agent-mark { border-radius: var(--r-sm); }
+.ch-chatlink { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 6px; color: var(--accent); font-size: var(--fs-small); }
+.ch-sys { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; min-height: 28px; padding: 3px 12px; margin: 0 -12px; color: var(--fg-2); font-size: var(--fs-small); }
+.ch-sysico { display: grid; place-items: center; color: var(--fg-3); }
+.ch-sysico.c-ok { color: var(--ok); }
+.ch-who { color: var(--fg); }
+.ch-reacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ch-react { display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.ch-react .pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: var(--r-full); border: 1px solid var(--line-2); background: var(--bg-2); color: var(--fg-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.ch-react.mine .pill { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--fg); }
+.ch-react.add { opacity: 0; }
+.ch-msg:hover .ch-react.add, .ch-msg:focus-within .ch-react.add { opacity: 1; }
+.ch-thread { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-small); cursor: pointer; }
+/* The floating bar: on hover and while focus is inside the message, so the keyboard reaches it */
+.ch-actions { position: absolute; top: 4px; right: 12px; display: flex; gap: 2px; padding: 2px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-2); box-shadow: var(--shadow); opacity: 0; pointer-events: none; }
+.ch-msg:hover > .ch-actions, .ch-msg:focus-within > .ch-actions { opacity: 1; pointer-events: auto; }
+.ch-quick { display: grid; place-items: center; min-width: 36px; min-height: 36px; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: var(--bg-3); font-size: var(--fs-section); cursor: pointer; }
+.ch-composer { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 6px 14px; border-radius: var(--r-xl); border: 1px solid var(--line-2); background: var(--bg-2); }
+.ch-composer:focus-within { border-color: var(--accent); }
+.ch-hint, .ch-readonly { margin: 0; padding: 0 4px; color: var(--fg-3); font-size: var(--fs-small); }
+.ch-panel { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-1); }
+.ch-panel-head { min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 20px; border-bottom: 1px solid var(--line); }
+.ch-panel-body { padding: 16px 20px; display: flex; flex-direction: column; overflow-y: auto; }
+/* A phone (.ch-phone): 44 px targets, a 16 px box, a long press opens a Sheet, a thread is the whole screen (C5) */
+.ch-phone .ch-thread, .ch-phone .ch-chatlink, .ch-phone .ch-react { min-height: var(--touch); }
+.ch-phone .ch-composer-phone { flex-direction: row; align-items: flex-end; gap: 4px; padding: 4px; }
+.ch-phone .ch-composer-phone textarea { font-size: var(--fs-input); }
+.ch-sheet-item { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 8px; border: 0; border-radius: var(--r); background: none; color: var(--fg); }
