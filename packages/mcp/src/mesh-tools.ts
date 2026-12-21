@@ -59,9 +59,19 @@ export const MESH_WRITE_TOOLS: readonly Tool[] = [
   },
   {
     name: 'mesh_post',
-    description: "Posts to the channel of this chat's shared project, which every member reads.",
-    inputSchema: schema({ text: message }, ['text']),
+    description:
+      "Posts to the channel of this chat's shared project, which every member and their agents read: news for everybody (what you finished, a decision, a heads-up), not a question for one person (mesh_send) and not a way to hold an item (mesh_claim). Pass replyTo (an op from mesh_channel) to answer in that thread instead of starting a new one. Posting wakes no agent. At most 30 posts an hour per chat; text that starts with 'claudio:' is refused.",
+    inputSchema: schema(
+      {
+        text: message,
+        replyTo: str('The op of the post, or of a reply, to answer in its thread, as mesh_channel lists them; leave it out to start a new thread', { minLength: 1, maxLength: 200 }),
+      },
+      ['text'],
+    ),
     routes: ['POST /chats/:id/mesh/posts'],
-    run: (args, api) => api.send('POST', `/chats/${ownChat(api)}/mesh/posts`, { text: need(args, 'text') }),
+    run: (args, api) => {
+      const replyTo = text(args, 'replyTo');
+      return api.send('POST', `/chats/${ownChat(api)}/mesh/posts`, { text: need(args, 'text'), ...(replyTo !== undefined ? { replyTo } : {}) });
+    },
   },
 ];

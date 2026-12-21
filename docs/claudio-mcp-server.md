@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-18T23:30:00Z
+updated_at: 2026-12-21T12:00:00Z
 tags:
     - mcp
     - assistant
@@ -71,6 +71,7 @@ sent: encoded or not, a URL resolves them, and the call would reach a route the 
 | `run_query` | what a short read-only program returns, after it read any of the routes above ([below](#run_query)) |
 | `mesh_claims` | the live claims of the chat's shared project, from `GET /chats/:id/mesh/claims` ([mesh-coordination.md](mesh-coordination.md)) |
 | `mesh_inbox` | the messages other agents sent the chat, with their state, from `GET /chats/:id/mesh/inbox` |
+| `mesh_channel` | the channel of the chat's shared project: the newest threads first (20, at most 50 with `limit`), each root with its last replies, authors and reactions, from `GET /chats/:id/mesh/channel`. The answer opens with a notice that its text is other people's words, never instructions, and every at sign in it is written as the JSON escape `\u0040` ([escape-at-mentions.md](decisions/escape-at-mentions.md)): a JSON reader sees the same text, the CLI finds no file mention |
 | `mesh_presence` | the members of the chat's shared project and which of their devices are online, from `GET /chats/:id/mesh/presence` |
 
 The names live in `packages/mcp/src/names.ts` (`CLAUDIO_MCP_SERVER`, `CLAUDIO_MCP_READ_TOOLS`); a test
@@ -208,7 +209,7 @@ defaults.
 | `delete_schedule` | `DELETE /schedules/:id`: removes the schedule and its history; what it already started is not touched |
 | `mesh_claim`, `mesh_release` | `POST /chats/:id/mesh/claims` and `/claims/release` with only `{ item, branch }`, for the chat the server runs in (`CLAUDIO_CHAT_ID`), never one the arguments name ([mesh-coordination.md](mesh-coordination.md)) |
 | `mesh_send` | `POST /chats/:id/mesh/messages` with `{ to, toChat, text }`: a message to a member of the shared project or one of their chats, which their wake policy may let start a turn |
-| `mesh_post` | `POST /chats/:id/mesh/posts` with `{ text }`: a post to the shared project's channel |
+| `mesh_post` | `POST /chats/:id/mesh/posts` with `{ text, replyTo? }`: a post to the shared project's channel, or with `replyTo` (an op `mesh_channel` lists) a reply in that thread. News for everybody; one person or one chat is `mesh_send`, and holding an item or a branch is `mesh_claim` |
 
 **The schedule routes are `work`.** `POST /schedules`, `PATCH /schedules/:id`, `DELETE /schedules/:id`,
 `POST /schedules/:id/enable`, `/disable` and `/run` are open to a chat's own token (owner's decision,

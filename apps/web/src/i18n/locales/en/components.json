@@ -339,7 +339,9 @@
       "used": "Its plan is spent; the turn is paid from its credits. {{used}} this month."
     },
     "meshMessage": "{{name}} wrote to you",
-    "meshMessageAgent": "{{name}}'s agent {{agent}} wrote to you"
+    "meshMessageAgent": "{{name}}'s agent {{agent}} wrote to you",
+    "meshChannelReply": "{{name}} replied in a thread of yours",
+    "meshChannelMention": "{{name}} mentioned you in the channel"
   },
   "projectExport": {
     "title": "Export {{name}}",
