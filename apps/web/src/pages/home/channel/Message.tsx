@@ -47,29 +47,29 @@ export function Reactions({ op, reactions }: { op: string; reactions: readonly S
         const names = formatList(r.people.map((p) => p.name || '?'));
         const pill = (
           <span className="pill">
-            <span aria-hidden>{r.emoji}</span>
+            <span>{r.emoji}</span>
             <span className="tnum">{formatNumber(r.count)}</span>
           </span>
         );
         return scope.writes ? (
-          <Tooltip key={r.emoji} content={t('reaction.pill', { emoji: r.emoji, names })}>
+          <Tooltip key={r.emoji} content={t('reaction.pill', { emoji: r.emoji, n: formatNumber(r.count), names })}>
             <button
               type="button"
               className={`ch-react${r.mine ? ' mine' : ''}`}
               aria-pressed={r.mine}
-              aria-label={t(r.mine ? 'reaction.pillMine' : 'reaction.pillAdd', { emoji: r.emoji, names })}
+              aria-label={t(r.mine ? 'reaction.pillMine' : 'reaction.pillAdd', { emoji: r.emoji, n: formatNumber(r.count), names })}
               onClick={() => scope.react(op, r.emoji, !r.mine)}
             >
               {pill}
             </button>
           </Tooltip>
         ) : (
-          <span key={r.emoji} className={`ch-react${r.mine ? ' mine' : ''}`} role="img" aria-label={t('reaction.pill', { emoji: r.emoji, names })} title={t('reaction.pill', { emoji: r.emoji, names })}>
+          <span key={r.emoji} className={`ch-react${r.mine ? ' mine' : ''}`} role="img" aria-label={t('reaction.pill', { emoji: r.emoji, n: formatNumber(r.count), names })}>
             {pill}
           </span>
         );
       })}
-      {scope.writes && !scope.narrow && (
+      {scope.writes && !scope.touch && (
         <PickerPopover
           purpose="react"
           onPick={(emoji) => scope.react(op, emoji, true)}
@@ -92,7 +92,7 @@ function ThreadLink({ root, replies }: { root: string; replies: SharedProjectCha
   if (replies.count === 0) return null;
   return (
     <button type="button" className="ch-thread" onClick={() => scope.openThread(root)} data-testid="channel-thread-link">
-      <MessageSquare {...ICON_SM} />
+      <Reply {...ICON_SM} />
       <span>{t('replies', { count: replies.count, n: formatNumber(replies.count) })}</span>
       {replies.lastAt && <span className="ch-thread-last">· {t('lastReply', { when: timeAgo(replies.lastAt) })}</span>}
     </button>
@@ -110,14 +110,14 @@ function ActionBar({ target, inThread }: { target: ChannelTarget; inThread: bool
           purpose="react"
           onPick={(emoji) => scope.react(target.op, emoji, true)}
           trigger={
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={t('actions.react')}>
+            <button type="button" className="icon-btn" aria-label={t('actions.react')}>
               <Smile {...ICON_SM} />
             </button>
           }
         />
       )}
       {!inThread && (
-        <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={scope.writes ? t('actions.reply') : t('actions.openThread')} onClick={() => scope.openThread(target.root)}>
+        <button type="button" className="icon-btn" aria-label={scope.writes ? t('actions.reply') : t('actions.openThread')} onClick={() => scope.openThread(target.root)}>
           <Reply {...ICON_SM} />
         </button>
       )}
@@ -182,8 +182,8 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
       data-unread={unread || undefined}
       aria-label={cont ? undefined : name}
       data-testid="channel-message"
-      {...(scope.narrow ? press : {})}
-      onContextMenu={scope.narrow ? (event) => event.preventDefault() : undefined}
+      {...(scope.touch ? press : {})}
+      onContextMenu={scope.touch ? (event) => event.preventDefault() : undefined}
     >
       {!cont &&
         (agent ? (
@@ -195,14 +195,7 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
         {!cont && (
           <div className="ch-head">
             <span className="ch-name">{name}</span>
-            {!agent && !mine && (
-              <>
-                <span className="ch-dot" aria-hidden>
-                  ·
-                </span>
-                <MemberWord />
-              </>
-            )}
+            {!agent && !mine && <MemberWord />}
             <Time at={data.at} />
           </div>
         )}
@@ -218,7 +211,7 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
           </Link>
         )}
       </div>
-      {!scope.narrow && <ActionBar target={target} inThread={inThread} />}
+      {!scope.touch && <ActionBar target={target} inThread={inThread} />}
     </article>
   );
 }

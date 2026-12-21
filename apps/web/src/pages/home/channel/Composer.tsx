@@ -10,7 +10,7 @@ import { ApiRequestError } from '../../../api';
 import { sharingApi, sharingKeys } from '../../../lib/api/sharing';
 import { useChannelScope } from './context';
 import { applyMention, matchMentionables, mentionQuery } from './model';
-import { PickerPopover } from './Picker';
+import { PickerPopover, StableLabel } from './Picker';
 
 /** The refusals of the channel's routes a person can do something about, in their words */
 const KNOWN: Record<string, 'reservedText' | 'noSuchPost' | 'badEmoji'> = {
@@ -136,8 +136,6 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
         onKeyUp={track}
         onClick={track}
         onSelect={track}
-        role="combobox"
-        aria-expanded={open}
         aria-autocomplete="list"
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${String(index)}` : undefined}
@@ -147,17 +145,17 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
   );
 
   const mentionButton = (
-    <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={t('composer.mention')} onClick={() => insert(text.length > 0 && !/\s$/.test(text.slice(0, box.current?.selectionStart ?? text.length)) ? ' @' : '@')}>
+    <button type="button" className="icon-btn" aria-label={t('composer.mention')} onClick={() => insert(text.length > 0 && !/\s$/.test(text.slice(0, box.current?.selectionStart ?? text.length)) ? ' @' : '@')}>
       <AtSign {...ICON_SM} />
     </button>
   );
 
   const sendButton = replyTo ? (
-    <button type="button" className="btn btn-sm" disabled={empty || post.isPending} onClick={send} data-testid="channel-reply-send">
-      {post.isPending ? t('composer.sending') : t('composer.reply')}
+    <button type="button" className="btn btn-small" disabled={empty || post.isPending} onClick={send} data-testid="channel-reply-send">
+      <StableLabel shown={post.isPending ? t('composer.sending') : t('composer.reply')} held={post.isPending ? t('composer.reply') : t('composer.sending')} />
     </button>
   ) : (
-    <button type="button" className="btn btn-icon btn-sm" aria-label={post.isPending ? t('composer.sending') : t('composer.send')} disabled={empty || post.isPending} onClick={send} data-testid="channel-send">
+    <button type="button" className="icon-btn" aria-label={post.isPending ? t('composer.sending') : t('composer.send')} disabled={empty || post.isPending} onClick={send} data-testid="channel-send">
       <SendHorizontal {...ICON_SM} />
     </button>
   );
@@ -177,15 +175,17 @@ export function Composer({ replyTo = null, onPosted }: { replyTo?: string | null
               {field}
               <div className="ch-tools">
                 {mentionButton}
-                <PickerPopover
-                  purpose="insert"
-                  onPick={insert}
-                  trigger={
-                    <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={t('composer.emoji')}>
-                      <Smile {...ICON_SM} />
-                    </button>
-                  }
-                />
+                {!replyTo && (
+                  <PickerPopover
+                    purpose="insert"
+                    onPick={insert}
+                    trigger={
+                      <button type="button" className="icon-btn" aria-label={t('composer.emoji')}>
+                        <Smile {...ICON_SM} />
+                      </button>
+                    }
+                  />
+                )}
                 <span className="ch-tools-gap" />
                 <span className="composer-keys ch-enter">
                   <Trans t={t} i18nKey="composer.enterSends" components={{ kbd: <kbd /> }} />

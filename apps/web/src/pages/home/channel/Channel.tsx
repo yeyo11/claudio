@@ -8,15 +8,15 @@ import { Sheet } from '@claudio/ui/components/controls';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Empty, Segmented, Skeleton } from '@claudio/ui/components/ui';
-import { formatDate, timeAgo } from '@claudio/ui/lib/format';
-import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
+import { formatDate, timeAgo, truncate } from '@claudio/ui/lib/format';
+import { COARSE, NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
 import { sharingApi, sharingKeys, useChannelPages, useSharedProject } from '../../../lib/api/sharing';
 import { channelRefusal, Composer } from './Composer';
 import { ChannelContext, type ChannelScope, type ChannelTarget } from './context';
 import { EventLine, Message } from './Message';
 import { channelInline, channelRows, firstUnread, mentionables, newestUnreadOf, readingOrder } from './model';
-import { EmojiGrid } from './Picker';
+import { EmojiGrid, StableLabel } from './Picker';
 import { Thread } from './Thread';
 
 /*
@@ -107,6 +107,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
   const { t } = useTranslation('channel');
   const me = useMemo(() => ({ person, device }), [person, device]);
   const narrow = useMediaQuery(NARROW);
+  const touch = useMediaQuery(COARSE);
   const client = useQueryClient();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -152,6 +153,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
       me,
       writes,
       narrow,
+      touch,
       people,
       openThread: (root) => setThread(root),
       react: (op, emoji, on) => reactNow.current({ op, emoji, on }),
@@ -163,7 +165,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
         );
       },
     }),
-    [project.id, project.name, inline, me, writes, narrow, people, setThread, toast, t],
+    [project.id, project.name, inline, me, writes, narrow, touch, people, setThread, toast, t],
   );
 
   // The stream opens at its "new messages" marker, or at its end; a live post follows while the person is at the end
@@ -217,7 +219,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
         <p className="ch-problem tone-bad" role="alert">
           {t('errors.loadFailed')}
         </p>
-        <button type="button" className="btn btn-sm" onClick={() => void pages.refetch()}>
+        <button type="button" className="btn btn-small" onClick={() => void pages.refetch()}>
           {t('errors.retry')}
         </button>
       </div>
@@ -240,8 +242,8 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     stream = (
       <div className="ch-stream" role="log" aria-label={t('label', { project: project.name })} data-testid="channel-stream">
         {pages.hasNextPage && (
-          <button type="button" className="btn btn-quiet btn-sm ch-older" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()} data-testid="channel-older">
-            {pages.isFetchingNextPage ? t('olderLoading') : t('older')}
+          <button type="button" className="btn btn-quiet btn-small ch-older" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()} data-testid="channel-older">
+            <StableLabel shown={pages.isFetchingNextPage ? t('olderLoading') : t('older')} held={pages.isFetchingNextPage ? t('older') : t('olderLoading')} />
           </button>
         )}
         {rows.map((row) => {
@@ -292,7 +294,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
         </div>
       )}
       {target && (
-        <Sheet open onOpenChange={(open) => !open && setSheet(null)} title={t('sheet.title', { name: target.author })} description={`${timeAgo(target.at)} · ${target.text.slice(0, 120)}`} side="bottom">
+        <Sheet open onOpenChange={(open) => !open && setSheet(null)} title={t('sheet.title', { name: target.author })} description={`${timeAgo(target.at)} · ${truncate(target.text.replace(/\s+/g, ' '), 120)}`} side="bottom">
           <div className="ch-sheet">
             {writes && (
               <EmojiGrid

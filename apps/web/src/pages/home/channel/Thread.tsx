@@ -82,7 +82,7 @@ export function Thread({ op, onClose, onSeen }: { op: string; onClose: () => voi
         <h2 className="ch-panel-title">
           {title} <span className="ch-panel-where">{where}</span>
         </h2>
-        <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label={t('thread.close')} onClick={onClose}>
+        <button type="button" className="icon-btn" aria-label={t('thread.close')} onClick={onClose}>
           <X {...ICON} />
         </button>
       </header>

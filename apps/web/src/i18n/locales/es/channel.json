@@ -31,9 +31,9 @@
     "copyFailed": "No se ha podido copiar el texto"
   },
   "reaction": {
-    "pill": "{{emoji}} de {{names}}",
-    "pillMine": "{{emoji}} de {{names}}: quitar la tuya",
-    "pillAdd": "{{emoji}} de {{names}}: añadir la tuya",
+    "pill": "{{emoji}} {{n}}: {{names}}",
+    "pillMine": "{{emoji}} {{n}}: {{names}}; quitar la tuya",
+    "pillAdd": "{{emoji}} {{n}}: {{names}}; añadir la tuya",
     "picker": "Reacciones",
     "with": "Reaccionar con {{emoji}}",
     "more": "Más reacciones",

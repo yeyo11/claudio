@@ -1,6 +1,6 @@
 import * as RadixPopover from '@radix-ui/react-popover';
 import { Plus } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LAYER_ATTR, layerCollisionPadding } from '@claudio/ui/components/controls/layer';
 import { ICON_SM } from '@claudio/ui/components/icons';
@@ -13,6 +13,11 @@ import { MORE_REACTIONS, QUICK_REACTIONS } from './model';
 export function EmojiGrid({ onPick, purpose, className = '' }: { onPick: (emoji: string) => void; purpose: 'react' | 'insert'; className?: string }) {
   const { t } = useTranslation('channel');
   const [more, setMore] = useState(false);
+  const moreRow = useRef<HTMLDivElement>(null);
+  // "+" goes away once pressed: focus moves to the first of what it showed, never to the page
+  useEffect(() => {
+    if (more) moreRow.current?.querySelector('button')?.focus();
+  }, [more]);
   const name = (emoji: string) => (purpose === 'react' ? t('reaction.with', { emoji }) : t('reaction.insert', { emoji }));
   return (
     <div className={`ch-picker ${className}`.trim()} role="group" aria-label={t('reaction.picker')}>
@@ -29,7 +34,7 @@ export function EmojiGrid({ onPick, purpose, className = '' }: { onPick: (emoji:
         )}
       </div>
       {more && (
-        <div className="ch-picker-row ch-picker-more">
+        <div ref={moreRow} className="ch-picker-row ch-picker-more">
           {MORE_REACTIONS.map((emoji) => (
             <button key={emoji} type="button" className="ch-quick" aria-label={name(emoji)} onClick={() => onPick(emoji)}>
               <span aria-hidden>{emoji}</span>
@@ -63,5 +68,15 @@ export function PickerPopover({ trigger, onPick, purpose, onOpenChange }: { trig
         </RadixPopover.Content>
       </RadixPopover.Portal>
     </RadixPopover.Root>
+  );
+}
+
+/** A button's words that change while it works, on one width: the label not said holds its space unseen */
+export function StableLabel({ shown, held }: { shown: string; held: string }) {
+  return (
+    <span className="people-stable-label">
+      <span>{shown}</span>
+      <span aria-hidden>{held}</span>
+    </span>
   );
 }

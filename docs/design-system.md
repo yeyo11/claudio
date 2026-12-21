@@ -2646,7 +2646,8 @@ Decided in the channel's design round (C1–C5 in
   line saying why there is no box.
 - **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
 - **A phone** (`.ch-phone`): the filter spans the width, 44 px targets, the box at 16 px with "@" and send
-  at its sides, no hover bar: a long press opens a `Sheet` with the quick reactions, "Responder en hilo" and
+  at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: a long press
+  opens a `Sheet` with the quick reactions, "Responder en hilo" and
   "Copiar texto".
 - Nothing here moves: no `--live`, no loop, no energy border. Seen is marked only for what is on screen
   (half a row in view, the tab visible), never before.

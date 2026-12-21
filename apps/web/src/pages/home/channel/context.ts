@@ -22,6 +22,8 @@ export interface ChannelScope {
   /** The owner and the members write and react; a viewer reads */
   writes: boolean;
   narrow: boolean;
+  /** A coarse pointer: no hover bar, a long press opens the message's sheet instead */
+  touch: boolean;
   people: Mentionable[];
   openThread: (root: string) => void;
   react: (op: string, emoji: string, on: boolean) => void;

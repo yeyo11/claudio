@@ -19,7 +19,7 @@
   "openChat": "Open the chat",
   "replies_one": "{{n}} reply",
   "replies_other": "{{n}} replies",
-  "lastReply": "last one {{when}}",
+  "lastReply": "latest {{when}}",
   "actions": {
     "bar": "Message actions",
     "react": "Add a reaction",
@@ -31,9 +31,9 @@
     "copyFailed": "The text could not be copied"
   },
   "reaction": {
-    "pill": "{{emoji}} from {{names}}",
-    "pillMine": "{{emoji}} from {{names}}: remove yours",
-    "pillAdd": "{{emoji}} from {{names}}: add yours",
+    "pill": "{{emoji}} {{n}}: {{names}}",
+    "pillMine": "{{emoji}} {{n}}: {{names}}; remove yours",
+    "pillAdd": "{{emoji}} {{n}}: {{names}}; add yours",
     "picker": "Reactions",
     "with": "React with {{emoji}}",
     "more": "More reactions",

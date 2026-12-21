@@ -139,10 +139,6 @@
   font-weight: var(--fw-strong);
 }
 
-.ch-dot {
-  color: var(--fg-3);
-}
-
 .ch-time {
   margin-left: auto;
   padding-left: 12px;
@@ -541,6 +537,7 @@ button.ch-react:hover .pill {
   min-height: 0;
   padding: 16px 20px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .ch-panel .ch-msg:hover,
@@ -652,12 +649,12 @@ button.ch-react:hover .pill {
 }
 
 .ch-phone .ch-composer-phone .ch-input textarea {
-  min-height: 0;
-  padding: 10px 0;
+  min-height: var(--touch);
+  padding: 12px 0;
   font-size: var(--fs-input);
 }
 
-.ch-phone .ch-composer-phone .btn-icon {
+.ch-phone .ch-composer-phone .icon-btn {
   flex-shrink: 0;
   width: var(--touch);
   height: var(--touch);
