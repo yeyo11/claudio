@@ -43,8 +43,8 @@ The image carries Claude Code at the version Claudio's driver was written for, w
 under `/data`, so the same three volumes keep them: the setup assistant shows which ones are signed
 in.
 
-The UI and the API reference are on <http://localhost:8797> — the panel at `/`, the interactive
-OpenAPI docs at `/docs`, the API under `/api` ([rest-api.md](rest-api.md)). Everything else is
+The UI and the API are on <http://localhost:8797> — the panel at `/`, the OpenAPI document at
+`/openapi.json`, the API under `/api` ([rest-api.md](rest-api.md)). Everything else is
 configured from the UI, or from the environment ([configuration.md](configuration.md)).
 
 The port is published on `127.0.0.1` only here. A container that is not told how to authenticate
@@ -245,7 +245,7 @@ passing while everything else is refused: a healthy container serving 421 is thi
 
 **What a person sees.** The `421` body says `code: 'host-not-allowed'`, the `host` (port stripped),
 the auth `mode`, and whether the host can be claimed (`canClaim`) and whether the first-run token is
-pending. A `GET` that prefers `text/html` (typing `/api/...` or `/docs` in a browser) gets a small
+pending. A `GET` that prefers `text/html` (typing `/api/...` in a browser) gets a small
 plain page with the same message, in English, with a link to `/`. The app, on that `421`, replaces
 itself with a **Host refused** screen:
 

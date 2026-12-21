@@ -21,7 +21,7 @@ with its own icon and no address bar. No app store, no native shell, nothing ext
 Once installed it starts standalone and paints its own shell from the service worker's cache instead
 of a white screen while the bundle downloads. Nothing about the client/server contract changes: the
 same relative `/api` calls, the same `Authorization` header, the same two event streams. The worker
-caches the shell only — it never answers a request under `/api`, `/docs` or `/openapi.json`, so
+caches the shell only — it never answers a request under `/api` or `/openapi.json`, so
 `GET /api/events` streams exactly as it does in a tab.
 
 **Being told while the app is closed.** Settings → General → Notifications has an *Also push to this device*

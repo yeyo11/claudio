@@ -149,7 +149,7 @@ Shift design system ([design-system.md](design-system.md)); this page says what 
   reload or a link brings it back.
 - **Installable**: a web app manifest and a service worker make Claudio an app on a phone or a
   desktop — its own icon, a standalone window and a shell that paints before the server answers. The
-  worker caches that shell and nothing else: `/api`, `/docs` and `/openapi.json` are left to the
+  worker caches that shell and nothing else: `/api` and `/openapi.json` are left to the
   network untouched, so both event streams behave exactly as they do in a tab.
 - **Editors**: CodeMirror (JSON, Markdown, YAML, JS/TS) with `Ctrl/⌘ S`, unsaved-change guards
   (tabs, sidebar navigation, reload), confirmation dialogs for destructive actions

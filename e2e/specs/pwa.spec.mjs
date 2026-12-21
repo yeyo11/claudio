@@ -48,7 +48,7 @@ export default async ({ page, api, check }) => {
     cached.some((path) => path.endsWith('.js')) && cached.some((path) => path.endsWith('.css')) && cached.some((path) => path.endsWith('.woff2')),
     `the bundle, the stylesheet and the fonts are cached with it: ${cached.join(', ')}`,
   );
-  const forbidden = cached.filter((path) => path.startsWith('/api') || path.startsWith('/docs') || path === '/openapi.json');
+  const forbidden = cached.filter((path) => path.startsWith('/api') || path === '/openapi.json');
   check(forbidden.length === 0, `the worker cached what it must never cache: ${forbidden.join(', ')}`);
 
   // ---- The regression: the streams are untouched while the worker controls the page ----

@@ -313,7 +313,7 @@ async function ready(shell?: readonly string[], options: WorkerOptions = {}): Pr
   return worker;
 }
 
-test('the worker leaves the API, the docs and every other origin entirely alone', async () => {
+test('the worker leaves the API, its OpenAPI document and every other origin entirely alone', async () => {
   const worker = await ready();
   const untouched = [
     request('/api/events'),
@@ -321,8 +321,7 @@ test('the worker leaves the API, the docs and every other origin entirely alone'
     request('/api/chats/abc/stream'),
     request('/api/overview'),
     request('/api/chats', { method: 'POST' }),
-    navigation('/docs'),
-    request('/docs/'),
+    navigation('/openapi.json'),
     request('/openapi.json'),
     request('https://fcm.googleapis.com/fcm/send/abc'),
     request('/index.html', { range: true }),

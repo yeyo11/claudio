@@ -94,7 +94,7 @@
   and opt-in browser notifications for a hidden tab.
 - **On a phone** — Claudio installs to a home screen on Android and iPhone as a progressive web app:
   a manifest, icons generated from the brand mark, and a service worker that caches the app shell
-  (keyed by build, and an allowlist of what it answers, so `/api`, `/docs` and `/openapi.json` never
+  (keyed by build, and an allowlist of what it answers, so `/api` and `/openapi.json` never
   go through it and the event streams are untouched). An install button on Android and the desktop,
   the two taps named on iOS. With the app closed, Web Push over VAPID the server signs itself — the
   keypair a document in the data directory, the installs rows in SQLite, and what is worth sending
@@ -109,7 +109,7 @@
   status, duration, tokens, the full transcript, the result and the tasks a subagent launched, read from
   the files the CLI writes and updated live from the feed. Every task can show its output, followed while
   it runs, and tasks launched by a subagent are tagged.
-- **API reference** — OpenAPI 3.1 generated from the shared types, served with Scalar at `/docs`;
+- **OpenAPI document** — 3.1, generated from the shared types, at `/openapi.json`;
   a test enforces that every route is documented.
 - **UI** — command palette (⌘K), light/dark/system themes, English and Spanish (the strings the
   server writes included, by code), CodeMirror editors, unsaved-change guards, toasts and
