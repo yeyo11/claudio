@@ -264,13 +264,18 @@ export function channelInline(names: readonly string[], keyPrefix: string | null
   return { name: 'channel-marks', transformInline: (nodes) => (pattern ? mark(nodes, pattern) : nodes) };
 }
 
-/** A post as one plain line, for a sheet's description: the Markdown marks and the line breaks go */
+/**
+ * A post as one plain line, for a sheet's description: the Markdown marks and the line breaks go. The
+ * text is another member's, up to 32 KiB, so every pattern is linear: a link's parts stop at the next
+ * opening mark, and a line's lead holds no line break, or a run of either would be read again from
+ * each of its characters.
+ */
 export function plainText(text: string): string {
   return text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!?\[([^[\]]*)\]\([^()]*\)/g, '$1')
     // Only the marks Markdown pairs or puts at a line's start: a literal's own `_` or `|` stays
     .replace(/\*\*|__|~~|`/g, '')
-    .replace(/^\s*(?:#{1,6}|>)\s*/gm, '')
+    .replace(/^[ \t]*(?:#{1,6}|>)/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

@@ -213,6 +213,17 @@ test("a sheet's description is the post as one plain line", () => {
   assert.equal(plainText('the snake_case_id | stays'), 'the snake_case_id | stays');
 });
 
+test("a hostile post's line reads in linear time: no delimiter repeated is scanned again from each of its places", () => {
+  for (const unit of ['[', '![', '[a](', '[](', '(', '*', '_', '~', '`', '#', '>', '\n', '\r', '\u2028', ' ', '\t']) {
+    const text = unit.repeat(32_000 / unit.length);
+    const start = performance.now();
+    plainText(text);
+    const ms = performance.now() - start;
+    // Linear takes under a millisecond and quadratic half a second or more: loose, since a gate shares the machine
+    assert.ok(ms < 100, `${JSON.stringify(unit)} took ${ms.toFixed(0)} ms`);
+  }
+});
+
 test("an agent's chat is a link only for this person's own chat on this device", () => {
   const me = { person: ME, device: MY_DEVICE };
   assert.equal(ownChatPath(myAgent, me), '/chats/chat-mine');
