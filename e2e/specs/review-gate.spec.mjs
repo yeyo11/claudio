@@ -150,7 +150,8 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     const accepted = await until(blocked, (s) => gateOf(s) === 'accepted', 'the acceptance');
     check(accepted.verification.review.accepted?.reason.includes('Checked by hand'), 'the reason is recorded');
     await page.goto(`/orchestration/${blocked}?step=verification`, 1500);
-    check((await page.eval(cardStatus)) === 'accepted', 'the card says accepted');
+    // Read once after a fixed wait, a page slow to load failed here with the card right a moment later
+    await page.waitFor(`return document.querySelector('.rg')?.getAttribute('data-review-status') === 'accepted'`, { label: 'the card says accepted' });
     check(/Checked by hand/.test(await wordsOf('.rg-reason')), 'the person\'s reason is quoted');
 
     // ---------- 3. an invalid answer is incomplete; a retry passes ----------
