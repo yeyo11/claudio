@@ -78,7 +78,8 @@
     "bellUnread_other": "Notificaciones, {{count}} sin leer",
     "bellUnreadUrgent_one": "Notificaciones, {{count}} sin leer, alguna requiere tu respuesta",
     "bellUnreadUrgent_other": "Notificaciones, {{count}} sin leer, alguna requiere tu respuesta",
-    "answer": "Responder"
+    "answer": "Responder",
+    "reply": "Responder"
   },
   "notificationPanel": {
     "title": "Notificaciones",
@@ -115,6 +116,7 @@
     },
     "kinds": {
       "waiting": "Ejecuciones que me esperan",
+      "message": "Un miembro me escribe",
       "run": "Ejecuciones que terminan o fallan",
       "orchestration": "Orquestaciones que terminan o fallan",
       "conflict": "Conflictos de integración",
@@ -335,7 +337,9 @@
       "plan": "Su plan está agotado; el turno se paga con sus créditos.",
       "amount": "Su plan está agotado; el turno se paga con sus créditos. {{used}} de {{limit}} este mes.",
       "used": "Su plan está agotado; el turno se paga con sus créditos. {{used}} este mes."
-    }
+    },
+    "meshMessage": "{{name}} te ha escrito",
+    "meshMessageAgent": "El agente {{agent}} de {{name}} te ha escrito"
   },
   "projectExport": {
     "title": "Exportar {{name}}",

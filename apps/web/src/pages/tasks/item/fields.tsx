@@ -114,7 +114,7 @@ export function useAssigneeName(): (assignee: WorkItemAssignee | null) => string
   const { t } = useTranslation('workItem');
   const roleName = useRoleName();
   const view = usePersonView();
-  return (assignee) => (!assignee ? t('fields.noAssignee') : assignee.kind === 'person' ? view(assignee.person).name : roleName(assignee.role));
+  return (assignee) => (!assignee ? t('fields.noAssignee') : assignee.kind === 'person' ? view(assignee.person).label : roleName(assignee.role));
 }
 
 /** Everyone an item is assigned to, in words: "Ana, Rubén y Yeyo", or "no assignee" */
@@ -171,7 +171,7 @@ export function useAssigneeOptions(current: readonly WorkItemAssignee[], project
       label: (
         <span className="workitem-option">
           <AssigneeMark assignee={{ kind: 'person' }} />
-          {me.name}
+          {me.label}
         </span>
       ),
     },

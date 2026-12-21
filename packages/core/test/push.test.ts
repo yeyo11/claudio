@@ -126,7 +126,7 @@ test('an endpoint is registered once, and the list never hands the whole of it b
   const registered = push.register({ endpoint: ENDPOINT, keys, label: 'Pixel 8 · Chrome' });
   assert.equal(registered.id, idOfEndpoint(ENDPOINT));
   assert.equal(registered.label, 'Pixel 8 · Chrome');
-  assert.deepEqual(registered.kinds, ['waiting', 'run', 'orchestration', 'conflict', 'limit', 'activity', 'health']);
+  assert.deepEqual(registered.kinds, ['waiting', 'message', 'run', 'orchestration', 'conflict', 'limit', 'activity', 'health']);
   assert.equal(registered.endpoint.includes('gAAAAAB'), false, 'a full endpoint is a capability to notify that install');
   assert.equal(registered.endpoint, truncateEndpoint(ENDPOINT));
 

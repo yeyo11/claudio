@@ -42,11 +42,11 @@ export const MESH_WRITE_TOOLS: readonly Tool[] = [
   {
     name: 'mesh_send',
     description:
-      "Sends a message to a member of this chat's shared project (their person id, as mesh_presence lists it) or to one of their chats (as mesh_claims names the holders'). Their Claudio keeps it in that chat's inbox, and starts a turn for it only if their wake policy allows.",
+      "Sends a message to a member of this chat's shared project (their person id, as mesh_presence lists it), or to one of the chats they have open there (toChat: a chat id from that member's chats in mesh_presence, or a holder's chat in mesh_claims). To a chat, their Claudio keeps it in that chat's inbox and starts a turn for it only if their wake policy allows. Without toChat it reaches the person, not an agent: it waits in their For you and notification bell until they answer, and their answer comes back as a message to their person, which no tool here reads.",
     inputSchema: schema(
       {
         to: str("The member's person id", { minLength: 64, maxLength: 64, pattern: '^[0-9a-fA-F]{64}$' }),
-        toChat: str('One of their chats; leave it out to write to the person', { minLength: 1, maxLength: 256 }),
+        toChat: str("One of their open chats, as mesh_presence lists them; leave it out to write to the person", { minLength: 1, maxLength: 256 }),
         text: message,
       },
       ['to', 'text'],

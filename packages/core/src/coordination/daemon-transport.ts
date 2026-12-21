@@ -1,5 +1,6 @@
 import { errorMessage, isRecord, type MeshClaimHolder, type MeshClaimTarget } from '@claudio/shared';
 import type { MeshMethods, MeshProjectMessage, MeshProjectMembers, MeshServiceEvent } from '../mesh/index.ts';
+import { CHATS_TTL_MS, parseChatsSignal, type ChatsMessage, type PeerChat } from './chat-directory.ts';
 import { CLAIM_TTL_MS } from './claims.ts';
 import { isHlc } from './hlc.ts';
 import { COORDINATION_VERSION, type ClaimMessage, type ClaimRefusedMessage, type CoordinationMessage, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
@@ -18,6 +19,8 @@ import { COORDINATION_VERSION, type ClaimMessage, type ClaimRefusedMessage, type
  *   their outbox: signed by the sender's device, kept and excluded if its author was no member, and
  *   carried live or through the git refs until the recipient's device has it. Each one's id end to end
  *   is a UUID derived from its op id, the same on both sides.
+ * - **Open chats** (`chats`) also go out as `project.signal`: each device says which chats it has open
+ *   in the shared project, renewed every minute, so `mesh_presence` can name them to an agent.
  * - **Who sent it** is the daemon's: a signal's session was proved by the device's key in the
  *   handshake and its certificate by the person's; an op is signed by its device. Never what the
  *   payload says.
@@ -96,9 +99,18 @@ export function parseSignal(payload: string): ClaimMessage | ClaimRefusedMessage
   return null;
 }
 
+function parseChatsPayload(payload: string): ChatsMessage | null {
+  try {
+    return parseChatsSignal(JSON.parse(payload));
+  } catch {
+    return null;
+  }
+}
+
 export class DaemonTransport implements MeshTransport {
   private readonly handlers = new Set<(received: ReceivedMessage) => void>();
   private readonly sessions = new Set<(peer: { person: string; device: string }) => void>();
+  private readonly chatLists = new Set<(signer: MeshSigner, message: ChatsMessage) => void>();
   /** Message ops already handed over, so a read of the projection does not hand them again */
   private readonly seen = new Set<string>();
   /** Sends not answered yet, for a shutdown that waits for its releases */
@@ -119,6 +131,18 @@ export class DaemonTransport implements MeshTransport {
     // The durable record: when this chat took the item, and when it let it go
     const op = message.op === 'claim' ? { type: 'claim' as const, item: message.target.id, ttlMs: Math.min(message.ttlMs, CLAIM_TTL_MS) } : { type: 'release' as const, item: message.target.id };
     this.track(this.deps.call('project.append', { project, ops: [op], chat: message.holder.chat }), `the ${message.op} of an item`);
+  }
+
+  /** Says which chats this device has open in the shared project, to its members' devices reachable now */
+  publishChats(project: string, chats: readonly PeerChat[]): void {
+    const message: ChatsMessage = { v: COORDINATION_VERSION, type: 'chats', project, chats: [...chats], ttlMs: CHATS_TTL_MS };
+    this.track(this.deps.call('project.signal', { project, payload: JSON.stringify(message) }), 'the list of open chats');
+  }
+
+  /** Every device's list of open chats, its signer the session's person and device */
+  onChats(handler: (signer: MeshSigner, message: ChatsMessage) => void): () => void {
+    this.chatLists.add(handler);
+    return () => void this.chatLists.delete(handler);
   }
 
   /**
@@ -200,6 +224,7 @@ export class DaemonTransport implements MeshTransport {
     this.off();
     this.handlers.clear();
     this.sessions.clear();
+    this.chatLists.clear();
   }
 
   private track(sent: Promise<unknown>, what: string): void {
@@ -229,6 +254,19 @@ export class DaemonTransport implements MeshTransport {
     }
     if (event.event !== 'project.signal') return;
     const { project, person, personName, device, deviceName, payload } = event.params;
+    const chats = parseChatsPayload(payload);
+    if (chats) {
+      // A list speaks for the project it came through only, and only a writer's chats take messages
+      if (chats.project !== project || !this.deps.writes(project, person)) return;
+      for (const handler of this.chatLists) {
+        try {
+          handler({ person, personName, device, deviceName }, chats);
+        } catch (error) {
+          this.deps.log?.(`mesh coordination: a list of open chats was not taken: ${errorMessage(error)}`);
+        }
+      }
+      return;
+    }
     const message: CoordinationMessage | null = parseSignal(payload);
     // A signal speaks for the project it came through only
     if (!message || message.target.project !== project) return;

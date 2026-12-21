@@ -2,6 +2,7 @@ import type { MeshSignatureRequest, MeshStatus } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
@@ -20,6 +21,61 @@ import { secondsUntil } from '../lib/me-model';
  */
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/*
+ * The request's data carries a person only as an id (the daemon resolves names for its own English
+ * summary), so the words name them by the start of it, as the summary does.
+ */
+const shortId = (person: unknown): string => str(person).slice(0, 8);
+const people = (list: unknown): string => (Array.isArray(list) ? list.map(shortId).join(', ') : '');
+
+type Translate = TFunction<'me'>;
+
+/** Who a rule names ("members", "owner", "people"), or null for a value this build does not know */
+function ruleWho(t: Translate, kind: unknown, named: unknown): string | null {
+  if (kind === 'members') return t('sign.projectOwner.who.members');
+  if (kind === 'owner') return t('sign.projectOwner.who.owner');
+  if (kind === 'people') return t('sign.projectOwner.who.people', { people: people(named) });
+  return null;
+}
+
+/** One change of a shared project as a sentence, or null for an op or a value this build does not know */
+function opWords(t: Translate, op: Record<string, unknown>): string | null {
+  switch (op.type) {
+    case 'member.remove':
+      return t('sign.projectOwner.remove', { person: shortId(op.person) });
+    case 'member.role': {
+      if (op.role !== 'member' && op.role !== 'viewer') return null;
+      return t('sign.projectOwner.role', { person: shortId(op.person), role: t(`sign.projectOwner.roles.${op.role}`) });
+    }
+    case 'project.policy': {
+      const who = ruleWho(t, op.create, op.creators);
+      if (who === null) return null;
+      const arrival = op.arrival === 'people' ? people(op.arrivalPeople) : op.arrival === 'creator' ? t('sign.projectOwner.arrival.creator') : t('sign.projectOwner.arrival.nobody');
+      return t('sign.projectOwner.policy', { who, agents: t(op.agents === false ? 'sign.projectOwner.agents.no' : 'sign.projectOwner.agents.yes'), arrival });
+    }
+    case 'project.approval': {
+      const who = ruleWho(t, op.approvers, op.people);
+      if (who === null) return null;
+      const required = typeof op.required === 'number' ? op.required : 1;
+      return t('sign.projectOwner.approval', { who, count: required, n: formatNumber(required) });
+    }
+    default:
+      return null;
+  }
+}
+
+/** Every change of a project-owner request in words, or null when any of them is unknown: then the daemon's summary stands in for all */
+function ownerOps(t: Translate, data: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(data.ops) || data.ops.length === 0) return null;
+  const words: string[] = [];
+  for (const op of data.ops) {
+    const line = typeof op === 'object' && op !== null ? opWords(t, op as Record<string, unknown>) : null;
+    if (line === null) return null;
+    words.push(line);
+  }
+  return words;
+}
 
 /** What will be signed, as sentences in the person's language */
 export function SignatureWords({ request }: { request: MeshSignatureRequest }) {
@@ -63,7 +119,11 @@ export function SignatureWords({ request }: { request: MeshSignatureRequest }) {
       ];
       break;
     case 'project-owner':
-      lines = [<Trans key="what" t={t} i18nKey="sign.projectOwner.what" values={{ project: str(d.projectName) }} components={{ name }} />, <q key="summary" className="sign-summary">{request.summary}</q>];
+      const ops = ownerOps(t, d);
+      lines = [
+        <Trans key="what" t={t} i18nKey="sign.projectOwner.what" values={{ project: str(d.projectName) }} components={{ name }} />,
+        ...(ops ? ops.map((op, i) => <span key={`op${i}`}>{op}</span>) : [<q key="summary" className="sign-summary">{request.summary}</q>]),
+      ];
       break;
     default:
       lines = [t('sign.other'), <q key="summary" className="sign-summary">{request.summary}</q>];

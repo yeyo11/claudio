@@ -43,11 +43,22 @@ function panelRows(data: Pick<ChatMcpServers, 'servers' | 'claudio'>) {
  * options popover); null until they are read. Claudio's row counts as one, on when it is switched on,
  * so the summary and the panel never disagree.
  */
-export function serversOn(data: Pick<ChatMcpServers, 'servers' | 'claudio'> | undefined): { on: number; total: number } | null {
-  if (!data) return null;
+export function serversOn(data: (Pick<ChatMcpServers, 'servers' | 'claudio'> & Partial<Pick<ChatMcpServers, 'live'>>) | undefined): { on: number; total: number } | null {
+  // `live: false` is the answer of a process too busy to be asked: an empty list there is not "none on"
+  if (!data || data.live === false) return null;
   const { claudio, list } = panelRows(data);
   const on = list.filter((s) => s.status !== 'disabled').length + (claudio?.on ? 1 : 0);
   return { on, total: list.length + (claudio ? 1 : 0) };
+}
+
+/**
+ * What to show for a read the CLI could not answer (`live: false` while it is busy): the last list
+ * that did answer, with Claudio's own row from the new read, which Claudio knows without the CLI.
+ * Without an earlier answer the read is returned as it is, and the summaries say nothing.
+ */
+export function lastKnownServers(next: ChatMcpServers, previous: ChatMcpServers | undefined): ChatMcpServers {
+  if (next.live || !previous?.live) return next;
+  return { ...previous, ...(next.claudio ? { claudio: next.claudio } : {}) };
 }
 
 /**
@@ -59,9 +70,11 @@ export function serversOn(data: Pick<ChatMcpServers, 'servers' | 'claudio'> | un
 export function useLiveServers(chat: Pick<Chat, 'id' | 'execution'>, enabled: boolean, { fresh = false }: { fresh?: boolean } = {}) {
   const { client } = useChatUi();
   const chatId = chat.id;
+  const qc = useQueryClient();
+  const queryKey = mcpKey(chat);
   return useQuery({
-    queryKey: mcpKey(chat),
-    queryFn: () => client.chatMcp(chatId),
+    queryKey,
+    queryFn: async () => lastKnownServers(await client.chatMcp(chatId), qc.getQueryData<ChatMcpServers>(queryKey)),
     enabled,
     retry: false,
     staleTime: Infinity,

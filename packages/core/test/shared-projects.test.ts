@@ -821,6 +821,31 @@ test('the single assignee folds into the list: in a shared project a person is a
   assert.deepEqual(items.find(item.id)?.assignees, [{ kind: 'person', person: ANA }, { kind: 'role', role: 'qa' }], "the members follow the log, and this device's role stays");
 });
 
+test('an approval rule that asks for more approvals than people who may approve is refused before it is signed', async () => {
+  const { shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  await settle();
+  const approvalOps = () => daemon.appends.flatMap((a) => a.ops).filter((o) => o.type === 'project.approval');
+
+  // The owner alone: one approval is all a rule can ask for
+  await assert.rejects(shared.setApproval('p1', { approvers: 'members', required: 2 }), sharedRefusal('unmeetable-rule'));
+  // Ana and a viewer join; a viewer never approves, so two people may
+  daemon.setRole(meshProject, ANA, 'member');
+  daemon.setRole(meshProject, 'c'.repeat(64), 'viewer');
+  await settle();
+  await assert.rejects(shared.setApproval('p1', { approvers: 'members', required: 3 }), sharedRefusal('unmeetable-rule'), 'two members, three approvals: the run of 2026-12-20');
+  await assert.rejects(shared.setApproval('p1', { approvers: 'owner', required: 2 }), sharedRefusal('unmeetable-rule'));
+  await assert.rejects(shared.setApproval('p1', { approvers: 'people', people: ['c'.repeat(64)], required: 2 }), sharedRefusal('unmeetable-rule'), 'the viewer named does not count');
+  assert.deepEqual(approvalOps(), [], 'nothing refused reached the log');
+
+  assert.equal((await shared.setApproval('p1', { approvers: 'members', required: 2 })).rule.required, 2);
+  assert.equal((await shared.setApproval('p1', { approvers: 'people', people: [ANA], required: 2 })).rule.required, 2);
+  assert.equal(approvalOps().length, 2);
+});
+
 test("the owner's intake policy decides who creates items, and each person sets their own intake", async () => {
   const { items, shared, daemon, place, settle } = setup();
   place('p1', { origin: 'https://github.com/acme/board.git' });

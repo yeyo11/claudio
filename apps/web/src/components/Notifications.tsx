@@ -103,7 +103,7 @@ export function NotificationHost() {
         urgent: n.priority === 'high',
         action: n.href
           ? {
-              label: n.kind === 'waiting' ? t('notifications.answer') : t('common:actions.open'),
+              label: n.kind === 'waiting' ? t('notifications.answer') : n.kind === 'message' ? t('notifications.reply') : t('common:actions.open'),
               onClick: () => {
                 markRead(n.id);
                 open(n.href);

@@ -55,6 +55,15 @@ export function meshSentOf(input: unknown, result: { content: string; isError: b
   return { to: str(args.to) ?? '', toChat: str(args.toChat), text: str(args.text) ?? '', id, failed: result?.isError === true };
 }
 
+/**
+ * Who a sent message is for: the outbox's name once its row exists, else the project's member the
+ * call's `to` (a person id) names, so the card reads "Ana" from the moment the call runs. Null when
+ * neither knows the person.
+ */
+export function recipientName(view: Pick<MeshSentView, 'to'> | null, to: string, member: ((person: string) => string | null) | undefined): string | null {
+  return view?.to.name || (to ? (member?.(to) ?? null) : null);
+}
+
 /** Where a message this chat sent stands, as the outbox and the recipient's presence say (10.3 A, 10.4 B) */
 export type MeshDeliveryState = 'queued' | 'sent' | 'delivered';
 

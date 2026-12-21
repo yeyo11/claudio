@@ -140,7 +140,13 @@ fn a_project_is_created_joined_by_invite_written_and_read_back() {
     let from = ana.data.join("projects").join(&project).join("ops").join(format!("{ana_dev}.log"));
     let to = jose.data.join("projects").join(&project).join("ops").join(format!("{ana_dev}.log"));
     std::fs::copy(&from, &to).unwrap();
+    // And Jose's to Ana: his device wrote its certificate when it created the project
+    let jose_dev = jose.id();
+    let from = jose.data.join("projects").join(&project).join("ops").join(format!("{jose_dev}.log"));
+    let to = ana.data.join("projects").join(&project).join("ops").join(format!("{jose_dev}.log"));
+    std::fs::copy(&from, &to).unwrap();
     jose.restart();
+    ana.restart();
     let list = jose.call("project.list", json!({}));
     assert_eq!(list["projects"][0]["project"], json!(project));
     let js = jose.call("project.state", json!({"project": project}));

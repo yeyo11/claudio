@@ -10,7 +10,7 @@ import { lensOf, toolHint, type ToolHint } from '../lib/tool-lens';
 import { isLeadRelay, listedAgents, readAgentEntry, readHarnessNotes, sentMessageOf, systemFolds, systemLabelKey, systemWords, type AgentEntry } from '../lib/agent-messages';
 import { withRelays, type ListedRow } from '../lib/relay-rows';
 import { AgentDirectoryScope, AgentMessageCard, LeadRelayRow, RelayRow, endName, endOf, SystemRow, useAgentDirectory, useMeshDirectory, type AgentDirectory, type AgentEnd, type MeshDirectory } from './AgentMessages';
-import { MESH_SEND_TOOL, meshSentOf } from '../lib/mesh-messages';
+import { MESH_SEND_TOOL, meshSentOf, recipientName } from '../lib/mesh-messages';
 import { toolKindLabel } from '../lib/wire-words';
 import { editChips } from '../lib/edit-chips';
 import { holdsGuardBlock, readGuardResult, readNotices, type Notice, type NoticeKind } from '../lib/chat-notice';
@@ -524,7 +524,7 @@ function SentMessages({ row }: { row: Extract<TranscriptRow, { kind: 'step' }> }
           // Sent by this chat for the person, to a member of its shared project ("You → Ana", 10.3 A)
           const sent = meshSentOf(call.input, call.result);
           const view = sent.id ? (mesh?.sent(sent.id) ?? null) : null;
-          const to: AgentEnd = { kind: 'remote', person: { id: sent.to, name: view?.to.name ?? t('agentMessage.mesh.aMember') }, device: { id: '', name: '' }, agent: null, chat: sent.toChat ?? '', project: '' };
+          const to: AgentEnd = { kind: 'remote', person: { id: sent.to, name: recipientName(view, sent.to, mesh?.member) ?? t('agentMessage.mesh.aMember') }, device: { id: '', name: '' }, agent: null, chat: sent.toChat ?? '', project: '' };
           return <AgentMessageCard key={call.id} from={{ kind: 'you' }} to={to} body={sent.text} at={callTime(row, call.id)} delivery={view} notSent={sent.failed ? { reason: call.result?.content ?? '' } : undefined} />;
         }
         const sent = sentMessageOf(call.input, call.result);

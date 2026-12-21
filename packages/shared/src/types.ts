@@ -10466,25 +10466,33 @@ export interface SharedProjectIntake {
  * - `decision`: it waits for the person (`waiting`: an approval, a verdict after its bounces, a merge);
  * - `review`: it is in review with nothing working on it, in a project of theirs alone or assigned to them;
  * - `mention`: a comment someone else (or an agent) wrote names them with `@`;
- * - `approve`: a proposed decision or memory entry of a shared project that this person may approve.
+ * - `approve`: a proposed decision or memory entry of a shared project that this person may approve;
+ * - `message`: a member, or an agent of theirs, wrote to this person rather than to one of their chats
+ *   (`mesh_send` without `toChat`), and they have not answered it yet.
  */
 export type ForYouReason =
   | { kind: 'assigned'; at: string }
   | { kind: 'decision'; waiting: WorkItemWaitReason; at: string }
   | { kind: 'review'; at: string }
   | { kind: 'mention'; commentId: string; by: WorkItemActor; at: string }
-  | { kind: 'approve'; entryId: string; at: string };
+  | { kind: 'approve'; entryId: string; at: string }
+  | { kind: 'message'; messageId: string; at: string };
 
 export interface ForYouEntry {
   /**
-   * What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, or `entry:<journalEntryId>`
-   * for a proposed decision this person may approve (reason `approve`)
+   * What the entry is, and what `POST /for-you/snooze` names: `item:<workItemId>`, `entry:<journalEntryId>`
+   * for a proposed decision this person may approve (reason `approve`), or `message:<messageId>` for a
+   * message to this person (reason `message`)
    */
   key: string;
-  /** The work item; null for a decision to approve */
+  /** The work item; null for a decision to approve and for a message */
   item: WorkItem | null;
-  /** The proposed journal entry (reason `approve`); null for a work item */
+  /** The proposed journal entry (reason `approve`); null otherwise */
   entry: JournalEntry | null;
+  /** The message to this person (reason `message`, always `direction: 'in'`); null otherwise */
+  message: SharedProjectMessage | null;
+  /** The local project the entry belongs to */
+  projectId: string;
   projectName: string;
   /** Whether the item's project is shared */
   shared: boolean;
@@ -10583,6 +10591,27 @@ export interface MeshProjectEvent extends ClaudioEventBase {
 export interface MeshInboxEvent extends ClaudioEventBase {
   type: 'mesh.inbox';
   chatId: string;
+}
+
+/**
+ * A message to a person rather than to a chat (`mesh_send` without `toChat`, or a person's reply) reached
+ * this device's projection of a shared project, to this person (`in`) or sent by them (`out`), after the
+ * first read since Claudio started: read `GET /for-you` again. The bell tells of an `in` one. Like every
+ * `mesh.*` event it reaches only the owner's stream (docs/mesh-coordination.md).
+ */
+export interface MeshMessageEvent extends ClaudioEventBase {
+  type: 'mesh.message';
+  projectId: string;
+  meshProject: string;
+  direction: 'in' | 'out';
+  /** The message's id end to end, as `SharedProjectMessage.id` and its *For you* key name it */
+  messageId: string;
+  /** Who wrote it, as the membership chain names them */
+  from: { person: string; name: string };
+  /** The sending chat's agent as the sender's Claudio named it; null for none */
+  agent: string | null;
+  /** The first 280 characters of the text: third-party words, shown as theirs */
+  excerpt: string;
 }
 
 // ---------- Terminal: the person's own shell ----------
@@ -11608,6 +11637,7 @@ export type ClaudioEvent =
   | MeshProfileEvent
   | MeshProjectEvent
   | MeshInboxEvent
+  | MeshMessageEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -12874,15 +12904,31 @@ export interface MeshPresenceDevice {
   self: boolean;
 }
 
+/**
+ * A chat a member has open in the shared project's local project, on one of their devices: what
+ * `mesh_send`'s `toChat` takes. Their device says it live (a `chats` signal, renewed every minute and
+ * dropped three minutes after the last), so it lists only devices reachable now, and this device's own.
+ */
+export interface MeshPresenceChat {
+  chat: string;
+  /** Its title as the person reads it: the first prompt, or a name they chose. Their words */
+  title: string;
+  /** Whether its process runs now: a message to it may start a turn at once, by their wake policy */
+  live: boolean;
+  device: string;
+}
+
 export interface MeshPresenceMember {
   person: string;
   name: string;
   role: 'owner' | 'member' | 'viewer';
   self: boolean;
   devices: MeshPresenceDevice[];
+  /** The chats they have open in this shared project now, newest first */
+  chats: MeshPresenceChat[];
 }
 
-/** `mesh_presence`: the members of the chat's shared project, and which of their devices are reachable now */
+/** `mesh_presence`: the members of the chat's shared project, which of their devices are reachable now, and their open chats */
 export interface MeshPresenceView {
   projectId: string;
   meshProject: string;
@@ -12959,6 +13005,18 @@ export interface SharedProjectMessage {
   to: { person: string; name: string };
   agent: string | null;
   at: string;
+  text: string;
+}
+
+/**
+ * `POST /projects/:id/sharing/messages`: the person writes to another member, as a message to that
+ * person (no chat): it waits for them in *For you* and the bell, as an agent's `mesh_send` without
+ * `toChat` does. What *For you*'s Reply sends.
+ */
+export interface SendSharedProjectMessageRequest {
+  /** The member's person id */
+  to: string;
+  /** At most 32 KiB */
   text: string;
 }
 

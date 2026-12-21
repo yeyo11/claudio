@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { api, keys, useOverview } from '../../../api';
 import { useConfirm } from '@claudio/ui/components/Dialog';
 import { useToast } from '@claudio/ui/components/Toast';
+import { useMeshStatus } from '../../../lib/api/me';
 import { useMoveWorkItem } from '../board/useMoveWorkItem';
 import { personName, uncheckedCriteria } from './model';
 
@@ -89,9 +90,14 @@ export function useMoveItem(item: Pick<WorkItem, 'key' | 'acceptanceCriteria'>, 
   };
 }
 
-/** The person as comments and history name them: their account's name, or "you". */
+/**
+ * The person as comments and history name them: the name on their mesh identity, which is who they
+ * are to the people they share with; the account's email name only when the mesh has no person, then
+ * "you". The account is a login, and two people may well sign in as "me@".
+ */
 export function usePersonName(): string {
   const { t } = useTranslation('workItem');
   const overview = useOverview();
-  return personName(overview.data?.system.auth?.email) ?? t('person.you');
+  const meshName = useMeshStatus().data?.identity?.personName?.trim();
+  return meshName || personName(overview.data?.system.auth?.email) || t('person.you');
 }

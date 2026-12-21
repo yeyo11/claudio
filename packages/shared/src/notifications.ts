@@ -15,7 +15,7 @@ import type { AccountCreditsEvent, ClaudioEvent, ChatSummary, LocalizedParams, P
  * browser's own notifications are.
  */
 
-export type NotificationKind = 'waiting' | 'run' | 'orchestration' | 'conflict' | 'limit' | 'activity' | 'health';
+export type NotificationKind = 'waiting' | 'message' | 'run' | 'orchestration' | 'conflict' | 'limit' | 'activity' | 'health';
 /** `high` needs the person, `normal` is worth knowing, `low` stays in the center without a toast. */
 export type NotificationPriority = 'high' | 'normal' | 'low';
 export type NotificationTone = 'ok' | 'bad' | 'warn' | 'info';
@@ -87,12 +87,19 @@ export interface NotificationText {
   conflictResolving(count: number, branch: string): string;
   fromSubagent(): string;
   supervisorProposed(name: string): string;
+  /** A member wrote to the person rather than to a chat; optional, with the English below standing in */
+  meshMessage?(name: string): string;
+  /** The same, when an agent of theirs wrote it */
+  meshMessageAgent?(name: string, agent: string): string;
   /**
    * A sentence the server wrote, by its stable code. A client with translations says it in the
    * person's language; without them the server's own English is already the sentence.
    */
   serverText(code: string | undefined, params: LocalizedParams | undefined, fallback: string): string;
 }
+
+const meshMessageEnglish = (name: string): string => `${name} wrote to you`;
+const meshMessageAgentEnglish = (name: string, agent: string): string => `${name}'s agent ${agent} wrote to you`;
 
 const limitWaitingBodyEnglish = (resetsAt: string | null): string =>
   resetsAt ? `It goes on when the limit resets, at ${resetsAt.slice(0, 16).replace('T', ' ')} UTC.` : 'It goes on when the limit resets; no reset time is known.';
@@ -156,11 +163,13 @@ export const englishNotificationText: NotificationText = {
   conflictResolving: (count, branch) => `${count} ${count === 1 ? 'file' : 'files'} in ${branch}.`,
   fromSubagent: () => 'Started by a subagent.',
   supervisorProposed: (name) => `${name}: the supervisor proposes a hint`,
+  meshMessage: meshMessageEnglish,
+  meshMessageAgent: meshMessageAgentEnglish,
   serverText: (_code, _params, fallback) => fallback,
 };
 
 /** In the order the preferences list them; their labels are `components:notificationPanel.kinds`. */
-export const KINDS: NotificationKind[] = ['waiting', 'run', 'orchestration', 'conflict', 'limit', 'activity', 'health'];
+export const KINDS: NotificationKind[] = ['waiting', 'message', 'run', 'orchestration', 'conflict', 'limit', 'activity', 'health'];
 
 /**
  * How much a notification may interrupt: a toast in the page, a system notification for a hidden
@@ -218,6 +227,10 @@ export const ACCOUNTS_HREF = '/accounts';
 /** Where a decision point's mode is set: Settings → Decisions (the web's `settingsHref('decisions')`) */
 export const DECISIONS_HREF = '/settings/decisions';
 export const orchestrationHref = (id: string): string => `/orchestration/${encodeURIComponent(id)}`;
+/** The search param of *For you* that opens a message to the person, with its reply */
+export const FOR_YOU_MESSAGE_PARAM = 'message';
+/** Where a message to the person opens: *For you*, on that message */
+export const forYouMessageHref = (messageId: string): string => `/tasks/for-you?${FOR_YOU_MESSAGE_PARAM}=${encodeURIComponent(messageId)}`;
 
 /** Work delegated inside a chat says which chat by its session, or by its run when it has one of ours. */
 const activityChat = (runId: string, sessionId: string | null): string | null => sessionId || runId || null;
@@ -492,6 +505,25 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
           href,
           runId: event.runId,
           orchestrationId: event.orchestrationId,
+        }),
+      ];
+    }
+
+    case 'mesh.message': {
+      // What the person wrote is theirs to know already; only a message to them is news
+      if (event.direction !== 'in') return [];
+      const name = event.from.name || event.from.person.slice(0, 8);
+      return [
+        draft(event, {
+          key: `mesh-message:${event.messageId}`,
+          dedupeMs: 0,
+          kind: 'message',
+          // Someone waits for an answer: it reaches the person at the default level, as an agent's notification does
+          priority: 'high',
+          tone: 'info',
+          title: event.agent ? (text.meshMessageAgent ?? meshMessageAgentEnglish)(name, event.agent) : (text.meshMessage ?? meshMessageEnglish)(name),
+          body: event.excerpt,
+          href: forYouMessageHref(event.messageId),
         }),
       ];
     }

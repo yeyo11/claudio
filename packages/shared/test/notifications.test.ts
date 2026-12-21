@@ -192,6 +192,7 @@ test('a chat that looks stuck carries the reason the server wrote, and a recover
 test('every kind the preferences list can be produced by some event', () => {
   const events: ClaudioEvent[] = [
     waiting(),
+    { type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-1', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: null, excerpt: 'Can you look?' },
     { type: 'run.ended', ...base('done'), ...run, status: 'completed', error: null, turns: 1, costUsd: 0 },
     { type: 'orchestration.updated', ...base('o'), orchestrationId: 'o1', orchestrationName: 'refactor', status: 'completed', previousStatus: 'running', integrationStatus: null, costUsd: 0 },
     { type: 'orchestration.conflict', ...base('c'), orchestrationId: 'o1', orchestrationName: 'refactor', integrationStatus: 'conflicted', branch: 'b', paths: ['a.ts'], resolving: false },

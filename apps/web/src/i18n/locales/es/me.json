@@ -279,7 +279,16 @@
       "person": "Su persona: <mono>{{id}}</mono>…"
     },
     "projectOwner": {
-      "what": "Cambiar los miembros o las reglas del proyecto compartido <name>{{project}}</name>:"
+      "what": "Cambiar los miembros o las reglas del proyecto compartido <name>{{project}}</name>:",
+      "remove": "Quitar a {{person}} del proyecto.",
+      "role": "Hacer a {{person}} {{role}}.",
+      "roles": { "member": "miembro", "viewer": "lector" },
+      "who": { "members": "todos los miembros", "owner": "solo tú", "people": "tú y {{people}}" },
+      "agents": { "yes": "también los agentes", "no": "ningún agente" },
+      "arrival": { "creator": "quien los creó", "nobody": "nadie" },
+      "policy": "Quién crea tareas: {{who}} ({{agents}}). Las tareas asignadas van a {{arrival}}.",
+      "approval_one": "Quién aprueba la memoria compartida: {{who}}. Basta con {{n}} aprobación.",
+      "approval_other": "Quién aprueba la memoria compartida: {{who}}. Hacen falta {{n}} aprobaciones."
     }
   },
   "errors": {
