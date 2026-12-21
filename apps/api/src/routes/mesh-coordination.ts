@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { chatActor, type Core } from '@claudio/core';
 import type {
+  MeshChannelView,
   MeshClaimResult,
   MeshClaimsView,
   MeshInboxMessage,
@@ -11,17 +12,21 @@ import type {
   MeshReleaseResult,
   MeshSendResult,
   MeshWakePolicy,
+  SharedProjectChannelPage,
+  SharedProjectChannelPosted,
+  SharedProjectChannelReactionResult,
+  SharedProjectChannelSeen,
+  SharedProjectChannelThread,
   SharedProjectLive,
   SharedProjectMessage,
   SharedProjectMessagesPage,
-  SharedProjectPostsPage,
 } from '@claudio/shared';
 import { meshErrors } from './me.ts';
 
 /*
  * Coordination in a shared project (docs/mesh-coordination.md, plan §5.2): what Claudio's MCP tools
- * `mesh_claim`, `mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post` and
- * `mesh_presence` call, under the chat they act for. A chat's token acts for its own chat only; the
+ * `mesh_claim`, `mesh_release`, `mesh_claims`, `mesh_send`, `mesh_inbox`, `mesh_post`, `mesh_channel`
+ * and `mesh_presence` call, under the chat they act for. A chat's token acts for its own chat only; the
  * person may act for any of theirs. The wake policy, and a shared project's live claims, presence,
  * channel and messages without a chat (`/projects/:id/sharing/*`), are the person's: `person` routes,
  * so a chat's token is refused there, reads included.
@@ -86,13 +91,34 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
     return reply.status(201).send(posted);
   });
 
+  // The channel of the chat's own shared project, for its agent (docs/mesh-channel.md)
+  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/chats/:id/mesh/channel', (req): Promise<MeshChannelView> => {
+    ownChat(req);
+    return mesh.chatChannel(req.params.id, req.query);
+  });
+
   app.get<{ Params: { id: string } }>('/projects/:id/sharing/wake', (req): MeshWakePolicy => mesh.wakePolicy(req.params.id));
 
   app.get<{ Params: { id: string } }>('/projects/:id/sharing/live', (req): Promise<SharedProjectLive> => mesh.live(req.params.id));
 
-  app.get<{ Params: { id: string }; Querystring: { limit?: string; cursor?: string; trackerSync?: string } }>(
+  // The channel (docs/mesh-channel.md): the person reads and writes it; an agent reads it through its chat
+  app.get<{ Params: { id: string }; Querystring: { limit?: string; cursor?: string; filter?: string } }>(
     '/projects/:id/sharing/channel',
-    (req): Promise<SharedProjectPostsPage> => mesh.channel(req.params.id, req.query),
+    (req): Promise<SharedProjectChannelPage> => mesh.channel(req.params.id, req.query),
+  );
+
+  app.post<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/channel', async (req, reply) => {
+    const posted: SharedProjectChannelPosted = await mesh.postAsPerson(req.params.id, req.body);
+    return reply.status(201).send(posted);
+  });
+
+  app.put<{ Params: { id: string }; Body: unknown }>('/projects/:id/sharing/channel/seen', (req): Promise<SharedProjectChannelSeen> => mesh.seen(req.params.id, req.body));
+
+  app.get<{ Params: { id: string; op: string } }>('/projects/:id/sharing/channel/:op', (req): Promise<SharedProjectChannelThread> => mesh.thread(req.params.id, req.params.op));
+
+  app.put<{ Params: { id: string; op: string }; Body: unknown }>(
+    '/projects/:id/sharing/channel/:op/reactions',
+    (req): Promise<SharedProjectChannelReactionResult> => mesh.react(req.params.id, req.params.op, req.body),
   );
 
   app.get<{ Params: { id: string }; Querystring: { limit?: string; cursor?: string } }>(
