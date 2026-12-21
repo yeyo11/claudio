@@ -4,7 +4,7 @@ import type { ProjectModule } from '@claudio/shared';
  * A project's own tabs, each at `/?view=<id>`, in the order the strip draws them after Resumen (the
  * dashboard, which has no `view`).
  */
-export const PROJECT_VIEWS = ['board', 'people', 'team', 'documents', 'memory', 'resources', 'worktrees', 'settings'] as const;
+export const PROJECT_VIEWS = ['board', 'people', 'channel', 'team', 'documents', 'memory', 'resources', 'worktrees', 'settings'] as const;
 
 export type ProjectViewId = (typeof PROJECT_VIEWS)[number];
 
@@ -16,9 +16,13 @@ export const VIEW_MODULE: Partial<Record<ProjectViewId, ProjectModule>> = { boar
 
 export const asProjectView = (value: string | null): ProjectViewId | null => PROJECT_VIEWS.find((id) => id === value) ?? null;
 
-/** The tabs a project with these modules shows. */
-export function projectViews(modules: readonly ProjectModule[]): ProjectViewId[] {
+/**
+ * The tabs a project with these modules shows. Canal, the channel of a shared project
+ * (docs/mesh-channel.md), is there only while the project is shared.
+ */
+export function projectViews(modules: readonly ProjectModule[], shared = false): ProjectViewId[] {
   return PROJECT_VIEWS.filter((id) => {
+    if (id === 'channel') return shared;
     const module = VIEW_MODULE[id];
     return module === undefined || modules.includes(module);
   });

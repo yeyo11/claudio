@@ -1,5 +1,5 @@
 import type { Project } from '@claudio/shared';
-import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, LayoutDashboard, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
+import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, Hash, LayoutDashboard, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
 import { ALL_PROJECTS_LAYOUT } from '@claudio/shared';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,8 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useDocuments, useOpenTaskCount, useTeam } from '../api';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Skeleton, TabPanel, Tabs, usePageTitle, useTabGroup } from '@claudio/ui/components/ui';
+import { isEnrolled, useMeshStatus } from '../lib/api/me';
+import { useChannelUnread, useSharedProject } from '../lib/api/sharing';
 import { DirtyProvider, useDirtyKeys, useLeaveGuard } from '../lib/dirty';
 import { formatNumber } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
@@ -31,6 +33,7 @@ const ProjectWorktrees = lazy(() => import('./home/ProjectWorktrees').then((m) =
 const ProjectBoard = lazy(() => import('./tasks/Board').then((m) => ({ default: m.Board })));
 const ProjectTeam = lazy(() => import('./team/Team').then((m) => ({ default: m.ProjectTeam })));
 const ProjectPeople = lazy(() => import('./home/people/People').then((m) => ({ default: m.ProjectPeople })));
+const ProjectChannel = lazy(() => import('./home/channel/Channel').then((m) => ({ default: m.ProjectChannel })));
 
 type TabId = 'summary' | ProjectViewId;
 
@@ -38,6 +41,7 @@ const TAB_ICON: Record<TabId, LucideIcon> = {
   summary: LayoutDashboard,
   board: SquareKanban,
   people: Contact,
+  channel: Hash,
   team: Users,
   documents: FileText,
   memory: BookText,
@@ -65,14 +69,16 @@ function MissingAlert({ project }: { project: Project }) {
  * the worktrees. Memory's is the proposals waiting for the person, which `IDLE_COUNT` draws in idle.
  * A zero is left out, as the reference does: an empty tab says so once opened.
  */
-function useTabCounts(project: Project): Partial<Record<TabId, number>> {
+function useTabCounts(project: Project, shared: boolean): Partial<Record<TabId, number>> {
   const open = useOpenTaskCount(project, true);
+  const unread = useChannelUnread(project.id, shared).data;
   const team = useTeam(project.modules.includes('team') ? project.id : null).data;
   const documents = useDocuments(project.modules.includes('documents') ? project.id : null).data?.fileCount;
   const proposals = usePendingProposalCount(project.id, project.modules.includes('memory'));
   const resources = useProjectResourceCount(project);
   return {
     board: open || undefined,
+    channel: unread || undefined,
     team: team?.members.length || undefined,
     documents: documents || undefined,
     memory: proposals || undefined,
@@ -85,12 +91,12 @@ function useTabCounts(project: Project): Partial<Record<TabId, number>> {
 const FORM_TABS: ReadonlySet<TabId> = new Set(['settings', 'resources']);
 
 /** Tabs whose figure waits for the person: drawn in idle, and said in words to a screen reader. */
-const IDLE_COUNT: ReadonlySet<TabId> = new Set(['memory']);
+const IDLE_COUNT: ReadonlySet<TabId> = new Set(['memory', 'channel']);
 
 function TabCount({ id, count }: { id: TabId; count: number }) {
-  const { t } = useTranslation('home');
+  const { t } = useTranslation(['home', 'channel']);
   if (!IDLE_COUNT.has(id)) return <span className="count">{formatNumber(count)}</span>;
-  const label = t('memoryTab.proposals.waiting', { count, n: formatNumber(count) });
+  const label = id === 'channel' ? t('channel:unreadTab', { count, n: formatNumber(count) }) : t('memoryTab.proposals.waiting', { count, n: formatNumber(count) });
   return (
     <span className="count count-idle" title={label} aria-label={label}>
       {formatNumber(count)}
@@ -160,6 +166,7 @@ function TabBody({ project, tab }: { project: Project; tab: ProjectViewId }) {
       {tab === 'board' && <ProjectBoard />}
       {tab === 'team' && <ProjectTeam project={project} />}
       {tab === 'people' && <ProjectPeople project={project} />}
+      {tab === 'channel' && <ProjectChannel project={project} />}
       {tab === 'settings' && <ProjectSettings project={project} />}
       {tab === 'memory' && <ProjectMemory project={project} />}
       {tab === 'documents' && <ProjectDocuments project={project} />}
@@ -182,17 +189,24 @@ function ProjectPage({ project }: { project: Project }) {
   const dirtyKeys = useDirtyKeys();
   const guard = useLeaveGuard();
   const group = useTabGroup();
-  const counts = useTabCounts(project);
+  const mesh = useMeshStatus();
+  const enrolled = isEnrolled(mesh.data);
+  const shared = useSharedProject(project.id, enrolled);
+  const counts = useTabCounts(project, Boolean(shared));
   const [editing, setEditing] = useState(false);
-  const views = projectViews(project.modules);
+  const views = projectViews(project.modules, Boolean(shared));
   const asked = asProjectView(params.get('view'));
   const view = asked && views.includes(asked) ? asked : null;
+  // Whether the project is shared is known once the mesh answered and, enrolled, once its list did
+  const sharingKnown = !mesh.isPending && (!enrolled || shared !== undefined);
   const tab: TabId = view ?? 'summary';
   // Edit mode belongs to Resumen: leaving it for another tab ends it (each change is already saved)
   useEffect(() => {
     if (tab !== 'summary') setEditing(false);
   }, [tab]);
 
+  // An address that names Canal waits for the answer rather than leaving for Resumen
+  if (asked === 'channel' && !view && !sharingKnown) return <Skeleton rows={4} height={18} />;
   if (asked && !view) {
     const next = new URLSearchParams(params);
     next.delete('view');
@@ -215,8 +229,8 @@ function ProjectPage({ project }: { project: Project }) {
   if (narrow) {
     return view ? (
       <>
-        {/* Team heads its own screens, and so does a document open on a phone, with its way back */}
-        {view !== 'team' && !(view === 'documents' && params.has('doc')) && (
+        {/* Team heads its own screens, and so do a document and a channel's thread open on a phone, with their way back */}
+        {view !== 'team' && !(view === 'documents' && params.has('doc')) && !(view === 'channel' && params.has('thread')) && (
           <PhoneViewHead project={project} view={view} />
         )}
         <MissingAlert project={project} />
