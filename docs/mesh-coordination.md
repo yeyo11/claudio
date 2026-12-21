@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-20T23:30:00Z
+updated_at: 2026-12-21T12:00:00Z
 tags:
     - mesh
     - agents
@@ -284,6 +284,12 @@ where what waits for them is:
   before that read) is in For you without a bell. `notificationsFor` makes an `in` one a notification of
   the new kind `message` (priority high, so a toast and a push at the default level), which links to
   `/tasks/for-you?message=<id>`.
+- **The bell for the channel**: `mesh.channel` ([mesh-channel.md](mesh-channel.md#the-bell-meshchannel))
+  becomes a notification of the same kind `message` only for a `reply` in a thread this person wrote
+  in (`repliesToMyThread`, priority normal) or a post or reply that names them (`mentionsMe`, priority
+  high). An own post, any other post and every reaction ring nothing: both flags are false for what they
+  wrote by hand. It links to `/?project=<id>&view=channel&post=<op>`, the Canal tab on that post, and
+  is keyed by the op, so a post is told once.
 - **Reply** (`POST /projects/:id/sharing/messages`, `sendAsPerson`, the person's route): the person's
   answer goes back to the sender as a message to their person, an op appended as the person with no
   chat, so it waits in the sender's For you and bell in turn. Never to the sending chat: the envelope
@@ -386,11 +392,12 @@ are the person's.
 | --- | --- |
 | `mesh_claims` (read) | `GET /chats/:id/mesh/claims` |
 | `mesh_inbox` (read) | `GET /chats/:id/mesh/inbox` |
+| `mesh_channel` (read): the last threads of the project's channel, framed as other people's words with every `@` escaped | `GET /chats/:id/mesh/channel` |
 | `mesh_presence` (read): members, devices online, and each member's open chats | `GET /chats/:id/mesh/presence` |
 | `mesh_claim` | `POST /chats/:id/mesh/claims` |
 | `mesh_release` | `POST /chats/:id/mesh/claims/release` |
 | `mesh_send` | `POST /chats/:id/mesh/messages` |
-| `mesh_post` | `POST /chats/:id/mesh/posts` |
+| `mesh_post` (with `replyTo` it answers in a thread) | `POST /chats/:id/mesh/posts` |
 
 The tools act for `CLAUDIO_CHAT_ID`, never a chat named in the arguments, and answer nothing outside
 a chat Claudio started. Like every write, the four writes are never allowed ahead of time.

@@ -6,6 +6,9 @@ import { TOOLS, type Tool } from './tools.ts';
 import { OWNER_TOOLS, WRITE_TOOLS } from './write-tools.ts';
 import { errorMessage } from '@claudio/shared';
 
+/** How an at sign is written in third-party text (docs/decisions/escape-at-mentions.md); packages/core/src/prompt-data.ts holds the same constant, which this package cannot import */
+const AT_ESCAPE = '\\u0040';
+
 /** Newest first: the version the client asked for is used when it is in this list */
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
@@ -65,7 +68,9 @@ export function createServer(options: { api: ApiClient; version: string; tools?:
     if (problem) return outcome(`invalid arguments for ${tool.name}: ${problem}`, true);
     try {
       const result = await tool.run((args ?? {}) as Record<string, unknown>, options.api);
-      return outcome(render(result, undefined, tool.paging ?? DEFAULT_HINT), false);
+      const rendered = render(result, undefined, tool.paging ?? DEFAULT_HINT);
+      // In JSON an at sign only sits inside a string, where the escape is the same character
+      return outcome(tool.thirdParty ? rendered.replaceAll('@', AT_ESCAPE) : rendered, false);
     } catch (err) {
       if (err instanceof ApiError) return outcome(`${tool.name} failed: ${err.message}`, true);
       return outcome(`${tool.name} failed: ${errorMessage(err)}`, true);
