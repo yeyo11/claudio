@@ -61,7 +61,7 @@ import {
   milestoneName as checkMilestoneName,
   title as checkTitle,
 } from './work-item-validation.ts';
-import type { SharedItemSnapshot, SharedItemsPolicy, SharedMilestoneSnapshot, WorkItemService } from './work-items.ts';
+import type { SharedItemSnapshot, SharedItemsPolicy, SharedMilestoneSnapshot, SharedWriters, WorkItemService } from './work-items.ts';
 
 /*
  * Shared projects in the core (docs/mesh-shared-projects.md, plan §3, §7.2): a Claudio project
@@ -118,6 +118,27 @@ const FIELD_OF: Partial<Record<WorkItemChange, string>> = {
   relation: 'blocks',
   criterion: 'criteria',
 };
+
+/** The change a read records for each field the log holds: FIELD_OF the other way, with what a move writes */
+const CHANGE_OF: Readonly<Partial<Record<string, keyof SharedWriters>>> = {
+  type: 'type',
+  title: 'title',
+  description: 'description',
+  priority: 'priority',
+  labels: 'labels',
+  assignees: 'assignees',
+  epic: 'epic',
+  milestone: 'milestone',
+  criteria: 'criterion',
+  status: 'status',
+  rank: 'rank',
+};
+
+/** Who wrote each of an item's fields in the log, by field name, and the newest write's author */
+interface ItemWriters {
+  last: MeshProjectAuthor;
+  fields: Map<string, MeshProjectAuthor>;
+}
 
 /** A refusal of the shared projects' own, before or after the daemon: the API answers its status and `code` */
 export class SharedProjectError extends Error {
@@ -965,12 +986,12 @@ export class SharedProjects {
     );
     // Epics first, so the items they group find them
     const ordered = [...state.items.filter((i) => i.fields.type === 'epic'), ...state.items.filter((i) => i.fields.type !== 'epic')];
-    const writers = new Map<string, MeshProjectAuthor>();
+    const writers = new Map<string, ItemWriters>();
     for (const item of ordered) {
       const local = byMesh.get(item.id);
       const row = local ? this.opts.items.find(local) : null;
       if (!row || (sameSnapshot(snapshotOfItem(row, me), this.snapshot(link.meshProject, item)) && sameBlocks(row, this.blocksOf(link.meshProject, item)))) continue;
-      writers.set(item.id, await this.lastWriter(link.meshProject, item));
+      writers.set(item.id, await this.writersOf(link.meshProject, item));
     }
     if (this.links[projectId] !== link) return;
     let changed = false;
@@ -996,7 +1017,13 @@ export class SharedProjects {
           const row = this.opts.items.find(local);
           // An epic made earlier in this pass changes what an item's snapshot says, so it is compared again
           if (row && !sameSnapshot(snapshotOfItem(row, me), snap)) {
-            this.opts.items.applyShared(projectId, local, snap, actorOf(writers.get(item.id) ?? item.createdBy, me, fromTracker));
+            const written = writers.get(item.id);
+            const by: SharedWriters = {};
+            for (const [field, author] of written?.fields ?? []) {
+              const change = CHANGE_OF[field];
+              if (change) by[change] = actorOf(author, me, fromTracker);
+            }
+            this.opts.items.applyShared(projectId, local, snap, actorOf(written?.last ?? item.createdBy, me, fromTracker), by);
             changed = true;
           }
         }
@@ -1014,7 +1041,8 @@ export class SharedProjects {
         if (!local || !row) continue;
         const blocks = this.blocksOf(link.meshProject, item);
         if (sameBlocks(row, blocks)) continue;
-        this.opts.items.applySharedRelations(local, blocks, actorOf(writers.get(item.id) ?? item.createdBy, me, fromTracker));
+        const written = writers.get(item.id);
+        this.opts.items.applySharedRelations(local, blocks, actorOf(written?.fields.get('blocks') ?? written?.last ?? item.createdBy, me, fromTracker));
         changed = true;
       }
       // An item whose create no longer counts (its author was removed before writing it) leaves the board
@@ -1039,14 +1067,21 @@ export class SharedProjects {
     if (changed || (before && before.state.hash !== state.hash)) this.announce(projectId, 'board');
   }
 
-  /** The author of the newest write among the item's fields; its creator when the history names none */
-  private async lastWriter(meshProject: string, item: MeshProjectItem): Promise<MeshProjectAuthor> {
+  /**
+   * Who wrote each field's value, and the newest write among them; the item's creator when the
+   * history names none. Each field is its own author's: a read can bring writes of several members
+   * at once (concurrent edits, ops that arrive late), and the newest of them is not who wrote the rest.
+   */
+  private async writersOf(meshProject: string, item: MeshProjectItem): Promise<ItemWriters> {
+    const fields = new Map<string, MeshProjectAuthor>();
     try {
       const log = await this.opts.mesh.projectService().project('project.log', { project: meshProject, item: item.id, limit: 1 });
-      const last = [...(log.history ?? [])].sort((a, b) => a.atMs - b.atMs).pop();
-      return last?.by ?? item.createdBy;
+      const history = log.history ?? [];
+      // Oldest first in the log's own order, the one its last-writer-wins follows: a field's last write is its value
+      for (const write of history) fields.set(write.field, write.by);
+      return { last: history.at(-1)?.by ?? item.createdBy, fields };
     } catch {
-      return item.createdBy;
+      return { last: item.createdBy, fields };
     }
   }
 

@@ -201,6 +201,12 @@ export interface SharedItemSnapshot {
   rank: string;
 }
 
+/**
+ * Who wrote each change a shared item's read records, where the log knows: a read can carry several
+ * members' writes, so each history entry names its own. `rank` is the move's when only the order changed.
+ */
+export type SharedWriters = Partial<Record<WorkItemChange | 'rank', WorkItemActor>>;
+
 /** A shared milestone as the projection holds it, checked */
 export interface SharedMilestoneSnapshot {
   name: string;
@@ -1439,10 +1445,11 @@ export class WorkItemService {
 
   /**
    * Writes a shared item as the projection of its project's log holds it: a new row when `itemId` is
-   * null, else only what differs, with one history entry per field and the usual events, recorded as
-   * `actor`. No guard applies: the daemon checked every op before it counted.
+   * null, else only what differs, with one history entry per field and the usual events. Each entry is
+   * recorded as the writer `by` names for its change, else as `actor`; an event as the one writer of
+   * what it reports, else as `actor`. No guard applies: the daemon checked every op before it counted.
    */
-  applyShared(projectId: string, itemId: string | null, snap: SharedItemSnapshot, actor: WorkItemActor): WorkItem {
+  applyShared(projectId: string, itemId: string | null, snap: SharedItemSnapshot, actor: WorkItemActor, by: SharedWriters = {}): WorkItem {
     if (itemId === null) return this.createShared(projectId, snap, actor);
     const result = this.write(() => {
       const before = this.mustRow(itemId);
@@ -1483,7 +1490,7 @@ export class WorkItemService {
         set('epic_id', epicId);
         entries.push({ itemId, change: 'epic', from: this.itemSnapshot(before.epic_id), to: this.itemSnapshot(epicId) });
       }
-      entries.push(...this.setSharedCriteria(itemId, snap.criteria, actor));
+      entries.push(...this.setSharedCriteria(itemId, snap.criteria, by.criterion ?? actor));
       const statusChanged = before.status !== snap.status;
       const moved = statusChanged || before.rank !== snap.rank;
       if (moved) {
@@ -1496,13 +1503,14 @@ export class WorkItemService {
       const now = new Date().toISOString();
       set('updated_at', now);
       this.sql.prepare(`UPDATE work_items SET ${sets.join(', ')} WHERE id = ?`).run(...params, itemId);
-      this.record(entries, actor, null, now);
+      for (const entry of entries) this.record([entry], by[entry.change] ?? actor, null, now);
       const changes = unique(entries.map((e) => e.change).filter((c) => c !== 'status'));
       return { row: this.mustRow(itemId), changes, moved, previous: before.status as WorkItemStatus };
     });
     const item = this.mustHydrate(result.row);
-    if (result.changes.length) this.emitUpdated(item, result.changes, actor, null);
+    if (result.changes.length) this.emitUpdated(item, result.changes, oneWriter(result.changes.map((c) => by[c])) ?? actor, null);
     if (result.moved) {
+      const mover = (result.previous === item.status ? by.rank : by.status) ?? actor;
       const column = this.columnSummary(item.projectId, item.status);
       this.emit({
         type: 'workitem.moved',
@@ -1511,7 +1519,7 @@ export class WorkItemService {
         status: item.status,
         previousStatus: result.previous,
         overLimit: column.overLimit,
-        actor,
+        actor: mover,
         cause: null,
       });
     }
@@ -2184,6 +2192,13 @@ function summary(status: WorkItemStatus, limit: number | null, count: number): B
 
 function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
+}
+
+/** The actor when every one of them is known and the same writer; an event names one, so several name none */
+function oneWriter(actors: ReadonlyArray<WorkItemActor | undefined>): WorkItemActor | undefined {
+  const [first, ...rest] = actors;
+  if (!first || rest.some((a) => !a || a.kind !== first.kind || a.role !== first.role || a.person !== first.person)) return undefined;
+  return first;
 }
 
 function sourcePart(cause: WorkItemCause): WorkItemSource {
