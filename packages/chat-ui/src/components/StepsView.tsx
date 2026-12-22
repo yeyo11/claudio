@@ -41,12 +41,17 @@ export function titleVariant(kind: StepKind, title: StepTitle): string {
       if (only('commands')) return 'run';
       return 'mixed';
     case 'build':
-      if (nouns.size === 0 || only('files')) return '';
+      if (only('files')) return title.writes === 'whole' ? 'write' : '';
+      if (nouns.size === 0) return '';
       if (only('commands')) return 'run';
       if (only('tools')) return 'tool';
       return 'mixed';
     case 'fix':
       return only('commands') ? 'run' : '';
+    case 'test':
+      // A check that wrote files first names them, then says how the check came back
+      if (only('files')) return title.writes === 'whole' ? 'write' : 'edit';
+      return '';
     case 'help':
       return only('workflows') ? 'workflow' : '';
     case 'deliver':
@@ -120,22 +125,29 @@ export function stepWords(t: TFunction<'chat'>, step: Pick<StepRow, 'stepKind' |
 }
 
 /**
- * What a finished turn says it did (§1.4). A turn that looked at nothing it could count (it ran a
- * check, a command) says what its last step says, as the reference's "Checks pass": never "0 sources".
+ * What a finished turn achieved (§1.4), with "· checks pass" when what it made was then checked. A
+ * turn that looked at nothing it could count (it ran a command) says what its last step says: never
+ * "0 sources".
  */
 export function outcomeWords(t: TFunction<'chat'>, turn: Turn, last?: Pick<StepRow, 'stepKind' | 'title' | 'calls'>): string {
   const say = loose(t);
   const outcome = turn.outcome;
   if (!outcome) return '';
   if (outcome.key === 'steps.outcome.lookedInto' && outcome.count === 0 && last) return stepWords(t, last).text;
+  let what: string;
   switch (outcome.key) {
     case 'steps.outcome.failedCheck':
-      return say(outcome.key);
+    case 'steps.outcome.checked':
+    case 'steps.outcome.fixed':
+      what = say(outcome.key);
+      break;
     case 'steps.outcome.delivered':
-      return say([`steps.deliver.done_${outcome.deliver}`, 'steps.deliver.done']);
+      what = say([`steps.deliver.done_${outcome.deliver}`, 'steps.deliver.done']);
+      break;
     default:
-      return say(outcome.key, { count: outcome.count });
+      what = say(outcome.key, { count: outcome.count });
   }
+  return 'checks' in outcome && outcome.checks ? say('steps.outcome.withChecks', { what }) : what;
 }
 
 /** "· 7 steps, 7 min": what the fold line says after its outcome. */

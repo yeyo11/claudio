@@ -3,7 +3,7 @@ import type { Branch } from './chat-branches';
 import { holdsGuardBlock, readNotices } from './chat-notice';
 import { callHint, stepDuration, type StepCall, type StepPart, type TranscriptRow } from './chat-steps';
 import type { ListedRow } from './relay-rows';
-import { asInput, fetchUrl, lensOf, toolHint, WEB_FETCH_AGENT, type ToolHint } from './tool-lens';
+import { asInput, fetchUrl, lensOf, relativePath, toolHint, WEB_FETCH_AGENT, type ToolHint } from './tool-lens';
 
 /*
  * The agent's work as steps on a timeline (docs/plans/chat-3d-steps.md §1). A second pure pass over
@@ -133,10 +133,18 @@ export const sendsMessage = (name: string | null): boolean =>
 
 // ---------- shell commands ----------
 
-/** One simple command of a shell line: its words, and whether it writes a file through `>`. */
+/** A file a command sends its output to with `>` (`append` for `>>`), as written. */
+export interface RedirectTarget {
+  path: string;
+  append: boolean;
+}
+
+/** One simple command of a shell line: its words, whether it writes a file through `>`, and which. */
 export interface CommandSegment {
   words: string[];
   writes: boolean;
+  /** Where its output goes; `/dev/*` is left out, since nothing is written there */
+  targets: RedirectTarget[];
 }
 
 /**
@@ -150,12 +158,17 @@ export function commandSegments(command: string): CommandSegment[] {
   let word = '';
   let started = false;
   let writes = false;
+  let targets: RedirectTarget[] = [];
+  let append = false;
   let target: 'write' | 'read' | 'heredoc' | null = null;
   const heredocs: string[] = [];
   const endWord = () => {
     if (!started) return;
     if (target === 'write') {
-      if (word !== '/dev/null') writes = true;
+      if (!word.startsWith('/dev/')) {
+        writes = true;
+        targets.push({ path: word, append });
+      }
     } else if (target === 'heredoc') heredocs.push(word);
     else if (target === null) words.push(word);
     target = null;
@@ -164,9 +177,20 @@ export function commandSegments(command: string): CommandSegment[] {
   };
   const endSegment = () => {
     endWord();
-    if (words.length > 0) segments.push({ words, writes });
+    if (words.length > 0) segments.push({ words, writes, targets });
     words = [];
     writes = false;
+    targets = [];
+  };
+  /** Reads a redirection's operator from `at` (its first `>`) and returns where its target starts. */
+  const redirect = (at: number): number => {
+    append = command[at + 1] === '>';
+    let i = at + (append ? 2 : 1);
+    if (command[i] === '&') {
+      i++;
+      while (i < command.length && /[\d-]/.test(command[i] as string)) i++;
+    } else target = 'write';
+    return i;
   };
   let i = 0;
   while (i < command.length) {
@@ -221,6 +245,12 @@ export function commandSegments(command: string): CommandSegment[] {
       i++;
       continue;
     }
+    if (ch === '&' && next === '>') {
+      // `&>` sends both streams to a file: a redirection, not the end of a command
+      endWord();
+      i = redirect(i + 1);
+      continue;
+    }
     if (ch === '&' || ch === '|') {
       endSegment();
       i += next === ch ? 2 : 1;
@@ -232,11 +262,7 @@ export function commandSegments(command: string): CommandSegment[] {
         word = '';
         started = false;
       } else endWord();
-      i += next === '>' ? 2 : 1;
-      if (command[i] === '&') {
-        i++;
-        while (i < command.length && /[\d-]/.test(command[i] as string)) i++;
-      } else target = 'write';
+      i = redirect(i);
       continue;
     }
     if (ch === '<') {
@@ -289,10 +315,15 @@ function gitSubcommand(words: readonly string[]): string | null {
   return null;
 }
 
+/** Asking a program what it is (`node --version`) or what it would do (`--dry-run`) changes nothing. */
+export const ASKING_FLAGS: readonly string[] = ['--version', '-V', '--help'];
+export const DRY_RUN_FLAG = '--dry-run';
+
 function isReadOnly(segment: CommandSegment): boolean {
   if (segment.writes) return false;
   const [program, ...args] = segment.words;
   if (program === undefined) return true;
+  if ((args.length === 1 && has(ASKING_FLAGS, args[0] as string)) || args.includes(DRY_RUN_FLAG)) return true;
   if (program === 'find') return !args.some((arg) => arg === '-delete' || arg.startsWith('-exec') || arg.startsWith('-ok'));
   if (program === 'sed') return args.includes('-n') && !args.some((arg) => arg.startsWith('-i'));
   if (program === 'git') {
@@ -347,6 +378,7 @@ function copyDestination(args: readonly string[]): string | null {
 
 function deliverOf(words: readonly string[], cwd: string | null | undefined): DeliverAction | null {
   const [program, first, second] = words;
+  if (words.includes(DRY_RUN_FLAG)) return null;
   if (program === 'git') {
     const sub = gitSubcommand(words);
     return sub === 'commit' ? 'commit' : sub === 'push' ? 'push' : null;
@@ -367,9 +399,94 @@ export function commandDelivery(command: string, cwd?: string | null): DeliverAc
   return found;
 }
 
+/** A file a call wrote: `whole` when it was written from nothing (`Write`, `>`, `tee`, `cp`), not changed in place. */
+export interface FileWrite {
+  /** Absolute when the chat's folder is known, as written otherwise */
+  path: string;
+  whole: boolean;
+}
+
+/** Folders whose files are scratch, never the work: a write there is not counted. */
+const SCRATCH = ['/tmp/', '/var/tmp/', '/dev/'];
+
+/** The operands of `sed -i`: the files it edits in place, after its script unless `-e` or `-f` gave one. */
+function sedFiles(args: readonly string[]): string[] | null {
+  let inPlace = false;
+  let script = false;
+  const operands: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === '-e' || arg === '-f' || arg === '--expression' || arg === '--file') {
+      script = true;
+      i++;
+    } else if (arg.startsWith('--expression=') || arg.startsWith('--file=')) script = true;
+    else if (arg === '--in-place' || arg.startsWith('--in-place=') || /^-[a-zA-Z]*i/.test(arg)) inPlace = true;
+    else if (!arg.startsWith('-')) operands.push(arg);
+  }
+  if (!inPlace) return null;
+  return script ? operands : operands.slice(1);
+}
+
+/** The files one simple command writes, as written in it: redirections, `tee`, `cp`/`mv`, `sed -i`, `touch`. */
+function segmentWrites(segment: CommandSegment): Array<{ path: string; whole: boolean }> {
+  const out = segment.targets.map((target) => ({ path: target.path, whole: !target.append }));
+  const [program, ...args] = segment.words;
+  if (program === 'tee') {
+    const append = args.includes('-a') || args.includes('--append');
+    for (const arg of args) if (!arg.startsWith('-')) out.push({ path: arg, whole: !append });
+  } else if (program === 'cp' || program === 'mv') {
+    const destination = copyDestination(args);
+    if (destination !== null) out.push({ path: destination, whole: true });
+  } else if (program === 'sed') {
+    for (const path of sedFiles(args) ?? []) out.push({ path, whole: false });
+  } else if (program === 'touch') {
+    // `touch` may only stamp a file that was there: changed, never claimed as created
+    for (const arg of args) if (!arg.startsWith('-')) out.push({ path: arg, whole: false });
+  }
+  return out;
+}
+
+/**
+ * The files of the chat's folder a shell command writes (docs/plans/chat-3d-steps.md §1.2): through
+ * `>`/`>>` (a here-document into a file included), `tee`, `cp`/`mv` into the folder, `sed -i` and
+ * `touch`, with `cd` inside the command followed. Conservative: a path the text cannot settle (a
+ * variable, a glob, a `cd` to one), a scratch folder and anything outside the chat's folder are not
+ * counted. A file written twice is listed once, whole if its first write was.
+ */
+export function commandWrites(command: string, cwd?: string | null): FileWrite[] {
+  const found = new Map<string, FileWrite>();
+  let dir: string | null = cwd ? resolvePath('.', cwd) : null;
+  let lost = false;
+  for (const raw of commandSegments(command)) {
+    const segment = { ...raw, words: programWords(raw.words) };
+    const [program, where] = segment.words;
+    if (program === 'cd' || program === 'pushd') {
+      if (where === undefined || where === '-' || /[$`*?~]/.test(where)) lost = true;
+      else if (dir !== null) dir = resolvePath(where, dir);
+      else if (!where.startsWith('/')) lost = true;
+      else dir = resolvePath(where, '/');
+      continue;
+    }
+    for (const write of segmentWrites(segment)) {
+      const { path } = write;
+      if (!path || /[$`*?{}]/.test(path) || path.startsWith('~')) continue;
+      const absolute = path.startsWith('/');
+      if (!absolute && lost) continue;
+      const resolved = absolute ? resolvePath(path, '/') : dir !== null ? resolvePath(path, dir) : path;
+      if (SCRATCH.some((folder) => `${resolved}/`.startsWith(folder))) continue;
+      if (cwd && outsideFolder(resolved, cwd)) continue;
+      if (!found.has(resolved)) found.set(resolved, { path: resolved, whole: write.whole });
+    }
+  }
+  return [...found.values()];
+}
+
 /**
  * What a shell command is: one that delivers, then one that runs a check, then one where every
- * command only reads; anything else builds. `cd` moves and decides nothing.
+ * command only reads; anything else builds. `cd` moves and decides nothing. A command that writes
+ * files and runs a check (`cat > a.test.ts <<E … E; node --test`) is a check by its main effect: its
+ * exit status is the check's, so the step's state and the `fix` that may follow read it. The files
+ * it wrote stay on its call (`StepCallInfo.writes`), and its title and its turn's outcome count them.
  */
 export function commandKind(command: string, cwd?: string | null): Exclude<CallKind, 'help' | 'wait'> {
   const segments = commandSegments(command)
@@ -421,6 +538,28 @@ export function callDelivery(name: string | null, input: unknown, cwd?: string |
   if (has(DELIVER_TOOLS, name)) return 'notification';
   if (has(COMMAND_TOOLS, name)) return commandDelivery(commandOf(input), cwd);
   return null;
+}
+
+/** The files a call writes, by its tool or its command; paths absolute against the chat's folder when it is known. */
+export function callWrites(name: string | null, input: unknown, cwd?: string | null): FileWrite[] {
+  if (name === null) return [];
+  if (has(COMMAND_TOOLS, name)) return commandWrites(commandOf(input), cwd);
+  if (!has(BUILD_TOOLS, name) && PROTOCOL_KINDS[name] !== 'build') return [];
+  const path = pathOf(input);
+  if (!path) return [];
+  return [{ path: cwd && !path.startsWith('/') ? resolvePath(path, cwd) : path, whole: name === 'Write' }];
+}
+
+/**
+ * The files a finished call did write. A tool that failed wrote nothing; a command that failed did
+ * write when it is a check, since the failure is the check's (a test that fails after its files are
+ * written), and is taken to have failed at its writing otherwise.
+ */
+export function wroteFiles(info: Pick<StepCallInfo, 'call' | 'kind' | 'writes'>): FileWrite[] {
+  const result = info.call.result;
+  if (result === null || info.writes.length === 0) return [];
+  if (!result.isError) return info.writes;
+  return info.call.name !== null && has(COMMAND_TOOLS, info.call.name) && info.kind === 'test' ? info.writes : [];
 }
 
 /**
@@ -492,6 +631,11 @@ export interface StepTitle {
   runs: number | null;
   /** A `deliver` step's last hand-over; null for any other kind */
   deliver: DeliverAction | null;
+  /**
+   * How the files it counts were written: `whole` when every one was written from nothing (`Write`,
+   * a shell `>`), `edit` when one was changed in place; null when it counts no written file
+   */
+  writes: 'whole' | 'edit' | null;
 }
 
 export interface StepFacts {
@@ -506,6 +650,8 @@ export interface StepFacts {
 export interface StepCallInfo {
   call: StepCall;
   kind: CallKind;
+  /** The files of the chat's folder it writes, whatever its kind (`callWrites`); `wroteFiles` says which it did */
+  writes: FileWrite[];
   /** The time of the entry that made the call, and of the one its result came in */
   at: string | null;
   endedAt: string | null;
@@ -567,15 +713,31 @@ export interface FoldRow {
 /** The rows the steps view lists. Rows nobody folds or splits pass through as `transcriptRows` and `withRelays` made them. */
 export type StepsRow = StepRow | SayRow | LoneRow | FoldRow | Exclude<ListedRow, { kind: 'step' }>;
 
-/** What a finished turn says it did, the first rule that applies (§1.4). Counts may be 0. */
+/**
+ * What a finished turn achieved, the first rule that applies (§1.4): never its first or smallest
+ * step. Counts may be 0. `checks` is true when what it made was then checked and the checks pass,
+ * which the fold says after it ("Created 2 files · checks pass").
+ */
 export type TurnOutcome =
   | { key: 'steps.outcome.failedCheck' }
-  | { key: 'steps.outcome.changed'; count: number }
-  | { key: 'steps.outcome.delivered'; deliver: DeliverAction }
+  | { key: 'steps.outcome.created'; count: number; checks: boolean }
+  | { key: 'steps.outcome.changed'; count: number; checks: boolean }
+  | { key: 'steps.outcome.delivered'; deliver: DeliverAction; checks: boolean }
+  | { key: 'steps.outcome.fixed'; checks: boolean }
+  | { key: 'steps.outcome.checked' }
   | { key: 'steps.outcome.delegated'; count: number }
   | { key: 'steps.outcome.lookedInto'; count: number };
 
-export const OUTCOME_KEYS: readonly TurnOutcome['key'][] = ['steps.outcome.failedCheck', 'steps.outcome.changed', 'steps.outcome.delivered', 'steps.outcome.delegated', 'steps.outcome.lookedInto'];
+export const OUTCOME_KEYS: readonly TurnOutcome['key'][] = [
+  'steps.outcome.failedCheck',
+  'steps.outcome.created',
+  'steps.outcome.changed',
+  'steps.outcome.delivered',
+  'steps.outcome.fixed',
+  'steps.outcome.checked',
+  'steps.outcome.delegated',
+  'steps.outcome.lookedInto',
+];
 
 /** A maximal run of rows the agent wrote: its steps, its thinking and its prose. */
 export interface Turn {
@@ -722,32 +884,59 @@ function nounOf(info: StepCallInfo, stepKind: StepKind): { noun: StepNoun; id: s
 /** The calls a title speaks of: those of the step's own kind (a `fix` step's are builds). */
 const ownCalls = (stepKind: StepKind, calls: readonly StepCallInfo[]): StepCallInfo[] => calls.filter((info) => info.kind === (stepKind === 'fix' ? 'build' : stepKind));
 
+/** One thing a title counts: its noun, what makes two the same (null: each counts), how it is named, and for a written file whether it was written whole. */
+interface Counted {
+  noun: StepNoun;
+  id: string | null;
+  hint: ToolHint;
+  whole?: boolean;
+}
+
+const filesWritten = (info: StepCallInfo, cwd: string | null | undefined): Counted[] =>
+  wroteFiles(info).map((write) => ({ noun: 'files', id: write.path, hint: { text: relativePath(write.path, cwd) }, whole: write.whole }));
+
+/** What one call counts as: the files it wrote when it is a write, its noun otherwise. */
+function countedOf(info: StepCallInfo, stepKind: StepKind, cwd: string | null | undefined): Counted[] {
+  if (stepKind !== 'test') {
+    const files = filesWritten(info, cwd);
+    if (files.length > 0) return files;
+  }
+  const { noun, id } = nounOf(info, stepKind);
+  return [{ noun, id, hint: toolHint(info.call.name, info.call.input, cwd, callHint) }];
+}
+
 function titleOf(stepKind: StepKind, state: StepState, calls: readonly StepCallInfo[], cwd: string | null | undefined): StepTitle {
   const own = ownCalls(stepKind, calls);
+  // A finished check that wrote files first speaks of those files, and says how the check came back
+  const written = stepKind === 'test' && (state === 'done' || state === 'failed') ? own.flatMap((info) => filesWritten(info, cwd)) : [];
+  const counted = written.length > 0 ? written : own.flatMap((info) => countedOf(info, stepKind, cwd));
   const seen = new Map<StepNoun, Set<string>>();
   const counts = new Map<StepNoun, number>();
-  for (const info of own) {
-    const { noun, id } = nounOf(info, stepKind);
+  const files: Counted[] = [];
+  for (const thing of counted) {
+    const { noun, id } = thing;
     if (id !== null) {
       const ids = seen.get(noun) ?? new Set<string>();
       seen.set(noun, ids);
       if (ids.has(id)) continue;
       ids.add(id);
     }
+    if (noun === 'files') files.push(thing);
     counts.set(noun, (counts.get(noun) ?? 0) + 1);
   }
-  const hints = own.map((info) => toolHint(info.call.name, info.call.input, cwd, callHint));
-  const first = hints[0];
-  const target = first && first.text && hints.every((hint) => hint.text === first.text) ? first : null;
+  const first = counted[0]?.hint;
+  const target = first && first.text && counted.every((thing) => thing.hint.text === first.text) ? first : null;
   let deliver: DeliverAction | null = null;
   if (stepKind === 'deliver') for (const info of own) deliver = callDelivery(info.call.name, info.call.input, cwd) ?? deliver;
   const titleState: TitleState = state === 'waiting' ? 'live' : state;
+  const writes = files.some((file) => file.whole !== undefined) ? (files.every((file) => file.whole === true) ? 'whole' : 'edit') : null;
   return {
     key: state === 'waiting' ? 'steps.permission' : `steps.${stepKind}.${titleState}`,
     target,
     counts: [...counts].map(([noun, count]) => ({ noun, count })),
     runs: stepKind === 'test' ? own.length : null,
     deliver,
+    writes,
   };
 }
 
@@ -839,7 +1028,7 @@ function cutRow(row: Extract<TranscriptRow, { kind: 'step' }>, index: number, tu
           leading = [];
           members.push({ type: 'step', step });
         }
-        const info: StepCallInfo = { call: part, kind, at: entry.timestamp, endedAt: null };
+        const info: StepCallInfo = { call: part, kind, writes: callWrites(part.name, part.input, cwd), at: entry.timestamp, endedAt: null };
         step.parts.push(part);
         step.calls.push(info);
         addEntry(step.entries, entry);
@@ -913,23 +1102,51 @@ function stepOf(draft: StepDraft, turn: string, segment: number, state: StepStat
   };
 }
 
-const FILE_WRITERS = [...BUILD_TOOLS, 'fileChange', 'edit', 'delete', 'move'];
+/** A path a call read, so that writing it later is a change and not a creation. */
+function readPath(info: StepCallInfo, cwd: string | null | undefined): string | null {
+  if (info.kind !== 'understand' || lensOf(info.call.name, info.call.input) !== 'read') return null;
+  const path = pathOf(info.call.input);
+  if (!path) return null;
+  return cwd && !path.startsWith('/') ? resolvePath(path, cwd) : path;
+}
 
-function outcomeOf(steps: readonly StepRow[], failed: boolean): TurnOutcome | null {
-  if (steps.length === 0) return null;
-  if (failed) return { key: 'steps.outcome.failedCheck' };
-  const files = new Set<string>();
+/**
+ * What a finished turn achieved (§1.4), by the first rule that applies:
+ *
+ * 1. its last check failed;
+ * 2. it wrote files (of any step: a check that wrote its test counts): created when every one was
+ *    written whole and nothing earlier on the page read or wrote it, changed otherwise;
+ * 3. it delivered (a commit, a push, a pull request);
+ * 4. it fixed what a check had found, without a file to count;
+ * 5. its checks pass;
+ * 6. it only delegated;
+ * 7. it looked into things.
+ *
+ * Rules 2 to 4 carry whether the turn's last check passed. `touched` holds the paths earlier turns
+ * read or wrote, and gains this turn's; `earlier` (the page starts after the transcript does) means
+ * a path may have been there all along, so nothing is said to be created.
+ */
+function outcomeOf(steps: readonly StepRow[], failed: boolean, touched: Set<string>, earlier: boolean, cwd: string | null | undefined): TurnOutcome | null {
+  const files = new Map<string, boolean>();
   for (const step of steps) {
-    if (step.stepKind !== 'build' && step.stepKind !== 'fix') continue;
-    for (const { call } of step.calls) {
-      if (call.name === null || !has(FILE_WRITERS, call.name) || call.result?.isError) continue;
-      const path = pathOf(call.input);
-      if (path) files.add(path);
+    for (const info of step.calls) {
+      const read = readPath(info, cwd);
+      if (read !== null) touched.add(read);
+      for (const write of wroteFiles(info)) {
+        if (!files.has(write.path)) files.set(write.path, write.whole && !earlier && !touched.has(write.path));
+        touched.add(write.path);
+      }
     }
   }
-  if (files.size > 0) return { key: 'steps.outcome.changed', count: files.size };
+  if (steps.length === 0) return null;
+  if (failed) return { key: 'steps.outcome.failedCheck' };
+  const lastTest = steps.filter((step) => step.stepKind === 'test').at(-1);
+  const checks = lastTest?.state === 'done';
+  if (files.size > 0) return { key: [...files.values()].every(Boolean) ? 'steps.outcome.created' : 'steps.outcome.changed', count: files.size, checks };
   const delivered = steps.filter((step) => step.stepKind === 'deliver').at(-1);
-  if (delivered) return { key: 'steps.outcome.delivered', deliver: delivered.title.deliver ?? 'notification' };
+  if (delivered) return { key: 'steps.outcome.delivered', deliver: delivered.title.deliver ?? 'notification', checks };
+  if (steps.some((step) => step.stepKind === 'fix')) return { key: 'steps.outcome.fixed', checks };
+  if (checks) return { key: 'steps.outcome.checked' };
   if (steps.every((step) => step.stepKind === 'help')) {
     const agents = new Set<string>();
     for (const step of steps) for (const info of step.calls) if (info.kind === 'help') agents.add(nounOf(info, 'help').id ?? info.call.id);
@@ -998,6 +1215,8 @@ const sidechainOf = (row: Extract<TranscriptRow, { kind: 'step' | 'entry' }>) =>
 export function stepRows(rows: readonly ListedRow[], ctx: StepsContext): StepsModel {
   const cwd = ctx.cwd ?? null;
   const waiting = ctx.waiting ?? new Set<string>();
+  // Paths read or written so far on the page: a file written after them was changed, not created
+  const touched = new Set<string>();
   let lastIndex = -1;
   rows.forEach((row, i) => {
     if (isTranscriptRow(row)) lastIndex = i;
@@ -1110,6 +1329,8 @@ export function stepRows(rows: readonly ListedRow[], ctx: StepsContext): StepsMo
     const endedAt = times.filter((at): at is string => typeof at === 'string').at(-1) ?? null;
     // A turn whose every row stays on screen (steps that only sent messages) has nothing to fold
     const foldable = !live && !partial && steps.length > 0 && hidden.length > 0 && !failed && !interrupted;
+    // Every turn, a partial one too, adds the paths it touched before the next is judged
+    const outcome = outcomeOf(steps, failed, touched, ctx.earlier === true, cwd);
     const fresh: Turn = {
       key,
       isSidechain: draft.isSidechain,
@@ -1123,7 +1344,7 @@ export function stepRows(rows: readonly ListedRow[], ctx: StepsContext): StepsMo
       endedAt,
       durationMs: stepDuration({ startedAt, endedAt }),
       last: finalStep ? stillPiece(finalStep) : null,
-      outcome: partial ? null : outcomeOf(steps, failed),
+      outcome: partial ? null : outcome,
       failed,
       interrupted,
       blocked,

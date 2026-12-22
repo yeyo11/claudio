@@ -192,12 +192,13 @@ test('a step gets the verb of what its calls did: searches, pages, commands, che
   assert.equal(title([...call('g1', 'Grep', { pattern: 'chatView' }), ...call('g2', 'Grep', { pattern: 'stepRows' }), ...call('g3', 'Glob', { pattern: '*.css' })]), 'Searched 3 times');
   assert.equal(title([...bash('b1', 'pnpm build')]), 'Ran pnpm build');
   assert.equal(title([...call('e1', 'Edit', { file_path: '/repo/t.html' })]), 'Edited t.html');
+  assert.equal(title([...call('w1', 'Write', { file_path: '/repo/t.html' })]), 'Wrote t.html');
   assert.equal(title([...bash('c1', 'pnpm test')]), 'Checks pass');
   assert.equal(title([...bash('c1', 'pnpm test', { error: true })]), 'A check failed');
   assert.equal(title([...call('a1', 'Agent', { subagent_type: 'qa', description: 'check it', prompt: 'p' })]), 'Asked qa');
   assert.equal(title([...bash('d1', 'git commit -m x')]), 'Committed');
   assert.equal(title([...call('q1', 'AskUserQuestion', { questions: [] })]), 'You answered');
-  assert.equal(titleVariant('understand', { key: 'steps.understand.done', target: null, counts: [{ noun: 'files', count: 2 }, { noun: 'searches', count: 1 }], runs: null, deliver: null }), 'mixed');
+  assert.equal(titleVariant('understand', { key: 'steps.understand.done', target: null, counts: [{ noun: 'files', count: 2 }, { noun: 'searches', count: 1 }], runs: null, deliver: null, writes: null }), 'mixed');
 });
 
 test('a check that failed among several runs says how many failed, in --bad', async () => {
@@ -235,7 +236,7 @@ test('a finished turn renders one fold line, and opening it restores its steps',
   assert.match(open, new RegExp(`aria-expanded="true" aria-controls="${stepDomId(turn.stepKeys[0] ?? '')}"`));
   await language('es');
   const es = i18next.getFixedT('es', 'chat');
-  assert.equal(outcomeWords(es, turn), 'Cambiados 2 archivos');
+  assert.equal(outcomeWords(es, turn), 'Ha cambiado 2 archivos');
   assert.match(foldFactsWords(es, turn), /^· 2 pasos, 1 min \d+ s$/);
   await language('en');
 });
@@ -245,16 +246,51 @@ test('a turn with nothing to count says what its last step says, never "0 source
   const m = model([person('was it published?'), ...bash('g1', 'gh release view v1'), ...bash('c1', 'pnpm test'), say('Yes.')]);
   const [turn] = m.turns.filter((one) => one.steps > 0);
   assert.ok(turn);
-  assert.deepEqual(turn.outcome, { key: 'steps.outcome.lookedInto', count: 0 });
+  // Checks that pass are what it achieved, above what it looked at
+  assert.deepEqual(turn.outcome, { key: 'steps.outcome.checked' });
   const last = stepsOf(m).at(-1);
   assert.equal(outcomeWords(t, turn, last), 'Checks pass');
   const html = draw(createElement(TurnFold, { turn, last, folded: true, controls: null, onToggle: () => undefined }));
   assert.match(html, /<span class="turn-fold-title" title="Checks pass">Checks pass<\/span><span class="turn-fold-facts">· 2 steps, \d+s<\/span>/);
+  const ran = model([person('install it'), ...bash('i1', 'pnpm install'), say('Installed.')]);
+  const [only] = ran.turns.filter((one) => one.steps > 0);
+  assert.ok(only);
+  assert.deepEqual(only.outcome, { key: 'steps.outcome.lookedInto', count: 0 });
+  assert.equal(outcomeWords(t, only, stepsOf(ran).at(-1)), 'Ran pnpm install');
   // A turn that did look at things counts them, with no separator of its own before the fold's facts
   const looked = model([person('what is there?'), ...read('r1', 'a.ts'), ...call('s1', 'Grep', { pattern: 'x' }), say('This.')]);
   const [seen] = looked.turns.filter((one) => one.steps > 0);
   assert.ok(seen);
   assert.equal(outcomeWords(t, seen), 'Looked into 2 sources');
+});
+
+test("the owner's trial reads as writes in its steps and folds under what it achieved, in English and Spanish", async () => {
+  // The real CLI transcript of turn-steps.test.ts: files written through here-documents, a TDD red then green
+  const entries = JSON.parse(readFileSync(new URL('./fixtures/turn-steps/shell-writes-tdd.json', import.meta.url), 'utf8')) as TranscriptEntry[];
+  const m = stepRows(transcriptRows(entries), { working: false, cwd: '/work/prueba-pasos' });
+  const [turn] = m.turns.filter((one) => one.steps > 0);
+  assert.ok(turn);
+  const steps = stepsOf(m);
+  const words = (lang: 'en' | 'es') => {
+    const fixed = i18next.getFixedT(lang, 'chat');
+    return { steps: steps.map((step) => stepWords(fixed, step).text), fold: `${outcomeWords(fixed, turn, steps.at(-1))} ${foldFactsWords(fixed, turn)}` };
+  };
+  await language('en');
+  assert.deepEqual(words('en'), {
+    steps: ['Looked through 1 tool and 2 commands', 'Wrote 2 files · a check failed', 'Wrote hola.ts · checks pass'],
+    fold: 'Created 2 files · checks pass · 3 steps, 12s',
+  });
+  await language('es');
+  assert.deepEqual(words('es'), {
+    steps: ['Ha revisado 1 herramienta y 2 comandos', 'Ha escrito 2 archivos · ha fallado una comprobación', 'Ha escrito hola.ts · las comprobaciones pasan'],
+    fold: 'Ha creado 2 archivos · las comprobaciones pasan · 3 pasos, 12 s',
+  });
+  await language('en');
+  // A build step written through the shell says it wrote, an in-place edit that it edited
+  const shell = stepsOf(model([person('go'), ...bash('b1', "cat > a.ts <<'E'\nx\nE\ncat > b.ts <<'E'\ny\nE"), ...bash('b2', "sed -i 's/x/z/' c.ts"), say('Done.')]));
+  assert.deepEqual(shell.map((step) => stepWords(t, step).text), ['Edited 3 files']);
+  const written = stepsOf(model([person('go'), ...bash('b1', "cat > a.ts <<'E'\nx\nE\ncat > b.ts <<'E'\ny\nE"), say('Done.')]));
+  assert.deepEqual(written.map((step) => stepWords(t, step).text), ['Wrote 2 files']);
 });
 
 test('a focus inside a folded turn opens it, and leaves an open one as it is', () => {

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-22T15:00:00Z
+updated_at: 2026-12-22T20:00:00Z
 tags:
     - plan
     - chat
@@ -93,7 +93,38 @@ Seven kinds. The code names are English. The prototype's names are in brackets.
 **Read-only commands** are those whose first word (after `cd … &&`, `env`, `time`) is in a fixed list:
 `cat`, `head`, `tail`, `less`, `ls`, `tree`, `find`, `grep`, `rg`, `wc`, `stat`, `file`, `du`, `df`,
 `pwd`, `which`, `echo`, `jq`, `sed -n`, and `git` with `log`, `show`, `diff`, `status`, `blame`,
-`branch` or `rev-parse`.
+`branch` or `rev-parse`. A command that only asks a program what it is or what it would do also
+reads: `--version`, `-V` or `--help` as its one argument, or `--dry-run` anywhere (`node --version`,
+`sluice init --dry-run`). A dry run never delivers.
+
+**Shell writes** (added 2026-12-22, after the owner's trial). A command writes the files of the chat's
+folder that its text names as written:
+
+- a redirection `>` or `>>` to a path (`&>` too), which covers a here-document into a file
+  (`cat > hola.ts <<'E' … E`);
+- `tee` (`-a` appends);
+- `cp` or `mv` into the folder (out of it, it delivers);
+- `sed -i` on its file operands;
+- `touch`.
+
+`cd` inside the command is followed, and `mkdir` decides nothing: the files written after it are what
+count. The parse is conservative, and a write is not counted when:
+
+- its path has a variable, a glob or `~`, or comes after a `cd` the text cannot settle;
+- it lands in a scratch folder (`/tmp`, `/var/tmp`, `/dev`);
+- it lands outside the chat's folder.
+
+`>` writes a file whole, while `>>`, `sed -i` and `touch` change one in place (`touch` may only stamp
+a file that was there). A redirection still keeps a command from reading, wherever it goes.
+
+**A command that writes and checks** (`cat > a.test.ts <<E … E; node --test`) is a `test` call, by
+its main effect: its exit status is the check's, so its step's state, the turn's last check and the
+`fix` that may follow all read it. A call has one kind and one row, so it is never split into two
+steps. The files it wrote stay on the call (`StepCallInfo.writes`), and the title and the turn's
+outcome count them. A command that writes and checks nothing is a `build` call. Its title counts
+the files it wrote, not "1 command". `callWrites` and `commandWrites` hold the rule, with
+`wroteFiles` for what a finished call did write: a failed tool wrote nothing, and a failed command
+wrote its files only when it is a check, since the failure is then the check's.
 
 The lexicons are exported constants with unit tests. They live in the step module, so another
 provider's tool names extend them in one place. `boundaries.test.ts` keeps vendor names out of
@@ -139,12 +170,24 @@ the prefix equal the steps of the whole, except that the last step of the prefix
   The fold is a list-level operation: the step rows of a folded turn are left out of the list
   `VirtualList` renders, and opening the fold puts them back. Each step stays one row of the
   virtualised list, so a turn of 300 steps costs what 300 rows cost today, and only while it is open.
-- **The outcome title** is chosen deterministically, by the first rule that applies:
+- **The outcome title** says what the turn achieved, never its first or smallest step. It is chosen
+  deterministically, by the first rule that applies (revised 2026-12-22, after the owner's trial):
   1. the last `test` step failed → "Ended with a failing check";
-  2. files were written (unique paths of `build`/`fix` calls) → "Changed N files";
+  2. files were written (unique paths a call of any step wrote, a check that wrote its test
+     included, §1.2 "Shell writes"):
+     - "Created N files" when every one was written whole and nothing earlier on the page read or
+       wrote it;
+     - "Changed N files" otherwise, and always when the page starts after the transcript does;
   3. a `deliver` step ran → its title ("Committed", "Opened a pull request");
-  4. only `help` steps ran → "Delegated to N agents";
-  5. otherwise → "Looked into it · N sources".
+  4. a `fix` step ran with no file to count → "Fixed what failed";
+  5. the last check passed → "Checks pass";
+  6. only `help` steps ran → "Delegated to N agents";
+  7. otherwise → "Looked into N sources", or the last step's own title when there is nothing to count.
+
+  Rules 2 to 4 add "· checks pass" when the turn's last check passed. The owner's trial reads
+  "Ha creado 2 archivos · las comprobaciones pasan · 3 pasos, 12 s" ("Created 2 files · checks pass ·
+  3 steps, 12s"). "Created" is said only on that evidence, because a shell `>` cannot tell a new file
+  from an overwritten one.
 - **Turns that stay open by default:**
   - a turn whose last test failed, or that was interrupted;
   - a turn with a guard block;
@@ -167,7 +210,12 @@ They take one object, built from the calls:
   - The nouns are files, images, PDFs (from `ToolResultMedia`), searches, pages, commands, agents
     and checks.
   - A `test` step says "Checks pass" or "A check failed" and counts its runs ("3 runs"). The number
-    of tests inside a run is not parsed, because that would be a guess.
+    of tests inside a run is not parsed, because that would be a guess. A finished check that wrote
+    files first names them before its result: "Wrote 2 files · a check failed", "Wrote `hola.ts` ·
+    checks pass" ("Edited …" when a file was changed in place).
+  - A `build` step whose files were all written whole says "Wrote" ("Wrote 2 files", "Ha escrito 2
+    archivos"); one that edited in place says "Edited". Files written through the shell are counted
+    as files, named relative to the chat's folder.
 - **Facts after the title**: the duration through `formatDuration`, plus "N calls failed" in `--bad`
   with its word when a call failed but the step did not.
 
@@ -849,6 +897,17 @@ Order:
   - `e2e-runner` passes only with `TMPDIR=/var/tmp`: with the default temp path Chrome aborts on
     "Socket path too long".
   - The whole e2e suite has not been run on the branch; the integrator runs it once.
+- 2026-12-22: the owner tried the steps view on a real chat, a TDD turn that wrote its test and its
+  code through shell here-documents. It read "Ha ejecutado 2 comandos", and the fold read "Ha
+  consultado 1 fuente · 4 pasos, 12 s". Two fixes followed, and the transcript is now a fixture
+  (`packages/chat-ui/test/fixtures/turn-steps/shell-writes-tdd.json`):
+  - **Shell writes** (§1.2): what a command writes is parsed from its text and counted as files.
+    Version, help and dry-run commands read.
+  - **The fold title** (§1.4): it follows a precedence of achievement, with created against changed
+    files and "· checks pass".
+  - **What differed:** a command that writes and runs a check stays one `test` step, by its main
+    effect, and its title names the files first. That made the trial three steps, not four: the
+    reading calls now join the skill's step.
 
 ## Related
 
