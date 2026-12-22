@@ -111,6 +111,20 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
   let evalRunId = null;
   const flowChats = [];
   const assistantRuns = [];
+  // The server runs at most eight at once (maxConcurrentRuns), and this spec holds several open: each
+  // section ends what it started before the next starts more, so the spec never needs more than a few
+  // slots, whatever the specs before it in the shard left running
+  const endChat = async (id) => {
+    await api.post(`/chats/${id}/stop`).catch(() => {});
+    for (let i = 0; i < 40; i++) {
+      if ((await api.del(`/chats/${id}`).catch(() => ({ status: 0 }))).status === 200) break;
+      await page.sleep(250);
+    }
+  };
+  const endSectionChat = async (id) => {
+    await endChat(id);
+    flowChats.splice(flowChats.indexOf(id), 1);
+  };
   try {
     const dir = join(dirs.workspaceDir, 'e2e-motion');
     mkdirSync(dir, { recursive: true });
@@ -228,6 +242,8 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     await open(`/projects/${projectId}/assistant`, `main ${energy}`);
     const assistant = await page.eval(loops());
     check(assistant.length === 0, `the phone's assistant: nothing repeats at subtle (${assistant.join(', ')})`);
+    // The assistant's runs were for these pages only
+    for (const id of assistantRuns.splice(0)) await api.post(`/assistant/runs/${id}/stop`).catch(() => {});
 
     // ---- a chat compacting: live while the CLI summarises, and still at subtle and off ----
     // The fake holds `/compact` for half a minute with FAKE-COMPACT-SLOW in its focus; the cleanup stops the chat
@@ -253,6 +269,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       }
     }
     await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+    await endSectionChat(compacting.body.id);
 
     // ---- what is running beside a chat: the strip leads with the newest branch's piece, which moves only at full (3D path: chat-steps-3d.spec.mjs) ----
     // The fake's `background:` line leaves a command running after the turn; the cleanup stops the chat, and it with it
@@ -271,6 +288,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       }
     }
     await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+    await endSectionChat(watching.body.id);
 
     // ---- the steps view: a live step's piece moves only at full, in a seen tab (plans/chat-3d-steps.md §3.4) ----
     // Chrome here has no GPU, so the piece is its picture and never animates: what is checked is the
@@ -310,6 +328,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     check((await page.eval(piecesStill)).animating === 0, 'a live step: reduced motion animates no piece');
     await page.reduceMotion(false);
     writeFileSync(stepsHold, '');
+    await endSectionChat(stepping.body.id);
 
     // ---- an eval run: the one live surface of its page (plans/instruction-evals.md) ----
     // A run on a throwaway repository, held open by a `hold:` line; it is the page's one energy border
@@ -402,20 +421,8 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       const settings = (await api.get(`/projects/${projectId}/settings`).catch(() => ({ body: null }))).body;
       if (settings?.flow) await api.put(`/projects/${projectId}/settings`, { ...settings, flow: { ...settings.flow, enabled: false } }).catch(() => {});
     }
-    for (const id of flowChats) {
-      await api.post(`/chats/${id}/stop`).catch(() => {});
-      for (let i = 0; i < 40; i++) {
-        if ((await api.del(`/chats/${id}`).catch(() => ({ status: 0 }))).status === 200) break;
-        await page.sleep(250);
-      }
-    }
-    if (chatId) {
-      await api.post(`/chats/${chatId}/stop`).catch(() => {});
-      for (let i = 0; i < 40; i++) {
-        if ((await api.del(`/chats/${chatId}`).catch(() => ({ status: 0 }))).status === 200) break;
-        await page.sleep(250);
-      }
-    }
+    for (const id of flowChats) await endChat(id);
+    if (chatId) await endChat(chatId);
     if (evalRunId) {
       await api.post(`/eval-runs/${evalRunId}/cancel`, {}).catch(() => {});
       await api.del(`/eval-runs/${evalRunId}`).catch(() => {});

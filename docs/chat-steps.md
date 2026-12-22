@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T15:00:00Z
-updated_at: 2026-12-22T15:00:00Z
+updated_at: 2026-12-22T18:00:00Z
 tags:
     - chat
     - transcript
@@ -39,7 +39,10 @@ already holds, by a deterministic rule. There is no model call and no change in
   "N steps, duration". The outcome is chosen by the first rule that applies: a failing check, files
   changed, a delivery, delegated agents, or "Looked into it". Failed and interrupted turns, turns with
   a guard block and turns whose start is on a page not read yet stay open. Search and `focus` into a
-  folded turn open it first. The fold state is in memory only.
+  folded turn open it first. The fold state is in memory only. A step that sent a message to another
+  agent (`SendMessage`, the mesh's `mesh_send`) stays on screen in a folded turn, its card under it:
+  like the answer, words written to someone are never folded away. A turn with nothing else to fold
+  has no fold line.
 - **Opening a step** shows today's tool rows unchanged: `CallRow`, `ToolBody`, diffs, media, cards.
 - **Waiting.** A live step whose call has a pending permission prompt shows the `wait` piece in the
   warn colour and the title "Waiting for your permission". The prompt stays pinned under the

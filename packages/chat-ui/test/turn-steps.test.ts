@@ -560,6 +560,32 @@ test('turns that stay open, and turns with no fold', () => {
   assert.equal(turn([person('go'), say('Hello.')])?.foldable, false);
 });
 
+test('a step that sent a message to another agent stays on screen when its turn folds', () => {
+  const m = model([
+    person('go'),
+    ...call('r1', 'Read', { file_path: '/repo/a.ts' }),
+    ...call('m1', 'mcp__claudio__mesh_send', { to: 'person-1', text: 'Can you release it?' }),
+    say('Asked Rubén.'),
+  ]);
+  assert.deepEqual(shape(m), ['understand:r1', 'help:m1']);
+  const [turn] = m.turns;
+  assert.equal(turn?.foldable, true);
+  const [read, sent] = stepsOf(m);
+  assert.equal(turn?.hidden.includes(read?.key ?? ''), true);
+  assert.equal(turn?.hidden.includes(sent?.key ?? ''), false);
+  const shown = visibleRows(m, new Map()).map((row) => `${row.kind}:${row.key}`);
+  assert.ok(shown.includes(`turn-step:${sent?.key}`), `the step with the message is shown (${shown.join(', ')})`);
+  assert.ok(!shown.includes(`turn-step:${read?.key}`), 'the read folds away');
+  // A turn that only sent messages has nothing to fold, so it has no fold row
+  const only = model([person('go'), ...call('s1', 'SendMessage', { to: 'qa', message: 'Review it.' }), say('Sent.')]);
+  assert.equal(only.turns[0]?.foldable, false);
+  assert.ok(!kinds(only).includes('turn-fold'));
+  // Another server's tool of the same name is a message too: the server is never matched by its prefix
+  assert.equal(model([person('go'), ...call('x1', 'mcp__other__mesh_send', {}), say('Sent.')]).turns[0]?.foldable, false);
+  // A mesh wake carries no words, so it folds like any step
+  assert.equal(model([person('go'), ...call('w1', 'mcp__claudio__mesh_wake', {}), say('Woken.')]).turns[0]?.foldable, true);
+});
+
 test('the fold state is the person’s, over the default', () => {
   const m = model(fixture('fix-and-commit.json'));
   const first = m.turns[0];
