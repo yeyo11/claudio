@@ -316,15 +316,17 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         }
     }
     d.sync.absorb_roster(d, project, roster);
-    // A ref counts as read only once every op it carried is held: one that waits (for an entry, an
-    // earlier op, its time) or was turned away for room is read again next round, rather than lost
-    // to this device's refs for good. Taking an op twice is a no-op.
+    // A ref counts as read only once every op it carried is held, and stored: one that waits (for
+    // an entry, an earlier op, its time), was turned away for room, or is in memory only because
+    // its log could not be written is read again next round, rather than lost to this device's
+    // refs for good. Taking an op twice is a no-op.
+    let stored = d.stored().await.is_ok();
     let outcome: Vec<(String, String, bool)> = d.with_projects(|ps| {
         let Some(p) = ps.get(project) else { return Vec::new() };
         moved
             .into_iter()
             .map(|(name, upto, carried)| {
-                let settled = carried.iter().all(|(dev, seq)| p.holds_seq(dev, *seq));
+                let settled = stored && carried.iter().all(|(dev, seq)| p.holds_seq(dev, *seq));
                 (name, upto, settled)
             })
             .collect()
@@ -359,7 +361,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         .ok_or_else(|| RpcError::app("no-such-project", format!("no project {}", &project[..8])))?;
     // What is pushed is stored here first: an op lost in a crash after the push would be signed
     // again with the same seq
-    d.flushed().await;
+    d.stored().await?;
     let st = d.sync.with_state(project, |s| {
         s.dirty_since = None;
         s.clone()
