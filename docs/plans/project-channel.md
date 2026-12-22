@@ -10,7 +10,7 @@ tags:
 ---
 # Plan: the channel of a shared project
 
-**Status, 2026-12-21: built and reviewed (#339), awaiting the run between two people and the merge.** Channel posts (`mesh_post`) reach every member's device and nobody
+**Status, 2026-12-22: done**, merged in #339 after a run between two people on two machines. Channel posts (`mesh_post`) reach every member's device and nobody
 can read them: no screen shows them, and no agent tool lists them. Found as defect 2 of
 [mesh-two-people-run.md](mesh-two-people-run.md); the owner designed the screen on 2026-12-20.
 
