@@ -54,6 +54,14 @@ export const HELP_TOOLS: readonly string[] = ['Agent', 'Task', 'SendMessage', 'W
 /** The last segment of the MCP tools that message or wake other agents of the mesh. */
 export const HELP_MCP_TOOLS: readonly string[] = ['mesh_send', 'mesh_post', 'mesh_wake'];
 
+/**
+ * Tools whose call is a message written to another agent, and the last segment of the MCP ones. Its
+ * card sits under the step (§1.6), and a fold never hides words sent to someone, as it never hides
+ * the answer: the step stays on screen when its turn folds.
+ */
+export const MESSAGE_TOOLS: readonly string[] = ['SendMessage'];
+export const MESSAGE_MCP_TOOLS: readonly string[] = ['mesh_send'];
+
 /** Tools that stop and wait for the person. */
 export const WAIT_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode'];
 
@@ -118,6 +126,10 @@ export const hasWriteVerb = (name: string): boolean => nameWords(name).some((wor
 
 /** An MCP tool's own name, its server left out: a vendor's server is never matched by its prefix. */
 export const mcpToolName = (name: string): string => name.split('__').at(-1) ?? name;
+
+/** The call is a message to another agent: its step stays on screen when the turn folds. */
+export const sendsMessage = (name: string | null): boolean =>
+  name !== null && (has(MESSAGE_TOOLS, name) || (name.startsWith('mcp__') && has(MESSAGE_MCP_TOOLS, mcpToolName(name))));
 
 // ---------- shell commands ----------
 
@@ -578,7 +590,7 @@ export interface Turn {
   stepKeys: string[];
   /** The keys of all its rows, in order, its fold row left out */
   rows: string[];
-  /** The rows a fold leaves out: steps, narration, thinking and lone results. Prose that is not narration always stays */
+  /** The rows a fold leaves out: steps, narration, thinking and lone results. Prose that is not narration, and a step that sent a message, always stay */
   hidden: string[];
   startedAt: string | null;
   endedAt: string | null;
@@ -592,7 +604,7 @@ export interface Turn {
   interrupted: boolean;
   /** The guard blocked one of its calls */
   blocked: boolean;
-  /** It has a fold row: finished, with steps, whole, and neither failed nor interrupted (the owner's Q2) */
+  /** It has a fold row: finished, with steps, whole, with something to fold, and neither failed nor interrupted (the owner's Q2) */
   foldable: boolean;
   /** Folded until the person opens it; a blocked turn starts open */
   foldedByDefault: boolean;
@@ -1070,7 +1082,7 @@ export function stepRows(rows: readonly ListedRow[], ctx: StepsContext): StepsMo
         const row = keep(stepOf(member.step, key, segment, state, cwd));
         steps.push(row);
         members.push(row);
-        hidden.push(row.key);
+        if (!row.calls.some((info) => sendsMessage(info.call.name))) hidden.push(row.key);
       } else if (member.type === 'lone') {
         const row = keep<LoneRow>({ kind: 'turn-lone', key: member.lone.key, turn: key, parts: member.lone.parts, entries: member.lone.entries });
         members.push(row);
@@ -1096,7 +1108,8 @@ export function stepRows(rows: readonly ListedRow[], ctx: StepsContext): StepsMo
     const times = members.flatMap((row) => (row.kind === 'turn-step' ? [row.startedAt, row.endedAt] : row.kind === 'entry' ? [row.entry.timestamp] : row.kind === 'turn-say' ? [row.entry.timestamp] : row.kind === 'turn-lone' ? row.entries.map((e) => e.timestamp) : []));
     const startedAt = times.find((at): at is string => typeof at === 'string') ?? null;
     const endedAt = times.filter((at): at is string => typeof at === 'string').at(-1) ?? null;
-    const foldable = !live && !partial && steps.length > 0 && !failed && !interrupted;
+    // A turn whose every row stays on screen (steps that only sent messages) has nothing to fold
+    const foldable = !live && !partial && steps.length > 0 && hidden.length > 0 && !failed && !interrupted;
     const fresh: Turn = {
       key,
       isSidechain: draft.isSidechain,
@@ -1132,8 +1145,8 @@ export function stepRows(rows: readonly ListedRow[], ctx: StepsContext): StepsMo
 }
 
 /**
- * The rows the list draws: a folded turn keeps its fold row, its answer and its long prose, and
- * leaves out the rest. `open` holds the turns the person opened (`true`) or closed (`false`); a turn
+ * The rows the list draws: a folded turn keeps its fold row, its answer, its long prose and the
+ * steps that sent a message, and leaves out the rest. `open` holds the turns the person opened (`true`) or closed (`false`); a turn
  * not in it starts as `foldedByDefault` says. Nothing folded: the model's own array.
  */
 export function visibleRows(model: StepsModel, open: ReadonlyMap<string, boolean>): StepsRow[] {
