@@ -230,8 +230,14 @@ class FakeDaemon {
         return { op: id, item: op.item };
       case 'item.move': {
         const moved = item(op.item);
-        if (op.status) moved.fields.status = op.status;
         moved.rank = `r${String(p.seq).padStart(6, '0')}`;
+        // A move writes the rank and the status, as the daemon's projection records them
+        const writes = ((p.history ??= {})[op.item] ??= []);
+        writes.push({ op: id, field: 'rank', value: moved.rank, by, atMs: p.seq });
+        if (op.status) {
+          moved.fields.status = op.status;
+          writes.push({ op: id, field: 'status', value: op.status, by, atMs: p.seq });
+        }
         return { op: id, item: op.item };
       }
       case 'item.comment':
@@ -588,6 +594,37 @@ test("other members' ops update the rows with the usual events, recorded as thei
   await settle();
   assert.equal(daemon.appends.length, 1);
   assert.equal(items.find(row.id)?.title, 'Mine now');
+});
+
+test("each field a read writes is recorded as the member whose write it holds, not as the item's newest writer", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  const [meshProject] = [...daemon.projects.keys()];
+  assert.ok(meshProject);
+  daemon.setRole(meshProject, ANA, 'member');
+  const remote = daemon.remote(meshProject, { type: 'item.create', fields: { title: 'Ship it', status: 'todo' } });
+  assert.ok(remote);
+  await settle();
+  const row = items.list({ projectId: 'p1' }).find((i) => i.title === 'Ship it');
+  assert.ok(row);
+
+  // Both edit at once: Ana's priority is older in the log than the title this person wrote here, and
+  // reaches this device after it, so the read finds a newer write of this person's on the item
+  daemon.remote(meshProject, { type: 'item.set', item: remote, field: 'priority', value: 'high' });
+  items.update(row.id, { title: 'Ship it (mine)' });
+  // And on another device of this person's, after Ana's move: one read writes both
+  daemon.remote(meshProject, { type: 'item.move', item: remote, status: 'in_progress' });
+  daemon.remote(meshProject, { type: 'item.set', item: remote, field: 'description', value: 'From my laptop' }, { person: ME, device: 'f'.repeat(64), chat: null });
+  await settle();
+  const after = items.get(row.id);
+  assert.equal(after.priority, 'high');
+  assert.equal(after.status, 'in_progress');
+  assert.equal(after.description, 'From my laptop');
+  const actorOf = (change: string) => after.history.find((h) => h.change === change)?.actor;
+  assert.deepEqual(actorOf('priority'), { kind: 'person', role: null, person: ANA }, "the priority is Ana's");
+  assert.deepEqual(actorOf('status'), { kind: 'person', role: null, person: ANA }, "the move is Ana's");
+  assert.deepEqual(actorOf('description'), { kind: 'person', role: null }, "the description is this person's");
 });
 
 test('a viewer, a person the owner removed, and a mesh that is not running cannot write the shared board', async () => {
