@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-22T12:00:00Z
+updated_at: 2026-12-22T15:00:00Z
 tags:
     - plan
     - harnesses
@@ -182,8 +182,9 @@ else (versions would make every update touch the marker lines):
 - **Instruction budget.** The plan sums the lines every adapter writes into each instruction file
   (the team's existing text included) and warns past 200 lines per file, the vendor's guidance; the
   library's CI refuses a harness whose instruction sections exceed 60 lines in all. Contradictions
-  between harnesses are a review concern in the library, not something v1 detects (spike S3 checks
-  whether `/doctor prompt-audit` can run headless; if it can, Claudio adds it as an optional check).
+  between harnesses are a review concern in the library, not something v1 detects (spike S3: `/doctor prompt-audit`
+  runs under `-p`, so Claudio may offer it as an optional check, shown as a report to a person, not
+  as a gate; see [reports/harness-spikes.md](../reports/harness-spikes.md)).
 
 ## 2. The lockfile
 
@@ -259,14 +260,16 @@ both root and package.
   `AGENTS.md`/`CLAUDE.md` sections, the root `.claude/settings.json` keys, shared lint bases, git
   hooks or local gates.
 - **Package part:** the package's `AGENTS.md` and `CLAUDE.md`, its nested `.claude/skills`,
-  `.claude/rules` with package-relative `paths:`, its config stubs, its `package.json` scripts and
+  `.claude/agents` and `.claude/commands`, `.claude/rules` with package-relative `paths:`, its config stubs, its `package.json` scripts and
   dependencies, its starter files.
 - Applying a harness to two packages applies its root part once and records both in `roots`.
 - **Hooks of a package part go to the root settings.** Claude Code reads project settings only at
   the root it was started in, while a subdirectory's `CLAUDE.md`, rules and skills load on demand.
   So the `claude-code` adapter lifts a package hook into the root `.claude/settings.json` and wraps
   its command in a guard that runs only when the edited path is inside the package (spike S2
-  verifies the on-demand loading this relies on against the current CLI).
+  confirmed it on 2.1.353: [reports/harness-spikes.md](../reports/harness-spikes.md)). Only
+  `CLAUDE.md`, rules and skills load on demand; a package's **agents and commands are available only
+  to a session started in that package**, and a session started there does not run the root's hooks.
 - **CI in v1 is the root part's.** A monorepo's workflows run workspace-wide scripts
   (`pnpm -r lint`, `cargo clippy --workspace`, `go vet ./...` over `go.work`); per-package jobs
   contributed by package parts are left out of v1.
@@ -366,7 +369,7 @@ arguments); hooks as neutral events (`after-edit` with globs, `before-stop`, `se
 
 | Intent | `agents-md` | `claude-code` |
 | --- | --- | --- |
-| Instructions | A `section` in `AGENTS.md` at the target | A `section` in `CLAUDE.md` holding `@AGENTS.md` (created if absent; a team's existing `CLAUDE.md` gets the section added) plus Claude-only lines, if any |
+| Instructions | A `section` in `AGENTS.md` at the target | A `section` in `CLAUDE.md` holding `@AGENTS.md` (created if absent; a team's existing `CLAUDE.md` gets the section added) plus Claude-only lines, if any. Every target with an `AGENTS.md` also gets a `CLAUDE.md`: an `AGENTS.md` alone is never read, and a root `CLAUDE.md`'s import is not followed from a session started in a package (spike S2) |
 | Path-scoped rules | A "When working on `<glob>`" subsection in the target's `AGENTS.md` | `.claude/rules/harnessed-<name>.md` with `paths:` (`owned`) |
 | Skills | Not written: no cross-tool skills location was verified on 2026-12-22 | `.claude/skills/<name>/` (`owned`) |
 | Agents | Not written | `.claude/agents/<name>.md` (`owned`); `tier` → `opus`/`sonnet`/`haiku` |
@@ -678,8 +681,8 @@ commands (the evidence's recommendation), and eval cases where its gates decide 
 | Spike | Question | Model |
 | --- | --- | --- |
 | S1 | A format-preserving editor for JSON/JSONC, YAML and TOML that keeps comments and order on set and delete; if TOML has none good enough, `keys` in TOML is limited to whole tables the harness owns | sonnet |
-| S2 | On the current CLI: `CLAUDE.md` with `@AGENTS.md` loads `AGENTS.md`; a package's `CLAUDE.md`, `.claude/rules` and `.claude/skills` load on demand; project settings hooks are read only from the start directory; a package-guarded `PostToolUse` hook gets the edited path | sonnet |
-| S3 | Can `/doctor prompt-audit` run in `-p` and give a parseable result? | haiku |
+| S2 | **Answered 2026-12-22 ([report](../reports/harness-spikes.md)).** On the current CLI: `CLAUDE.md` with `@AGENTS.md` loads `AGENTS.md`; a package's `CLAUDE.md`, `.claude/rules` and `.claude/skills` load on demand; project settings hooks are read only from the start directory; a package-guarded `PostToolUse` hook gets the edited path | sonnet |
+| S3 | **Answered 2026-12-22:** it runs in `-p` and applies nothing, but returns Markdown, not a schema. Can `/doctor prompt-audit` run in `-p` and give a parseable result? | haiku |
 | S4 | Pinned, non-interactive starter commands for TanStack Start, `create-vite`, Nest CLI, `cargo new`, `go mod init`; their output files | sonnet |
 
 ## 15. Tasks
@@ -736,6 +739,19 @@ context) of consent, execution, hidden text and the adapters' forbidden keys.
 Order: S1–S4 and D0 first; engine E1–E8 and L1 in parallel with D0; C1 after E4 is published as a
 pre-release; C2 and C3 after D0 and C1; C4 and C5 after C1; C6 last; L2–L7 after E6, L8 after
 them. Haiku is used only for S3 and mechanical fixture regeneration; fable is not used.
+
+## Outcome
+
+- **2026-12-22, spikes S2 and S3** ([report](../reports/harness-spikes.md), Claude Code 2.1.353):
+  - The plan assumed a package's agents and commands load on demand like its skills. They do not:
+    only `CLAUDE.md`, rules and skills do, and agents and commands exist only in a session started in
+    that package (§3.2 corrected).
+  - A root `CLAUDE.md`'s `@AGENTS.md` is not resolved from a session started in a package, and an
+    `AGENTS.md` without a `CLAUDE.md` is never read; the `claude-code` adapter writes a `CLAUDE.md`
+    for every target with an `AGENTS.md` (§5 corrected).
+  - Package hooks lifted into the root settings, guarded by path, work as designed; a session
+    started in a package does not run the root's hooks.
+  - `/doctor prompt-audit` runs headless but its result is prose: optional report, not a gate (§1.4).
 
 ## Risks
 
