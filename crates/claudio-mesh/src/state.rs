@@ -6,9 +6,8 @@
 //! key that only the vault keeps ([`crate::personkey`]).
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::net::SocketAddr;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -17,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::devlist::Entry;
 use crate::keys::DeviceCert;
 use crate::wire::DeviceKind;
+use crate::writer::{Writer, Written};
 
 pub const STATE_FILE: &str = "state.json";
 
@@ -72,16 +72,23 @@ pub struct StateFile {
 
 pub struct Store {
     dir: PathBuf,
+    writer: Writer,
 }
 
 impl Store {
+    /// Writes in the caller, at once.
     pub fn open(dir: &Path) -> Result<Self> {
+        Self::open_with(dir, Writer::inline())
+    }
+
+    /// Writes through `writer`: the daemon's thread, so no file is written under a lock.
+    pub fn open_with(dir: &Path, writer: Writer) -> Result<Self> {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(dir)
             .with_context(|| format!("creating {}", dir.display()))?;
-        Ok(Store { dir: dir.to_path_buf() })
+        Ok(Store { dir: dir.to_path_buf(), writer })
     }
 
     pub fn load(&self) -> Result<StateFile> {
@@ -95,7 +102,7 @@ impl Store {
     }
 
     /// Write then rename, so a crash leaves the old file or the new one, never half of one.
-    pub fn save(&self, state: &StateFile) -> Result<()> {
+    pub fn save(&self, state: StateFile) -> Result<()> {
         self.save_json(STATE_FILE, state)
     }
 
@@ -117,15 +124,20 @@ impl Store {
         }
     }
 
-    /// Mode 0600, written then renamed, like the state file.
-    pub fn save_json<T: Serialize>(&self, name: &str, value: &T) -> Result<()> {
-        let tmp = self.dir.join(format!("{name}.tmp"));
-        let mut f =
-            std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(value)?)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, self.dir.join(name))?;
-        Ok(())
+    /// Mode 0600, written then renamed, like the state file. Through the writer thread a failure is
+    /// logged there; [`Self::save_json_written`] is for a caller that must hear it.
+    pub fn save_json<T: Serialize + Send + 'static>(&self, name: &str, value: T) -> Result<()> {
+        self.writer.save_json(self.dir.join(name), value, true).0
+    }
+
+    /// [`Self::save_json`], and the outcome of the write to wait for once no lock is held.
+    pub fn save_json_written<T: Serialize + Send + 'static>(&self, name: &str, value: T) -> Result<Written> {
+        let (r, written) = self.writer.save_json(self.dir.join(name), value, true);
+        r.map(|()| written)
+    }
+
+    pub fn writer(&self) -> &Writer {
+        &self.writer
     }
 }
 
@@ -160,7 +172,7 @@ mod tests {
         let store = Store::open(&dir).unwrap();
         let s = store.load().unwrap();
         assert!(s.device.is_none());
-        store.save(&StateFile { v: 1, port: Some(4), ..Default::default() }).unwrap();
+        store.save(StateFile { v: 1, port: Some(4), ..Default::default() }).unwrap();
         assert_eq!(store.load().unwrap().port, Some(4));
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.join(STATE_FILE)).unwrap().permissions().mode();

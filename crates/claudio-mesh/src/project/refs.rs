@@ -357,6 +357,9 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     let (held, all_entries) = d
         .with_projects(|ps| ps.get(project).map(|p| (p.ops_of(&me.device, 0), p.entries())))
         .ok_or_else(|| RpcError::app("no-such-project", format!("no project {}", &project[..8])))?;
+    // What is pushed is stored here first: an op lost in a crash after the push would be signed
+    // again with the same seq
+    d.flushed().await;
     let st = d.sync.with_state(project, |s| {
         s.dirty_since = None;
         s.clone()

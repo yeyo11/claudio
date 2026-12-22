@@ -36,6 +36,7 @@ use self::projection::{Projection, Verdict, verdict};
 use self::store::{Disk, Meta};
 use crate::daemon::RpcError;
 use crate::keys::{DeviceCert, FORMAT_VERSION, check_name, now_ms, pk_from_hex};
+use crate::writer::{Writer, Written};
 
 /// The reason a method answers when it passed every check and must now sign with the person key,
 /// which only a confirmation opens. It never leaves the daemon: the daemon turns it into a pending
@@ -175,7 +176,12 @@ impl Project {
 
     /// Reads a project's files back, every op through the same checks as a peer's.
     pub fn load(data_dir: &Path, id: &str) -> anyhow::Result<Project> {
-        let disk = Disk::open(data_dir, id)?;
+        Self::load_with(data_dir, id, Writer::inline())
+    }
+
+    /// [`Self::load`], the project's later writes going through `writer`.
+    pub fn load_with(data_dir: &Path, id: &str, writer: Writer) -> anyhow::Result<Project> {
+        let disk = Disk::at(data_dir, id, writer)?;
         let mut entries = disk.load_entries()?.into_iter();
         let genesis = entries.next().ok_or_else(|| anyhow::anyhow!("no membership chain"))?;
         let mut chain = Chain::from_genesis(genesis)?;
@@ -745,10 +751,16 @@ impl Project {
         if let Some(run) = held.writes.get(&held.own) {
             let ids: Vec<String> = run.iter().map(Op::id).collect();
             if verify_run(run, &ids, held.own_prev.as_deref()).ok < run.len() {
-                let data_dir =
-                    self.disk.as_ref().and_then(|d| d.dir().parent()?.parent().map(Path::to_path_buf));
-                if let Some(p) = data_dir.and_then(|dir| Project::load(&dir, &self.id).ok()) {
-                    *self = p;
+                if let Some(disk) = &self.disk {
+                    // The files must hold every earlier write before they are read back. A path
+                    // that should never run, so waiting for the disk under the lock is accepted
+                    disk.writer().flush_blocking();
+                    let data_dir = disk.dir().parent().and_then(Path::parent).map(Path::to_path_buf);
+                    let writer = disk.writer().clone();
+                    if let Some(p) = data_dir.and_then(|dir| Project::load_with(&dir, &self.id, writer).ok())
+                    {
+                        *self = p;
+                    }
                 }
                 return Err(RpcError::app("bad-state", "this device's own ops did not check out"));
             }
@@ -1570,6 +1582,7 @@ impl Changed {
 pub struct Projects {
     data_dir: PathBuf,
     map: BTreeMap<String, Project>,
+    writer: Writer,
 }
 
 pub type Answer = Result<(Value, Option<Changed>), RpcError>;
@@ -1581,17 +1594,23 @@ fn params<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T, RpcError> {
 
 impl Projects {
     /// Every project under the data directory; one that does not load is logged and left out.
+    /// Writes happen in the caller.
     pub fn open(data_dir: &Path) -> Projects {
+        Self::open_with(data_dir, Writer::inline())
+    }
+
+    /// [`Self::open`], every write going through `writer` (the daemon's thread).
+    pub fn open_with(data_dir: &Path, writer: Writer) -> Projects {
         let mut map = BTreeMap::new();
         for id in Disk::list(data_dir) {
-            match Project::load(data_dir, &id) {
+            match Project::load_with(data_dir, &id, writer.clone()) {
                 Ok(p) => {
                     map.insert(id, p);
                 }
                 Err(e) => eprintln!("claudio-mesh: project {} was not loaded: {e:#}", &id[..8]),
             }
         }
-        Projects { data_dir: data_dir.to_path_buf(), map }
+        Projects { data_dir: data_dir.to_path_buf(), map, writer }
     }
 
     pub fn get(&self, id: &str) -> Option<&Project> {
@@ -1669,7 +1688,7 @@ impl Projects {
         let genesis = Entry::genesis(person_sk, &name, &owner_name, clock.tick(now));
         let chain = Chain::from_genesis(genesis.clone()).map_err(rpc_err("bad-state"))?;
         let id = chain.project().to_string();
-        let disk = Disk::open(&self.data_dir, &id).map_err(rpc_err("bad-state"))?;
+        let disk = Disk::at(&self.data_dir, &id, self.writer.clone()).map_err(rpc_err("bad-state"))?;
         disk.append_entries(&[genesis]).map_err(rpc_err("bad-state"))?;
         let meta = Meta { v: 1, remote, peers: Vec::new(), clock, joined_ms: now };
         let mut proj = Project::new(chain, meta, Some(disk));
@@ -1770,7 +1789,10 @@ impl Projects {
     /// the daemon's repository of its refs. The membership chain is the owner's to sign, so the
     /// person stays listed until the owner removes them, and the owner does not leave. The caller
     /// holds the project's round lock, so no refs round writes into the directory meanwhile.
-    pub fn leave(&mut self, me: &Me, project: &str) -> Result<Value, RpcError> {
+    ///
+    /// The files go through the writer, after what it holds for them; the caller waits for
+    /// [`Written`] once the lock is released.
+    pub fn leave(&mut self, me: &Me, project: &str) -> Result<(Value, Written), RpcError> {
         let id = id_param(project, "project")?;
         if self.project(&id)?.chain.owner() == me.person {
             return Err(RpcError::app(
@@ -1780,12 +1802,12 @@ impl Projects {
         }
         self.map.remove(&id);
         let dir = self.data_dir.join(store::PROJECTS_DIR).join(&id);
-        if let Err(e) = std::fs::remove_dir_all(&dir)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(RpcError::app("bad-state", format!("the project's files were not removed: {e}")));
-        }
-        Ok(json!({"project": id}))
+        let (now, removed) = self.writer.run(dir.clone(), move || match std::fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        });
+        now.map_err(|e| RpcError::app("bad-state", format!("the project's files were not removed: {e:#}")))?;
+        Ok((json!({"project": id}), removed))
     }
 
     fn join(&mut self, me: &Me, p: JoinParams, now: u64) -> Answer {
@@ -1818,7 +1840,7 @@ impl Projects {
             let changed = Changed::of(proj, &rep);
             return Ok((proj.summary_json(Some(&me.person)), changed));
         }
-        let disk = Disk::open(&self.data_dir, &id).map_err(rpc_err("bad-state"))?;
+        let disk = Disk::at(&self.data_dir, &id, self.writer.clone()).map_err(rpc_err("bad-state"))?;
         disk.append_entries(&opened.chain.entries()).map_err(rpc_err("bad-state"))?;
         let mut clock = Hlc::default();
         for e in &entries {

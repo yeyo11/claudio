@@ -3,7 +3,9 @@
 //! ([`crate::rpc`]) calls [`Daemon::call`].
 //!
 //! Locks are `std::sync::Mutex` and are never held across an `.await`. `profile` and `projects` are
-//! leaves: no other lock is taken while one is held.
+//! leaves: no other lock is taken while one is held. No file is written under a lock either: a
+//! snapshot is taken under it and handed to the writer thread ([`crate::writer`]), so a slow disk
+//! never holds up a lock, and through it the runtime's workers and every RPC.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -33,6 +35,7 @@ use crate::recovery::{self, Kdf};
 use crate::relay::RelayToken;
 use crate::signing::{self, Capability, Signing};
 use crate::state::{KnownAddrs, StateFile, Store};
+use crate::writer::{WriteHook, Writer, Written};
 use zeroize::Zeroizing;
 
 use crate::wire::{
@@ -134,6 +137,8 @@ pub struct Config {
     pub capability: Option<Arc<Capability>>,
     /// How long a signature waits for the person's confirmation before it is refused
     pub signature_ttl: Duration,
+    /// Runs on the writer thread before each write: the tests' slow disk. `None` in the daemon
+    pub write_hook: Option<WriteHook>,
 }
 
 impl Config {
@@ -176,9 +181,28 @@ impl Config {
             git_debounce: Duration::from_secs(2),
             capability: None,
             signature_ttl: Duration::from_secs(90),
+            write_hook: None,
         }
     }
 }
+
+/// The methods whose answer waits for what they stored to be on disk.
+const STORING: &[&str] = &[
+    "identity.load",
+    "identity.createPerson",
+    "identity.recoverFromFile",
+    "devices.enrolStart",
+    "devices.enrolApprove",
+    "devices.revoke",
+    "devices.rename",
+    "profile.write",
+    "profile.setSwitches",
+    "profile.confirm",
+    "project.create",
+    "project.invite",
+    "project.join",
+    "project.append",
+];
 
 /// A JSON-RPC error. Application errors use code -32000 and carry a stable `reason` in `data`.
 #[derive(Debug, Clone)]
@@ -394,7 +418,8 @@ pub struct Daemon {
 
 impl Daemon {
     pub fn new(cfg: Config) -> Result<Arc<Self>> {
-        let store = Store::open(&cfg.data_dir)?;
+        let writer = Writer::spawn(cfg.write_hook.clone());
+        let store = Store::open_with(&cfg.data_dir, writer.clone())?;
         let state = store.load()?;
         let list = match &state.person {
             Some(p) => Some(DeviceList::from_entries(p, state.entries.clone())?),
@@ -402,7 +427,7 @@ impl Daemon {
         };
         let profile = Profile::from_file(store.load_json::<ProfileFile>(PROFILE_FILE)?);
         let sealed = store.load_opt::<SealedPersonKey>(personkey::FILE)?;
-        let projects = Projects::open(&cfg.data_dir);
+        let projects = Projects::open_with(&cfg.data_dir, writer.clone());
         let (events, _) = broadcast::channel(1024);
         let id = Identity {
             device_sk: None,
@@ -418,7 +443,7 @@ impl Daemon {
         };
         let fwd = Forwarding::new(cfg.forward_max_body)
             .relay_limits(cfg.relay_forward_rate, cfg.relay_max_body.min(cfg.forward_max_body));
-        let sync = Sync::new(cfg.data_dir.clone(), cfg.git_sync, cfg.git_debounce);
+        let sync = Sync::new(cfg.data_dir.clone(), writer, cfg.git_sync, cfg.git_debounce);
         Ok(Arc::new(Daemon {
             fwd,
             sync,
@@ -450,10 +475,19 @@ impl Daemon {
         let _ = self.events.send((kind.to_string(), payload));
     }
 
+    /// The state file from a snapshot taken under `id`, written by the writer thread once the
+    /// caller let go of the lock: the newest snapshot wins.
     fn persist(&self, id: &Identity) {
-        if let Err(e) = self.store.save(&id.to_state()) {
+        if let Err(e) = self.store.save(id.to_state()) {
             log!("could not save the state file: {e:#}");
         }
+    }
+
+    /// Waits, without holding a lock or a thread, until every file handed to the writer so far is
+    /// on disk: for an answer that promises a change is stored, and for this device's own ops
+    /// before they leave it.
+    pub(crate) async fn flushed(&self) {
+        self.store.writer().flush().await
     }
 
     fn me(&self) -> Option<String> {
@@ -501,20 +535,33 @@ impl Daemon {
         })
     }
 
-    /// Seals the person key for this device under a new wrap key, writes it, and keeps the wrap
-    /// key only until the core reads it. The profile key follows from the person key.
-    fn seal_person_key(&self, id: &mut Identity, person: &SecretKey) -> Result<(), RpcError> {
+    /// Seals the person key for this device under a new wrap key, hands it to the writer, and keeps
+    /// the wrap key only until the core reads it. The profile key follows from the person key.
+    /// The caller waits for [`Self::sealed_written`] once `id` is released, and before it tells the
+    /// core of the new keys: the vault drops a key in the clear once it holds the wrap key.
+    fn seal_person_key(&self, id: &mut Identity, person: &SecretKey) -> Result<Written, RpcError> {
         let device = id.me().ok_or_else(|| RpcError::app("bad-state", "no device key"))?;
         let wrap = personkey::new_wrap_key();
         let sealed = SealedPersonKey::seal(person, &device, &wrap)
             .map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
-        self.store
-            .save_json(personkey::FILE, &sealed)
+        let written = self
+            .store
+            .save_json_written(personkey::FILE, sealed.clone())
             .map_err(|e| RpcError::app("bad-state", format!("writing the sealed person key: {e:#}")))?;
         id.sealed = Some(sealed);
         id.unclaimed_wrap = Some(wrap);
         id.profile_key = Some(profile::derive_key(person));
-        Ok(())
+        Ok(written)
+    }
+
+    async fn sealed_written(written: Option<Written>) -> Result<(), RpcError> {
+        match written {
+            Some(w) => w
+                .done()
+                .await
+                .map_err(|e| RpcError::app("bad-state", format!("writing the sealed person key: {e:#}"))),
+            None => Ok(()),
+        }
     }
 
     pub async fn call(self: &Arc<Self>, method: &str, p: Value) -> RpcResult {
@@ -523,6 +570,16 @@ impl Daemon {
 
     /// A request from the socket, with who sent it: the signing methods need the caller's pid.
     pub async fn call_as(self: &Arc<Self>, method: &str, p: Value, caller: &Caller) -> RpcResult {
+        let r = self.dispatch(method, p, caller).await;
+        // A change the caller asked for is on disk before the answer says it was made. Reads never
+        // wait here, so a slow write holds up no `identity.status` or `presence.list`
+        if STORING.contains(&method) {
+            self.flushed().await;
+        }
+        r
+    }
+
+    async fn dispatch(self: &Arc<Self>, method: &str, p: Value, caller: &Caller) -> RpcResult {
         match method {
             "identity.status" => Ok(self.status()),
             "identity.readKeys" => self.read_keys(params(p)?, caller),
@@ -648,7 +705,7 @@ impl Daemon {
         let me = pk_hex(&device_sk.public());
         // A person key in the clear is what the vault kept before the key was sealed: it is sealed
         // now, under a new wrap key the core reads and keeps instead (the migration)
-        let mut sealed_now = false;
+        let mut sealing = None;
         {
             let mut id = self.id.lock().unwrap();
             if let Some(cur) = id.me()
@@ -703,8 +760,7 @@ impl Daemon {
                 id.profile_key = Some(given);
             }
             if let Some(psk) = &person_sk {
-                self.seal_person_key(&mut id, psk)?;
-                sealed_now = true;
+                sealing = Some(self.seal_person_key(&mut id, psk)?);
             }
             // The state file was lost but the vault kept the person key: issue ourselves a new
             // certificate, as the first device did
@@ -722,6 +778,8 @@ impl Daemon {
             }
             self.persist(&id);
         }
+        let sealed_now = sealing.is_some();
+        Self::sealed_written(sealing).await?;
         self.start_endpoint(device_sk).await?;
         if sealed_now {
             self.emit_keys();
@@ -734,7 +792,7 @@ impl Daemon {
             check_name(&p.person_name).map_err(|e| RpcError::params(format!("personName: {e}")))?;
         let device_name =
             check_name(&p.device_name).map_err(|e| RpcError::params(format!("deviceName: {e}")))?;
-        let device_sk = {
+        let (device_sk, sealing) = {
             let mut id = self.id.lock().unwrap();
             self.check_can_join(&id)?;
             let device_sk = id.device_sk.clone().unwrap_or_else(SecretKey::generate);
@@ -744,12 +802,13 @@ impl Daemon {
                 .map_err(|e| RpcError::app("bad-state", e.to_string()))?;
             id.stored_device = Some(pk_hex(&device_sk.public()));
             id.device_sk = Some(device_sk.clone());
-            self.seal_person_key(&mut id, &person_sk)?;
+            let sealing = self.seal_person_key(&mut id, &person_sk)?;
             id.cert = Some(cert);
             id.list = Some(list);
             self.persist(&id);
-            device_sk
+            (device_sk, sealing)
         };
+        Self::sealed_written(Some(sealing)).await?;
         self.start_endpoint(device_sk).await?;
         self.emit_keys();
         self.emit("devices.changed", json!({}));
@@ -787,7 +846,7 @@ impl Daemon {
                     RpcError::app("bad-file", msg)
                 }
             })?;
-        let device_sk = {
+        let (device_sk, sealing) = {
             let mut id = self.id.lock().unwrap();
             self.check_can_join(&id)?;
             let device_sk = id.device_sk.clone().unwrap_or_else(SecretKey::generate);
@@ -808,12 +867,13 @@ impl Daemon {
             }
             id.stored_device = Some(pk_hex(&device_sk.public()));
             id.device_sk = Some(device_sk.clone());
-            self.seal_person_key(&mut id, &rec.person_key)?;
+            let sealing = self.seal_person_key(&mut id, &rec.person_key)?;
             id.cert = Some(cert);
             id.list = Some(list);
             self.persist(&id);
-            device_sk
+            (device_sk, sealing)
         };
+        Self::sealed_written(Some(sealing)).await?;
         self.start_endpoint(device_sk).await?;
         self.emit_keys();
         self.emit("devices.changed", json!({}));
@@ -1745,15 +1805,16 @@ impl Daemon {
             }
             None => None,
         };
-        {
+        let sealing = {
             let mut id = self.id.lock().unwrap();
             if id.cert.is_some() {
                 bail!("this device was enrolled meanwhile");
             }
             // The person key handed over is sealed at once: this daemon never keeps it in the clear
-            if let Some(psk) = &person_sk {
-                self.seal_person_key(&mut id, psk).map_err(|e| anyhow!("{}", e.message))?;
-            }
+            let sealing = match &person_sk {
+                Some(psk) => Some(self.seal_person_key(&mut id, psk).map_err(|e| anyhow!("{}", e.message))?),
+                None => None,
+            };
             id.cert = Some(cert.clone());
             id.list = Some(list);
             id.known.entry(target.id.clone()).or_default().absorb(&KnownAddrs {
@@ -1762,7 +1823,8 @@ impl Daemon {
                 last_seen_ms: Some(now_ms()),
             });
             self.persist(&id);
-        }
+            sealing
+        };
         // What the person chose on the approving device becomes this device's first switches,
         // before the core starts the profile here (decision 1.8 A)
         if let Some(t) = &takes {
@@ -1770,6 +1832,8 @@ impl Daemon {
             prof.switches.take(t);
             self.save_profile(&prof);
         }
+        Self::sealed_written(sealing).await.map_err(|e| anyhow!("{}", e.message))?;
+        self.flushed().await;
         *self.enrolling.lock().unwrap() = Enrolling::Idle;
         if person_sk.is_some() {
             self.emit_keys();
@@ -1795,14 +1859,19 @@ impl Daemon {
             let Some(list) = &id.list else { return json!({"devices": []}) };
             (id.me(), list.view(), id.known.clone(), id.kinds.clone())
         };
-        let peers = self.peers.lock().unwrap();
-        let seen = self.last_seen.lock().unwrap();
+        // What is needed of each session, copied out so `peers` is let go before the forwarding
+        // layer's lock and the connection's path state are read
+        let online: HashMap<String, (u64, Option<f64>, Connection)> = {
+            let peers = self.peers.lock().unwrap();
+            peers.iter().map(|(dev, p)| (dev.clone(), (p.since_ms, p.rtt_ms, p.conn.clone()))).collect()
+        };
+        let seen = self.last_seen.lock().unwrap().clone();
         let devices: Vec<Value> = view
             .devices
             .values()
             .filter(|d| d.revoked.is_none() && Some(&d.device) != me.as_ref())
             .map(|d| {
-                let p = peers.get(&d.device);
+                let p = online.get(&d.device);
                 let k = known.get(&d.device);
                 // What the device's core reported with the heartbeat, while the device is on
                 let st = p.map(|_| self.fwd.peer_status(&d.device)).unwrap_or_default();
@@ -1814,11 +1883,11 @@ impl Daemon {
                     "device": d.device,
                     "name": d.name,
                     "online": p.is_some(),
-                    "sinceMs": p.map(|p| p.since_ms),
+                    "sinceMs": p.map(|(since, _, _)| *since),
                     "lastSeenMs": if p.is_some() { Some(now_ms()) } else { seen.get(&d.device).copied().or(k.and_then(|k| k.last_seen_ms)) },
-                    "rttMs": p.and_then(|p| p.rtt_ms),
+                    "rttMs": p.and_then(|(_, rtt, _)| *rtt),
                     // How the device is reached now: through a relay is slow (plan §7.6d)
-                    "via": p.map(|p| if self.relayed(&p.conn) { "relay" } else { "direct" }),
+                    "via": p.map(|(_, _, conn)| if self.relayed(conn) { "relay" } else { "direct" }),
                     "addrs": k.map(|k| k.addrs.clone()).unwrap_or_default(),
                 })
             })
@@ -1836,15 +1905,17 @@ impl Daemon {
     async fn ping(&self, p: PingParams) -> RpcResult {
         let n = self.ping_n.fetch_add(1, Ordering::Relaxed) + (1 << 40);
         let (tx, rx) = oneshot::channel();
-        let window = {
+        let conn = {
             let mut peers = self.peers.lock().unwrap();
             let peer = peers
                 .get_mut(&p.device)
                 .ok_or_else(|| RpcError::app("device-offline", "the device is not connected"))?;
             peer.inflight.insert(n, (Instant::now(), Some(tx)));
             peer.send(Out::Frame(Ctl::Ping { n }));
-            self.offline_window(self.relayed(&peer.conn))
+            peer.conn.clone()
         };
+        // The connection's path state is read with `peers` let go, as in `presence_list`
+        let window = self.offline_window(self.relayed(&conn));
         match tokio::time::timeout(window, rx).await {
             Ok(Ok(rtt)) => Ok(json!({"rttMs": rtt})),
             _ => Err(RpcError::app("device-offline", "the device did not answer")),
@@ -2506,6 +2577,9 @@ impl Daemon {
             other => other?,
         };
         if let Some(c) = changed {
+            // This device's own ops are stored before any peer sees them: one lost in a crash after
+            // it left would be signed again with the same seq, a fork its peers refuse
+            self.flushed().await;
             self.project_changed(&c);
             self.sync.local_change(self, &c);
         }
@@ -2594,9 +2668,12 @@ impl Daemon {
         let id = p.project.trim().to_ascii_lowercase();
         let lock = self.sync.round_lock(&id);
         let _round = lock.lock().await;
-        let answer = self.projects.lock().unwrap().leave(&me, &id)?;
+        let (answer, removed) = self.projects.lock().unwrap().leave(&me, &id)?;
         self.sync.forget(&id);
         self.sync.live.recheck(self);
+        removed.done().await.map_err(|e| {
+            RpcError::app("bad-state", format!("the project's files were not removed: {e:#}"))
+        })?;
         Ok(answer)
     }
 
@@ -2682,7 +2759,7 @@ impl Daemon {
     // ---- profile --------------------------------------------------------------------------
 
     fn save_profile(&self, p: &Profile) {
-        if let Err(e) = self.store.save_json(PROFILE_FILE, &p.to_file()) {
+        if let Err(e) = self.store.save_json(PROFILE_FILE, p.to_file()) {
             log!("could not save the profile: {e:#}");
         }
     }
@@ -2876,8 +2953,11 @@ impl Daemon {
         if let Some(ep) = self.endpoint.get() {
             let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
         }
-        let id = self.id.lock().unwrap();
-        self.persist(&id);
+        {
+            let id = self.id.lock().unwrap();
+            self.persist(&id);
+        }
+        self.flushed().await;
     }
 }
 
@@ -3046,6 +3126,77 @@ struct ConfirmParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The freeze of 2026-12-22: `state.json` was fsynced under `id`, so one slow write parked the
+    /// runtime's workers and every RPC timed out. Here the writer stays inside a write until the
+    /// test lets it go, and the reads still answer at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_write_stuck_on_a_slow_disk_holds_up_no_status_or_presence() {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-slow-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<PathBuf>();
+        let started_tx = Mutex::new(started_tx);
+        let release = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let gate = release.clone();
+        let mut cfg = Config::new(dir.clone());
+        cfg.relay = RelayChoice::Off;
+        cfg.binds = vec!["127.0.0.1:0".parse().unwrap()];
+        let writes = AtomicU64::new(0);
+        cfg.write_hook = Some(WriteHook(Arc::new(move |p: &std::path::Path| {
+            // The first write is the slow one; the rest queue behind it
+            if writes.fetch_add(1, Ordering::SeqCst) > 0 {
+                return;
+            }
+            let _ = started_tx.lock().unwrap().send(p.to_path_buf());
+            let (open, cv) = &*gate;
+            // Bounded, so a daemon that waits for the disk under a lock fails the test, not hangs it
+            let held = open.lock().unwrap();
+            let _ = cv.wait_timeout_while(held, Duration::from_secs(5), |open| !*open).unwrap();
+        })));
+        let d = Daemon::new(cfg).unwrap();
+        let d2 = d.clone();
+        let create = tokio::spawn(async move {
+            d2.call("identity.createPerson", json!({"personName": "Jose", "deviceName": "A"})).await
+        });
+        let first = tokio::task::spawn_blocking(move || started_rx.recv_timeout(Duration::from_secs(30)))
+            .await
+            .unwrap()
+            .expect("the writer started a write");
+        assert!(first.ends_with(personkey::FILE), "{}", first.display());
+
+        // Each read answers well within the bound while the write is stuck. Measured, not timed
+        // out: a worker blocked on a lock could not run a timer either
+        let bound = Duration::from_secs(1);
+        let t0 = Instant::now();
+        for _ in 0..20 {
+            let status = d.call("identity.status", json!({})).await.unwrap();
+            assert_eq!(status["state"], json!("enrolled"));
+            d.call("presence.list", json!({})).await.unwrap();
+            d.call("devices.list", json!({})).await.unwrap();
+        }
+        // More snapshots queue behind it and return at once: the newest is written
+        for port in 1..=50 {
+            let mut id = d.id.lock().unwrap();
+            id.port = Some(port);
+            d.persist(&id);
+        }
+        let took = t0.elapsed();
+        assert!(took < bound, "the reads took {took:?} while a write was in progress");
+        // The call that stored the person key answers only once its file is on disk
+        assert!(!create.is_finished(), "identity.createPerson waits for the sealed person key");
+        {
+            let (open, cv) = &*release;
+            *open.lock().unwrap() = true;
+            cv.notify_all();
+        }
+        create.await.unwrap().unwrap();
+        d.shutdown().await;
+        assert!(dir.join(personkey::FILE).exists());
+        let stored = Store::open(&dir).unwrap().load().unwrap();
+        assert!(stored.person.is_some());
+        assert!(stored.cert.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn any_data_from_a_device_keeps_it_online_and_a_relay_path_waits_at_least_15_s() {

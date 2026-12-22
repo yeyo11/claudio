@@ -595,10 +595,16 @@ async fn session(
         }
     }
     let wconn = conn.clone();
+    let wd = d.clone();
     let writer = tokio::spawn(async move {
         while let Some(out) = rx.recv().await {
             match out {
                 Out::Frame(f) => {
+                    // Ops leave this device only once they are stored here (the writer thread may
+                    // still hold this device's newest ones): see `Daemon::flushed`
+                    if matches!(f, Frame::Ops { .. }) {
+                        wd.flushed().await;
+                    }
                     if write_frame(&mut send, &f).await.is_err() {
                         break;
                     }
