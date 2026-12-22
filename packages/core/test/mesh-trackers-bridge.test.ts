@@ -340,6 +340,18 @@ test('one device syncs the tracker: its import reaches the other member, and the
   }, both);
   assert.equal(owner.by.chat, null, "the record is the device's own, not an agent's");
   assert.deepEqual((await jose.bridge.view('p1')).owners.map((o) => [o.tracker, o.me, o.personName, o.deviceName]), [['youtrack', true, 'Jose', 'desk']]);
+  // A record whose clock is no time a Date holds is still shown
+  const written = owner.atMs;
+  const sinceIs = async (since: string) => {
+    hub.changed();
+    // The change is told on a later turn, so the read it brings is waited for
+    for (let i = 0; i < 100 && (await jose.bridge.view('p1')).owners[0]?.since !== since; i += 1) await new Promise((done) => setTimeout(done, 20));
+    assert.equal((await jose.bridge.view('p1')).owners[0]?.since, since);
+  };
+  owner.atMs = 9e15;
+  await sinceIs('1970-01-01T00:00:00.000Z');
+  owner.atMs = written;
+  await sinceIs(new Date(written).toISOString());
 
   // ---- Ana configures it too: the sync stays Jose's, and she cannot import
   ana.configured = true;

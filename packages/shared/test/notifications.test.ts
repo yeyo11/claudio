@@ -334,3 +334,34 @@ test('the daily spend cap raises two limit drafts, the second a high one', () =>
   assert.equal(exhausted.title, 'Daily spend cap reached: automatic work waits until 00:00');
   assert.notEqual(exhausted.key, warn.key);
 });
+
+test('the channel rings only for a reply in the own thread or a mention, never for an own post or a reaction, and opens the post in the Canal tab', () => {
+  const channel = (kind: 'post' | 'reply' | 'reaction', repliesToMyThread: boolean, mentionsMe: boolean): ClaudioEvent => ({
+    type: 'mesh.channel', ...base('c'), projectId: 'p 1', meshProject: 'mp', kind, op: 'op-1', root: 'r1', from: { person: 'a'.repeat(64), name: 'Ana', chat: null }, repliesToMyThread, mentionsMe, excerpt: 'Done with the API.',
+  });
+  const reply = only(notificationsFor(channel('reply', true, false)));
+  assert.equal(reply.kind, 'message');
+  assert.equal(reply.priority, 'normal');
+  assert.equal(reply.title, 'Ana replied in a thread of yours');
+  assert.equal(reply.body, 'Done with the API.');
+  assert.equal(reply.href, '/?project=p%201&view=channel&post=op-1');
+  assert.equal(reply.key, 'mesh-channel:op-1');
+  const mention = only(notificationsFor(channel('post', false, true)));
+  assert.equal(mention.priority, 'high');
+  assert.equal(mention.title, 'Ana mentioned you in the channel');
+  // A post nobody addressed to this person only moves the tab's count; what they wrote themselves has both flags down
+  assert.deepEqual(notificationsFor(channel('post', false, false)), []);
+  assert.deepEqual(notificationsFor(channel('reply', false, false)), []);
+  assert.deepEqual(notificationsFor(channel('reaction', true, true)), []);
+});
+
+test('a member past the ring limit rings once for all that follows, and then only refreshes the screens', () => {
+  const from = { person: 'a'.repeat(64), name: 'Ana' };
+  const message = (bell: 'summary' | 'none'): ClaudioEvent => ({ type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-1', from, agent: null, bell, excerpt: 'one more' });
+  const mention = (bell: 'summary' | 'none'): ClaudioEvent => ({ type: 'mesh.channel', ...base('c'), projectId: 'p1', meshProject: 'mp', kind: 'post', op: 'op-1', root: 'op-1', from: { ...from, chat: null }, repliesToMyThread: false, mentionsMe: true, bell, excerpt: 'one more' });
+  const many = only(notificationsFor(message('summary')));
+  assert.deepEqual([many.title, many.body], ['Ana is sending you many messages', '']);
+  const channel = only(notificationsFor(mention('summary')));
+  assert.deepEqual([channel.title, channel.body], ['Ana is writing a lot in the channel', '']);
+  assert.deepEqual([...notificationsFor(message('none')), ...notificationsFor(mention('none'))], []);
+});

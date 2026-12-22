@@ -126,7 +126,7 @@ import { MeshHost } from './mesh-host.ts';
 import { SharedProjects } from './shared-projects.ts';
 import { SharedMemory } from './shared-memory.ts';
 import { IntakeService } from './intake.ts';
-import { forYou, snoozeForYou, unsnoozeForYou } from './for-you.ts';
+import { forYou, mentionNames, snoozeForYou, unsnoozeForYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
 import { chatWakeHost } from './coordination/index.ts';
 import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
@@ -436,7 +436,7 @@ export { WorkItemError, type SharedItemSnapshot, type SharedItemsPolicy, type Wo
 export { SharedMemory, type SharedMemoryOptions } from './shared-memory.ts';
 export { DEFAULT_APPROVAL_RULE, DEFAULT_INTAKE_POLICY, SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects, type SharedProjectRead, type SharedProjectsOptions } from './shared-projects.ts';
 export { IntakeService, isAssigned, type IntakeArrival, type IntakeOutcome, type IntakeServiceOptions } from './intake.ts';
-export { FOR_YOU_PAGE, FOR_YOU_PAGE_MAX, forYou, type ForYouOptions } from './for-you.ts';
+export { FOR_YOU_PAGE, FOR_YOU_PAGE_MAX, forYou, mentionNames, mentionPattern, type ForYouOptions } from './for-you.ts';
 export { MeshTrackerSync, type MeshTrackersOptions } from './trackers/mesh-bridge.ts';
 export { isTrackerSyncPost, OWNER_RENEW_MS, OWNER_STALE_MS, TRACKER_SYNC_MARK } from './trackers/mesh-sync.ts';
 export { MESH_WAKE_FILE, MeshCoordination, parseWakePolicy, type CoordinationChats, type MeshCoordinationOptions } from './mesh-coordination.ts';
@@ -3812,10 +3812,7 @@ export class Core {
         projectName: (projectId) => this.projectStore.get(projectId)?.name ?? null,
         isShared: (projectId) => this.sharedProjects.isShared(projectId),
         person: () => this.mesh.status.identity?.person ?? null,
-        names: () => {
-          const name = this.mesh.status.identity?.personName?.trim() ?? '';
-          return name ? [name, name.split(/\s+/)[0] ?? name] : [];
-        },
+        names: () => mentionNames(this.mesh.status.identity?.personName),
         approvals: () => this.journal.awaitingApproval(),
         messages: () => this.meshCoordination.forYouMessages(),
       },

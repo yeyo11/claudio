@@ -181,6 +181,7 @@ test("a chat's token acts in the mesh for its own chat only, with a code of its 
       ['GET', 'mesh/inbox', undefined],
       ['POST', 'mesh/messages', { to: PERSON, text: 'hi' }],
       ['POST', 'mesh/posts', { text: 'hi' }],
+      ['GET', 'mesh/channel', undefined],
     ] as const) {
       const sibling = await inject(method, `/api/chats/chat-8/${path}`, body, as);
       assert.equal(sibling.statusCode, 403, `${method} ${path}`);

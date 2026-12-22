@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { MeshClaimTarget } from '@claudio/shared';
+import { CHANNEL_MARK, channelEnvelope } from '../src/coordination/channel.ts';
 import { CLAIM_TTL_MS, ClaimTable, MAX_CLAIMS_PER_PERSON } from '../src/coordination/claims.ts';
 import type { WakeChatView, WakeHost } from '../src/coordination/wake.ts';
 import { COORDINATION_VERSION, type ClaimMessage } from '../src/coordination/transport.ts';
@@ -77,6 +80,9 @@ function rig() {
   const events: ClaudioEventInput[] = [];
   const appended: Array<{ projectId: string; ops: unknown[] }> = [];
   const live = new Set<string>();
+  let written = 0;
+  /** A new op id for every op the rig's daemon writes: e…e1, e…e2 */
+  const nextOp = (fill: string) => (written += 1).toString(16).padStart(64, fill);
   const view: WakeChatView = { state: 'idle', permissionMode: 'manual', admission: { room: true }, quota: { account: null, utilization: null, out: false } };
   const wakeHost: WakeHost = {
     view: (chatId) => (chatId in projects ? view : null),
@@ -98,7 +104,7 @@ function rig() {
     person: () => JOSE,
     appendOps: (projectId: string, ops: unknown[]) => {
       appended.push({ projectId, ops });
-      return Promise.resolve([{ type: 'message', op: 'e'.repeat(64) }]);
+      return Promise.resolve(ops.map((o) => ({ type: (o as { type: string }).type, op: nextOp('e') })));
     },
     refresh: () => Promise.resolve(),
     projectRead: (projectId: string) => {
@@ -118,7 +124,7 @@ function rig() {
       projectService: () => ({
         project: (async (method: string, params: Record<string, unknown>) => {
           calls.push({ method, params });
-          return method === 'project.append' ? { ops: [{ type: 'message', op: 'f'.repeat(64) }], hash: 'h' } : { devices: [], live: [{ device: 'da', person: ANA, name: 'Ana-PC' }] };
+          return method === 'project.append' ? { ops: [{ type: 'message', op: nextOp('f') }], hash: 'h' } : { devices: [], live: [{ device: 'da', person: ANA, name: 'Ana-PC' }] };
         }) as never,
       }),
       devices: () => Promise.resolve({ person: JOSE, personName: 'Jose', devices: [] }),
@@ -140,8 +146,8 @@ function rig() {
     emit: (event) => void events.push(event),
   });
   coordination.start();
-  const read = (messages: MeshProjectMessage[] = [], anaRole: MeshProjectMember['role'] = 'member', channel: MeshProjectPost[] = []) => {
-    last = { state: state(messages, channel), members: members(anaRole) };
+  const read = (messages: MeshProjectMessage[] = [], anaRole: MeshProjectMember['role'] = 'member', channel: MeshProjectPost[] = [], patch: Partial<MeshProjectState> = {}) => {
+    last = { state: { ...state(messages, channel), ...patch }, members: members(anaRole) };
     for (const reader of readers) reader({ projectId: 'local-1', meshProject: P, state: last.state, members: last.members });
   };
   const signal = (person: string, device: string, payload: unknown) => {
@@ -268,31 +274,213 @@ test('a change to the live claims is told once per project as `live`; a renewal 
   }
 });
 
-test('the channel lists its posts newest first, pages, and leaves the tracker-sync posts out unless asked', async () => {
+const CT = Date.parse('2026-12-19T10:00:00Z');
+function cpost(op: string, atMs: number, text: string, by: { person: string; device: string; chat: string | null } = { person: ANA, device: 'da', chat: null }): MeshProjectPost {
+  return { op: op.repeat(64), by, atMs, text };
+}
+const JOSE_BY = { person: JOSE, device: 'dj', chat: null };
+
+test('the channel lists its threads and events newest first, filters and pages, and leaves envelopes and tracker records out', async () => {
   const r = rig();
   try {
-    const T = Date.parse('2026-12-19T10:00:00Z');
-    const post = (op: string, atMs: number, text: string, chat: string | null = null): MeshProjectPost => ({ op: op.repeat(64), by: { person: ANA, device: 'da', chat }, atMs, text });
-    r.read([], 'member', [post('1', T, 'hello'), post('2', T + 1, `${TRACKER_SYNC_MARK}\n{}`), post('3', T + 2, 'second', 'c-ana')]);
+    const doneItem = { id: 'd'.repeat(64), rank: 'a', fields: { title: 'Translate', status: 'done' }, createdBy: JOSE_BY, createdMs: CT, updatedMs: CT + 5, conflicts: [], comments: [], claims: [] };
+    r.read(
+      [],
+      'member',
+      [
+        cpost('1', CT, 'hello'),
+        cpost('2', CT + 1, `${TRACKER_SYNC_MARK}\n{}`),
+        cpost('3', CT + 2, 'second', { person: ANA, device: 'da', chat: 'c-ana' }),
+        cpost('4', CT + 3, channelEnvelope({ kind: 'reply', to: '1'.repeat(64), text: 'a reply' }), JOSE_BY),
+        cpost('5', CT + 4, channelEnvelope({ kind: 'react', to: '1'.repeat(64), emoji: '👍', on: true }), JOSE_BY),
+        cpost('6', CT + 6, `${CHANNEL_MARK}\n{"kind":"reply","to":"${'1'.repeat(64)}","text":"x","by":"${JOSE}"}`),
+      ],
+      { items: [doneItem] },
+    );
     const first = await r.coordination.channel('local-1');
-    assert.deepEqual(first.posts.map((p) => [p.text, p.by.personName, p.by.deviceName, p.by.chat, p.trackerSync]), [
-      ['second', 'Ana', 'Ana-PC', 'c-ana', false],
-      ['hello', 'Ana', 'Ana-PC', null, false],
-    ]);
-    assert.equal(first.nextCursor, null);
-    assert.equal(first.posts[1]?.at, new Date(T).toISOString());
-    const all = await r.coordination.channel('local-1', { trackerSync: 'true' });
-    assert.deepEqual(all.posts.map((p) => p.trackerSync), [false, true, false]);
-    const one = await r.coordination.channel('local-1', { limit: '1' });
-    assert.deepEqual(one.posts.map((p) => p.text), ['second']);
+    assert.deepEqual(
+      first.entries.map((e) => (e.type === 'post' ? [e.type, e.text, e.by.personName, e.by.deviceName, e.by.chat] : [e.type, e.kind])),
+      [
+        ['event', 'done'],
+        ['post', 'second', 'Ana', 'Ana-PC', 'c-ana'],
+        ['post', 'hello', 'Ana', 'Ana-PC', null],
+      ],
+    );
+    const hello = first.entries[2];
+    assert.ok(hello?.type === 'post');
+    assert.deepEqual(hello.replies, { count: 1, lastAt: new Date(CT + 3).toISOString(), people: [{ person: JOSE, name: 'Jose' }], unread: 0 });
+    assert.deepEqual(hello.reactions, [{ emoji: '👍', count: 1, people: [{ person: JOSE, name: 'Jose' }], mine: true }]);
+    assert.equal(hello.at, new Date(CT).toISOString());
+    // The first look marks nothing as new
+    assert.deepEqual([first.unread, first.lastSeen, first.nextCursor], [0, '4'.repeat(64), null]);
+    assert.deepEqual((await r.coordination.channel('local-1', { filter: 'people' })).entries.map((e) => (e.type === 'post' ? e.text : e.kind)), ['done', 'hello']);
+    assert.deepEqual((await r.coordination.channel('local-1', { filter: 'agents' })).entries.map((e) => (e.type === 'post' ? e.text : e.kind)), ['second']);
+    const one = await r.coordination.channel('local-1', { limit: '2' });
+    assert.equal(one.entries.length, 2);
     assert.ok(one.nextCursor);
-    const next = await r.coordination.channel('local-1', { limit: '1', cursor: one.nextCursor });
-    assert.deepEqual(next.posts.map((p) => p.text), ['hello']);
+    const next = await r.coordination.channel('local-1', { limit: '2', cursor: one.nextCursor });
+    assert.deepEqual(next.entries.map((e) => e.type === 'post' && e.text), ['hello']);
     assert.equal(next.nextCursor, null);
-    for (const bad of [{ limit: '0' }, { limit: '201' }, { cursor: 'nope' }, { trackerSync: 'yes' }]) {
+    for (const bad of [{ limit: '0' }, { limit: '201' }, { cursor: 'nope' }, { filter: 'mine' }]) {
       await assert.rejects(r.coordination.channel('local-1', bad), { statusCode: 400 }, JSON.stringify(bad));
     }
     await assert.rejects(r.coordination.channel('local-2'), { statusCode: 404 });
+    // A thread: the root and its replies, whichever of them is named
+    const thread = await r.coordination.thread('local-1', '4'.repeat(64));
+    assert.deepEqual([thread.root.op, thread.replies.map((x) => [x.text, x.root])], ['1'.repeat(64), [['a reply', '1'.repeat(64)]]]);
+    await assert.rejects(r.coordination.thread('local-1', '5'.repeat(64)), { statusCode: 404, reason: 'channel.no-such-post' });
+    await assert.rejects(r.coordination.thread('local-1', 'nope'), { statusCode: 400 });
+  } finally {
+    await r.close();
+  }
+});
+
+test("unread counts others' posts and replies after the read position, which only moves forward", async () => {
+  const r = rig();
+  try {
+    r.read([], 'member', [cpost('1', CT, 'one')]);
+    assert.equal((await r.coordination.channel('local-1')).unread, 0);
+    r.read([], 'member', [
+      cpost('1', CT, 'one'),
+      cpost('2', CT + 1, 'two'),
+      cpost('3', CT + 2, 'mine', JOSE_BY),
+      cpost('4', CT + 3, channelEnvelope({ kind: 'reply', to: '1'.repeat(64), text: 'r' }), { person: JOSE, device: 'dj', chat: 'c-in' }),
+      cpost('5', CT + 4, channelEnvelope({ kind: 'react', to: '1'.repeat(64), emoji: '👀', on: true })),
+    ]);
+    const page = await r.coordination.channel('local-1');
+    assert.equal(page.unread, 2, "Ana's post and Jose's own agent's reply; his own post and Ana's reaction never");
+    assert.deepEqual(page.entries.map((e) => e.type === 'post' && [e.text, e.unread]), [['mine', false], ['two', true], ['one', false]]);
+    assert.deepEqual(await r.coordination.seen('local-1', { op: '2'.repeat(64) }), { lastSeen: '2'.repeat(64), unread: 1 });
+    assert.deepEqual(await r.coordination.seen('local-1', { op: '1'.repeat(64) }), { lastSeen: '2'.repeat(64), unread: 1 }, 'never back');
+    assert.deepEqual(await r.coordination.seen('local-1', { op: '4'.repeat(64) }), { lastSeen: '4'.repeat(64), unread: 0 });
+    await assert.rejects(r.coordination.seen('local-1', { op: '5'.repeat(64) }), { statusCode: 404, reason: 'channel.no-such-post' });
+    await assert.rejects(r.coordination.seen('local-1', { op: '4'.repeat(64), other: 1 }), { statusCode: 400 });
+  } finally {
+    await r.close();
+  }
+});
+
+test('the person writes posts, replies to the root of what they name, and reactions only when they change', async () => {
+  const r = rig();
+  try {
+    const root = '1'.repeat(64);
+    r.read([], 'member', [cpost('1', CT, 'one'), cpost('2', CT + 1, channelEnvelope({ kind: 'reply', to: root, text: 'r' }))]);
+    const posted = await r.coordination.postAsPerson('local-1', { text: 'hello all' });
+    assert.equal(posted.replyTo, null);
+    const replied = await r.coordination.postAsPerson('local-1', { text: 'yes', replyTo: '2'.repeat(64) });
+    assert.equal(replied.replyTo, root, "a reply's thread is its root's");
+    assert.deepEqual(r.appended.map((a) => a.ops), [[{ type: 'post', text: 'hello all' }], [{ type: 'post', text: channelEnvelope({ kind: 'reply', to: root, text: 'yes' }) }]]);
+    await assert.rejects(r.coordination.postAsPerson('local-1', { text: 'claudio:channel/v1\n{}' }), { statusCode: 400, reason: 'channel.reserved-text' });
+    await assert.rejects(r.coordination.postAsPerson('local-1', { text: 'x', replyTo: '9'.repeat(64) }), { statusCode: 404, reason: 'channel.no-such-post' });
+    await assert.rejects(r.coordination.postAsPerson('local-1', { text: 'x', to: ANA }), { statusCode: 400 });
+    await assert.rejects(r.coordination.postAsPerson('local-1', { text: '€'.repeat(22_000), replyTo: root }), { statusCode: 400 }, 'the envelope would pass 64 KiB');
+    const reacted = await r.coordination.react('local-1', root, { emoji: '👍', on: true });
+    assert.ok(reacted.op);
+    assert.deepEqual(reacted.reactions, [{ emoji: '👍', count: 1, people: [{ person: JOSE, name: 'Jose' }], mine: true }]);
+    assert.deepEqual(r.appended[2]?.ops, [{ type: 'post', text: channelEnvelope({ kind: 'react', to: root, emoji: '👍', on: true }) }]);
+    // Once the read holds it, asking again writes nothing
+    r.read([], 'member', [cpost('1', CT, 'one'), cpost('7', CT + 2, channelEnvelope({ kind: 'react', to: root, emoji: '👍', on: true }), JOSE_BY)]);
+    assert.deepEqual(await r.coordination.react('local-1', root, { emoji: '👍', on: true }), { op: null, reactions: reacted.reactions });
+    assert.equal(r.appended.length, 3);
+    const cleared = await r.coordination.react('local-1', root, { emoji: '👍', on: false });
+    assert.deepEqual(cleared.reactions, []);
+    await assert.rejects(r.coordination.react('local-1', root, { emoji: 'yes', on: true }), { statusCode: 400, reason: 'channel.bad-emoji' });
+    await assert.rejects(r.coordination.react('local-1', root, { emoji: '👍', on: 'yes' }), { statusCode: 400 });
+    await assert.rejects(r.coordination.react('local-1', '9'.repeat(64), { emoji: '👍', on: true }), { statusCode: 404, reason: 'channel.no-such-post' });
+    await assert.rejects(r.coordination.postAsPerson('local-2', { text: 'x' }), { statusCode: 404, reason: 'not-shared' });
+  } finally {
+    await r.close();
+  }
+});
+
+test('every channel write is a plain post op the 0.23 daemon already takes, so a member on an older Claudio is never blocked', async () => {
+  const r = rig();
+  try {
+    const root = '1'.repeat(64);
+    r.read([], 'member', [cpost('1', CT, 'one')]);
+    await r.coordination.postAsPerson('local-1', { text: 'hello all' });
+    await r.coordination.postAsPerson('local-1', { text: 'a reply', replyTo: root });
+    await r.coordination.react('local-1', root, { emoji: '👍', on: true });
+    await r.coordination.post('c-in', { text: 'an agent post' });
+    await r.coordination.post('c-in', { text: 'an agent reply', replyTo: root });
+    // The person's writes go through the coordination's own append, an agent's through the project call
+    const written = [...r.appended.map((a) => a.ops), ...r.calls.filter((c) => c.method === 'project.append').map((c) => c.params.ops as unknown[])];
+    assert.equal(written.length, 5);
+    for (const group of written) {
+      const ops = group as Array<Record<string, unknown>>;
+      // One op, of the one kind with a single text field, and under the daemon's 64 KiB limit for it
+      assert.equal(ops.length, 1);
+      assert.deepEqual(Object.keys(ops[0] ?? {}).sort(), ['text', 'type']);
+      assert.equal(ops[0]?.type, 'post');
+      const text = ops[0]?.text;
+      assert.equal(typeof text, 'string');
+      assert.ok(Buffer.byteLength(String(text)) <= 64 * 1024);
+    }
+    // The daemon's own `post` op has no field but the text, and nothing of the channel added a kind
+    const daemon = readFileSync(fileURLToPath(new URL('../../../crates/claudio-mesh/src/project/op.rs', import.meta.url)), 'utf8');
+    assert.match(daemon, /Post \{\s*text: String,\s*\}/);
+    assert.equal(/\bChannel|\bReact|\bReply/.test(daemon.slice(0, daemon.indexOf('#[cfg(test)]'))), false, 'no op kind for the channel');
+  } finally {
+    await r.close();
+  }
+});
+
+test("a chat posts and replies as itself, never text with Claudio's mark, and at most 30 times an hour", async () => {
+  const r = rig();
+  try {
+    const root = '1'.repeat(64);
+    r.read([], 'member', [cpost('1', CT, 'one')]);
+    const replied = await r.coordination.post('c-in', { text: 'on it', replyTo: root });
+    assert.equal(replied.replyTo, root);
+    const append = r.calls.filter((c) => c.method === 'project.append');
+    assert.deepEqual(append[0]?.params, { project: P, ops: [{ type: 'post', text: channelEnvelope({ kind: 'reply', to: root, text: 'on it' }) }], chat: 'c-in' });
+    await assert.rejects(r.coordination.post('c-in', { text: 'claudio:tracker-sync/v1\n{}' }), { statusCode: 400, reason: 'channel.reserved-text' });
+    await assert.rejects(r.coordination.post('c-in', { text: 'x', replyTo: '9'.repeat(64) }), { statusCode: 404, reason: 'channel.no-such-post' });
+    // Posts the log already holds count, this device's and this chat's only
+    const now = Date.now();
+    const earlier = Array.from({ length: 20 }, (_, i): MeshProjectPost => ({ op: (0x100 + i).toString(16).padStart(64, 'a'), by: { person: JOSE, device: 'dj', chat: 'c-in' }, atMs: now - 1000 - i, text: `p${String(i)}` }));
+    r.read([], 'member', [cpost('1', CT, 'one'), ...earlier, cpost('2', now - 10, 'other chat', { person: JOSE, device: 'dj', chat: 'c-other' }), cpost('3', now - 2 * 60 * 60_000, 'old', { person: JOSE, device: 'dj', chat: 'c-in' })]);
+    for (let i = 0; i < 9; i += 1) await r.coordination.post('c-in', { text: `post ${String(i)}` });
+    await assert.rejects(r.coordination.post('c-in', { text: 'one too many' }), { statusCode: 429, reason: 'channel.too-many' });
+    // The view the agent reads: the newest threads, each with its last replies
+    const view = await r.coordination.chatChannel('c-in', { limit: '2' });
+    assert.equal(view.projectId, 'local-1');
+    assert.equal(view.threads.length, 2);
+    assert.equal(view.more, true);
+    await assert.rejects(r.coordination.chatChannel('c-other'), { statusCode: 409, reason: 'not-shared' });
+    await assert.rejects(r.coordination.chatChannel('c-in', { limit: '51' }), { statusCode: 400 });
+  } finally {
+    await r.close();
+  }
+});
+
+test('a post or a reply that arrives after the first read is told as mesh.channel, ringing for a reply in my thread or a mention', async () => {
+  const r = rig();
+  try {
+    const mine = cpost('1', CT, 'who takes SCR-2?', JOSE_BY);
+    r.read([], 'member', [mine, cpost('2', CT + 1, 'already here @Jose')]);
+    assert.equal(r.events.filter((e) => e.type === 'mesh.channel').length, 0, 'what the log held when Claudio started rings nothing');
+    r.read([], 'member', [
+      mine,
+      cpost('2', CT + 1, 'already here @Jose'),
+      cpost('3', CT + 2, channelEnvelope({ kind: 'reply', to: mine.op, text: 'I do' })),
+      cpost('4', CT + 3, `@jose look at ${'x'.repeat(400)}`, { person: ANA, device: 'da', chat: 'c-ana' }),
+      cpost('5', CT + 4, 'my own @Jose', JOSE_BY),
+      cpost('6', CT + 5, channelEnvelope({ kind: 'react', to: mine.op, emoji: '👍', on: true })),
+      cpost('7', CT + 6, channelEnvelope({ kind: 'react', to: mine.op, emoji: '🎉', on: true })),
+    ]);
+    const told = r.events.flatMap((e) => (e.type === 'mesh.channel' ? [e] : []));
+    assert.deepEqual(
+      told.map((e) => [e.kind, e.op[0], e.root[0], e.from.name, e.from.chat, e.repliesToMyThread, e.mentionsMe, e.excerpt.length]),
+      [
+        ['reply', '3', '1', 'Ana', null, true, false, 4],
+        ['post', '4', '4', 'Ana', 'c-ana', false, true, 280],
+        ['post', '5', '5', 'Jose', null, false, false, 12],
+        ['reaction', '7', '1', 'Ana', null, false, false, 0],
+      ],
+    );
+    r.read([], 'member', [mine, cpost('3', CT + 2, channelEnvelope({ kind: 'reply', to: mine.op, text: 'I do' }))]);
+    assert.equal(r.events.filter((e) => e.type === 'mesh.channel').length, 4, 'each is told once');
   } finally {
     await r.close();
   }
@@ -497,6 +685,96 @@ test('this device says its open chats of each shared project to its members, and
       assert.equal(list.project, P);
       assert.deepEqual(list.chats.map((c) => c.chat), ['c-in']);
     }
+  } finally {
+    await r.close();
+  }
+});
+
+test('a burst of posts tells the screens once, and one that rings does so ten times and then once for the rest', async () => {
+  const r = rig();
+  try {
+    r.read();
+    const op = (n: number) => n.toString(16).padStart(64, '0');
+    const posts = (from: number, count: number, text: string): MeshProjectPost[] => Array.from({ length: count }, (_, i) => ({ ...cpost('0', CT + from + i, text), op: op(from + i) }));
+    const quiet = posts(1, 500, 'nothing for you');
+    r.read([], 'member', quiet);
+    const told = () => r.events.flatMap((e) => (e.type === 'mesh.channel' ? [e] : []));
+    assert.deepEqual(told().map((e) => [e.op, e.bell]), [[op(500), undefined]], 'one event, the newest');
+    r.events.length = 0;
+    r.read([], 'member', [...quiet, ...posts(501, 50, 'hey @Jose')]);
+    assert.deepEqual(told().map((e) => e.bell), [...Array.from({ length: 10 }, () => undefined), 'summary', 'none'], 'ten rings, a summary, and one refresh for what is left');
+    r.events.length = 0;
+    r.read([], 'member', [...quiet, ...posts(501, 51, 'hey @Jose')]);
+    assert.deepEqual(told().map((e) => [e.op, e.bell]), [[op(551), 'none']], 'a later one still refreshes the screens');
+  } finally {
+    await r.close();
+  }
+});
+
+test('messages to this person ring by the same limit, and one with an impossible clock breaks no list', async () => {
+  const r = rig();
+  try {
+    r.read();
+    const sent = Array.from({ length: 30 }, (_, i): MeshProjectMessage => ({ ...message('0', ''), op: (i + 1).toString(16).padStart(64, '0'), toChat: null, atMs: i === 29 ? 9e15 : CT + i }));
+    r.read(sent);
+    const bells = r.events.flatMap((e) => (e.type === 'mesh.message' ? [e.bell] : []));
+    assert.deepEqual(bells, [...Array.from({ length: 10 }, () => undefined), 'summary', 'none']);
+    assert.equal((await r.coordination.messages('local-1')).messages.length, 30);
+    assert.equal(r.coordination.forYouMessages().some((m) => m.message.at.startsWith('1970')), true);
+  } finally {
+    await r.close();
+  }
+});
+
+test('a thread gives its newest 200 replies with the count of all, and an agent its last 20, each saying how many are left out', async () => {
+  const r = rig();
+  try {
+    const root = cpost('f', CT, 'root');
+    const replies = Array.from({ length: 250 }, (_, i): MeshProjectPost => ({ ...cpost('0', CT + 1 + i, channelEnvelope({ kind: 'reply', to: root.op, text: String(i) })), op: (i + 1).toString(16).padStart(64, '0') }));
+    r.read([], 'member', [root, ...replies]);
+    const thread = await r.coordination.thread('local-1', root.op);
+    assert.deepEqual([thread.replies.length, thread.omitted, thread.root.replies.count, thread.replies[0]?.text, thread.replies.at(-1)?.text], [200, 50, 250, '50', '249']);
+    const forAgent = (await r.coordination.chatChannel('c-in')).threads[0];
+    assert.deepEqual([forAgent?.replies.length, forAgent?.omitted], [20, 230]);
+    r.read([], 'member', [root, ...replies.slice(0, 2)]);
+    assert.equal('omitted' in (await r.coordination.thread('local-1', root.op)), false, 'absent when none is left out');
+  } finally {
+    await r.close();
+  }
+});
+
+test('what was read ahead of this clock is kept with the position, across a restart of the reader', async () => {
+  const r = rig();
+  try {
+    const now = Date.now();
+    const old = cpost('1', now - 1000, 'old');
+    r.read([], 'member', [old]);
+    await r.coordination.channel('local-1');
+    const ahead = cpost('2', now + 500_000, 'dated ahead');
+    r.read([], 'member', [old, ahead]);
+    assert.deepEqual(await r.coordination.seen('local-1', { op: ahead.op }), { lastSeen: ahead.op, unread: 0 });
+    r.read([], 'member', [old, ahead, cpost('3', now + 60_000, 'written after')]);
+    assert.equal((await r.coordination.channel('local-1')).unread, 1);
+  } finally {
+    await r.close();
+  }
+});
+
+test('For you reads a log of 20,000 messages in time that follows its length', async () => {
+  const r = rig();
+  try {
+    const T = Date.now() - 60_000;
+    // Every one waits: the newest answer to Ana is older than all of hers
+    const sent = Array.from({ length: 20_000 }, (_, i): MeshProjectMessage => ({ ...toPerson('0', ANA, JOSE, T + 1 + i), op: (i + 1).toString(16).padStart(64, '0') }));
+    r.read([toPerson('f', JOSE, ANA, T), ...sent]);
+    const start = performance.now();
+    assert.equal(r.coordination.forYouMessages().length, 20_000);
+    const took = performance.now() - start;
+    console.log(`20,000 messages waiting: ${took.toFixed(1)} ms`);
+    assert.ok(took < 1000, `${took.toFixed(1)} ms`);
+    // The last answer, wherever it stands in the log, settles all that came before it and none after
+    r.read([toPerson('f', JOSE, ANA, T + 15_000), toPerson('e', JOSE, ANA, T), ...sent]);
+    assert.equal(r.coordination.forYouMessages().length, 5_001);
   } finally {
     await r.close();
   }

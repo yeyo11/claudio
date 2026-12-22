@@ -91,6 +91,9 @@ const EVENTS: ClaudioEvent[] = [
   // A member wrote to the person, and an agent of theirs did
   { type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-1', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: null, excerpt: 'Can you look?' },
   { type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-2', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: 'backend', excerpt: 'Done.' },
+  // A channel reply in a thread of the person's, and a post that names them
+  { type: 'mesh.channel', ...base('c'), projectId: 'p1', meshProject: 'mp', kind: 'reply', op: 'op-1', root: 'r1', from: { person: 'a'.repeat(64), name: 'Ana', chat: null }, repliesToMyThread: true, mentionsMe: false, excerpt: 'Done with the API.' },
+  { type: 'mesh.channel', ...base('c'), projectId: 'p1', meshProject: 'mp', kind: 'post', op: 'op-2', root: 'r1', from: { person: 'a'.repeat(64), name: 'Ana', chat: null }, repliesToMyThread: false, mentionsMe: true, excerpt: 'Done with the API.' },
 ];
 
 for (const [index, event] of EVENTS.entries()) {

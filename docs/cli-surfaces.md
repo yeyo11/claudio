@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-19T12:00:00Z
+updated_at: 2026-12-21T12:00:00Z
 tags:
     - cli
     - one-rule
@@ -83,6 +83,7 @@ call the chat's own routes only (`ownChat`), so a chat reads and acts for itself
 | --- | --- | --- |
 | `mesh_claims` | yes (read) | `GET /chats/:id/mesh/claims` |
 | `mesh_inbox` | yes (read) | `GET /chats/:id/mesh/inbox` |
+| `mesh_channel` | yes (read) | `GET /chats/:id/mesh/channel` |
 | `mesh_presence` | yes (read) | `GET /chats/:id/mesh/presence` |
 | `mesh_claim` | no: a permission prompt per call | `POST /chats/:id/mesh/claims` |
 | `mesh_release` | no | `POST /chats/:id/mesh/claims/release` |

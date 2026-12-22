@@ -1,4 +1,4 @@
-import type { RemoteAgentEnd } from '@claudio/shared';
+import { escapeUnseen, type RemoteAgentEnd } from '@claudio/shared';
 import { escapeMentions, jsonForPrompt } from '../prompt-data.ts';
 
 /*
@@ -21,23 +21,10 @@ const WARNING =
 /** Longest name of the sender's own choosing that the header repeats */
 const NAME_MAX = 120;
 
-/**
- * What JSON leaves raw but a reader may take for a line break, or that reorders or hides text: line and
- * paragraph separators, controls past U+001F (NEL among them), and format characters (bidi overrides,
- * zero-width and tag characters). Written as JSON escapes, so a sender's name or text cannot start what
- * reads as a new line in Claudio's voice, and still reads back as sent.
- */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-
-/** JSON text with every character {@link UNSEEN} matches written as its `\uXXXX` escape (each half of a pair) */
-function visible(json: string): string {
-  return json.replace(UNSEEN, (c) => Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, '0')}`).join(''));
-}
-
 /** A name the sender chose, as a quoted JSON string on one line, cut, and with no mention the CLI could expand */
 function quoted(value: string | null): string {
   if (value === null || value === '') return '(none)';
-  return visible(escapeMentions(JSON.stringify(value.length > NAME_MAX ? `${value.slice(0, NAME_MAX)}…` : value)));
+  return escapeUnseen(escapeMentions(JSON.stringify(value.length > NAME_MAX ? `${value.slice(0, NAME_MAX)}…` : value)));
 }
 
 /** A fence longer than any run of backticks in the body, so the body cannot close it */
@@ -50,7 +37,7 @@ function fence(body: string): string {
 /** The text a chat is given for a message from another agent */
 export function meshEnvelope(from: RemoteAgentEnd, text: string, sentAt: string): string {
   // Compact JSON is one line: a newline in the sender's text stays an escaped `\n`
-  const body = visible(jsonForPrompt({ text }));
+  const body = escapeUnseen(jsonForPrompt({ text }));
   const marks = fence(body);
   return [
     MESH_MESSAGE_PREFIX,

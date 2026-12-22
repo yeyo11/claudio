@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T22:30:00Z
-updated_at: 2026-12-21T01:00:00Z
+updated_at: 2026-12-21T18:00:00Z
 tags:
     - plan
     - mesh
@@ -31,7 +31,7 @@ holding the tracker sync.
 | # | Severity | Defect | Where (found 2026-12-20) |
 |---|---|---|---|
 | 1 | High | A `mesh_send` to a person with no `toChat` reaches their device (`GET /projects/:id/sharing/messages`) and no screen shows it; the sending agent cannot learn the recipient's chats (`mesh_presence` gives devices only; `mesh_claims` only claim holders) | `packages/core/src/for-you.ts`, `packages/shared/src/notifications.ts`, `packages/core/src/mesh-coordination.ts` (`presenceOf`), `packages/mcp/src/mesh-tools.ts` |
-| 2 | High | Channel posts reach every member and no screen shows them | needs a design round first (owner, 2026-12-20); not in this round's tasks |
+| 2 | High | Channel posts reach every member and no screen shows them | designed on 2026-12-20; **built** on 2026-12-21 as the Canal tab ([project-channel.md](project-channel.md), [mesh-channel.md](../mesh-channel.md)); the run between two people on the two PCs is left before its release |
 | 3 | Medium | The person shows as their Claude account's email local part ("yeyochico", "Y", Ana's "me") instead of their person name, in the assignee menu, avatars, the task panel and the journal | `apps/web/src/pages/tasks/item/hooks.ts` (`usePersonName`), `people.tsx`, `model.ts` |
 | 4 | Medium | The approval rule can be saved and signed with more required approvals than people who may approve; the UI only warns | `apps/web/src/pages/home/people/ApprovalRule.tsx`, `packages/core/src/shared-projects.ts` (`setApproval`), the daemon's `approval_of` |
 | 5 | Medium | English text in the Spanish UI: the signature dialog's summaries (from the daemon), and the header of an imported issue's quoted body | `apps/web/src/components/SignatureHost.tsx`, `crates/claudio-mesh/src/daemon.rs` (`project_signature`), `packages/core/src/trackers/import.ts`, `apps/web/src/pages/tasks/item/Description.tsx` |
@@ -60,8 +60,8 @@ merge of the pull request that cites it does ([trackers.md](../trackers.md#statu
   action bar on hover, a sheet on a phone, the "New messages" marker), Linear's project activity (the
   sobriety, task keys as linked chips, the compact filter), GitHub's pull request timeline (one-line
   system events between messages: a claim taken, a decision approved, a tracker sync). Previews first,
-  with the run's real data, in both themes and on a phone. Threads and reactions need new op kinds in
-  the daemon's signed log, so the channel ships **after** 0.23.1, as its own plan.
+  with the run's real data, in both themes and on a phone. The channel ships **after** 0.23.1, as its own plan; it first assumed new op kinds in the daemon's signed
+  log for threads and reactions, and the plan dropped them for envelopes inside `post` (see the plan).
 - Fix everything else in one 0.23.1, through orchestrations on both PCs, then repeat this run with Jose
   and Ana before publishing. The two test instances stay up on Tailscale until then.
 

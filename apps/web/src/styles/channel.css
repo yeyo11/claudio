@@ -1,0 +1,760 @@
+/* ==========================================================================
+   The Canal tab of a shared project (docs/plans/project-channel.md; decisions C1–C5 in
+   docs/design-system/mesh-previews/decisions.md, previews in mesh-previews/channel.html). One stream
+   of posts, replies and one-line events, threads in a side panel, reactions and the box to write.
+   Nothing here is an agent working, so no --live, no loop and no energy border: the box is a chat's
+   without it, since a draft is a person's. The only colour is the accent on what is new or mine.
+   ========================================================================== */
+
+/* The box sits at the bottom of the screen however few messages there are, as the previews draw it:
+   the page fills the window (as the empty team's does) and the stream takes what is left */
+.page:has(> .tab-panel > .ch-layout),
+.page:has(> .tab-panel > .ch-thread-screen) {
+  min-height: 100%;
+}
+
+.page > .tab-panel:has(> .ch-layout),
+.page > .tab-panel:has(> .ch-thread-screen),
+.tab-panel > .ch-layout,
+.tab-panel > .ch-thread-screen {
+  flex: 1 1 auto;
+}
+
+.ch-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.ch-layout.has-thread {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+}
+
+.ch-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ch-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ch-stream {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.ch-older {
+  align-self: center;
+  margin-bottom: 8px;
+}
+
+/* What is scrolled to for the last message. The box sticks over the end of the stream, so the margin,
+   more than the tallest box, takes the page to its very bottom rather than leave that message under it */
+.ch-end {
+  height: 1px;
+  scroll-margin-bottom: 320px;
+}
+
+/* Day separators and the unread marker */
+.ch-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 4px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.ch-day::before,
+.ch-day::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.ch-day-thread {
+  margin: 14px 0 6px;
+}
+
+.ch-day-thread::before {
+  display: none;
+}
+
+.ch-omitted {
+  margin: 0 0 6px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+}
+
+.ch-new {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+  color: var(--accent);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.ch-new::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--accent);
+}
+
+/* A message: its mark, the name and the time on the right; consecutive ones fold into the first */
+.ch-msg {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 12px;
+  margin: 0 -12px;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+}
+
+.ch-msg.cont {
+  padding-top: 1px;
+  padding-bottom: 3px;
+}
+
+.ch-msg.cont .ch-body {
+  grid-column: 2;
+}
+
+.ch-msg:hover,
+.ch-msg:focus-within {
+  background: var(--bg-1);
+}
+
+.ch-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ch-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+.ch-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  font-weight: var(--fw-strong);
+}
+
+.ch-time {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ch-text {
+  color: var(--fg);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+}
+
+.ch-text.md > * + * {
+  margin-top: 6px;
+}
+
+.ch-text .workitem-key.boxed {
+  vertical-align: 1px;
+}
+
+.ch-text code,
+.ch-sys code {
+  font-size: var(--fs-small);
+}
+
+.ch-mention {
+  padding: 0 3px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* An agent's post: its square mark and "Agente de Ana", no rail (decision C2) */
+.ch-agent-mark {
+  border-radius: var(--radius-sm);
+}
+
+.ch-chatlink {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.ch-chatlink:hover span {
+  text-decoration: underline;
+}
+
+/* One-line events between messages, as a pull request's timeline draws them */
+.ch-sys {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 -12px;
+  padding: 3px 12px;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.ch-sysico {
+  display: grid;
+  place-items: center;
+  color: var(--fg-3);
+}
+
+.ch-sysico.c-ok {
+  color: var(--ok);
+}
+
+.ch-sys-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ch-sys .ch-time {
+  padding-left: 0;
+}
+
+.ch-who {
+  color: var(--fg);
+}
+
+/* Reactions under a message: native emoji in pills, the person's own on the accent */
+.ch-reacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ch-react {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+span.ch-react {
+  cursor: default;
+}
+
+.ch-react .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+button.ch-react:hover .pill {
+  border-color: var(--line-3);
+  background: var(--bg-3);
+}
+
+.ch-react.mine .pill {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+/* The "+" beside the pills shows on hover and on focus, never taking a row of its own */
+.ch-react.add {
+  opacity: 0;
+}
+
+.ch-msg:hover .ch-react.add,
+.ch-msg:focus-within .ch-react.add {
+  opacity: 1;
+}
+
+.ch-react.add .pill {
+  padding: 0 6px;
+}
+
+/* "3 respuestas · última hace 2 min" */
+.ch-thread {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  max-width: 100%;
+  min-height: 28px;
+  margin-top: 2px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.ch-thread:hover {
+  background: var(--bg-3);
+}
+
+.ch-thread-new {
+  font-weight: var(--fw-strong);
+}
+
+.ch-thread-last {
+  color: var(--fg-3);
+}
+
+/* The floating bar: on hover, and while focus is inside the message, so the keyboard reaches it. It
+   straddles the message's top edge, over its head and never its text; a folded post has no head, so
+   there it stands above the row, still touching it so the pointer can cross */
+.ch-actions {
+  position: absolute;
+  top: -14px;
+  z-index: 1;
+  right: 12px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ch-msg.cont > .ch-actions {
+  top: -34px;
+}
+
+.ch-msg:hover > .ch-actions,
+.ch-msg:focus-within > .ch-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* A finger has no hover: the message's "⋯" is always there, in a column of its own */
+.ch-msg.touch {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+.ch-more {
+  grid-column: 3;
+  width: var(--touch);
+  height: var(--touch);
+  margin: -8px -8px 0 -12px;
+}
+
+/* A folded post is as tall as its button: its words sit level with the dots */
+.ch-msg.touch.cont > .ch-body {
+  align-self: center;
+}
+
+.ch-msg.cont > .ch-more {
+  margin-block: -1px -3px;
+}
+
+/* The short picker */
+.ch-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+}
+
+.ch-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ch-quick {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--bg-3);
+  color: var(--fg-2);
+  font-size: var(--fs-section);
+  cursor: pointer;
+}
+
+.ch-quick:hover {
+  border-color: var(--line-3);
+}
+
+.ch-picker-pop {
+  max-width: 260px;
+}
+
+/* The box: a chat's composer without the energy border */
+.ch-foot {
+  position: sticky;
+  bottom: var(--stick-bottom);
+  z-index: 1;
+  padding: 8px 0 0;
+  background: var(--bg);
+}
+
+.ch-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ch-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px 6px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-xl);
+  background: var(--bg-2);
+}
+
+.ch-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.ch-input {
+  display: block;
+  min-width: 0;
+}
+
+.ch-input textarea {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  max-height: 200px;
+  padding: 8px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  field-sizing: content;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+/* The box's border is the focus mark: the field inside draws no second ring */
+.ch-input textarea:focus,
+.ch-input textarea:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+.ch-input textarea::placeholder {
+  color: var(--fg-3);
+}
+
+.ch-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ch-tools-gap {
+  flex: 1 1 auto;
+}
+
+.ch-enter {
+  margin-left: 0;
+}
+
+.ch-hint,
+.ch-readonly {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.ch-problem {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.ch-problem.tone-bad {
+  color: var(--bad);
+}
+
+.ch-problem-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ch-filtered {
+  margin: 24px 0;
+  text-align: center;
+}
+
+/* The @ list */
+.ch-mention-menu {
+  width: 280px;
+}
+
+.ch-mention-menu .menu-item {
+  gap: 10px;
+  min-height: 40px;
+}
+
+/* "tú" beside this person in the @ list: a word, so sans */
+.ch-mention-you {
+  margin-left: auto;
+  color: var(--fg-3);
+  font-size: var(--fs-small);
+}
+
+/* The thread: a side panel beside the stream on a desktop */
+.ch-panel {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  min-width: 0;
+  max-height: calc(100dvh - 140px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
+
+.ch-panel-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 8px 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ch-panel-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+.ch-panel-where {
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+}
+
+.ch-panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.ch-panel .ch-msg:hover,
+.ch-panel .ch-msg:focus-within {
+  background: var(--bg-2);
+}
+
+.ch-panel-foot {
+  flex-shrink: 0;
+  padding: 0 20px 20px;
+}
+
+.ch-panel .ch-input textarea {
+  min-height: 52px;
+}
+
+/* Empty */
+.ch-empty {
+  margin: auto;
+  max-width: 520px;
+}
+
+/* The message's sheet on a phone: the quick reactions, then its actions as big rows */
+.ch-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ch-sheet-picker .ch-quick {
+  flex: 1 1 0;
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+
+.ch-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ch-sheet-item:hover {
+  background: var(--bg-3);
+}
+
+/* A phone (`.ch-phone`, set where the shell is narrow): the stream is the screen, 44 px targets, a
+   16 px box, and a thread opens full screen (C5) */
+.ch-phone .ch-filter-phone {
+  display: flex;
+  width: 100%;
+}
+
+.ch-phone .ch-filter-phone > * {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.ch-phone .ch-msg,
+.ch-phone .ch-sys {
+  margin: 0 -8px;
+  padding-right: 8px;
+  padding-left: 8px;
+}
+
+/* No hover on a finger: the long press opens the sheet instead, and text is not selected by it */
+.ch-phone .ch-msg {
+  -webkit-touch-callout: none;
+}
+
+.ch-phone .ch-msg:hover {
+  background: none;
+}
+
+.ch-phone .ch-time {
+  align-self: flex-start;
+}
+
+.ch-phone .ch-thread,
+.ch-phone .ch-chatlink {
+  min-height: var(--touch);
+  margin-block: -6px;
+}
+
+.ch-phone .ch-react {
+  min-height: var(--touch);
+  margin: -8px 0;
+}
+
+.ch-phone .ch-composer-phone {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 4px;
+}
+
+.ch-phone .ch-composer-phone .ch-input {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-height: var(--touch);
+}
+
+.ch-phone .ch-composer-phone .ch-input textarea {
+  min-height: var(--touch);
+  padding: 12px 0;
+  font-size: var(--fs-input);
+}
+
+.ch-phone .ch-composer-phone .icon-btn {
+  flex-shrink: 0;
+  width: var(--touch);
+  height: var(--touch);
+}
+
+.ch-phone .ch-composer-phone .btn {
+  min-height: var(--touch);
+}
+
+.ch-thread-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ch-thread-screen .ch-panel-body {
+  padding: 0;
+  overflow: visible;
+}
+
+.ch-thread-screen .ch-panel-foot {
+  position: sticky;
+  bottom: var(--stick-bottom);
+  padding: 8px 0 0;
+  background: var(--bg);
+}

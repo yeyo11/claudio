@@ -91,6 +91,13 @@ export interface NotificationText {
   meshMessage?(name: string): string;
   /** The same, when an agent of theirs wrote it */
   meshMessageAgent?(name: string, agent: string): string;
+  /** Someone replied in a channel thread the person wrote in; optional, with the English below standing in */
+  meshChannelReply?(name: string): string;
+  /** A channel post or reply names the person with `@`; optional for the same reason */
+  meshChannelMention?(name: string): string;
+  /** A member past the ring limit: one line for everything more they write in the next minutes */
+  meshMessageMany?(name: string): string;
+  meshChannelMany?(name: string): string;
   /**
    * A sentence the server wrote, by its stable code. A client with translations says it in the
    * person's language; without them the server's own English is already the sentence.
@@ -100,6 +107,11 @@ export interface NotificationText {
 
 const meshMessageEnglish = (name: string): string => `${name} wrote to you`;
 const meshMessageAgentEnglish = (name: string, agent: string): string => `${name}'s agent ${agent} wrote to you`;
+
+const meshChannelReplyEnglish = (name: string): string => `${name} replied in a thread of yours`;
+const meshChannelMentionEnglish = (name: string): string => `${name} mentioned you in the channel`;
+const meshMessageManyEnglish = (name: string): string => `${name} is sending you many messages`;
+const meshChannelManyEnglish = (name: string): string => `${name} is writing a lot in the channel`;
 
 const limitWaitingBodyEnglish = (resetsAt: string | null): string =>
   resetsAt ? `It goes on when the limit resets, at ${resetsAt.slice(0, 16).replace('T', ' ')} UTC.` : 'It goes on when the limit resets; no reset time is known.';
@@ -165,6 +177,10 @@ export const englishNotificationText: NotificationText = {
   supervisorProposed: (name) => `${name}: the supervisor proposes a hint`,
   meshMessage: meshMessageEnglish,
   meshMessageAgent: meshMessageAgentEnglish,
+  meshChannelReply: meshChannelReplyEnglish,
+  meshChannelMention: meshChannelMentionEnglish,
+  meshMessageMany: meshMessageManyEnglish,
+  meshChannelMany: meshChannelManyEnglish,
   serverText: (_code, _params, fallback) => fallback,
 };
 
@@ -231,6 +247,11 @@ export const orchestrationHref = (id: string): string => `/orchestration/${encod
 export const FOR_YOU_MESSAGE_PARAM = 'message';
 /** Where a message to the person opens: *For you*, on that message */
 export const forYouMessageHref = (messageId: string): string => `/tasks/for-you?${FOR_YOU_MESSAGE_PARAM}=${encodeURIComponent(messageId)}`;
+/**
+ * Where a channel post opens: the Canal tab of its project, on that post. `project` and `view` are
+ * the search params the project's page already reads; `post` is the op the tab scrolls to.
+ */
+export const channelPostHref = (projectId: string, op: string): string => `/?project=${encodeURIComponent(projectId)}&view=channel&post=${encodeURIComponent(op)}`;
 
 /** Work delegated inside a chat says which chat by its session, or by its run when it has one of ours. */
 const activityChat = (runId: string, sessionId: string | null): string | null => sessionId || runId || null;
@@ -511,8 +532,9 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
 
     case 'mesh.message': {
       // What the person wrote is theirs to know already; only a message to them is news
-      if (event.direction !== 'in') return [];
+      if (event.direction !== 'in' || event.bell === 'none') return [];
       const name = event.from.name || event.from.person.slice(0, 8);
+      const many = event.bell === 'summary';
       return [
         draft(event, {
           key: `mesh-message:${event.messageId}`,
@@ -521,9 +543,39 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
           // Someone waits for an answer: it reaches the person at the default level, as an agent's notification does
           priority: 'high',
           tone: 'info',
-          title: event.agent ? (text.meshMessageAgent ?? meshMessageAgentEnglish)(name, event.agent) : (text.meshMessage ?? meshMessageEnglish)(name),
-          body: event.excerpt,
+          title: many
+            ? (text.meshMessageMany ?? meshMessageManyEnglish)(name)
+            : event.agent
+              ? (text.meshMessageAgent ?? meshMessageAgentEnglish)(name, event.agent)
+              : (text.meshMessage ?? meshMessageEnglish)(name),
+          body: many ? '' : event.excerpt,
           href: forYouMessageHref(event.messageId),
+        }),
+      ];
+    }
+
+    case 'mesh.channel': {
+      // Other posts only move the tab's unread count; the bell is for what is addressed to the person
+      // (docs/mesh-channel.md). Both flags are false for what they wrote by hand, so an own post never
+      // rings, and a reaction is told so a screen can refresh, never to ring.
+      if (event.kind === 'reaction' || event.bell === 'none' || !(event.repliesToMyThread || event.mentionsMe)) return [];
+      const name = event.from.name || event.from.person.slice(0, 8);
+      const many = event.bell === 'summary';
+      return [
+        draft(event, {
+          key: `mesh-channel:${event.op}`,
+          dedupeMs: 0,
+          kind: 'message',
+          // A mention asks for the person; a reply in their thread is worth knowing
+          priority: event.mentionsMe ? 'high' : 'normal',
+          tone: 'info',
+          title: many
+            ? (text.meshChannelMany ?? meshChannelManyEnglish)(name)
+            : event.mentionsMe
+              ? (text.meshChannelMention ?? meshChannelMentionEnglish)(name)
+              : (text.meshChannelReply ?? meshChannelReplyEnglish)(name),
+          body: many ? '' : event.excerpt,
+          href: channelPostHref(event.projectId, event.op),
         }),
       ];
     }

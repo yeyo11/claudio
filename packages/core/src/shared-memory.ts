@@ -9,6 +9,7 @@ import {
   type JournalRejectedOption,
   type WorkItemActor,
 } from '@claudio/shared';
+import { isoTime } from './coordination/hlc.ts';
 import type { Db } from './db.ts';
 import { JOURNAL_ENTRY_MAX, JOURNAL_LINKS_MAX, JOURNAL_TITLE_MAX, journalDocumentPath, renderDecision, type JournalService, type JournalSharing, type SharedEntrySnapshot } from './journal.ts';
 import { MeshError, type MeshProjectAuthor, type MeshProjectMemoryEntry } from './mesh/index.ts';
@@ -305,15 +306,15 @@ export class SharedMemory implements JournalSharing {
       documentPath: journalDocumentPath(f.documentPath),
       decision,
       author: actorOf(e.createdBy, me),
-      createdAt: new Date(e.createdMs).toISOString(),
+      createdAt: isoTime(e.createdMs),
       status: e.status,
       approvals: e.approvals
         .filter((a) => PERSON.test(a.person))
-        .map((a): JournalApproval => ({ by: { kind: 'person', role: null, ...(a.person !== me ? { person: a.person } : {}) }, at: new Date(a.atMs).toISOString() })),
+        .map((a): JournalApproval => ({ by: { kind: 'person', role: null, ...(a.person !== me ? { person: a.person } : {}) }, at: isoTime(a.atMs) })),
       approvalsNeeded: kind === 'note' ? 0 : Math.max(0, Math.min(e.required, 16)),
       withdrawal:
         e.status === 'withdrawn' && e.withdrawal && PERSON.test(e.withdrawal.person)
-          ? { by: { kind: 'person', role: null, ...(e.withdrawal.person !== me ? { person: e.withdrawal.person } : {}) }, at: new Date(e.withdrawal.atMs).toISOString() }
+          ? { by: { kind: 'person', role: null, ...(e.withdrawal.person !== me ? { person: e.withdrawal.person } : {}) }, at: isoTime(e.withdrawal.atMs) }
           : null,
     };
   }

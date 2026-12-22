@@ -1,0 +1,104 @@
+{
+  "label": "Canal de {{project}}",
+  "unreadTab_one": "{{n}} mensaje sin leer",
+  "unreadTab_other": "{{n}} mensajes sin leer",
+  "filter": {
+    "label": "Mostrar",
+    "all": "Todo",
+    "people": "Personas",
+    "agents": "Agentes"
+  },
+  "day": {
+    "today": "Hoy",
+    "yesterday": "Ayer"
+  },
+  "new": "Mensajes nuevos",
+  "older": "Ver mensajes anteriores",
+  "olderLoading": "Cargando mensajes anteriores…",
+  "agentOf": "Agente de {{name}}",
+  "openChat": "Abrir el chat",
+  "replies_one": "{{n}} respuesta",
+  "replies_other": "{{n}} respuestas",
+  "newReplies_one": "{{n}} nueva",
+  "newReplies_other": "{{n}} nuevas",
+  "lastReply": "última {{when}}",
+  "actions": {
+    "bar": "Acciones del mensaje",
+    "react": "Añadir una reacción",
+    "reply": "Responder en hilo",
+    "openThread": "Abrir el hilo",
+    "more": "Más acciones",
+    "copy": "Copiar texto",
+    "copied": "Texto copiado",
+    "copyFailed": "No se ha podido copiar el texto"
+  },
+  "reaction": {
+    "pill": "{{emoji}} {{n}}: {{names}}",
+    "pillMine": "{{emoji}} {{n}}: {{names}}; quitar la tuya",
+    "pillAdd": "{{emoji}} {{n}}: {{names}}; añadir la tuya",
+    "omitted_one": "{{n}} emoji más",
+    "omitted_other": "{{n}} emojis más",
+    "picker": "Reacciones",
+    "with": "Reaccionar con {{emoji}}",
+    "more": "Más reacciones",
+    "insert": "Insertar {{emoji}}",
+    "insertPicker": "Emojis",
+    "insertMore": "Más emojis"
+  },
+  "event": {
+    "claim": "<who>{{name}}</who> tomó la reserva de <item/>",
+    "claimAgent": "<who>Agente de {{name}}</who> tomó la reserva de <item/>",
+    "decision": "<who>Decisión aprobada por {{names}}</who> · {{title}}",
+    "decisionNoNames": "<who>Decisión aprobada</who> · {{title}}",
+    "done": "<item/> pasó a Hecho",
+    "tracker": "<who>{{name}}</who> sincroniza {{tracker}} desde {{device}}",
+    "trackerOneName": "<who>{{name}}</who> sincroniza {{tracker}}",
+    "joined": "<who>{{name}}</who> se unió al proyecto"
+  },
+  "composer": {
+    "label": "Mensaje al canal",
+    "placeholder": "Escribe en el canal de {{project}}…",
+    "replyLabel": "Respuesta en el hilo",
+    "replyPlaceholder": "Responder en el hilo…",
+    "send": "Enviar",
+    "reply": "Responder",
+    "sending": "Enviando…",
+    "enterSends": "<kbd>Intro</kbd> envía",
+    "mention": "Mencionar a un miembro",
+    "emoji": "Insertar emoji",
+    "hint": "Lo que escribas aquí lo ve todo el proyecto. Para hablar con una sola persona, usa su chat.",
+    "members": "Miembros de {{project}}",
+    "you": "tú"
+  },
+  "readOnly": {
+    "viewer": "Puedes leer el canal, pero no escribir en él: tu rol en este proyecto es Lector.",
+    "removed": "Ya no eres miembro de este proyecto, así que el canal es de solo lectura."
+  },
+  "thread": {
+    "title": "Hilo",
+    "in": "en el canal de {{project}}",
+    "close": "Cerrar el hilo",
+    "back": "Canal",
+    "none": "Aún no hay respuestas.",
+    "loadFailed": "No se ha podido leer el hilo.",
+    "omitted_one": "{{n}} respuesta anterior no se muestra",
+    "omitted_other": "{{n}} respuestas anteriores no se muestran"
+  },
+  "sheet": {
+    "title": "Mensaje de {{name}}"
+  },
+  "empty": {
+    "title": "Aún no hay nada en el canal",
+    "body": "Aquí aparecerá lo que pase en {{project}}: las reservas, las decisiones y lo que escriban las personas y sus agentes. Escribe el primer mensaje abajo.",
+    "bodyReadOnly": "Aquí aparecerá lo que pase en {{project}}: las reservas, las decisiones y lo que escriban las personas y sus agentes.",
+    "filtered": "No hay nada con este filtro."
+  },
+  "errors": {
+    "loadFailed": "No se ha podido leer el canal.",
+    "retry": "Reintentar",
+    "reservedText": "Un mensaje no puede empezar por \"claudio:\".",
+    "noSuchPost": "Ese mensaje ya no está en el canal.",
+    "badEmoji": "Esa reacción no es un emoji.",
+    "fallback": "No se ha podido enviar. No ha cambiado nada; vuelve a intentarlo."
+  }
+}

@@ -53,6 +53,7 @@
   "merge-requests.spec.mjs": 22.7,
   "merge.spec.mjs": 165.5,
   "mesh-agent-messages.spec.mjs": 40,
+  "mesh-channel.spec.mjs": 40,
   "mesh-fake-shared.spec.mjs": 12,
   "mesh-members.spec.mjs": 45,
   "mesh-shared-board.spec.mjs": 22,

@@ -32,6 +32,7 @@ import {
   type WorkItemStatus,
 } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
+import { isoTime } from './coordination/hlc.ts';
 import type { Db } from './db.ts';
 import type { ClaudioEventInput } from './events.ts';
 import { git } from './git.ts';
@@ -122,7 +123,7 @@ const FIELD_OF: Partial<Record<WorkItemChange, string>> = {
 export class SharedProjectError extends Error {
   constructor(
     message: string,
-    readonly statusCode: 400 | 403 | 404 | 409 | 503,
+    readonly statusCode: 400 | 403 | 404 | 409 | 429 | 503,
     readonly reason: string,
   ) {
     super(message);
@@ -500,7 +501,7 @@ export class SharedProjects {
       inviteeName: read.inviteeName,
       role: read.role,
       remote: read.remote,
-      expiresAt: new Date(read.expiresMs).toISOString(),
+      expiresAt: isoTime(read.expiresMs),
       expired: read.expired,
       forMe: read.forMe,
       joinedAs: this.projectOf(read.project),
@@ -599,7 +600,7 @@ export class SharedProjects {
     const answer = await this.opts.mesh
       .projectService()
       .project('project.invite', { project: link.meshProject, person, name, role, ...(typeof ttl === 'number' ? { ttlMs: ttl } : {}) });
-    const expiresAt = new Date(answer.expiresMs).toISOString();
+    const expiresAt = isoTime(answer.expiresMs);
     // The owner's record of it: the ticket itself is the invitee's, and is not kept. Invited again,
     // the person keeps one row with the latest dates; a revoked one starts afresh
     this.sql
@@ -1001,7 +1002,7 @@ export class SharedProjects {
         }
         for (const comment of item.comments) {
           if (comments.has(comment.op)) continue;
-          const added = this.opts.items.addSharedComment(local, { body: comment.text, at: new Date(comment.atMs).toISOString(), actor: actorOf(comment.by, me, fromTracker) });
+          const added = this.opts.items.addSharedComment(local, { body: comment.text, at: isoTime(comment.atMs), actor: actorOf(comment.by, me, fromTracker) });
           this.sql.prepare('INSERT OR IGNORE INTO shared_comments (mesh_project, op, comment_id) VALUES (?, ?, ?)').run(link.meshProject, comment.op, added.id);
           changed = true;
         }
@@ -1125,8 +1126,8 @@ export class SharedProjects {
       person: m.person,
       name: m.name,
       role: m.role,
-      addedAt: new Date(m.addedMs).toISOString(),
-      removedAt: m.removedMs === null ? null : new Date(m.removedMs).toISOString(),
+      addedAt: isoTime(m.addedMs),
+      removedAt: m.removedMs === null ? null : isoTime(m.removedMs),
       devices: m.devices.map((d) => ({ device: d.device, name: d.name })),
       me: m.person === me,
     }));

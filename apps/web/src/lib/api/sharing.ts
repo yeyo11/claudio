@@ -7,9 +7,10 @@
  * the Me page's do. While the mesh does not run they answer `503 mesh-unavailable`, which the hooks
  * do not retry: the screens read `isEnrolled(useMeshStatus())` first and stay quiet until then.
  *
- * Every query is keyed under `'sharing'`; `mesh.project` marks them stale (lib/events.ts).
+ * Every query is keyed under `'sharing'`; `mesh.project` marks them stale (lib/events.ts), and
+ * `mesh.channel` the project's channel (docs/mesh-channel.md).
  */
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
   InviteToSharedProjectRequest,
   JoinSharedProjectRequest,
@@ -20,10 +21,18 @@ import type {
   MeshOutboxMessage,
   MeshPresenceView,
   MeshWakePolicy,
+  PostSharedProjectChannelRequest,
   SetSharedProjectApprovalRequest,
+  SetSharedProjectChannelReactionRequest,
   ShareProjectRequest,
   SharedProject,
   SharedProjectApproval,
+  SharedProjectChannelFilter,
+  SharedProjectChannelPage,
+  SharedProjectChannelPosted,
+  SharedProjectChannelReactionResult,
+  SharedProjectChannelSeen,
+  SharedProjectChannelThread,
   SharedProjectGivenRole,
   SharedProjectIntake,
   SharedProjectInvite,
@@ -71,6 +80,20 @@ export const sharingApi = {
   setWake: (id: string, body: UpdateMeshWakePolicyRequest) => hub<MeshWakePolicy>(`${project(id)}/wake`, { method: 'PUT', body }),
 
   trackers: (id: string, o: ReadOptions = {}) => hub<SharedTrackerSync>(`${project(id)}/trackers`, o),
+
+  channel: (id: string, query: { filter?: SharedProjectChannelFilter; cursor?: string; limit?: number } = {}, o: ReadOptions = {}) => {
+    const params = new URLSearchParams();
+    if (query.filter && query.filter !== 'all') params.set('filter', query.filter);
+    if (query.cursor) params.set('cursor', query.cursor);
+    if (query.limit) params.set('limit', String(query.limit));
+    const search = params.toString();
+    return hub<SharedProjectChannelPage>(`${project(id)}/channel${search ? `?${search}` : ''}`, o);
+  },
+  channelThread: (id: string, op: string, o: ReadOptions = {}) => hub<SharedProjectChannelThread>(`${project(id)}/channel/${enc(op)}`, o),
+  channelPost: (id: string, body: PostSharedProjectChannelRequest) => hub<SharedProjectChannelPosted>(`${project(id)}/channel`, { method: 'POST', body }),
+  channelReact: (id: string, op: string, body: SetSharedProjectChannelReactionRequest) =>
+    hub<SharedProjectChannelReactionResult>(`${project(id)}/channel/${enc(op)}/reactions`, { method: 'PUT', body }),
+  channelSeen: (id: string, op: string) => hub<SharedProjectChannelSeen>(`${project(id)}/channel/seen`, { method: 'PUT', body: { op } }),
   takeTrackerSync: (id: string) => hub<SharedTrackerSync>(`${project(id)}/trackers/owner`, { method: 'POST' }),
 
   chatClaims: (chatId: string, o: ReadOptions = {}) => hub<MeshClaimsView>(`/chats/${enc(chatId)}/mesh/claims`, o),
@@ -93,6 +116,11 @@ export const sharingKeys = {
   live: (id: string) => ['sharing', 'project', id, 'live'] as const,
   wake: (id: string) => ['sharing', 'project', id, 'wake'] as const,
   trackers: (id: string) => ['sharing', 'project', id, 'trackers'] as const,
+  /** Everything the channel reads: `mesh.channel` refreshes it whole */
+  channel: (id: string) => ['sharing', 'project', id, 'channel'] as const,
+  channelPages: (id: string, filter: SharedProjectChannelFilter) => ['sharing', 'project', id, 'channel', 'pages', filter] as const,
+  channelUnread: (id: string) => ['sharing', 'project', id, 'channel', 'unread'] as const,
+  channelThread: (id: string, op: string) => ['sharing', 'project', id, 'channel', 'thread', op] as const,
   chat: (chatId: string) => ['sharing', 'chat', chatId] as const,
   chatClaims: (chatId: string) => ['sharing', 'chat', chatId, 'claims'] as const,
   chatInbox: (chatId: string) => ['sharing', 'chat', chatId, 'inbox'] as const,
@@ -153,4 +181,52 @@ export function useChatOutbox(chatId: string, enabled: boolean) {
 /** The chats with messages from other agents waiting ("2 esperan"): `mesh.inbox` refreshes it */
 export function useInboxWaiting(enabled: boolean) {
   return useQuery({ queryKey: sharingKeys.waiting, queryFn: ({ signal }) => sharingApi.inboxWaiting({ signal }), enabled, retry: false, staleTime: 30_000 });
+}
+
+/** How many entries a page of the channel holds */
+export const CHANNEL_PAGE = 50;
+
+/**
+ * The channel, newest first, a page at a time: `fetchNextPage` loads older entries. `mesh.channel`
+ * refreshes every page loaded, each from the one before it, so a live post leaves no gap. A visit
+ * always asks again, however recent the cache: where it opens depends on what is unread now.
+ */
+export function useChannelPages(projectId: string, filter: SharedProjectChannelFilter, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: sharingKeys.channelPages(projectId, filter),
+    queryFn: ({ signal, pageParam }) => sharingApi.channel(projectId, { filter, limit: CHANNEL_PAGE, ...(pageParam ? { cursor: pageParam } : {}) }, { signal }),
+    initialPageParam: '',
+    getNextPageParam: (last: SharedProjectChannelPage) => last.nextCursor ?? undefined,
+    enabled,
+    refetchOnMount: 'always',
+    retry: false,
+  });
+}
+
+/**
+ * The figure on the Canal tab: posts and replies by others since this person's read position. One
+ * entry is asked for, since only the count is read. Its first read sets the position where the
+ * channel ends (the first look marks nothing as new).
+ */
+export function useChannelUnread(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sharingKeys.channelUnread(projectId),
+    queryFn: ({ signal }) => sharingApi.channel(projectId, { limit: 1 }, { signal }),
+    select: (page) => page.unread,
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
+/** A thread: its root and its replies, oldest first */
+export function useChannelThread(projectId: string, op: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: sharingKeys.channelThread(projectId, op ?? ''),
+    queryFn: ({ signal }) => sharingApi.channelThread(projectId, op ?? '', { signal }),
+    enabled: enabled && op !== null,
+    retry: false,
+    // Each opening asks again: what is new in it is said from this answer, never from an earlier visit's
+    refetchOnMount: 'always',
+  });
 }

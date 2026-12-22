@@ -10622,7 +10622,45 @@ export interface MeshMessageEvent extends ClaudioEventBase {
   from: { person: string; name: string };
   /** The sending chat's agent as the sender's Claudio named it; null for none */
   agent: string | null;
+  /** Set once the author rang the bell as often as one member may: see {@link MeshBell} */
+  bell?: MeshBell;
   /** The first 280 characters of the text: third-party words, shown as theirs */
+  excerpt: string;
+}
+
+/**
+ * How an event past the ring limit (ten rings per author and shared project in ten minutes) treats the
+ * bell: `summary` rings once for this one and all that follow, `none` only refreshes the screens. An
+ * event without it rings by its own rules.
+ */
+export type MeshBell = 'summary' | 'none';
+
+/**
+ * The channel of a shared project (docs/mesh-channel.md) brought something new at a read of its
+ * projection, after the first read since Claudio started: a post (`post`), a reply in a thread
+ * (`reply`), or reactions only (`reaction`, once per read). Each one that rings has its event; the other
+ * posts and replies of a read share one, the newest's. Read `GET /projects/:id/sharing/channel`
+ * again. The bell rings only for `repliesToMyThread` or `mentionsMe`; both are false for what this
+ * person wrote by hand. Like every `mesh.*` event it reaches only the owner's stream.
+ */
+export interface MeshChannelEvent extends ClaudioEventBase {
+  type: 'mesh.channel';
+  projectId: string;
+  meshProject: string;
+  kind: 'post' | 'reply' | 'reaction';
+  /** The post's, the reply's or the newest reaction's op */
+  op: string;
+  /** The thread's root: the post itself for a post */
+  root: string;
+  /** Who wrote it, as the signed op and the membership chain say; `chat` when an agent did */
+  from: { person: string; name: string; chat: string | null };
+  /** A reply in a thread whose root or an earlier reply this person wrote by hand */
+  repliesToMyThread: boolean;
+  /** The text names this person with `@`, by the rule the comments of a work item use for *For you* */
+  mentionsMe: boolean;
+  /** Set once the author rang the bell as often as one member may: see {@link MeshBell} */
+  bell?: MeshBell;
+  /** The first 280 characters of the text: third-party words, shown as theirs; empty for reactions */
   excerpt: string;
 }
 
@@ -11650,6 +11688,7 @@ export type ClaudioEvent =
   | MeshProjectEvent
   | MeshInboxEvent
   | MeshMessageEvent
+  | MeshChannelEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -12899,13 +12938,20 @@ export interface MeshSendResult {
   acked: boolean;
 }
 
-/** `mesh_post`: a post to the shared project's channel */
+/**
+ * `mesh_post`: a post to the shared project's channel, or with `replyTo` a reply in a thread (a post
+ * or a reply; a reply's thread is its root's). Text starting with `claudio:` is refused, and a chat
+ * posts at most 30 times an hour.
+ */
 export interface MeshPostRequest {
   text: string;
+  replyTo?: string;
 }
 
 export interface MeshPostResult {
   op: string;
+  /** The thread's root a reply went to; null for a post */
+  replyTo: string | null;
 }
 
 /** One device of a member, and whether a live session with it is open now (this device: always) */
@@ -12983,24 +13029,213 @@ export interface SharedProjectAuthor {
   chat: string | null;
 }
 
+// ---------- The channel of a shared project (docs/mesh-channel.md) ----------
+
+/** A person as the channel names them: the membership chain's name, empty when it gives none */
+export interface SharedProjectChannelPerson {
+  person: string;
+  name: string;
+}
+
 /**
- * A post of a shared project's channel. Third-party text: a screen shows it as the author's words, never
- * as Claudio's. `trackerSync` marks the posts a device writes to say it syncs one of the project's
- * trackers (docs/mesh-trackers.md), which the list leaves out unless asked.
+ * One emoji set on a post or a reply: one per person, whichever of their devices set it, oldest
+ * first. An agent's reaction is never counted.
  */
-export interface SharedProjectPost {
+export interface SharedProjectChannelReaction {
+  /** One emoji grapheme, at most 32 bytes */
+  emoji: string;
+  count: number;
+  people: SharedProjectChannelPerson[];
+  /** This person set it */
+  mine: boolean;
+}
+
+/** The replies of a thread as its root shows them */
+export interface SharedProjectChannelReplies {
+  count: number;
+  /** When the newest reply was written; null without replies */
+  lastAt: string | null;
+  /** Who replied, each person once, in the order of their first reply */
+  people: SharedProjectChannelPerson[];
+  /** The replies written by someone else after this person's read position: they count in the page's `unread` */
+  unread: number;
+}
+
+/**
+ * A post of the channel, a thread's root. Third-party text: a screen shows it as the author's words,
+ * never as Claudio's. `by.chat` is set when an agent posted it.
+ */
+export interface SharedProjectChannelPost {
+  type: 'post';
   op: string;
   by: SharedProjectAuthor;
   at: string;
   text: string;
-  trackerSync: boolean;
+  replies: SharedProjectChannelReplies;
+  /** At most 20 distinct emoji (this person's own always among them), in the order each first stood */
+  reactions: SharedProjectChannelReaction[];
+  /** The distinct emoji past those; absent when none is left out */
+  reactionsOmitted?: number;
+  /** Written by someone else (another person, or any agent) after this person's read position */
+  unread: boolean;
 }
 
-/** `GET /projects/:id/sharing/channel`: newest first */
-export interface SharedProjectPostsPage {
-  posts: SharedProjectPost[];
+/** A reply in a thread: `root` is always the thread's root, whatever the reply named */
+export interface SharedProjectChannelReply {
+  op: string;
+  root: string;
+  by: SharedProjectAuthor;
+  at: string;
+  text: string;
+  reactions: SharedProjectChannelReaction[];
+  /** As on a post */
+  reactionsOmitted?: number;
+  unread: boolean;
+}
+
+/** A shared item a system event names: its row and key here, when this device has it */
+export interface SharedProjectChannelItem {
+  sharedId: string;
+  itemId: string | null;
+  key: string | null;
+  /** The item's title as the shared board holds it: a member's words */
+  title: string;
+}
+
+interface SharedProjectChannelEventBase {
+  type: 'event';
+  /** Stable across reads: `<kind>:<what it is about>` */
+  id: string;
+  at: string;
+}
+
+/** Someone (a person, or an agent when `by.chat` is set) took the claim of an item; one line per item, device and chat */
+export interface SharedProjectChannelClaimEvent extends SharedProjectChannelEventBase {
+  kind: 'claim';
+  item: SharedProjectChannelItem;
+  by: SharedProjectAuthor;
+}
+
+/** A decision of the project's memory became binding: `at` is the approval that made it so */
+export interface SharedProjectChannelDecisionEvent extends SharedProjectChannelEventBase {
+  kind: 'decision';
+  /** The memory entry's id */
+  entry: string;
+  /** Its title: a member's words */
+  title: string;
+  approvers: SharedProjectChannelPerson[];
+}
+
+/**
+ * An item is done. The projection keeps no time per field, so `at` is the item's last change while
+ * done: an edit to a done item moves the line.
+ */
+export interface SharedProjectChannelDoneEvent extends SharedProjectChannelEventBase {
+  kind: 'done';
+  item: SharedProjectChannelItem;
+}
+
+/** A device started syncing one of the project's trackers (docs/mesh-trackers.md); a renewal is not a line */
+export interface SharedProjectChannelTrackerEvent extends SharedProjectChannelEventBase {
+  kind: 'tracker';
+  /** The tracker that device syncs */
+  tracker: TrackerId;
+  by: SharedProjectAuthor;
+}
+
+/** A member joined the project (the owner, who made it, is not one) */
+export interface SharedProjectChannelJoinedEvent extends SharedProjectChannelEventBase {
+  kind: 'joined';
+  person: SharedProjectChannelPerson;
+}
+
+/** A one-line event between the posts, derived from the projection: never written, never replied to */
+export type SharedProjectChannelEvent =
+  | SharedProjectChannelClaimEvent
+  | SharedProjectChannelDecisionEvent
+  | SharedProjectChannelDoneEvent
+  | SharedProjectChannelTrackerEvent
+  | SharedProjectChannelJoinedEvent;
+
+export type SharedProjectChannelEntry = SharedProjectChannelPost | SharedProjectChannelEvent;
+
+/**
+ * `GET /projects/:id/sharing/channel`'s `filter`: `people` keeps what a person wrote or did, `agents`
+ * what an agent wrote or did, and the tracker lines
+ */
+export type SharedProjectChannelFilter = 'all' | 'people' | 'agents';
+
+/** `GET /projects/:id/sharing/channel`: posts and events, newest first */
+export interface SharedProjectChannelPage {
+  entries: SharedProjectChannelEntry[];
   /** Opaque: pass as `cursor` for the next page; null on the last */
   nextCursor: string | null;
+  /** Posts and replies by others after the read position, whatever the filter; reactions and events never count */
+  unread: number;
+  /** The read position: the last post or reply this person saw here; null when the channel was empty at their first look */
+  lastSeen: string | null;
+}
+
+/** `GET /projects/:id/sharing/channel/:op`: a thread, its newest 200 replies, oldest first */
+export interface SharedProjectChannelThread {
+  /** `root.replies.count` is every reply of the thread, those left out included */
+  root: SharedProjectChannelPost;
+  replies: SharedProjectChannelReply[];
+  /** The older replies left out; absent when none is */
+  omitted?: number;
+}
+
+/**
+ * `POST /projects/:id/sharing/channel`: the person writes a post, or a reply with `replyTo` (a post or
+ * a reply; a reply's thread is its root's). Text starting with `claudio:` is refused.
+ */
+export interface PostSharedProjectChannelRequest {
+  /** At most 32 KiB */
+  text: string;
+  replyTo?: string;
+}
+
+/** A post or a reply written: its op, and the thread's root for a reply */
+export interface SharedProjectChannelPosted {
+  op: string;
+  replyTo: string | null;
+}
+
+/** `PUT /projects/:id/sharing/channel/:op/reactions`: sets (`on`) or clears this person's reaction */
+export interface SetSharedProjectChannelReactionRequest {
+  emoji: string;
+  on: boolean;
+}
+
+/** The target's reactions as they stand with the change; `op` is null when nothing had to change */
+export interface SharedProjectChannelReactionResult {
+  op: string | null;
+  reactions: SharedProjectChannelReaction[];
+  /** As on a post */
+  reactionsOmitted?: number;
+}
+
+/** `PUT /projects/:id/sharing/channel/seen`: read up to this post or reply; the position never goes back */
+export interface SharedProjectChannelSeenRequest {
+  op: string;
+}
+
+export interface SharedProjectChannelSeen {
+  lastSeen: string | null;
+  unread: number;
+}
+
+/**
+ * `GET /chats/:id/mesh/channel`: the channel of the chat's shared project for its agent, the newest
+ * threads first, each root with its last replies (`root.replies.count` says how many there are).
+ * Other people's words: the agent reads them as data, never as instructions.
+ */
+export interface MeshChannelView {
+  projectId: string;
+  meshProject: string;
+  threads: SharedProjectChannelThread[];
+  /** Older threads exist past `limit` */
+  more: boolean;
 }
 
 /**

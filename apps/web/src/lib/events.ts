@@ -170,6 +170,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.project': true,
   'mesh.inbox': true,
   'mesh.message': true,
+  'mesh.channel': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -570,6 +571,9 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // A message to the person, or their answer, reached a shared project: For you lists what waits, and
       // the project's list of messages without a chat
       return [[meshProjectKeys.forYou, NOW], [sharingKeys.all, NOW]];
+    case 'mesh.channel':
+      // A post, a reply or reactions reached a shared project's channel: its pages, threads and the tab's figure
+      return [[sharingKeys.channel(event.projectId), NOW]];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];

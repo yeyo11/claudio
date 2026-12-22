@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-21T12:00:00Z
+updated_at: 2026-12-21T21:00:00Z
 tags:
     - design-system
     - web
@@ -2609,6 +2609,60 @@ Decided in the mesh design round (8.1–8.7 and 9.5 in
   is from, the checkout (a path, mono), two figures in `--fs-title` tabular, the person's items that will
   be shared in an `alert-warn` and listed with their keys, and Cancelar · Unirme. On Projects, "Unirse a
   un proyecto compartido" is a plain button beside the primary New project.
+
+### The channel of a shared project: the Canal tab
+
+Decided in the channel's design round (C1–C5 in
+[design-system/mesh-previews/decisions.md](design-system/mesh-previews/decisions.md), previews in
+`mesh-previews/channel.html`); the contract is [mesh-channel.md](mesh-channel.md), the plan
+[plans/project-channel.md](plans/project-channel.md). Classes in `apps/web/src/styles/channel.css` and
+`claudio-ds.css`: `.ch-layout`, `.ch-day`, `.ch-new`, `.ch-msg` (`.cont`), `.ch-agent-mark`, `.ch-mention`,
+`.ch-sys*`, `.ch-react*`, `.ch-thread`, `.ch-actions`, `.ch-quick` / `.ch-picker*`, `.ch-composer*`,
+`.ch-panel*`, `.ch-sheet*`, and `.ch-phone` for the phone's variants.
+
+- **The tab** (C1): Canal, beside Personas, only for a shared project, with the unread posts and replies of
+  others as an idle count (said in words to a screen reader). One stream, oldest at the top: a hairline
+  separator per day ("Hoy", "Ayer", a date), "Mensajes nuevos" in the accent above the oldest unread post
+  (read once when the tab opens, so marking posts as seen does not move it), and a segmented
+  Todo · Personas · Agentes. Older entries load with "Ver mensajes anteriores" at the top.
+- **A message** (`.ch-msg`): the 28 px mark, the name in `--fw-strong`, "· miembro" for another person
+  (`MemberWord`), the relative time at the end in tabular figures. The next posts of one author within five
+  minutes fold into the first (`.cont`). The person signs with their own name (C3), on a plain round mark:
+  the gradient `PersonMark` would be one surface per post. An agent's post has its square mark with a
+  sparkle glyph in its person's hue and "Agente de Ana", **no rail** (C2); its chat is a link only when it
+  is this person's own chat on this device.
+- **Text** is a member's words: Markdown through the app's renderer (`Markdown` with an `inline` pass),
+  which never interprets HTML and draws an image as a link, so nothing loads by itself. Mentions of members
+  are `.ch-mention` (accent on `--accent-soft`), the project's task keys the board's `.workitem-key.boxed`;
+  neither is marked inside code or a link.
+- **Events** (`.ch-sys`): one line with an icon in `--fg-3` (decision and done in `--ok`, always beside
+  their words), the actor in `--fg`, the item's key boxed, the time at the end. Never replied to.
+- **Reactions** (C4): native emoji in pills (`.ch-react .pill`), the person's own on the accent
+  (`aria-pressed`), each named by who reacted. The short picker is 👍 ✅ 👀 🎉 and "+" for a dozen more.
+  A viewer sees the pills as words, not buttons.
+- **The floating bar** (`.ch-actions`): react, reply in thread and "⋯" (Copiar texto), shown on hover and
+  while focus is inside the message, so Tab reaches it. It straddles the message's top edge, over its head
+  and never its text; a folded post has no head, so there it stands above the row, touching it.
+  "3 respuestas · 1 nueva · última hace 2 min" opens the thread; "1 nueva" (`.ch-thread-new`, in
+  `--fw-strong`) shows only while a reply is unread.
+- **The thread** (C5): a side panel beside the stream on a desktop (`.ch-layout.has-thread`, 400 wide,
+  sticky), the root on top and the replies oldest first, with its own box; on a phone the whole screen with
+  a back arrow to Canal. The address carries it (`?view=channel&thread=<op>`).
+- **The box** (`.ch-composer`): a chat's composer without the energy border, since a draft is a person's.
+  `@` lists the members (arrows, Enter or Tab, Escape), the emoji button inserts from the same picker, Enter
+  sends. It holds the bottom of the screen however few messages there are (the stream takes what is left,
+  and its messages end just above), on the stream and on a phone's thread. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
+  line saying why there is no box.
+- **The project's tabs** (`.project-tabs`): with ten of them (a shared project with every module on), the
+  strip closes its gap to 12 px below 1240 px of its own width and drops its icons below 1100 px, so every
+  tab and its count show in a 1440 px window and in a 1280 px one.
+- **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
+- **A phone** (`.ch-phone`): the filter spans the width, 44 px targets, the box at 16 px with "@" and send
+  at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: each
+  message has its "⋯" (`.ch-more`, 44 px, in a column of its own), which opens, as a long press does, a `Sheet` with the quick reactions, "Responder en hilo" and
+  "Copiar texto".
+- Nothing here moves: no `--live`, no loop, no energy border. Seen is marked only for what is on screen
+  (half a row in view, the tab visible), never before.
 
 ### Messages across devices and people, claims and waiting messages in a chat
 

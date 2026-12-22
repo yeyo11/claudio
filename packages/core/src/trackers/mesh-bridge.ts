@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorMessage, isRecord, type ClaudioEvent, type CodeHostId, type HostReason, type ProjectTrackerSettings, type SharedTrackerSync, type TrackerId, type TrackerSyncOwner, type WorkItem, type WorkItemActor } from '@claudio/shared';
 import type { ClaudioEventInput } from '../events.ts';
+import { isoTime } from '../coordination/hlc.ts';
 import type { MeshDeviceList, MeshProjectAppend, MeshProjectAuthor, MeshProjectHistoryEntry, MeshProjectMember, MeshProjectState, MeshService, MeshServiceEvent } from '../mesh/index.ts';
 import { SHARED_PROJECTS_FILE, SharedProjectError, type SharedProjectRead } from '../shared-projects.ts';
 import type { WorkItemService } from '../work-items.ts';
@@ -266,7 +267,7 @@ export class MeshTrackerSync {
         person: owner?.person ?? null,
         personName: owner ? this.personName(owned, owner) : null,
         me: owner !== undefined && !owner.stale && owner.device === this.device(),
-        since: owner ? new Date(owner.atMs).toISOString() : null,
+        since: owner ? isoTime(owner.atMs) : null,
         stale: owner?.stale ?? false,
       };
     });

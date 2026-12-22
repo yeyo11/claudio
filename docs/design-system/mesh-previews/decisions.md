@@ -76,3 +76,8 @@
 - 2026-12-19 11.3 stale owner: A — a warn word, "sin noticias desde hace 26 h".
 - 2026-12-19 11.4 link out of the owner's scope: B — neutral, "sin sincronizar: fuera del alcance de Ana".
 - 2026-12-19 11.5 call limit: B — on the chip and a warn line in the Tracker tab.
+- 2026-12-20 C1 the channel (previews in `channel.html`): one stream in a Canal tab with the filter Todo · Personas · Agentes, threads in a side panel, reactions, one-line system events, "Mensajes nuevos"; messages to one person stay out of it.
+- 2026-12-20 C2 an agent's post: no rail; the agent mark and "Agente de Ana" are enough, and the filter separates them.
+- 2026-12-20 C3 the person's own posts are signed with their name (Jose), not "Tú".
+- 2026-12-20 C4 reactions are native emoji (👍 ✅ 👀 🎉) with a short picker.
+- 2026-12-20 C5 on a phone a thread opens full screen, with a back arrow to the channel.

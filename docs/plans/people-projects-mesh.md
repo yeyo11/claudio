@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-20T17:00:00Z
+updated_at: 2026-12-21T22:00:00Z
 tags:
     - plan
     - people
@@ -9,12 +9,12 @@ tags:
     - board
     - agents
     - rust
-    - draft
 ---
 # Plan: people, their machines and shared projects (replaces Collaborators and Servers)
 
-**Status: draft, 2026-12-16.** Research and the owner's decisions are settled; the spikes of §10 are
-next, and nothing here is built. The owner may still change any section.
+**Status, 2026-12-21: built and on `main`** since #328 (2026-12-20), released as 0.23.0 and 0.23.1. One
+item of §13 is left: the channel's screen (item 5), in #339, which waits for a run between two people on
+two machines and for the owner. The Outcome says what was built and what was found since.
 
 ## 1. Why
 
@@ -1237,8 +1237,21 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - **Servers is removed**: #320 merged after that run.
   - **The relay is left for later** (owner): the feature is built, its deployment is planned in the infra
     repository, and nothing in §13 needs it.
-  - **Waiting on the owner:** the final alpha→`main` pull request, and deleting the private
-    `claudio-mesh-scratch` repositories.
+- **2026-12-20 and 21, on `main`.**
+  - **#328 merged `alpha/people-mesh` into `main`**, with the owner's approval, and 0.23.0 was published.
+    `main`'s whole CI passed on it. The integration branch and the plan's other branches and worktrees
+    were removed on both machines.
+  - **The first run between two people on two machines** (Jose on PC-Yeyo, Ana on PC-Rati) found eleven
+    defects ([mesh-two-people-run.md](mesh-two-people-run.md)). #332 fixed ten and shipped in 0.23.1, with
+    `main`'s whole CI green after it. The eleventh: channel posts reached every member and no screen
+    showed them, so item 5 of §13 did not hold.
+  - **The channel's screen** is built in #339 ([project-channel.md](project-channel.md)): a Canal tab with
+    threads, reactions, mentions and what is unread, and `mesh_channel` for agents. Its security and
+    design reviews are answered, and its gates, the whole browser suite and CI pass.
+  - **Left:** the run of #339 between two people on the two machines, its merge with the owner's approval,
+    `main`'s CI after it, removing its branch and worktrees, and adding its documents to the knowledge
+    base. Later, and outside §13: the relay's deployment, the search inside every chat, and deleting the
+    private `claudio-mesh-scratch` repositories.
 
 ## Related
 
