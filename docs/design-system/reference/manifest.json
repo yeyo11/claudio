@@ -1228,5 +1228,35 @@
     "title": "Móvil · Revisión, hallazgos en el diff",
     "w": 390,
     "h": 844
+  },
+  {
+    "file": "DesktopChatPasos.html",
+    "title": "Desktop · Chat, el trabajo en pasos",
+    "w": 1440,
+    "h": 1024
+  },
+  {
+    "file": "DesktopChatPasosAbierto.html",
+    "title": "Desktop · Chat, un paso abierto y una espera",
+    "w": 1440,
+    "h": 1024
+  },
+  {
+    "file": "DesktopChatPasosHecho.html",
+    "title": "Desktop · Chat, turnos terminados y comandos del turno",
+    "w": 1440,
+    "h": 1024
+  },
+  {
+    "file": "MobileChatPasos.html",
+    "title": "Móvil · Chat, el trabajo en pasos",
+    "w": 390,
+    "h": 844
+  },
+  {
+    "file": "MobileChatPasosBarra.html",
+    "title": "Móvil · Chat, la barra de lo que trabaja",
+    "w": 390,
+    "h": 844
   }
 ]
