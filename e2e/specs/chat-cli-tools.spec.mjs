@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { crc32, deflateSync } from 'node:zlib';
-import { openTurns, waitInTurns } from '../ui/turns.mjs';
+import { openTurns, readSteps, waitInTurns } from '../ui/turns.mjs';
 
 export const fakeCli = true;
 export const timeout = 150_000;
@@ -185,13 +185,12 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     // Opened while its process is alive, so what the page draws first came from the stream
     await page.goto(`/chats/${mediaId}`, 1200);
     await until(async () => (await api.get(`/chats/${mediaId}`)).body?.chat?.state === 'idle', 'the turn that read them ended');
-    await page.waitFor(`return !!document.querySelector('.transcript .msg-step, .transcript .turn-fold')`, { label: 'the step that read them' });
-    await openTurns(page);
-    await page.eval(`const t = document.querySelector('.transcript .msg-step .collapsible-trigger'); if (t && t.dataset.state !== 'open') t.click(); return true`);
-    await page.waitFor(`return document.querySelectorAll('.transcript .call-row').length >= 3`, { label: 'its calls' });
-    const openReads = `for (const r of document.querySelectorAll('.transcript .call-row')) { if (r.querySelector('.tool-name')?.textContent.trim() !== 'Read') continue; const t = r.querySelector('.collapsible-trigger'); if (t.dataset.state !== 'open') t.click(); } return true`;
-    await page.eval(openReads);
-    await page.waitFor(`const all = [...document.querySelectorAll('.transcript .attachment-thumb img')]; return all.length === 2 && all.every((i) => i.complete && i.naturalWidth > 0)`, { label: 'both images are drawn' });
+    // The page can still be drawing the live turn when the API says it ended: the step opened then
+    // folds away with its turn. So the fold, the step and its Read rows are opened on every poll.
+    const openReads = `const s = document.querySelector('.transcript .msg-step .collapsible-trigger'); if (s && s.dataset.state !== 'open') s.click(); for (const r of document.querySelectorAll('.transcript .call-row')) { if (r.querySelector('.tool-name')?.textContent.trim() !== 'Read') continue; const t = r.querySelector('.collapsible-trigger'); if (t && t.dataset.state !== 'open') t.click(); }`;
+    await waitInTurns(page, `${openReads} const all = [...document.querySelectorAll('.transcript .attachment-thumb img')]; return all.length === 2 && all.every((i) => i.complete && i.naturalWidth > 0)`, { label: 'both images are drawn' });
+    const [readStep] = await readSteps(page);
+    check(readStep?.title === 'Read 2 images and 1 PDF', `the step's title counts the images and the PDF it read (${JSON.stringify(readStep?.title)})`);
     const thumbs = await page.eval(`return [...document.querySelectorAll('.transcript .attachment-thumb')].map((b) => ({ alt: b.querySelector('img').alt, lazy: b.querySelector('img').loading, width: b.querySelector('img').naturalWidth, height: Math.round(b.getBoundingClientRect().height) }))`);
     check(JSON.stringify(thumbs) === JSON.stringify([{ alt: 'home.png', lazy: 'lazy', width: 320, height: 180 }, { alt: 'phone.png', lazy: 'lazy', width: 90, height: 180 }]), `each thumbnail is its file, in the one box (${JSON.stringify(thumbs)})`);
     const said = await page.eval(`return document.querySelector('.transcript .msg-step').innerText`);
@@ -226,12 +225,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     // On a phone the thumbnail stays inside the screen
     await page.viewport(390, 844);
     await page.goto(`/chats/${mediaId}`, 1200);
-    await page.waitFor(`return !!document.querySelector('.transcript .msg-step, .transcript .turn-fold')`, { label: 'the step on a phone' });
-    await openTurns(page);
-    await page.eval(`const t = document.querySelector('.transcript .msg-step .collapsible-trigger'); if (t.dataset.state !== 'open') t.click(); return true`);
-    await page.waitFor(`return document.querySelectorAll('.transcript .call-row').length >= 3`, { label: 'its calls on a phone' });
-    await page.eval(openReads);
-    await page.waitFor(`return document.querySelector('.transcript .attachment-thumb img')?.naturalWidth === 320`, { label: 'the image on a phone' });
+    await waitInTurns(page, `${openReads} return document.querySelector('.transcript .attachment-thumb img')?.naturalWidth === 320`, { label: 'the image on a phone' });
     const fits = await page.eval(`return [...document.querySelectorAll('.transcript .attachment-thumb')].every((b) => b.getBoundingClientRect().right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth`);
     check(fits, 'the thumbnails fit a phone');
     // The rows open with a transition: a shot in the middle of it shows half a row
