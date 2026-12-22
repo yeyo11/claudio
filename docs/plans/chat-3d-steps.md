@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-22T12:00:00Z
+updated_at: 2026-12-22T13:00:00Z
 tags:
     - plan
     - chat
@@ -11,9 +11,11 @@ tags:
 ---
 # Plan: the agent's work as illustrated steps on a timeline
 
-**Status, 2026-12-22: planned.** The owner approved the prototype on 2026-12-22 as a first version to
-ship and iterate on. Nothing is built yet. §10 has three questions for the owner. None of them blocks
-S0 or T1.
+**Status, 2026-12-22: planned, S0 done.** The owner approved the prototype on 2026-12-22 as a first
+version to ship and iterate on. Spike S0 ran the same day
+([reports/chat-steps-s0.md](../reports/chat-steps-s0.md)). It confirmed `WebGLRenderer` and allowed 3D
+on Wayland Electron, and its numbers are in §3 and §6. No product code is built yet. §10 has the
+owner's answers.
 
 A chat turn stops showing the agent's work as a list of tool-call groups. It shows it as **steps** on
 a vertical timeline. Each step is a small 3D piece beside a one-line title:
@@ -52,12 +54,12 @@ Each decision is argued in the section named.
 |---|---|---|
 | D1 | Steps come from the calls by a pure, deterministic rule in `packages/chat-ui`. Titles and counts are i18n text built from the calls. There is never a model call and never a server change | 1 |
 | D2 | A step opens onto today's `CallRow`s, `ToolBody`, diffs, media and cards, inside the same `.msg-step` / `.collapsible-trigger` / `.step-parts` / `.call-row` DOM. The classic list stays as a setting | 2, 5 |
-| D3 | The engine lives in `packages/ui/src/components/pieces/`, in a lazy chunk. It draws with `three`'s **`WebGLRenderer` (WebGL2)**, not `three/webgpu`. There is one shared offscreen context per document | 3 |
+| D3 | The engine lives in `packages/ui/src/components/pieces/`, in a lazy chunk. It draws with `three`'s **`WebGLRenderer` (WebGL2)**, not `three/webgpu`: S0 measured the same look, 95.7 KB gzip less and a first frame 30 % sooner. There is one shared offscreen context per document | 3 |
 | D4 | Every piece and state also exists as a committed static image. The static image is what renders until the engine loads, and wherever the policy says no 3D | 3 |
 | D5 | Piece colours are `--piece-*` tokens read at runtime. The work light is `--piece-light`, a blue, **not** `--live`. The live meaning is carried by light plus motion, and the text verb stays in `--live` | 4 |
 | D6 | The setting is Settings → General → Appearance → "Agent's work": **Steps** (default) or **List**. It is stored per browser, like theme and motion | 5 |
-| D7 | WebGL is allowed here as a recorded, narrow exception. "No WebGL" (2026-11-08) still holds for graphs, charts and data views. The terminal's Linux rule is not copied, and a spike decides the Wayland case | 5 |
-| D8 | Budgets: a lazy engine chunk of 190 KB gzip or less, 3 KB gzip or less added to the chat's entry, at most 4 animated pieces at 30 fps, and a 3D render only while a piece is live. A non-gating perf script measures them | 6 |
+| D7 | WebGL is allowed here as a recorded, narrow exception. "No WebGL" (2026-11-08) still holds for graphs, charts and data views. The terminal's Linux rule is not copied: S0's soak allowed 3D on Wayland Electron | 5 |
+| D8 | Budgets: a lazy engine chunk of 158 KB gzip or less (S0: 143.7 KB), 3 KB gzip or less added to the chat's entry, at most 4 animated pieces at 30 fps, and a 3D render only while a piece is live. A non-gating perf script measures them | 6 |
 | D9 | GPUIX (React on GPUI, native) is not used. It has no 3D and would replace the whole web UI. It belongs to the GPUI / leave-Electron question | 7.2 |
 
 ---
@@ -265,7 +267,7 @@ first opens its fold. A helper, `openTurns(page)`, clicks every `.turn-fold[aria
 | `a11y-core.spec.mjs` | Add the chat page in steps view: a folded turn, an opened turn and the live step, in both themes and at phone width |
 | `motion.spec.mjs` | Add the chat: under `subtle`, `off`, reduced motion and a hidden tab, `[data-piece-animating=true]` count is 0 and the canvases redraw no frame |
 | New `chat-steps.spec.mjs` | Covers grouping, titles, fold and reopen, focus into a folded turn, the `wait` state, an interrupted turn, the setting's switch to List and back, and the Activity list. It runs with the static path (no GPU) |
-| New `chat-steps-3d.spec.mjs` | Covers the 3D path under SwiftShader. Chrome starts with `--use-angle=swiftshader-webgl --enable-unsafe-swiftshader` only for this spec, through a driver option, and `claudio-chat-pieces=3d` overrides the policy. It checks the engine loads, the live piece animates and stops under `subtle`, and a forced `WEBGL_lose_context` turns every piece static with no error and no blank piece |
+| New `chat-steps-3d.spec.mjs` | Covers the 3D path under SwiftShader. Chrome starts with `--use-angle=swiftshader-webgl --enable-unsafe-swiftshader` only for this spec, through a driver option, and `claudio-chat-pieces=3d` overrides the policy. It checks the engine loads, the live piece animates and stops under `subtle`, and a forced `WEBGL_lose_context` turns every piece static with no error and no blank piece. On SwiftShader the first frame takes about 3 s and frames come at 15 fps (S0), and the `3d` override keeps the watchdog from turning the page static during the engine's start |
 
 ---
 
@@ -295,17 +297,25 @@ renderer, for four reasons:
 
 1. **WebGPU is rare where the owner works.** On Linux, Chrome enables it only for Intel Gen12+
    (Chrome 144) and recent NVIDIA drivers on Wayland (147–148). Electron needs `enable-unsafe-webgpu`
-   and Vulkan switches. So the prototype most likely ran its WebGL2 fallback anyway.
-2. **The first frame is slower.** A three.js r183 benchmark measured the fallback's first frame at
-   344 ms against 32 ms for `WebGLRenderer`.
-3. **The bundle is larger.** `three/webgpu` brings the node system, about 274 KB gzip for the
-   prototype's engine. `WebGLRenderer` saves an estimated 80–100 KB. S0 measures it.
+   and Vulkan switches. On the owner's desktop `requestAdapter()` returns `null` in Chrome 159 and in
+   Electron 45, so the prototype ran its WebGL2 fallback (S0).
+2. **The first frame is slower.** S0 measured the first frame, from `import()` to the first piece
+   drawn on the UHD 630, at 746 ms for the WebGPU build against 534 ms for `WebGLRenderer` (fresh
+   profile). With a warm shader cache it was about 450 against 280 ms.
+3. **The bundle is larger.** As a Vite lazy chunk, `three/webgpu` and the pieces are 239.4 KB gzip,
+   and `three` with `WebGLRenderer` is 143.7 KB: 95.7 KB less (S0).
 4. **Nothing is lost.** Everything the pieces use exists in `WebGLRenderer`:
-   `MeshPhysicalMaterial` with clearcoat, `PMREMGenerator`, PCF soft shadows,
-   `NeutralToneMapping`, `RoundedBoxGeometry`.
+   `MeshPhysicalMaterial` with clearcoat, `PMREMGenerator`, PCF shadows (`PCFSoftShadowMap` is
+   removed in r188, and both renderers draw `PCFShadowMap` with `radius`), `NeutralToneMapping`,
+   `RoundedBoxGeometry`.
+5. **Each piece gets its own light.** `WebGPURenderer` updates light uniforms once per node frame,
+   and its frame id only advances in its own animation loop. Pieces drawn in one frame after the
+   first keep the first one's spill light: in the prototype, a wait piece could glow blue and a
+   finished piece stay lit. `WebGLRenderer` uploads them on every `render()`.
 
-S0 renders every piece and state with both renderers side by side, so the owner's approved look is
-kept. A visible difference is a finding to raise, not a silent switch.
+S0 rendered every piece and state with both renderers side by side, each in its own frame. They
+differ on at most 1.96 % of a piece's pixels, and nothing shows at the product's size, so the
+approved look is kept. The contact sheets are in `docs/reports/chat-steps-s0/`.
 
 ### 3.3 Loading
 
@@ -342,10 +352,16 @@ What changes from the prototype:
   its context (`WEBGL_lose_context.loseContext()`), so several windows do not keep GPU memory. It
   starts again on the next live piece.
 - **Context loss** (`webglcontextlost`): every piece falls back to its static image, and one restore
-  is tried. Two losses within 10 minutes keep the page static for the session.
+  is tried. The restore **rebuilds the engine**: it disposes the old renderer and builds a new
+  renderer, scene, materials and PMREM (129 ms in S0). After a real GPU-process crash, three's own
+  restore drew nothing (S0, §4.2). Two losses within 10 minutes keep the page static for the session.
 - **A watchdog** turns the page static for the session if a single render takes longer than 250 ms,
   or if a long task over 200 ms is traced to the engine three times. It writes a console warning that
-  names the reason.
+  names the reason. It does not count the engine's start (init and the first draw). That start is one
+  long task of about 250 ms warm and 500 ms cold on the UHD 630, and 2.3 to 3 s on SwiftShader (S0).
+- **A covered window.** On GNOME Wayland a window that another covers gets no frames, while
+  `visibilityState` stays `visible` (S0). The loop idles there by itself, and the 60 s release does
+  not fire, which is acceptable.
 
 ### 3.5 The static images
 
@@ -374,7 +390,7 @@ What changes from the prototype:
 | no WebGL2 context, or jsdom | static |
 | `WEBGL_debug_renderer_info` names a software GL (`swiftshader`, `llvmpipe`, `softpipe`, `virgl`, `software`), the terminal's `SOFTWARE_GL` list | static |
 | `navigator.hardwareConcurrency` ≤ 2 or `navigator.deviceMemory` ≤ 2 | static |
-| Electron on a Wayland session (the preload exposes `sessionType`) | **decided by S0** (§5, D7). Until S0 passes on the owner's desktop, static |
+| Electron on a Wayland session | 3D, as everywhere: S0's soak passed on the owner's desktop (§5, D7). The preload's `sessionType` (T4) is not read by the policy. It stays so a regression can turn Wayland static in one line |
 | `[data-motion='off']` or reduced motion | 3D allowed, but drawn still (one frame, no loop) |
 | otherwise | 3D |
 
@@ -505,8 +521,9 @@ WebGL addon wedged input.
    and finished pieces are bitmaps. The terminal drew a whole screen of glyphs on every write.
 5. **The canvas is not in the page.** The WebGL canvas is offscreen and never composited or focused.
    The terminal's WebGL canvas was the input surface. Whether this is enough under Wayland in
-   Electron is an empirical question. **S0 answers it** with a soak on the owner's desktop (§8). If
-   input or frames stall, Electron on Wayland stays static, and that is Q3.
+   Electron was an empirical question. **S0 answered it** with a 10-minute soak on the owner's
+   desktop, in Electron and Chrome. A live piece at 30 fps left key latency, frame stalls and the GPU
+   process as they were without it, so Electron on Wayland animates (Q3 needed no fallback).
 6. **Tests.** The e2e suite covers the static path everywhere. One spec covers the 3D path under
    SwiftShader.
 
@@ -531,12 +548,13 @@ choice of 2026-11-08 to it so the two read as one policy):
 
 | What | Budget | How it is measured |
 |---|---|---|
-| Engine chunk (`three` plus pieces) | ≤ 190 KB gzip, lazy | the `vite build` manifest, read by the perf script. S0 replaces the number with its measurement plus 10 % |
+| Engine chunk (`three` plus pieces) | ≤ 158 KB gzip, lazy (S0: 143.7 KB plus 10 %) | the `vite build` manifest, read by the perf script |
 | Entry and chat chunks | ≤ +3 KB gzip against `main` (the steps model and the view) | the same manifest, before and after |
 | Static images | ≤ 130 KB in all, each fetched on use | the `assets/` size, checked by the token-hash test |
 | Chat first paint | no change beyond noise (±5 %) against List view | the perf script: a cold load of a 500-entry chat, 5 runs, median |
-| Engine ready | ≤ 150 ms from chunk loaded to the first piece drawn on a GPU machine, ≤ 400 ms worst | `performance.mark` in the engine |
-| Main-thread cost while live | ≤ 2 ms per frame per live piece, no long task > 50 ms after init | `PerformanceObserver('longtask')` and the engine's own timings, during a 60 s live turn |
+| Engine ready | ≤ 300 ms from chunk loaded to the first piece drawn with a warm shader cache, ≤ 600 ms cold, on this PC (S0: about 250 and 500 ms). It is one long task, run when the browser is idle | `performance.mark` in the engine |
+| Main-thread cost while live | ≤ 2 ms per frame per live piece (S0: 0.4 ms p50, 1.9 ms worst), no long task > 50 ms after the engine's start | `PerformanceObserver('longtask')` and the engine's own timings, during a 60 s live turn |
+| GPU time while live | ≤ 4 ms p50 per frame per live piece on this PC's UHD 630 (S0: 1.9 to 4.0 ms) | `EXT_disjoint_timer_query_webgl2` around each draw, in the perf script |
 | Idle | 0 frames and 0 renders when nothing is live | a counter the engine exposes to the perf script |
 | GPU memory | one context per document. Render target, shadow map and PMREM ≤ 32 MB | `WEBGL_debug` and the Chrome task manager, by hand, recorded once |
 | JS heap | ≤ +20 MB after scrolling a 2 000-entry, 300-step chat end to end twice | `performance.memory` in the perf script |
@@ -604,10 +622,10 @@ WebGL2 in a lazy web chunk, with static pictures behind it.
 |---|---|
 | Too many contexts: Chrome loses the oldest past 16 per renderer process (8 on Android) | One context per document, released after 60 s hidden |
 | No WebGL at all: Chrome 139+ removed the automatic SwiftShader fallback on Linux, and context creation fails | The static path is the default until the engine proves it can run. The policy reads the failure as "static" |
-| Software GL (llvmpipe, SwiftShader, virgl) | Excluded by the policy, as in the terminal |
-| Wayland in Electron: frozen frames in fullscreen (KDE), system freezes on AMD, NVIDIA GPU-process crashes, hangs on GNOME launch (Electron #37531, #38430), and the terminal's wedged input | Offscreen canvas only. S0's soak on the owner's desktop. Static on Wayland Electron if it fails. The watchdog turns the page static |
+| Software GL (llvmpipe, SwiftShader, virgl) | Excluded by the policy, as in the terminal. S0: Chrome 159 gives Mesa's llvmpipe no context, and SwiftShader always names itself |
+| Wayland in Electron: frozen frames in fullscreen (KDE), system freezes on AMD, NVIDIA GPU-process crashes, hangs on GNOME launch (Electron #37531, #38430), and the terminal's wedged input | Offscreen canvas only. S0's 10-minute soak on the owner's GNOME Wayland desktop found no effect on input, frames or the GPU process. The watchdog turns the page static, and `sessionType` can turn Wayland static in one line |
 | WebGPU behind flags on Linux and in Electron | Not used (D3) |
-| `WebGPURenderer` first frame about 10× slower in fallback | Not used (D3) |
+| `WebGPURenderer` first frame slower in fallback (S0: 746 against 534 ms) | Not used (D3) |
 | Readback cost of `drawImage` from a WebGL canvas (15–30 ms per frame in Firefox on large canvases, worse on a software path) | A small 352 px target. Only live pieces read back, at 30 fps, at most 4. Software GL is excluded. Firefox is not a target, though it gets the same policy |
 | Power drawn by a continuous `requestAnimationFrame` | On-demand loop, only while a piece is live and visible, at 30 fps, stopped hidden. `powerPreference: 'low-power'` |
 | GPU blocklists | Chrome's blocklist ends in "no WebGL2" or a software renderer, and both are static |
@@ -666,7 +684,7 @@ locales by T5, `apps/web/src/i18n/**` by T6, `pnpm-lock.yaml` by T3, `tokens.css
 | **T1** | **The steps model.** Write `turn-steps.ts` covering §1.2 to §1.6: kinds and lexicons, grouping, turns, narration, fold rules, outcome titles as structured data (keys and counts, not strings), the bar's kind from an activity, the commands list of a turn, and `stepRows` with row reuse. Tests use the fake CLI's recordings and the core fixtures (read only) | — | `packages/chat-ui/src/lib/turn-steps.ts`, `packages/chat-ui/test/turn-steps.test.ts`, `packages/chat-ui/test/fixtures/turn-steps/**` | PC-Rati · opus |
 | **T2** | **Tokens and the design system.** Add the `--piece-*` tokens in both themes, with `--piece-light`'s light-theme value. Add the §4 rows and rule to `design-system.md` and the classes to `claudio-ds.css`. Write `reference/tools/steps.py` with the five reference screens and their dark and light screenshots (with a GPU). Add a README in `previews/chat-steps/` that says what the template needs to run | S0 | `packages/ui/src/styles/tokens.css`, `packages/ui/test/piece-tokens.test.ts`, `docs/design-system.md`, `docs/design-system/claudio-ds.css`, `docs/design-system/reference/**` (new files and `index.html`), `docs/design-system/previews/chat-steps/**` | this PC · sonnet |
 | **T3** | **The engine.** Write `components/pieces/**` (engine, scheduler, policy, tokens reader, `StepPiece`), the `three` dependency and the package export, `scripts/render-pieces.mjs`, the 30 WebP files and the manifest, the `ci-checks` guard that keeps `three` out of the entry, and the unit tests: policy table, token reader, manifest hash, and jsdom static path | S0, T2 | `packages/ui/src/components/pieces/**`, `packages/ui/package.json`, `pnpm-lock.yaml`, `packages/ui/test/pieces-*.test.ts(x)`, `scripts/render-pieces.mjs`, `scripts/ci-checks.mjs` (the one guard) | this PC · opus |
-| **T4** | **The desktop's session type.** The preload exposes `sessionType` (`wayland` or `x11`, from `XDG_SESSION_TYPE` and the ozone platform), with a test | — | `apps/desktop/src/preload.ts`, `apps/desktop/test/preload-session.test.ts` | PC-Rati · haiku |
+| **T4** | **The desktop's session type.** The preload exposes `sessionType` (`wayland` or `x11`, from `XDG_SESSION_TYPE` and the ozone platform, which `app.commandLine.getSwitchValue('ozone-platform')` reads even without a switch), with a test. Since S0 the policy does not read it; it is the one-line switch should Wayland regress | — | `apps/desktop/src/preload.ts`, `apps/desktop/test/preload-session.test.ts` | PC-Rati · haiku |
 | **T5** | **The steps view.** In `Transcript.tsx`: the `view` and `waiting` props, `stepRows` in place of `transcriptRows` for the steps view, focus that opens a fold, and `StepView` kept for List. Add `components/StepsView.tsx` (step row, turn fold, narration line, live sub-line) and the bar's pieces in `LiveBranches.tsx`. Write `lib/chat-view.ts` (the preference store), the styles, the en/es `chat.json` strings for steps, and the component tests | T1, T3 | `packages/chat-ui/src/components/Transcript.tsx`, `packages/chat-ui/src/components/StepsView.tsx`, `packages/chat-ui/src/components/LiveBranches.tsx`, `packages/chat-ui/src/lib/chat-view.ts`, `packages/chat-ui/src/styles/transcript.css`, `packages/chat-ui/src/styles/chat.css`, `packages/chat-ui/src/locales/{en,es}/chat.json`, `packages/chat-ui/package.json` (exports only), `packages/chat-ui/test/steps-view.test.ts`, `packages/chat-ui/test/chat-view.test.ts` | this PC · opus |
 | **T6** | **The app.** In `ChatView.tsx`: the setting and the `waiting` set from the permissions query. Also `DeviceCopyChat.tsx` and `DetailPanel.tsx` (they pass the view). Add the Appearance row and its search entry, and the Activity tab's "This turn's commands" section. Add the en/es web strings and the `GLOSSARY.md` lines ("paso", "Trabajo del agente"), and the web tests | T5, T4 | `apps/web/src/pages/ChatView.tsx`, `apps/web/src/pages/DeviceCopyChat.tsx`, `apps/web/src/components/DetailPanel.tsx`, `apps/web/src/pages/config/AppearanceTab.tsx`, the settings search registry file, `apps/web/src/pages/chat/Inspector.tsx`, `apps/web/src/components/observe/Activity.tsx`, `apps/web/src/i18n/**`, `apps/web/test/chat-steps-*.test.tsx` | PC-Rati · sonnet |
 | **T7** | **e2e and performance.** Add the driver's `gl: 'swiftshader'` option and the `openTurns` helper. Write the two new specs, change the specs of §2, and add the chat cases to `a11y-core` and `motion`. Write the perf script, its budgets and its report | T6 | `e2e/driver.mjs` (the option only), `e2e/ui/turns.mjs` (new), `e2e/specs/chat-steps*.spec.mjs`, the specs listed in §2, `e2e/perf/chat-steps-perf.mjs`, `e2e/perf/chat-steps-budgets.json`, `docs/reports/chat-steps-perf.md` | this PC for the 3D spec and perf, the rest on PC-Rati · sonnet |
@@ -791,6 +809,15 @@ Order:
 
 - 2026-12-22: plan written, and the owner answered §10. The prototype's sources were committed under
   `docs/design-system/previews/chat-steps/`.
+- 2026-12-22: S0 ran ([reports/chat-steps-s0.md](../reports/chat-steps-s0.md)). `WebGLRenderer` is
+  confirmed, and Wayland Electron animates. Corrected from its numbers:
+  - D3, D7, D8 and §3.2: the measured first frame, chunk and backend, PCF shadows, and the WebGPU
+    build's shared light;
+  - §3.4: a restore rebuilds the engine, the watchdog skips the engine's start, and a covered window
+    idles;
+  - §3.6, §5.2 and T4: Wayland Electron is 3D;
+  - §6: the chunk, engine-ready and GPU-time budgets;
+  - the 3D spec's expectations on SwiftShader, and §7.3.
 
 ## Related
 
