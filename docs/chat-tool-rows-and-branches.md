@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T14:00:00Z
-updated_at: 2026-12-21T12:00:00Z
+updated_at: 2026-12-22T15:00:00Z
 tags:
     - chat
     - transcript
@@ -345,7 +345,15 @@ Strings are under `transcript.call.*` (the lenses) and `branches.*` (the strip a
 `packages/chat-ui/src/locales/{en,es}/chat.json`. The transcript's old `launch.*` keys became
 `branches.*`. `showAll`, `matches` and `items` take `_one` / `_other` forms.
 
+## Steps on a timeline
+
+The steps view ([chat-steps.md](chat-steps.md)) draws a step as a piece beside a one-line title in
+place of today's step header, and opens onto the tool rows described here, unchanged. The strip's
+braille spinner and the lead of each row of its opened list become the piece of the branch. The
+setting "Agent's work" (List) brings back the transcript as this page describes it. The Activity tab
+lists the turn's exact commands.
+
 ## Related
 
-[[plans/tool-rows-and-live-branches.md]] · [[design-system.md]] · [[plans/chat-experience.md]] ·
+[[chat-steps.md]] · [[plans/tool-rows-and-live-branches.md]] · [[design-system.md]] · [[plans/chat-experience.md]] ·
 [[context-control.md]] · [[chat-delivery.md]] · [[providers.md]] · [[status.md]]

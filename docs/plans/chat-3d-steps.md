@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-22T13:00:00Z
+updated_at: 2026-12-22T15:00:00Z
 tags:
     - plan
     - chat
@@ -11,11 +11,10 @@ tags:
 ---
 # Plan: the agent's work as illustrated steps on a timeline
 
-**Status, 2026-12-22: planned, S0 done.** The owner approved the prototype on 2026-12-22 as a first
+**Status, 2026-12-22: built (Wave B), pending the integrator's checks.** The owner approved the prototype on 2026-12-22 as a first
 version to ship and iterate on. Spike S0 ran the same day
 ([reports/chat-steps-s0.md](../reports/chat-steps-s0.md)). It confirmed `WebGLRenderer` and allowed 3D
-on Wayland Electron, and its numbers are in §3 and §6. No product code is built yet. §10 has the
-owner's answers.
+on Wayland Electron, and its numbers are in §3 and §6. §10 has the owner's answers. The Outcome says what each task did and what differed.
 
 A chat turn stops showing the agent's work as a list of tool-call groups. It shows it as **steps** on
 a vertical timeline. Each step is a small 3D piece beside a one-line title:
@@ -818,6 +817,38 @@ Order:
   - §3.6, §5.2 and T4: Wayland Electron is 3D;
   - §6: the chunk, engine-ready and GPU-time budgets;
   - the 3D spec's expectations on SwiftShader, and §7.3.
+- 2026-12-22: Wave B built (T2, T3, T5, T6, T7, T8). The feature is in
+  [chat-steps.md](../chat-steps.md), the rule in
+  [decisions/webgl-for-step-pieces.md](../decisions/webgl-for-step-pieces.md), and the numbers in
+  [reports/chat-steps-perf.md](../reports/chat-steps-perf.md). What each task did:
+  - **T2** added the `--piece-*` tokens in both themes, the "Steps on a timeline" section and rule in
+    `design-system.md`, the classes in `claudio-ds.css`, the reference screens and the prototype's
+    README.
+  - **T3** wrote the engine, the policy, the token reader and `StepPiece` in `packages/ui`, the 30 static
+    WebPs and manifest, `scripts/render-pieces.mjs` and the `ci-checks` guard that keeps `three` out of
+    the entry.
+  - **T5** wrote the steps view, the fold, narration, the bar's pieces and `chat-view.ts`, with the en/es
+    strings.
+  - **T6** wired the app: the setting and its search entry, the `waiting` set, `DeviceCopyChat`,
+    `DetailPanel` and "This turn's commands" in the Activity tab.
+  - **T7** wrote `chat-steps` and `chat-steps-3d`, `openTurns`, the a11y and motion cases, the perf
+    script, its budgets and its report.
+  - **T8** wrote the feature doc, the decision, the settings row and the status entry.
+- **What differed from the plan:**
+  - Entry chunks grew 3.1 KB gzip against the 3 KB budget, and a cold engine start swings between 433
+    and 915 ms against 600. The budgets file holds measured values plus headroom (4.7 KB, 915 ms); GPU
+    p50 is 2.2 to 3.7 ms against 4 depending on load, with 5.5 allowed.
+  - Hidden-tab release after 60 s and GPU memory were not measured; the live run was 60 s.
+  - T7 added `GL_FLAGS.hardware` to the driver, beyond `swiftshader`, for the perf script.
+  - T7 changed `ChatView.tsx` (T6's file): a chat held by a permission prompt is not busy, so the live
+    step read "interrupted" instead of "waiting". `stepCurrent` now also counts pending permissions.
+  - The size baseline is a build of `f58a3a75`, because `main` differs from the branch by more than
+    this feature.
+  - The List switch was tested through the Settings page, not live on a chat page.
+  - `chat-scheduled` and `evals` read no steps, so they were left alone.
+  - `e2e-runner` passes only with `TMPDIR=/var/tmp`: with the default temp path Chrome aborts on
+    "Socket path too long".
+  - The whole e2e suite has not been run on the branch; the integrator runs it once.
 
 ## Related
 

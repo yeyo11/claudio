@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-17T00:30:00Z
+updated_at: 2026-12-22T15:00:00Z
 tags:
     - status
     - project-state
@@ -24,7 +24,7 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Runtime | Node >= 22, pnpm workspace |
 | Source | 2,137 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 13,291 lines of `packages/shared/src/types.ts` |
 | REST | 56 route files, documented as OpenAPI 3.1 at `/openapi.json` |
-| Tests | 812 unit and integration test files, plus 118 browser specs under `e2e/specs/` |
+| Tests | 812 unit and integration test files, plus 120 browser specs under `e2e/specs/` |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
@@ -268,6 +268,7 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/context-control.md`](plans/context-control.md) | Built (2026-10-16): the context breakdown panel, **Compact now**, compactions as dividers, session notes and the `context.compact` point (ships `off`). See [context-control.md](context-control.md) and the plan's [Outcome](plans/context-control.md#outcome) |
 | [`plans/agent-run-improvements.md`](plans/agent-run-improvements.md) | Built (2026-10-16), ECC ideas 6–10 and 12–15: pattern grounding, the graph's objective and retrieval rounds, fixer stop rules and plateau detection, a risk score on tool calls, optional template roles, the delegation contract, the daily spend cap and path-scoped rules. Verified on the merged branch by the integrator; see its [Outcome](plans/agent-run-improvements.md#outcome) |
 | [`plans/tool-rows-and-live-branches.md`](plans/tool-rows-and-live-branches.md) | Built (2026-10-16): opened tool calls read as what happened (lenses fed by the CLI's `tool_use_result`), a folded strip above the composer with every running subagent, background command and workflow and a line per subagent, and branch cards under the launching step. See [chat-tool-rows-and-branches.md](chat-tool-rows-and-branches.md) and the plan's [Outcome](plans/tool-rows-and-live-branches.md#outcome) |
+| [`plans/chat-3d-steps.md`](plans/chat-3d-steps.md) | Built (2026-12-22): the agent's work as steps on a timeline, each a small piece (three's `WebGLRenderer`, lazy, with committed static pictures) beside a one-line title, finished turns folded, "Agent's work" in Settings → Appearance (Steps or List) and "This turn's commands" in the Activity tab. Its browser specs have not been run as a whole suite. See [chat-steps.md](chat-steps.md), [decisions/webgl-for-step-pieces.md](decisions/webgl-for-step-pieces.md) and the plan's [Outcome](plans/chat-3d-steps.md#outcome) |
 | [`plans/review-gate.md`](plans/review-gate.md) | Built (2026-10-16): the opt-in review gate inside verification (`verification.review`): reviewers per dimension under `--restricted`, a verifier, a fixer loop, the deterministic scans, the person-only **Accept anyway**, five routes, the card, the findings in the integration diff and the `review.depth` point (ships `off`). See [orchestrations.md](orchestrations.md#the-review-gate) and the plan's [Outcome](plans/review-gate.md#outcome) |
 | [`plans/guards.md`](plans/guards.md) | Built (2026-10-16): deterministic `PreToolUse` guards through `--settings` for orchestration workers, the flow and opted-in chats, the bundled read-only `guard.mjs`, the events store, health signals, Settings → Access & safety → Guards and the transcript notice. Known: 120 bypasses recorded as `todo` rows by the audit. See [guards.md](guards.md), [reports/guards-audit.md](reports/guards-audit.md) and the plan's [Outcome](plans/guards.md#outcome) |
 | [`plans/settings-ia.md`](plans/settings-ia.md) | Merged in #34 (2026-10-18), verified on GitHub: Settings in eight groups with search at `/settings/<group>/<detail>` (the `?tab=` addresses redirect), Connectors folded into Connections, Decisions as evidence without chips, and the Supervisor folded into the `supervisor.intervene` point (`GET/PUT /settings/supervisor` deprecated). See [Outcome](plans/settings-ia.md#outcome) and [settings.md](settings.md) |
@@ -384,7 +385,7 @@ possible to keep honest.
 
 ## Related
 
-[[guards.md]] · [[context-control.md]] · [[chat-tool-rows-and-branches.md]] · [[knowledge-base.md]] · [[deploy.md]] · [[desktop.md]] · [[plans/roadmap-completion.md]] ·
+[[guards.md]] · [[context-control.md]] · [[chat-tool-rows-and-branches.md]] · [[chat-steps.md]] · [[decisions/webgl-for-step-pieces.md]] · [[knowledge-base.md]] · [[deploy.md]] · [[desktop.md]] · [[plans/roadmap-completion.md]] ·
 [[plans/post-roadmap.md]] · [[plans/ui-redesign.md]] · [[plans/agent-observability.md]] ·
 [[plans/agents-redesign.md]] · [[plans/mobile.md]] · [[plans/spanish-copy.md]] ·
 [[plans/app-updates.md]] · [[plans/verify-roadmap-plans.md]] · [[plans/redesign-night-shift.md]] · [[plans/changes-review.md]] ·
