@@ -2,6 +2,7 @@
 // axe over Home, the chats, the orchestrations, connectors and every Settings tab, in both themes, and
 // the context breakdown and the compact confirmation that open over a chat, in both themes and at phone width,
 // and the strip of what is running over a chat's composer, open in both themes and as the phone's sheet.
+import { scanSteps, seedSteps } from './a11y-steps.mjs';
 import { a11ySpec, OVERLAY_RULES, scanBothThemes, scanNarrow, SESSION, SETTINGS_TABS, settle, tokenContrast } from './a11y-shared.mjs';
 
 // Two themes and two dozen pages
@@ -113,6 +114,7 @@ async function scanBranchStrip(page, scan, problems) {
 }
 
 export default a11ySpec(async ({ page, api, problems, scan, fx }) => {
+  const removeSteps = seedSteps((await api.get('/system')).body.configDir);
   const pages = [
     '/',
     '/chats',
@@ -150,7 +152,9 @@ export default a11ySpec(async ({ page, api, problems, scan, fx }) => {
     await scanContextOverlays(page, scan, problems, true);
     await page.viewport(1440, 900);
     await scanBranchStrip(page, scan, problems);
+    await scanSteps(page, scan, problems);
   } finally {
+    removeSteps();
     if (shell.body?.id) await api.del(`/terminals/${shell.body.id}`).catch(() => {});
     await api.put('/terminal/settings', { enabled: false, ...restore }).catch(() => {});
   }

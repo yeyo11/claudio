@@ -3,6 +3,7 @@
 // composer), and New chat with its prompt first. Seeds a terminal chat with a turn of three calls.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openTurns } from '../ui/turns.mjs';
 
 const SESSION = 'e2e-chat-page-0000-0000-000000000000';
 const INSPECTOR_KEY = 'claudio-chat-inspector';
@@ -47,20 +48,23 @@ export default async ({ page, api, check }) => {
     check(pill.includes('Idle') && pill.includes('resumable'), `the pill says the state and who holds the chat (${pill})`);
     check(!head.text.includes(SESSION), 'the raw id is not in the header');
 
-    // ---- the turn's three calls are one step, folded because it is done ----
-    const step = await page.eval(
-      `const s=document.querySelector('.msg-step');return s?{text:s.innerText,tools:[...s.querySelectorAll('.step-tools .badge')].map((b)=>b.textContent).join(' · '),state:s.querySelector('.collapsible-trigger')?.dataset.state}:null`,
+    // ---- the turn's calls are steps, and the turn is folded into one line because it is done ----
+    const fold = await page.eval(`const f=document.querySelectorAll('.turn-fold');return {count:f.length,expanded:f[0]?.getAttribute('aria-expanded')}`);
+    check(fold.count === 1 && fold.expanded === 'false', `a finished turn is one folded line (${JSON.stringify(fold)})`);
+    await openTurns(page);
+    const steps = await page.eval(
+      `return [...document.querySelectorAll('.msg-step')].map((s) => ({kind:s.dataset.stepKind,state:s.dataset.stepState,title:s.querySelector('.step-title')?.textContent.trim(),facts:s.querySelector('.step-facts')?.textContent.trim(),open:s.querySelector('.collapsible-trigger')?.dataset.state}))`,
     );
-    check(step !== null, 'the tool calls are folded into a step');
-    check(step?.text.includes('3 tools') && step?.text.includes('1 failed'), `the step says how many calls and how many failed (${step?.text})`);
-    check(step?.tools === 'Read · Grep · Bash', `the step names its tools in order, each as a badge (${step?.tools})`);
-    check(step?.state === 'closed', 'a step that is done is folded');
+    check(steps.map((x) => x.kind).join(' ') === 'understand build', `the reads are one step and the build another (${JSON.stringify(steps)})`);
+    check(steps.every((x) => x.title), 'every step has a title');
+    check(steps[1]?.state === 'failed', `the step whose last call failed says so (${steps[1]?.state})`);
+    check(steps.every((x) => x.open === 'closed'), 'a step that is done is folded');
     // Claude speaks once for the whole turn: the answer after the step does not repeat the author
     const heads = await page.eval(`return document.querySelectorAll('.transcript .msg-head').length`);
     check(heads === 2, `the author line shows only when the author changes (${heads} heads)`);
 
-    await page.click('.msg-step .collapsible-trigger');
-    await page.waitFor(`return document.querySelectorAll('.msg-step .call-row').length === 3`, { label: 'the step opens onto its calls' });
+    await page.eval(`document.querySelectorAll('.msg-step .collapsible-trigger[data-state=closed]').forEach((t) => t.click()); return true`);
+    await page.waitFor(`return document.querySelectorAll('.msg-step .call-row').length === 3`, { label: 'every step opens onto its calls' });
     check((await page.eval(`return document.querySelectorAll('.msg-step .call-row.is-error').length`)) === 1, 'the failed call has its own rail');
     check((await page.text('.msg-step .call-row.is-error')).includes('failed'), 'the failed call says so in words');
 

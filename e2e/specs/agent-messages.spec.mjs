@@ -13,6 +13,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { openTurns, waitInTurns } from '../ui/turns.mjs';
 
 export const fakeCli = true;
 export const timeout = 240_000;
@@ -114,6 +115,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
 
     // ---- the drawer: a box, a note, the lead's card in the subagent's own transcript ----
     const agentId = await until(() => agentIdOf(WORKER), 'the fake to start the subagent');
+    await openTurns(page);
     await page.click('.transcript .chat-launch-open', undefined, 800);
     await drawer();
     await page.waitFor(`return document.querySelectorAll('[role=dialog] .agent-msg').length >= 1`, { label: "the lead's message in the subagent's transcript", timeout: 20_000 });
@@ -163,6 +165,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     check(!(await page.eval(`return [...document.querySelectorAll('.transcript .msg-user')].some((m) => m.innerText.includes('Another Claude session'))`)), 'no bubble carries the harness frame of a peer message');
 
     // ---- a finished subagent still takes a message, and says so ----
+    await openTurns(page);
     await page.click('.transcript .chat-launch-open', undefined, 800);
     await drawer();
     await page.waitFor(`return /resumes it/.test(document.querySelector('[role=dialog] .agent-composer-note')?.textContent ?? '')`, { label: 'the note of a finished subagent', timeout: 20_000 });
@@ -176,6 +179,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
 
     // ---- a stopped subagent cannot be written to ----
     const stoppedId = await until(() => agentIdOf(STOPPED), 'the second subagent');
+    await openTurns(page);
     await page.eval(`const cards = [...document.querySelectorAll('.transcript .chat-launch')]; const card = cards.find((c) => c.textContent.includes(${JSON.stringify(STOPPED)})); card?.querySelector('.chat-launch-open')?.click(); return !!card`);
     await drawer();
     await page.waitFor(`return /cannot be resumed/.test(document.querySelector('[role=dialog] .agent-composer-note')?.textContent ?? '')`, { label: 'the note of a stopped subagent', timeout: 20_000 });
@@ -204,6 +208,7 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     const LOST = 'Is anybody there?';
     const queued = await api.post(`/chats/${chatId}/subagents/${agentId}/messages`, { text: LOST });
     check(queued.status === 200 || queued.status === 201, `the route took it with the bridge down (${queued.status})`);
+    await openTurns(page);
     await page.click('.transcript .chat-launch-open', undefined, 800);
     await drawer();
     const down = await page.waitFor(
@@ -247,6 +252,8 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     // ---- a reload draws the same cards and rows ----
     writeFileSync(join(work, HOLDS.turn), '');
     await page.goto(`/chats/${chatId}`, 1500);
+    await page.waitFor(`return !!document.querySelector('.transcript .turn-fold, .transcript .agent-msg')`, { label: 'the turn after a reload' });
+    await openTurns(page);
     await page.waitFor(`return document.querySelectorAll('.transcript .agent-msg').length >= 3 && document.querySelectorAll('.transcript .sys-msg').length >= 1`, { label: 'the cards and rows after a reload', timeout: 30_000 });
     cards = await page.eval(CARDS('.transcript'));
     check(cards.some((c) => c.tag === 'Final report') && cards.some((c) => c.body.includes(LEAD_WORDS)), 'after a reload the cards are the same');
@@ -255,7 +262,8 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     await api.post(`/chats/${chatId}/stop`);
     await until(async () => (await api.get(`/chats/${chatId}`)).body?.chat?.execution === null, 'the chat to stop', 15_000);
     await page.goto(`/chats/${chatId}`, 1500);
-    await page.waitFor(`return document.querySelectorAll('.transcript .chat-launch-open').length >= 1`, { label: 'the launch cards of the stopped chat' });
+    await waitInTurns(page, `return document.querySelectorAll('.transcript .chat-launch-open').length >= 1`, { label: 'the launch cards of the stopped chat' });
+    await openTurns(page);
     await page.click('.transcript .chat-launch-open', undefined, 800);
     await drawer();
     await page.waitFor(`return /not running/.test(document.querySelector('[role=dialog] .agent-composer-note')?.textContent ?? '')`, { label: 'the note of a chat that is gone', timeout: 20_000 });

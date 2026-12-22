@@ -10,6 +10,7 @@
 // itself waits, because a turn that ends clears what the subagents were doing.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openTurns } from '../ui/turns.mjs';
 
 export const fakeCli = true;
 export const timeout = 150_000;
@@ -108,6 +109,9 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
     check(Boolean(agentRow) && Boolean(taskRow), `one row for the agent, one for the command (${JSON.stringify(seen.rows)})`);
     check(seen.now.includes('Explore') && /reading/i.test(seen.now), `the bar says what the subagent is doing (${seen.now})`);
     check(seen.rows.every((r) => r.cls.includes('is-running')), 'both rows are running');
+    // Each row leads with its branch's piece: an illustration, so it says nothing to a screen reader (plan chat-3d-steps §1.7)
+    const pieces = await page.eval(`return [...document.querySelectorAll('.chat-branches .chat-branch-row')].map((r) => { const p = r.querySelector('.step-piece'); return p ? { hidden: p.getAttribute('aria-hidden'), kind: p.dataset.pieceKind ?? '' } : null; })`);
+    check(pieces.length === 2 && pieces.every((p) => p?.hidden === 'true' && p.kind), `each row leads with an aria-hidden piece of its kind (${JSON.stringify(pieces)})`);
 
     // ---- the step keeps a card per branch, running with its rail ----
     await page.waitFor(`return document.querySelectorAll('.transcript .chat-launch.is-running').length === 2`, { label: 'two running cards under the step' });
@@ -133,11 +137,17 @@ export default async ({ page, api, check, dirs, fakeCli: fake }) => {
       { label: 'both rows say done', timeout: 15_000 },
     );
     await page.waitFor(`return !document.querySelector('.chat-branches')`, { label: 'the strip leaves once its rows have', timeout: 15_000 });
+    // The turn ended, so it is folded now; the cards are under its steps
+    await page.waitFor(`return !!document.querySelector('.transcript .turn-fold, .transcript .chat-launch')`, { label: 'the turn' });
+    await openTurns(page);
+    await page.waitFor(`return document.querySelectorAll('.transcript .chat-launch').length === 2`, { label: 'the cards of the opened turn' });
     shown = await cards();
     check(shown.length === 2 && shown.every((c) => c.status === 'Done' && !c.cls.includes('is-running')), `the cards keep their final word (${JSON.stringify(shown)})`);
 
     // ---- a reload shows the same record ----
     await page.goto(`/chats/${chatId}`, 1500);
+    await page.waitFor(`return !!document.querySelector('.transcript .turn-fold, .transcript .chat-launch')`, { label: 'the turn after a reload' });
+    await openTurns(page);
     await page.waitFor(`return document.querySelectorAll('.transcript .chat-launch').length === 2`, { label: 'the cards after a reload' });
     shown = await cards();
     check(shown.every((c) => c.status === 'Done'), `after a reload the cards say done (${JSON.stringify(shown)})`);

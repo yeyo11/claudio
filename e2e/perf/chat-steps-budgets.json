@@ -1,0 +1,18 @@
+{
+  "engineKb": 158,
+  "entryGrowthKb": 4.7,
+  "chatGrowthKb": 3,
+  "picturesKb": 130,
+  "firstPaintRatio": 1.25,
+  "engineStartColdMs": 915,
+  "engineStartWarmMs": 300,
+  "renderCpuP50Ms": 1,
+  "liveLongTasks": 0,
+  "gpuP50Ms": 5.5,
+  "idleFrames": 0,
+  "idleRenders": 0,
+  "heapGrowthMb": 15,
+  "scrollLongTasks": 0,
+  "scrollRenders": 0,
+  "contextsPerTab": 1
+}
