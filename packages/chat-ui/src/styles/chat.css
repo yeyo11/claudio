@@ -2787,6 +2787,30 @@ a.attachment-chip:hover {
   color: var(--live);
 }
 
+/* The steps view: a branch's piece takes the spinner's place in the bar and leads each row
+   (docs/plans/chat-3d-steps.md §1.7); the margins give back what the piece's box takes beyond the line */
+.chat-branches-bar .step-piece,
+.chat-branch-row .step-piece {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: -4px -2px;
+  pointer-events: none;
+}
+
+.chat-branches.is-phone .chat-branches-bar .step-piece {
+  width: 36px;
+  height: 36px;
+  margin: -6px -4px;
+}
+
+.chat-branches-sheet .chat-branch-row .step-piece {
+  width: 40px;
+  height: 40px;
+  margin: -6px -4px;
+}
+
 /* The chevron closes the line: up while folded, down once the list is open under it */
 .chat-branches-bar .collapsible-chevron {
   order: 1;
