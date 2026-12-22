@@ -654,8 +654,6 @@ runs a design round with references (`design-with-references`), and the result i
   `@skills-dir` plugins): the highest-risk keys after hooks, and plugins need a per-clone install.
 - Adapters other than `agents-md` and `claude-code`.
 - Per-package CI jobs; Windows for hook scripts (POSIX `sh` only).
-- Update pull requests opened automatically (Renovate-style); in v1 updates are offered in Claudio
-  and by `harnessed status`.
 - Lessons proposed upstream to a team's harness; the assistant proposing harnesses; a model judge in
   measurements; contradiction detection between harnesses beyond spike S3.
 - Signed indexes (Sigstore) and a hosted index; ranges in `dependencies`.
@@ -709,6 +707,7 @@ merges go one at a time.
 | E6 | Adapters | `src/adapters/**`, tests | opus | `agents-md` and `claude-code` per the table of section 5, warnings for what is not expressed, forbidden settings keys refused, package hooks lifted with a path guard; golden-file tests |
 | E7 | Libraries | `src/library/**`, tests | sonnet | Fetch by git with the person's credentials, cache, index read and `library index`, 7-day wait from `publishedAt`, revocation, namespaces unique |
 | E8 | Release and docs | `README.md`, `docs/**`, `.github/workflows/**`, `package.json` | sonnet | Trusted Publishing with provenance; README with the format, the modes, the CLI, the security model; `npx @yeyo11/harnessed --help` works from the published package |
+| E9 | Update pull requests (owner, 2026-12-22) | `src/update-pr/**`, `action/**` (a reusable GitHub Action), `templates/gitlab-ci/**`, their tests | opus | `harnessed update --pr` renders the update on a branch and opens or refreshes one pull or merge request per harness through the code host's API (GitHub, GitLab), with the diff, the changelog and the permission changes in its body; a conflict opens it as a draft saying which hunks; executable changes are never applied by the bot: the PR says they wait for a person's consent in Claudio or `harnessed update` locally; the 7-day wait applies; a scheduled workflow file a harness may install (with consent, like any CI change) runs it with the repository's own token |
 
 Order: E1 → (E2, E3) → (E4, E5, E6) → E7 → E8. After E5 and E6: a security review (opus, fresh
 context) of consent, execution, hidden text and the adapters' forbidden keys.
@@ -756,10 +755,10 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
 
 | # | Question | Recommended |
 | --- | --- | --- |
-| Q1 | Licence of `harnessed` and of the library's harnesses | MIT for both, as Claudio |
-| Q2 | Does a team's own private library keep the 7-day wait? | Default 7 days everywhere, with a per-library setting the person may lower to 0 for a library they own |
-| Q3 | Where do library evals run, and who pays? | A maintainer runs them through Claudio on PC-Rati and commits the report; CI only checks it matches the tree, so no Anthropic credential lives in CI |
-| Q4 | Updates: also as automatic pull requests? | Not in v1: offered in Claudio and by `harnessed status --check` in CI |
+| Q1 | Licence of `harnessed` and of the library's harnesses | **Answered: Apache-2.0 for both**; the repositories exist (`yeyo11/harnessed`, `yeyo11/harnessed-library`) |
+| Q2 | Does a team's own private library keep the 7-day wait? | **Answered:** default 7 days everywhere, with a per-library setting the person may lower to 0 for a library they own |
+| Q3 | Where do library evals run, and who pays? | **Answered:** a maintainer runs them through Claudio on PC-Rati and commits the report; CI only checks it matches the tree, so no Anthropic credential lives in CI |
+| Q4 | Updates: also as automatic pull requests? | **Answered: yes, Renovate-style, in v1** (task E9), besides Claudio and `harnessed status --check` |
 
 ## Related
 
