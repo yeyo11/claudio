@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-21T22:00:00Z
+updated_at: 2026-12-22T08:00:00Z
 tags:
     - plan
     - people
@@ -12,9 +12,9 @@ tags:
 ---
 # Plan: people, their machines and shared projects (replaces Collaborators and Servers)
 
-**Status, 2026-12-21: built and on `main`** since #328 (2026-12-20), released as 0.23.0 and 0.23.1. One
-item of §13 is left: the channel's screen (item 5), in #339, which waits for a run between two people on
-two machines and for the owner. The Outcome says what was built and what was found since.
+**Status, 2026-12-22: done.** Every item of §13 holds on `main`: the plan merged in #328 (2026-12-20),
+the first run between two people was fixed in #332 (0.23.1), and the channel's screen in #339. The
+Outcome says what was built and what was found.
 
 ## 1. Why
 
@@ -1248,10 +1248,17 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   - **The channel's screen** is built in #339 ([project-channel.md](project-channel.md)): a Canal tab with
     threads, reactions, mentions and what is unread, and `mesh_channel` for agents. Its security and
     design reviews are answered, and its gates, the whole browser suite and CI pass.
-  - **Left:** the run of #339 between two people on the two machines, its merge with the owner's approval,
-    `main`'s CI after it, removing its branch and worktrees, and adding its documents to the knowledge
-    base. Later, and outside §13: the relay's deployment, the search inside every chat, and deleting the
-    private `claudio-mesh-scratch` repositories.
+  - **#339 merged on 2026-12-22**, after a run between two people on two machines with the released
+    0.23.1 daemon (Jose on PC-Yeyo, Ana on PC-Rati, each an instance with its own data): a post signed
+    and unread on the other device in about 0.5 s, a reply, a reaction set and cleared, what was read,
+    reserved text and a word as a reaction refused, three posts written while Ana's device was off and
+    read once it was back (2 s), 230 replies in a thread (the newest 200 served, 31 left out), and a
+    viewer refused. The signatures to share and invite were made by the coordinator, on these test
+    identities only, with the owner's leave: the API refuses a signature from an agent's process.
+  - **Done:** `main`'s whole CI green after the merge, the branches and worktrees of the plan and of the
+    channel removed on both machines, the new documents in the knowledge base. Later, and outside §13:
+    the relay's deployment, the search inside every chat, and deleting the private
+    `claudio-mesh-scratch` repositories.
 
 ## Related
 
