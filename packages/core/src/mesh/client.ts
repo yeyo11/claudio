@@ -18,6 +18,17 @@ import { MESH_RESULT_GUARDS, MeshError, parseMeshEvent, type MeshEvent, type Mes
 /** The longest line accepted from the daemon; its own requests are capped at 1 MiB, a device list at 4 MiB */
 const MAX_LINE = 8 * 1024 * 1024;
 
+/**
+ * The method `probe` asks. No daemon knows it, on purpose: an unknown method is answered with
+ * `-32601` from a task of its own, without a lock, a file or the network, so its answer measures
+ * only whether the daemon's runtime still runs. It must not start with `project.`, which the daemon
+ * hands to the shared projects' code.
+ */
+export const LIVENESS_METHOD = 'core.liveness';
+
+/** What a liveness probe saw: any answer (an error too), none in time, or no connection to ask on */
+export type ProbeOutcome = 'answered' | 'timeout' | 'disconnected';
+
 export interface MeshClientOptions {
   socketPath: string;
   /** Every connection, once its event stream is subscribed: the place to read the state again */
@@ -53,6 +64,8 @@ export class MeshRpcClient {
   private readonly pending = new Map<number, Pending>();
   private buffer = '';
   private waiters: Array<() => void> = [];
+  /** Why calls fail at once, while the supervisor knows the daemon stopped answering (`setUnresponsive`) */
+  private unresponsive: string | null = null;
 
   constructor(private readonly opts: MeshClientOptions) {}
 
@@ -101,10 +114,46 @@ export class MeshRpcClient {
   }
 
   async call<M extends MeshMethod>(method: M, params: MeshMethods[M]['params'], options: { timeoutMs?: number } = {}): Promise<MeshMethods[M]['result']> {
+    // A daemon that does not answer a probe would keep each call waiting for its whole timeout
+    if (this.unresponsive) throw new MeshError('unavailable', this.unresponsive);
     const result = await this.send(method, params, options.timeoutMs);
     const guard = MESH_RESULT_GUARDS[method];
     if (!guard(result)) throw new MeshError('bad-answer', `the mesh daemon answered ${method} with a value of the wrong shape`);
     return result;
+  }
+
+  /**
+   * While `message` is set, calls fail at once with `unavailable` instead of waiting for an answer
+   * that is not coming; the calls already in flight keep their own timeouts. A new connection clears it.
+   */
+  setUnresponsive(message: string | null): void {
+    this.unresponsive = message;
+  }
+
+  /**
+   * Sends `LIVENESS_METHOD` and says whether anything came back within `timeoutMs`. Before it counts
+   * as `timeout` the answer gets one more turn of the event loop: when the core's own loop was the
+   * one held up, the answer may sit read-ready on the socket behind the timer that just fired.
+   */
+  probe(timeoutMs: number): Promise<ProbeOutcome> {
+    const socket = this.socket;
+    if (!socket || !this.subscribed) return Promise.resolve('disconnected');
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        setImmediate(() => {
+          if (!this.pending.delete(id)) return;
+          resolve('timeout');
+        });
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: () => resolve('answered'),
+        // An error answer is an answer; only the connection's drop rejects with `disconnected`
+        reject: (error) => resolve(error instanceof MeshError && error.reason === 'disconnected' && error.code === undefined ? 'disconnected' : 'answered'),
+        timer,
+      });
+      socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: LIVENESS_METHOD, params: {} })}\n`);
+    });
   }
 
   /** A request without an id: the daemon runs it and answers nothing */
@@ -177,6 +226,7 @@ export class MeshRpcClient {
 
   private dropped(wasUp: boolean): void {
     this.subscribed = false;
+    this.unresponsive = null;
     this.buffer = '';
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);

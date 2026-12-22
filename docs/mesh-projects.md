@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-19T21:00:00Z
+updated_at: 2026-12-22T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -570,6 +570,26 @@ only one daemon up at a time:
    device and to Jose's, which the ticket named.
 3. Jose reads her batch, learns her device and starts his ref over for her.
 4. Ana reads Jose's ref from its new root. Both end on the same projection hash.
+
+### If you find these refs in GitLab or GitHub
+
+For a teammate or a repository admin who sees `refs/claudio/v1/…` on the remote and wonders what
+wrote them.
+
+- **What they are.** Someone on your team shares this project's board with Claudio, and Claudio
+  carries the board's items through the repository's own remote: one ref per device, each a short
+  chain of encrypted commits. They are not branches, so no branch list, merge request or default
+  clone shows them; `git clone --mirror` and backups copy them.
+- **What they reveal.** Nothing readable. Ref names are opaque hashes, and every commit has the
+  same author (`claudio`), the same date (the epoch) and the same message. Only the devices of the
+  project's members can open the content.
+- **Safe to keep.** They do not touch your code, history or CI, and cost little space. Leave them.
+- **How to remove them.** List them with `git ls-remote origin 'refs/claudio/*'`, then delete one
+  with `git push origin --delete refs/claudio/v1/<project>/<device>`. A protected-ref rule on the
+  remote can refuse it: allow the deletion for that pattern, or ask its admin.
+- **They come back while the project is shared.** Claudio on each member's device pushes its ref
+  again on its next round. To stop that, the owner has to unshare the project. Unsharing stops new
+  pushes and does not delete what is already there: delete the refs as above afterwards.
 
 ### Live over iroh (§7.3, §7.6c)
 

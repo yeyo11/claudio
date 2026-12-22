@@ -148,6 +148,17 @@
   gap: 8px;
 }
 
+.people-share-notice {
+  max-width: 52ch;
+}
+
+/* Read as a list, so it starts at the left even where the empty state centres its text */
+.people-share-more {
+  margin: 6px 0 0;
+  padding-left: 1.2em;
+  text-align: left;
+}
+
 .people-share-reason {
   max-width: 44ch;
   margin: 0;

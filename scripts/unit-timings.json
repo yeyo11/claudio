@@ -201,7 +201,7 @@
     "test/mesh-profile-host.test.ts": 1.0,
     "test/mesh-profile-watch.test.ts": 1.0,
     "test/mesh-profile.test.ts": 1.0,
-    "test/mesh-service.test.ts": 3.0,
+    "test/mesh-service.test.ts": 5.7,
     "test/mesh-trackers-bridge.test.ts": 6.0,
     "test/mesh-trackers.test.ts": 0.6,
     "test/mesh-wake-policy.test.ts": 0.6,

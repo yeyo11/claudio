@@ -303,3 +303,16 @@ test('loadConfig makes the provider homes the image points under the data direct
   loadConfig({ CLAUDIO_DATA_DIR: data, CLAUDIO_WORKSPACE_DIR: join(root, 'ws'), GH_CONFIG_DIR: join(data, 'provider-homes', 'gh') });
   assert.ok(statSync(join(data, 'provider-homes', 'gh')).isDirectory());
 });
+
+test('a kind whose folder is a file lists nothing instead of failing', async () => {
+  const config = tempConfig();
+  const resources = new ConfigResources();
+  const root = join(config.workspaceDir, 'odd');
+  mkdirSync(join(root, '.claude'), { recursive: true });
+  // Found on a real workspace: `.claude/agents` and `.claude/commands` were files, and the tab failed with ENOTDIR
+  writeFileSync(join(root, '.claude', 'agents'), 'not a folder');
+  writeFileSync(join(root, '.claude', 'commands'), 'not a folder');
+  const project = projectScope(root);
+  assert.deepEqual(await resources.list(project, 'agents'), []);
+  assert.deepEqual(await resources.list(project, 'commands'), []);
+});

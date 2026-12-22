@@ -13,9 +13,12 @@
 //! crash leaves at most a torn last frame, which the next load cuts off. Loading replays the files
 //! through the same checks as ops from a peer (one hash chain and one signature per device's file),
 //! so a file edited by hand cannot put an op in that its author did not sign. No secret is written.
+//!
+//! In the daemon every write goes through its writer thread ([`crate::writer`]), in order, so none
+//! happens under the `projects` lock; [`Disk::open`] alone writes in the caller (tests, tools).
 
-use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::Read;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -24,6 +27,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::hlc::Hlc;
 use super::members::{Entry, TicketPeer};
 use super::op::Op;
+use crate::writer::{Writer, write_atomic};
 
 pub const PROJECTS_DIR: &str = "projects";
 const META: &str = "meta.json";
@@ -62,19 +66,28 @@ fn is_hex_id(s: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct Disk {
     dir: PathBuf,
+    writer: Writer,
 }
 
 impl Disk {
-    /// The project's directory, made 0700 with its parents.
+    /// The project's directory, made 0700 with its parents; writes happen in the caller.
     pub fn open(data_dir: &Path, project: &str) -> Result<Disk> {
+        let disk = Self::at(data_dir, project, Writer::inline())?;
+        mkdir(&disk.dir.join(OPS))?;
+        Ok(disk)
+    }
+
+    /// The project's directory, touching nothing yet: the writer makes it (0700) with the first
+    /// log it appends, so a project created or joined under the `projects` lock waits on no disk.
+    pub fn at(data_dir: &Path, project: &str, writer: Writer) -> Result<Disk> {
         if !is_hex_id(project) {
             bail!("a project id is 64 lower-case hex digits");
         }
-        let root = data_dir.join(PROJECTS_DIR);
-        mkdir(&root)?;
-        let dir = root.join(project);
-        mkdir(&dir.join(OPS))?;
-        Ok(Disk { dir })
+        Ok(Disk { dir: data_dir.join(PROJECTS_DIR).join(project), writer })
+    }
+
+    pub fn writer(&self) -> &Writer {
+        &self.writer
     }
 
     /// The ids of the projects kept under a data directory.
@@ -99,29 +112,24 @@ impl Disk {
     }
 
     pub fn save_meta(&self, meta: &Meta) -> Result<()> {
-        let tmp = self.dir.join(format!("{META}.tmp"));
-        let mut f =
-            std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(meta)?)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, self.dir.join(META))?;
-        Ok(())
+        self.writer.save_json(self.dir.join(META), meta.clone(), true).0
     }
 
-    fn append<T: Serialize>(path: &Path, items: &[T]) -> Result<()> {
-        if items.is_empty() {
-            return Ok(());
-        }
+    fn frames<T: Serialize>(items: &[T]) -> Result<Vec<u8>> {
         let mut buf = Vec::new();
         for it in items {
             let body = postcard::to_allocvec(it)?;
             buf.extend_from_slice(&(body.len() as u32).to_le_bytes());
             buf.extend_from_slice(&body);
         }
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
-        f.write_all(&buf)?;
-        f.sync_data()?;
-        Ok(())
+        Ok(buf)
+    }
+
+    fn append<T: Serialize>(&self, path: PathBuf, items: &[T]) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        self.writer.append(path, Self::frames(items)?)
     }
 
     /// Every whole frame of a file; a torn or unreadable tail is cut off the file.
@@ -155,7 +163,7 @@ impl Disk {
     }
 
     pub fn append_entries(&self, entries: &[Entry]) -> Result<()> {
-        Self::append(&self.dir.join(MEMBERS), entries)
+        self.append(self.dir.join(MEMBERS), entries)
     }
 
     pub fn load_entries(&self) -> Result<Vec<Entry>> {
@@ -166,13 +174,19 @@ impl Disk {
         if !is_hex_id(device) {
             bail!("a device id is 64 lower-case hex digits");
         }
-        Self::append(&self.dir.join(OPS).join(format!("{device}.log")), ops)
+        self.append(self.dir.join(OPS).join(format!("{device}.log")), ops)
     }
 
     /// Every device's file, one vector each.
     pub fn load_ops(&self) -> Result<Vec<Vec<Op>>> {
         let mut out = Vec::new();
-        let mut names: Vec<PathBuf> = std::fs::read_dir(self.dir.join(OPS))?
+        // No `ops/` yet: a project whose first log was written but not its first op
+        let rd = match std::fs::read_dir(self.dir.join(OPS)) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+            Err(e) => return Err(e.into()),
+        };
+        let mut names: Vec<PathBuf> = rd
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.extension().is_some_and(|x| x == "log"))
             .collect();
@@ -186,14 +200,17 @@ impl Disk {
     /// Replaces one device's file with exactly these ops (a file whose tail did not check out).
     pub fn rewrite_ops(&self, device: &str, ops: &[Op]) -> Result<()> {
         let path = self.dir.join(OPS).join(format!("{device}.log"));
-        let tmp = path.with_extension("tmp");
-        let _ = std::fs::remove_file(&tmp);
-        Self::append(&tmp, ops)?;
-        if ops.is_empty() {
-            let _ = std::fs::remove_file(&path);
-        } else {
-            std::fs::rename(&tmp, &path)?;
-        }
-        Ok(())
+        let bytes = Self::frames(ops)?;
+        self.writer
+            .run(path.clone(), move || {
+                if bytes.is_empty() {
+                    match std::fs::remove_file(&path) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                        _ => return Ok(()),
+                    }
+                }
+                write_atomic(&path, &bytes)
+            })
+            .0
     }
 }
