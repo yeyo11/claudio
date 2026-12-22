@@ -118,6 +118,19 @@
   --term-ansi-15: #f4f7ff;
   --sx-com: var(--text-faint);
 
+  /* The step pieces (design system, "Steps on a timeline"): the materials of the 3D illustrations.
+     Read at runtime by the engine; the static images are baked from these values and a test holds
+     the two together. A failure and a wait are statuses, so they are the status tokens */
+  --piece-body: #434851;
+  --piece-face: #646a75;
+  --piece-base: #24272e;
+  --piece-glass: #525d74;
+  --piece-inlay: #7b828f;
+  --piece-mark: #dfe4ec;
+  --piece-light: #5f92ff;
+  --piece-fail: var(--bad);
+  --piece-wait: var(--warn);
+
   /* Depth */
   --shadow-sm: 0 1px 1px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
@@ -356,6 +369,15 @@
   --shadow-fab: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 12px 28px -10px rgba(61, 87, 224, 0.6);
   --shadow-float: 0 6px 18px rgba(11, 16, 32, 0.14);
   --scrim: rgba(40, 34, 24, 0.3);
+  --piece-body: #b7bdc8;
+  --piece-face: #e4e7ed;
+  --piece-base: #8b92a0;
+  --piece-glass: #a9b2c4;
+  --piece-inlay: #8a919e;
+  --piece-mark: #4a5160;
+  --piece-light: #2f62d9;
+  --piece-fail: var(--bad);
+  --piece-wait: var(--warn);
 }
 
 @media (prefers-color-scheme: light) {
@@ -438,6 +460,15 @@
     --shadow-fab: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 12px 28px -10px rgba(61, 87, 224, 0.6);
     --shadow-float: 0 6px 18px rgba(11, 16, 32, 0.14);
     --scrim: rgba(40, 34, 24, 0.3);
+    --piece-body: #b7bdc8;
+    --piece-face: #e4e7ed;
+    --piece-base: #8b92a0;
+    --piece-glass: #a9b2c4;
+    --piece-inlay: #8a919e;
+    --piece-mark: #4a5160;
+    --piece-light: #2f62d9;
+    --piece-fail: var(--bad);
+    --piece-wait: var(--warn);
   }
 }
 

@@ -3328,3 +3328,70 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .ch-phone .ch-composer-phone { flex-direction: row; align-items: flex-end; gap: 4px; padding: 4px; }
 .ch-phone .ch-composer-phone textarea { font-size: var(--fs-input); }
 .ch-sheet-item { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 8px; border: 0; border-radius: var(--r); background: none; color: var(--fg); }
+
+/* ---------- 24. Steps on a timeline ----------
+   The agent's work as steps on a vertical hairline: a small piece beside a one-line title. Only the
+   live piece is lit; finished pieces are graphite, and only a failure keeps its colour. The piece
+   is a picture the engine draws (packages/ui/src/components/pieces); here it is a baked image, one
+   per theme (assets/pieces). Nothing loops in CSS: a step coming in rises once, a transition.
+   plans/chat-3d-steps.md §2 and §4. */
+.timeline { --step-gutter: 76px; --step-piece: 68px; display: flex; flex-direction: column; min-width: 0; }
+.msg-step { position: relative; padding: 0 0 14px var(--step-gutter); min-width: 0; }
+/* The hairline is each row's own, so it runs on across rows a virtual list draws apart. It never
+   grows with progress: that would be decoration. */
+.msg-step::before { content: ''; position: absolute; left: calc(var(--step-piece) / 2); top: 46px; bottom: 0; width: 1px; background: var(--line-3); }
+.msg-step:last-child:not([data-step-state='live'])::before { display: none; }
+.msg-step.is-entering { animation: step-rise var(--dur-slow) var(--ease-out); }
+@keyframes step-rise { from { opacity: 0; transform: translateY(8px); } }
+/* The picture is 62% of its box when finished and 80% while live, so a lit piece reads larger */
+.step-piece { position: absolute; left: 0; top: -12px; z-index: 1; width: var(--step-piece, 68px); height: var(--step-piece, 68px); transform: scale(0.62); transition: transform var(--dur-slow) var(--ease-out); pointer-events: none; }
+.msg-step[data-step-state='live'] .step-piece, .msg-step[data-step-state='wait'] .step-piece { transform: scale(0.8); }
+.step-piece img, .step-piece canvas { display: block; width: 100%; height: 100%; }
+/* Reference only: the app's StepPiece draws the one image of the theme in force */
+.step-piece .piece-light { display: none; }
+[data-theme='light'] .step-piece .piece-dark { display: none; }
+[data-theme='light'] .step-piece .piece-light { display: block; }
+.msg-step .collapsible-trigger { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 44px; padding: 11px 0 0; border: 0; background: none; color: var(--fg); font-size: var(--fs-body); text-align: left; cursor: pointer; min-width: 0; }
+.msg-step .collapsible-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.step-title { flex: none; max-width: 100%; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-step:hover .step-title { color: var(--fg); }
+/* Only the live step is set heavier: the weight is its state's, never the pointer's */
+.msg-step[data-step-state='live'] .step-title { color: var(--fg); font-weight: var(--fw-strong); }
+.step-title code, .step-live code { padding: 0; border: 0; background: none; font-family: var(--mono); font-size: inherit; }
+.step-facts { flex: 0 1 auto; min-width: 0; color: var(--fg-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step-facts .is-bad { color: var(--bad); }
+.step-facts .is-warn { color: var(--warn); }
+.step-clock { flex: none; margin-left: auto; color: var(--fg-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* What the current call does: the verb in the live colour, the target a literal in mono */
+.step-live { min-height: 24px; padding-top: 2px; color: var(--fg-3); font-size: var(--fs-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step-live .verb { color: var(--live); }
+.step-live code { color: var(--fg-2); }
+.step-parts .step-say { padding-left: 0; }
+.step-parts { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 4px; min-width: 0; }
+/* The prose the agent wrote between two steps, when it is short: a muted line with no avatar */
+.step-say { margin: 0 0 6px; padding-left: var(--step-gutter); color: var(--fg-2); font-size: var(--fs-body); line-height: var(--lh-body); max-width: 66ch; }
+/* A finished turn, folded to one line that opens again */
+.turn-fold { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px 0 0; margin: 0 0 10px; border: 0; border-radius: var(--r); background: none; color: var(--fg); font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.turn-fold:hover { background: var(--bg-2); }
+.turn-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.turn-fold .step-piece { position: relative; top: auto; flex: none; margin: -10px -14px -10px -10px; transform: scale(0.62); }
+.turn-fold-title { flex: none; }
+.turn-fold-facts { flex: 1 1 auto; min-width: 0; color: var(--fg-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-fold .ico { flex: none; color: var(--fg-3); }
+/* The bar over the composer: a branch's piece replaces the braille spinner and leads each row */
+.chat-branches-bar .step-piece, .chat-branch-row .step-piece { position: relative; top: auto; flex: none; transform: none; width: 28px; height: 28px; margin: -4px -2px; }
+.m-screen .chat-branches-bar .step-piece { width: 36px; height: 36px; margin: -6px -4px; }
+.m-screen .chat-branch-row .step-piece { width: 40px; height: 40px; margin: -6px -4px; }
+/* A phone: the gutter is 60 px and the box 62 px, and the title is pressable from edge to edge */
+.m-screen .timeline { --step-gutter: 60px; --step-piece: 62px; }
+.m-screen .msg-step .collapsible-trigger { min-height: var(--touch); }
+.m-screen .step-title { flex: 0 1 auto; }
+.m-screen .turn-fold { min-height: var(--touch); }
+/* "Commands of this turn" in the inspector's Activity tab: exact, in mono, uncut and wrapping */
+.act-turn { display: flex; flex-direction: column; gap: 2px; }
+.act-turn-step { margin: 12px 0 4px; color: var(--fg); font-size: var(--fs-small); font-weight: var(--fw-strong); }
+.act-turn-call { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 4px 0; color: var(--fg-2); font-family: var(--mono); font-size: var(--fs-small); line-height: 1.5; overflow-wrap: anywhere; }
+.act-turn-call .out { grid-column: 1; font-family: var(--sans); color: var(--fg-3); }
+.act-turn-call .out.is-bad { color: var(--bad); }
+.act-turn-call time { grid-row: 1; grid-column: 2; font-family: var(--sans); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+/* ---------- end of Steps on a timeline ---------- */
