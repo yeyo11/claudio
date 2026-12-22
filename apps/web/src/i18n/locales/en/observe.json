@@ -142,6 +142,16 @@
     "thinking": "No command is running: it is thinking or writing.",
     "lastEvent": "Last event in the transcript {{time}} ago."
   },
+  "turnCommands": {
+    "title": "This turn's commands",
+    "none": "No tool has run in this turn yet.",
+    "outcome": {
+      "ok": "Done",
+      "failed": "Failed",
+      "running": "Running",
+      "interrupted": "Interrupted"
+    }
+  },
   "task": {
     "title": "Work of {{name}}",
     "close": "Close",

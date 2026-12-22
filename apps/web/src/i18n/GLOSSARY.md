@@ -253,6 +253,8 @@ imperative forms wholesale (see "Terms that changed" for the full old → new li
 | Theme names | Tema del sistema / Tema claro / Tema oscuro |
 | Appearance (the Settings tab) | Apariencia |
 | Motion (level): Full / Subtle / Off | Movimiento: Completo / Sutil / Desactivado |
+| Step (one stretch of the agent's work, drawn as a piece on a timeline) | paso, pasos: "Ha leído 9 archivos · 1 min 40 s"; never *etapa*, which is an orchestration's stage |
+| Agent's work (the Appearance setting): Steps / List | Trabajo del agente: Pasos / Lista |
 | Tab bar (a phone's bottom navigation) | Pestañas |
 | Notification kinds (what to notify about) | a plural noun phrase after "Avísame de": "Ejecuciones
   que me esperan" (was "Runs que me esperan" — see the `run` decision) |
