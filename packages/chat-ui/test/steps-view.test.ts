@@ -133,7 +133,7 @@ test('a step that is not blocked starts closed, and the live step says what it d
   assert.equal(attr(html, 'aria-expanded')[0], 'false');
   assert.match(html, /data-piece-state="live"/);
   assert.match(html, /<span class="step-title" title="Reading 2 files">Reading 2 files<\/span>/);
-  assert.match(html, /<time class="step-clock" dateTime="[^"]+">\d+:\d\d<\/time>/);
+  assert.match(html, /<time class="step-clock" dateTime="[^"]+">(?:\d+:)?\d+:\d\d<\/time>/);
   assert.match(html, /<div class="step-live"><span class="verb">reading<\/span> <code>packages\/core\/src\/chats\.ts<\/code><\/div>/);
   // Its facts say nothing yet: the clock is its time
   assert.doesNotMatch(html, /step-facts/);
@@ -229,7 +229,7 @@ test('a finished turn renders one fold line, and opening it restores its steps',
 
   const html = draw(createElement(TurnFold, { turn, folded: true, controls: firstHidden(turn), onToggle: () => undefined }));
   assert.match(html, /^<button type="button" class="turn-fold" aria-expanded="false" data-turn="[^"]+">/);
-  assert.match(html, /<span class="turn-fold-title">Changed 2 files<\/span><span class="turn-fold-facts">· 2 steps, 1m \d+s<\/span>/);
+  assert.match(html, /<span class="turn-fold-title" title="Changed 2 files">Changed 2 files<\/span><span class="turn-fold-facts">· 2 steps, 1m \d+s<\/span>/);
   assert.doesNotMatch(html, /aria-controls/);
   const open = draw(createElement(TurnFold, { turn, folded: false, controls: firstHidden(turn), onToggle: () => undefined }));
   assert.match(open, new RegExp(`aria-expanded="true" aria-controls="${stepDomId(turn.stepKeys[0] ?? '')}"`));
@@ -238,6 +238,23 @@ test('a finished turn renders one fold line, and opening it restores its steps',
   assert.equal(outcomeWords(es, turn), 'Cambiados 2 archivos');
   assert.match(foldFactsWords(es, turn), /^· 2 pasos, 1 min \d+ s$/);
   await language('en');
+});
+
+test('a turn with nothing to count says what its last step says, never "0 sources"', async () => {
+  await language('en');
+  const m = model([person('was it published?'), ...bash('g1', 'gh release view v1'), ...bash('c1', 'pnpm test'), say('Yes.')]);
+  const [turn] = m.turns.filter((one) => one.steps > 0);
+  assert.ok(turn);
+  assert.deepEqual(turn.outcome, { key: 'steps.outcome.lookedInto', count: 0 });
+  const last = stepsOf(m).at(-1);
+  assert.equal(outcomeWords(t, turn, last), 'Checks pass');
+  const html = draw(createElement(TurnFold, { turn, last, folded: true, controls: null, onToggle: () => undefined }));
+  assert.match(html, /<span class="turn-fold-title" title="Checks pass">Checks pass<\/span><span class="turn-fold-facts">· 2 steps, \d+s<\/span>/);
+  // A turn that did look at things counts them, with no separator of its own before the fold's facts
+  const looked = model([person('what is there?'), ...read('r1', 'a.ts'), ...call('s1', 'Grep', { pattern: 'x' }), say('This.')]);
+  const [seen] = looked.turns.filter((one) => one.steps > 0);
+  assert.ok(seen);
+  assert.equal(outcomeWords(t, seen), 'Looked into 2 sources');
 });
 
 test('a focus inside a folded turn opens it, and leaves an open one as it is', () => {

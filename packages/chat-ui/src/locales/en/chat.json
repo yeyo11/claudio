@@ -1052,8 +1052,8 @@
       "changed_other": "Changed {{count}} files",
       "delegated_one": "Delegated to {{count}} agent",
       "delegated_other": "Delegated to {{count}} agents",
-      "lookedInto_one": "Looked into it · {{count}} source",
-      "lookedInto_other": "Looked into it · {{count}} sources"
+      "lookedInto_one": "Looked into {{count}} source",
+      "lookedInto_other": "Looked into {{count}} sources"
     },
     "fold": {
       "steps_one": "{{count}} step",

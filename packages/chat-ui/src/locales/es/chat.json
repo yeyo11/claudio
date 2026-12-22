@@ -1052,8 +1052,8 @@
       "changed_other": "Cambiados {{count}} archivos",
       "delegated_one": "Ha delegado en {{count}} agente",
       "delegated_other": "Ha delegado en {{count}} agentes",
-      "lookedInto_one": "Lo ha investigado · {{count}} fuente",
-      "lookedInto_other": "Lo ha investigado · {{count}} fuentes"
+      "lookedInto_one": "Ha consultado {{count}} fuente",
+      "lookedInto_other": "Ha consultado {{count}} fuentes"
     },
     "fold": {
       "steps_one": "{{count}} paso",

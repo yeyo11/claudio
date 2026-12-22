@@ -981,6 +981,12 @@ function StepsList({
   const joined = useMemo(() => joinedRows(rows), [rows]);
   const target = focus ? focusRow(model, focus.item) : undefined;
   const focused = useMemo(() => (target ? { item: target } : null), [target, focus]);
+  // Each turn's last step, for a fold whose outcome has nothing to count
+  const lastSteps = useMemo(() => {
+    const byTurn = new Map<string, StepRow>();
+    for (const row of model.rows) if (row.kind === 'turn-step') byTurn.set(row.turn, row);
+    return byTurn;
+  }, [model]);
   const toggle = useCallback((turn: Turn, next: boolean) => setChosen((before) => new Map(before).set(turn.key, next)), []);
 
   // A step whose cards read the same keeps the very array it had, as in the list view
@@ -1009,7 +1015,7 @@ function StepsList({
           row.kind === 'turn-step' ? (
             <StepEntry step={row} joined={joined.has(row.key)} subagents={subagents} branches={cards.get(row.key)} onOpenBranch={branches?.open} edits={edits} cwd={cwd} />
           ) : row.kind === 'turn-fold' ? (
-            <TurnFold turn={row.turn} folded={isFolded(row.turn, held)} controls={firstHidden(row.turn)} onToggle={toggle} />
+            <TurnFold turn={row.turn} last={lastSteps.get(row.turn.key)} folded={isFolded(row.turn, held)} controls={firstHidden(row.turn)} onToggle={toggle} />
           ) : row.kind === 'turn-say' ? (
             <NarrationRow joined={joined.has(row.key)}>
               <EntryView entry={row.entry} continued streamedCopy={justStreamed(row.entry)} actions={messages} />

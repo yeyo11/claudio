@@ -119,11 +119,15 @@ export function stepWords(t: TFunction<'chat'>, step: Pick<StepRow, 'stepKind' |
   return stepTitleWords(t, step.stepKind, who ? { ...step.title, target: { text: who } } : step.title);
 }
 
-/** What a finished turn says it did (§1.4). */
-export function outcomeWords(t: TFunction<'chat'>, turn: Turn): string {
+/**
+ * What a finished turn says it did (§1.4). A turn that looked at nothing it could count (it ran a
+ * check, a command) says what its last step says, as the reference's "Checks pass": never "0 sources".
+ */
+export function outcomeWords(t: TFunction<'chat'>, turn: Turn, last?: Pick<StepRow, 'stepKind' | 'title' | 'calls'>): string {
   const say = loose(t);
   const outcome = turn.outcome;
   if (!outcome) return '';
+  if (outcome.key === 'steps.outcome.lookedInto' && outcome.count === 0 && last) return stepWords(t, last).text;
   switch (outcome.key) {
     case 'steps.outcome.failedCheck':
       return say(outcome.key);
@@ -275,9 +279,22 @@ export const StepRowView = memo(function StepRowView({
  * A finished turn as one line (§1.4): the piece of its last step, still, what the turn did, and how
  * many steps in how long. It opens the turn again where it is, and folds it back.
  */
-export const TurnFold = memo(function TurnFold({ turn, folded, controls, onToggle }: { turn: Turn; folded: boolean; controls: string | null; onToggle: (turn: Turn, open: boolean) => void }) {
+export const TurnFold = memo(function TurnFold({
+  turn,
+  last,
+  folded,
+  controls,
+  onToggle,
+}: {
+  turn: Turn;
+  /** Its last step, whose words stand in when the outcome has nothing to count */
+  last?: StepRow;
+  folded: boolean;
+  controls: string | null;
+  onToggle: (turn: Turn, open: boolean) => void;
+}) {
   const { t } = useTranslation('chat');
-  const outcome = outcomeWords(t, turn);
+  const outcome = outcomeWords(t, turn, last);
   const facts = foldFactsWords(t, turn);
   return (
     <button
@@ -289,7 +306,9 @@ export const TurnFold = memo(function TurnFold({ turn, folded, controls, onToggl
       onClick={() => onToggle(turn, folded)}
     >
       {turn.last && <StepPiece kind={turn.last.kind} state={turn.last.state} />}
-      <span className="turn-fold-title">{outcome}</span>
+      <span className="turn-fold-title" title={outcome}>
+        {outcome}
+      </span>
       <span className="turn-fold-facts">{facts}</span>
       <ChevronDown {...ICON_SM} className="turn-fold-chevron" aria-hidden />
     </button>

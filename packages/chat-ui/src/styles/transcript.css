@@ -785,7 +785,7 @@
 }
 
 .msg-step.is-steps.has-next::before {
-  top: 46px;
+  top: 43px;
 }
 
 .step-say.has-next::before {
@@ -836,12 +836,6 @@
   display: none;
 }
 
-.fold.step-fold > .collapsible-trigger:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
-
 .step-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -872,14 +866,12 @@
   font-size: inherit;
 }
 
+/* Facts are short and carry figures, which are never cut: the title gives way instead */
 .step-facts {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
   color: var(--fg-3);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -967,17 +959,13 @@
   background: var(--bg-2);
 }
 
-.turn-fold:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .turn-fold > .step-piece {
   position: relative;
   flex: none;
   width: var(--step-piece);
   height: var(--step-piece);
-  margin: -12px -14px -12px -10px;
+  /* Its centre on the timeline's, so the fold's piece stands where its steps' pieces do */
+  margin: -12px -14px -12px 0;
   transform: scale(0.62);
   pointer-events: none;
 }
@@ -991,18 +979,16 @@
 }
 
 .turn-fold-facts {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
   color: var(--fg-3);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .turn-fold-chevron {
   flex: none;
+  margin-left: auto;
   color: var(--fg-3);
   transition: transform var(--dur-base) var(--ease-out);
 }
@@ -1011,11 +997,22 @@
   transform: rotate(-90deg);
 }
 
-/* A phone: the gutter is 60 px and the box 62 px */
+/* A phone: the gutter is 60 px and the box 62 px. The fold's facts hold figures and stay whole, so
+   what the turn did wraps onto a second line rather than shrink to a few letters */
 @media (max-width: 767px) {
   .transcript.is-steps {
     --step-gutter: 60px;
     --step-piece: 62px;
+  }
+
+  .turn-fold {
+    padding-block: 6px;
+  }
+
+  .turn-fold-title {
+    flex: 1 1 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
