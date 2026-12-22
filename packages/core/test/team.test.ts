@@ -466,3 +466,14 @@ test('a list field of an agent file reads in every form the CLI takes', () => {
   assert.equal(readFrontmatterList(file('model: opus'), 'tools'), null);
   assert.equal(readFrontmatterList('no frontmatter', 'tools'), null);
 });
+
+test('a project whose .claude/agents is a file still shows its team', async () => {
+  await withCore(async (core) => {
+    const p = await project(core, null);
+    mkdirSync(join(p.path, '.claude'), { recursive: true });
+    writeFileSync(join(p.path, '.claude', 'agents'), 'not a folder');
+    const team = await core.team.team(p.id);
+    assert.deepEqual(team.unassignedAgents, []);
+    assert.deepEqual(team.members, []);
+  });
+});

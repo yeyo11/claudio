@@ -1,5 +1,17 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
+
+/**
+ * Whether `path` is a folder (through a symlink too). A project's `.claude/agents` can be a file or a
+ * link to one, which a listing must take as no folder rather than fail the whole screen on ENOTDIR.
+ */
+const isFolder = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 import { join } from 'node:path';
 import { NotFoundError, RESOURCE_FORMATS, type ConfigResource, type ResourceKind, type WorkflowDefinition } from '@claudio/shared';
 import { writeAtomic } from './files.ts';
@@ -80,7 +92,7 @@ export class ConfigResources {
       return items.filter((i): i is ConfigResource => i !== null).sort((a, b) => a.name.localeCompare(b.name));
     }
     const dir = this.dir(scope, kind);
-    if (!existsSync(dir)) return [];
+    if (!isFolder(dir)) return [];
     const entries = await readdir(dir, { withFileTypes: true });
     const names =
       kind === 'skills'

@@ -1,4 +1,16 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+
+/**
+ * Whether `path` is a folder (through a symlink too). A project's `.claude/agents` can be a file or a
+ * link to one, which a listing must take as no folder rather than fail the whole screen on ENOTDIR.
+ */
+const isFolder = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MemoryFile } from '@claudio/shared';
@@ -52,7 +64,7 @@ export class MemoryStore {
 
   async list(projectId: string): Promise<MemoryFile[]> {
     const dir = this.dir(projectId);
-    if (!existsSync(dir)) return [];
+    if (!isFolder(dir)) return [];
     const names = (await readdir(dir)).filter((n) => NAME_RE.test(n));
     const files = await Promise.all(names.map((n) => this.get(projectId, n)));
     return files
