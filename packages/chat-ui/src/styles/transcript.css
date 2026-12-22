@@ -1005,14 +1005,33 @@
     --step-piece: 62px;
   }
 
+  /* The facts go under the title, so the title has the row's width and breaks only between words */
   .turn-fold {
-    padding-block: 6px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 12px;
+    padding-block: 4px;
+  }
+
+  .turn-fold > .step-piece {
+    grid-row: 1 / span 2;
+    align-self: center;
   }
 
   .turn-fold-title {
-    flex: 1 1 0;
+    grid-column: 2;
     white-space: normal;
-    overflow-wrap: anywhere;
+  }
+
+  .turn-fold-facts {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .turn-fold-chevron {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
   }
 }
 
