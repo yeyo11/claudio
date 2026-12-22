@@ -59,6 +59,12 @@ export default async ({ page, api, check, peers: { yeyo, ana } }) => {
   await his.viewport(1440, 900);
   await his.goto(`/?project=${pid}&view=people`, 1500);
   await his.waitFor(`return !!document.querySelector('[data-testid=people-local]')`, { label: 'the way in of a local project' });
+  // Before confirming, the person is told what sharing writes to the remote
+  check((await his.text('[data-testid=people-share-notice]')).includes('git remote'), 'the share step offers what it writes to the remote');
+  await his.shot('mesh-share-notice');
+  await his.click('[data-testid=people-share-notice] .collapsible-trigger', undefined, 300);
+  await his.waitFor(`return !!document.querySelector('[data-testid=people-share-more]')?.offsetParent && document.querySelector('[data-testid=people-share-more]').innerText.includes('refs/claudio/v1/')`, { label: 'what sharing writes, opened' });
+  await his.shot('mesh-share-notice-open');
   await his.click('[data-testid=people-share]', undefined, 300);
   check((await confirmInPage(his, 'sharing')) === 'project-create', 'sharing waits for the person key');
   await his.waitFor(`return !!document.querySelector('[data-testid=people-shared]')`, { label: 'the member list' });

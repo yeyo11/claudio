@@ -35,8 +35,7 @@
     "localTitle": "Solo tú en este proyecto",
     "localBody": "Compártelo para trabajar su tablero con otras personas. Sus tareas viajan cifradas en los refs de git de su remoto, y cada persona que invites trae su propia copia del repositorio.",
     "share": "Compartir este proyecto",
-    "shareNotice": "Compartir escribe refs cifrados en el remoto git de este proyecto: uno por dispositivo, no ramas.",
-    "shareMore": "Más sobre lo que se escribe",
+    "shareMore": "Qué escribe en el remoto de git",
     "shareMoreItems": {
       "refs": "Están bajo refs/claudio/v1/, uno por dispositivo. Un clon normal no los descarga.",
       "contents": "Llevan las tareas de tu tablero, cifradas: en el remoto no se lee nada.",

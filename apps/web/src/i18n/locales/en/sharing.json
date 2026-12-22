@@ -35,8 +35,7 @@
     "localTitle": "Only you in this project",
     "localBody": "Share it to work on its board with other people. Its items travel encrypted in the git refs of its remote, and each person you invite brings their own copy of the repository.",
     "share": "Share this project",
-    "shareNotice": "Sharing writes encrypted refs to this project's git remote: one per device, not branches.",
-    "shareMore": "More about what is written",
+    "shareMore": "What sharing writes to the git remote",
     "shareMoreItems": {
       "refs": "They live under refs/claudio/v1/, one per device. A normal clone does not fetch them.",
       "contents": "They carry your board's items, encrypted: the remote shows nothing readable.",

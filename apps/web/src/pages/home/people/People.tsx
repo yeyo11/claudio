@@ -80,16 +80,16 @@ function ShareButton({ project, disabled = false, reason }: { project: Project; 
   });
   return (
     <div className="people-share">
-      <p className="small muted people-share-reason" data-testid="people-share-notice">
-        {t('people.shareNotice')}
-      </p>
-      <Collapsible className="fold" title={t('people.shareMore')}>
-        <ul className="small muted people-share-reason" data-testid="people-share-more">
-          {(['refs', 'contents', 'opaque', 'readers', 'unshare'] as const).map((key) => (
-            <li key={key}>{t(`people.shareMoreItems.${key}`)}</li>
-          ))}
-        </ul>
-      </Collapsible>
+      {/* The paragraph above says the items travel in the remote's refs; what exactly is written stays one click away */}
+      <div className="people-share-notice" data-testid="people-share-notice">
+        <Collapsible className="fold" title={t('people.shareMore')}>
+          <ul className="small muted people-share-more" data-testid="people-share-more">
+            {(['refs', 'contents', 'opaque', 'readers', 'unshare'] as const).map((key) => (
+              <li key={key}>{t(`people.shareMoreItems.${key}`)}</li>
+            ))}
+          </ul>
+        </Collapsible>
+      </div>
       <button
         type="button"
         className="btn btn-primary"

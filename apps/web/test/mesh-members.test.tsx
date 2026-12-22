@@ -145,7 +145,7 @@ test('a local project offers sharing, and says why where it cannot', async () =>
   const local = await tab(status(), []);
   assert.match(local, /data-testid="people-local"/);
   assert.ok(!button(local).includes('disabled'));
-  assert.match(local, /data-testid="people-share-notice"[^>]*>[^<]*encrypted refs to this project&#x27;s git remote/);
+  assert.match(local, /data-testid="people-share-notice"[\s\S]*What sharing writes to the git remote/);
   assert.ok(local.indexOf('people-share-notice') < local.indexOf('data-testid="people-share"'), 'the notice comes before the button');
   const identity = status().identity;
   const noKey = await tab(status({ identity: identity && { ...identity, holdsPersonKey: false } }), []);
