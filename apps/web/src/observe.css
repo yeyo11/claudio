@@ -328,6 +328,37 @@
   margin-top: 3px;
 }
 
+/* This turn's commands: the exact literal under its step's title, the outcome word beside it */
+.obs-turn-title {
+  margin: 0 0 4px;
+  min-width: 0;
+}
+.obs-turn-calls {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.obs-turn-call {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.obs-turn-literal {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.obs-call-bad {
+  color: var(--bad);
+}
+.obs-call-warn {
+  color: var(--warn);
+}
+.obs-call-live {
+  color: var(--live);
+}
+
 /* Health and the ways to step in */
 .obs-health-head,
 .obs-health-actions {

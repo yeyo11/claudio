@@ -682,7 +682,8 @@
       "appearance": {
         "theme": "Tema",
         "language": "Idioma",
-        "motion": "Movimiento"
+        "motion": "Movimiento",
+        "chatView": "Trabajo del agente"
       },
       "notifications": {
         "kinds": "Qué notificar",
@@ -845,7 +846,8 @@
         "section": "tema aspecto colores oscuro claro",
         "theme": "oscuro claro sistema colores",
         "language": "inglés español english idioma",
-        "motion": "animación reducir spinner"
+        "motion": "animación reducir spinner",
+        "chatView": "pasos lista línea de tiempo llamadas herramientas transcripción piezas 3d"
       },
       "notifications": {
         "section": "avisos push campana alertas",

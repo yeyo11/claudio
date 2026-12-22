@@ -10,6 +10,7 @@ import { defaultLanguage, LANGUAGES } from '@claudio/ui/i18n/language';
 import { DEFAULT_MOTION, resetMotionPreference, setMotionPreference, useMotionPreference, useReducedMotionForced, type MotionLevel } from '@claudio/ui/lib/motion';
 import { DEFAULT_THEME, resetThemePreference, setThemePreference, useThemePreference, type ThemePreference } from '../../lib/theme';
 import { setLanguage } from '../../i18n';
+import { CHAT_VIEWS, DEFAULT_CHAT_VIEW, resetChatView, setChatView, useChatView } from '@claudio/chat-ui/lib/chat-view';
 import { PrefRow, PrefRows } from './PrefRow';
 import { SettingChange } from './SettingChange';
 
@@ -118,6 +119,7 @@ export function AppearanceTab() {
   const motion = useMotionPreference();
   const forced = useReducedMotionForced();
   const theme = useThemePreference();
+  const chatView = useChatView();
   const language = i18n.resolvedLanguage === 'es' ? 'es' : 'en';
   const languageDefault = defaultLanguage();
   // Browser settings never reach the server, so their state is read here: "changed" is a stored choice that differs from the default
@@ -169,6 +171,18 @@ export function AppearanceTab() {
             </p>
           )}
           <MotionPreview />
+        </PrefRow>
+
+        <PrefRow id="appearance-chat-view" setting="appearance.chatView" title={t('appearance.chatView')}
+          hint={t('appearance.chatViewHint')}
+          change={slot('appearance.chatView', t('appearance.chatView'), chatView !== DEFAULT_CHAT_VIEW, t(`appearance.chatViewOptions.${DEFAULT_CHAT_VIEW}`), resetChatView)}
+        >
+          <Segmented
+            label={t('appearance.chatView')}
+            value={chatView}
+            onChange={setChatView}
+            options={CHAT_VIEWS.map((value) => ({ value, label: t(`appearance.chatViewOptions.${value}`) }))}
+          />
         </PrefRow>
       </PrefRows>
     </div>

@@ -123,6 +123,12 @@
       "subtle": "Transitions only: spinners hold still and nothing loops.",
       "off": "Nothing moves."
     },
+    "chatView": "Agent's work",
+    "chatViewHint": "Steps draws each step as a small piece on a timeline; List shows every tool call as a row.",
+    "chatViewOptions": {
+      "steps": "Steps",
+      "list": "List"
+    },
     "reducedForced": "Your system asks for reduced motion, so nothing moves while that setting is on. The choice below applies again once it is turned off.",
     "preview": "Preview"
   },

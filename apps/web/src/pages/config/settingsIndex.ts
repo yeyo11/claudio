@@ -54,7 +54,7 @@ function add<G extends SettingsGroupId>(group: G, section: SectionOf<G>, rows: R
   }
 }
 
-add('general', 'appearance', { theme: {}, language: {}, motion: {} });
+add('general', 'appearance', { theme: {}, language: {}, motion: {}, chatView: {} });
 add('general', 'notifications', { kinds: {}, devices: {} });
 add('general', 'updates', { claudio: {}, cli: {} });
 add('general', 'install', { app: {} });
