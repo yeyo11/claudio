@@ -210,6 +210,10 @@ fn main() -> Result<()> {
     if a.confirm_key_stdin {
         a.cfg.capability = Some(Arc::new(read_capability()?));
     }
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    // Two workers were too few: one task that blocked (a slow fsync under a lock, on a user's
+    // machine) parked both, and every RPC stalled. One per core, and at least four, so a blocked
+    // worker leaves others to answer; the threads are idle when there is nothing to do
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).max(4);
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(workers).enable_all().build()?;
     rt.block_on(run(a))
 }

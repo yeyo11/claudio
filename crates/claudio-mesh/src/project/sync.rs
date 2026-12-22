@@ -9,12 +9,11 @@
 //!   last of every other device's ref.
 //!
 //! It is kept in `projects/<id>/sync.json` (0600): this device's own, never replicated, and holding
-//! nothing secret (certificates and addresses only).
+//! nothing secret (certificates and addresses only). It is read before `states` is taken and written
+//! through the daemon's writer thread ([`crate::writer`]), so no disk work happens under that lock.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::Write;
 use std::net::SocketAddr;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -26,6 +25,7 @@ use super::store::PROJECTS_DIR;
 use super::{Changed, Ingest, live};
 use crate::daemon::Daemon;
 use crate::keys::{DeviceCert, now_ms};
+use crate::writer::Writer;
 
 const SYNC_FILE: &str = "sync.json";
 /// Devices remembered per project; a roster past this is cut
@@ -115,6 +115,7 @@ pub struct Audience {
 
 pub struct Sync {
     data_dir: PathBuf,
+    writer: Writer,
     /// The background round's period (`None`: only when asked, with `project.sync`)
     pub every: Option<Duration>,
     /// How long after a local write the background round pushes it
@@ -125,9 +126,10 @@ pub struct Sync {
 }
 
 impl Sync {
-    pub fn new(data_dir: PathBuf, every: Option<Duration>, debounce: Duration) -> Sync {
+    pub fn new(data_dir: PathBuf, writer: Writer, every: Option<Duration>, debounce: Duration) -> Sync {
         Sync {
             data_dir,
+            writer,
             every,
             debounce,
             states: Mutex::new(HashMap::new()),
@@ -140,21 +142,34 @@ impl Sync {
         self.data_dir.join(PROJECTS_DIR).join(project)
     }
 
+    /// `states`, with this project's state in it: read from its file on first use, before the lock
+    /// is taken (a state read meanwhile by another caller wins, being the same file).
+    fn states_with(&self, project: &str) -> std::sync::MutexGuard<'_, HashMap<String, State>> {
+        {
+            let all = self.states.lock().unwrap();
+            if all.contains_key(project) {
+                return all;
+            }
+        }
+        let read = self.load(project);
+        let mut all = self.states.lock().unwrap();
+        all.entry(project.to_string()).or_insert(read);
+        all
+    }
+
     /// A project's state, read from its file on first use. A leaf lock.
     pub fn with_state<R>(&self, project: &str, f: impl FnOnce(&mut State) -> R) -> R {
-        let mut all = self.states.lock().unwrap();
-        let st = all.entry(project.to_string()).or_insert_with(|| self.load(project));
+        let mut all = self.states_with(project);
+        let st = all.get_mut(project).expect("put there by states_with");
         f(st)
     }
 
     /// Like [`Self::with_state`], then the state written back.
     pub fn with_state_saved<R>(&self, project: &str, f: impl FnOnce(&mut State) -> R) -> R {
-        let mut all = self.states.lock().unwrap();
-        let st = all.entry(project.to_string()).or_insert_with(|| self.load(project));
+        let mut all = self.states_with(project);
+        let st = all.get_mut(project).expect("put there by states_with");
         let r = f(st);
-        if let Err(e) = self.save(project, st) {
-            eprintln!("claudio-mesh: could not save the sync state of {}: {e:#}", &project[..8]);
-        }
+        self.save(project, st);
         r
     }
 
@@ -169,18 +184,12 @@ impl Sync {
         }
     }
 
-    fn save(&self, project: &str, st: &State) -> anyhow::Result<()> {
-        let dir = self.project_dir(project);
-        if !dir.exists() {
-            return Ok(());
+    /// A snapshot handed to the writer; a project whose directory is gone (left) is not written.
+    fn save(&self, project: &str, st: &State) {
+        let path = self.project_dir(project).join(SYNC_FILE);
+        if let Err(e) = self.writer.save_json(path, st.clone(), false).0 {
+            eprintln!("claudio-mesh: could not save the sync state of {}: {e:#}", &project[..8]);
         }
-        let tmp = dir.join(format!("{SYNC_FILE}.tmp"));
-        let mut f =
-            std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(st)?)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, dir.join(SYNC_FILE))?;
-        Ok(())
     }
 
     /// One round at a time per project: the refs' local state is read and written by one.
@@ -247,8 +256,8 @@ impl Sync {
                 }
                 changed |= *k != before;
             }
-            if changed && let Err(e) = self.save(project, s) {
-                eprintln!("claudio-mesh: could not save the sync state of {}: {e:#}", &project[..8]);
+            if changed {
+                self.save(project, s);
             }
         });
     }
