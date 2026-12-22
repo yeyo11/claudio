@@ -1,6 +1,18 @@
 import { createHash } from 'node:crypto';
 import { FIX_ONE_AT_A_TIME, FIX_STOP_WHEN, REAL_VERIFICATION, SCOPE_AND_COMPLETION } from './prompt-rules.ts';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+
+/**
+ * Whether `path` is a folder (through a symlink too). A project's `.claude/agents` can be a file or a
+ * link to one, which a listing must take as no folder rather than fail the whole screen on ENOTDIR.
+ */
+const isFolder = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
@@ -431,7 +443,7 @@ export class TeamService {
 
   private agentFiles(project: TeamProject): string[] {
     const dir = this.agentsDir(project);
-    if (!existsSync(dir)) return [];
+    if (!isFolder(dir)) return [];
     return readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.md'))
       .map((e) => e.name.slice(0, -'.md'.length))
