@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T15:00:00Z
-updated_at: 2026-12-22T18:00:00Z
+updated_at: 2026-12-22T20:00:00Z
 tags:
     - chat
     - transcript
@@ -29,15 +29,39 @@ already holds, by a deterministic rule. There is no model call and no change in
   `wait`, `deliver`. A call joins the current step when it has the same kind (reading while building
   joins the build; `wait` never joins). A step on screen never splits or changes kind later: only the
   last one grows.
+- **Shell commands** are read from their text, conservatively.
+  - `cat file`, `ls`, `rg`, `head`, `git log` and the like read, and so do `--version`, `--help` and
+    `--dry-run`.
+  - A command whose effect is writing files builds, and its files are counted: a redirection
+    (`cat > hola.ts <<'E'`), `tee`, `cp`/`mv` into the folder, `sed -i`, `touch`. `mkdir` and `cd`
+    decide nothing.
+  - Writes into `/tmp`, outside the chat's folder, or to a path the text cannot settle (a variable, a
+    glob) are not counted.
+  - A command that writes files and runs a check is a check by its main effect: its exit status is
+    the check's. Its title names the files first: "Wrote 2 files · a check failed".
+  - The full rule is in [the plan, §1.2](plans/chat-3d-steps.md#12-kinds).
 - **Titles.** One target is named in mono ("Ran `pnpm test`"); several are counted by noun ("Ran 4
-  commands"). Facts follow: the duration, and "N calls failed" in the bad colour. The live step has a
+  commands"). Files written whole read "Wrote" ("Wrote 2 files"), and files changed in place read
+  "Edited". Facts follow: the duration, and "N calls failed" in the bad colour. The live step has a
   sub-line with the current call and a clock in the right column. Every word is in the locale files.
 - **Narration.** Short prose between two steps (280 characters, one paragraph, no list, code, table or
   heading) is drawn as a muted line before the next step. Anything longer stays a normal message. The
   last prose of a turn is its answer and is never folded.
 - **The fold.** A finished turn folds at once into `.turn-fold`: its last piece, an outcome title and
-  "N steps, duration". The outcome is chosen by the first rule that applies: a failing check, files
-  changed, a delivery, delegated agents, or "Looked into it". Failed and interrupted turns, turns with
+  "N steps, duration". The outcome says what the turn achieved, never its first or smallest step. It is
+  the first rule that applies:
+  1. a failing check;
+  2. files created or changed;
+  3. a delivery;
+  4. a fix;
+  5. checks that pass;
+  6. delegated agents;
+  7. "Looked into N sources".
+
+  Rules 2 to 4 add "· checks pass" when the last check passed: "Created 2 files · checks pass · 3
+  steps, 12s" ("Ha creado 2 archivos · las comprobaciones pasan · 3 pasos, 12 s"). "Created" needs
+  evidence: every file written whole, and nothing earlier on the page read or wrote it. Failed and
+  interrupted turns, turns with
   a guard block and turns whose start is on a page not read yet stay open. Search and `focus` into a
   folded turn open it first. The fold state is in memory only. A step that sent a message to another
   agent (`SendMessage`, the mesh's `mesh_send`) stays on screen in a folded turn, its card under it:

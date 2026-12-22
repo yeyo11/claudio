@@ -13,8 +13,10 @@ import {
   branchKind,
   callDelivery,
   callKind,
+  callWrites,
   commandKind,
   commandSegments,
+  commandWrites,
   currentTurn,
   exactTarget,
   isFolded,
@@ -178,6 +180,60 @@ test('read-only commands understand, after cd, env and time, and every command o
     assert.equal(commandKind(command), 'understand', command);
   for (const command of ['cat a > b', 'echo x >> notes.md', 'sed -i s/a/b/ a.ts', 'find . -delete', 'ls && pnpm install', 'git checkout main', 'git reset --hard', 'npm install', 'mkdir -p src/x', 'rm -rf dist', ''])
     assert.equal(commandKind(command), 'build', command);
+});
+
+test('asking a program its version or help, or for a dry run, reads', () => {
+  for (const command of ['node --version', 'python -V', 'pnpm --help', 'sluice init --dry-run', 'ls -la; cat README*; node --version', 'git push --dry-run'])
+    assert.equal(commandKind(command, '/repo'), 'understand', command);
+  for (const command of ['node --version > version.txt', 'node script.js --version', 'sluice init']) assert.equal(commandKind(command, '/repo'), 'build', command);
+});
+
+test("the files a shell command writes in the chat's folder", () => {
+  const writes = (command: string, cwd: string | null = '/repo') => commandWrites(command, cwd).map((w) => `${w.path}${w.whole ? '' : ' (edit)'}`);
+  // Redirections, a here-document into a file included; `>>` changes, `>` writes whole
+  assert.deepEqual(writes("cat > hola.test.ts <<'E'\ntest\nE\ncat > src/hola.ts <<'E'\nx\nE\nnode --test"), ['/repo/hola.test.ts', '/repo/src/hola.ts']);
+  assert.deepEqual(writes('echo x >> notes.md'), ['/repo/notes.md (edit)']);
+  assert.deepEqual(writes('pnpm build &> build.log'), ['/repo/build.log']);
+  assert.deepEqual(writes('ls 2>/dev/null > /dev/null'), []);
+  // `tee`, `cp`/`mv` into the folder, `sed -i` and `touch`
+  assert.deepEqual(writes('echo x | tee a.txt b.txt'), ['/repo/a.txt', '/repo/b.txt']);
+  assert.deepEqual(writes('echo x | tee -a a.txt'), ['/repo/a.txt (edit)']);
+  assert.deepEqual(writes('cp template.md docs/new.md'), ['/repo/docs/new.md']);
+  assert.deepEqual(writes('mv old.ts -t src'), ['/repo/src']);
+  assert.deepEqual(writes("sed -i 's/a/b/' a.ts b.ts"), ['/repo/a.ts (edit)', '/repo/b.ts (edit)']);
+  assert.deepEqual(writes("sed -i.bak -e 's/a/b/' a.ts"), ['/repo/a.ts (edit)']);
+  assert.deepEqual(writes("sed -n '1p' a.ts"), []);
+  assert.deepEqual(writes('touch a.ts'), ['/repo/a.ts (edit)']);
+  // `mkdir` makes room and the files after it are counted, `cd` followed
+  assert.deepEqual(writes("mkdir -p src/x && cd src/x && cat > a.ts <<'E'\nx\nE"), ['/repo/src/x/a.ts']);
+  // Once, whole if its first write was
+  assert.deepEqual(writes('echo a > a.txt; echo b >> a.txt'), ['/repo/a.txt']);
+  // Not counted: outside the folder, scratch folders, home, what the text cannot settle
+  assert.deepEqual(writes('cat > /tmp/x.json; echo > /etc/hosts; cp a ~/b; echo > $OUT; echo > *.txt; cd $DIR && echo > a'), []);
+  assert.deepEqual(writes('cp dist/app.zip /srv/releases/'), []);
+  // Without the folder, relative paths are kept as written
+  assert.deepEqual(writes('echo x > a.txt', null), ['a.txt']);
+  // Through the tools too
+  assert.deepEqual(callWrites('Write', { file_path: '/repo/a.ts' }, '/repo'), [{ path: '/repo/a.ts', whole: true }]);
+  assert.deepEqual(callWrites('Edit', { file_path: 'a.ts' }, '/repo'), [{ path: '/repo/a.ts', whole: false }]);
+  assert.deepEqual(callWrites('Read', { file_path: '/repo/a.ts' }, '/repo'), []);
+  // What writes keeps its kind: writing builds; writing and then checking is a check
+  assert.equal(commandKind("cat > a.ts <<'E'\nx\nE", '/repo'), 'build');
+  assert.equal(commandKind("cat > a.ts <<'E'\nx\nE\nnode --test", '/repo'), 'test');
+});
+
+test('a build step that wrote through the shell counts the files, and says it wrote them', () => {
+  const [step] = stepsOf(model([person('go'), ...bash('b1', "cat > a.ts <<'E'\nx\nE\ncat > b.ts <<'E'\ny\nE"), say('Done.')]));
+  assert.equal(step?.stepKind, 'build');
+  assert.deepEqual(step?.title.counts, [{ noun: 'files', count: 2 }]);
+  assert.equal(step?.title.writes, 'whole');
+  const [one] = stepsOf(model([person('go'), ...bash('b1', "sed -i 's/a/b/' src/a.ts"), say('Done.')]));
+  assert.deepEqual(one?.title.target, { text: 'src/a.ts' });
+  assert.equal(one?.title.writes, 'edit');
+  // A command that writes nothing in the folder still counts as a command
+  const [plain] = stepsOf(model([person('go'), ...bash('b1', 'pnpm install'), say('Done.')]));
+  assert.deepEqual(plain?.title.counts, [{ noun: 'commands', count: 1 }]);
+  assert.equal(plain?.title.writes, null);
 });
 
 test('commands matching the check lexicon are tests', () => {
@@ -442,7 +498,8 @@ test('the recorded turn: its steps, its narration, its answer and its fold', () 
   );
   const [fixTurn, helpTurn] = m.turns;
   assert.equal(fixTurn?.steps, 5);
-  assert.deepEqual(fixTurn?.outcome, { key: 'steps.outcome.changed', count: 1 });
+  // It fixed a file, checked it and committed: the file and the passing checks, above the commit
+  assert.deepEqual(fixTurn?.outcome, { key: 'steps.outcome.changed', count: 1, checks: true });
   assert.deepEqual(fixTurn?.last, { kind: 'deliver', state: 'still' });
   assert.equal(fixTurn?.durationMs, 64_000);
   assert.equal(fixTurn?.foldedByDefault, true);
@@ -522,9 +579,10 @@ test('the outcome is the first rule that applies', () => {
   assert.deepEqual(outcome([...call('e1', 'Edit', { file_path: '/repo/a' }), ...call('e2', 'Write', { file_path: '/repo/b' }), ...call('e3', 'Edit', { file_path: '/repo/a' }), ...call('e4', 'Edit', { file_path: '/repo/c' }, { error: true })]), {
     key: 'steps.outcome.changed',
     count: 2,
+    checks: false,
   });
-  assert.deepEqual(outcome([...bash('c1', 'git commit -m x')]), { key: 'steps.outcome.delivered', deliver: 'commit' });
-  assert.deepEqual(outcome([...bash('c1', 'gh pr create --fill')]), { key: 'steps.outcome.delivered', deliver: 'pullRequest' });
+  assert.deepEqual(outcome([...bash('c1', 'git commit -m x')]), { key: 'steps.outcome.delivered', deliver: 'commit', checks: false });
+  assert.deepEqual(outcome([...bash('c1', 'gh pr create --fill')]), { key: 'steps.outcome.delivered', deliver: 'pullRequest', checks: false });
   assert.deepEqual(outcome([...call('a1', 'Agent', { subagent_type: 'qa', description: 'x' }), ...call('a2', 'Agent', { subagent_type: 'developer', description: 'y' }), ...call('a3', 'SendMessage', { to: 'qa' })]), {
     key: 'steps.outcome.delegated',
     count: 2,
@@ -533,6 +591,58 @@ test('the outcome is the first rule that applies', () => {
     key: 'steps.outcome.lookedInto',
     count: 2,
   });
+});
+
+test('a turn is titled by what it achieved, not by its first or smallest step', () => {
+  const outcome = (entries: TranscriptEntry[], ctx: Partial<StepsContext> = {}) => model([person('go'), ...entries, say('Done.')], ctx).turns.at(-1)?.outcome;
+  // Files written whole that nothing on the page touched before are created; the checks after them are said
+  assert.deepEqual(outcome([...call('w1', 'Write', { file_path: '/repo/a.ts' }), ...bash('t1', 'pnpm test')]), { key: 'steps.outcome.created', count: 1, checks: true });
+  // Read first, or edited in place: changed
+  assert.deepEqual(outcome([...call('r1', 'Read', { file_path: '/repo/a.ts' }), ...call('w1', 'Write', { file_path: '/repo/a.ts' })]), { key: 'steps.outcome.changed', count: 1, checks: false });
+  assert.deepEqual(outcome([...call('w1', 'Write', { file_path: '/repo/a.ts' }), ...call('e1', 'Edit', { file_path: '/repo/b.ts' })]), { key: 'steps.outcome.changed', count: 2, checks: false });
+  // A file an earlier turn touched, or that may be on a page not read yet, is never said to be created
+  const twice = model([person('a'), ...call('r1', 'Read', { file_path: '/repo/a.ts' }), say('Read.'), person('b'), ...call('w1', 'Write', { file_path: '/repo/a.ts' }), say('Done.')]);
+  assert.deepEqual(twice.turns.at(-1)?.outcome, { key: 'steps.outcome.changed', count: 1, checks: false });
+  assert.deepEqual(outcome([...call('w1', 'Write', { file_path: '/repo/a.ts' })], { earlier: true }), { key: 'steps.outcome.changed', count: 1, checks: false });
+  // Files beat a delivery; a delivery carries the checks too
+  assert.deepEqual(outcome([...call('e1', 'Edit', { file_path: '/repo/a.ts' }), ...bash('t1', 'pnpm test'), ...bash('c1', 'git commit -m x')]), { key: 'steps.outcome.changed', count: 1, checks: true });
+  assert.deepEqual(outcome([...bash('t1', 'pnpm test'), ...bash('c1', 'git push')]), { key: 'steps.outcome.delivered', deliver: 'push', checks: true });
+  // A fix with no file to count, then checks alone, beat reading
+  assert.deepEqual(outcome([...bash('t1', 'pnpm test', { error: true }), ...bash('i1', 'pnpm install'), ...bash('t2', 'pnpm test')]), { key: 'steps.outcome.fixed', checks: true });
+  assert.deepEqual(outcome([...call('r1', 'Read', { file_path: '/repo/a.ts' }), ...bash('t1', 'pnpm test')]), { key: 'steps.outcome.checked' });
+  // A failed write counts no file
+  assert.deepEqual(outcome([...call('w1', 'Write', { file_path: '/repo/a.ts' }, { error: true }), ...call('r1', 'Read', { file_path: '/repo/b.ts' })]), { key: 'steps.outcome.lookedInto', count: 1 });
+});
+
+test("the owner's trial: shell writes read as writes, and the turn folds under what it achieved", () => {
+  // A real CLI transcript (docs/plans/chat-3d-steps.md §1.2, §1.4): a skill, `ls; cat README; node
+  // --version`, `sluice init --dry-run`, then test and code written through here-documents and run
+  // with `node --test`, failing first as TDD expects, then passing
+  const cwd = '/work/prueba-pasos';
+  const m = stepRows(transcriptRows(fixture('shell-writes-tdd.json')), { working: false, cwd });
+  const steps = stepsOf(m);
+  assert.deepEqual(
+    steps.map((step) => `${step.stepKind}:${step.state}`),
+    ['understand:done', 'test:failed', 'test:done'],
+  );
+  // Reading the folder and asking for versions and a dry run is reading, not "ran 2 commands"
+  assert.deepEqual(steps[0]?.title.counts, [
+    { noun: 'tools', count: 1 },
+    { noun: 'commands', count: 2 },
+  ]);
+  // The checks that wrote their files first name those files
+  assert.deepEqual(steps[1]?.title, { key: 'steps.test.failed', target: null, counts: [{ noun: 'files', count: 2 }], runs: 1, deliver: null, writes: 'whole' });
+  assert.deepEqual(steps[2]?.title, { key: 'steps.test.done', target: { text: 'hola.ts' }, counts: [{ noun: 'files', count: 1 }], runs: 1, deliver: null, writes: 'whole' });
+  assert.deepEqual(
+    steps[1]?.calls.map((info) => info.writes),
+    [[{ path: `${cwd}/hola.test.ts`, whole: true }, { path: `${cwd}/hola.ts`, whole: true }]],
+  );
+  const turn = m.turns.find((one) => one.steps > 0);
+  assert.ok(turn);
+  assert.deepEqual(turn.outcome, { key: 'steps.outcome.created', count: 2, checks: true });
+  assert.equal(turn.steps, 3);
+  assert.equal(turn.foldable, true);
+  assert.equal(Math.round((turn.durationMs ?? 0) / 1000), 12);
 });
 
 test('turns that stay open, and turns with no fold', () => {
@@ -635,7 +745,7 @@ test('one target is named, several are counted by noun', () => {
       say('Done.'),
     ]),
   );
-  assert.deepEqual(one?.title, { key: 'steps.understand.done', target: { text: 'CHANGELOG.md' }, counts: [{ noun: 'files', count: 1 }], runs: null, deliver: null });
+  assert.deepEqual(one?.title, { key: 'steps.understand.done', target: { text: 'CHANGELOG.md' }, counts: [{ noun: 'files', count: 1 }], runs: null, deliver: null, writes: null });
   assert.equal(several?.title.target, null);
   assert.deepEqual(several?.title.counts, [
     { noun: 'files', count: 2 },
@@ -646,7 +756,7 @@ test('one target is named, several are counted by noun', () => {
     { noun: 'commands', count: 1 },
     { noun: 'tools', count: 1 },
   ]);
-  assert.deepEqual(test2?.title, { key: 'steps.test.done', target: { text: 'pnpm test' }, counts: [{ noun: 'checks', count: 2 }], runs: 2, deliver: null });
+  assert.deepEqual(test2?.title, { key: 'steps.test.done', target: { text: 'pnpm test' }, counts: [{ noun: 'checks', count: 2 }], runs: 2, deliver: null, writes: null });
   assert.equal(deliver?.title.key, 'steps.deliver.done');
   assert.equal(deliver?.title.deliver, 'push');
 });
@@ -663,7 +773,7 @@ test('every title and outcome key is listed for the locale files', () => {
   assert.equal(STEP_TITLE_KEYS.length, 7 * 4 + 1);
   assert.ok(STEP_TITLE_KEYS.includes('steps.fix.interrupted'));
   assert.ok(STEP_TITLE_KEYS.includes('steps.permission'));
-  assert.equal(OUTCOME_KEYS.length, 5);
+  assert.equal(OUTCOME_KEYS.length, 8);
 });
 
 test('the live sub-line names the call being worked on', () => {
@@ -810,7 +920,7 @@ test('another provider: protocol kinds group like the tools they stand for', () 
     say('Done.'),
   ]);
   assert.deepEqual(shape(m), ['understand:p1,p2', 'build:p3', 'test:p4,p5']);
-  assert.deepEqual(m.turns[0]?.outcome, { key: 'steps.outcome.changed', count: 1 });
+  assert.deepEqual(m.turns[0]?.outcome, { key: 'steps.outcome.changed', count: 1, checks: true });
 });
 
 // ---------- §1.7 the bar, §1.8 the commands ----------
