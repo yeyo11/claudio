@@ -1,0 +1,121 @@
+---
+created_at: 2026-12-23T12:00:00Z
+updated_at: 2026-12-23T12:00:00Z
+tags:
+    - harnesses
+    - harnessed
+    - api
+    - security
+---
+# Harnesses
+
+A **harness** is a versioned package, per stack, that writes into a repository (or one package of a
+monorepo) what makes AI-assisted work there good: instructions, rules, agents, skills, commands,
+hooks, quality checks, CI workflows and a starter. The format, the engine and the library are
+designed in [plans/harnesses.md](plans/harnesses.md); this document is what Claudio builds on them.
+
+The engine is its own open-source project, `@yeyo11/harnessed` (Apache-2.0,
+`github.com/yeyo11/harnessed`). Claudio imports it as a library, never as a shell-out, and adds the
+libraries setting, browsing, the Harness tab, the review with per-item consent, starters in the
+new-project wizard and measuring.
+
+## The dependency
+
+Until the engine is published on npm, `packages/core` depends on it as a git dependency pinned to
+a commit (`github:yeyo11/harnessed#e2807b1…`). That commit's `prepare` script builds `dist/` on
+install, which pnpm runs only for a package it is allowed to build: `@yeyo11/harnessed` is listed in
+`onlyBuiltDependencies` of `pnpm-workspace.yaml`. After `pnpm install` the package's types are
+there and `pnpm --filter @claudio/core exec harnessed --help` runs its CLI.
+
+Once the owner sets up Trusted Publishing, the dependency moves to `@yeyo11/harnessed` from npm,
+pinned to an exact version, and the `onlyBuiltDependencies` entry goes.
+
+## How Claudio reaches the engine
+
+`packages/core/src/harnesses/`:
+
+| File | What it holds |
+| --- | --- |
+| `engine.ts` | The port: what the service asks of an engine, in the contract's shapes. A test hands in its own |
+| `harnessed.ts` | The adapter over `@yeyo11/harnessed`, imported on first use, so Core starts even if it cannot load (503 `engine-unavailable`, tried again on the next request) |
+| `service.ts` | `HarnessService` (`core.harnesses`): libraries, catalogue, a project's overview, plan, execute, new from a starter |
+| `libraries.ts` | `harness-libraries.json` in the data dir: the configured libraries, a settings-shaped document |
+| `consents.ts` | The `harness_consents` rows: who accepted or refused which item hash, for which plan, when |
+| `git.ts` | The worktrees, diffs and commits, with the repository's hooks, fsmonitor and diff drivers off |
+| `requests.ts` | The checks of every request body |
+
+The engine plans and writes; Claudio decides where. Every write goes into a directory Claudio made
+(a worktree, or the new project's directory) with the engine's `--here`, so the branch and the
+commit are Claudio's.
+
+### Plan, consent, execute
+
+1. **Plan** (`POST /projects/:id/harnesses/plan`): a detached worktree of `HEAD` under
+   `<data>/harness-lanes/`, the engine's plan computed there, the worktree removed. Each file's
+   unified diff is computed with `git diff --no-index` over the two sides, so a directory that is not
+   a repository yet (a starter's) diffs the same. The plan is held in memory for an hour, keyed by
+   project and `planHash`, with the `HEAD` it was made at.
+2. **Execute** (`POST /projects/:id/harnesses/execute`) refuses, before anything is written: an
+   unknown or expired plan (`plan-unknown`), a `HEAD` that moved or other answers (`plan-changed`),
+   an executable item not accepted at the hash shown (`consent-missing`), another operation writing
+   in the project (`busy`). The consents are recorded as rows first, whatever happens next.
+3. A worktree of `HEAD` on a new branch `harnessed/<op>-<name>-<short sha>` (a free name) is made;
+   the engine plans again there, refuses if its hash is not the one shown (`plan-changed`), checks
+   the consent against what it is about to write, writes and runs the consented scripts. Claudio
+   checks what the scripts wrote beyond the plan (the engine skips that check with `--here`): a write
+   the engine never makes stops the commit, other executable content is listed as `unreviewed`.
+4. One commit with the engine's message, hooks off; the worktree goes and the branch stays. A
+   failure deletes the branch.
+
+The person then merges the branch or opens a change request through the project's code host.
+
+### A project from a starter
+
+`POST /projects/new-from-starter` answers in stages, so nothing runs that was not shown:
+
+- `create`: the starter's `create` command filled for the path, with its hash. Nothing has run.
+- `review`: called with that item accepted, the command ran (in a directory beside the path, moved
+  there after) and the apply over what it made is planned and shown like any plan; no harness file
+  is written yet.
+- `done`: called with that plan's hash and its items accepted, the harness is written there, then
+  `git init` and the first commit (a starter that made its own repository keeps it, as
+  `harnessed new` does). The wizard imports the project afterwards (`POST /projects/import`).
+
+### Where Claudio keeps what
+
+| What | Where |
+| --- | --- |
+| Configured libraries (URL, namespace, name, wait) | `harness-libraries.json` in the data dir; without one, the public library alone |
+| Fetched libraries and rendered bases | `<data>/harnessed/cache/`, disposable |
+| Worktrees of plans and writes | `<data>/harness-lanes/`, removed after each operation |
+| Applications | `harnessed.lock.json` in the repository: Claudio reads it, never copies it |
+| Consents | SQLite `harness_consents` |
+| Held plans | Memory, an hour; a restart forgets them and the person reviews again |
+
+## Departures from the plan
+
+- **A refused item stops the whole operation.** The design round's review says what is not accepted
+  is not written while the rest goes ahead. The engine at the pinned commit has the piece for it
+  (`dropRefused`) but its operations do not take refusals yet: `runOperation` refuses a plan with
+  any item not accepted. Claudio answers `409 consent-missing` naming the items, and writes nothing,
+  until the engine plans without refused items.
+- **Plans are held in memory**, not as rows: they are short-lived and derived, and execute recomputes
+  them anyway.
+- **The CLI canary's check** that a written rule and hook load (plan §11) is not added: the canary's
+  checks live in `@claudio/accounts` and are free by construction (no account, no turn), and a load
+  check needs a turn. The CLI version the adapter's files were checked against is recorded in
+  [cli-surfaces.md](cli-surfaces.md) ("Harness files").
+- **Scripts run through the engine's own runner** (argv, a timeout that stops the process group, an
+  allowlisted environment without credentials) rather than a runner of Claudio's: the allowlist is
+  stricter than `childEnv`, which keeps the person's environment minus the server's.
+
+## The API
+
+The routes, their codes and the `person` class of every write are in
+[rest-api.md](rest-api.md#harnesses); the security rules in
+[security-model.md](security-model.md#harnesses).
+
+## Related
+
+[[plans/harnesses.md]] · [[rest-api.md]] · [[security-model.md]] · [[cli-surfaces.md]] ·
+[[reports/harness-spikes.md]] · [[evals.md]] · [[projects.md]]

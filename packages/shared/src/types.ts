@@ -13289,3 +13289,442 @@ export interface ModelRefusalFallback {
   fallbackModel: string | null;
   category: string | null;
 }
+
+// ---------- Harnesses (docs/harnesses.md, docs/plans/harnesses.md §10) ----------
+
+/**
+ * A harness library Claudio reads: a git repository with an `index.json` its CI writes. The
+ * namespace is learned from that index when the library is added, and every harness id of it
+ * starts with it (`public/react-vite`).
+ */
+export interface HarnessLibrary {
+  url: string;
+  namespace: string;
+  /** The library's own name, from its index */
+  name: string;
+  /** Days a new version waits after publication before it is offered; 7 by default, 0 offers at once */
+  waitDays: number;
+  /** The public library (`yeyo11/harnessed-library`), the only one that may use the `public` namespace */
+  public: boolean;
+}
+
+/** `GET` and `PUT /harness-libraries`: the `harness-libraries.json` document */
+export interface HarnessLibrariesDocument {
+  libraries: HarnessLibrary[];
+}
+
+export interface HarnessLibraryInput {
+  url: string;
+  /** A whole number from 0 to 365; 7 when absent */
+  waitDays?: number;
+}
+
+/** `PUT /harness-libraries`: the whole list. A URL not configured yet is fetched to learn its namespace. */
+export interface PutHarnessLibrariesRequest {
+  libraries: HarnessLibraryInput[];
+}
+
+export type HarnessVersionState = 'offered' | 'waiting' | 'revoked';
+
+export interface HarnessRevocation {
+  reason: string;
+  advisory: string | null;
+}
+
+export interface HarnessVersion {
+  version: string;
+  /** The library commit the version is pinned to, 40 hex */
+  commit: string;
+  /** The git tree of the harness directory at that commit */
+  tree: string;
+  publishedAt: string;
+  /** When the wait of its library ends (or ended) */
+  offeredAt: string;
+  state: HarnessVersionState;
+  revocation: HarnessRevocation | null;
+  /** The version carries an eval report (`evals/report.json`) for its tree */
+  measured: boolean;
+}
+
+/** One harness of a library's index, for browsing */
+export interface HarnessSummary {
+  /** `<namespace>/<name>` */
+  id: string;
+  namespace: string;
+  name: string;
+  libraryUrl: string;
+  summary: string;
+  stacks: string[];
+  maintainers: string[];
+  /** The newest version that is offered, null when none is yet */
+  latest: string | null;
+  /** The newest offered version carries an eval report */
+  measured: boolean;
+  /** Newest first */
+  versions: HarnessVersion[];
+}
+
+/** How reading one library went: a library that could not be fetched leaves the others readable */
+export interface HarnessLibraryState {
+  url: string;
+  namespace: string;
+  /** The library commit the index was read at; null when the engine does not say or it could not be read */
+  commit: string | null;
+  error: string | null;
+}
+
+/** `GET /harnesses`: every configured library's harnesses, filtered by `stack` and `q` */
+export interface HarnessCatalog {
+  harnesses: HarnessSummary[];
+  libraries: HarnessLibraryState[];
+}
+
+export type HarnessPart = 'root' | 'package';
+export type HarnessMode = 'owned' | 'section' | 'extends' | 'seed' | 'keys';
+export type HarnessHookEvent = 'after-edit' | 'before-stop' | 'session-start' | 'before-shell';
+
+/** A harness's `permissions.json`: everything it can execute or widen, declared (plan §6.1) */
+export interface HarnessPermissions {
+  hooks: { event: HarnessHookEvent; script: string; why: string }[];
+  scripts: { id: string; command: string[]; when: 'apply' | 'update' | 'remove'; why: string | null }[];
+  create: { command: string[]; network: boolean; why: string | null } | null;
+  /** `name@version` per ecosystem (`npm`, `cargo`, `go`) */
+  dependencies: Record<string, string[]>;
+  ci: { file: string; permissions: Record<string, string>; secrets: string[]; actions: string[] }[];
+  packageScripts: string[];
+  /** JSON Pointers into tool settings files */
+  settings: string[];
+  allow: string[];
+  network: string[];
+}
+
+export interface HarnessParam {
+  name: string;
+  type: 'string' | 'enum' | 'boolean' | 'integer';
+  description: string;
+  default: string | number | boolean | null;
+  /** `enum` only */
+  values: string[];
+}
+
+/** `GET /harnesses/:library/:name`: one harness at one version (the newest offered unless `version` names one) */
+export interface HarnessDetail extends HarnessSummary {
+  /** The version this detail was read at */
+  version: string;
+  description: string;
+  scope: HarnessPart | 'both';
+  params: HarnessParam[];
+  permissions: HarnessPermissions;
+  /** The `checks` it sets up, per part (`lint`, `typecheck`, `test`, `build`, `format`) */
+  checks: { part: HarnessPart; name: string; command: string }[];
+  /** The starter's `create` command, unfilled (`{{h:project.name}}` stays); null when it is not a starter */
+  starter: { command: string[]; network: boolean } | null;
+  readme: string | null;
+  /** `evals/report.json` as the library committed it; its shape is the measuring's (docs/evals.md) */
+  evalReport: Record<string, unknown> | null;
+  /** How it is applied without Claudio: `npx @yeyo11/harnessed apply <id>@<version>` */
+  command: string;
+}
+
+export type HarnessClaimState = 'ok' | 'edited' | 'deleted' | 'markers-broken' | 'present' | 'unchecked';
+
+/** One thing an applied harness wrote, and how it stands now */
+export interface HarnessClaimStatus {
+  claim: string;
+  kind: 'file' | 'seed' | 'section' | 'key';
+  /** Repository-relative */
+  path: string;
+  state: HarnessClaimState;
+  /** An executable item the person accepted */
+  executable: boolean;
+}
+
+/**
+ * One application as a row shows it. Revoked beats drift (any claim edited, deleted or with broken
+ * markers, or an executable edited by hand), and drift beats an update waiting for the person.
+ */
+export type HarnessApplicationState = 'up-to-date' | 'update-available' | 'drift' | 'revoked';
+
+export interface HarnessApplication {
+  harness: string;
+  version: string;
+  part: HarnessPart;
+  /** Repository-relative, `.` for the root */
+  target: string;
+  /** The library and commit the lock pins */
+  libraryUrl: string;
+  commit: string;
+  state: HarnessApplicationState;
+  /** The newest offered version, when the libraries could be read */
+  latest: string | null;
+  updateAvailable: boolean;
+  revoked: HarnessRevocation | null;
+  claims: HarnessClaimStatus[];
+  /** Claim ids of executable items whose content changed since they were accepted */
+  executableDrift: string[];
+  warnings: string[];
+}
+
+export interface HarnessEvidence {
+  kind: 'file' | 'dependency' | 'workspace';
+  subject: string;
+  negated: boolean;
+  holds: boolean;
+  found: string[];
+  /** English, for a person: "package.json exists" */
+  text: string;
+}
+
+export interface HarnessRecommendation {
+  harness: string;
+  parts: HarnessPart[];
+  evidence: HarnessEvidence[];
+  /** Files already there that the harness would write into or beside */
+  existing: { path: string; part: HarnessPart; reason: 'file' | 'instructions' | 'settings'; mode: HarnessMode | null }[];
+}
+
+/** One target of the repository's workspace: the root, or a package */
+export interface HarnessDetection {
+  /** Repository-relative, `.` for the root */
+  target: string;
+  name: string;
+  parts: HarnessPart[];
+  /** The workspace definitions that list it (`pnpm`, `cargo`, `go`…) */
+  workspaces: string[];
+  /** The tool facts that hold here (`biome`, `vitest`…) */
+  facts: string[];
+  recommendations: HarnessRecommendation[];
+}
+
+/** `GET /projects/:id/harnesses`: the lock's applications, their status, and detection per target */
+export interface ProjectHarnesses {
+  projectId: string;
+  /** The project is a git repository; one that is not gets no Harness tab, and nothing else here */
+  git: boolean;
+  /** `harnessed.lock.json` exists at the repository root */
+  lock: boolean;
+  packageManager: string | null;
+  applications: HarnessApplication[];
+  targets: HarnessDetection[];
+  /** What could not be read (a library offline, a lock that does not parse); the rest is still served */
+  errors: string[];
+}
+
+export type HarnessOp = 'apply' | 'update' | 'remove';
+
+/**
+ * The person's answer for one claim: for a conflict `ours` keeps the team's content, `theirs` takes
+ * the harness's, `content` is the merged text; for an existing path at apply, `skip` (the default)
+ * keeps the team's file, `replace` writes the harness's, `adopt` keeps the team's as the current
+ * version and the harness's as its base.
+ */
+export interface HarnessResolution {
+  /** A claim id or a repository-relative path */
+  claim: string;
+  answer: 'ours' | 'theirs' | 'skip' | 'replace' | 'adopt' | 'content';
+  /** `content` only: the merged text (for a `keys` claim, the value as JSON text) */
+  content?: string;
+}
+
+/** `POST /projects/:id/harnesses/plan` */
+export interface HarnessPlanRequest {
+  op: HarnessOp;
+  /** Required for `apply` and `remove`; an `update` without it updates every applied harness */
+  harness?: string;
+  /** `apply`: the version (the newest offered when absent); `update`: the version to go to */
+  version?: string;
+  /** Repository-relative; the root when absent */
+  target?: string;
+  params?: Record<string, string | number | boolean>;
+  resolutions?: HarnessResolution[];
+  /** `update`: when the applied version cannot be rendered again exactly, plan it as an apply over the current files */
+  adopt?: boolean;
+  /** `remove`: also delete seeds still as they were written */
+  seeds?: boolean;
+}
+
+/** One file the plan writes, with the unified diff `DiffView` draws */
+export interface HarnessPlanFile {
+  path: string;
+  status: 'added' | 'modified' | 'deleted';
+  /** The mode of the claim that writes it; null for the lock and for what no claim names */
+  mode: HarnessMode | null;
+  harness: string | null;
+  /** `git diff` text for this file alone; empty for a binary file */
+  diff: string;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  /** The file holds an executable item, accepted in the plan's `items`, never by the file alone */
+  executable: boolean;
+}
+
+/** One executable item: the person accepts or refuses it by its exact hash (plan §6.3) */
+export interface HarnessExecutableItem {
+  /** `file:<path>`, `script:<id>`, `create`… */
+  id: string;
+  /** `file`, `section`, `settings`, `package-script`, `dependency`, `script`, `create`… */
+  kind: string;
+  harness: string;
+  /** What runs, as a person reads it: the file's text, the value as JSON, the argv */
+  content: string;
+  /** `sha256:<hex>` of the exact content */
+  hash: string;
+  /** The harness's own words for it, English */
+  why: string | null;
+  /** False when the lock already holds this id with this hash: an update need not ask again */
+  needsConsent: boolean;
+}
+
+export interface HarnessConflict {
+  harness: string;
+  claim: string;
+  mode: HarnessMode;
+  path: string;
+  kind: 'content' | 'value' | 'markers' | 'structure' | 'unreadable';
+  detail: string;
+  options: ('ours' | 'theirs' | 'content')[];
+  /** Whole files and sections: the merge with conflict markers, when it is text */
+  merged: string | null;
+  /** Keys: the three values as JSON text */
+  values: { base: string; current: string; next: string } | null;
+}
+
+/** A path the harness wants that already exists with other content: skip, replace or adopt */
+export interface HarnessDecision {
+  harness: string;
+  claim: string;
+  mode: HarnessMode;
+  path: string;
+  detail: string;
+  options: ('ours' | 'theirs' | 'adopt' | 'content')[];
+  chosen: 'ours' | 'theirs' | 'adopt' | 'content';
+  /** The person did not answer and the default was taken */
+  defaulted: boolean;
+}
+
+export interface HarnessOutcome {
+  harness: string;
+  claim: string;
+  mode: HarnessMode;
+  path: string;
+  kind: 'created' | 'unchanged' | 'updated' | 'merged' | 'replaced' | 'adopted' | 'skipped' | 'kept' | 'deleted' | 'resolved';
+  detail: string;
+  /** The person should read it: their content was kept, a file they deleted stays deleted… */
+  attention: boolean;
+}
+
+export interface HarnessPlanStep {
+  action: HarnessOp;
+  harness: string;
+  part: HarnessPart;
+  target: string;
+  from: string | null;
+  to: string | null;
+  /** Why the step cannot be written, when it cannot (a base that no longer renders, claims that clash) */
+  stop: string | null;
+  warnings: string[];
+}
+
+export interface HarnessPlannedScript {
+  id: string;
+  harness: string;
+  command: string[];
+  cwd: string;
+  hash: string;
+}
+
+/** `POST /projects/:id/harnesses/plan`: what the operation would do at `base.commit`, writing nothing */
+export interface HarnessPlan {
+  projectId: string;
+  op: HarnessOp;
+  /** The commit subject, after `chore(harness): ` */
+  subject: string;
+  base: { branch: string | null; commit: string };
+  /** The branch the operation would create; a free name is taken at execute */
+  branch: string;
+  /** Every step can be written: no conflict left, nothing stopped */
+  ok: boolean;
+  steps: HarnessPlanStep[];
+  files: HarnessPlanFile[];
+  items: HarnessExecutableItem[];
+  decisions: HarnessDecision[];
+  conflicts: HarnessConflict[];
+  outcomes: HarnessOutcome[];
+  scripts: HarnessPlannedScript[];
+  warnings: string[];
+  /** `sha256:<hex>` over everything the person sees; execute refuses another */
+  planHash: string;
+  /** After this the plan is forgotten, and execute asks for a new one */
+  expiresAt: string;
+}
+
+/** The person's answer for one executable item, bound to the hash they saw */
+export interface HarnessConsent {
+  id: string;
+  hash: string;
+  accepted: boolean;
+}
+
+/** `POST /projects/:id/harnesses/execute` */
+export interface HarnessExecuteRequest {
+  planHash: string;
+  consents: HarnessConsent[];
+  /** The answers the plan was computed with; others change the plan, and it is refused */
+  resolutions?: HarnessResolution[];
+}
+
+export interface HarnessScriptRun {
+  id: string;
+  harness: string;
+  command: string[];
+  code: number | null;
+  timedOut: boolean;
+  /** The tail of what it wrote, stdout then stderr */
+  output: string;
+}
+
+/** `POST /projects/:id/harnesses/execute`: one commit on a new branch, made in a Claudio worktree */
+export interface HarnessOperationResult {
+  written: boolean;
+  /** Why nothing was written: the plan changes nothing */
+  reason: 'nothing-to-do' | null;
+  branch: string | null;
+  commit: string | null;
+  /** `git diff --stat` of the commit */
+  stat: string | null;
+  /** What was kept or left for the person (their edits, a file they deleted) */
+  kept: HarnessOutcome[];
+  scripts: HarnessScriptRun[];
+  /** Executable items the consented scripts wrote beyond the plan: committed for review, never accepted item by item */
+  unreviewed: string[];
+}
+
+/** `POST /projects/new-from-starter` */
+export interface NewFromStarterRequest {
+  harness: string;
+  version?: string;
+  /** Absolute; absent or empty. Its last segment is the project name the starter gets. */
+  path: string;
+  params?: Record<string, string | number | boolean>;
+  /** The starter's `create` item accepted, and, on the call after a review, the apply plan's items */
+  consents?: HarnessConsent[];
+  /** The call after a review: the hash of the apply plan the person saw */
+  planHash?: string;
+}
+
+/**
+ * `POST /projects/new-from-starter` answers in stages: `create` (accept the starter's command
+ * first), `review` (the command ran; accept the apply plan's items, then call again with its hash),
+ * `done` (the harness is applied and the first commit made; import the project next).
+ */
+export interface NewFromStarterResult {
+  stage: 'create' | 'review' | 'done';
+  path: string;
+  /** The starter's command, filled for this project, with its hash */
+  create: HarnessExecutableItem;
+  /** `review`: the apply plan over the created files */
+  plan: HarnessPlan | null;
+  /** `done`: the first commit */
+  commit: string | null;
+}

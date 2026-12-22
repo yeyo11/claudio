@@ -369,6 +369,9 @@ importers:
       '@xterm/headless':
         specifier: 6.0.0
         version: 6.0.0
+      '@yeyo11/harnessed':
+        specifier: github:yeyo11/harnessed#e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350
+        version: https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350
       asn1js:
         specifier: 4.0.0
         version: 4.0.0
@@ -563,6 +566,10 @@ packages:
 
   '@codemirror/view@6.43.14':
     resolution: {integrity: sha512-hC45YnmJNR1rz42OF57BLoQNFMV12/13drnvibDsR2quNDmldcb4WvYVV81hFQg56i9lcqQMEDqilhX2QDcGQQ==}
+
+  '@decimalturn/toml-patch@3.3.6':
+    resolution: {integrity: sha512-x73HVxlKdeiM7bXkMbnfx/DrT8+T2Yao8YDLBTv+k/YlhBJFad+FbbX5olzjwveqUTyA2doJiUZXy7yI3V+QPg==}
+    engines: {node: '>=16'}
 
   '@dimforge/rapier3d-compat@0.21.0':
     resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
@@ -1901,6 +1908,12 @@ packages:
   '@xterm/xterm@6.0.0':
     resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
 
+  '@yeyo11/harnessed@https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350':
+    resolution: {tarball: https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350}
+    version: 0.0.0
+    engines: {node: '>=22'}
+    hasBin: true
+
   abbrev@5.0.0:
     resolution: {integrity: sha512-/XrFJgzQQQHpti1raDJC6m4ws6aNktmjBlhk8Fdlk7LwCEuDoieEJJY9OFHjfiFJFFRM2tK+Ky/IsfbbmlMu1w==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
@@ -2742,6 +2755,9 @@ packages:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
     hasBin: true
+
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
   jsonfile@4.0.0:
     resolution: {integrity: sha512-m6F1R3z8jjlf2imQHS2Qez5sjKWQzbuuhuJ/FKYFRZvPE3PuHcSMVZzfsLhGVOkfd20obL5SWEBew5ShlquNxg==}
@@ -3943,6 +3959,8 @@ snapshots:
       crelt: 1.0.7
       style-mod: 4.1.4
       w3c-keyname: 2.2.8
+
+  '@decimalturn/toml-patch@3.3.6': {}
 
   '@dimforge/rapier3d-compat@0.21.0': {}
 
@@ -5243,6 +5261,13 @@ snapshots:
 
   '@xterm/xterm@6.0.0': {}
 
+  '@yeyo11/harnessed@https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350':
+    dependencies:
+      '@decimalturn/toml-patch': 3.3.6
+      ajv: 8.20.0
+      jsonc-parser: 3.3.1
+      yaml: 2.9.1
+
   abbrev@5.0.0: {}
 
   abstract-logging@2.0.1: {}
@@ -6315,6 +6340,8 @@ snapshots:
     optional: true
 
   json5@2.2.3: {}
+
+  jsonc-parser@3.3.1: {}
 
   jsonfile@4.0.0:
     optionalDependencies:

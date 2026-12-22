@@ -228,6 +228,8 @@ import { EvalConsents, EvalDefinitionStore, EvalFileError, evalTargetPath } from
 import { EvalJudge } from './evals/judge.ts';
 import { EvalRunner } from './evals/runner.ts';
 import { EvalService } from './evals/service.ts';
+import { HarnessService } from './harnesses/service.ts';
+import { loadHarnessedEngine } from './harnesses/harnessed.ts';
 import { EvalStore } from './evals/store.ts';
 import { TeamService } from './team.ts';
 import { FlowError, FlowService, stagePolicy, type FlowLaunch } from './flow.ts';
@@ -660,6 +662,8 @@ export class Core {
   readonly rotation: ProviderRotation;
   /** The instruction evals: files, runs and their export (docs/plans/instruction-evals.md) */
   readonly evals: EvalService;
+  /** Harnesses: the libraries setting, browsing, and plan, consent and execute for a project (docs/harnesses.md) */
+  readonly harnesses: HarnessService;
   /** The Claude accounts of this machine: one config dir each, chosen per process */
   readonly accounts: AccountStore;
   private accountsTimer: NodeJS.Timeout | null = null;
@@ -1980,6 +1984,16 @@ export class Core {
         const resets = ready.flatMap((a) => (a.limits?.resetsAt ? [Date.parse(a.limits.resetsAt)] : []));
         return { waitUntil: resets.length === ready.length ? Math.min(...resets) : null };
       },
+    });
+    this.harnesses = new HarnessService({
+      dataDir: config.dataDir,
+      db: this.db.connection,
+      projectPath: (id) => {
+        const project = this.projectStore.get(id);
+        if (!project) throw new WorkItemError('project not found', 404);
+        return project.path;
+      },
+      engine: () => loadHarnessedEngine({ cacheDir: join(config.dataDir, 'harnessed', 'cache') }),
     });
     this.evals = new EvalService({ store: evalStore, runner: evalRunner, definitions: evalDefinitions, consents: evalConsents, projectPath: evalProjectPath,
       teamOn: (id) => this.projectSettingsStore.stored(id, this.projectStore.get(id)?.name)?.modules.includes('team') ?? false,

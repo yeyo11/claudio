@@ -4,3 +4,5 @@ packages:
 onlyBuiltDependencies:
   - electron
   - esbuild
+  # The harness engine is a git dependency until it is on npm: its `prepare` builds dist/ on install
+  - '@yeyo11/harnessed'

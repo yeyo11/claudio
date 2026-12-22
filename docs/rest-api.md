@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-21T21:00:00Z
+updated_at: 2026-12-23T12:00:00Z
 tags:
     - rest-api
     - api
@@ -605,6 +605,27 @@ starting, resuming, re-judging, drafting cases and deleting; Phase 2 answers 409
 | POST | `/projects/:id/evals/:name/draft-cases` | Phase 2: start an assistant run (`kind: evals`) that proposes up to five cases; `{ model?, effort? }` → `AssistantRun`. 404; 409 `evals-phase2-off`, `spend-cap` |
 | DELETE | `/eval-runs/:runId` | Remove an ended run's rows. 404; 409 while it is live |
 | GET | `/eval-runs/:runId/export?format=json\|markdown` | Download the run (`content-disposition: attachment`); accepts `?token=`. 400 format; 404 |
+
+## Harnesses
+
+Versioned packages, per stack, that write instructions, agents, skills, hooks, quality checks, CI
+and a starter into a repository ([harnesses.md](harnesses.md)). The engine is `@yeyo11/harnessed`;
+nothing is written into the person's checkout: an operation is planned in a worktree of `HEAD`,
+shown as diffs with every executable item and its hash, and written only once each item is accepted
+at the hash shown, as one commit on a new `harnessed/…` branch. Every write is refused to a chat's
+token (403), because what a harness writes runs in every later session of that repository. Errors
+carry `code`; 503 `engine-unavailable` while the engine cannot be loaded.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/harness-libraries` | The configured libraries (`harness-libraries.json`); the public library alone when there is none |
+| PUT | `/harness-libraries` | `{ libraries: [{ url, waitDays? }] }` — replace the list. A new URL is fetched to learn its namespace. 400 `invalid` (a dash or `ext::` address, a URL twice, two libraries with one namespace, `public` claimed by another, `waitDays` outside 0-365); 502 `library-unreachable` |
+| GET | `/harnesses?stack=&q=` | Every library's harnesses with their versions (`offered`, `waiting`, `revoked`); a library that cannot be read is listed with its `error` |
+| GET | `/harnesses/:library/:name?version=` | One harness: description, parameters, checks, `permissions.json`, starter, README, eval report and the `npx` command. 404 |
+| GET | `/projects/:id/harnesses` | The lock's applications with the state of every claim, updates and revocations, and detection per workspace target. `git: false` outside a repository. 404 |
+| POST | `/projects/:id/harnesses/plan` | `HarnessPlanRequest` → `HarnessPlan` (files with mode and diff, executable items with hash and `why`, decisions, conflicts, `planHash`), held for an hour. 400 `invalid`; 409 `not-git`, `no-commit`, `refused` |
+| POST | `/projects/:id/harnesses/execute` | `{ planHash, consents, resolutions? }` → the branch, its commit and diff stat. Consents are recorded as rows first. 409 `plan-unknown`, `plan-changed`, `consent-missing`, `busy` |
+| POST | `/projects/new-from-starter` | `{ harness, version?, path, params?, consents?, planHash? }` → `stage: create` (accept the command), `review` (the command ran; accept the apply plan) or `done` (applied, first commit). 409 `refused` for a path that is not empty |
 
 ## Decisions
 

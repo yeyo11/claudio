@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-22T15:00:00Z
+updated_at: 2026-12-23T12:00:00Z
 tags:
     - plan
     - harnesses
@@ -752,6 +752,21 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
   - Package hooks lifted into the root settings, guarded by path, work as designed; a session
     started in a package does not run the root's hooks.
   - `/doctor prompt-audit` runs headless but its result is prose: optional report, not a gate (§1.4).
+- **2026-12-23, C1: contract, core service, routes** ([harnesses.md](../harnesses.md)):
+  - The engine is a git dependency of `packages/core`, pinned to commit `e2807b1` of
+    `yeyo11/harnessed`, whose `prepare` builds `dist/` on install (allowed in `pnpm-workspace.yaml`'s
+    `onlyBuiltDependencies`; the earlier `3d087c2` had no `prepare` and installed without `dist/`).
+    **The dependency moves to `@yeyo11/harnessed` from npm once it is published**, pinned to an
+    exact version.
+  - Claudio makes the worktree and the engine writes into it with `--here`, so the branch and its
+    commit are Claudio's (§10.1); the scripts check the engine makes in its own worktree is made by
+    Claudio there.
+  - A refused item stops the whole operation (409 `consent-missing`) instead of being left out: the
+    engine's operations do not take refusals yet, though `dropRefused` exists.
+  - `new-from-starter` answers in stages (`create`, `review`, `done`) so the `create` command and the
+    apply plan are each shown before they run.
+  - Left out: the CLI canary's load check of a written rule and hook (§11), because the canary's
+    checks are free by construction and a load check needs a turn.
 
 ## Risks
 
