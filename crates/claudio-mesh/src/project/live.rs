@@ -601,9 +601,10 @@ async fn session(
             match out {
                 Out::Frame(f) => {
                     // Ops leave this device only once they are stored here (the writer thread may
-                    // still hold this device's newest ones): see `Daemon::flushed`
-                    if matches!(f, Frame::Ops { .. }) {
-                        wd.flushed().await;
+                    // still hold this device's newest ones), and none while a log is behind memory:
+                    // see `Daemon::stored`. The peer asks again for what it still lacks
+                    if matches!(f, Frame::Ops { .. }) && wd.stored().await.is_err() {
+                        continue;
                     }
                     if write_frame(&mut send, &f).await.is_err() {
                         break;

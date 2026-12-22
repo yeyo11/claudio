@@ -35,7 +35,7 @@ use crate::recovery::{self, Kdf};
 use crate::relay::RelayToken;
 use crate::signing::{self, Capability, Signing};
 use crate::state::{KnownAddrs, StateFile, Store};
-use crate::writer::{WriteHook, Writer, Written};
+use crate::writer::{Mark, WriteHook, Writer, Written};
 use zeroize::Zeroizing;
 
 use crate::wire::{
@@ -483,11 +483,32 @@ impl Daemon {
         }
     }
 
+    /// Where the writer's queue stands, taken before a change hands its files over.
+    pub(crate) fn mark(&self) -> Mark {
+        self.store.writer().mark()
+    }
+
     /// Waits, without holding a lock or a thread, until every file handed to the writer so far is
-    /// on disk: for an answer that promises a change is stored, and for this device's own ops
-    /// before they leave it.
-    pub(crate) async fn flushed(&self) {
-        self.store.writer().flush().await
+    /// on disk: for an answer that promises a change is stored. Fails when a write handed over
+    /// after `since` failed: the change is in memory only, and must neither be announced as made
+    /// nor leave the device.
+    pub(crate) async fn flushed(&self, since: Mark) -> Result<(), RpcError> {
+        self.store
+            .writer()
+            .flush(since)
+            .await
+            .map_err(|e| RpcError::app("bad-state", format!("the change could not be stored: {e:#}")))
+    }
+
+    /// Waits like [`Self::flushed`], and fails while any file is behind memory (its last write
+    /// failed): for this device's signed data before it leaves the device, since one lost in a
+    /// crash after it left would be signed again with the same seq, a fork its peers refuse.
+    pub(crate) async fn stored(&self) -> Result<(), RpcError> {
+        self.store
+            .writer()
+            .stored()
+            .await
+            .map_err(|e| RpcError::app("bad-state", format!("this device's files are behind: {e:#}")))
     }
 
     fn me(&self) -> Option<String> {
@@ -570,11 +591,14 @@ impl Daemon {
 
     /// A request from the socket, with who sent it: the signing methods need the caller's pid.
     pub async fn call_as(self: &Arc<Self>, method: &str, p: Value, caller: &Caller) -> RpcResult {
+        let mark = self.mark();
         let r = self.dispatch(method, p, caller).await;
-        // A change the caller asked for is on disk before the answer says it was made. Reads never
-        // wait here, so a slow write holds up no `identity.status` or `presence.list`
+        // A change the caller asked for is on disk before the answer says it was made, and one the
+        // disk refused is no change made. Reads never wait here, so a slow write holds up no
+        // `identity.status` or `presence.list`
         if STORING.contains(&method) {
-            self.flushed().await;
+            let stored = self.flushed(mark).await;
+            return r.and_then(|v| stored.map(|()| v));
         }
         r
     }
@@ -602,7 +626,7 @@ impl Daemon {
             "presence.ping" => self.ping(params(p)?).await,
             "presence.setKind" => Ok(self.set_kind(params(p)?)),
             "profile.read" => self.profile_read(),
-            "profile.write" => self.profile_write(params(p)?),
+            "profile.write" => self.profile_write(params(p)?).await,
             "profile.switches" => Ok(self.profile_switches()),
             "profile.setSwitches" => self.profile_set_switches(params(p)?),
             "profile.confirm" => self.profile_confirm(params(p)?),
@@ -1219,7 +1243,7 @@ impl Daemon {
                 None,
             )
             .await?;
-        let r = self.append_confirmed(&c.key, Change::Rename { device: p.device, name });
+        let r = self.append_confirmed(&c.key, Change::Rename { device: p.device, name }).await;
         c.finish(&r);
         r
     }
@@ -1246,14 +1270,15 @@ impl Daemon {
                 None,
             )
             .await?;
-        let r = self.append_confirmed(&c.key, Change::Revoke { device: p.device, reason });
+        let r = self.append_confirmed(&c.key, Change::Revoke { device: p.device, reason }).await;
         c.finish(&r);
         r
     }
 
     /// Appends a rename or a revocation the person confirmed, signed with the key the
     /// confirmation opened, unless the list changed meanwhile so that it no longer applies.
-    fn append_confirmed(self: &Arc<Self>, person: &SecretKey, change: Change) -> RpcResult {
+    async fn append_confirmed(self: &Arc<Self>, person: &SecretKey, change: Change) -> RpcResult {
+        let mark = self.mark();
         let entry = {
             let mut id = self.id.lock().unwrap();
             let list = id.list.as_mut().ok_or_else(|| RpcError::app("not-enrolled", "no device list"))?;
@@ -1271,6 +1296,9 @@ impl Daemon {
             self.persist(&id);
             e
         };
+        // Signed with the list's next seq: stored before another device holds it, or a crash
+        // would sign that seq again
+        self.flushed(mark).await?;
         self.after_new_entries(vec![entry], None);
         Ok(json!({}))
     }
@@ -1567,7 +1595,7 @@ impl Daemon {
             let outcome = match decision {
                 Some(Decision::Approve { person, with_person_key, replaces, takes, reply }) => {
                     let how = Approval { with_person_key, replaces: replaces.as_deref(), takes };
-                    match self.approve(&remote_pk, &name, addr, &person, how) {
+                    match self.approve(&remote_pk, &name, addr, &person, how).await {
                         Ok(frame) => {
                             // Signed and in the list whether or not the hand-over below succeeds
                             let _ = reply.send(Ok(json!({"device": remote, "name": name})));
@@ -1615,7 +1643,7 @@ impl Daemon {
     }
 
     /// Signs the new device's certificate and records it in the list.
-    fn approve(
+    async fn approve(
         self: &Arc<Self>,
         device: &PublicKey,
         name: &str,
@@ -1625,6 +1653,7 @@ impl Daemon {
     ) -> Result<Enrol, RpcError> {
         let Approval { with_person_key, replaces, takes } = how;
         let dev = pk_hex(device);
+        let mark = self.mark();
         let (frame, new_entries) = {
             let mut id = self.id.lock().unwrap();
             let issuer = id
@@ -1670,6 +1699,9 @@ impl Daemon {
             };
             (frame, added)
         };
+        // The new entries leave this device (to the others, and to the new one in its frame) only
+        // once they are stored, as in `append_confirmed`
+        self.flushed(mark).await?;
         self.after_new_entries(new_entries, None);
         self.share_addrs();
         Ok(frame)
@@ -1805,6 +1837,7 @@ impl Daemon {
             }
             None => None,
         };
+        let mark = self.mark();
         let sealing = {
             let mut id = self.id.lock().unwrap();
             if id.cert.is_some() {
@@ -1833,7 +1866,7 @@ impl Daemon {
             self.save_profile(&prof);
         }
         Self::sealed_written(sealing).await.map_err(|e| anyhow!("{}", e.message))?;
-        self.flushed().await;
+        self.flushed(mark).await.map_err(|e| anyhow!("{}", e.message))?;
         *self.enrolling.lock().unwrap() = Enrolling::Idle;
         if person_sk.is_some() {
             self.emit_keys();
@@ -2347,10 +2380,18 @@ impl Daemon {
         let mut status_sent = self.fwd.seq();
         let _ = tx.try_send(Out::Frame(self.fwd.status_frame()));
         let wconn = conn.clone();
+        let files = self.store.writer().clone();
         let writer = tokio::spawn(async move {
             while let Some(out) = rx.recv().await {
                 match out {
                     Out::Frame(f) => {
+                        // Signed data held in memory only, its file's last write having failed,
+                        // stays here: sent, then lost in a crash, its seq would be signed again.
+                        // Not waited for, so no heartbeat queues behind a slow disk; what is merely
+                        // queued was flushed by the call that made it
+                        if matches!(f, Ctl::ProfileOps { .. } | Ctl::Entries { .. }) && files.is_broken() {
+                            continue;
+                        }
                         if write_frame(&mut send, &f).await.is_err() {
                             break;
                         }
@@ -2554,6 +2595,7 @@ impl Daemon {
     }
 
     async fn project_call(self: &Arc<Self>, method: &str, p: Value, caller: &Caller) -> RpcResult {
+        let mark = self.mark();
         let me = self.project_me();
         let first = self.projects.lock().unwrap().call(
             method,
@@ -2578,8 +2620,9 @@ impl Daemon {
         };
         if let Some(c) = changed {
             // This device's own ops are stored before any peer sees them: one lost in a crash after
-            // it left would be signed again with the same seq, a fork its peers refuse
-            self.flushed().await;
+            // it left would be signed again with the same seq, a fork its peers refuse. Ops the disk
+            // refused are not announced: the call fails and the log takes nothing after them
+            self.flushed(mark).await?;
             self.project_changed(&c);
             self.sync.local_change(self, &c);
         }
@@ -2669,9 +2712,12 @@ impl Daemon {
         let lock = self.sync.round_lock(&id);
         let _round = lock.lock().await;
         let (answer, removed) = self.projects.lock().unwrap().leave(&me, &id)?;
+        // Forgotten once the files are gone: a live session or a recheck that read the project's
+        // sync state back from disk before would bring it back, and a rejoin start from it
+        let removed = removed.done().await;
         self.sync.forget(&id);
         self.sync.live.recheck(self);
-        removed.done().await.map_err(|e| {
+        removed.map_err(|e| {
             RpcError::app("bad-state", format!("the project's files were not removed: {e:#}"))
         })?;
         Ok(answer)
@@ -2787,8 +2833,9 @@ impl Daemon {
         Ok(self.profile.lock().unwrap().read(&key, &view, &me))
     }
 
-    fn profile_write(&self, p: ProfileWriteParams) -> RpcResult {
+    async fn profile_write(&self, p: ProfileWriteParams) -> RpcResult {
         let (key, sk, view, _) = self.profile_ctx()?;
+        let mark = self.mark();
         let (out, ops) = {
             let mut prof = self.profile.lock().unwrap();
             let r = prof.write(&key, &sk, &view, p.writes).map_err(|e| RpcError::params(format!("{e:#}")))?;
@@ -2797,6 +2844,11 @@ impl Daemon {
             }
             r
         };
+        // This device's ops carry its next seqs: stored before another device holds them, or a
+        // crash would sign those seqs again and the older edit could win
+        if !ops.is_empty() {
+            self.flushed(mark).await?;
+        }
         self.send_profile_ops(ops, None);
         Ok(out)
     }
@@ -2943,6 +2995,12 @@ impl Daemon {
     }
 
     /// A graceful stop: every peer sees the close at once instead of waiting for the heartbeat.
+    ///
+    /// The core kills a daemon that has not stopped 3 s after its SIGTERM, and a slow disk may
+    /// not have written what is queued by then. Accepted rather than waited for: every answer that
+    /// said a change was stored, and everything this device signed before it left the device, was
+    /// on disk already; what a kill loses here is what the daemon learns again (address hints,
+    /// kinds, last-seen times, sync rounds' state, peers' ops a session or a ref brings again).
     pub async fn shutdown(&self) {
         // Pending signatures end refused: their waiters see the confirmation will never come
         self.signing.lock().unwrap().pending.clear();
@@ -2957,7 +3015,9 @@ impl Daemon {
             let id = self.id.lock().unwrap();
             self.persist(&id);
         }
-        self.flushed().await;
+        if let Err(e) = self.stored().await {
+            log!("stopping with files not written: {}", e.message);
+        }
     }
 }
 
@@ -3145,13 +3205,14 @@ mod tests {
         cfg.write_hook = Some(WriteHook(Arc::new(move |p: &std::path::Path| {
             // The first write is the slow one; the rest queue behind it
             if writes.fetch_add(1, Ordering::SeqCst) > 0 {
-                return;
+                return Ok(());
             }
             let _ = started_tx.lock().unwrap().send(p.to_path_buf());
             let (open, cv) = &*gate;
             // Bounded, so a daemon that waits for the disk under a lock fails the test, not hangs it
             let held = open.lock().unwrap();
             let _ = cv.wait_timeout_while(held, Duration::from_secs(5), |open| !*open).unwrap();
+            Ok(())
         })));
         let d = Daemon::new(cfg).unwrap();
         let d2 = d.clone();
@@ -3196,6 +3257,145 @@ mod tests {
         assert!(stored.person.is_some());
         assert!(stored.cert.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A daemon writing through `hook`, its device enrolled as a person of its own whose key the
+    /// test holds, for the project calls that sign with it (the confirmation is not under test).
+    fn person_with_hook(tag: &str, name: &str, hook: Option<WriteHook>) -> (Arc<Daemon>, SecretKey, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("claudio-mesh-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut cfg = Config::new(dir.clone());
+        cfg.git_sync = None;
+        cfg.write_hook = hook;
+        let d = Daemon::new(cfg).unwrap();
+        let person = SecretKey::generate();
+        let me = SecretKey::generate();
+        {
+            let mut id = d.id.lock().unwrap();
+            let cert = DeviceCert::issue(&person, &me.public(), "A");
+            id.list = Some(DeviceList::genesis(&person, name, cert.clone()).unwrap());
+            id.sealed = Some(
+                SealedPersonKey::seal(&person, &pk_hex(&me.public()), &personkey::new_wrap_key()).unwrap(),
+            );
+            id.profile_key = Some(profile::derive_key(&person));
+            id.device_sk = Some(me.clone());
+            id.stored_device = Some(pk_hex(&me.public()));
+            id.cert = Some(cert);
+        }
+        (d, person, dir)
+    }
+
+    /// A project call signed with the person key, as `project_call` runs it once confirmed.
+    fn signed(d: &Daemon, person: &SecretKey, method: &str, p: Value) -> Value {
+        let me = project::Me { person_sk: Some(person.clone()), ..d.project_me().unwrap() };
+        let r = d.projects.lock().unwrap().call(method, p, Ok(&me), now_ms());
+        r.unwrap().0
+    }
+
+    /// Review finding: a write the disk refused was only logged, so the call answered OK and its
+    /// ops left the device (after a restart their seqs were signed again), and the next append
+    /// went on after the missing frames.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_change_the_disk_refused_answers_bad_state_and_is_not_announced() {
+        let fail: Arc<Mutex<Option<&'static str>>> = Arc::new(Mutex::new(None));
+        let f = fail.clone();
+        let hook = WriteHook(Arc::new(move |p: &std::path::Path| {
+            if let Some(suffix) = *f.lock().unwrap()
+                && p.to_string_lossy().ends_with(suffix)
+            {
+                anyhow::bail!("no space left on device");
+            }
+            Ok(())
+        }));
+        let (d, person, dir) = person_with_hook("refused", "Jose", Some(hook));
+        let project = signed(&d, &person, "project.create", json!({"name": "Board"}))["project"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        d.stored().await.unwrap();
+        let mut events = d.subscribe();
+        let append = json!({"project": project, "ops": [{"type": "post", "text": "kick-off"}]});
+        *fail.lock().unwrap() = Some(".log");
+        let e = d.call("project.append", append.clone()).await.unwrap_err();
+        assert_eq!(e.reason, Some("bad-state"), "{}", e.message);
+        assert!(e.message.contains("no space left"), "{}", e.message);
+        // Room again, but the log is behind memory: it takes nothing more, so it never has a gap
+        *fail.lock().unwrap() = None;
+        let e = d.call("project.append", append).await.unwrap_err();
+        assert_eq!(e.reason, Some("bad-state"), "{}", e.message);
+        while let Ok((kind, _)) = events.try_recv() {
+            assert_ne!(kind, "project.changed", "a change that is not stored is not announced");
+        }
+        // A profile edit whose file was refused
+        *fail.lock().unwrap() = Some(PROFILE_FILE);
+        let e = d
+            .call("profile.write", json!({"writes": [{"item": "settings:model", "value": "opus"}]}))
+            .await
+            .unwrap_err();
+        assert_eq!(e.reason, Some("bad-state"), "{}", e.message);
+        // Stored once the disk takes it
+        *fail.lock().unwrap() = None;
+        d.call("profile.write", json!({"writes": [{"item": "settings:model", "value": "sonnet"}]}))
+            .await
+            .unwrap();
+        d.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review finding: `project.leave` forgot the sync state before the queued removal ran, so a
+    /// live session or a recheck in between read the old `sync.json` back, and a rejoin started
+    /// from it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_project_left_keeps_no_sync_state_read_back_while_its_files_were_removed() {
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<PathBuf>();
+        let started_tx = Mutex::new(started_tx);
+        let release = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let gate = release.clone();
+        let hook = WriteHook(Arc::new(move |p: &std::path::Path| {
+            // Only the removal of a project's directory is held
+            if p.parent().and_then(|d| d.file_name())
+                != Some(std::ffi::OsStr::new(project::store::PROJECTS_DIR))
+            {
+                return Ok(());
+            }
+            let _ = started_tx.lock().unwrap().send(p.to_path_buf());
+            let (open, cv) = &*gate;
+            let held = open.lock().unwrap();
+            let _ = cv.wait_timeout_while(held, Duration::from_secs(30), |open| !*open).unwrap();
+            Ok(())
+        }));
+        let (owner, jose, owner_dir) = person_with_hook("leave-owner", "Jose", None);
+        let (d, ana, dir) = person_with_hook("leave-member", "Ana", Some(hook));
+        let project = signed(&owner, &jose, "project.create", json!({"name": "Board"}))["project"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let invite =
+            json!({"project": project, "person": pk_hex(&ana.public()), "name": "Ana", "ttlMs": 600_000});
+        let ticket = signed(&owner, &jose, "project.invite", invite)["ticket"].as_str().unwrap().to_string();
+        signed(&d, &ana, "project.join", json!({"ticket": ticket}));
+        let d2 = d.clone();
+        let p2 = project.clone();
+        let leave = tokio::spawn(async move { d2.call("project.leave", json!({"project": p2})).await });
+        let removing = tokio::task::spawn_blocking(move || started_rx.recv_timeout(Duration::from_secs(30)))
+            .await
+            .unwrap()
+            .expect("the writer started removing the project");
+        assert!(removing.ends_with(&project), "{}", removing.display());
+        // A live session reads the project's sync state while its files are still there
+        d.sync.with_state(&project, |_| ());
+        {
+            let (open, cv) = &*release;
+            *open.lock().unwrap() = true;
+            cv.notify_all();
+        }
+        leave.await.unwrap().unwrap();
+        assert!(!d.sync.holds_state(&project), "the state read back meanwhile is forgotten too");
+        assert!(!removing.exists());
+        d.shutdown().await;
+        owner.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&owner_dir);
     }
 
     #[test]

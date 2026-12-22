@@ -203,6 +203,12 @@ impl Sync {
         self.rounds.lock().unwrap().remove(project);
     }
 
+    /// Whether a project's state is held in memory, for the tests.
+    #[cfg(test)]
+    pub(crate) fn holds_state(&self, project: &str) -> bool {
+        self.states.lock().unwrap().contains_key(project)
+    }
+
     pub fn mark_dirty(&self, project: &str) {
         self.with_state(project, |s| {
             s.dirty_since.get_or_insert_with(Instant::now);

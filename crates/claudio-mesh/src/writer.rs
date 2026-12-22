@@ -6,34 +6,44 @@
 //! their lock and hand it here; the disk work happens on a thread of its own, so a slow disk delays
 //! the files only.
 //!
-//! - **Order.** Jobs run one at a time, in the order they were handed over.
-//! - **Coalescing.** A whole-file replacement that waits behind nothing touching the same file takes
-//!   the newer snapshot in place: the newest one wins and a burst of changes is one write. Appends
-//!   to the same file queued back to back become one write.
-//! - **No torn file.** A replacement is written to a temporary file, fsynced and renamed over the
-//!   old one, so a crash leaves the old file or the new one. An append is one write of whole frames.
+//! - **Order.** Jobs run one at a time, in the order they were handed over, so what a crash leaves
+//!   on disk is always what some first part of them wrote.
+//! - **Coalescing.** A whole-file replacement handed over while the last job queued replaces the
+//!   same file takes that job's place: the newest snapshot wins and a burst of changes is one
+//!   write. Appends to the same file queued back to back become one write. Nothing is folded past a
+//!   job queued after it: the newer data would land ahead of a write it came after (a state that
+//!   says "enrolled" on disk before the sealed key it rests on).
+//! - **No torn file.** A replacement is written to a temporary file, fsynced, renamed over the old
+//!   one and its directory fsynced, so a crash leaves the old file or the new one. An append is one
+//!   write of whole frames.
+//! - **Failures stick.** A file whose last write failed is *broken* until a later write replaces it
+//!   whole, since memory then holds what the disk does not. A broken log is never appended to: a
+//!   frame after a missing one is a gap its loader cuts at, dropping everything after it.
 //! - **Durability on demand.** [`Writer::flush`] waits until everything handed over before it is on
-//!   disk, for the callers whose answer promises it (an RPC that changed the identity) or whose data
-//!   must be stored before it leaves the device (this device's own ops).
+//!   disk and says whether any of it failed since a [`Mark`], for an answer that promises a change
+//!   is stored. [`Writer::stored`] waits the same way and fails while any file is broken, for data
+//!   that must be stored before it leaves the device (this device's own ops).
 //!
 //! [`Writer::inline`] runs each job in the caller instead: the project store's own tests and code
-//! that reads a project at start-up use it, where nothing else waits.
+//! that reads a project at start-up use it, where nothing else waits; a failure is returned at once.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::Write as _;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{JoinHandle, ThreadId};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
 use tokio::sync::{oneshot, watch};
 
 /// Called on the writer thread before each job, with the job's path: a seam for the tests that make
-/// the disk slow.
+/// the disk slow, or fail (an error fails the job before it touches the disk).
 #[derive(Clone)]
-pub struct WriteHook(pub Arc<dyn Fn(&Path) + Send + Sync>);
+pub struct WriteHook(pub Arc<HookFn>);
+
+pub type HookFn = dyn Fn(&Path) -> Result<()> + Send + Sync;
 
 impl std::fmt::Debug for WriteHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -43,6 +53,7 @@ impl std::fmt::Debug for WriteHook {
 
 type Make = Box<dyn FnOnce() -> Result<Vec<u8>> + Send>;
 type Run = Box<dyn FnOnce() -> Result<()> + Send>;
+type Waiter = oneshot::Sender<Result<(), String>>;
 
 enum Work {
     /// The whole file, made from a snapshot on the writer thread (serialising a large profile is
@@ -56,42 +67,94 @@ enum Work {
     Run(Run),
 }
 
-struct Job {
-    path: PathBuf,
-    work: Work,
-    waiters: Vec<oneshot::Sender<Result<(), String>>>,
+#[derive(Clone, Copy)]
+enum Kind {
+    Replace,
+    Append,
+    Run,
 }
 
-impl Job {
-    fn run(self, hook: Option<&WriteHook>) -> (Result<()>, Vec<oneshot::Sender<Result<(), String>>>) {
-        if let Some(h) = hook {
-            (h.0)(&self.path);
+impl Work {
+    fn kind(&self) -> Kind {
+        match self {
+            Work::Replace { .. } => Kind::Replace,
+            Work::Append(_) => Kind::Append,
+            Work::Run(_) => Kind::Run,
         }
-        let r = match self.work {
-            Work::Replace { make, create_parent } => replace(&self.path, make, create_parent),
-            Work::Append(bytes) => append(&self.path, &bytes),
-            Work::Run(f) => f(),
-        };
-        (r, self.waiters)
     }
 }
 
+struct Job {
+    /// The numbers of the jobs folded into this one: the first it took and the newest
+    first: u64,
+    last: u64,
+    path: PathBuf,
+    work: Work,
+    waiters: Vec<Waiter>,
+}
+
+fn exec(path: &Path, work: Work, hook: Option<&WriteHook>) -> Result<()> {
+    if let Some(h) = hook {
+        (h.0)(path)?;
+    }
+    match work {
+        Work::Replace { make, create_parent } => replace(path, make, create_parent),
+        Work::Append(bytes) => append(path, &bytes),
+        Work::Run(f) => f(),
+    }
+}
+
+/// A file created in or renamed into a directory survives a power cut only once the directory is
+/// synced too.
+fn sync_dir(dir: &Path) -> Result<()> {
+    std::fs::File::open(dir).and_then(|d| d.sync_all()).with_context(|| format!("syncing {}", dir.display()))
+}
+
+/// Makes `dir` (0700) with its parents, and syncs each directory that got a new entry.
 fn mkdir(dir: &Path) -> Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let mut existing = dir;
+    while let Some(parent) = existing.parent() {
+        existing = parent;
+        if existing.is_dir() {
+            break;
+        }
+    }
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .with_context(|| format!("creating {}", dir.display()))
+        .with_context(|| format!("creating {}", dir.display()))?;
+    for d in dir.ancestors().skip(1) {
+        sync_dir(d)?;
+        if d == existing {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Write then rename, mode 0600, so a crash leaves the old file or the new one, never half of one.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let name = path.file_name().context("a file name")?.to_string_lossy();
     let tmp = path.with_file_name(format!("{name}.tmp"));
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
+    // A temporary file a crash left keeps its own mode (an open sets 0600 only on a file it
+    // creates), and a wider one would carry it over the real file through the rename
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).with_context(|| format!("removing {}", tmp.display()));
+        }
+        _ => {}
+    }
+    let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
     std::fs::rename(&tmp, path)?;
+    if let Some(dir) = path.parent() {
+        sync_dir(dir)?;
+    }
     Ok(())
 }
 
@@ -109,59 +172,58 @@ fn append(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         mkdir(dir)?;
     }
+    let new = !path.exists();
     let mut f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
     f.write_all(bytes)?;
     f.sync_data()?;
+    if new && let Some(dir) = path.parent() {
+        sync_dir(dir)?;
+    }
     Ok(())
 }
 
 #[derive(Default)]
 struct Queue {
-    jobs: VecDeque<(u64, Job)>,
+    jobs: VecDeque<Job>,
     /// The number the next job takes; numbers start at 1
     next: u64,
-    /// Every job numbered up to this one is on disk (or was folded into one that is)
+    /// Every job numbered up to this one ran (or was folded into one that did)
     done: u64,
+    /// The newest number folded into a job that failed, and how it failed
+    failed: u64,
+    error: String,
+    /// Files whose last write failed, not replaced whole since
+    broken: HashSet<PathBuf>,
     closed: bool,
+    /// The thread is gone: nothing queued will run
+    dead: bool,
 }
 
 impl Queue {
-    fn push(&mut self, job: Job) {
-        let Job { path, work, waiters } = job;
-        let work = match work {
-            Work::Replace { make, create_parent } => {
-                // The last job on this file, unless a barrier comes after it
-                let last = self
-                    .jobs
-                    .iter_mut()
-                    .rev()
-                    .find(|(_, j)| j.path == path || matches!(j.work, Work::Run(_)));
-                if let Some((_, j)) = last
-                    && j.path == path
-                    && matches!(j.work, Work::Replace { .. })
-                {
-                    j.work = Work::Replace { make, create_parent };
-                    j.waiters.extend(waiters);
-                    return;
-                }
-                Work::Replace { make, create_parent }
-            }
-            Work::Append(bytes) => {
-                if let Some((_, j)) = self.jobs.back_mut()
-                    && j.path == path
-                    && let Work::Append(b) = &mut j.work
-                {
-                    b.extend_from_slice(&bytes);
-                    j.waiters.extend(waiters);
-                    return;
-                }
-                Work::Append(bytes)
-            }
-            w => w,
-        };
+    fn push(&mut self, path: PathBuf, work: Work, waiter: Waiter) {
         let n = self.next;
         self.next += 1;
-        self.jobs.push_back((n, Job { path, work, waiters }));
+        // Only into the last job queued: folding past a later one would put this data on disk
+        // ahead of a write handed over before it
+        let work = match self.jobs.back_mut() {
+            Some(j) if j.path == path => match (&mut j.work, work) {
+                (Work::Replace { make: m, create_parent: c }, Work::Replace { make, create_parent }) => {
+                    (*m, *c) = (make, create_parent);
+                    j.waiters.push(waiter);
+                    j.last = n;
+                    return;
+                }
+                (Work::Append(b), Work::Append(bytes)) => {
+                    b.extend_from_slice(&bytes);
+                    j.waiters.push(waiter);
+                    j.last = n;
+                    return;
+                }
+                (_, w) => w,
+            },
+            _ => work,
+        };
+        self.jobs.push_back(Job { first: n, last: n, path, work, waiters: vec![waiter] });
     }
 
     /// The last number handed out: what a flush now waits for.
@@ -169,10 +231,25 @@ impl Queue {
         self.next.saturating_sub(1)
     }
 
-    /// After a job ran: everything before the first job still queued is done.
-    fn settle(&mut self) {
+    /// A job ran: its file's state, then everything before the first job still queued is done.
+    fn settle(&mut self, path: &Path, kind: Kind, last: u64, r: &Result<(), String>) {
+        match r {
+            Err(e) => {
+                self.failed = self.failed.max(last);
+                self.error.clone_from(e);
+                self.broken.insert(path.to_path_buf());
+            }
+            Ok(()) => match kind {
+                Kind::Replace => {
+                    self.broken.remove(path);
+                }
+                // A log rewritten whole or a directory removed: nothing under it is behind memory
+                Kind::Run => self.broken.retain(|b| !b.starts_with(path)),
+                Kind::Append => {}
+            },
+        }
         self.done = match self.jobs.front() {
-            Some((n, _)) => n - 1,
+            Some(j) => j.first - 1,
             None => self.last(),
         };
     }
@@ -181,27 +258,41 @@ impl Queue {
 struct Shared {
     queue: Mutex<Queue>,
     wake: Condvar,
-    done: watch::Sender<u64>,
+    /// Moves after each job, and to `u64::MAX` when the thread ends: what an async flush waits on
+    progress: watch::Sender<u64>,
     hook: Option<WriteHook>,
 }
 
 impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        // Nothing panics while the queue is held, so a poisoned lock still guards a whole queue
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn work(&self) {
+        // Runs however the loop ends, a panic included: no flush may wait for a dead thread
+        let _exit = Exit(self);
         loop {
-            let job = {
-                let mut q = self.queue.lock().unwrap();
+            let (job, refused) = {
+                let mut q = self.lock();
                 loop {
-                    if let Some((_, job)) = q.jobs.pop_front() {
-                        break job;
+                    if let Some(job) = q.jobs.pop_front() {
+                        let refused = matches!(job.work, Work::Append(_)) && q.broken.contains(&job.path);
+                        break (job, refused);
                     }
                     if q.closed {
                         return;
                     }
-                    q = self.wake.wait(q).unwrap();
+                    q = self.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
                 }
             };
-            let path = job.path.clone();
-            let (r, waiters) = job.run(self.hook.as_ref());
+            let Job { last, path, work, waiters, .. } = job;
+            let kind = work.kind();
+            let r = if refused {
+                Err(anyhow!("an earlier write to this file failed, so nothing is appended after it"))
+            } else {
+                exec(&path, work, self.hook.as_ref())
+            };
             let r = r.map_err(|e| {
                 eprintln!("claudio-mesh: could not write {}: {e:#}", path.display());
                 format!("{e:#}")
@@ -210,13 +301,29 @@ impl Shared {
                 let _ = w.send(r.clone());
             }
             let done = {
-                let mut q = self.queue.lock().unwrap();
-                q.settle();
+                let mut q = self.lock();
+                q.settle(&path, kind, last, &r);
                 q.done
             };
             self.wake.notify_all();
-            self.done.send_replace(done);
+            self.progress.send_replace(done);
         }
+    }
+}
+
+/// Marks the thread gone and drops the jobs it will never run, so their waiters hear it.
+struct Exit<'a>(&'a Shared);
+
+impl Drop for Exit<'_> {
+    fn drop(&mut self) {
+        let orphans = {
+            let mut q = self.0.lock();
+            q.dead = true;
+            std::mem::take(&mut q.jobs)
+        };
+        drop(orphans);
+        self.0.wake.notify_all();
+        self.0.progress.send_replace(u64::MAX);
     }
 }
 
@@ -229,10 +336,10 @@ struct Thread {
 
 impl Drop for Thread {
     fn drop(&mut self) {
-        self.shared.queue.lock().unwrap().closed = true;
+        self.shared.lock().closed = true;
         self.shared.wake.notify_all();
         if std::thread::current().id() != self.id
-            && let Some(h) = self.handle.lock().unwrap().take()
+            && let Some(h) = self.handle.lock().unwrap_or_else(PoisonError::into_inner).take()
         {
             let _ = h.join();
         }
@@ -258,19 +365,31 @@ impl Written {
     pub async fn done(self) -> Result<()> {
         match self.0.await {
             Ok(r) => r.map_err(anyhow::Error::msg),
-            Err(_) => Err(anyhow::anyhow!("the writer stopped before the write")),
+            Err(_) => Err(anyhow!("the writer stopped before the write")),
         }
     }
+}
+
+/// Where the queue stood, taken before a caller hands its jobs over: [`Writer::flush`] fails when a
+/// job handed over after it failed.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark(u64);
+
+/// What a flush reads once the jobs it waited for ran.
+struct Settled {
+    failed: u64,
+    error: String,
+    broken: usize,
 }
 
 impl Writer {
     /// A writer thread of its own.
     pub fn spawn(hook: Option<WriteHook>) -> Writer {
-        let (done, _) = watch::channel(0);
+        let (progress, _) = watch::channel(0);
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue { next: 1, ..Default::default() }),
             wake: Condvar::new(),
-            done,
+            progress,
             hook,
         });
         let s = shared.clone();
@@ -291,18 +410,20 @@ impl Writer {
     /// there, and the returned receiver hears it.
     fn submit(&self, path: PathBuf, work: Work) -> (Result<()>, Written) {
         let (tx, rx) = oneshot::channel();
-        let job = Job { path, work, waiters: vec![tx] };
         match &self.thread {
             None => {
-                let (r, waiters) = job.run(None);
-                let sent = r.as_ref().map(|_| ()).map_err(|e| format!("{e:#}"));
-                for w in waiters {
-                    let _ = w.send(sent.clone());
-                }
+                let r = exec(&path, work, None);
+                let _ = tx.send(r.as_ref().map(|_| ()).map_err(|e| format!("{e:#}")));
                 (r, Written(rx))
             }
             Some(t) => {
-                t.shared.queue.lock().unwrap().push(job);
+                {
+                    let mut q = t.shared.lock();
+                    if q.dead {
+                        return (Err(anyhow!("the writer stopped")), Written(rx));
+                    }
+                    q.push(path, work, tx);
+                }
                 t.shared.wake.notify_all();
                 (Ok(()), Written(rx))
             }
@@ -325,7 +446,8 @@ impl Writer {
         self.submit(path, Work::Append(bytes)).0
     }
 
-    /// Any other disk work, in order with the rest; `path` names it in a failure's log line.
+    /// Any other disk work, in order with the rest; `path` names it in a failure's log line, and
+    /// once it succeeds no file under `path` counts as broken.
     pub fn run(
         &self,
         path: PathBuf,
@@ -334,25 +456,61 @@ impl Writer {
         self.submit(path, Work::Run(Box::new(f)))
     }
 
-    /// Waits, without blocking a thread, until every job handed over before the call is on disk.
-    pub async fn flush(&self) {
-        let Some(t) = &self.thread else { return };
-        let target = t.shared.queue.lock().unwrap().last();
-        let mut rx = t.shared.done.subscribe();
-        let _ = rx.wait_for(|d| *d >= target).await;
+    /// Where the queue stands now, for a later [`Self::flush`].
+    pub fn mark(&self) -> Mark {
+        Mark(self.thread.as_ref().map_or(0, |t| t.shared.lock().last()))
     }
 
-    /// [`Self::flush`] for code that is not async; never on the runtime's threads but in a rare
-    /// path, since it blocks the thread for as long as the disk takes.
+    /// Waits, without blocking a thread, until every job handed over before the call ran.
+    async fn settled(&self) -> Result<Option<Settled>> {
+        let Some(t) = &self.thread else { return Ok(None) };
+        let target = t.shared.lock().last();
+        let mut rx = t.shared.progress.subscribe();
+        let _ = rx.wait_for(|d| *d >= target).await;
+        let q = t.shared.lock();
+        if q.done < target {
+            return Err(anyhow!("the writer stopped before the write"));
+        }
+        Ok(Some(Settled { failed: q.failed, error: q.error.clone(), broken: q.broken.len() }))
+    }
+
+    /// Waits until every job handed over before the call is on disk; an error when one handed over
+    /// after `since` failed, or the writer stopped first.
+    pub async fn flush(&self, since: Mark) -> Result<()> {
+        match self.settled().await? {
+            Some(s) if s.failed > since.0 => Err(anyhow!("{}", s.error)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Waits like [`Self::flush`]; an error while any file is broken, since memory then holds what
+    /// its file lost: for data that must be on disk before it leaves the device.
+    pub async fn stored(&self) -> Result<()> {
+        match self.settled().await? {
+            Some(s) if s.broken > 0 => {
+                Err(anyhow!("{} file(s) could not be written, the last: {}", s.broken, s.error))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether a file is behind memory right now, without waiting for what is queued.
+    pub fn is_broken(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.shared.lock().broken.is_empty())
+    }
+
+    /// Waits for the queue like [`Self::flush`], for code that is not async; never on the
+    /// runtime's threads but in a rare path, since it blocks the thread for as long as the disk
+    /// takes.
     pub fn flush_blocking(&self) {
         let Some(t) = &self.thread else { return };
         if std::thread::current().id() == t.id {
             return;
         }
-        let mut q = t.shared.queue.lock().unwrap();
+        let mut q = t.shared.lock();
         let target = q.last();
-        while q.done < target {
-            q = t.shared.wake.wait(q).unwrap();
+        while q.done < target && !q.dead {
+            q = t.shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -360,7 +518,8 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -391,6 +550,7 @@ mod tests {
             let open = m.lock().unwrap();
             // Bounded, so a failing test cannot hang the run
             let _ = cv.wait_timeout_while(open, Duration::from_secs(30), |open| !*open).unwrap();
+            Ok(())
         }));
         (hook, Gate { started, release, runs })
     }
@@ -423,9 +583,38 @@ mod tests {
         w.flush_blocking();
         assert_eq!(std::fs::read_to_string(&state).unwrap(), "50");
         assert_eq!(gate.runs.load(Ordering::SeqCst), 2, "one write for the busy file, one for the burst");
-        use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&state).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(!dir.join("state.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review finding: a snapshot folded into an older job of its file, past a job on another file
+    /// queued in between, put "enrolled" on disk before the sealed person key it rests on.
+    #[test]
+    fn a_newer_snapshot_never_lands_ahead_of_a_write_handed_over_before_it() {
+        let dir = scratch("prefix");
+        let (hook, gate) = gated();
+        let w = Writer::spawn(Some(hook));
+        let busy = dir.join("busy.json");
+        let state = dir.join("state.json");
+        let key = dir.join("person-key.json");
+        let log = dir.join("a.log");
+        w.save_json(busy.clone(), 0, false).0.unwrap();
+        gate.wait_started();
+        w.save_json(state.clone(), "loaded", false).0.unwrap();
+        w.save_json(key.clone(), "sealed", false).0.unwrap();
+        w.save_json(state.clone(), "enrolled", false).0.unwrap();
+        // The same for a log's frames and the sync state that says they were read
+        let sync = dir.join("sync.json");
+        w.save_json(sync.clone(), "read A", false).0.unwrap();
+        w.append(log.clone(), b"ops of B".to_vec()).unwrap();
+        w.save_json(sync.clone(), "read B", false).0.unwrap();
+        gate.open();
+        w.flush_blocking();
+        let order: Vec<PathBuf> = gate.started.try_iter().collect();
+        assert_eq!(order, vec![state.clone(), key, state.clone(), sync.clone(), log, sync.clone()]);
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), "\"enrolled\"");
+        assert_eq!(std::fs::read_to_string(&sync).unwrap(), "\"read B\"");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -459,7 +648,6 @@ mod tests {
         assert_eq!(seen.lock().unwrap().as_deref(), Some("\"old\""));
         assert_eq!(std::fs::read_to_string(&meta).unwrap(), "\"new\"");
         // The log's missing directory was made private
-        use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(dir.join("logs")).unwrap().permissions().mode() & 0o777, 0o700);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -470,13 +658,14 @@ mod tests {
         let (hook, gate) = gated();
         let w = Writer::spawn(Some(hook));
         let file = dir.join("sync.json");
+        let mark = w.mark();
         let (_, written) = w.save_json(file.clone(), 1, false);
         gate.wait_started();
         let w2 = w.clone();
-        let flushed = tokio::spawn(async move { w2.flush().await });
+        let flushed = tokio::spawn(async move { w2.flush(mark).await });
         assert!(!flushed.is_finished());
         gate.open();
-        flushed.await.unwrap();
+        flushed.await.unwrap().unwrap();
         written.done().await.unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "1");
         // A project left meanwhile: its directory stays gone
@@ -488,6 +677,97 @@ mod tests {
         let (_, written) = w.run(dir.clone(), || anyhow::bail!("disk full"));
         assert!(written.done().await.unwrap_err().to_string().contains("disk full"));
         drop(w);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review finding: a failed append was only logged, so the RPC answered OK and its ops left the
+    /// device; and the next append went on after the missing frames, a gap the loader cuts at.
+    #[tokio::test]
+    async fn a_failed_append_fails_the_flush_and_nothing_is_appended_after_it() {
+        let dir = scratch("failed");
+        let fail = Arc::new(AtomicBool::new(false));
+        let f = fail.clone();
+        let w = Writer::spawn(Some(WriteHook(Arc::new(move |p: &Path| {
+            if f.load(Ordering::SeqCst) && p.ends_with("a.log") {
+                anyhow::bail!("no space left on device");
+            }
+            Ok(())
+        }))));
+        let log = dir.join("ops").join("a.log");
+        let mark = w.mark();
+        w.append(log.clone(), b"1".to_vec()).unwrap();
+        w.flush(mark).await.unwrap();
+        w.stored().await.unwrap();
+
+        fail.store(true, Ordering::SeqCst);
+        let mark = w.mark();
+        w.append(log.clone(), b"2".to_vec()).unwrap();
+        let e = w.flush(mark).await.unwrap_err();
+        assert!(e.to_string().contains("no space left"), "{e:#}");
+        assert!(w.stored().await.is_err());
+
+        // The disk has room again: the log is still refused, so it never holds 3 without 2
+        fail.store(false, Ordering::SeqCst);
+        let mark = w.mark();
+        w.append(log.clone(), b"3".to_vec()).unwrap();
+        assert!(w.flush(mark).await.is_err());
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "1");
+
+        // Another file's write is no failure of its caller's, but nothing may leave while the log
+        // is behind memory
+        let mark = w.mark();
+        w.save_json(dir.join("state.json"), 1, true).0.unwrap();
+        w.flush(mark).await.unwrap();
+        assert!(w.stored().await.is_err());
+
+        // The log rewritten whole is no longer broken
+        let l = log.clone();
+        w.run(log.clone(), move || write_atomic(&l, b"123")).0.unwrap();
+        let mark = w.mark();
+        w.append(log.clone(), b"4".to_vec()).unwrap();
+        w.flush(mark).await.unwrap();
+        w.stored().await.unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "1234");
+        drop(w);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review finding: the shared state owned the progress channel, so a flush waited for ever on
+    /// a writer thread that had died.
+    #[tokio::test]
+    async fn a_dead_writer_fails_the_flush_instead_of_hanging_it() {
+        let dir = scratch("dead");
+        let w = Writer::spawn(Some(WriteHook(Arc::new(|p: &Path| {
+            if p.ends_with("boom.json") {
+                panic!("the writer thread dies (a test's own panic)");
+            }
+            Ok(())
+        }))));
+        let mark = w.mark();
+        let (_, written) = w.save_json(dir.join("boom.json"), 1, false);
+        let flushed = tokio::time::timeout(Duration::from_secs(30), w.flush(mark)).await;
+        assert!(flushed.expect("the flush returned").is_err());
+        assert!(written.done().await.is_err());
+        assert!(tokio::time::timeout(Duration::from_secs(30), w.stored()).await.unwrap().is_err());
+        let (r, written) = w.save_json(dir.join("after.json"), 1, false);
+        assert!(r.is_err());
+        assert!(written.done().await.is_err());
+        drop(w);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review finding: a temporary file a crash left kept its wider mode through the rename.
+    #[test]
+    fn a_stale_temporary_file_does_not_lend_its_mode_to_the_file() {
+        let dir = scratch("stale-tmp");
+        let file = dir.join("state.json");
+        let tmp = dir.join("state.json.tmp");
+        std::fs::write(&tmp, b"half a file from before a crash, and longer than the new one").unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_atomic(&file, b"{}").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"{}");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(!tmp.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
