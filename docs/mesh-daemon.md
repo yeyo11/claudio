@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-20T12:00:00Z
+updated_at: 2026-12-22T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -583,7 +583,7 @@ and replace a lost one.
 | --- | --- |
 | `protocol.ts` | The methods, results, events and error reasons above, as types; `MeshError {reason, code}` |
 | `client.ts` | `MeshRpcClient`: one connection for calls and events, redialled with a backoff |
-| `supervisor.ts` | `MeshSupervisor`: finds the binary, runs it, restarts it, stops it |
+| `supervisor.ts` | `MeshSupervisor`: finds the binary, runs it, probes it, restarts it, stops it |
 | `service.ts` | `MeshService`: the vault, the state the routes read, and the calls they make |
 | `forward-frames.ts` | The tunnel frames: kinds, encoding, `FrameDecoder` |
 | `forward.ts` | `ForwardClient` (the entry side), `ForwardServer` and `ForwardInboundHandler` (the target side), `deviceActor`, `apiFit` |
@@ -597,7 +597,19 @@ and replace a lost one.
   `reason` is the daemon's `data.reason` (`bad-params` for `-32602`, `rpc` for any other error
   without a reason), `timeout` after 30 s, or `disconnected` at once when no connection is up or when
   it drops with the call in flight. Nothing is queued for a later connection: the caller sees the
-  daemon is not there.
+  daemon is not there. While the supervisor knows the daemon is not answering (`setUnresponsive`,
+  from the first missed liveness probe until an answer or a new connection), a call fails at once
+  with `unavailable`, which the routes answer as `503 mesh-unavailable`, instead of waiting 30 s;
+  the calls already in flight keep their own timeouts.
+- **`probe(timeoutMs)`** sends `core.liveness` (`LIVENESS_METHOD`), a method no daemon knows on
+  purpose: the daemon answers an unknown method with `-32601` from a task of its own, with no lock,
+  no file and no network, so the answer measures only whether its runtime still runs. Any answer,
+  an error included, is `answered`; none in time is `timeout`, a connection that is not up
+  `disconnected`. Before a probe counts as `timeout` the answer gets one more turn of the core's
+  event loop (`setImmediate`), so a core that was itself busy past the timeout does not blame the
+  daemon for an answer already waiting on its socket. The name must never start with `project.`,
+  which the daemon hands to the shared projects' code, and the daemon must keep answering a method
+  it does not know without taking a lock.
 - While started, a dropped connection is dialled again: 50 ms doubling to 2 s. A daemon restarted
   on the same socket is picked up the same way.
 - **Shapes are checked.** Every answer is checked against its method's shape and every event
@@ -630,6 +642,22 @@ and replace a lost one.
 - **Restarts**: a daemon that exits unasked is started again after 0.5 s, doubling to 30 s. Five
   restarts within a minute give it up as `unavailable: kept-dying` (the shape of the Collaborators
   host).
+- **Liveness**: while a connection is up, the daemon is probed (`probe` above) 10 s after the last
+  probe settled, each probe waiting 5 s (`livenessIntervalMs`, `livenessTimeoutMs`,
+  `livenessFailures`; the tests set them in milliseconds). Each miss is logged; the first makes calls
+  fail at once, and an answer clears that and the count. The third miss in a row logs why, closes
+  the connection (the calls in flight fail with `disconnected`, the mesh reads `starting`), kills the
+  daemon with SIGKILL and lets its exit go through the restarts above. Such a kill counts as a
+  restart, but at least 35 s pass between two, so a daemon that keeps freezing is started again
+  each time rather than given up as `kept-dying`. Why these numbers: a healthy daemon
+  answers the probe in well under a millisecond, since it only needs one of its runtime's workers
+  free, so 5 s is thousands of times that; three misses in a row, the first and the last sent 30 s
+  apart, mean no answer at all for at least 35 s, which one slow fsync, a swap storm or a moment of
+  load on a slow machine does not reach. A frozen daemon is restarted 35 to 45 s after it froze,
+  and calls stop waiting within 15 s. A process stuck in the kernel (an `fsync` in uninterruptible
+  sleep) dies only once that call returns: until then calls keep failing at once and the mesh reads
+  `starting`. This came from a desktop where every `GET /api/me/devices` answered `504` after 30 s,
+  again and again, while the daemon's two runtime workers were parked writing its state under a lock.
 - **Stop**: stdin closed and SIGTERM, SIGKILL after 3 s, and `stop` waits for the exit. The daemon
   removes its socket.
 - **The relay's token**, when one is to be sent, goes in `<data dir>/relay-token` (0600), written
@@ -739,8 +767,12 @@ Nothing mounts it yet: the routes, `MeshHost` and `Core`'s wiring belong to anot
 - `packages/core/test/mesh-service.test.ts`: the supervisor and the service over a fake daemon (a
   Node script written at run time): no binary, an unsealed vault, keys sealed on disk and absent
   from results and events, a `SIGKILL`ed daemon restarted and handed its keys, a stop that ends the
-  process and its socket, keys missing or refused, a daemon given up as `kept-dying`, and the
-  socket of a data directory whose path is too long, in a private directory.
+  process and its socket, keys missing or refused, a daemon given up as `kept-dying`, the
+  socket of a data directory whose path is too long, in a private directory, and liveness: a daemon
+  frozen with `SIGSTOP` whose calls fail at once with `unavailable` after the first missed probe and
+  which is killed and started again after the last, one paused and resumed twice that keeps running
+  with its misses counted from zero each time, and a probe answered while the core's own loop was
+  busy past its timeout that counts as answered.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
   on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. With `CI` set (CI, and
   Sluice's gates) it runs only when `CLAUDIO_MESH_BIN` is set or a local build left a binary,

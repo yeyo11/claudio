@@ -469,3 +469,96 @@ test('a daemon that keeps dying is given up as kept-dying', async () => {
   assert.equal(service.pid, null);
   await service.stop();
 });
+
+test('a daemon that stops answering fails calls at once, then is killed and started again', async (t) => {
+  const { dataDir, vault } = setup();
+  const logs: string[] = [];
+  const events: MeshServiceEvent[] = [];
+  const service = new MeshService({
+    dataDir: join(dataDir, 'mesh'),
+    vault,
+    binPath: fakeBin,
+    livenessIntervalMs: 100,
+    livenessTimeoutMs: 200,
+    livenessFailures: 4,
+    restartDelayMs: () => 10,
+    log: (m) => logs.push(m),
+  });
+  service.on((e) => events.push(e));
+  service.start();
+  assert.equal((await service.ready()).availability, 'running');
+  const frozen = service.pid;
+  assert.ok(frozen);
+  t.after(async () => {
+    if (alive(frozen)) process.kill(frozen, 'SIGKILL');
+    await service.stop();
+  });
+
+  // A stopped process is what a daemon whose runtime froze looks like: its socket takes the bytes, nothing answers
+  process.kill(frozen, 'SIGSTOP');
+  await until('the first missed probe', () => logs.some((l) => l.includes('no answer to a liveness probe')));
+  assert.equal(service.status.availability, 'running', 'one miss restarts nothing');
+  const asked = Date.now();
+  await assert.rejects(service.identity(), (error: unknown) => error instanceof MeshError && error.reason === 'unavailable');
+  assert.ok(Date.now() - asked < 1_000, 'the call failed at once, without waiting for its 30 s');
+
+  await until('the restart', () => service.pid !== null && service.pid !== frozen);
+  assert.equal(alive(frozen), false, 'the frozen daemon was killed');
+  assert.ok(logs.some((l) => l.includes('stopped answering (4 liveness probes in a row') && l.includes('restart 1')), logs.join('\n'));
+  assert.ok(events.some((e) => e.event === 'status' && e.params.availability === 'starting'));
+  await until('running again', () => service.status.availability === 'running');
+  assert.equal((await service.identity()).state, 'new', 'the new daemon answers calls');
+});
+
+test('a daemon that misses a probe and answers again keeps running, and the misses count from zero again', async (t) => {
+  const { dataDir, vault } = setup();
+  const logs: string[] = [];
+  const service = new MeshService({
+    dataDir: join(dataDir, 'mesh'),
+    vault,
+    binPath: fakeBin,
+    livenessIntervalMs: 50,
+    livenessTimeoutMs: 250,
+    livenessFailures: 4,
+    log: (m) => logs.push(m),
+  });
+  service.start();
+  await service.ready();
+  const pid = service.pid;
+  assert.ok(pid);
+  t.after(async () => {
+    if (alive(pid)) process.kill(pid, 'SIGCONT');
+    await service.stop();
+  });
+  const count = (text: string): number => logs.filter((l) => l.includes(text)).length;
+
+  for (const round of [1, 2]) {
+    process.kill(pid, 'SIGSTOP');
+    // Each pause is a first miss again: the answer between them reset the count
+    await until(`miss ${round}`, () => count('(1 of 4 in a row)') === round);
+    process.kill(pid, 'SIGCONT');
+    await until(`answer ${round}`, () => count('answered again after') === round);
+    assert.equal((await service.identity()).state, 'new', 'calls go through again once it answers');
+  }
+  assert.equal(service.pid, pid);
+  assert.equal(count('(2 of 4 in a row)'), 0, logs.join('\n'));
+  assert.equal(count('stopped answering'), 0);
+  assert.equal(service.status.availability, 'running');
+});
+
+test("a probe whose answer arrived while the core's own loop was busy counts as answered", async (t) => {
+  const { dataDir } = setup();
+  const supervisor = new MeshSupervisor({ dataDir: join(dataDir, 'mesh'), binPath: fakeBin, livenessIntervalMs: 60_000 });
+  t.after(() => supervisor.stop());
+  assert.equal(supervisor.start(), null);
+  await supervisor.client.waitConnected(10_000);
+  const probe = supervisor.client.probe(20);
+  // The daemon answers in its own process meanwhile; the probe's timer is due before the loop reads it
+  const busyUntil = Date.now() + 300;
+  while (Date.now() < busyUntil) {
+    // the core's loop held up
+  }
+  assert.equal(await probe, 'answered');
+  // The daemon answers the probe's unknown method with an error, which counts as an answer too
+  assert.equal(await supervisor.client.probe(5_000), 'answered');
+});
