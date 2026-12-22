@@ -16,6 +16,8 @@
   "chat-delivery-cards.spec.mjs": 9.3,
   "chat-live-branches.spec.mjs": 10.2,
   "chat-page.spec.mjs": 13.5,
+  "chat-steps-3d.spec.mjs": 10,
+  "chat-steps.spec.mjs": 30,
   "chat-scheduled.spec.mjs": 14,
   "chat.spec.mjs": 0.1,
   "chats.spec.mjs": 13.4,

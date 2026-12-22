@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T20:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-22T15:00:00Z
 tags:
     - settings
     - information-architecture
@@ -31,6 +31,13 @@ long list) opens as a detail screen with a back link. The decision behind this l
 The sidebar has 11 entries: Connectors is no longer one, it is a section of Connections. The
 sidebar and the settings nav are the only two levels of navigation; there are no chips or sub-tabs
 inside a group.
+
+### Appearance: the agent's work
+
+Under Motion, **Agent's work** chooses how a chat draws what the agent did: **Steps** (the default),
+each step a small piece on a timeline, or **List**, every tool call as a row. It is kept per browser
+(`localStorage['claudio-chat-view']`), like theme and motion, resets to Steps with its neighbours, and
+the settings search finds it as "Agent's work". See [chat-steps.md](chat-steps.md).
 
 ## Addresses
 
@@ -178,4 +185,4 @@ How a row is drawn (label, consequence, and the Changed and Reset slot), the gro
 
 ## Related
 
-[[plans/settings-ia.md]] · [[reports/settings-ia-audit.md]] · [[design-system.md]] · [[decisions/decision-engine.md]] · [[decision-engine.md]] · [[rest-api.md]] · [[configuration.md]]
+[[plans/settings-ia.md]] · [[reports/settings-ia-audit.md]] · [[design-system.md]] · [[decisions/decision-engine.md]] · [[decision-engine.md]] · [[rest-api.md]] · [[configuration.md]] · [[chat-steps.md]]
