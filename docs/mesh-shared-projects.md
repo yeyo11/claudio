@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-20T23:30:00Z
+updated_at: 2026-12-22T17:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -58,9 +58,13 @@ projection, kept equal both ways:
 - **In.** Every `project.changed` of the daemon re-reads `project.state` and `project.members` and
   writes what differs into the rows through the work item service, so history and the usual
   `workitem.created`, `workitem.updated` and `workitem.moved` events follow. Who wrote a field is read
-  from the item's history (`project.log {item}`): the history entry names the actor, with
-  `actor.person` set to the member when it is not this device's person, and `agent` when the op
-  carried a chat. Comments come in with their author the same way. An item whose create no longer
+  from the item's history (`project.log {item}`), field by field: each history entry names the author
+  of the write its field's value comes from, with `actor.person` set to the member when it is not
+  this device's person, and `agent` when the op carried a chat. One read can carry several members'
+  writes (two people editing at once, an op that arrives after a newer one of this person's), so the
+  item's newest writer is not who wrote the rest. An event names the one writer of what it reports,
+  and the item's newest writer when they are several; a move names who wrote the status, or the rank
+  when only the order changed. Comments come in with their author the same way. An item whose create no longer
   counts (its author was removed before writing it) leaves the board.
 - **One queue per project.** Sends and reads run one at a time, in the order they were asked. A send
   takes the item's values when the event fires, so a read queued ahead of it cannot change what is
@@ -332,8 +336,6 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   there. One issued before the list existed has no row and is not listed.
 - **For you's mentions** match the person's name only: a mention by person id, or of a team role, is
   not a reason yet.
-- **History of a write made on another device** names the member who wrote the newest of the fields
-  that changed, once per read, not one author per field.
 - Phase 4's coordination (claims, messages, the channel, wake) runs over these projects:
   [mesh-coordination.md](mesh-coordination.md). It reads each projection through
   `SharedProjects.onRead`, and maps items with `sharedItemOf` and `localItemOfShared`.
@@ -344,7 +346,8 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   methods: sharing sends the items as the first ops in board order (with epics and comments) and a
   project that is not shared keeps its rules; a local edit becomes an op, tagged with the chat when
   an agent made it, and only a person sets Done; other members' ops update the rows with the usual
-  events, recorded as theirs, and are not sent back; a viewer, a removed person and a stopped mesh
+  events, recorded as theirs, and are not sent back; one read that brings several members' writes of
+  one item records each field as its own writer's, not as the item's newest writer; a viewer, a removed person and a stopped mesh
   cannot write; joining maps onto the checkout of the same repository or says why not, and leaving
   keeps the items; the owner does not leave.
 - `packages/core/test/shared-projects-daemon.test.ts`, over the real daemon (built by cargo, or
