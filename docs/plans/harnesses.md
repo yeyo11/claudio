@@ -767,6 +767,26 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
 - **Scope**: composition and `keys` are the largest surface; if E3 slips, v1 ships with one harness
   per target and no `requires`.
 
+## The design round (D0), 2026-12-22
+
+The owner chose, from real references (Vercel Templates for the library's grid and the detail's layout,
+shadcn/ui blocks for the "what it brings / files" switch and the copyable command), and approved the
+mockups in `docs/design-system/reference/` (`DesktopHarness*.html`, `MobileHarness*.html`, their
+generators in `reference/tools/harness_*.py` and the screenshots):
+
+- **The name in Spanish is "Arneses"** (GLOSSARY.md gains it); English keeps "Harnesses".
+- **The project tab** is the repository as a tree (root and each package), each row with its harnesses,
+  version, local changes and an available update; a count on the tab and the bell tell of new versions.
+- **The review** is a full screen in three steps: what changes (DiffView, each file's mode), what runs and
+  what it touches (one switch per item, nothing preselected, no "accept all"), branch and confirm.
+- **The library** has its own sidebar entry under Espacio, besides the tab and Settings → Extensions;
+  measured quality is two bars per metric (with and without) with the difference in words.
+- **The copyable command** (`npx @yeyo11/harnessed apply …`) stays on the detail page: it is how a harness
+  is used without Claudio. It is a documented exception to "never hand out a command" (a rule about diffs).
+- A new project can start from a harness both in the New project wizard and from the detail page.
+- "Update available" uses the idle colour (waiting for the person); warn stays for local changes.
+- The new classes in the mockups' `<style>` move to `claudio-ds.css` and `docs/design-system.md` in C2/C3.
+
 ## Questions for the owner
 
 | # | Question | Recommended |

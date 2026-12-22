@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Claudio · Arneses (desktop)</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="assets/fonts.css"><link rel="stylesheet" href="../claudio-ds.css"><style>body{margin:0;background:var(--bg)}
+/* ---- New pieces of the harness screens. Tokens only; each is a candidate for claudio-ds.css. ---- */
+.app [hidden] { display: none !important; }
+.h-mode { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-xs); border: 1px dashed var(--line-3); font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.h-ver { font-size: var(--fs-small); color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.h-arrow { color: var(--fg-3); }
+/* The repository tree of the Harness tab: a target per workspace package, its applications under it */
+.h-tree { display: flex; flex-direction: column; padding: 6px; }
+.h-node { display: flex; flex-direction: column; }
+.h-kids { display: flex; flex-direction: column; margin-left: 21px; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line); }
+.h-node:not(.open) > .h-kids { display: none; }
+.h-target { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 6px; border-radius: var(--r); cursor: pointer; }
+.h-target:hover { background: var(--bg-3); }
+.h-twist { width: 22px; height: 22px; display: grid; place-items: center; border: 0; background: none; color: var(--fg-3); cursor: pointer; border-radius: var(--r-xs); padding: 0; }
+.h-twist .ico { width: 14px; height: 14px; transition: transform var(--dur-fast) var(--ease-out); }
+.h-node.open > .h-target .h-twist .ico { transform: rotate(90deg); }
+.h-tname { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.h-tname .path-main { font-family: var(--mono); font-size: var(--fs-body); color: var(--fg); }
+.h-tname .ico { color: var(--fg-3); }
+.h-tmeta { font-size: var(--fs-small); color: var(--fg-3); }
+.h-sum { display: none; align-items: center; gap: 6px; }
+.h-node:not(.open) > .h-target .h-sum { display: inline-flex; }
+.h-app { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: var(--r); }
+.h-app + .h-app, .h-app + .h-detail + .h-app { margin-top: 1px; }
+.h-app.sel { background: var(--sel-bg); box-shadow: var(--sel-mark); }
+.h-app .name { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); }
+.h-app-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.h-app-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.h-app-meta { display: flex; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.h-app-meta > * + *::before { content: '·'; margin: 0 7px; color: var(--fg-3); }
+.h-acts { display: flex; align-items: center; gap: 6px; }
+.h-detail { margin: 0 0 6px 46px; padding: 2px 0 8px 14px; box-shadow: inset 2px 0 0 var(--line-2); display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; }
+.h-detail[hidden] { display: none; }
+.h-detail .t-label { color: var(--fg-2); }
+.h-rec { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: var(--r); border: 1px dashed var(--line-2); margin: 2px 0 4px; }
+.h-rec .name { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); }
+.h-empty-line { font-size: var(--fs-small); color: var(--fg-3); }
+/* The overflow menu of a row */
+.h-menu-wrap { position: relative; }
+.h-menu-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 220px; display: none; }
+.h-menu-wrap.open > .menu { display: flex; }
+/* Aside of plain sections: hierarchy by space, no cards */
+.h-aside { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.h-aside section { display: flex; flex-direction: column; gap: 8px; }
+.h-aside .item { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.h-aside .item .mono { color: var(--fg); }
+/* Review: three steps like a pull request */
+.h-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.h-step { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--fg-3); font: inherit; }
+.h-step::before { content: ''; height: 3px; border-radius: var(--r-full); background: var(--bg-4); }
+.h-step.done::before { background: var(--fg-3); }
+.h-step.on::before { background: var(--fg); }
+.h-step .lbl { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); }
+.h-step .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-full); background: var(--bg-3); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.h-step.on { color: var(--fg); }
+.h-step.done { color: var(--fg-2); }
+.h-step .sub { margin-left: 2px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.h-pane[hidden] { display: none !important; }
+.frow .h-mode { height: 18px; padding: 0 5px; font-family: var(--sans); }
+.frow { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.frow .xmark { color: var(--fg-3); width: 13px; height: 13px; }
+/* An executable or sensitive item: what it does, its exact command, its own switch. Nothing preselected. */
+.x-group { display: flex; flex-direction: column; gap: 8px; }
+.x-group-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.x-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 14px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-2); }
+.x-item.on { border-color: var(--line-3); }
+.x-ico { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r); background: var(--bg-3); color: var(--fg-2); }
+.x-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.x-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-body); font-weight: var(--fw-strong); color: var(--fg); }
+.x-what { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; margin: 0; }
+.x-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--r); background: var(--bg-1); border: 1px solid var(--line); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.x-cmd .p { color: var(--fg-3); user-select: none; }
+.x-why { margin: 0; padding-left: 10px; box-shadow: inset 2px 0 0 var(--line-2); font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; }
+.x-why .who { color: var(--fg-3); }
+.x-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; font-size: var(--fs-small); color: var(--fg-3); }
+.x-facts > * + *::before { content: '·'; margin: 0 7px; color: var(--fg-3); }
+.x-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 132px; }
+.x-accept { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: var(--fs-small); color: var(--fg-2); }
+.x-accept .st { display: inline-grid; text-align: right; }
+.x-accept .st > span { grid-area: 1 / 1; }
+.x-accept .st > .y { visibility: hidden; color: var(--fg); }
+.x-item.on .x-accept .st > .y { visibility: visible; }
+.x-item.on .x-accept .st > .n { visibility: hidden; }
+.x-cons { font-size: var(--fs-small); color: var(--fg-3); text-align: right; max-width: 200px; line-height: 1.45; }
+.x-cons .y { display: none; }
+.x-item.on .x-cons .y { display: inline; }
+.x-item.on .x-cons .n { display: none; }
+.x-more[hidden] { display: none; }
+.x-tally { display: flex; align-items: center; gap: 10px; font-size: var(--fs-small); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+/* Library cards: a large preview of the tree the harness adds, then the name and two lines */
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.lib-card { display: flex; flex-direction: column; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast), transform var(--dur) var(--ease-out); color: inherit; text-decoration: none; }
+.lib-card:hover { border-color: var(--line-3); transform: translateY(-1px); }
+.lib-card[hidden] { display: none; }
+.lib-prev { position: relative; height: 168px; padding: 14px 16px; background: var(--bg-1); border-bottom: 1px solid var(--line); overflow: hidden; font-family: var(--mono); font-size: var(--fs-small); line-height: 22px; color: var(--fg-2); }
+.lib-prev::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: linear-gradient(to bottom, transparent, var(--bg-1)); pointer-events: none; }
+.lib-prev .ln { display: flex; align-items: center; gap: 7px; white-space: nowrap; padding-left: calc(var(--d, 0) * 16px); }
+.lib-prev .ln .ico { width: 13px; height: 13px; color: var(--fg-3); }
+.lib-prev .ln.dir { color: var(--fg); }
+.lib-prev .ln .x { margin-left: 2px; color: var(--fg-3); width: 12px; height: 12px; }
+.lib-body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
+.lib-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lib-name .mono { font-size: var(--fs-body); color: var(--fg); }
+.lib-desc { margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 39px; }
+.lib-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: var(--fs-small); color: var(--fg-3); }
+.trust { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.trust .ico { width: 13px; height: 13px; }
+.trust.rev .ico { color: var(--ok); }
+.filter-wrap { position: relative; }
+.filter-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 200px; display: none; }
+.filter-wrap.open > .menu { display: flex; }
+.menu-item .chk { width: 14px; height: 14px; margin-left: auto; color: var(--fg-2); visibility: hidden; }
+.menu-item.on .chk { visibility: visible; }
+/* Harness detail: a wide main column and a narrow metadata column */
+.hd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; min-height: 0; }
+.hd-meta { display: flex; flex-direction: column; gap: 0; }
+.hd-meta .mrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+.hd-meta .mrow > :first-child { color: var(--fg-3); }
+.hd-meta .mrow > :last-child { color: var(--fg); min-width: 0; }
+.cmd-box { display: inline-flex; align-items: center; gap: 4px; height: var(--control-h); padding: 0 4px 0 12px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-1); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: nowrap; min-width: 0; }
+.cmd-box .p { color: var(--fg-3); }
+.cmd-box .txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.copy-btn { font-family: var(--sans); }
+.copy-btn .st { display: inline-grid; }
+.copy-btn .st > span { grid-area: 1 / 1; }
+.copy-btn .st > .y { visibility: hidden; }
+.copy-btn.done .st > .y { visibility: visible; }
+.copy-btn.done .st > .n { visibility: hidden; }
+.risk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; }
+.risk-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; border-bottom: 1px solid var(--line); }
+.risk-row .ico { width: 16px; height: 16px; margin-top: 1px; color: var(--fg-3); }
+.risk-row b { font-weight: var(--fw-strong); color: var(--fg); }
+.metric { display: grid; grid-template-columns: 150px minmax(0, 1fr) 210px; gap: 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.metric:last-child { border-bottom: 0; }
+.metric .lbl { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); color: var(--fg); }
+.metric .lbl .hint { color: var(--fg-3); }
+.mbars { display: flex; flex-direction: column; gap: 5px; }
+.mbar { display: grid; grid-template-columns: 86px minmax(0, 1fr) 64px; gap: 10px; align-items: center; font-size: var(--fs-small); color: var(--fg-3); }
+.mbar .v { text-align: right; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.mbar.with .v { color: var(--fg); }
+.mbar .bar { height: 8px; }
+.mbar.with .bar > i { background: var(--accent); }
+.mbar.without .bar > i { background: var(--fg-3); }
+.metric .verdict { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.45; }
+.metric .verdict b { font-weight: var(--fw-strong); color: var(--fg); }
+.brings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; }
+.bring { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bring-head { display: flex; align-items: center; gap: 8px; }
+.bring-head .ico { color: var(--fg-3); }
+.bring .lit { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.bring .lit .mono { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bring p { margin: 0; font-size: var(--fs-small); color: var(--fg-3); line-height: 1.45; }
+.vers { display: flex; flex-direction: column; }
+.ver { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: var(--fs-small); color: var(--fg-2); }
+.ver .v { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ver .wait { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.ver .wait .ico { width: 13px; height: 13px; color: var(--fg-3); }
+/* The mockup's own controls: not product UI */
+.mock-ctl { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: var(--r-full); background: var(--bg-2); border: 1px solid var(--line-3); box-shadow: var(--shadow-pop); font-family: var(--sans); font-size: var(--fs-small); color: var(--fg-2); }
+.mock-ctl .lbl { padding: 0 8px 0 10px; color: var(--fg-3); }
+.mock-ctl .btn { height: 30px; }
+.mock-ctl .sep { width: 1px; height: 20px; background: var(--line-2); }
+.mock-ctl select { appearance: none; height: 30px; padding: 0 10px; border-radius: var(--r-full); border: 1px solid var(--line-2); background: var(--bg-3); color: var(--fg); font: inherit; font-size: var(--fs-small); }
+.clean .mock-ctl { display: none; }
+</style><script>function t(){var m=location.hash==="#light"?"light":"dark";document.querySelectorAll("[data-theme]").forEach(function(e){e.setAttribute("data-theme",m)})}addEventListener("hashchange",t);addEventListener("DOMContentLoaded",t);</script></head><body data-theme="dark">
+<div class="app shell" data-theme="dark" style="width: 1440px; height: 1024px; position: relative">
+<div class="side">
+<nav class="app" data-theme="dark" aria-label="Principal" style="width: 256px; height: 1024px; background: var(--bg-1); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 12px; gap: 18px">
+<div class="row" style="padding: 0 4px; height: 32px; gap: 10px">
+<a href="Main.html" class="row" style="gap: 10px; flex: 1 1 auto"><svg class="logo-mark" width="26" height="26" viewBox="9.5 10 100 100" aria-hidden="true" style="flex-shrink: 0"><defs><linearGradient id="logo-g1" x1="0.35" y1="0" x2="0.6" y2="1"><stop class="logo-stop-a" offset="0"/><stop class="logo-stop-a" offset="0.5"/><stop class="logo-stop-b" offset="1"/></linearGradient></defs><path fill="url(#logo-g1)" d="M41.76 14.24Q46 10 52 10L71 10Q74 10 76.12 12.12L93.88 29.88Q96 32 93 32L57 32Q54 32 51.88 34.12L34.83 51.17Q32 54 32 58L32 62Q32 66 34.83 68.83L51.88 85.88Q54 88 57 88L93 88Q96 88 93.88 90.12L76.12 107.88Q74 110 71 110L52 110Q46 110 41.76 105.76L14.24 78.24Q10 74 10 68L10 52Q10 46 14.24 41.76Z"/><path class="logo-spark" d="M62 41Q68 54 81 60Q68 66 62 79Q56 66 43 60Q56 54 62 41Z"/><rect class="logo-spark" x="98" y="51.5" width="11" height="17" rx="3"/></svg><span style="font-weight: var(--fw-strong); font-size: var(--fs-section); letter-spacing: -0.02em">Claudio</span></a>
+<button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="Plegar barra lateral"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16"></path></svg></button>
+</div>
+<button type="button" class="field" style="width: 100%; cursor: pointer; justify-content: flex-start; background: var(--bg-2)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.2-4.2"></path></svg><span class="grow t-sm" style="text-align: left">Buscar o ejecutar…</span><span class="kbd">⌘K</span></button>
+<div class="col" style="gap: 1px">
+<a href="Main.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg><span class="grow">Inicio</span></a>
+<a href="DesktopChats.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg><span class="grow">Chats</span><span class="count">197</span></a>
+<a href="DesktopTablero.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8.5 12l2.5 2.5 4.5-5"></path></svg><span class="grow">Tareas</span><span class="count">16</span></a>
+<a href="DesktopOrquestaciones.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20.5 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM14.5 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM7.5 8 11 15.5M16.5 8 13 15.5"></path></svg><span class="grow">Orquestaciones</span><span class="count-pill live">1</span></a>
+<a href="DesktopProgramaciones.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 10h17M8 3v4M16 3v4"></path></svg><span class="grow">Programaciones</span></a>
+</div>
+<div class="col" style="gap: 1px">
+<span class="t-label" style="padding: 0 10px 6px">Espacio</span>
+<a href="DesktopProyectos.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="grow">Proyectos</span></a>
+<a href="DesktopCuentas.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg><span class="grow">Cuentas</span></a>
+<a href="DesktopConectores.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"></path></svg><span class="grow">Conectores</span></a>
+<a href="DesktopUso.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-6M3 20.5h18"></path></svg><span class="grow">Uso</span></a>
+<a href="DesktopAjustes.html" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M17 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM19 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"></path></svg><span class="grow">Ajustes</span></a>
+</div>
+<div class="col" style="gap: 4px">
+<div class="row" style="padding: 0 10px 4px"><span class="t-label grow">En directo</span><span class="count-pill live">2</span></div>
+<a href="DesktopChatTarea.html" class="list-row rail-live" style="padding: 8px 10px 8px 14px; flex-direction: column; align-items: stretch; gap: 3px">
+<span class="row" style="gap: 7px"><span class="spin-braille"></span><span class="t-sm ellipsis" style="font-weight: var(--fw-regular)">Trabaja en AGN-28: tablero con columnas fijas</span></span>
+<span class="row t-xs" style="gap: 6px; padding-left: 15px"><span class="c-live">Ejecutando</span><span class="mono fg-3 ellipsis grow">pnpm test</span><span class="t-num fg-3">4:12</span></span>
+</a>
+<a href="DesktopOrquestacion.html" class="list-row rail-live" style="padding: 8px 10px 8px 14px; flex-direction: column; align-items: stretch; gap: 6px">
+<span class="row" style="gap: 7px"><span class="spin-braille"></span><span class="t-sm ellipsis grow" style="font-weight: var(--fw-regular)">ecosystem-foundation</span><span class="t-num t-xs fg-3">2/9</span></span>
+<span class="segbar" style="height: 4px; margin-left: 15px"><i class="ok"></i><i class="ok"></i><i class="live" style="--p: 55%"></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+</a>
+</div>
+<div class="grow"></div>
+<a href="#" class="nav-item"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5"></path></svg>Referencia de la API</a>
+</nav>
+</div>
+<div class="main-col" style="position: relative">
+<header class="app" data-theme="dark" style="width: 1184px; height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 20px 0 24px; border-bottom: 1px solid var(--line); background: var(--bg)">
+<nav aria-label="Ruta" class="row t-sm" style="gap: 6px">
+<button type="button" class="btn btn-ghost btn-sm project-selector" style="gap: 6px; padding: 0 8px; color: var(--fg-2)"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Todos los proyectos<svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+<span class="fg-3">/</span>
+<span style="font-weight: var(--fw-regular)">Arneses</span>
+</nav>
+<div class="grow"></div>
+<a href="DesktopOrquestaciones.html" class="t-num chip" style="gap: 8px; border-color: transparent; background: var(--live-soft); color: var(--live); font-size: var(--fs-small)"><span class="dot dot-live dot-ping" style="width: 6px; height: 6px"></span>2 agentes trabajando</a>
+<button type="button" class="btn btn-ghost btn-icon" aria-label="Notificaciones" style="position: relative"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"></path></svg><span class="dot" style="position: absolute; top: 8px; right: 9px; width: 6px; height: 6px; background: var(--accent)"></span></button>
+<div class="row" style="gap: 0">
+<a href="DesktopNuevoChat.html" class="btn btn-primary" style="border-radius: var(--r) 0 0 var(--r)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nuevo chat</a>
+<button type="button" class="btn btn-primary btn-icon" aria-label="Más formas de empezar" style="border-radius: 0 var(--r) var(--r) 0; width: 30px; margin-left: 1px"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+</div>
+</header>
+<main class="page" style="gap: 20px; overflow-y: auto; scrollbar-gutter: stable">
+<div class="page-head" style="align-items: center">
+<div class="col" style="gap: 3px"><h1 class="t-h1">Arneses</h1><p class="fg-2 t-sm" style="margin: 0">Instrucciones, agentes, checks y CI para cada stack.</p></div>
+<div class="row" style="gap: 8px">
+<label class="field" style="width: 220px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.2-4.2"></path></svg><input id="lib-q" placeholder="Buscar arneses" aria-label="Buscar arneses"><span class="kbd">/</span></label>
+<span class="filter-wrap"><button type="button" class="chip" data-menu data-chip="stack" style="height: var(--control-h)">Stack<span class="n" data-chip-v>Todos</span><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+<div class="menu" role="menu"><button type="button" class="menu-item on" role="menuitemradio" data-f="stack" data-v="">Todos<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="TanStack Start">TanStack Start<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="Next.js">Next.js<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="React">React<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="NestJS">NestJS<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="TypeScript">TypeScript<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="Rust">Rust<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="stack" data-v="Go">Go<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button></div></span>
+<span class="filter-wrap"><button type="button" class="chip" data-menu data-chip="lib" style="height: var(--control-h)">Biblioteca<span class="n" data-chip-v>Todos</span><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+<div class="menu" role="menu"><button type="button" class="menu-item on" role="menuitemradio" data-f="lib" data-v="">Todas<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="lib" data-v="pública">Pública<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="lib" data-v="acme">acme (privada)<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button></div></span>
+<span class="filter-wrap"><button type="button" class="chip" data-menu data-chip="trust" style="height: var(--control-h)">Revisión<span class="n" data-chip-v>Todos</span><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+<div class="menu" role="menu"><button type="button" class="menu-item on" role="menuitemradio" data-f="trust" data-v="">Todos<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="trust" data-v="rev">Revisados<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button><button type="button" class="menu-item" role="menuitemradio" data-f="trust" data-v="com">Comunidad<svg class="ico chk" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></button></div></span>
+</div>
+</div>
+<div class="row" style="gap: 8px"><span class="t-sm fg-2" id="lib-n">9 arneses</span><span class="t-xs fg-3">· de <span class="mono">yeyo11/harnessed-library</span> y <span class="mono">acme/harnesses</span></span><span class="grow"></span><a href="#" class="t-xs fg-2 row" style="gap: 6px"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M17 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM19 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"></path></svg>Bibliotecas en Ajustes</a></div>
+<div class="lib-grid">
+<a href="DesktopHarnessDetail.html" class="lib-card" data-name="tanstack-start" data-lib="pública" data-trust="rev" data-stacks="TanStack Start|React|TypeScript" data-desc="App web con rutas por archivo, funciones de servidor, Vitest y Playwright, y un hook que no deja cerrar un turno con tsc en rojo.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>CLAUDE.md</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.claude/</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>settings.json<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>hooks/typecheck.sh<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln dir" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>skills/tanstack-router/</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>biome.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/web.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>e2e/smoke.spec.ts</span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">tanstack-start</span><span class="h-ver">1.5.0</span></span>
+<p class="lib-desc">App web con rutas por archivo, funciones de servidor, Vitest y Playwright, y un hook que no deja cerrar un turno con tsc en rojo.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· medido</span><span>· pública</span><span class="grow"></span><span>TanStack Start</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="nestjs" data-lib="pública" data-trust="rev" data-stacks="NestJS|TypeScript" data-desc="API con módulos, DTO validados, Jest y migraciones revisadas por un agente antes de cada commit.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>CLAUDE.md</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.claude/</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>agents/migration-reviewer.md</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>settings.json<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>biome.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>jest.config.ts</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/api.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">nestjs</span><span class="h-ver">2.1.0</span></span>
+<p class="lib-desc">API con módulos, DTO validados, Jest y migraciones revisadas por un agente antes de cada commit.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· medido</span><span>· pública</span><span class="grow"></span><span>NestJS</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="monorepo-pnpm" data-lib="pública" data-trust="rev" data-stacks="pnpm|TypeScript" data-desc="La raíz de un monorepo pnpm: checks comunes, CI por paquete afectado y release-please con un changelog por paquete.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>CLAUDE.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>biome.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>release-please-config.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.release-please-manifest.json</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.github/workflows/</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>ci.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>release.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">monorepo-pnpm</span><span class="h-ver">1.2.0</span></span>
+<p class="lib-desc">La raíz de un monorepo pnpm: checks comunes, CI por paquete afectado y release-please con un changelog por paquete.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· medido</span><span>· pública</span><span class="grow"></span><span>pnpm</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="react-vite" data-lib="pública" data-trust="rev" data-stacks="React|Vite|TypeScript" data-desc="Librería de componentes con Vite, Vitest y Testing Library; una skill para escribir historias accesibles.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.claude/</span><span class="ln dir" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>skills/a11y-stories/</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>biome.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>vitest.config.ts</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/ui.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">react-vite</span><span class="h-ver">1.3.0</span></span>
+<p class="lib-desc">Librería de componentes con Vite, Vitest y Testing Library; una skill para escribir historias accesibles.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· pública</span><span class="grow"></span><span>React</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="typescript-lib" data-lib="pública" data-trust="rev" data-stacks="TypeScript" data-desc="Paquete TypeScript sin framework: exports dobles, tsc estricto y un check de la API pública antes de publicar.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>tsconfig.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>biome.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>api-extractor.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/lib.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">typescript-lib</span><span class="h-ver">1.1.0</span></span>
+<p class="lib-desc">Paquete TypeScript sin framework: exports dobles, tsc estricto y un check de la API pública antes de publicar.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· pública</span><span class="grow"></span><span>TypeScript</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="nextjs-app" data-lib="pública" data-trust="rev" data-stacks="Next.js|React|TypeScript" data-desc="App Router con Server Actions, Playwright y reglas para no mezclar código de cliente y de servidor.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>CLAUDE.md</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.claude/</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>rules/server-client.md</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>settings.json<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>biome.json</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/web.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">nextjs-app</span><span class="h-ver">2.0.0</span></span>
+<p class="lib-desc">App Router con Server Actions, Playwright y reglas para no mezclar código de cliente y de servidor.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· medido</span><span>· pública</span><span class="grow"></span><span>Next.js</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="rust-cli" data-lib="pública" data-trust="com" data-stacks="Rust" data-desc="CLI en Rust con clippy pedante, cargo-nextest y cargo-release; un hook que corre cargo check al terminar.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>Cargo.toml</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>clippy.toml</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.claude/</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>hooks/cargo-check.sh<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/rust.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">rust-cli</span><span class="h-ver">0.9.0</span></span>
+<p class="lib-desc">CLI en Rust con clippy pedante, cargo-nextest y cargo-release; un hook que corre cargo check al terminar.</p>
+<span class="lib-foot"><span class="trust"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg>Comunidad</span><span>· pública</span><span class="grow"></span><span>Rust</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="go-service" data-lib="pública" data-trust="com" data-stacks="Go" data-desc="Servicio HTTP en Go con golangci-lint, tests con -race y goreleaser para publicar imágenes.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.golangci.yml</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.goreleaser.yml</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/go.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">go-service</span><span class="h-ver">1.0.2</span></span>
+<p class="lib-desc">Servicio HTTP en Go con golangci-lint, tests con -race y goreleaser para publicar imágenes.</p>
+<span class="lib-foot"><span class="trust"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg>Comunidad</span><span>· pública</span><span class="grow"></span><span>Go</span></span>
+</div>
+</a><a href="DesktopHarnessDetail.html" class="lib-card" data-name="acme-nestjs" data-lib="acme" data-trust="rev" data-stacks="NestJS|TypeScript" data-desc="El estándar de acme para APIs: el de la biblioteca pública más el registro interno y su auditoría.">
+<div class="lib-prev" aria-label="Archivos que añade"><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>AGENTS.md</span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.npmrc</span><span class="ln dir" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>.claude/</span><span class="ln" style="--d: 1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>settings.json<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span><span class="ln" style="--d: 0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg>.github/workflows/api.yml<svg class="ico x" viewBox="0 0 24 24" role="img" aria-label="Se ejecuta"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg></span></div>
+<div class="lib-body">
+<span class="lib-name"><span class="mono">acme-nestjs</span><span class="h-ver">3.2.0</span></span>
+<p class="lib-desc">El estándar de acme para APIs: el de la biblioteca pública más el registro interno y su auditoría.</p>
+<span class="lib-foot"><span class="trust rev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"></path></svg>Revisado</span><span>· acme</span><span class="grow"></span><span>NestJS</span></span>
+</div>
+</a>
+</div>
+<div id="lib-none" hidden class="col" style="align-items: center; gap: 6px; padding: 40px 0"><span class="t-h2">Ningún arnés con esos filtros</span><span class="t-sm fg-3">Quita un filtro o busca por otro stack.</span></div>
+</main>
+<footer class="app statusbar" data-theme="dark" style="width: 1184px">
+<a href="DesktopCuentas.html" class="row" style="gap: 7px"><span class="dot dot-ok" style="width: 6px; height: 6px"></span>yeyo@inmoseo.net</a>
+<span class="row" style="gap: 6px">5h<span class="bar bar-thin grad"><i style="width: 45%"></i></span>45%</span>
+<span class="row" style="gap: 6px">7d<span class="bar bar-thin grad"><i style="width: 5%"></i></span>5%</span>
+<span class="grow"></span>
+<span class="row" style="gap: 6px"><span class="spin-braille"></span>2 en marcha</span>
+<span>hoy 3,41 US$</span>
+<span>Claude Code 2.1.282</span>
+</footer>
+</div>
+
+</div>
+<div class="mock-ctl" data-theme="dark" role="toolbar" aria-label="Controles de la maqueta"><span class="lbl">Maqueta</span><select aria-label="Pantalla" onchange="mockGo(this)"><option value="DesktopHarness.html">Pestaña Arneses</option><option value="DesktopHarnessReview.html">Revisar actualización</option><option value="DesktopHarnesses.html" selected>Biblioteca</option><option value="DesktopHarnessDetail.html">Detalle de un arnés</option><option value="DesktopHarnessNewProject.html">Nuevo proyecto con arnés</option></select><span class="sep"></span><button type="button" id="mock-theme" class="btn btn-ghost btn-sm"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path></svg><span>Oscuro</span></button><span class="sep"></span><a class="btn btn-ghost btn-sm" href="MobileHarnesses.html"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"></path></svg>Móvil</a></div>
+<script>t()</script>
+<script>
+(function () {
+  if (/[?&]clean/.test(location.search)) document.documentElement.classList.add('clean');
+  var light = function () { return location.hash === '#light'; };
+  function sync() {
+    var b = document.getElementById('mock-theme');
+    if (b) b.lastChild.textContent = light() ? 'Claro' : 'Oscuro';
+    document.body.style.background = light() ? 'var(--bg)' : '';
+  }
+  addEventListener('hashchange', sync);
+  addEventListener('DOMContentLoaded', sync);
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[href$=".html"]');
+    if (a && location.hash) { e.preventDefault(); location.href = a.getAttribute('href') + location.hash + location.search; return; }
+    if (e.target.closest('#mock-theme')) { location.hash = light() ? 'dark' : 'light'; }
+    // any [data-menu] button opens the .menu beside it; a click elsewhere closes it
+    var m = e.target.closest('[data-menu]');
+    document.querySelectorAll('.h-menu-wrap.open, .filter-wrap.open').forEach(function (w) { if (!m || w !== m.parentElement) w.classList.remove('open'); });
+    if (m) { m.parentElement.classList.toggle('open'); e.stopPropagation(); }
+    var c = e.target.closest('.copy-btn');
+    if (c) { c.classList.add('done'); setTimeout(function () { c.classList.remove('done'); }, 1600); }
+  });
+  window.mockGo = function (sel) { location.href = sel.value + location.hash + location.search; };
+})();
+
+var F = { stack: '', lib: '', trust: '' }, Q = '';
+function apply() {
+  var n = 0;
+  document.querySelectorAll('.lib-card').forEach(function (c) {
+    var ok = (!F.stack || c.dataset.stacks.split('|').indexOf(F.stack) >= 0) && (!F.lib || c.dataset.lib === F.lib) && (!F.trust || c.dataset.trust === F.trust)
+      && (!Q || (c.dataset.name + ' ' + c.dataset.desc + ' ' + c.dataset.stacks).toLowerCase().indexOf(Q) >= 0);
+    c.hidden = !ok; if (ok) n++;
+  });
+  document.getElementById('lib-n').textContent = n === 1 ? '1 arnés' : n + ' arneses';
+  document.getElementById('lib-none').hidden = n > 0;
+}
+document.addEventListener('click', function (e) {
+  var it = e.target.closest('[data-f]'); if (!it) return;
+  F[it.dataset.f] = it.dataset.v;
+  it.parentElement.querySelectorAll('.menu-item').forEach(function (x) { x.classList.toggle('on', x === it); });
+  var chip = document.querySelector('[data-chip="' + it.dataset.f + '"]');
+  chip.querySelector('[data-chip-v]').textContent = it.textContent;
+  chip.classList.toggle('on', !!it.dataset.v);
+  it.closest('.filter-wrap').classList.remove('open');
+  apply();
+});
+var q = document.getElementById('lib-q'); if (q) q.addEventListener('input', function () { Q = q.value.trim().toLowerCase(); apply(); });
+</script>
+</body></html>
