@@ -8,6 +8,7 @@
 // and the chat's detail panel is opened on the way (a long worktree, nine-digit token counts, an orchestration's long name in its
 // origin chip), and the diff is checked for the opposite: its long line must be reachable inside its own block.
 import { sidewaysOverflow } from '../ui/overflow.mjs';
+import { openTurns } from '../ui/turns.mjs';
 import { cleanupOverflow, LONG_FILE, SCREEN, seedOverflow, SESSION, settleOrchestration } from './overflow-seed.mjs';
 
 export const timeout = 900_000;
@@ -21,6 +22,7 @@ const THEMES = ['dark', 'light'];
 
 /** Opens every folded tool step, then every call in them: tool rows and their bodies count too */
 async function openToolRows(page) {
+  await openTurns(page);
   await page.eval(`document.querySelectorAll('.msg-step [aria-expanded=false]').forEach((b)=>b.click());return true`);
   await page.sleep(400);
   await page.eval(`document.querySelectorAll('.msg-step [aria-expanded=false]').forEach((b)=>b.click());return true`);

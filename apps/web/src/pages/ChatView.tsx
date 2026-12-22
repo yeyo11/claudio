@@ -397,7 +397,8 @@ export function ChatView() {
   const live = Boolean(chat.execution);
   const composer: ComposerKind | null = forking ? 'fork' : control.mode === 'interactive' ? 'send' : control.mode === 'resumable' ? 'resume' : null;
   // While the agent writes the answer after its calls, the step above is done, not current
-  const stepCurrent = working && !writing;
+  // A chat held by a permission prompt is not `busy`, but its call is still out: the live step waits for the person
+  const stepCurrent = (working || waiting.size > 0) && !writing;
   const cut = composer === 'resume' ? restartCut(chat) : null;
 
   return (

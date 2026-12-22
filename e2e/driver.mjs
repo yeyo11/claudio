@@ -34,6 +34,18 @@ function findChrome() {
 export const CHROME_START_LIMIT_MS = 120_000;
 
 /**
+ * What Chrome is given for WebGL. `none` is every spec's: no GPU, so no WebGL2 and the step pieces
+ * show their pictures. `swiftshader` is the 3D spec's software GL (the pieces' policy refuses it, so
+ * that spec sets `claudio-chat-pieces=3d`). `hardware` is the perf script's: headless Chrome gets
+ * WebGL on a GPU only with these three (docs/reports/chat-steps-s0.md §1.3).
+ */
+export const GL_FLAGS = {
+  none: ['--disable-gpu'],
+  swiftshader: ['--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader'],
+  hardware: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=gl'],
+};
+
+/**
  * Chrome picks its own debugging port (`--remote-debugging-port=0`), so a browser left over from an
  * earlier run, or a second suite beside this one, can never be mistaken for ours by a fixed port.
  * It says which port in two places: a `DevTools listening on ws://…` line on stderr, and the
@@ -188,14 +200,14 @@ export function describePage({ state, errors, network }) {
  * the process started here (as the leader of its own group, so renderers and helpers go with it),
  * never by matching a name.
  */
-export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROME_START_LIMIT_MS, onSpawn = () => {} }) {
+export async function launch({ baseUrl, port = 0, shotsDir, startLimitMs = CHROME_START_LIMIT_MS, onSpawn = () => {}, gl = 'none' }) {
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   const profile = mkdtempSync(join(tmpdir(), 'claudio-e2e-chrome-'));
   const spawnedAt = Date.now();
   // Its own process group, so the renderers and helpers go down with it and none outlives the run
   const chrome = spawn(
     findChrome(),
-    ['--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--lang=en-US', `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--window-size=1440,900', 'about:blank'],
+    ['--headless=new', ...GL_FLAGS[gl], '--no-sandbox', '--hide-scrollbars', '--lang=en-US', `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--window-size=1440,900', 'about:blank'],
     // Specs click buttons by their English text; on a non-English host locale (LANG/LANGUAGE),
     // Chrome otherwise reports navigator.language from the OS regardless of --lang.
     { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: { ...process.env, LANGUAGE: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } },
