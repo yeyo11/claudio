@@ -18,3 +18,4 @@ pub mod rpc;
 pub mod signing;
 pub mod state;
 pub mod wire;
+pub mod writer;

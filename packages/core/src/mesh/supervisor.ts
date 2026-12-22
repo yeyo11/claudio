@@ -4,14 +4,15 @@ import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync, statSy
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MeshRpcClient } from './client.ts';
+import { MeshRpcClient, type ProbeOutcome } from './client.ts';
 import type { MeshEvent } from './protocol.ts';
 
 /*
  * Runs the `claudio-mesh` daemon as a child process (plan §7.1, the shape the Collaborators host
  * has): finds the binary, starts it on its socket and data directory, dials it, starts it again with
  * a backoff when it dies, and stops it with the core. A daemon that keeps dying is given up; with no
- * binary the mesh is simply `unavailable`, and nothing else of the core notices.
+ * binary the mesh is simply `unavailable`, and nothing else of the core notices. While it runs it is
+ * probed, and one that stopped answering is killed and goes through the same restart.
  */
 
 /** Where the daemon's binary is, when no setting names it */
@@ -30,6 +31,22 @@ export const RELAY_TOKEN_FILE = 'relay-token';
 /** Past this a Unix socket path no longer fits `sun_path` (108 bytes on Linux, 104 on macOS) */
 const MAX_SOCKET_PATH = 100;
 const STOP_TIMEOUT_MS = 3_000;
+
+/*
+ * The liveness probe's defaults. A healthy daemon answers the probe in well under a millisecond: it
+ * takes no lock and touches no disk, it only needs one of the runtime's workers free. 5 s is
+ * thousands of times that, and a miss is counted only after the core's own event loop had its turn
+ * (`MeshRpcClient.probe`). A daemon is killed after three misses in a row, the first and the last
+ * 30 s apart: no answer at all for at least 35 s, which one slow fsync, a swap storm or a busy
+ * moment does not reach. A frozen daemon is restarted 35 to 45 s after it froze, and calls fail at
+ * once from the first miss on, instead of each waiting 30 s.
+ */
+/** The wait between the end of one probe and the next */
+export const LIVENESS_INTERVAL_MS = 10_000;
+/** How long one probe waits for its answer */
+export const LIVENESS_TIMEOUT_MS = 5_000;
+/** Misses in a row that get the daemon killed and started again */
+export const LIVENESS_FAILURES = 3;
 
 export type MeshUnavailableReason = 'no-binary' | 'vault-unsealed' | 'kept-dying' | 'unsafe-socket-dir';
 
@@ -74,6 +91,10 @@ export interface MeshSupervisorOptions {
   /** How long a started daemon has to answer on its socket before it counts as dead */
   readyTimeoutMs?: number;
   callTimeoutMs?: number;
+  /** The liveness probe (`LIVENESS_*` above): its period, its own timeout, and the misses in a row that kill */
+  livenessIntervalMs?: number;
+  livenessTimeoutMs?: number;
+  livenessFailures?: number;
 }
 
 /**
@@ -163,6 +184,11 @@ export class MeshSupervisor {
   private readonly restarts: number[] = [];
   private restartTimer: NodeJS.Timeout | null = null;
   private readyTimer: NodeJS.Timeout | null = null;
+  private livenessTimer: NodeJS.Timeout | null = null;
+  /** Bumped whenever probing starts or stops, so the answer to a probe of an older connection is dropped */
+  private livenessRun = 0;
+  /** Why the daemon running now was killed by the supervisor, for the restart to say */
+  private killedFor: string | null = null;
   private exited: Promise<void> = Promise.resolve();
   /** The socket's directory when the supervisor made it (the temp directory case), removed at stop */
   private madeSocketDir: string | null = null;
@@ -178,9 +204,13 @@ export class MeshSupervisor {
         this.removeRelayToken();
         if (this.readyTimer) clearTimeout(this.readyTimer);
         this.readyTimer = null;
+        this.watchLiveness();
         opts.listener?.connected?.(this.client);
       },
-      onDisconnect: () => opts.listener?.disconnected?.(),
+      onDisconnect: () => {
+        this.stopLiveness();
+        opts.listener?.disconnected?.();
+      },
       onEvent: (event) => opts.listener?.event?.(event),
     });
   }
@@ -232,6 +262,7 @@ export class MeshSupervisor {
     this.restartTimer = null;
     if (this.readyTimer) clearTimeout(this.readyTimer);
     this.readyTimer = null;
+    this.stopLiveness();
     this.client.stop();
     const child = this.child;
     if (child) {
@@ -305,6 +336,7 @@ export class MeshSupervisor {
       return;
     }
     this.child = child;
+    this.killedFor = null;
     this.secret = randomBytes(32);
     // The first line of stdin, read before anything else; stdin then stays open and unread
     child.stdin?.write(`${this.secret.toString('hex')}\n`);
@@ -324,7 +356,7 @@ export class MeshSupervisor {
       // A spawn that failed emits no exit
       if (child.pid === undefined) this.childGone(child, `the mesh daemon could not start: ${error.message}`, release);
     });
-    child.on('exit', (code, signal) => this.childGone(child, `the mesh daemon exited (${signal ?? String(code)})`, release));
+    child.on('exit', (code, signal) => this.childGone(child, (this.child === child ? this.killedFor : null) ?? `the mesh daemon exited (${signal ?? String(code)})`, release));
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
       if (this.child === child && !this.client.connected) {
@@ -343,11 +375,70 @@ export class MeshSupervisor {
     this.child = null;
     if (this.readyTimer) clearTimeout(this.readyTimer);
     this.readyTimer = null;
+    this.stopLiveness();
     this.client.stop();
     if (this.running) this.lost(reason);
   }
 
-  /** The daemon died with nobody asking it to */
+  /**
+   * Probes the daemon on the connection just made, every `livenessIntervalMs`, one probe at a time.
+   * The first miss makes calls fail at once; an answer clears that and the count; the
+   * `livenessFailures`-th miss in a row kills the daemon, and its exit restarts it as a crash would.
+   * A probe that finds the connection gone stops: the redial or the restart takes it from there.
+   */
+  private watchLiveness(): void {
+    this.stopLiveness();
+    const run = this.livenessRun;
+    const child = this.child;
+    if (!child) return;
+    const interval = this.opts.livenessIntervalMs ?? LIVENESS_INTERVAL_MS;
+    const timeout = this.opts.livenessTimeoutMs ?? LIVENESS_TIMEOUT_MS;
+    const limit = this.opts.livenessFailures ?? LIVENESS_FAILURES;
+    const log = (message: string): void => this.opts.listener?.log?.(`claudio-mesh: ${message}`);
+    let misses = 0;
+    const schedule = (): void => {
+      this.livenessTimer = setTimeout(() => {
+        this.livenessTimer = null;
+        void this.client.probe(timeout).then(judge);
+      }, interval);
+      this.livenessTimer.unref?.();
+    };
+    const judge = (outcome: ProbeOutcome): void => {
+      if (run !== this.livenessRun || this.child !== child || outcome === 'disconnected') return;
+      if (outcome === 'answered') {
+        if (misses > 0) {
+          log(`answered again after ${misses} missed liveness ${misses === 1 ? 'probe' : 'probes'}`);
+          this.client.setUnresponsive(null);
+        }
+        misses = 0;
+        schedule();
+        return;
+      }
+      misses += 1;
+      log(`no answer to a liveness probe within ${timeout} ms (${misses} of ${limit} in a row)`);
+      if (misses === 1) this.client.setUnresponsive(`the mesh daemon is not answering: no answer to a liveness probe within ${timeout} ms`);
+      if (misses < limit) {
+        schedule();
+        return;
+      }
+      const reason = `the mesh daemon stopped answering (${limit} liveness probes in a row, ${timeout} ms each)`;
+      log(`${reason}; killing it`);
+      this.killedFor = reason;
+      this.stopLiveness();
+      // The calls in flight fail now, and the mesh reads `starting` until the new daemon answers
+      this.client.stop();
+      child.kill('SIGKILL');
+    };
+    schedule();
+  }
+
+  private stopLiveness(): void {
+    this.livenessRun += 1;
+    if (this.livenessTimer) clearTimeout(this.livenessTimer);
+    this.livenessTimer = null;
+  }
+
+  /** The daemon died with nobody asking it to, or was killed for not answering */
   private lost(reason: string): void {
     this.opts.listener?.log?.(reason);
     const now = Date.now();
