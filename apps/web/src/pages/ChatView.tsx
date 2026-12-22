@@ -27,7 +27,7 @@ import { tickerActivity } from '@claudio/chat-ui/lib/chat-live';
 import { displayTitle } from '@claudio/chat-ui/lib/chat-model';
 import { subagentFor, transcriptRows, type TranscriptRow } from '@claudio/chat-ui/lib/chat-steps';
 import { appendStreamed, dropOptimistic, optimisticEntry, type ChatStreamStore } from '@claudio/chat-ui/lib/chat-stream';
-import { useChatStream, useChatTranscript, useStreamSnapshot } from '@claudio/chat-ui/lib/chats';
+import { useChatPermissions, useChatStream, useChatTranscript, useStreamSnapshot } from '@claudio/chat-ui/lib/chats';
 import { useDetailPanel } from '../lib/detail';
 import { taskPath } from '../lib/work-items';
 import { AgentScope } from '@claudio/chat-ui/lib/agent';
@@ -42,6 +42,7 @@ import { RestartCutBanner, restartCut } from './chat/RestartCut';
 import { ScheduledTurns } from './chat/ScheduledTurns';
 import { ContextControlProvider } from './chat/ContextPanel';
 import { Inspector, useInspector } from './chat/Inspector';
+import { waitingToolUses } from './chat/waiting';
 import { PartOf } from './chat/PartOf';
 import { ContinuedNotice } from './chat/ContinuedNotice';
 import { useQueuedMessages } from '@claudio/chat-ui/composer/queued';
@@ -111,6 +112,10 @@ export function ChatView() {
   // a chat a terminal holds is alive for its branches, but there is no stream to open
   const stream = useChatStream(id, Boolean(chat?.execution));
   const connected = useStreamSnapshot(stream, (snapshot) => snapshot.connected);
+  // The calls a permission prompt holds: the live step shows "waiting" instead of running. Same query as
+  // the prompts pinned under the transcript, so it costs no request of its own
+  const permissions = useChatPermissions(id, Boolean(chat?.execution));
+  const waiting = useMemo(() => waitingToolUses(permissions.data), [permissions.data]);
   const writing = useStreamSnapshot(stream, (snapshot) => snapshot.partial?.block === 'text');
   const { follow, setFollow, jumpToLatest, hold, listEnd } = useStickToBottom(scroller, Boolean(chat));
   const { queued, add: queueMessage, drop: dropQueued, pending: isPending, dated } = useQueuedMessages(chat, transcript.items, stream, transcript.query.dataUpdatedAt);
@@ -392,7 +397,8 @@ export function ChatView() {
   const live = Boolean(chat.execution);
   const composer: ComposerKind | null = forking ? 'fork' : control.mode === 'interactive' ? 'send' : control.mode === 'resumable' ? 'resume' : null;
   // While the agent writes the answer after its calls, the step above is done, not current
-  const stepCurrent = working && !writing;
+  // A chat held by a permission prompt is not `busy`, but its call is still out: the live step waits for the person
+  const stepCurrent = (working || waiting.size > 0) && !writing;
   const cut = composer === 'resume' ? restartCut(chat) : null;
 
   return (
@@ -468,6 +474,7 @@ export function ChatView() {
                 onReachTop={transcript.loadEarlier}
                 focus={focus}
                 working={stepCurrent}
+                waiting={waiting}
                 subagents={subagents}
                 branches={branches}
                 messages={messages}

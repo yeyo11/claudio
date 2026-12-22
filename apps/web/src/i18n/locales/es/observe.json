@@ -142,6 +142,16 @@
     "thinking": "No hay ningún comando en marcha: está pensando o escribiendo.",
     "lastEvent": "Último evento de la transcripción hace {{time}}."
   },
+  "turnCommands": {
+    "title": "Comandos de este turno",
+    "none": "Todavía no se ha ejecutado ninguna herramienta en este turno.",
+    "outcome": {
+      "ok": "Hecho",
+      "failed": "Falló",
+      "running": "En curso",
+      "interrupted": "Interrumpido"
+    }
+  },
   "task": {
     "title": "Trabajo de {{name}}",
     "close": "Cerrar",

@@ -11,6 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { openTurns } from '../ui/turns.mjs';
 import { DEVICES, bothServing, devicesPeerEnv, signIn, until } from './devices-shared.mjs';
 
 export const peers = ['yeyo', 'rati'];
@@ -134,6 +135,8 @@ export default async ({ check, peers: { yeyo, rati } }) => {
   // ---------- read only, from the copy (2 B) ----------
   await tab.click(`${rowSel} a.drow-cover`, undefined, 300);
   await tab.waitFor(`return !!document.querySelector('[data-testid=copy-page]') && (document.querySelector('.transcript')?.innerText ?? '').includes(${JSON.stringify(RATI_SAID)})`, { label: 'the copy’s transcript', timeout: 30_000 });
+  // Nothing is live on a copy, so a turn the copy holds is folded like any finished one
+  await openTurns(tab);
   check((await tab.text('[data-testid=copy-chip]')).includes('Copy of PC-Rati'), 'the header says it is a copy of PC-Rati');
   const bar = await tab.eval(`const b = document.querySelector('[data-testid=copy-bar]'); return b ? { state: b.dataset.state, text: b.innerText } : null`);
   check(bar?.state === 'whole' && bar.text.includes('Read only.') && bar.text.includes('It goes up to'), `the bar says read only, and up to when (${JSON.stringify(bar)})`);

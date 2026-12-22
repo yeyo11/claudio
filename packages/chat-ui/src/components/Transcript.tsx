@@ -1,6 +1,6 @@
 import type { ChatChildren, ChatScheduleEvent, ContentBlock, EditStep, SentToAgent, TranscriptEntry } from '@claudio/shared';
 import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, ArrowUpRight, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
+import { lazy, memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -37,6 +37,9 @@ import { useToast } from '@claudio/ui/components/Toast';
 import { CopyButton } from '@claudio/ui/components/ui';
 import { VirtualList, type ScrollToEnd } from '@claudio/ui/components/VirtualList';
 import { copyText } from '@claudio/ui/lib/clipboard';
+import { useChatView, type ChatView } from '../lib/chat-view';
+import { isFolded, stepRows, visibleRows, type StepRow, type StepsModel, type StepsRow, type Turn } from '../lib/turn-steps';
+import { firstHidden, focusRow, joinedRows, liveStep, NarrationRow, openForFocus, openTurns, shownRows, StepRowView, stepWords, TurnFold } from './StepsView';
 
 const loadMarkdown = () => import('@claudio/ui/components/Markdown');
 const Markdown = lazy(loadMarkdown);
@@ -823,6 +826,224 @@ function estimateRow(row: ListedRow, width: number): number {
   return Math.min(1400, head + extra + Math.ceil(lines) * 21 + 12);
 }
 
+const stepsSizeHint = (row: StepsRow): number | undefined => (row.kind === 'entry' ? streamedHeight.get(row.entry) : undefined);
+
+/** The steps view's rows: a step is one line beside its piece, a fold one line, narration a short message. */
+function estimateStepsRow(row: StepsRow, width: number): number {
+  switch (row.kind) {
+    case 'turn-step':
+      return row.state === 'live' || row.state === 'waiting' ? 70 : 44;
+    case 'turn-fold':
+      return 44;
+    case 'turn-lone':
+      return 40;
+    case 'turn-say':
+      return estimateRow({ kind: 'entry', key: row.key, entry: row.entry, continued: true }, width);
+    default:
+      return estimateRow(row, width);
+  }
+}
+
+/** A result whose call is on a page not read yet, in the steps view: a plain row with no piece. */
+const LoneRowView = memo(function LoneRowView({ parts, subagents }: { parts: StepPart[]; subagents?: SubagentLink }) {
+  return (
+    <StepMedia parts={parts}>
+      <article className="msg msg-step-lone">
+        <span className="avatar-gap" aria-hidden />
+        <div className="msg-body">
+          <div className="step-parts">
+            {parts.map((part, i) => (
+              <PartView key={part.kind === 'call' ? part.id : `t${i}`} part={part} settled subagents={subagents} />
+            ))}
+          </div>
+        </div>
+      </article>
+    </StepMedia>
+  );
+});
+
+/** One step of the steps view, with the same tool rows, chips, cards and sent messages `StepView` has under it. */
+export const StepEntry = memo(function StepEntry({
+  step,
+  joined,
+  subagents,
+  branches,
+  onOpenBranch,
+  edits,
+  cwd,
+}: {
+  step: StepRow;
+  joined: boolean;
+  subagents?: SubagentLink;
+  branches?: Branch[];
+  onOpenBranch?: (branch: Branch) => void;
+  edits?: TranscriptEdits;
+  cwd: string | null;
+}) {
+  const live = step.state === 'live' || step.state === 'waiting';
+  // What `SentMessages` reads of a transcript row, narrowed to this step's own calls and entries
+  const sent = useMemo(() => ({ ...step.source, parts: step.parts, entries: step.entries }), [step.source, step.parts, step.entries]);
+  const last = step.entries.at(-1) ?? step.entries[0];
+  return (
+    <StepMedia parts={step.parts}>
+      <StepRowView
+        step={step}
+        joined={joined}
+        fresh={last ? justStreamed(last) : false}
+        cwd={cwd}
+        body={
+          <div className="step-parts">
+            {step.parts.map((part, i) => (
+              <PartView key={part.kind === 'call' ? part.id : `t${i}`} part={part} settled={!live} subagents={subagents} />
+            ))}
+          </div>
+        }
+        after={
+          <>
+            {edits && <EditChips parts={step.parts} edits={edits} />}
+            {branches?.map((branch) => <BranchCard key={branch.key} branch={branch} onOpen={onOpenBranch} />)}
+            <SentMessages row={sent} />
+          </>
+        }
+      />
+    </StepMedia>
+  );
+});
+
+/** Says the title of each step the moment it starts, once: never every call (the strip's rule). */
+function StepAnnouncer({ step }: { step: StepRow | undefined }) {
+  const { t } = useTranslation('chat');
+  const said = useRef<{ key: string; text: string } | null>(null);
+  if (step && said.current?.key !== step.key) said.current = { key: step.key, text: stepWords(t, step).text };
+  return (
+    <span className="sr-only" role="status">
+      {step ? said.current?.text : ''}
+    </span>
+  );
+}
+
+/**
+ * The transcript as steps on a timeline (docs/plans/chat-3d-steps.md §1, §2): the rows `stepRows`
+ * makes of the listed rows, with each finished turn folded into one line until the person opens it.
+ */
+function StepsList({
+  listed,
+  working,
+  busy,
+  waiting,
+  earlier,
+  focus,
+  pinToBottom,
+  endRef,
+  onReachTop,
+  subagents,
+  branches,
+  messages,
+  edits,
+  compactions,
+}: {
+  listed: ListedRow[];
+  working: boolean;
+  busy: boolean;
+  waiting?: ReadonlySet<string>;
+  earlier: boolean;
+  focus?: { item: TranscriptEntry } | null;
+  pinToBottom: boolean;
+  endRef?: { current: ScrollToEnd | null };
+  onReachTop?: () => void;
+  subagents?: SubagentLink;
+  branches?: BranchLinks;
+  messages?: MessageActions;
+  edits?: TranscriptEdits;
+  compactions?: CompactionActions;
+}) {
+  const { cwd } = useRiskContext();
+  const previous = useRef<StepsModel | undefined>(undefined);
+  const model = useMemo(() => {
+    const next = stepRows(listed, { working, waiting, cwd, earlier, previous: previous.current });
+    previous.current = next;
+    return next;
+  }, [listed, working, waiting, cwd, earlier]);
+
+  // Which turns the person opened or folded, for this page only (§1.4); a focus inside a folded turn opens it
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [seenFocus, setSeenFocus] = useState(focus);
+  let open = chosen;
+  if (focus !== seenFocus) {
+    setSeenFocus(focus);
+    if (focus) {
+      open = openForFocus(model, chosen, focus.item);
+      if (open !== chosen) setChosen(open);
+    }
+  }
+  const { open: held, held: heldTurn } = openTurns(model, open, busy);
+  const rows = useMemo(() => shownRows(model, visibleRows(model, held), heldTurn), [model, held, heldTurn]);
+  const joined = useMemo(() => joinedRows(rows), [rows]);
+  const target = focus ? focusRow(model, focus.item) : undefined;
+  const focused = useMemo(() => (target ? { item: target } : null), [target, focus]);
+  // Each turn's last step, for a fold whose outcome has nothing to count
+  const lastSteps = useMemo(() => {
+    const byTurn = new Map<string, StepRow>();
+    for (const row of model.rows) if (row.kind === 'turn-step') byTurn.set(row.turn, row);
+    return byTurn;
+  }, [model]);
+  const toggle = useCallback((turn: Turn, next: boolean) => setChosen((before) => new Map(before).set(turn.key, next)), []);
+
+  // A step whose cards read the same keeps the very array it had, as in the list view
+  const children = branches?.children;
+  const alive = branches?.alive ?? true;
+  const kept = useRef(new Map<string, Branch[]>());
+  const cards = useMemo(() => {
+    const byStep = new Map<string, Branch[]>();
+    if (!children || children.subagents.length + children.backgroundTasks.length + children.workflows.length === 0) return byStep;
+    for (const row of model.rows) {
+      if (row.kind !== 'turn-step' || row.isSidechain) continue;
+      const calls = row.parts.flatMap((part) => (part.kind === 'call' ? [part] : []));
+      const found = branchesOfStep({ alive, state: alive ? 'working' : 'idle', children }, calls, row);
+      if (found.length === 0) continue;
+      const before = kept.current.get(row.key);
+      byStep.set(row.key, before && sameBranches(before, found) ? before : found);
+    }
+    kept.current = byStep;
+    return byStep;
+  }, [model, children, alive]);
+
+  return (
+    <>
+      <VirtualList className="transcript is-steps" items={rows} itemKey={(row) => row.key} pinToBottom={pinToBottom} endRef={endRef} onReachTop={onReachTop} focus={focused} estimate={estimateStepsRow} sizeHint={stepsSizeHint}>
+        {(row) =>
+          row.kind === 'turn-step' ? (
+            <StepEntry step={row} joined={joined.has(row.key)} subagents={subagents} branches={cards.get(row.key)} onOpenBranch={branches?.open} edits={edits} cwd={cwd} />
+          ) : row.kind === 'turn-fold' ? (
+            <TurnFold turn={row.turn} last={lastSteps.get(row.turn.key)} folded={isFolded(row.turn, held)} controls={firstHidden(row.turn)} onToggle={toggle} />
+          ) : row.kind === 'turn-say' ? (
+            <NarrationRow joined={joined.has(row.key)}>
+              <EntryView entry={row.entry} continued streamedCopy={justStreamed(row.entry)} actions={messages} />
+            </NarrationRow>
+          ) : row.kind === 'turn-lone' ? (
+            <LoneRowView parts={row.parts} subagents={subagents} />
+          ) : row.kind === 'relay' ? (
+            <RelayRow agentId={row.agentId} words={row.text} at={row.at} />
+          ) : row.kind === 'schedule' ? (
+            <ScheduleRow event={row.event} />
+          ) : row.kind === 'compaction' ? (
+            <CompactionDivider
+              boundary={row.boundary}
+              summary={row.summary}
+              summaryBody={row.summary ? <SummaryText entry={row.summary} /> : null}
+              actions={compactions}
+              focused={Boolean(focus && row.summary && focus.item === row.summary)}
+            />
+          ) : (
+            <EntryView entry={row.entry} continued={row.continued} fresh={row.entry.role === 'user' && justStreamed(row.entry)} streamedCopy={row.entry.role === 'assistant' && justStreamed(row.entry)} actions={messages} />
+          )
+        }
+      </VirtualList>
+      <StepAnnouncer step={liveStep(model)} />
+    </>
+  );
+}
+
 export function Transcript({
   rows,
   entries,
@@ -841,6 +1062,10 @@ export function Transcript({
   scheduleEvents,
   mediaUrl,
   readOnly = false,
+  view,
+  waiting,
+  busy,
+  earlier = false,
 }: {
   entries: TranscriptEntry[];
   /** The rows of `entries`, when the caller has already worked them out */
@@ -879,6 +1104,18 @@ export function Transcript({
   scheduleEvents?: ChatScheduleEvent[];
   /** Where the images and PDFs its tools gave back are served from; stable across renders. Left out, they are named and not shown */
   mediaUrl?: ToolMediaUrl;
+  /** Steps on a timeline or the classic list of calls; left out, the person's setting (`lib/chat-view.ts`) */
+  view?: ChatView;
+  /** The calls a permission prompt holds (`toolUseId`s): the live step shows the `wait` state */
+  waiting?: ReadonlySet<string>;
+  /**
+   * The chat is on a turn, writing its answer included (`working` is false while it writes): its
+   * last turn stays open until the turn ends, so it does not fold and open again between two steps.
+   * Left out, `working`
+   */
+  busy?: boolean;
+  /** The page starts after the transcript does: a turn begun before it has no fold and no summary */
+  earlier?: boolean;
 }) {
   if (readOnly) {
     messages = undefined;
@@ -886,6 +1123,8 @@ export function Transcript({
     compactions = undefined;
     branches = undefined;
   }
+  const chosenView = useChatView();
+  const steps = (view ?? chosenView) === 'steps';
   const own = useMemo(() => rows ?? transcriptRows(entries), [rows, entries]);
   const listed = useMemo(() => withRelays(own, relays, scheduleEvents), [own, relays, scheduleEvents]);
   const target = focus ? rowOf(own, focus.item) : undefined;
@@ -898,7 +1137,7 @@ export function Transcript({
   const alive = branches?.alive ?? true;
   const cards = useMemo(() => {
     const byRow = new Map<string, Branch[]>();
-    if (!children || children.subagents.length + children.backgroundTasks.length + children.workflows.length === 0) return byRow;
+    if (steps || !children || children.subagents.length + children.backgroundTasks.length + children.workflows.length === 0) return byRow;
     for (const row of own) {
       if (row.kind !== 'step' || row.isSidechain) continue;
       const calls = row.parts.flatMap((part) => (part.kind === 'call' ? [part] : []));
@@ -909,7 +1148,7 @@ export function Transcript({
     }
     held.current = byRow;
     return byRow;
-  }, [own, children, alive]);
+  }, [own, children, alive, steps]);
   const subagentList = branches?.children.subagents;
   const openSubagent = subagents?.open;
   const directory = useMemo<AgentDirectory | null>(() => {
@@ -921,6 +1160,24 @@ export function Transcript({
   return (
     <AgentDirectoryScope value={directory}>
     <ToolMediaSource value={mediaUrl ?? null}>
+    {steps ? (
+      <StepsList
+        listed={listed}
+        working={working}
+        busy={busy ?? working}
+        waiting={waiting}
+        earlier={earlier}
+        focus={focus}
+        pinToBottom={pinToBottom}
+        endRef={endRef}
+        onReachTop={onReachTop}
+        subagents={subagents}
+        branches={branches}
+        messages={messages}
+        edits={edits}
+        compactions={compactions}
+      />
+    ) : (
     <VirtualList className="transcript" items={listed} itemKey={(row) => row.key} pinToBottom={pinToBottom} endRef={endRef} onReachTop={onReachTop} focus={focused} estimate={estimateRow} sizeHint={sizeHint}>
       {(row) =>
         row.kind === 'relay' ? (
@@ -951,6 +1208,7 @@ export function Transcript({
         )
       }
     </VirtualList>
+    )}
     </ToolMediaSource>
     </AgentDirectoryScope>
   );

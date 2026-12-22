@@ -18,6 +18,9 @@ import type { ProgressStatus } from '@claudio/ui/lib/progress';
 import { branchCounts, branchElapsed, liveBranches, newestBranch, nextExpiry, type Branch, type BranchChat, type BranchCounts } from '../lib/chat-branches';
 import { scopedKey } from '@claudio/ui/lib/server-scope';
 import { useOptionalChatUi } from '../lib/context';
+import { StepPiece, type PieceState } from '@claudio/ui/components/pieces';
+import { useChatView } from '../lib/chat-view';
+import { branchKind, type CallKind } from '../lib/turn-steps';
 
 /** Where the strip's fold is remembered: `'open' | 'closed'`, closed when nothing is stored. */
 export const BRANCHES_STORAGE_KEY = 'claudio-chat-branches';
@@ -79,9 +82,29 @@ function SettledIcon({ status }: { status: keyof typeof STATE_ICON }) {
   return <Icon {...ICON_SM} className={`chat-branch-icon is-${status}`} />;
 }
 
+/**
+ * A branch's piece in the steps view (plan chat-3d-steps §1.7): lit while it runs, the doors unlit
+ * while it waits (the `idle` word says it), still for its grace once it has ended. Only a failed
+ * check keeps its colour, as in the timeline.
+ */
+export function branchPiece(branch: Pick<Branch, 'kind' | 'status' | 'activity' | 'command'>, cwd?: string | null): { kind: CallKind; state: PieceState } {
+  const kind = branchKind(branch, cwd);
+  if (branch.status === 'running') return { kind, state: 'live' };
+  if (branch.status === 'waiting') return { kind: 'wait', state: 'still' };
+  if (kind === 'test' && (branch.status === 'completed' || branch.status === 'failed')) return { kind, state: branch.status === 'failed' ? 'bad' : 'ok' };
+  return { kind, state: 'still' };
+}
+
+function BranchPiece({ branch }: { branch: Branch }) {
+  const piece = branchPiece(branch);
+  return <StepPiece kind={piece.kind} state={piece.state} />;
+}
+
 /** Its state: the braille spinner while it runs, else an icon in its tone beside its word. */
-function BranchState({ branch, word }: { branch: Branch; word: string }) {
+function BranchState({ branch, word, pieces = false }: { branch: Branch; word: string; pieces?: boolean }) {
   if (branch.status === 'running') {
+    // The lit piece leading the row already says it runs; the word is for whoever does not see it
+    if (pieces) return <span className="sr-only">{word}</span>;
     return (
       <span className="state">
         <Spinner />
@@ -98,14 +121,15 @@ function BranchState({ branch, word }: { branch: Branch; word: string }) {
   );
 }
 
-function BranchRow({ branch }: { branch: Branch }) {
+function BranchRow({ branch, pieces }: { branch: Branch; pieces: boolean }) {
   const { t } = useTranslation('chat');
   const verbOf = useVerb();
   const line = branch.kind === 'agent' && branch.status === 'running' ? verbOf(branch) : null;
   // The spaces between the cells are not drawn (the row is flex) but keep its name in words
   return (
     <>
-      <BranchState branch={branch} word={t(`branches.state.${branch.status}`)} />{' '}
+      {pieces && <BranchPiece branch={branch} />}
+      <BranchState branch={branch} word={t(`branches.state.${branch.status}`)} pieces={pieces} />{' '}
       {/* The shape tells an agent from a shell command at a glance; the word stays the name */}
       <span className="badge chat-branch-kind">
         <KindIcon kind={branch.kind} />
@@ -139,6 +163,7 @@ function WorkflowFacts({ branch }: { branch: Branch }) {
 
 function BranchList({ branches, onOpen }: { branches: Branch[]; onOpen: (branch: Branch) => void }) {
   const { t } = useTranslation('chat');
+  const pieces = useChatView() === 'steps';
   const level = useMotionLevel();
   const byKey = useMemo(() => new Map(branches.map((branch) => [branch.key, branch])), [branches]);
   return (
@@ -156,7 +181,7 @@ function BranchList({ branches, onOpen }: { branches: Branch[]; onOpen: (branch:
             exit={level === 'full' ? { height: 0, opacity: 0 } : { opacity: 0 }}
             transition={{ duration: level === 'full' ? 0.2 : 0, ease: EASE_OUT }}
           >
-            <BranchRow branch={branch} />
+            <BranchRow branch={branch} pieces={pieces} />
             {owner && <span className="sr-only"> · {t('branches.nested', { owner: owner.description })}</span>}
           </motion.button>
         );
@@ -219,6 +244,9 @@ function Strip({ chat, branches, onOpen }: { chat: BranchChat; branches: Branch[
   const line = newest?.kind === 'agent' && newest.activity ? verbOf(newest) : null;
   const running = branches.some((branch) => branch.status === 'running');
   const waiting = branches.some((branch) => branch.status === 'waiting');
+  // In the steps view the newest branch at work is drawn as its piece, lit, where the spinner was
+  const pieces = useChatView() === 'steps';
+  const lead = pieces && running ? (newest?.status === 'running' ? newest : branches.find((branch) => branch.status === 'running')) : undefined;
   // With nothing left running, the bar says how the last one to end finished; an agent waiting for
   // its background work has not finished, so it is not one of them
   const settled = running ? null : branches.filter((branch) => branch.status !== 'waiting').reduce<Branch | null>((last, branch) => (!last || (branch.endedAt ?? '') > (last.endedAt ?? '') ? branch : last), null);
@@ -240,7 +268,7 @@ function Strip({ chat, branches, onOpen }: { chat: BranchChat; branches: Branch[
   ) : null;
   const bar = (
     <>
-      {running ? <Spinner /> : waiting ? <SettledIcon status="waiting" /> : settled && settled.status !== 'running' ? <SettledIcon status={settled.status} /> : <Spinner />}
+      {lead ? <BranchPiece branch={lead} /> : running ? <Spinner /> : waiting ? <SettledIcon status="waiting" /> : settled && settled.status !== 'running' ? <SettledIcon status={settled.status} /> : <Spinner />}
       <span className="chat-branches-count">{count || (settled ? t(`branches.state.${settled.status}`) : '')}</span>
       {now}
     </>

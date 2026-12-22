@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Sheet } from '@claudio/ui/components/controls/Sheet';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON_SM } from '@claudio/ui/components/icons';
-import { ActivityLine } from '../../components/observe/Activity';
+import { ActivityLine, TurnCommands } from '../../components/observe/Activity';
 import { ChatChangesSummary } from '../../components/observe/Changes';
 import { isStepIn } from '../../components/observe/Health';
 import { Stepper } from '@claudio/ui/components/Stepper';
@@ -122,6 +122,9 @@ function ActivityTab({ chat, entries }: { chat: Chat; entries: TranscriptEntry[]
     <>
       <Section title={t('activity.title')}>
         <ActivityLine entries={entries} live={live} />
+      </Section>
+      <Section title={t('turnCommands.title')}>
+        <TurnCommands entries={entries} working={live} />
       </Section>
       <Section title={t('checklist.title')}>
         <ChecklistSteps chat={chat} />

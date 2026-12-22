@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from './ipc.ts';
+import { sessionTypeOf } from './session-type.ts';
 
 // The main process hands the app version over as a renderer argument (see webPreferences.additionalArguments)
 const VERSION_ARG = '--claudio-version=';
@@ -15,8 +16,8 @@ const pageReady = () => {
 };
 
 /*
- * What the UI can reach of the desktop shell, and nothing more: which platform it runs on, the title
- * bar colours to follow its theme, the paths the tray asks it to open, that the page rendered, the quit question, and
+ * What the UI can reach of the desktop shell, and nothing more: which platform it runs on and which
+ * display server (`sessionType`), the title bar colours to follow its theme, the paths the tray asks it to open, that the page rendered, the quit question, and
  * the app's own updates (`UpdateState` and `InstallAnswer` in src/updater.ts, `PayloadAction` in
  * src/payload.ts, `SwitchState` in src/switch.ts). No ipcRenderer, no Node. Everything the page
  * passes is reduced again in the main process. Mirrored by `DesktopBridge` in
@@ -24,6 +25,7 @@ const pageReady = () => {
  */
 contextBridge.exposeInMainWorld('claudioDesktop', {
   platform: process.platform,
+  sessionType: sessionTypeOf(process.env, process.argv),
   version,
   setTitleBarTheme: (theme: { color: string; symbolColor: string }) => {
     ipcRenderer.send(IPC.titleBarTheme, { color: String(theme?.color), symbolColor: String(theme?.symbolColor) });

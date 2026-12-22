@@ -17,7 +17,7 @@
 // energy border of its screen, and it stops like everything else.
 //
 // The strip of what is running beside a chat (plans/tool-rows-and-live-branches.md §3.4): a chat whose
-// background command outlives its turn, and the strip's braille spinner, which holds its still glyph.
+// background command outlives its turn, and the strip's piece, which stays still outside full.
 //
 // The not-found page, whose illustration is the one thing on it that moves.
 import { execFileSync } from 'node:child_process';
@@ -111,6 +111,20 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
   let evalRunId = null;
   const flowChats = [];
   const assistantRuns = [];
+  // The server runs at most eight at once (maxConcurrentRuns), and this spec holds several open: each
+  // section ends what it started before the next starts more, so the spec never needs more than a few
+  // slots, whatever the specs before it in the shard left running
+  const endChat = async (id) => {
+    await api.post(`/chats/${id}/stop`).catch(() => {});
+    for (let i = 0; i < 40; i++) {
+      if ((await api.del(`/chats/${id}`).catch(() => ({ status: 0 }))).status === 200) break;
+      await page.sleep(250);
+    }
+  };
+  const endSectionChat = async (id) => {
+    await endChat(id);
+    flowChats.splice(flowChats.indexOf(id), 1);
+  };
   try {
     const dir = join(dirs.workspaceDir, 'e2e-motion');
     mkdirSync(dir, { recursive: true });
@@ -228,6 +242,8 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     await open(`/projects/${projectId}/assistant`, `main ${energy}`);
     const assistant = await page.eval(loops());
     check(assistant.length === 0, `the phone's assistant: nothing repeats at subtle (${assistant.join(', ')})`);
+    // The assistant's runs were for these pages only
+    for (const id of assistantRuns.splice(0)) await api.post(`/assistant/runs/${id}/stop`).catch(() => {});
 
     // ---- a chat compacting: live while the CLI summarises, and still at subtle and off ----
     // The fake holds `/compact` for half a minute with FAKE-COMPACT-SLOW in its focus; the cleanup stops the chat
@@ -253,33 +269,66 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       }
     }
     await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+    await endSectionChat(compacting.body.id);
 
-    // ---- what is running beside a chat: the strip's braille spinner turns at full, holds still at subtle and off ----
+    // ---- what is running beside a chat: the strip leads with the newest branch's piece, which moves only at full (3D path: chat-steps-3d.spec.mjs) ----
     // The fake's `background:` line leaves a command running after the turn; the cleanup stops the chat, and it with it
     writeFileSync(fakeCli.scripts, JSON.stringify({ 'MOTION-BRANCHES': 'background: sleep 120\nsay: The watcher runs.' }));
     const watching = await api.post('/chats', { prompt: 'MOTION-BRANCHES: start the watcher', cwd: dir });
     check(watching.status === 201, `a chat with a background command (${watching.status} ${JSON.stringify(watching.body)})`);
     flowChats.push(watching.body.id);
-    // Four reads of the glyph a beat apart (not a multiple of the ten-frame turn): a spinner that turns
-    // shows more than one, and a still one shows the still glyph (SPINNER_STILL) every time
-    const glyphs = `
-      const read = () => document.querySelector('.chat-branches-bar .spinner-glyph')?.textContent ?? null;
-      const seen = [read()];
-      for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r, 330)); seen.push(read()); }
-      return seen;`;
     for (const level of ['full', 'subtle', 'off']) {
       await page.eval(`localStorage.setItem('claudio-motion', '${level}');`);
-      await open(`/chats/${watching.body.id}`, '.chat-branches-bar .spinner-glyph');
-      const seen = await page.eval(glyphs);
-      if (level === 'full') {
-        check(new Set(seen).size > 1, `the strip's spinner turns at full (${seen.join(' ')})`);
-      } else {
-        check(seen.every((glyph) => glyph === '⠿'), `the strip's spinner holds still at ${level} (${seen.join(' ')})`);
+      await open(`/chats/${watching.body.id}`, '.chat-branches-bar .step-piece');
+      check(await page.eval(`return document.querySelector('.chat-branches-bar .step-piece')?.getAttribute('aria-hidden') === 'true'`), `the strip leads with an aria-hidden piece at ${level}`);
+      if (level !== 'full') {
+        check((await page.eval(`return document.querySelectorAll('[data-piece-animating=true]').length`)) === 0, `no piece animates at ${level}`);
         const running = await page.eval(loops('main'));
         check(running.length === 0, `a chat with a branch running: nothing repeats at ${level} (${running.join(', ')})`);
       }
     }
     await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+    await endSectionChat(watching.body.id);
+
+    // ---- the steps view: a live step's piece moves only at full, in a seen tab (plans/chat-3d-steps.md §3.4) ----
+    // Chrome here has no GPU, so the piece is its picture and never animates: what is checked is the
+    // contract the 3D path keeps (chat-steps-3d.spec.mjs checks it moving), at every level, under the
+    // system's reduced motion and in a hidden tab: nothing marked as animating, no frame drawn, and no
+    // CSS loop on the live step either
+    const stepsHold = join(dir, 'e2e-motion-steps.hold');
+    writeFileSync(fakeCli.scripts, JSON.stringify({ 'MOTION-STEPS': `run: until [ -e e2e-motion-steps.hold ]; do sleep 0.1; done\nsay: Steps done.` }));
+    const stepping = await api.post('/chats', { prompt: 'MOTION-STEPS: keep a command running', cwd: dir });
+    check(stepping.status === 201, `a chat with a live step (${stepping.status} ${JSON.stringify(stepping.body)})`);
+    flowChats.push(stepping.body.id);
+    const piecesStill = `return { animating: document.querySelectorAll('[data-piece-animating=true]').length, frames: window.__claudioPieces?.frames ?? 0, renders: window.__claudioPieces?.renders ?? 0 }`;
+    const settleStep = async () => {
+      await open(`/chats/${stepping.body.id}`, '.transcript .msg-step[data-step-state=live] .step-piece');
+    };
+    for (const level of ['full', 'subtle', 'off']) {
+      await page.eval(`localStorage.setItem('claudio-motion', '${level}');`);
+      await settleStep();
+      const read = await page.eval(piecesStill);
+      if (level !== 'full') {
+        check(read.animating === 0, `a live step: no piece animates at ${level} (${read.animating})`);
+        const running = await page.eval(loops('.transcript'));
+        check(running.length === 0, `a live step: nothing repeats in the transcript at ${level} (${running.join(', ')})`);
+      }
+      await page.sleep(500);
+      const later = await page.eval(piecesStill);
+      check(later.frames === read.frames && later.renders === read.renders, `a live step: no frame is drawn while it is looked at (${JSON.stringify(read)} then ${JSON.stringify(later)})`);
+    }
+    await page.eval(`localStorage.setItem('claudio-motion', 'full');`);
+    await settleStep();
+    await page.eval(`document.documentElement.dataset.hidden = 'true';`);
+    check((await page.eval(piecesStill)).animating === 0, 'a live step: a hidden tab animates no piece');
+    check((await page.eval(loops('.transcript'))).length === 0, 'a live step: a hidden tab runs no loop in the transcript');
+    await page.eval(`document.documentElement.dataset.hidden = 'false';`);
+    await page.reduceMotion(true);
+    await settleStep();
+    check((await page.eval(piecesStill)).animating === 0, 'a live step: reduced motion animates no piece');
+    await page.reduceMotion(false);
+    writeFileSync(stepsHold, '');
+    await endSectionChat(stepping.body.id);
 
     // ---- an eval run: the one live surface of its page (plans/instruction-evals.md) ----
     // A run on a throwaway repository, held open by a `hold:` line; it is the page's one energy border
@@ -372,20 +421,8 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       const settings = (await api.get(`/projects/${projectId}/settings`).catch(() => ({ body: null }))).body;
       if (settings?.flow) await api.put(`/projects/${projectId}/settings`, { ...settings, flow: { ...settings.flow, enabled: false } }).catch(() => {});
     }
-    for (const id of flowChats) {
-      await api.post(`/chats/${id}/stop`).catch(() => {});
-      for (let i = 0; i < 40; i++) {
-        if ((await api.del(`/chats/${id}`).catch(() => ({ status: 0 }))).status === 200) break;
-        await page.sleep(250);
-      }
-    }
-    if (chatId) {
-      await api.post(`/chats/${chatId}/stop`).catch(() => {});
-      for (let i = 0; i < 40; i++) {
-        if ((await api.del(`/chats/${chatId}`).catch(() => ({ status: 0 }))).status === 200) break;
-        await page.sleep(250);
-      }
-    }
+    for (const id of flowChats) await endChat(id);
+    if (chatId) await endChat(chatId);
     if (evalRunId) {
       await api.post(`/eval-runs/${evalRunId}/cancel`, {}).catch(() => {});
       await api.del(`/eval-runs/${evalRunId}`).catch(() => {});

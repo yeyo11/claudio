@@ -1,0 +1,43 @@
+{
+  "engine": "378554757e9bda36cf3b56e53d0b013c3bc97bda0de27bf026630ed9a83fb533",
+  "tokens": {
+    "dark": "2b32b4ff52fd5705aa68c9b73972ed7f78628101c5348da5fc0df583ed946ea1",
+    "light": "c5e81864352ab701bde005a50790fbab5a992e5000b4147c564d3cfe4e5e2ca0"
+  },
+  "pictures": [
+    "understand-live-dark.webp",
+    "understand-done-dark.webp",
+    "build-live-dark.webp",
+    "build-done-dark.webp",
+    "fix-live-dark.webp",
+    "fix-done-dark.webp",
+    "test-live-dark.webp",
+    "test-ok-dark.webp",
+    "test-bad-dark.webp",
+    "test-done-dark.webp",
+    "help-live-dark.webp",
+    "help-done-dark.webp",
+    "wait-live-dark.webp",
+    "wait-done-dark.webp",
+    "deliver-live-dark.webp",
+    "deliver-done-dark.webp",
+    "understand-live-light.webp",
+    "understand-done-light.webp",
+    "build-live-light.webp",
+    "build-done-light.webp",
+    "fix-live-light.webp",
+    "fix-done-light.webp",
+    "test-live-light.webp",
+    "test-ok-light.webp",
+    "test-bad-light.webp",
+    "test-done-light.webp",
+    "help-live-light.webp",
+    "help-done-light.webp",
+    "wait-live-light.webp",
+    "wait-done-light.webp",
+    "deliver-live-light.webp",
+    "deliver-done-light.webp"
+  ],
+  "size": 136,
+  "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (TGL GT1), OpenGL ES 3.2)"
+}

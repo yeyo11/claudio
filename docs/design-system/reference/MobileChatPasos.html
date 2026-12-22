@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Claudio · Chat con el trabajo en pasos (móvil)</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="assets/fonts.css"><link rel="stylesheet" href="../claudio-ds.css"><style>body{margin:0;background:var(--bg)}</style><script>function t(){var m=location.hash==="#light"?"light":"dark";document.querySelectorAll("[data-theme]").forEach(function(e){e.setAttribute("data-theme",m)})}addEventListener("hashchange",t);addEventListener("DOMContentLoaded",t);</script></head><body data-theme="dark">
+<div class="app m-screen " data-theme="dark">
+<header class="row" style="flex-shrink: 0; padding: 8px 4px; gap: 2px">
+<a href="MobileChats.html" class="btn btn-ghost btn-icon btn-lg" aria-label="Volver"><svg class="ico ico-lg" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2"><path d="m15 6-6 6 6 6"></path></svg></a>
+<span class="col grow" style="gap: 2px; min-width: 0"><span class="ellipsis" style="font-weight: var(--fw-strong); font-size: var(--fs-input); line-height: 1.3">Crea una página que explique</span><span class="t-num row t-xs" style="gap: 6px"><span class="spin-braille"></span><span class="c-live">trabajando · 4:20</span></span></span>
+<button type="button" class="btn btn-ghost btn-icon btn-lg" aria-label="Detalles"><svg class="ico ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"></path></svg></button>
+</header>
+<div class="col" style="flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 16px 16px 0; gap: 14px; font-size: var(--fs-section); line-height: 1.6">
+<button type="button" class="turn-fold" aria-expanded="false"><span class="step-piece" aria-hidden="true"><img class="piece-dark" src="assets/pieces/deliver-done-dark.webp" alt=""><img class="piece-light" src="assets/pieces/deliver-done-light.webp" alt=""></span><span class="turn-fold-title">Lo ha comprobado</span><span class="turn-fold-facts">· 2 pasos</span><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true" style="transform: rotate(-90deg)"><path d="m6 9 6 6 6-6"></path></svg></button>
+<p style="margin: 0; max-width: 66ch">Sí, se publicó a las 5:07.</p>
+<div style="align-self: flex-end; max-width: 82%; background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--r-xl) var(--r-xl) var(--r-xs) var(--r-xl); padding: 11px 15px">Crea una página que explique cómo ha evolucionado Claudio</div>
+<div class="timeline">
+<article class="msg msg-step" data-step-kind="understand" data-step-state="ok">
+<span class="step-piece" aria-hidden="true"><img class="piece-dark" src="assets/pieces/understand-done-dark.webp" alt=""><img class="piece-light" src="assets/pieces/understand-done-light.webp" alt=""></span>
+<button type="button" class="collapsible-trigger" data-state="closed" aria-expanded="false"><span class="step-title">Ha leído 9 archivos y 2 imágenes</span><span class="step-facts">1 min 40 s</span></button>
+
+</article>
+<p class="step-say">Reúno el historial y la construyo.</p>
+<article class="msg msg-step" data-step-kind="help" data-step-state="ok">
+<span class="step-piece" aria-hidden="true"><img class="piece-dark" src="assets/pieces/help-done-dark.webp" alt=""><img class="piece-light" src="assets/pieces/help-done-light.webp" alt=""></span>
+<button type="button" class="collapsible-trigger" data-state="closed" aria-expanded="false"><span class="step-title">Ha pedido ayuda a 2 agentes</span><span class="step-facts">5 s</span></button>
+
+</article>
+<article class="msg msg-step" data-step-kind="build" data-step-state="live">
+<span class="step-piece" aria-hidden="true"><img class="piece-dark" src="assets/pieces/build-live-dark.webp" alt=""><img class="piece-light" src="assets/pieces/build-live-light.webp" alt=""></span>
+<button type="button" class="collapsible-trigger" data-state="closed" aria-expanded="false"><span class="step-title">Escribiendo <code>t.html</code></span><time class="step-clock">4:10</time></button>
+<div class="step-live" aria-live="polite"><span class="verb">añadiendo</span> <code>el buscador de planes</code></div>
+</article>
+</div>
+</div>
+<div class="chat-branches"><button type="button" class="chat-branches-bar" aria-expanded="false"><span class="step-piece" aria-hidden="true"><img class="piece-dark" src="assets/pieces/build-live-dark.webp" alt=""><img class="piece-light" src="assets/pieces/build-live-light.webp" alt=""></span><span class="chat-branches-count">2 agentes · 1 tarea en segundo plano</span><span class="chat-branches-now">developer · <span class="verb">escribiendo</span> MediaViewer.tsx · 2:16</span><svg class="ico ico-sm fg-3" viewBox="0 0 24 24" aria-hidden="true" style="transform: rotate(180deg)"><path d="m6 9 6 6 6-6"></path></svg></button></div>
+<div class="col" style="flex-shrink: 0; padding: 10px 16px 24px; gap: 10px">
+<div class="row" style="gap: 6px"><button type="button" class="chip">Opus 5.5</button><button type="button" class="chip">Sin permisos</button><button type="button" class="chip">MCP</button></div>
+<div class="card energy" style="border-radius: var(--r-xl); padding: 8px 8px 8px 6px; display: flex; align-items: center; gap: 6px"><button type="button" class="btn btn-ghost btn-icon btn-lg" aria-label="Añadir al mensaje"><svg class="ico ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button><span class="grow fg-3" style="font-size: var(--fs-input)">Envía un mensaje</span><button type="button" class="btn btn-danger btn-icon btn-lg" aria-label="Interrumpir" style="border-radius: var(--r-full)"><svg viewBox="0 0 24 24" style="width: 12px; height: 12px; fill: currentColor" aria-hidden="true"><path d="M6 6h12v12H6z"></path></svg></button></div>
+</div>
+</div>
+<script>t()</script>
+</body></html>

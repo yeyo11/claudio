@@ -682,7 +682,8 @@
       "appearance": {
         "theme": "Theme",
         "language": "Language",
-        "motion": "Motion"
+        "motion": "Motion",
+        "chatView": "Agent's work"
       },
       "notifications": {
         "kinds": "What to notify",
@@ -845,7 +846,8 @@
         "section": "theme look colours dark light",
         "theme": "dark light system colours",
         "language": "english spanish español locale",
-        "motion": "animation reduce spinner"
+        "motion": "animation reduce spinner",
+        "chatView": "steps list timeline tool calls transcript pieces 3d"
       },
       "notifications": {
         "section": "alerts push bell",

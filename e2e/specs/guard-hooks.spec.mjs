@@ -6,6 +6,7 @@
 //
 // guard.spec.mjs is the unsaved-changes guard; this file is about the guards of agents.
 import { chmodSync, statSync } from 'node:fs';
+import { openTurns } from '../ui/turns.mjs';
 
 export const fakeCli = true;
 export const timeout = 300_000;
@@ -80,6 +81,8 @@ export default async ({ page, api, check, dirs }) => {
     await untilChat(passChat, 'scenario 2');
     await page.goto(`/chats/${passChat}`, 1500);
     // A finished step folds its calls away unless the guard blocked one, so the step being folded is itself what a pass looks like
+    await page.waitFor(`return !!document.querySelector('.transcript .msg-step, .transcript .turn-fold')`, { label: 'the ls turn', timeout: 30_000 });
+    await openTurns(page);
     await page.waitFor(`return document.querySelector('.transcript .msg-step .collapsible-trigger')?.dataset.state === 'closed'`, { label: 'the ls step, folded', timeout: 30_000 });
     await page.click('.transcript .msg-step .collapsible-trigger');
     await page.waitFor(`return !!document.querySelector('.transcript .call-row')`, { label: 'the ls call row', timeout: 30_000 });

@@ -123,6 +123,12 @@
       "subtle": "Solo transiciones: los spinners se quedan quietos y nada se repite en bucle.",
       "off": "Nada se mueve."
     },
+    "chatView": "Trabajo del agente",
+    "chatViewHint": "Pasos dibuja cada paso como una pieza pequeña en una línea de tiempo; Lista muestra cada llamada a una herramienta como una fila.",
+    "chatViewOptions": {
+      "steps": "Pasos",
+      "list": "Lista"
+    },
     "reducedForced": "Tu sistema pide reducir el movimiento, así que nada se mueve mientras ese ajuste esté activo. La opción de abajo vuelve a aplicarse cuando lo desactives.",
     "preview": "Vista previa"
   },
