@@ -769,22 +769,12 @@ Order:
 - A density setting beyond Steps and List (Cursor's three).
 - Persisting which turns a person opened.
 
-## 10. Questions for the owner
+## 10. The owner's answers (2026-12-22)
 
-- **Q1. The work light.** The plan keeps the prototype's blue light inside the piece
-  (`--piece-light`) and keeps cyan `--live` for the live verb beside it. The alternative is cyan
-  light in the piece, which matches the "cyan means live" rule literally.
-  **Recommended:** the blue you approved. On graphite, cyan reads as neon, and you rejected cyan on
-  the line.
-- **Q2. When a finished turn folds.** At once when it ends, as in the prototype, or only when you
-  send your next message, so the steps of the last turn stay open while you read the answer.
-  **Recommended:** at once, as approved. The answer stays visible either way, and failed or
-  interrupted turns never fold.
-- **Q3. If the Wayland soak fails.** If S0 finds stalls in the Electron app under Wayland, your
-  desktop app would show the static pictures. They look the same but do not move, and Chrome and
-  other machines keep the motion. The other path is to wait for a fix before shipping.
-  **Recommended:** ship with the static pictures on Wayland Electron, and keep that case as the first
-  follow-up.
+- **Q1. The work light:** the prototype's blue (`--piece-light`); cyan `--live` stays on the live verb.
+- **Q2. When a finished turn folds:** at once when it ends; failed or interrupted turns never fold.
+- **Q3. If the Wayland soak fails:** ship with the static pictures on Wayland Electron, and keep that
+  case as the first follow-up.
 
 ## Definition of done
 
@@ -799,7 +789,7 @@ Order:
 
 ## Outcome
 
-- 2026-12-22: plan written. The prototype's sources were committed under
+- 2026-12-22: plan written, and the owner answered §10. The prototype's sources were committed under
   `docs/design-system/previews/chat-steps/`.
 
 ## Related
