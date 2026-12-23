@@ -76,20 +76,20 @@ export function StarterReview({
         {creating ? <Spinner /> : <Plus {...ICON_SM} />}
         {creating ? t('work:projects.creating') : t('projects:wizard.create')}
       </button>
-      {/* A line either way, so answering the last item moves nothing */}
-      {stops.length > 0 ? (
-        <ul className="h-blockers" aria-live="polite">
-          {stops.map((blocker) => (
-            <li key={blocker.kind} className="small">
-              {t(`harness:review.confirm.blocked.${blocker.kind}`, { count: blocker.count, n: formatNumber(blocker.count) })}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <span className="small muted" aria-live="polite">
-          {t('projects:wizard.harness.review.ready')}
-        </span>
-      )}
+      {/* Two lines of room either way, so answering the last item moves nothing */}
+      <div className="wizard-starter-state" aria-live="polite">
+        {stops.length > 0 ? (
+          <ul className="h-blockers">
+            {stops.map((blocker) => (
+              <li key={blocker.kind} className="small">
+                {t(`harness:review.confirm.blocked.${blocker.kind}`, { count: blocker.count, n: formatNumber(blocker.count) })}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="small muted">{t('projects:wizard.harness.review.ready')}</span>
+        )}
+      </div>
     </div>
   );
 

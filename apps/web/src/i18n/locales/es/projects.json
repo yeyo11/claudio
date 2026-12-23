@@ -257,7 +257,7 @@
         "hint": "Aplícalos desde la pestaña Arneses del proyecto cuando exista."
       },
       "working": "Calculando el comando",
-      "consented": "Aceptado: se ejecuta al pulsar Crear proyecto."
+      "consented": "Aceptado. Pulsa Crear proyecto para seguir."
     }
   },
   "host": {

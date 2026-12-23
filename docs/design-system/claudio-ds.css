@@ -3676,6 +3676,21 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
   opacity: 0.55;
 }
 
+/* What the switch says changes with it, in lines of its own: both states are given the room of the longer, so answering moves nothing */
+.wizard-harness .x-cons,
+.wizard-starter-review .x-cons {
+  min-height: calc(4 * var(--lh-small));
+  line-height: var(--lh-small);
+}
+
+.wizard-harness-why {
+  min-height: calc(2 * var(--lh-small));
+}
+
+.wizard-starter-state {
+  min-height: calc(2 * var(--lh-small));
+}
+
 .wizard-harness-checks {
   display: flex;
   flex-direction: column;

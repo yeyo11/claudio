@@ -257,7 +257,7 @@
         "hint": "Apply them from the project's Harnesses tab once it exists."
       },
       "working": "Working out the command",
-      "consented": "Accepted: it runs when you press Create project."
+      "consented": "Accepted. Press Create project to go on."
     }
   },
   "host": {
