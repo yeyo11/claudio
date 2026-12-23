@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-23T22:30:00Z
+updated_at: 2026-12-23T23:55:00Z
 tags:
     - plan
     - study
@@ -13,9 +13,11 @@ tags:
 ---
 # Plan (draft): telemetry for Claudio
 
-**State: design settled, nothing built.** The owner answered the open questions on 2026-12-23
-([answers](#owners-answers-2026-12-23)). Spikes S1, S2 and S4 are done and propose four changes
-([results](#results-of-s1-s2-and-s4-2026-12-23)); S3 is open. This plan is not in the knowledge base yet.
+**State: design settled, being built.** The owner answered the open questions on 2026-12-23
+([answers](#owners-answers-2026-12-23)). Spikes S1, S2 and S4 are done; the owner approved the four
+changes they proposed (C1 to C4) the same day, and the sections below state them as settled
+([results](#results-of-s1-s2-and-s4-2026-12-23)). S3 is open. t1, `packages/telemetry`, is built. This
+plan is not in the knowledge base yet.
 
 **Why.** Release 0.24.0 shipped a harness engine that failed to load only in the bundled server
 ([[decisions/test-the-bundle.md]]). The owner learned of it from his own screen. Claudio is public,
@@ -163,38 +165,53 @@ A deny-list filter on Sentry's event leaves every field nobody thought of. Inste
 | `tags.shell`, `tags.payload` | The two versions on the desktop, where a payload update can run a newer server in an older shell |
 | `contexts.os`, `contexts.runtime` | OS name and major version, architecture, Node/Electron/browser name and major. No kernel string, no hostname (Sentry's Node SDK sets `server_name` to `os.hostname()` by default; it is dropped). |
 | `user.id` | The installation id, on error events only, never on usage |
-| `exception[].type` | `^[A-Z][A-Za-z0-9]{0,40}$`, else `Error` |
-| `exception[].code` | Node's `E[A-Z0-9_]+`, or a Claudio error code from the shared registry (`ApiRequestError.code`, `terminal.<reason>`, `forward.<reason>`…), else absent |
+| `event_id`, `platform`, `level`, `timestamp` | What Sentry needs to read an event: 32 hex digits, `node` or `javascript`, an enum, a time of this century |
+| `exception[].type` | An error class of Claudio's source or a built-in one, else `Error`: the name is a property anybody can set |
+| `exception[].code` | Node's `E[A-Z0-9_]+`, or a Claudio error code from the shared registry (`ApiRequestError.code`, `terminal.<reason>`, `forward.<reason>`…), collected from the source with the templates, else absent. The caught error's code is also `tags.code`, because Sentry has no field for it to search |
 | `exception[].value` | The message through the [scrubber](#the-message-scrubber) |
 | `stacktrace.frames[]` | `filename` rewritten to `app:///<bundle>.mjs` when inside the install directory, `node:` for Node internals, `<external>` otherwise; `function` (identifier regex), `lineno`, `colno`, `in_app`. No `vars`, no `context_line` (Sentry fills context from the uploaded source maps, which are public code). |
-| `tags.route` | The Fastify route template (`GET /chats/:id`) or the React Router pattern, never a URL |
+| `debug_meta.images[]` | `type: 'sourcemap'`, `debug_id` (a UUID) and `code_file`, rewritten exactly like the frames' `filename`: debug IDs are how Sentry pairs a frame with its source map (C3) |
+| `tags.route` | The Fastify route template (`GET /chats/:id`) or the React Router pattern, and only one that is in the source: a visited path has the same shape. Never a URL |
 | `tags.area` | A closed enum (`chats`, `orchestrations`, `flow`, `harnesses`, `terminal`, `mesh`, `updates`, `accounts`…) |
 | `tags.status` | HTTP status, when there is one |
 | `breadcrumbs[]` | At most 30: log lines from the ring buffer and navigations as route templates, each through the scrubber; `level`, `category` from an enum, `timestamp` |
-| `fingerprint` | Type + code + top in-app frame |
+| `fingerprint` | Type + code + top in-app frame, computed and never copied. In a web chunk the frame is the file without its hash, because hashes and minified names change in every build |
 
 Everything else (request, headers, cookies, extra, contexts not listed, modules, threads,
 attachments, `server_name`, `sdk.integrations` detail) is absent because nothing copies it. Spans
-follow the same rule: a transaction keeps its name (a route template), `op` from an allow-list
+follow the same rule: a transaction keeps its name (a route template), its trace and span ids, `op` from an allow-list
 (`http.server`, `ui.load`, `ui.navigation`, `task`), status and timings; span `data` and
 `description` are dropped.
 
 ### The message scrubber
 
-`scrubMessage(text)` is pure and shared by Node and the browser:
+The scrubber (`createScrubber`) is pure and shared by Node and the browser. It does not filter a text: it
+matches the text against the **templates** of Claudio's own messages and prints the template's wording
+(C1). Keeping known words instead leaves ordinary prompts readable, because prompts are made of
+ordinary words ([S4](#s4-the-vocabulary-lets-prompts-through-templates-do-not)).
 
-1. Cut to 300 characters.
-2. Replace structure: URLs → `<url>`; emails → `<email>`; IPv4/IPv6 → `<ip>`; paths (two or more
-   `/` or `\` segments, `~/…`) → `<path>`, except under Claudio's install directory, which becomes
-   `app:///…`; UUIDs and hex runs of 8 or more → `<id>`; numbers of 4 or more digits → `<n>`;
-   quoted text (`'…'`, `"…"`, `` `…` ``) → `<str>`; anything shaped like a secret (known prefixes,
-   base64/base64url runs of 20 or more) → `<secret>`; JSON fragments → `<json>`.
-3. Keep only known words: each remaining word stays if it is in the **vocabulary**, else it becomes
-   `<w>`. The vocabulary is generated at build time from the string literals in Claudio's own
-   source (public code), Node's error messages and a small English function-word list, and checked
-   in as `vocabulary.generated.ts` with a drift check in `ci-checks`, as the OpenAPI schemas have.
-   A user's repo called `acme-billing` never survives; `ENOENT: no such file or directory, open <path>`
-   does.
+1. Take the first line, at most 300 characters once scrubbed.
+2. Find the template with the most literal text that matches the whole line. Print its literal text and
+   treat what each hole holds the same way, to four levels, so an `ENOENT…` inside a message of ours
+   stays readable. A template needs two literal words, or three when it opens with a hole.
+3. Where nothing matches, replace structure: URLs → `<url>`; emails → `<email>`; IPv4/IPv6 → `<ip>`;
+   paths → `<path>`, except under Claudio's install directory, which becomes `app:///…`; UUIDs and hex
+   runs of 8 or more → `<id>`; numbers of 4 or more digits, spaced or not → `<n>`; quoted text → `<str>`
+   inside its quotes; anything shaped like a secret → `<secret>`; JSON fragments → `<json>`. **Every
+   remaining word becomes `<w>`.**
+
+What survives is text from public source, a placeholder, ASCII punctuation or a number of up to three
+digits. The cost is unknown wording: a third party's message is reduced to `<w>`, and its type, code and
+stack still locate it.
+
+The templates are the string and template literals in errors, log calls and `message`/`reason`/`detail`/
+`error` properties, with a hole for each `${…}`, plus Node's system errors and a short list for V8,
+`fetch`, SQLite and the module loader. `packages/telemetry/scripts/source-facts.mjs` collects them, with the
+error codes, error classes and routes, and `bundle.mjs` puts them in the bundle: the list is generated by the build
+and **not checked in**, because every reworded message would change it, so it needs no drift check. A run from source has an
+empty list and hides every word. The browser and the MCP server apply only step 3's structure and keep
+the words: their events go to the person's own server, which applies the templates before it stores or
+sends anything.
 
 The log ring buffer (the "warn/error lines around a failure") keeps the last 50 `warn` and `error`
 lines of the process in memory, already scrubbed, and attaches up to 30 to an error event as
@@ -202,12 +219,14 @@ breadcrumbs. Nothing is sent as a standalone log line, so Sentry Logs is not use
 
 ### Where the guard runs
 
-1. **In each process**, as the SDK's `beforeSend`, `beforeSendTransaction`, `beforeSendSpan`,
-   `beforeBreadcrumb`, `beforeSendLog` and `beforeSendMetric`: each returns the rebuilt item or
-   `null`. The SDK is also configured to collect nothing on its own: from JS SDK v11,
-   `sendDefaultPii` is gone and an **unset `dataCollection` collects everything** (user and IP,
-   cookies, headers, request and response bodies, query strings), so every init passes an explicit
-   `dataCollection` with all of it off, and a unit test asserts the options object.
+1. **In each process's transport** (C2): `rebuildEnvelope` rebuilds the envelope from its one event, so an
+   attachment on a scope, a log, a session or a span sent on its own never reaches the wire. A
+   `beforeSend` alone does not stop them: an attachment left although the event beside it had been
+   rebuilt (S1). The SDK's hooks (`beforeSend`, `beforeSendTransaction`, `beforeBreadcrumb`) still
+   run the rebuild, as the first of two passes. The SDK is also configured to collect nothing on its own:
+   from JS SDK v11, `sendDefaultPii` is gone and an **unset `dataCollection` collects everything** (user
+   and IP, cookies, headers, request and response bodies, query strings), so every init passes an
+   explicit `dataCollection` with all of it off, and a unit test asserts the options object.
 2. **At the server's one egress**, again: every envelope that arrives from the web, the MCP server or
    the desktop's spool is parsed and rebuilt with the same function before it is stored or sent. An
    old web bundle cached in a phone, or a bug in one process's hook, is caught here.
@@ -215,19 +234,20 @@ breadcrumbs. Nothing is sent as a standalone log line, so Sentry Logs is not use
    Scrubbing rules for `<home>`-like paths and token prefixes.
 
 A **canary corpus test** plants a home path, a user name, an email, an `sk-ant-` token, a repo name,
-a hostname, an IP, a prompt sentence and a chat title into every event shape (exception, rejection,
-log line, span, breadcrumb, nested `cause`) and asserts that none survives `toTelemetryEvent`, plus
-a property test with random strings around the canaries. It runs in `test-others`.
+a hostname, an IP, a prompt sentence and a chat title into every field of an error event and of a
+transaction, beside every object in them, and into the holes of every template, and asserts that
+none survives, plus a property test with random strings around the canaries. It runs in `test-others`.
 
 ## The end-state design
 
 ### One package
 
-A new package, `packages/telemetry` (`@claudio/telemetry`), depending only on `@claudio/shared`:
+A new package, `packages/telemetry` (`@claudio/telemetry`), depending on `@claudio/shared` at most:
 
 - `consent.ts` — resolves the level from the layers (below), `DO_NOT_TRACK` and CI;
 - `install-id.ts` — reads, creates and regenerates `<data>/telemetry.json`;
-- `event.ts`, `scrub.ts`, `vocabulary.generated.ts` — the allow-list (browser-safe);
+- `event.ts`, `envelope.ts`, `scrub.ts`, `frames.ts` — the allow-list (browser-safe);
+- `source-facts.ts` — empty in the source, replaced in a bundle by what `scripts/source-facts.mjs` collects;
 - `node.ts` — the Node adapter: lazy SDK init, the process-guard hook, the log ring buffer;
 - `browser.ts` — the browser adapter for `apps/web`;
 - subpath exports, so `apps/web` never pulls Node code.
@@ -311,11 +331,11 @@ and sent after sign-in, or lost; an unauthenticated tunnel would be an open rela
 
 | Process | SDK | How it reports |
 |---|---|---|
-| **API server** (`server.mjs`, `api.mjs`) | `@sentry/node` v11, initialised lazily with `defaultIntegrations: false`, an explicit list (inbound filters, linked errors, dedupe) and `dataCollection` all off; no bundler plugin instrumentation. Spike S1 compares it with `@sentry/core` and a small `fetch` transport (`@sentry/node-core/light` is deprecated and merging back into `@sentry/node`). | `installProcessGuards` (`packages/core/src/launcher/process-guards.ts`) also hands the error to telemetry, so Sentry never installs its own `uncaughtException` handler and never changes the process's "goes on" behaviour. A Fastify `onError` hook reports 5xx with the route template. Performance: a manual span per request in `onRequest`/`onResponse` named by `routeOptions.url`, sampled (`tracesSampleRate` 0.02). v11's auto-instrumentation is a build-time transform through `@sentry/bundler-plugins`; it is not used, because it would record SQL, URLs and outgoing calls that the allow-list drops anyway, and error capture does not need it. No request sessions (each request would count as one); `processSessionIntegration` only if crash-free rates prove useful. |
+| **API server** (`server.mjs`, `api.mjs`) | `@sentry/core` v11 with a small `fetch` transport (C4, [S1](#s1-sentrycore-11290-with-a-fetch-transport)), initialised lazily: a `ServerRuntimeClient` with a scope of its own and no global `init`, an explicit list of integrations (event filters, linked errors, dedupe), `dataCollection` all off, `traceLifecycle: 'static'`; no bundler plugin instrumentation. | `installProcessGuards` (`packages/core/src/launcher/process-guards.ts`) also hands the error to telemetry, so Sentry never installs its own `uncaughtException` handler and never changes the process's "goes on" behaviour. A Fastify `onError` hook reports 5xx with the route template. Performance: a manual span per request in `onRequest`/`onResponse` named by `routeOptions.url`, sampled (`tracesSampleRate` 0.02). v11's auto-instrumentation is a build-time transform through `@sentry/bundler-plugins`; it is not used, because it would record SQL, URLs and outgoing calls that the allow-list drops anyway, and error capture does not need it. No request sessions (each request would count as one); `processSessionIntegration` only if crash-free rates prove useful. |
 | **Web** (`apps/web`, also the Electron renderer and phones) | `@sentry/react` with `tunnel: '/api/telemetry/envelope'`, browser tracing at 0.02 with React Router route names, no Replay, no console capture, no fetch breadcrumbs. | A root `ErrorBoundary` and `WidgetBoundary` report; `window.onerror` and `unhandledrejection` through the SDK. Config from `GET /telemetry`. |
-| **Desktop shell** (Electron main) | `@sentry/node` in the main process, not `@sentry/electron`. | `render-process-gone` and `child-process-gone` (reason, exit code), the shell's own errors, and the server failing to start. `@sentry/electron` (v8, Electron 35+) is refused for now: its value is native minidumps, which are memory snapshots that can hold prompts and tokens; on Linux it does not catch native crashes of `child_process` children, which is how the server runs; its renderer half cannot serve the same web bundle on a phone; and it adds `LocalVariables` by default. |
-| **Desktop daemon** | `@sentry/node`, as the shell. | It sees the server's exits and backoff; it reports "server exited N times" with the exit code and the scrubbed last log lines. |
-| **MCP server** (`mcp.mjs`) | `@sentry/node` with `tunnel` pointed at `$CLAUDIO_API_URL/api/telemetry/envelope` and the bearer token; consent read from `GET /telemetry`. | Through the server, so it adds no egress. |
+| **Desktop shell** (Electron main) | `@sentry/core` in the main process, as the server, not `@sentry/electron`. | `render-process-gone` and `child-process-gone` (reason, exit code), the shell's own errors, and the server failing to start. `@sentry/electron` (v8, Electron 35+) is refused for now: its value is native minidumps, which are memory snapshots that can hold prompts and tokens; on Linux it does not catch native crashes of `child_process` children, which is how the server runs; its renderer half cannot serve the same web bundle on a phone; and it adds `LocalVariables` by default. |
+| **Desktop daemon** | `@sentry/core`, as the shell. | It sees the server's exits and backoff; it reports "server exited N times" with the exit code and the scrubbed last log lines. |
+| **MCP server** (`mcp.mjs`) | `@sentry/core` with its `fetch` transport pointed at `$CLAUDIO_API_URL/api/telemetry/envelope` and the bearer token; consent read from `GET /telemetry`. | Through the server, so it adds no egress. |
 | **terminal-host**, **guard**, **launcher**, **cli** | None. | The guard runs per tool call and must stay fast; the others are supervised: the server's host client and the launcher record an abnormal exit (code, signal, scrubbed stderr tail) and the server reports it. A launcher that rolls back a payload that failed to boot writes a marker the surviving server reports on its next start. |
 | **Mesh daemon** (Rust) | None in v1. | It is built `panic = "abort"`, stripped and size-optimised (`Cargo.toml`, `profile.dist`); the `sentry` crate would add an HTTP and TLS stack. Instead a panic hook writes one structured line (`claudio-mesh panic at <file>:<line>: <message>`, crate paths only) to stderr, and the supervisor (`packages/core/src/mesh/supervisor.ts`), which already reads stderr and exits, reports it. The `sentry` crate with `sentry-cli debug-files upload` stays a later option if panics need native stacks. |
 
@@ -394,7 +414,8 @@ B's consent, tagged only `forwarded: true`. Telemetry never travels over the mes
   at a fake ingest it serves on loopback, triggers a test error, and asserts that one envelope
   arrives, rebuilt (no hostname, no path outside the install). That loads the lazy SDK import from
   the shipped bundle, which is exactly the 0.24.0 failure mode ([[decisions/test-the-bundle.md]]).
-  Everywhere else `CI` turns telemetry off, so no test or e2e run sends anything.
+  Everywhere else `CI` turns telemetry off, so no test or e2e run sends anything. The smoke
+  itself runs in CI, so it starts the server without the CI variables (`ciVariable` names them).
 
 ### "What we send"
 
@@ -433,7 +454,7 @@ Following [[design-system.md]] and the `claudio-ui` skill; built and reviewed wi
 
 | Risk | Mitigation |
 |---|---|
-| A leak of a prompt, path or token through an event | Rebuild by allow-list, scrubber with vocabulary, re-scrub at the egress, Sentry scrubbing, canary corpus test; no minidumps, no request data, no local variables. |
+| A leak of a prompt, path or token through an event | Rebuild by allow-list in the transport, scrubber that prints only Claudio's own templates, re-scrub at the egress, Sentry scrubbing, canary corpus test; no minidumps, no request data, no local variables. |
 | Usage on by default challenged under ePrivacy, or a community backlash (Go, Audacity) | Usage opt-in (Q1), one daily aggregate without id, public `docs/telemetry.md`, in-app ledger. |
 | The SDK does not load from the bundle (0.24.0 again, in the very tool meant to catch it) | Lazy import exercised by the bundle smoke against a fake ingest; S1 before anything else. |
 | Sentry's handlers change process behaviour (exit on uncaught exception) | `defaultIntegrations: false`; errors reach Sentry through `installProcessGuards`. |
@@ -467,7 +488,8 @@ Following [[design-system.md]] and the `claudio-ui` skill; built and reviewed wi
 Run on Linux x64 with Node 24.22.1 and the desktop's Electron 45.2.3. Nothing was sent to Sentry: a
 fake ingest on loopback received the events. The spike code is not in the repository.
 
-**The plan's design needs four changes.** They are proposals; the sections above are unchanged.
+**The plan's design needed four changes.** The owner approved all four on 2026-12-23, and the sections
+above state them.
 
 | # | Change | Why |
 |---|---|---|
@@ -595,11 +617,11 @@ three digits. A template needs two literal words, so no single common word becom
 | # | Task | Depends on | Model |
 |---|---|---|---|
 | t0 | Spikes S1–S4, results appended to this plan | — | opus |
-| t1 | `packages/telemetry`: consent resolver (layers, `DO_NOT_TRACK`, CI, no DSN), install id, `toTelemetryEvent`, `scrubMessage`, vocabulary generator and its drift check, canary and property tests | t0 | opus |
+| t1 | `packages/telemetry`: consent resolver (layers, `DO_NOT_TRACK`, CI, no DSN), install id, `toTelemetryEvent`, `rebuildEnvelope`, the scrubber, the template generator in the bundle step, canary and property tests. **Built** | t0 | opus |
 | t2 | Contract and storage: shared types, `AppSettingValues` and `APP_SETTING_ENV`, routes with OpenAPI summaries and tags, `docs/rest-api.md` rows, schema regeneration, migration for `telemetry_outbox` and `usage_counts`, forward gateway refusal | t1 | sonnet |
 | t3 | Server: lazy init, `installProcessGuards` hook, Fastify `onError` and route spans, log ring buffer, the tunnel, the outbox sender with claims, caps and backoff, held-until-notice, abnormal-exit reports from terminal-host, launcher and mesh supervisor, headless log banner | t2 | opus |
 | t4 | Web: `@sentry/react` from `GET /telemetry`, root `ErrorBoundary` and `WidgetBoundary`, route-named navigation spans, usage counter calls | t2 | sonnet |
-| t5 | Desktop shell and daemon: Node SDK, process-gone and failed-start reports, spool through the server | t3 | sonnet |
+| t5 | Desktop shell and daemon: `@sentry/core`, process-gone and failed-start reports, spool through the server | t3 | sonnet |
 | t6 | MCP server through the tunnel | t3 | haiku |
 | t7 | Mesh daemon panic hook (Rust) and the supervisor's report | t3 | sonnet |
 | t8 | Release wiring: DSN variables and `define`, inject, upload and delete maps in `desktop.yml`, `image.yml` and `server-bundle.yml`, release new and finalize in `release.yml`, the bundle smoke's fake-ingest check | t3, t4 | sonnet |

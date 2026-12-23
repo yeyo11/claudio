@@ -14,6 +14,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, r
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFactsPlugin } from '../../../packages/telemetry/scripts/source-facts.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -47,7 +48,8 @@ await build({
     cli: `${root}src/cli/main.ts`,
   },
   external: ['node-pty'],
-  plugins: [inlineQuickjsWasm],
+  // The wording error reports are checked against (packages/telemetry), read from the source being bundled
+  plugins: [inlineQuickjsWasm, sourceFactsPlugin()],
   outdir: `${root}dist`,
   outExtension: { '.js': '.mjs' },
   bundle: true,

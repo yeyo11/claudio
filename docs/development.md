@@ -214,6 +214,8 @@ packages/shared   Types and the message normalizer shared by every package (the 
 packages/core     CLI communication: detection, auth, chat manager, transcript store,
                   orchestrator, rotation between accounts, config managers, the SQLite store
 packages/accounts @claudio/accounts: the Claude accounts, their usage and the claudio-accounts CLI
+packages/telemetry @claudio/telemetry: consent, the installation id and the allow-list every error
+                  report is rebuilt from
 packages/mcp      Claudio's own MCP server, which the assistant and confined chats reach it through
 packages/ui       @claudio/ui: tokens, controls, dialogs, toasts, icons, illustrations, Markdown
 packages/chat-ui  @claudio/chat-ui: the transcript, the composer, permission prompts, chat hooks

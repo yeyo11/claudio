@@ -52,6 +52,11 @@
         },
         {
           "type": "json",
+          "path": "packages/telemetry/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "packages/ui/package.json",
           "jsonpath": "$.version"
         },

@@ -1,0 +1,24 @@
+{
+  "name": "@claudio/telemetry",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./install-id": "./src/install-id.ts",
+    "./source-facts": "./src/source-facts.ts",
+    "./bundle-plugin": {
+      "types": "./scripts/source-facts.d.mts",
+      "default": "./scripts/source-facts.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node ../../scripts/test-tmp.mjs tsx --test --test-timeout=240000 test/*.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "espree": "^11.2.0",
+    "tsx": "^4.23.15"
+  }
+}
