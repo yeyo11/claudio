@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-22T14:00:00Z
+updated_at: 2026-12-23T18:00:00Z
 tags:
     - design-system
     - web
@@ -3527,6 +3527,68 @@ Variants the app drew where the reference had no class, mirrored in §19 of
   never sends: Answer does. The header counts skipped questions apart ("1 of 2 answered · 1 skipped"). A skipped question's tab shows the skip icon (muted) and the word "skipped" to a screen
   reader, and the question line adds "· skipped"; no status colour, since a skip is neither done nor a
   failure.
+
+### Harnesses: the project's tab and the apply review
+
+> **Landed** with C2 of [plans/harnesses.md](plans/harnesses.md) (2026-12-23), from the approved
+> references `DesktopHarness`, `DesktopHarnessReview` and their `Mobile` twins. The library, its detail
+> and the starter in the wizard are C3 and C4's. The classes are in the "Harnesses" block of
+> `claudio-ds.css` and in `apps/web/src/styles/harness.css`, with the same names.
+
+**The Harness tab** (`?view=harness`, `pages/home/harness/ProjectHarness.tsx`) exists for a project that
+is a git repository, between Recursos and Worktrees, with no module behind it. Its header has no
+actions (the tab only reads: every action leads to the review), and its count is the updates waiting,
+drawn in **idle** like Memoria's proposals, with the words in the tooltip and the accessible name.
+
+- **The tree.** `.h-tree` holds one `.h-node` per target: the repository's root, then each workspace
+  package by path, each with a twist (`.h-twist`), its path in mono, the package name and what
+  detection found there. A target starts open when something there needs a look (a harness not up to
+  date, or one that fits) and folded to one line (`.h-sum`: the first harness and its state) when not.
+  Under it `.h-kids` hangs a 1 px guide, and holds `.h-app` rows (a harness applied), `.h-rec` rows
+  (dashed: a harness that fits and is not applied, with the facts that matched) or a quiet "Sin arnés".
+- **A row's state is a badge with its word**, never a colour alone: **ok** up to date, **idle** an update
+  waits for the person (`CircleArrowUp`, "1.5.0 disponible"), **warn** local changes, **bad** revoked.
+  A row of an update waiting is selected (`.sel`, the selected fill and mark) and open: the versions,
+  when it was published and since when it is offered. Local changes open from "Ver cambios" and say
+  that the team's edit stays and the next update merges it.
+- **What a row says in mono** is only literal: the harness id, the path, the package name. The library
+  is "pública · revisado" or "privada"; there is no "applied on" date because the lock keeps none.
+- **Beside the tree** (`.h-aside`, plain sections, no cards): the libraries with public or private, and
+  the record, `harnessed.lock.json`.
+- **A phone** is MobileHarness's flat list, from the same markup: below 620 px (its own box's width, a
+  container query) the page's header says "tienda · 4 arneses · 1 actualización" with "+" leading to the
+  library, each target is a plain heading, every target is open, each harness is a card with its action
+  full width inside it (44 px) and its offer or changes under a hairline, and the aside is left out.
+
+**The review** (`/projects/:id/harnesses/review`, `HarnessReview.tsx`) is a page of its own in three steps
+(`.h-steps`: a 3 px bar over each label, the done ones in `--fg-3`, the current one in `--fg`; the step is
+in the address, `?step=`). It reuses the changes review's frame (`.changes-review`: header, map, pane), so
+the diff is `DiffView` in Reading with what was removed folded in the pill on the rail.
+
+1. **What changes.** The files by directory with a status letter, a mode badge (`.h-mode`, dashed: whole
+   file, section, extends, first time only, keys) and the counts; a bolt marks a file that runs. The
+   note under a file's head says what its mode means *for this file*. What the plan cannot decide alone
+   (`.h-answers`) comes first: a **conflict** has *Keep mine / Take the harness's / Edit* (a group of
+   buttons, one pressed; Edit opens the merged text), a file **already there** has *Keep mine /
+   Replace / Adopt* with its default pressed. Each answer plans again, and an answered row stays where
+   it is with its answer pressed (a row that moved would shift the page under the next tap); pressing
+   another answer changes it.
+2. **What runs and what it touches.** One `.x-item` per executable thing of the plan, grouped by where it
+   acts (`.x-group`: on your machine and in chats, in CI, dependencies and package.json scripts), with
+   the exact text (`.x-cmd`, wrapped, never cut), why the harness says it is there (`.x-why`), its hash
+   and a **Switch of its own** (`.x-accept`). **Nothing is preselected and there is no "accept all"**; the
+   two words of the switch share one cell, so it never moves. What the lock already holds at this hash is
+   listed without a question. Consent is an answer to one hash: if the plan moves, the item asks again.
+3. **Branch and confirm.** The branch Claudio will create and the commit's first line as literals, what goes
+   into the branch, what still waits, and **Create branch**, the one gradient on the screen. It is off
+   while a conflict or a step that cannot be written is open, and while an item that runs is not accepted:
+   the engine cannot yet leave a refused item out (docs/harnesses.md, "Departures from the plan"), so
+   "what you don't accept is not written" waits for it, and the screen says what is still needed instead.
+   When the branch exists the page says so, with its commit and what the scripts did.
+
+The branch name and the commit message are shown, not edited: Claudio takes a free name when it creates
+the branch. The mockup's "Open pull request" and "Merge into main…" are not there yet: no route opens a
+change request for a branch that is not a task's.
 
 ### The skew notice and the LAN card's fingerprint
 

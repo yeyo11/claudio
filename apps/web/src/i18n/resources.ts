@@ -12,6 +12,7 @@ import enConfig from './locales/en/config.json';
 import enConnectors from './locales/en/connectors.json';
 import enDecisions from './locales/en/decisions.json';
 import enDocuments from './locales/en/documents.json';
+import enHarness from './locales/en/harness.json';
 import enHome from './locales/en/home.json';
 import enObserve from './locales/en/observe.json';
 import enOrchestration from './locales/en/orchestration.json';
@@ -53,6 +54,7 @@ import esConfig from './locales/es/config.json';
 import esConnectors from './locales/es/connectors.json';
 import esDecisions from './locales/es/decisions.json';
 import esDocuments from './locales/es/documents.json';
+import esHarness from './locales/es/harness.json';
 import esHome from './locales/es/home.json';
 import esObserve from './locales/es/observe.json';
 import esOrchestration from './locales/es/orchestration.json';
@@ -95,6 +97,7 @@ export const en = {
   work: enWork,
   ...chatUiEn,
   chats: enChats,
+  harness: enHarness,
   home: enHome,
   projects: enProjects,
   providers: enProviders,
@@ -147,6 +150,7 @@ export const es = {
   work: esWork,
   ...chatUiEs,
   chats: esChats,
+  harness: esHarness,
   home: esHome,
   projects: esProjects,
   providers: esProviders,

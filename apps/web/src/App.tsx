@@ -91,6 +91,7 @@ const NewProject = lazyPage(() => import('./pages/projects/NewProject').then((m)
 const JoinSharedProject = lazyPage(() => import('./pages/sharing/JoinPage').then((m) => m.JoinPage));
 const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry').then((m) => m.ClaudioAssistant));
 const AssistantPage = lazyPage(() => import('./pages/assistant/Assistant').then((m) => m.AssistantPage));
+const HarnessReviewPage = lazyPage(() => import('./pages/home/harness/HarnessReview').then((m) => m.HarnessReviewPage));
 const TasksBoard = lazyPage(() => import('./pages/tasks/Board').then((m) => m.Board));
 const Milestones = lazyPage(() => import('./pages/tasks/Milestones').then((m) => m.Milestones));
 const ForYou = lazyPage(() => import('./pages/tasks/ForYou').then((m) => m.ForYou));
@@ -492,6 +493,7 @@ function Shell() {
               <Route path="/projects/new" element={<NewProject />} />
               <Route path="/projects/join" element={<JoinSharedProject />} />
               <Route path="/projects/:id/assistant" element={<AssistantPage />} />
+              <Route path="/projects/:id/harnesses/review" element={<HarnessReviewPage />} />
               <Route path="/tasks" element={<TasksBoard />} />
               <Route path="/tasks/milestones" element={<Milestones />} />
               <Route path="/tasks/for-you" element={<ForYou />} />

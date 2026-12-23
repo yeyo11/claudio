@@ -90,6 +90,7 @@ mistake even though their own rows already gave them a Spanish word.
   `.claude/workflows/` directory a user can open in Files; "flujo" was the alternative and was
   rejected because it reads as generic process flow, not this specific saved-script feature |
 | host | el host, los hosts: "Hosts permitidos". The literal names of `CLAUDIO_ALLOWED_HOSTS` and the `Host` header; "anfitrión" reads as a person |
+| harness (a versioned setup a repository is given) | el arnés, los arneses: the Arneses tab, "Aplicar un arnés"; the name the design round chose (docs/plans/harnesses.md). Its parts keep their own words: hook, skill, check, CI. A harness applied to a path is "aplicado"; what the team changed since is "cambios locales"; the library is "la biblioteca" |
 
 ## The `run` decision
 

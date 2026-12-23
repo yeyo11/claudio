@@ -32,6 +32,8 @@ export const PHONE_HEADER_ROUTES: readonly PhoneHeaderRoute[] = [
   { path: /^\/projects\/new\/?$/, phoneHeader: 'page' },
   // The project assistant (MobileAsistente)
   { path: /^\/projects\/[^/]+\/assistant\/?$/, phoneHeader: 'page' },
+  // The apply review of a harness (MobileHarnessReview): its own header with the three steps under it
+  { path: /^\/projects\/[^/]+\/harnesses\/review\/?$/, phoneHeader: 'page' },
   // The Claudio assistant's entry (MobileAsistenteClaudio); its chat is the chat page and keeps the chat's header
   { path: /^\/assistant\/?$/, phoneHeader: 'page' },
   // Tasks, the board and the list reached from Más, and a new task (MobileTablero, MobileNuevaTarea)

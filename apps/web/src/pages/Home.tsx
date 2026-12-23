@@ -1,5 +1,5 @@
 import type { Project } from '@claudio/shared';
-import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, Hash, LayoutDashboard, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
+import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, Hash, LayoutDashboard, Layers, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
 import { ALL_PROJECTS_LAYOUT } from '@claudio/shared';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useDocuments, useOpenTaskCount, useTeam } from '../api';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Skeleton, TabPanel, Tabs, usePageTitle, useTabGroup } from '@claudio/ui/components/ui';
+import { useProjectHarnesses } from '../lib/api/harnesses';
 import { isEnrolled, useMeshStatus } from '../lib/api/me';
 import { useChannelUnread, useSharedProject } from '../lib/api/sharing';
 import { DirtyProvider, useDirtyKeys, useLeaveGuard } from '../lib/dirty';
@@ -20,6 +21,7 @@ import { useHomeLayout } from './dashboard/useHomeLayout';
 import { usePendingProposalCount } from './home/memory/Proposals';
 import { ProjectRepoint } from './home/ProjectRepoint';
 import { PhoneAssistantRow, PhoneHead, PhoneViewHead, ProjectHead } from './home/ProjectHead';
+import { updatesWaiting } from './home/harness/model';
 import { useProjectResourceCount } from './home/resources/data';
 import { asProjectView, legacyTabRedirect, projectViews, type ProjectViewId } from './dashboard/views';
 
@@ -27,6 +29,7 @@ import { asProjectView, legacyTabRedirect, projectViews, type ProjectViewId } fr
 const ProjectSettings = lazy(() => import('./home/ProjectSettings').then((m) => ({ default: m.ProjectSettings })));
 const ProjectMemory = lazy(() => import('./home/ProjectMemory').then((m) => ({ default: m.ProjectMemory })));
 const ProjectResources = lazy(() => import('./home/ProjectResources').then((m) => ({ default: m.ProjectResources })));
+const ProjectHarness = lazy(() => import('./home/harness/ProjectHarness').then((m) => ({ default: m.ProjectHarness })));
 const ProjectDocuments = lazy(() => import('./documents/Documents').then((m) => ({ default: m.ProjectDocuments })));
 const ProjectWorktrees = lazy(() => import('./home/ProjectWorktrees').then((m) => ({ default: m.ProjectWorktrees })));
 // The Tasks board itself: it reads the selected project, which on this page is the one shown
@@ -46,6 +49,7 @@ const TAB_ICON: Record<TabId, LucideIcon> = {
   documents: FileText,
   memory: BookText,
   resources: Package,
+  harness: Layers,
   worktrees: GitFork,
   settings: SlidersHorizontal,
 };
@@ -76,6 +80,8 @@ function useTabCounts(project: Project, shared: boolean): Partial<Record<TabId, 
   const documents = useDocuments(project.modules.includes('documents') ? project.id : null).data?.fileCount;
   const proposals = usePendingProposalCount(project.id, project.modules.includes('memory'));
   const resources = useProjectResourceCount(project);
+  // The tab's figure is the updates waiting for the person; it reads what the tab itself reads
+  const harnessUpdates = updatesWaiting(useProjectHarnesses(project.id, project.repo !== null).data);
   return {
     board: open || undefined,
     channel: unread || undefined,
@@ -83,20 +89,26 @@ function useTabCounts(project: Project, shared: boolean): Partial<Record<TabId, 
     documents: documents || undefined,
     memory: proposals || undefined,
     resources: resources || undefined,
+    harness: harnessUpdates || undefined,
     worktrees: project.worktrees.filter((w) => !w.main).length || undefined,
   };
 }
 
 /** Tabs that are a form with their own primary (Save, Create): the header leaves its actions out there. */
-const FORM_TABS: ReadonlySet<TabId> = new Set(['settings', 'resources']);
+const FORM_TABS: ReadonlySet<TabId> = new Set(['settings', 'resources', 'harness']);
 
 /** Tabs whose figure waits for the person: drawn in idle, and said in words to a screen reader. */
-const IDLE_COUNT: ReadonlySet<TabId> = new Set(['memory', 'channel']);
+const IDLE_COUNT: ReadonlySet<TabId> = new Set(['memory', 'channel', 'harness']);
 
 function TabCount({ id, count }: { id: TabId; count: number }) {
-  const { t } = useTranslation(['home', 'channel']);
+  const { t } = useTranslation(['home', 'channel', 'harness']);
   if (!IDLE_COUNT.has(id)) return <span className="count">{formatNumber(count)}</span>;
-  const label = id === 'channel' ? t('channel:unreadTab', { count, n: formatNumber(count) }) : t('memoryTab.proposals.waiting', { count, n: formatNumber(count) });
+  const label =
+    id === 'channel'
+      ? t('channel:unreadTab', { count, n: formatNumber(count) })
+      : id === 'harness'
+        ? t('harness:tab.updates', { count, n: formatNumber(count) })
+        : t('memoryTab.proposals.waiting', { count, n: formatNumber(count) });
   return (
     <span className="count count-idle" title={label} aria-label={label}>
       {formatNumber(count)}
@@ -171,6 +183,7 @@ function TabBody({ project, tab }: { project: Project; tab: ProjectViewId }) {
       {tab === 'memory' && <ProjectMemory project={project} />}
       {tab === 'documents' && <ProjectDocuments project={project} />}
       {tab === 'resources' && <ProjectResources project={project} />}
+      {tab === 'harness' && <ProjectHarness project={project} />}
       {tab === 'worktrees' && <ProjectWorktrees project={project} />}
     </Suspense>
   );
@@ -194,7 +207,7 @@ function ProjectPage({ project }: { project: Project }) {
   const shared = useSharedProject(project.id, enrolled);
   const counts = useTabCounts(project, Boolean(shared));
   const [editing, setEditing] = useState(false);
-  const views = projectViews(project.modules, Boolean(shared));
+  const views = projectViews(project.modules, Boolean(shared), project.repo !== null);
   const asked = asProjectView(params.get('view'));
   const view = asked && views.includes(asked) ? asked : null;
   // Whether the project is shared is known once the mesh answered and, enrolled, once its list did
