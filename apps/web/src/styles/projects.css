@@ -836,7 +836,8 @@
 /* A git one has eleven (Arneses), which need about 100 px more: measured in Spanish with a two-digit
    count on every tab that has one, 1327 px with icons and the wide gap, 1227 with the narrow one,
    1007 without icons, 943 in the small size. Each step comes where the one before stops fitting, so
-   a project with fewer tabs keeps its icons and its size */
+   a project with fewer tabs keeps its icons and its size. Ten tabs with every count need 1124 px with
+   icons and the narrow gap, past a 1440 px window's 1118: their icons go at the same width */
 @container project-tabs (max-width: 1340px) {
   .project-tabs .tabs:has(> .tab:nth-child(11)) {
     gap: 12px;
@@ -844,7 +845,7 @@
 }
 
 @container project-tabs (max-width: 1240px) {
-  .project-tabs .tabs:has(> .tab:nth-child(11)) .tab svg {
+  .project-tabs .tabs:has(> .tab:nth-child(10)) .tab svg {
     display: none;
   }
 }

@@ -2748,11 +2748,11 @@ Decided in the channel's design round (C1–C5 in
   sends. It holds the bottom of the screen however few messages there are (the stream takes what is left,
   and its messages end just above), on the stream and on a phone's thread. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
   line saying why there is no box.
-- **The project's tabs** (`.project-tabs`): with ten of them (a shared project with every module on), the
-  strip closes its gap to 12 px below 1240 px of its own width and drops its icons below 1100 px. With
-  eleven (a shared git project, Arneses included) each step comes earlier, where the one before stops
-  fitting in Spanish with a two-digit count on every tab: the gap below 1340 px, the icons below 1240 px,
-  and below 1040 px the words at `--fs-small`, as every other tab strip, with a 10 px gap. So every tab
+- **The project's tabs** (`.project-tabs`): the strip closes its gap to 12 px below 1240 px of its own
+  width and drops its icons below 1100 px. With ten tabs or more the icons go below 1240 px. With eleven
+  (a shared git project, Arneses included) each step comes earlier, where the one before stops fitting
+  in Spanish with a two-digit count on every tab: the gap below 1340 px, the icons below 1240 px, and
+  below 1040 px the words at `--fs-small`, as every other tab strip, with a 10 px gap. So every tab
   and its count show in a desktop window from about 1270 px up (1280, 1440, 1536, 1600…); nothing hides
   behind a menu, a narrower window scrolls the strip, and a phone has the tab cells instead.
 - **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
