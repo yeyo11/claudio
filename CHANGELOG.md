@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.24.0](https://github.com/yeyo11/claudio/compare/v0.23.1...v0.24.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* drop the API reference page and its links from the app ([#334](https://github.com/yeyo11/claudio/issues/334))
+
+### Features
+
+* a channel for each shared project ([#339](https://github.com/yeyo11/claudio/issues/339)) ([1aae5b6](https://github.com/yeyo11/claudio/commit/1aae5b6128e60a687117a8c4a4d2f49e170e29bd))
+* drop the API reference page and its links from the app ([#334](https://github.com/yeyo11/claudio/issues/334)) ([3bef4b7](https://github.com/yeyo11/claudio/commit/3bef4b78eb6ff42e5a4b0ea8b196c3b434750fa4))
+* harnesses for projects, from the harnessed engine and its library ([#347](https://github.com/yeyo11/claudio/issues/347)) ([68afc57](https://github.com/yeyo11/claudio/commit/68afc577398452dc1a4dddb38804fde828a8629d))
+* show the images and PDFs a tool gives back in the chat ([#338](https://github.com/yeyo11/claudio/issues/338)) ([29b3331](https://github.com/yeyo11/claudio/commit/29b33319c0019bec1b668056b1cb03f6d696497e))
+* the agent's work as illustrated steps on a timeline ([#345](https://github.com/yeyo11/claudio/issues/345)) ([f6d1fc5](https://github.com/yeyo11/claudio/commit/f6d1fc50f15bd427d367d4cbdf465c5e8093d593))
+
+
+### Bug fixes
+
+* **core:** a .claude folder that is a file no longer fails the Team, Resources and Memory tabs ([#342](https://github.com/yeyo11/claudio/issues/342)) ([0837446](https://github.com/yeyo11/claudio/commit/08374464a92ebadeeb97089a520f0d1bf8c7c6ce))
+* **core:** record each field of a shared item's read as its own writer ([#344](https://github.com/yeyo11/claudio/issues/344)) ([8dbef80](https://github.com/yeyo11/claudio/commit/8dbef801e2c1885eb38f653c96b4688be62e9051))
+* **mesh:** never block the daemon on disk under a lock, and restart one that stops answering ([#343](https://github.com/yeyo11/claudio/issues/343)) ([845e9d1](https://github.com/yeyo11/claudio/commit/845e9d1f1454632d9e6c67b209a20aa371175351))
+
+
+### Documentation
+
+* **plans:** close the people and projects plan, and the channel's ([#340](https://github.com/yeyo11/claudio/issues/340)) ([33b22e5](https://github.com/yeyo11/claudio/commit/33b22e58bb9bf3f082f9c819d23e6b6639ee5aa5))
+
 ## [0.23.1](https://github.com/yeyo11/claudio/compare/v0.23.0...v0.23.1) (2026-12-21)
 
 
