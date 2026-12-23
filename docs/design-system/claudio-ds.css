@@ -3804,7 +3804,7 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
     min-height: calc(4 * var(--lh-small));
   }
   .wizard-starter-review .x-cons {
-    min-height: calc(2 * var(--lh-small));
+    min-height: calc(3 * var(--lh-small));
   }
 }
 
