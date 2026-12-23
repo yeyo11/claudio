@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-23T20:00:00Z
+updated_at: 2026-12-23T23:30:00Z
 tags:
     - design-system
     - web
@@ -3576,15 +3576,24 @@ the diff is `DiffView` in Reading with what was removed folded in the pill on th
 2. **What runs and what it touches.** One `.x-item` per executable thing of the plan, grouped by where it
    acts (`.x-group`: on your machine and in chats, in CI, dependencies and package.json scripts), with
    the exact text (`.x-cmd`, wrapped, never cut), why the harness says it is there (`.x-why`), its hash
-   and a **Switch of its own** (`.x-accept`). **Nothing is preselected and there is no "accept all"**; the
-   two words of the switch share one cell, so it never moves. What the lock already holds at this hash is
-   listed without a question. Consent is an answer to one hash: if the plan moves, the item asks again.
+   and **two answers of its own**, *Accept* and *Leave out* (the review's answer buttons, `.h-choices`,
+   as the conflicts have). **Neither is pressed beforehand and there is no "accept all"**: silence is
+   never consent, nor a decline. Leaving an item out plans again without it; the item stays in its
+   place, quieter (`.x-item.is-declined`), with what leaves with it under its text (`.x-with`: the script
+   only a declined hook runs, the hook entry that runs a declined script). What the lock already holds
+   at this hash is listed without a question, and what was left out before at the same text is listed
+   as "left out before" without one. Consent is an answer to one hash: if the plan moves, the item asks
+   again. (The starter's review in the New project wizard keeps the switch: it can only accept.)
 3. **Branch and confirm.** The branch Claudio will create and the commit's first line as literals, what goes
-   into the branch, what still waits, and **Create branch**, the one gradient on the screen. It is off
-   while a conflict or a step that cannot be written is open, and while an item that runs is not accepted:
-   the engine cannot yet leave a refused item out (docs/harnesses.md, "Departures from the plan"), so
-   "what you don't accept is not written" waits for it, and the screen says what is still needed instead.
-   When the branch exists the page says so, with its commit and what the scripts did.
+   into the branch, **what is left out** (`.h-left-out`: each declined item with what goes with it,
+   made again with every answer), what still waits for an answer, and **Create branch**, the one
+   gradient on the screen. It is off while a conflict or a step that cannot be written is open, while an
+   item that runs has no answer, and while the plan is being made again with the latest one. When the
+   branch exists the page says so, with its commit and what the scripts did.
+
+In the Harness tab a declined item is never a local change: the row's facts say how many were left out
+(`.h-declined-count`) and its detail lists them (`.h-declined`), each with what went with it
+(`.h-declined-with`).
 
 The branch name and the commit message are shown, not edited: Claudio takes a free name when it creates
 the branch. The mockup's "Open pull request" and "Merge into main…" are not there yet: no route opens a

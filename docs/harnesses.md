@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T12:00:00Z
-updated_at: 2026-12-23T22:00:00Z
+updated_at: 2026-12-23T23:30:00Z
 tags:
     - harnesses
     - harnessed
@@ -22,7 +22,8 @@ new-project wizard and measuring.
 ## The dependency
 
 Until the engine is published on npm, `packages/core` depends on it as a git dependency pinned to
-a commit (`github:yeyo11/harnessed#e2807b1…`). That commit's `prepare` script builds `dist/` on
+a commit (`github:yeyo11/harnessed#5d442e4…`, the one that lets a person decline an item). Its
+`prepare` script builds `dist/` on
 install, which pnpm runs only for a package it is allowed to build: `@yeyo11/harnessed` is listed in
 `onlyBuiltDependencies` of `pnpm-workspace.yaml`. After `pnpm install` the package's types are
 there and `pnpm --filter @claudio/core exec harnessed --help` runs its CLI.
@@ -40,7 +41,7 @@ pinned to an exact version, and the `onlyBuiltDependencies` entry goes.
 | `harnessed.ts` | The adapter over `@yeyo11/harnessed`, imported on first use, so Core starts even if it cannot load (503 `engine-unavailable`, tried again on the next request) |
 | `service.ts` | `HarnessService` (`core.harnesses`): libraries, catalogue, a project's overview, plan, execute, new from a starter |
 | `libraries.ts` | `harness-libraries.json` in the data dir: the configured libraries, a settings-shaped document |
-| `consents.ts` | The `harness_consents` rows: who accepted or refused which item hash, for which plan, when |
+| `consents.ts` | The `harness_consents` rows: who accepted or declined which item hash, for which plan, when |
 | `git.ts` | The worktrees, diffs and commits, with the repository's hooks, fsmonitor and diff drivers off |
 | `requests.ts` | The checks of every request body |
 
@@ -54,11 +55,15 @@ commit are Claudio's.
    `<data>/harness-lanes/`, the engine's plan computed there, the worktree removed. Each file's
    unified diff is computed with `git diff --no-index` over the two sides, so a directory that is not
    a repository yet (a starter's) diffs the same. The plan is held in memory for an hour, keyed by
-   project and `planHash`, with the `HEAD` it was made at.
+   project and `planHash`, with the `HEAD` it was made at and the ids the person declined.
+   A request with `declined` ids is planned by the engine without them (below), so the plan the
+   person reads, its files, its items and its hash, is what will be written.
 2. **Execute** (`POST /projects/:id/harnesses/execute`) refuses, before anything is written: an
-   unknown or expired plan (`plan-unknown`), a `HEAD` that moved or other answers (`plan-changed`),
-   an executable item not accepted at the hash shown (`consent-missing`), another operation writing
-   in the project (`busy`). The consents are recorded as rows first, whatever happens next.
+   unknown or expired plan (`plan-unknown`), a `HEAD` that moved, other answers or other declined
+   ids (`plan-changed`), an item both accepted and declined (`invalid`), an executable item neither
+   accepted at the hash shown nor declined (`consent-missing`: silence is never consent), another
+   operation writing in the project (`busy`). The consents are recorded as rows first, whatever
+   happens next; a declined item is a row with `accepted = 0`.
 3. A worktree of `HEAD` on a new branch `harnessed/<op>-<name>-<short sha>` (a free name) is made;
    the engine plans again there, refuses if its hash is not the one shown (`plan-changed`), checks
    the consent against what it is about to write, writes and runs the consented scripts. Claudio
@@ -68,6 +73,39 @@ commit are Claudio's.
    failure deletes the branch.
 
 The person then merges the branch or opens a change request through the project's code host.
+
+### Declined items
+
+Each executable item gets one of two answers in the review, accept or leave out, and neither is given
+beforehand. The engine (since `5d442e4`) takes the declined ids as `PlanOptions.declined` and
+`Consent.declined`, and plans in rounds: what a declined item writes is left out of the claims, with
+what only exists for it (a declined hook takes the script only it runs, `only-for`; a declined
+script takes the hook entry that runs it), until the plan holds no declined item. The lock records
+each decline with the hash of what was declined (`declined: [{ id, hash, onlyFor? }]`), so `status`
+never reports it as drift and an update leaves it out again without asking
+(`declined-earlier`) until its content changes.
+
+What Claudio adds:
+
+- **The contract.** `HarnessPlanRequest.declined` and `HarnessExecuteRequest.declined` carry the ids;
+  `HarnessPlan.declined` lists what is left out, each with its `reason` (`declined`,
+  `declined-earlier`, `only-for`, `with`) and the item it went `because` of; `HarnessApplication.declined`
+  is the lock's record, for the Harness tab.
+- **What a declined script takes with it.** The engine names the script a declined hook takes
+  (`only-for`) but not the hook entry a declined script takes. When there are declines, the service
+  also plans without any (read only, in the same worktree) and lists what that plan holds and the
+  declined one does not as `with`, tied to the declined script its text names (or to the one declined
+  item, when there is only one). `leftOutWith()` in `service.ts`.
+- **The review.** Answering "leave out" plans again with the id; step 1 shows the files that will be
+  written, step 2 keeps the declined item in its place with its answer and what leaves with it, step 3
+  lists what is left out per declined item. Create branch waits while the plan is being made again,
+  and while any item has no answer.
+- **The tab.** A declined item is not a local change: the row says how many were left out and its
+  detail lists them, each with what went with it.
+
+A starter's review in the New project wizard still asks for every item to be accepted: its plan is
+made by `createProject` over what `create` wrote, and planning it again with declined ids would need
+a route of its own.
 
 ### A project from a starter
 
@@ -94,11 +132,13 @@ The person then merges the branch or opens a change request through the project'
 
 ## Departures from the plan
 
-- **A refused item stops the whole operation.** The design round's review says what is not accepted
-  is not written while the rest goes ahead. The engine at the pinned commit has the piece for it
-  (`dropRefused`) but its operations do not take refusals yet: `runOperation` refuses a plan with
-  any item not accepted. Claudio answers `409 consent-missing` naming the items, and writes nothing,
-  until the engine plans without refused items.
+- **A refused item stopped the whole operation** until the engine could leave items out (C1, at
+  `e2807b1`). Since `5d442e4` a declined item is left out and the rest is written (see "Declined
+  items"); `409 consent-missing` now means an item with no answer at all.
+- **The design round's switch is two answers.** The approved review has one switch per item, off
+  meaning "not written". With the engine, silence is not a decline: an item neither accepted nor
+  declined stops the operation. So each item has *Accept* and *Leave out* (the review's own answer
+  buttons, `Choices`), neither pressed beforehand.
 - **Plans are held in memory**, not as rows: they are short-lived and derived, and execute recomputes
   them anyway.
 - **The CLI canary's check** that a written rule and hook load (plan §11) is not added: the canary's
@@ -176,6 +216,11 @@ cannot be drawn yet". The measuring ([evals.md](evals.md)) writes the report in 
 4. An update that meets an edit on the same line is a conflict: the server refuses to execute it,
    the review keeps Create branch off, no branch is made and the lock is byte for byte what it was;
    answering "Take the harness's" plans again and then the branch is made.
+5. In a second repository the person leaves the hook out: the plan is made again without it and
+   without its script, step 3 lists both as left out, and the branch holds the guide and the
+   instructions but neither the script nor `.claude/settings.json`; the lock records the decline,
+   and after the merge the tab reads the harness up to date with "2 items left out", not local
+   changes.
 
 The library is built by `e2e/harness-library/library.mjs` as a real git repository (tags
 `guard@<version>`, `CODEOWNERS`, an `index.json` made by the engine's own `library index`), so the

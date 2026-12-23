@@ -74,7 +74,9 @@
     "more": "Más acciones de {{name}}",
     "library": "Ver en la biblioteca",
     "files": "Ver sus archivos",
-    "removeHere": "Quitar de aquí…"
+    "removeHere": "Quitar de aquí…",
+    "declined_one": "{{n}} cosa dejada fuera",
+    "declined_other": "{{n}} cosas dejadas fuera"
   },
   "detail": {
     "published": "publicada el {{published}} · ofrecida desde el {{offered}}",
@@ -92,7 +94,12 @@
       "present": "está",
       "unchecked": "sin comprobar"
     },
-    "executable": "se ejecuta"
+    "executable": "se ejecuta",
+    "declined": "Lo que dejaste fuera",
+    "declinedNote": "Nunca se escribió, así que no es un cambio local. Una actualización lo vuelve a dejar fuera, y solo pregunta si cambia su texto.",
+    "declinedByYou": "lo dejaste fuera",
+    "declinedWith": "fuera con {{item}}",
+    "declinedAlong": "se va con ello"
   },
   "aside": {
     "checks": "Checks que configuran",
@@ -144,7 +151,8 @@
       "confirmShort": "Confirmar",
       "files_one": "{{n}} archivo",
       "files_other": "{{n}} archivos",
-      "accepted": "aceptados {{done}} de {{total}}"
+      "accepted": "aceptados {{done}} de {{total}}",
+      "answered": "respondidas {{done}} de {{total}}"
     },
     "files": {
       "title": "Archivos",
@@ -262,7 +270,19 @@
       "createTitle": "Ejecutar el starter de <m>{{name}}</m>",
       "createLabel": "Ejecutar el starter de {{name}}",
       "tagNew": "Nuevo",
-      "tagChanges": "Cambia"
+      "tagChanges": "Cambia",
+      "leadAnswer": "Nada viene aceptado ni dejado fuera: responde a cada una. Lo que dejes fuera no se escribe, ni lo que solo existe para ello; el resto sigue adelante.",
+      "tallyAnswered": "Respondidas {{done}} de {{total}}",
+      "accept": "Aceptar",
+      "decline": "Dejar fuera",
+      "answer": "Respuesta para {{title}}",
+      "consNone": "La rama espera tu respuesta.",
+      "consDeclined": "Se queda fuera: no se escribe, y el resto sigue adelante.",
+      "goesWith_one": "Se va con ella:",
+      "goesWith_other": "Se van con ella:",
+      "earlier": "Dejado fuera antes, sin cambios",
+      "earlierHint": "Los dejaste fuera al aplicar el arnés, con este mismo texto, así que siguen fuera sin preguntar. Se vuelven a preguntar cuando cambie su texto.",
+      "consEarlier": "Sigue fuera, como elegiste."
     },
     "confirm": {
       "branch": "Rama",
@@ -278,17 +298,28 @@
       "files_other": "{{n}} archivos del plan",
       "accepted": "Aceptados {{done}} de {{total}}",
       "lock": "Se actualiza <m>{{file}}</m>",
-      "waiting": "Falta aceptar ({{n}})",
+      "waiting": "Falta responder ({{n}})",
       "kept": "Se queda como tuyo ({{n}})",
-      "nothingWaiting": "Nada: aceptaste todo, una a una.",
+      "nothingWaiting": "Nada: respondiste a todas, una a una.",
       "blocked": {
         "conflicts_one": "{{n}} conflicto por resolver en el paso 1.",
         "conflicts_other": "{{n}} conflictos por resolver en el paso 1.",
         "steps_one": "{{n}} paso no se puede escribir; lee por qué en el paso 1.",
         "steps_other": "{{n}} pasos no se pueden escribir; lee por qué en el paso 1.",
         "not-accepted_one": "Acepta lo que se ejecuta, en el paso 2.",
-        "not-accepted_other": "Acepta las {{n}} cosas que se ejecutan, en el paso 2."
-      }
+        "not-accepted_other": "Acepta las {{n}} cosas que se ejecutan, en el paso 2.",
+        "not-answered_one": "Responde a lo que se ejecuta, en el paso 2: acéptalo o déjalo fuera.",
+        "not-answered_other": "Responde a las {{n}} cosas que se ejecutan, en el paso 2: acepta o deja fuera cada una."
+      },
+      "replanning": "Calculando el plan de nuevo con tus respuestas…",
+      "leftOutFact_one": "{{n}} cosa se queda fuera",
+      "leftOutFact_other": "{{n}} cosas se quedan fuera",
+      "leftOut": "Se queda fuera ({{n}})",
+      "nothingLeftOut": "Nada: no dejaste nada fuera.",
+      "declinedEarlier": "dejado fuera antes",
+      "takes_one": "se lleva:",
+      "takes_other": "se lleva:",
+      "leftTogether": "Se va con lo que dejaste fuera"
     },
     "done": {
       "title": "Rama creada",
@@ -307,7 +338,7 @@
     "error": {
       "plan-changed": "El plan ha cambiado mientras lo leías (otro commit, otra versión).",
       "plan-unknown": "Este plan ha caducado, o el servidor se ha reiniciado.",
-      "consent-missing": "Algo que se ejecuta no se aceptó con el texto que viste.",
+      "consent-missing": "Algo que se ejecuta no se aceptó ni se dejó fuera con el texto que viste.",
       "busy": "Otra operación de arneses está escribiendo en este proyecto. Inténtalo de nuevo en un momento.",
       "not-git": "Este proyecto no es un repositorio git.",
       "no-commit": "Este repositorio aún no tiene ningún commit.",

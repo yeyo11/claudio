@@ -46312,6 +46312,13 @@
         },
         "description": "Claim ids of executable items whose content changed since they were accepted"
       },
+      "declined": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDeclinedRecord"
+        },
+        "description": "Executable items the person declined when this was applied or updated, as the lock records them: never written, so never drift. An update asks again only when one's content changes."
+      },
       "warnings": {
         "type": "array",
         "items": {
@@ -46332,6 +46339,7 @@
       "revoked",
       "claims",
       "executableDrift",
+      "declined",
       "warnings"
     ]
   },
@@ -46391,6 +46399,27 @@
       "present",
       "unchecked"
     ]
+  },
+  "HarnessDeclinedRecord": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The item's id (`file:<path>`, `settings-hook:<file>#<pointer>`, `script:<id>`…)"
+      },
+      "onlyFor": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The declined item this one (a hook's script) was left out with; null when the person declined it"
+      }
+    },
+    "required": [
+      "id",
+      "onlyFor"
+    ],
+    "description": "One item the lock records as declined"
   },
   "HarnessDetection": {
     "type": "object",
@@ -46647,6 +46676,13 @@
       "seeds": {
         "type": "boolean",
         "description": "`remove`: also delete seeds still as they were written"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Ids of executable items the person declined: the plan is made again without them and without what only exists for them, so its files, items and hash are what will be written"
       }
     },
     "required": [
@@ -46746,7 +46782,15 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/HarnessExecutableItem"
-        }
+        },
+        "description": "What will be written that runs; a declined item is not among them"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDeclinedItem"
+        },
+        "description": "What is left out because the person declined it, now or earlier, sorted by id"
       },
       "decisions": {
         "type": "array",
@@ -46797,6 +46841,7 @@
       "steps",
       "files",
       "items",
+      "declined",
       "decisions",
       "conflicts",
       "outcomes",
@@ -46965,6 +47010,58 @@
       "needsConsent"
     ],
     "description": "One executable item: the person accepts or refuses it by its exact hash (plan §6.3)"
+  },
+  "HarnessDeclinedItem": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "harness": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "hash": {
+        "type": "string"
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "declined",
+          "declined-earlier",
+          "only-for",
+          "with"
+        ]
+      },
+      "because": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "harness",
+      "content",
+      "hash",
+      "why",
+      "reason",
+      "because"
+    ],
+    "description": "An executable item the plan leaves out. `declined`: the person declined it in this review. `declined-earlier`: the lock records it declined with this same content, so it is left out again without asking (it is asked again when its content changes). `only-for`: it exists only for a declined item (a hook's script); `with`: what the declined items took with them otherwise (the hook entry that runs a declined script). `because` names the declined item, when one is known."
   },
   "HarnessDecision": {
     "type": "object",
@@ -47204,6 +47301,13 @@
           "$ref": "#/components/schemas/HarnessResolution"
         },
         "description": "The answers the plan was computed with; others change the plan, and it is refused"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The declined ids the plan was computed with; others change the plan, and it is refused"
       }
     },
     "required": [

@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HarnessApplication, HarnessExecutableItem, HarnessPlan, ProjectHarnesses } from '@claudio/shared';
 import { projectViews } from '../src/pages/dashboard/views';
+import type { HarnessDeclinedItem } from '@claudio/shared';
 import {
+  answerOf,
   asReviewStep,
   blockers,
+  declinedRecords,
+  leftOut,
+  withAnswer,
   changedPaths,
   claimPaths,
   consentKey,
@@ -40,6 +45,7 @@ const app = (over: Partial<HarnessApplication> = {}): HarnessApplication => ({
   revoked: null,
   claims: [],
   executableDrift: [],
+  declined: [],
   warnings: [],
   ...over,
 });
@@ -76,6 +82,7 @@ const plan = (over: Partial<HarnessPlan> = {}): HarnessPlan => ({
   steps: [],
   files: [],
   items: [],
+  declined: [],
   decisions: [],
   conflicts: [],
   outcomes: [],
@@ -201,27 +208,27 @@ test('nothing is accepted until the person accepts it, one item at a time, bound
   const a = item('file:a.sh', 'file');
   const b = item('file:bb.sh', 'file');
   const p = plan({ items: [a, b] });
-  assert.deepEqual(tally(p, new Set()), { asked: 2, accepted: 0 });
+  assert.deepEqual(tally(p, new Set()), { asked: 2, accepted: 0, declined: 0 });
   assert.deepEqual(consentsFor(p, new Set()), [
     { id: a.id, hash: a.hash, accepted: false },
     { id: b.id, hash: b.hash, accepted: false },
   ]);
   const one = new Set([consentKey(a)]);
-  assert.deepEqual(tally(p, one), { asked: 2, accepted: 1 });
+  assert.deepEqual(tally(p, one), { asked: 2, accepted: 1, declined: 0 });
   assert.deepEqual(
     consentsFor(p, one).map((c) => c.accepted),
     [true, false],
   );
   // The plan moved under the person: the same id at another text is a new question
   const moved = plan({ items: [{ ...a, hash: 'sha256:other' }, b] });
-  assert.deepEqual(tally(moved, one), { asked: 2, accepted: 0 });
+  assert.deepEqual(tally(moved, one), { asked: 2, accepted: 0, declined: 0 });
 });
 
 test('an item the lock already holds at this hash is not asked again, and sends no answer', () => {
   const settled = item('file:old.sh', 'file', { needsConsent: false });
   const fresh = item('file:new.sh', 'file');
   const p = plan({ items: [settled, fresh] });
-  assert.deepEqual(tally(p, new Set()), { asked: 1, accepted: 0 });
+  assert.deepEqual(tally(p, new Set()), { asked: 1, accepted: 0, declined: 0 });
   assert.deepEqual(consentsFor(p, new Set()).map((c) => c.id), ['file:new.sh']);
 });
 
@@ -232,7 +239,7 @@ test('Create branch waits for conflicts, a step that cannot be written, and ever
   assert.deepEqual(blockers(plan({ items: [a], conflicts: [conflict], steps: [stopped], ok: false }), new Set()), [
     { kind: 'conflicts', count: 1 },
     { kind: 'steps', count: 1 },
-    { kind: 'not-accepted', count: 1 },
+    { kind: 'not-answered', count: 1 },
   ]);
   assert.deepEqual(blockers(plan({ items: [a] }), new Set([consentKey(a)])), []);
   assert.deepEqual(blockers(plan(), new Set()), [], 'a plan of text only has nothing to accept');
@@ -260,4 +267,79 @@ test('the links other screens use lead to the library and to the review', () => 
 test('the Harness tab belongs to a project that is a git repository, between Resources and Worktrees', () => {
   assert.ok(!projectViews([]).includes('harness'));
   assert.deepEqual(projectViews([], false, true), ['people', 'resources', 'harness', 'worktrees', 'settings']);
+});
+
+const declined = (id: string, reason: HarnessDeclinedItem['reason'], because: string | null = null): HarnessDeclinedItem => ({
+  id,
+  kind: id.slice(0, id.indexOf(':')),
+  harness: 'public/tanstack-start',
+  content: 'content',
+  hash: `sha256:${id.length.toString(16).padStart(64, '0')}`,
+  why: null,
+  reason,
+  because,
+});
+
+test('an item has one answer, accept or leave out, and none until the person gives it', () => {
+  const a = item('settings-hook:.claude/settings.json#/hooks/Stop', 'settings-hook');
+  let held: { accepted: ReadonlySet<string>; declined: ReadonlySet<string> } = { accepted: new Set(), declined: new Set() };
+  assert.equal(answerOf(a, held.accepted, held.declined), null, 'silence is neither');
+  held = withAnswer(held, a, 'accept');
+  assert.equal(answerOf(a, held.accepted, held.declined), 'accept');
+  held = withAnswer(held, a, 'decline');
+  assert.equal(answerOf(a, held.accepted, held.declined), 'decline');
+  assert.equal(held.accepted.size, 0, 'declining drops the accept');
+  held = withAnswer(held, a, 'accept');
+  assert.deepEqual([...held.declined], [], 'accepting takes it back in');
+  // An accept is bound to the text read: a new hash replaces it rather than standing beside it
+  held = withAnswer(held, { ...a, hash: 'sha256:moved' }, 'accept');
+  assert.deepEqual([...held.accepted], [`${a.id}@sha256:moved`]);
+});
+
+test('the declined ids are part of the plan request, sorted, so the same answers are the same plan', () => {
+  const review = { op: 'apply' as const, harness: 'public/tanstack-start', target: '.' };
+  assert.equal('declined' in planRequest(review, []), false);
+  assert.deepEqual(planRequest(review, [], new Set(['script:b', 'file:a'])).declined, ['file:a', 'script:b']);
+});
+
+test('what the person declined counts as answered, and only an item with no answer stops the branch', () => {
+  const hookItem = item('settings-hook:.claude/settings.json#/hooks/Stop', 'settings-hook');
+  const lint = item('package-script:package.json#/scripts/lint', 'package-script');
+  // The plan was made again without the hook: it left the items for the declined list, with its script
+  const p = plan({ items: [lint], declined: [declined('file:.claude/hooks/check.sh', 'only-for', hookItem.id), declined(hookItem.id, 'declined')] });
+  assert.deepEqual(tally(p, new Set()), { asked: 2, accepted: 0, declined: 1 });
+  assert.deepEqual(blockers(p, new Set()), [{ kind: 'not-answered', count: 1 }]);
+  assert.deepEqual(blockers(p, new Set([consentKey(lint)])), []);
+  assert.deepEqual(consentsFor(p, new Set([consentKey(lint)])).map((c) => c.id), [lint.id], 'a declined item sends its id as declined, never a consent');
+});
+
+test('step 3 lists what is left out per declined item, with what goes with it', () => {
+  const hookId = 'settings-hook:.claude/settings.json#/hooks/Stop';
+  const p = plan({
+    declined: [
+      declined('dependency:package.json#/devDependencies/vitest', 'declined-earlier'),
+      declined('file:.claude/hooks/check.sh', 'only-for', hookId),
+      declined('file:Makefile', 'declined'),
+      declined('settings-hook:.claude/settings.json#/hooks/PostToolUse', 'with', null),
+      declined(hookId, 'declined'),
+    ],
+  });
+  assert.deepEqual(
+    leftOut(p).map((entry) => [entry.item?.id ?? null, entry.with.map((d) => d.id)]),
+    [
+      ['dependency:package.json#/devDependencies/vitest', []],
+      ['file:Makefile', []],
+      [hookId, ['file:.claude/hooks/check.sh']],
+      [null, ['settings-hook:.claude/settings.json#/hooks/PostToolUse']],
+    ],
+  );
+  assert.deepEqual(leftOut(plan()), []);
+});
+
+test('the lock\'s declined items read as what the person left out, each with what went with it', () => {
+  const hookId = 'settings-hook:.claude/settings.json#/hooks/Stop';
+  const records = declinedRecords(app({ declined: [{ id: 'file:.claude/hooks/check.sh', onlyFor: hookId }, { id: hookId, onlyFor: null }] }));
+  assert.deepEqual(records.map((r) => [r.record.id, r.with.map((w) => w.id)]), [[hookId, ['file:.claude/hooks/check.sh']]]);
+  // A script whose hook is no longer recorded still shows, on its own
+  assert.deepEqual(declinedRecords(app({ declined: [{ id: 'file:x.sh', onlyFor: 'settings-hook:gone' }] })).map((r) => r.record.id), ['file:x.sh']);
 });

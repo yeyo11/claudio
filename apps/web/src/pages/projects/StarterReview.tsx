@@ -82,7 +82,8 @@ export function StarterReview({
           <ul className="h-blockers">
             {stops.map((blocker) => (
               <li key={blocker.kind} className="small">
-                {t(`harness:review.confirm.blocked.${blocker.kind}`, { count: blocker.count, n: formatNumber(blocker.count) })}
+                {/* A starter's items can only be accepted, so its wait is worded for accepting */}
+                {t(`harness:review.confirm.blocked.${blocker.kind === 'not-answered' ? 'not-accepted' : blocker.kind}`, { count: blocker.count, n: formatNumber(blocker.count) })}
               </li>
             ))}
           </ul>

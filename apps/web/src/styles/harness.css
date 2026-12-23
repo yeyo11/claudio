@@ -339,6 +339,16 @@
   overflow-wrap: anywhere;
 }
 
+/* What went out with a declined item (the script only its hook ran) hangs under it, on its own line */
+.h-declined-with {
+  display: flex;
+  flex-basis: 100%;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding-left: 14px;
+}
+
 .h-empty-line {
   margin: 0;
   font-size: var(--fs-small);
@@ -914,6 +924,22 @@
 
 .x-item.on {
   border-color: var(--line-3);
+}
+
+/* Left out: what it would run stays readable, quieter, so the answer shows before the switch is read */
+.x-item.is-declined {
+  background: var(--bg-1);
+}
+
+.x-item.is-declined .x-cmd {
+  color: var(--fg-2);
+}
+
+/* What leaves with a declined item: the script only its hook runs, the hook entry that runs it */
+.x-with {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .x-ico {

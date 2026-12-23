@@ -74,7 +74,9 @@
     "more": "More actions for {{name}}",
     "library": "View in the library",
     "files": "See its files",
-    "removeHere": "Remove from here…"
+    "removeHere": "Remove from here…",
+    "declined_one": "{{n}} item left out",
+    "declined_other": "{{n}} items left out"
   },
   "detail": {
     "published": "published on {{published}} · offered since {{offered}}",
@@ -92,7 +94,12 @@
       "present": "there",
       "unchecked": "not checked"
     },
-    "executable": "runs"
+    "executable": "runs",
+    "declined": "What you left out",
+    "declinedNote": "Never written, so it is not a local change. An update leaves it out again, and asks only if its text changes.",
+    "declinedByYou": "you left it out",
+    "declinedWith": "left out with {{item}}",
+    "declinedAlong": "goes with it"
   },
   "aside": {
     "checks": "Checks they set up",
@@ -144,7 +151,8 @@
       "confirmShort": "Confirm",
       "files_one": "{{n}} file",
       "files_other": "{{n}} files",
-      "accepted": "accepted {{done}} of {{total}}"
+      "accepted": "accepted {{done}} of {{total}}",
+      "answered": "answered {{done}} of {{total}}"
     },
     "files": {
       "title": "Files",
@@ -206,7 +214,7 @@
       "base": "When applied",
       "current": "Now",
       "next": "New version",
-        "allAnswered": "All answered",
+      "allAnswered": "All answered",
       "pending": "waiting for you",
       "pendingCount_one": "{{n}} conflict waits for you",
       "pendingCount_other": "{{n}} conflicts wait for you"
@@ -262,7 +270,19 @@
       "createTitle": "Run the <m>{{name}}</m> starter",
       "createLabel": "Run the {{name}} starter",
       "tagNew": "New",
-      "tagChanges": "Changes"
+      "tagChanges": "Changes",
+      "leadAnswer": "Nothing comes accepted or left out: answer each one. What you leave out is not written, nor what only exists for it; the rest goes ahead.",
+      "tallyAnswered": "Answered {{done}} of {{total}}",
+      "accept": "Accept",
+      "decline": "Leave out",
+      "answer": "Answer for {{title}}",
+      "consNone": "The branch waits for your answer.",
+      "consDeclined": "Left out: not written, and the rest goes ahead.",
+      "goesWith_one": "Leaves with it:",
+      "goesWith_other": "Leave with it:",
+      "earlier": "Left out before, unchanged",
+      "earlierHint": "You left these out when the harness was applied, at this same text, so they stay out without asking. They are asked again when their text changes.",
+      "consEarlier": "Stays out, as you chose."
     },
     "confirm": {
       "branch": "Branch",
@@ -278,17 +298,28 @@
       "files_other": "{{n}} files of the plan",
       "accepted": "Accepted {{done}} of {{total}}",
       "lock": "<m>{{file}}</m> is updated",
-      "waiting": "Still to accept ({{n}})",
+      "waiting": "Still to answer ({{n}})",
       "kept": "Left as yours ({{n}})",
-      "nothingWaiting": "Nothing: you accepted every one, one by one.",
+      "nothingWaiting": "Nothing: you answered every one, one by one.",
       "blocked": {
         "conflicts_one": "{{n}} conflict to resolve in step 1.",
         "conflicts_other": "{{n}} conflicts to resolve in step 1.",
         "steps_one": "{{n}} step cannot be written; read why in step 1.",
         "steps_other": "{{n}} steps cannot be written; read why in step 1.",
         "not-accepted_one": "Accept the {{n}} item that runs, in step 2.",
-        "not-accepted_other": "Accept the {{n}} items that run, in step 2."
-      }
+        "not-accepted_other": "Accept the {{n}} items that run, in step 2.",
+        "not-answered_one": "Answer the {{n}} item that runs, in step 2: accept it or leave it out.",
+        "not-answered_other": "Answer the {{n}} items that run, in step 2: accept or leave out each one."
+      },
+      "replanning": "Planning again with your answers…",
+      "leftOutFact_one": "{{n}} item left out",
+      "leftOutFact_other": "{{n}} items left out",
+      "leftOut": "Left out ({{n}})",
+      "nothingLeftOut": "Nothing: you left nothing out.",
+      "declinedEarlier": "left out before",
+      "takes_one": "takes with it:",
+      "takes_other": "takes with it:",
+      "leftTogether": "Goes with what you left out"
     },
     "done": {
       "title": "Branch created",
@@ -307,7 +338,7 @@
     "error": {
       "plan-changed": "The plan changed while you read it (another commit, another version).",
       "plan-unknown": "This plan expired, or the server restarted.",
-      "consent-missing": "An item that runs was not accepted at the text you saw.",
+      "consent-missing": "An item that runs was neither accepted nor left out at the text you saw.",
       "busy": "Another harness operation is writing in this project. Try again in a moment.",
       "not-git": "This project is not a git repository.",
       "no-commit": "This repository has no commit yet.",

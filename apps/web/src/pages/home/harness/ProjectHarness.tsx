@@ -16,8 +16,10 @@ import {
   changedClaims,
   changedPaths,
   claimPaths,
+  declinedRecords,
   foldedState,
   harnessName,
+  itemSubject,
   libraryHarnessPath,
   libraryName,
   libraryPath,
@@ -236,6 +238,10 @@ function AppRow({ project, app, facts }: { project: Project; app: HarnessApplica
           <span className="h-app-meta">
             {library && <span>{[library.public ? t('app.public') : t('app.private'), library.public ? t('app.reviewed') : null].filter(Boolean).join(' · ')}</span>}
             <span>{edited > 0 ? t('app.editedOf', { count: files, n: formatNumber(files), edited: formatNumber(edited) }) : t('app.files', { count: files, n: formatNumber(files) })}</span>
+            {/* What the person declined was never written: a fact of the application, not a change to it */}
+            {app.declined.length > 0 && (
+              <span className="h-declined-count">{t('app.declined', { count: app.declined.length, n: formatNumber(app.declined.length) })}</span>
+            )}
           </span>
         </span>
         <span className="h-acts">
@@ -307,6 +313,29 @@ function AppDetail({ app, facts, filesShown }: { app: HarnessApplication; facts:
     );
   }
   if (app.executableDrift.length > 0) lines.push(<span key="exec" className="h-detail-warn">{t('detail.executableDrift')}</span>);
+  const declined = declinedRecords(app);
+  if (declined.length > 0) {
+    lines.push(
+      <span key="declined-label" className="section-label">
+        {t('detail.declined')}
+      </span>,
+      <span key="declined-note">{t('detail.declinedNote')}</span>,
+      <ul key="declined" className="h-claims h-declined">
+        {declined.map(({ record, with: taken }) => (
+          <li key={record.id}>
+            <span className="mono">{itemSubject(record)}</span>
+            <span className="h-faint">{record.onlyFor === null ? t('detail.declinedByYou') : t('detail.declinedWith', { item: itemSubject({ id: record.onlyFor }) })}</span>
+            {taken.map((other) => (
+              <span key={other.id} className="h-declined-with">
+                <span className="mono">{itemSubject(other)}</span>
+                <span className="h-faint">{t('detail.declinedAlong')}</span>
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>,
+    );
+  }
   for (const warning of app.warnings) lines.push(<span key={warning}>{warning}</span>);
   if (filesShown || (changed.length === 0 && app.state !== 'update-available')) {
     lines.push(

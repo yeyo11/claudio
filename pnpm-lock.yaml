@@ -370,8 +370,8 @@ importers:
         specifier: 6.0.0
         version: 6.0.0
       '@yeyo11/harnessed':
-        specifier: github:yeyo11/harnessed#e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350
-        version: https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350
+        specifier: github:yeyo11/harnessed#5d442e4226f440420bffda6d717595efb59467c3
+        version: https://codeload.github.com/yeyo11/harnessed/tar.gz/5d442e4226f440420bffda6d717595efb59467c3
       asn1js:
         specifier: 4.0.0
         version: 4.0.0
@@ -1908,8 +1908,8 @@ packages:
   '@xterm/xterm@6.0.0':
     resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
 
-  '@yeyo11/harnessed@https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350':
-    resolution: {tarball: https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350}
+  '@yeyo11/harnessed@https://codeload.github.com/yeyo11/harnessed/tar.gz/5d442e4226f440420bffda6d717595efb59467c3':
+    resolution: {tarball: https://codeload.github.com/yeyo11/harnessed/tar.gz/5d442e4226f440420bffda6d717595efb59467c3}
     version: 0.0.0
     engines: {node: '>=22'}
     hasBin: true
@@ -5261,7 +5261,7 @@ snapshots:
 
   '@xterm/xterm@6.0.0': {}
 
-  '@yeyo11/harnessed@https://codeload.github.com/yeyo11/harnessed/tar.gz/e2807b1a1bf03de8a173dccb7af7b1a9f8ed8350':
+  '@yeyo11/harnessed@https://codeload.github.com/yeyo11/harnessed/tar.gz/5d442e4226f440420bffda6d717595efb59467c3':
     dependencies:
       '@decimalturn/toml-patch': 3.3.6
       ajv: 8.20.0

@@ -252,6 +252,7 @@ const plan: HarnessPlan = {
   steps: [],
   files: [file('AGENTS.md', { mode: 'section' }), file('.claude/hooks/typecheck.sh', { executable: true })],
   items: [hook],
+  declined: [],
   decisions: [],
   conflicts: [],
   outcomes: [],
