@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { ClaudioEventInput } from '../src/events.ts';
-import type { EvalDefinition, EvalJudgement, EvalRunRequest, EvalRunSummary, RunEvent, TranscriptEntry } from '@claudio/shared';
+import type { EvalDefinition, EvalHarnessReport, EvalJudgement, EvalRunRequest, EvalRunSummary, RunEvent, TranscriptEntry } from '@claudio/shared';
 import type { NewChat, RunResult } from '../src/chats.ts';
 import { migrate } from '../src/db.ts';
 import { RunSlotRefusal } from '../src/chat-errors.ts';
 import { EvalConsents, sha256 } from '../src/evals/definition.ts';
+import { exportRun } from '../src/evals/export.ts';
 import { createLane, runDirName } from '../src/evals/lanes.ts';
+import { measureArms } from '../src/evals/measure.ts';
 import {
   ceilingUsd,
   EvalRunner,
@@ -30,6 +32,8 @@ const sh = (cwd: string, ...args: string[]) =>
 interface Behavior {
   result?: Partial<RunResult>;
   calls?: Array<{ name: string; input: Record<string, unknown> }>;
+  /** What each call answered, by index; `ok` when absent */
+  results?: Array<{ content: string; isError?: boolean } | undefined>;
   /** Never ends on its own: only `stop` ends it */
   hang?: boolean;
   delayMs?: number;
@@ -68,7 +72,7 @@ class FakeRuntime implements EvalRuntime {
     const messages: TranscriptEntry[] = [];
     (b.calls ?? []).forEach((c, i) => {
       messages.push({ uuid: `a${i}`, role: 'assistant', timestamp: null, model: null, isSidechain: false, parentToolUseId: null, blocks: [{ type: 'tool_use', id: `tu${i}`, name: c.name, input: c.input }] } as TranscriptEntry);
-      messages.push({ uuid: `u${i}`, role: 'user', timestamp: null, model: null, isSidechain: false, parentToolUseId: null, blocks: [{ type: 'tool_result', toolUseId: `tu${i}`, content: 'ok', isError: false }] } as TranscriptEntry);
+      messages.push({ uuid: `u${i}`, role: 'user', timestamp: null, model: null, isSidechain: false, parentToolUseId: null, blocks: [{ type: 'tool_result', toolUseId: `tu${i}`, content: b.results?.[i]?.content ?? 'ok', isError: b.results?.[i]?.isError ?? false }] } as TranscriptEntry);
     });
     const events: RunEvent[] = [
       { seq: 1, ts: '', kind: 'init', init: { sessionId: id, model: 'claude-test', cwd: opts.cwd ?? '', permissionMode: 'dontAsk', tools: [], mcpServers: [] } },
@@ -732,6 +736,114 @@ describe('instruction eval runner', () => {
       const run = await runner.start(input(def({ cases: [def().cases[0]!] })));
       await ended(run.id);
       assert.equal(runner.gate(run.id), null);
+    });
+  });
+
+  describe('the ref variant: measuring a harness', () => {
+    const lock = (tree: string) => JSON.stringify({
+      lockVersion: 1, renderer: 1, roots: [],
+      applications: [{ harness: 'public/demo', version: '1.0.0', part: 'root', target: '.', source: { library: 'https://example.invalid/lib', path: 'harnesses/demo', commit: 'a'.repeat(40), tree } }],
+    });
+    const agentsText = '# Demo\n\nRun pnpm test before you stop.\n';
+    let branch: string;
+    const harnessBranch = 'harnessed/apply-demo-1234567';
+
+    beforeEach(() => {
+      sh(repo, 'checkout', '-q', '-b', harnessBranch);
+      writeFileSync(join(repo, 'AGENTS.md'), agentsText);
+      writeFileSync(join(repo, 'harnessed.lock.json'), lock('b'.repeat(40)));
+      sh(repo, 'add', '.');
+      sh(repo, 'commit', '-q', '-m', 'chore(harness): apply public/demo 1.0.0');
+      branch = sh(repo, 'rev-parse', 'HEAD');
+      sh(repo, 'checkout', '-q', '-');
+    });
+
+    it('runs both arms on the same cases, the ref arm on the whole tree at the branch, and measures them', async () => {
+      maxRuns = 1;
+      const seen: Array<{ variant: string; agents: boolean }> = [];
+      rt.onStart = (opts) => seen.push({ variant: labelOfRunning().split('·')[2] ?? '?', agents: existsSync(join(opts.cwd ?? '', 'AGENTS.md')) });
+      // With the harness the agent is blocked once by its hook, then runs the tests; without it, it never does
+      rt.behave = (_n, opts) => existsSync(join(opts.cwd ?? '', 'AGENTS.md'))
+        ? {
+            calls: [{ name: 'Bash', input: { command: 'pnpm test' } }, { name: 'Bash', input: { command: 'pnpm test' } }],
+            results: [{ content: 'PreToolUse:Bash hook error: [sh .claude/hooks/harnessed/public/demo/gate.sh]: run the tests first', isError: true }],
+          }
+        : { calls: [{ name: 'Read', input: { file_path: 'README.md' } }] };
+      const run = await runner.start(input(def({ samples: 5 }), { variants: ['pinned', 'ref'], ref: harnessBranch }));
+      const done = await ended(run.id);
+      assert.equal(done.outcome, 'completed');
+      assert.deepEqual(done.counts, { passed: 10, failed: 10 });
+
+      assert.equal(seen.length, 20);
+      assert.ok(seen.every((s) => s.agents === (s.variant === 'ref')), 'only the ref arm sees what the branch adds');
+      const samples = store.samples(run.id);
+      for (const c of ['c1', 'c2']) {
+        for (const v of ['pinned', 'ref'] as const) assert.equal(samples.filter((s) => s.caseId === c && s.variant === v).length, 5, `${c} has five samples on ${v}`);
+      }
+      assert.ok(samples.filter((s) => s.variant === 'ref').every((s) => s.pin === branch && s.steps === 2 && s.hookFires === 1));
+      assert.ok(samples.filter((s) => s.variant === 'pinned').every((s) => s.pin === pin && s.steps === 1 && s.hookFires === 0));
+
+      const info = store.variants(run.id).find((v) => v.variant === 'ref')?.ref;
+      assert.deepEqual(info && { ...info, instructions: undefined }, {
+        name: harnessBranch, commit: branch, base: pin, onPin: true, ahead: 1, instructions: undefined,
+        harnesses: [{ id: 'public/demo', version: '1.0.0', part: 'root', target: '.', library: 'https://example.invalid/lib', tree: 'b'.repeat(40) }],
+      });
+      assert.deepEqual(info?.instructions, { files: 1, lines: 3, tokens: Math.ceil(('# Demo'.length + 'Run pnpm test before you stop.'.length) / 4) });
+
+      const m = measureArms('pinned', 'ref', samples);
+      assert.equal(m.difference.success.verdict, 'higher');
+      assert.equal(m.difference.steps.verdict, 'higher');
+      assert.equal(m.difference.hookFires.verdict, 'higher');
+      assert.equal(m.difference.costUsd.verdict, 'no-measurable-difference', 'the same cost on both arms is no difference');
+      assert.deepEqual([m.other.hooked, m.other.recovered, m.base.hooked], [10, 10, 0]);
+      assert.deepEqual(m.cases.map((c) => c.success.verdict), ['higher', 'higher']);
+
+      const exported = exportRun(store, run.id, 'harness-report');
+      assert.equal(exported?.filename, 'report.json');
+      const report = JSON.parse(exported?.body ?? '{}') as EvalHarnessReport;
+      assert.equal(report.schema, 1);
+      assert.equal(report.noRegression, true);
+      assert.deepEqual(report.harness, { ref: harnessBranch, commit: branch });
+      assert.deepEqual(report.base, { commit: pin });
+      assert.equal(report.harnesses[0]?.tree, 'b'.repeat(40));
+      assert.equal(exportRun(store, run.id, 'markdown')?.body.includes(`ref \`${harnessBranch}\``), true);
+    });
+
+    it('a run without the pinned and ref arms has no harness report', async () => {
+      rt.behave = passes;
+      const run = await runner.start(input(def({ cases: [def().cases[0]!] })));
+      await ended(run.id);
+      assert.equal(exportRun(store, run.id, 'harness-report'), null);
+    });
+
+    it('refuses a ref variant with no ref, a ref that is not a name, and one that is not a commit', async () => {
+      const d = def();
+      for (const [ref, code] of [[undefined, 'ref-required'], ['--upload-pack=x', 'ref-invalid'], ['main..other', 'ref-invalid'], ['no-such-branch', 'ref-missing']] as const) {
+        await assert.rejects(
+          runner.estimate(input(d, { variants: ['pinned', 'ref'], ...(ref ? { ref } : {}) })),
+          (err: unknown) => err instanceof EvalStartError && err.code === code,
+          String(ref),
+        );
+      }
+      assert.equal(store.liveRun('p1'), null);
+    });
+
+    it('warns when the ref is not built on the pin, or carries more than one commit', async () => {
+      const estimate = await runner.estimate(input(def(), { variants: ['pinned', 'ref'], ref: harnessBranch }));
+      assert.equal(estimate.warnings.some((w) => w.startsWith('ref-')), false, 'a harness branch on the pin warns of nothing');
+
+      sh(repo, 'checkout', '-q', harnessBranch);
+      writeFileSync(join(repo, 'other.txt'), 'more\n');
+      sh(repo, 'add', '.');
+      sh(repo, 'commit', '-q', '-m', 'unrelated');
+      sh(repo, 'checkout', '-q', '-');
+      assert.ok((await runner.estimate(input(def(), { variants: ['pinned', 'ref'], ref: harnessBranch }))).warnings.includes('ref-several-commits'));
+
+      writeFileSync(join(repo, 'later.txt'), 'later\n');
+      sh(repo, 'add', '.');
+      sh(repo, 'commit', '-q', '-m', 'later on the main line');
+      const later = sh(repo, 'rev-parse', 'HEAD');
+      assert.ok((await runner.estimate(input(def({ pin: later }), { variants: ['pinned', 'ref'], ref: harnessBranch }))).warnings.includes('ref-not-on-pin'));
     });
   });
 });

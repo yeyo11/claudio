@@ -589,14 +589,14 @@ starting, resuming, re-judging, drafting cases and deleting; Phase 2 answers 409
 | GET | `/projects/:id/evals/:name` | One file: definition, problems, SHA and whether this content has the person's consent. 400 name; 404 |
 | PUT | `/projects/:id/evals/:name` | `{ definition, ifMatch }` — write the file after a strict parse; `ifMatch` is the SHA that was read (`null` for a new file). 400 with the field paths; 409 `changed-on-disk`; 413 over 256 KiB |
 | DELETE | `/projects/:id/evals/:name` | Remove the file and its consent; the run history stays. 404; 409 `eval-running` |
-| POST | `/projects/:id/evals/:name/estimate` | `EvalRunRequest` → `EvalEstimate` (samples, ceiling, typical cost, commands to consent to, warnings). Starts nothing. 422 `pin-missing`, `target-missing`, `not-git`, `no-commit`, `lanes-root-contaminated`, `user-scope-proposal` |
+| POST | `/projects/:id/evals/:name/estimate` | `EvalRunRequest` → `EvalEstimate` (samples, ceiling, typical cost, commands to consent to, warnings). Starts nothing. With the `ref` variant, `ref` names the branch, tag or SHA it runs on (400 `ref-required`, `ref-invalid`; 422 `ref-missing`). 422 `pin-missing`, `target-missing`, `not-git`, `no-commit`, `lanes-root-contaminated`, `user-scope-proposal` |
 | POST | `/projects/:id/evals/:name/consent` | `{ sha }` — record consent for that content. 409 `changed-on-disk` when the SHA is not the file's now |
 | POST | `/projects/:id/evals/:name/runs` | `EvalRunRequest` — start a run (201). 409 `eval-running`, `cost-not-confirmed`; 412 `consent-needed`; 422 as in estimate |
 | GET | `/projects/:id/eval-head` | The checkout's repository state `{ git, sha, subject, uncommitted }`, for "Pin to HEAD" and the "Not committed" mark. 404 |
 | GET | `/projects/:id/eval-runs` | History, newest first: `?eval=&before=&limit=` (≤ 50) → `{ runs, next }`. 404 |
 | GET | `/eval-runs/:runId` | A run with its variants, samples and checks (calls left out). 404 |
 | GET | `/eval-runs/:runId/samples/:sampleId` | A sample with its calls, checks and final text. 404 |
-| GET | `/eval-runs/:runId/compare?base=&other=` | `EvalComparison` of two variants of the run (`current` and `proposed` by default). 400 when a variant is not in the run; 404 |
+| GET | `/eval-runs/:runId/compare?base=&other=` | `EvalComparison` of two variants of the run (`current` and `proposed` by default), with `measurement`: success, cost, steps, turns and hook fires of both, "no measurable difference" under the noise ([evals.md](evals.md#measuring-a-harness)). 400 when a variant is not in the run; 404 |
 | POST | `/eval-runs/:runId/cancel` | Cancel a live run; idempotent. 404 |
 | POST | `/eval-runs/:runId/resume` | `{ confirmMaxCostUsd }` — re-queue the unscored samples of an `interrupted` or `capped` run under a new ceiling (spent plus what is left). 409 `not-resumable`, `cost-not-confirmed`, `eval-running`; 412 `consent-needed` |
 | GET | `/eval-runs/:runId/gate` | Phase 2: the promotion gate of a run with `current` and `proposed` (`EvalGate`: `promotable`, `regressed` or `incomplete`). 404; 409 `evals-phase2-off` |
@@ -604,7 +604,7 @@ starting, resuming, re-judging, drafting cases and deleting; Phase 2 answers 409
 | POST | `/eval-runs/:runId/accept-judge` | Phase 2: `{ caseId, idx }` — accept a judge that disagreed with its calibration examples → the recomputed `EvalGate`. 400; 404; 409 `evals-phase2-off` |
 | POST | `/projects/:id/evals/:name/draft-cases` | Phase 2: start an assistant run (`kind: evals`) that proposes up to five cases; `{ model?, effort? }` → `AssistantRun`. 404; 409 `evals-phase2-off`, `spend-cap` |
 | DELETE | `/eval-runs/:runId` | Remove an ended run's rows. 404; 409 while it is live |
-| GET | `/eval-runs/:runId/export?format=json\|markdown` | Download the run (`content-disposition: attachment`); accepts `?token=`. 400 format; 404 |
+| GET | `/eval-runs/:runId/export?format=json\|markdown\|harness-report` | Download the run (`content-disposition: attachment`); accepts `?token=`. `harness-report` is the `report.json` a harness library commits (`EvalHarnessReport`), from a run with `pinned` and `ref`. 400 format, or a harness report of a run without both; 404 |
 
 ## Harnesses
 

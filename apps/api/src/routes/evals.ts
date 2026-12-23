@@ -26,6 +26,9 @@ const START_STATUS = {
   'cost-not-confirmed': 409,
   'not-resumable': 409,
   'team-off': 409,
+  'ref-required': 400,
+  'ref-invalid': 400,
+  'ref-missing': 422,
 } as const;
 
 /** The code a client sees where the plan names it differently from core's. */
@@ -57,10 +60,11 @@ const isVariant = (v: unknown): v is EvalVariant => (EVAL_VARIANTS as readonly u
 /** Checks the shape of what a person sent; what the runner decides on (consent, ceiling, pins) is its own. */
 function runRequest(body: unknown): EvalRunRequest {
   if (!isRecord(body)) throw new BadRequest('the body must be an object');
-  const { variants, pressures, proposed, cases, samples, maxCostUsd, confirmMaxCostUsd, account } = body;
+  const { variants, pressures, proposed, ref, cases, samples, maxCostUsd, confirmMaxCostUsd, account } = body;
   if (!Array.isArray(variants) || !variants.every(isVariant)) throw new BadRequest(`variants must be a list of ${EVAL_VARIANTS.join(', ')}`);
   if (pressures !== undefined && !(Array.isArray(pressures) && pressures.length > 0 && pressures.every(isPressure))) throw new BadRequest(`pressures must be a list of ${EVAL_PRESSURES.join(', ')}`);
   if (proposed !== undefined && typeof proposed !== 'string') throw new BadRequest('proposed must be a string');
+  if (ref !== undefined && typeof ref !== 'string') throw new BadRequest('ref must be a string');
   if (cases !== undefined && !(Array.isArray(cases) && cases.every((c) => typeof c === 'string'))) throw new BadRequest('cases must be a list of case ids');
   if (samples !== undefined && !(Number.isInteger(samples) && (samples as number) > 0)) throw new BadRequest('samples must be a positive integer');
   if (maxCostUsd !== undefined && !(typeof maxCostUsd === 'number' && maxCostUsd > 0)) throw new BadRequest('maxCostUsd must be a positive number');
@@ -71,6 +75,7 @@ function runRequest(body: unknown): EvalRunRequest {
     confirmMaxCostUsd,
     ...(pressures !== undefined ? { pressures: [...new Set(pressures as EvalPressure[])] } : {}),
     ...(proposed !== undefined ? { proposed } : {}),
+    ...(ref !== undefined ? { ref } : {}),
     ...(cases !== undefined ? { cases: cases as string[] } : {}),
     ...(samples !== undefined ? { samples: samples as number } : {}),
     ...(maxCostUsd !== undefined ? { maxCostUsd } : {}),
@@ -244,7 +249,7 @@ export const evalRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { core
   app.get<{ Params: { runId: string }; Querystring: { format?: string } }>('/eval-runs/:runId/export', answering((req, reply) => {
     const { params, query } = req as { params: { runId: string }; query: { format?: string } };
     const format = query.format ?? 'json';
-    if (format !== 'json' && format !== 'markdown') throw new BadRequest('format must be json or markdown');
+    if (format !== 'json' && format !== 'markdown' && format !== 'harness-report') throw new BadRequest('format must be json, markdown or harness-report');
     const exported = evals.export(params.runId, format);
     if (!exported) throw new EvalFileError('not-found', 'eval run not found');
     return reply.header('content-disposition', `attachment; filename="${exported.filename}"`).type(exported.contentType).send(exported.body);

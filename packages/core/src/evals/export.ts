@@ -1,7 +1,10 @@
 import type { EvalCall, EvalRun } from '@claudio/shared';
+import { harnessReport, measuresRef } from './measure.ts';
 import type { EvalStore } from './store.ts';
 
-export type EvalExportFormat = 'json' | 'markdown';
+/** `harness-report` is the `evals/report.json` a harness library commits, from a run with `pinned` and `ref`. */
+export const EVAL_EXPORT_FORMATS = ['json', 'markdown', 'harness-report'] as const;
+export type EvalExportFormat = (typeof EVAL_EXPORT_FORMATS)[number];
 
 /** The JSON document of a run: its rows as stored, so reading it back gives the same run. */
 export interface EvalExport {
@@ -53,6 +56,12 @@ export function exportRunMarkdown(store: EvalStore, runId: string): string | nul
   out.push('## Variants', '');
   for (const v of run.variantInfo) {
     out.push(`- **${v.variant}**: \`${v.targetPath}\`, ${v.present ? `sha \`${v.contentSha ?? 'unknown'}\`` : 'no file'}`);
+    if (v.ref) {
+      const added = v.ref.instructions;
+      out.push(`  - ref \`${cell(v.ref.name)}\` at \`${v.ref.commit}\`, ${v.ref.ahead} commit(s) over \`${v.ref.base}\`${v.ref.onPin ? '' : ' (not built on the pin)'}`);
+      out.push(`  - adds ${added.lines} instruction line(s) in ${added.files} file(s), about ${added.tokens} tokens`);
+      for (const h of v.ref.harnesses) out.push(`  - harness \`${cell(h.id)}\` ${cell(h.version)} at \`${cell(h.target)}\``);
+    }
   }
   out.push('');
 
@@ -92,8 +101,17 @@ export function exportRunMarkdown(store: EvalStore, runId: string): string | nul
   return `${out.join('\n').trimEnd()}\n`;
 }
 
-/** The body, type and file name the download route sends. Null when the run does not exist. */
+/**
+ * The body, type and file name the download route sends. Null when the run does not exist, and for
+ * a harness report when the run does not measure a ref against the pin.
+ */
 export function exportRun(store: EvalStore, runId: string, format: EvalExportFormat): { body: string; contentType: string; filename: string } | null {
+  if (format === 'harness-report') {
+    const run = loadEvalRun(store, runId);
+    const report = run && measuresRef(run.variants) ? harnessReport(run) : null;
+    // The name a library expects beside the harness (docs/plans/harnesses.md §8.2)
+    return report === null ? null : { body: `${JSON.stringify(report, null, 2)}\n`, contentType: 'application/json; charset=utf-8', filename: 'report.json' };
+  }
   if (format === 'markdown') {
     const body = exportRunMarkdown(store, runId);
     return body === null ? null : { body, contentType: 'text/markdown; charset=utf-8', filename: `eval-run-${runId}.md` };

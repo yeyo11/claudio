@@ -796,6 +796,14 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     the applied harnesses and "Use to verify" opens a new orchestration with them in its verification.
     A project-level store of verification commands does not exist, and adding one is a feature of its
     own; the orchestration form is the person's confirmation.
+- **2026-12-23, C5: measuring** ([evals.md](../evals.md#measuring-a-harness)):
+  - The "git ref" variant is `ref`: the whole tree at the ref's commit, against `pinned`; the measurement
+    rides on the existing compare route and the report is an export format (`harness-report`), so no
+    route was added.
+  - Hook fires are read from the transcript (the CLI's `<Event> hook error|feedback` text), not from
+    hook events: samples run without `--include-hook-events`. Only the `PreToolUse` form is recorded.
+  - The run view does not draw the new metrics yet, and a harness's own library cases are not
+    imported: a project measures a harness with its own evals.
 
 ## Risks
 
