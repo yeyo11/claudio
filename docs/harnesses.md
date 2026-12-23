@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T12:00:00Z
-updated_at: 2026-12-23T12:00:00Z
+updated_at: 2026-12-23T18:00:00Z
 tags:
     - harnesses
     - harnessed
@@ -108,6 +108,32 @@ The person then merges the branch or opens a change request through the project'
 - **Scripts run through the engine's own runner** (argv, a timeout that stops the process group, an
   allowlisted environment without credentials) rather than a runner of Claudio's: the allowlist is
   stricter than `childEnv`, which keeps the person's environment minus the server's.
+
+## The library page and the libraries setting
+
+`apps/web/src/pages/harnesses/` (screens in [design-system.md](design-system.md#harnesses-the-library-one-harness-and-the-libraries-setting)):
+
+- **Arneses** (`/harnesses`, a sidebar entry under Espacio and a cell of More on a phone): every
+  harness of every configured library as a card, filtered by text, stack and library in the
+  address. A library that could not be read is named with the reason; the others still show.
+- **One harness** (`/harnesses/:namespace/:name?version=`): what it runs and touches first, from
+  `permissions.json`; then the measured quality (two arms, the difference in words), what it brings
+  (checks, parameters, starter) or the README, the `npx` command with Copy, and the versions with
+  their wait. "Apply to a project" leads to the project's Harness tab (`?view=harness`).
+- **Settings → Extensions → Harnesses**: the configured libraries with the days a new version waits
+  in each, and adding one by its git address. The public library cannot be removed. A new address
+  is fetched by the server to learn its namespace, so an unreadable one is refused there, next to the
+  field.
+- **Resources** marks a file an application owns ("From `public/react-vite` 1.2.0"), read from the
+  lock through `GET /projects/:id/harnesses`; a project that is not a repository, or a lock that
+  cannot be read, leaves the files unmarked.
+
+The measured-quality section reads `HarnessDetail.evalReport` as `{ tasks, samples, model,
+measuredAt, version, metrics: [{ id, with, without, of?, noise? }] }` with `id` one of `resolved`
+(of `of` tasks), `checks` (0 to 1), `cost` (USD per task) and `steps`. `noise` is what two runs of
+one arm differ by: a difference within it is "no measurable difference", and a metric with no
+`noise` claims nothing either way. A report with no metric it can draw reads as "attached, but
+cannot be drawn yet". The measuring ([evals.md](evals.md)) writes the report in this shape.
 
 ## The API
 

@@ -1,0 +1,870 @@
+/* ==========================================================================
+   Harnesses: the library page, one harness's page and Settings → Extensions → Harnesses (the
+   libraries). Reference: DesktopHarnesses, DesktopHarnessDetail, MobileHarnesses and
+   MobileHarnessDetail (docs/design-system/reference/), and design-system.md "Harnesses: the library".
+   Nothing here is an agent working, so no --live, no loop and no energy border; the page's one
+   primary action is "Apply to a project" (.btn-primary), the only gradient surface. Hierarchy is
+   space and text contrast: the cards are the only boxes, and a card holds no card.
+   ========================================================================== */
+
+.harness-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* ---------- The library: toolbar, count line, grid of cards ---------- */
+.harness-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.harness-search {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  width: 220px;
+}
+
+.harness-search > svg {
+  position: absolute;
+  left: 11px;
+  color: var(--fg-3);
+  pointer-events: none;
+}
+
+.harness-search input {
+  width: 100%;
+  padding-left: 32px;
+}
+
+.harness-chips {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Phone: the search takes the row, and the facets scroll sideways under it */
+@container (max-width: 560px) {
+  .harness-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .harness-search {
+    width: 100%;
+  }
+
+  .harness-chips {
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .harness-chip {
+    min-height: var(--touch);
+    flex: none;
+  }
+}
+
+/* A facet: what it filters, what is chosen, and a chevron. The chosen value is text, not weight */
+.harness-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-2);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast),
+    color var(--dur-fast);
+}
+
+.harness-chip:hover {
+  color: var(--fg);
+  border-color: var(--line-3);
+}
+
+.harness-chip.is-on {
+  border-color: var(--line-3);
+  color: var(--fg);
+}
+
+.harness-chip-value {
+  color: var(--fg);
+}
+
+.harness-chip:not(.is-on) .harness-chip-value {
+  color: var(--fg-3);
+}
+
+.harness-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.harness-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-2);
+}
+
+.harness-settings-link:hover {
+  color: var(--fg);
+}
+
+.harness-unreadable {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harness-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harness-grid > li {
+  display: flex;
+  min-width: 0;
+}
+
+@container (max-width: 900px) {
+  .harness-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 560px) {
+  .harness-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.harness-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--bg-2);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--dur-fast);
+}
+
+.harness-card:hover {
+  border-color: var(--line-3);
+  color: inherit;
+}
+
+.harness-card-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.harness-card-name .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-body);
+  color: var(--fg);
+}
+
+.harness-ver {
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.harness-card-desc {
+  margin: 0;
+  min-height: calc(var(--lh-small) * 2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--fg-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.harness-card-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+.harness-card-foot > span:not(.harness-trust):not(.harness-card-stacks)::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+.harness-card-stacks {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reviewed: the public library takes a harness by pull request. The icon carries the word, never the colour alone */
+.harness-trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+.harness-trust.is-reviewed > svg {
+  color: var(--ok);
+}
+
+/* ---------- One harness ---------- */
+.harness-grid-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 40px;
+  align-items: start;
+  min-width: 0;
+}
+
+@container (max-width: 900px) {
+  .harness-grid-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+
+.harness-main {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+
+.harness-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.harness-head-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.harness-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.harness-title-line h1 {
+  margin: 0;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: var(--fw-regular);
+  overflow-wrap: anywhere;
+}
+
+.harness-summary {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--fg-2);
+}
+
+.harness-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.harness-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.harness-section h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+  font-weight: var(--fw-strong);
+}
+
+.harness-section-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.harness-section-head h2 {
+  flex: 1 1 auto;
+}
+
+/* What it runs and touches: two columns while there is room, a rule under each row */
+.harness-risk {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container (max-width: 700px) {
+  .harness-risk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.harness-risk-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+.harness-risk-row > svg {
+  margin-top: 2px;
+  color: var(--fg-3);
+}
+
+.harness-risk-row b {
+  font-weight: var(--fw-strong);
+  color: var(--fg);
+}
+
+.harness-perm-items {
+  display: block;
+}
+
+.harness-perm-item {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.harness-perm-items .mono,
+.harness-bring .mono,
+.harness-lit .mono {
+  color: var(--fg);
+}
+
+.harness-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.harness-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--control-h);
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-size: var(--fs-small);
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+/* Only the command is a literal; the Copy button beside it is a label and stays in the sans */
+.harness-cmd-text {
+  font-family: var(--mono);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.harness-cmd-prompt {
+  color: var(--fg-3);
+}
+
+/* Measured quality: a label, two bars on one scale, and the difference in words */
+.harness-metrics {
+  display: flex;
+  flex-direction: column;
+}
+
+.harness-metric {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* The difference in words sits under the bars: beside them the bars would shrink to a stub next to the metadata column */
+.harness-metric > .harness-verdict {
+  grid-column: 2;
+}
+
+.harness-metric:last-child {
+  border-bottom: 0;
+}
+
+@container (max-width: 560px) {
+  .harness-metric {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .harness-metric > .harness-verdict {
+    grid-column: 1;
+  }
+}
+
+.harness-metric-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-small);
+  color: var(--fg);
+}
+
+.harness-metric-label .muted {
+  color: var(--fg-3);
+}
+
+.harness-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.harness-bar {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 76px;
+  gap: 10px;
+  align-items: center;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+.harness-bar .v {
+  text-align: right;
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.harness-bar.is-with .v {
+  color: var(--fg);
+}
+
+.harness-bar .bar {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-4);
+  overflow: hidden;
+}
+
+.harness-bar .bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.harness-bar.is-with .bar > i {
+  background: var(--accent);
+}
+
+.harness-bar.is-without .bar > i {
+  background: var(--fg-3);
+}
+
+.harness-verdict {
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--fg-2);
+}
+
+.harness-verdict b {
+  font-weight: var(--fw-strong);
+  color: var(--fg);
+}
+
+/* What it brings: blocks of literals, two columns while there is room */
+.harness-brings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 28px;
+}
+
+@container (max-width: 700px) {
+  .harness-brings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.harness-bring {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.harness-bring-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  color: var(--fg);
+}
+
+.harness-bring-head > svg {
+  color: var(--fg-3);
+}
+
+.harness-bring p {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--fg-3);
+}
+
+.harness-lit {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.harness-lit .mono {
+  overflow-wrap: anywhere;
+}
+
+.harness-lit .muted {
+  color: var(--fg-3);
+}
+
+.harness-readme {
+  max-width: 72ch;
+}
+
+/* The metadata column: rows by space and a hairline, then plain sections */
+.harness-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.harness-mrow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+}
+
+.harness-mrow > :first-child {
+  color: var(--fg-3);
+}
+
+.harness-mrow > :last-child {
+  min-width: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.harness-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--fg);
+}
+
+.harness-repo > svg {
+  flex: none;
+  color: var(--fg-3);
+}
+
+.harness-aside-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.harness-aside-section .small {
+  line-height: 1.5;
+}
+
+.harness-vers {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harness-ver-link {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 0;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  text-decoration: none;
+}
+
+.harness-ver-link:hover .harness-ver-words {
+  color: var(--fg);
+}
+
+.harness-ver-n {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.harness-ver-link[aria-current='true'] .harness-ver-n {
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 6px;
+  margin-left: -8px;
+}
+
+.harness-ver-words {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.harness-ver-words > svg {
+  flex: none;
+  align-self: center;
+  color: var(--fg-3);
+}
+
+.harness-ver-words.is-bad,
+.harness-ver-words.is-bad > svg {
+  color: var(--bad);
+}
+
+/* Phone: the one action stays in reach at the foot of the screen */
+.harness-apply-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
+
+.harness-apply-bar .btn {
+  flex: 1;
+  min-height: var(--touch);
+}
+
+/* ---------- Settings → Extensions → Harnesses ---------- */
+.harness-libs {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.harness-lib {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.harness-lib:last-child {
+  border-bottom: 0;
+}
+
+.harness-lib-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.harness-lib-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.harness-lib-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The width of the longest sentence is kept, so a stepper never moves while the number changes */
+.harness-lib-wait > .small {
+  min-width: 9.5em;
+  text-align: right;
+}
+
+@container (max-width: 560px) {
+  .harness-lib {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .harness-lib-wait {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .harness-lib-wait > .small {
+    text-align: left;
+  }
+}
+
+.harness-lib-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.harness-wait-why {
+  margin: 12px 0 0;
+}
+
+.harness-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  max-width: 640px;
+}
+
+.harness-add .btn {
+  margin-top: calc(var(--lh-small) + 6px);
+}
+
+@media (max-width: 560px) {
+  .harness-add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .harness-add .btn {
+    margin-top: 0;
+  }
+}
+
+/* Reserved for the refusal, so it appears without moving the button */
+.harness-add-hint {
+  min-height: calc(var(--lh-small) * 2);
+}
+
+.harness-libs-setting {
+  container-type: inline-size;
+}
+
+/* ---------- Resources: a file a harness wrote says whose it is ---------- */
+.resource-item-harness {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.resource-item-harness .mono {
+  color: var(--fg-2);
+}
+
+/* Phone: Remove stays beside the name, not alone on a row of its own */
+@container (max-width: 560px) {
+  .harness-lib > .icon-btn {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* A link of a line of text is still a target: 24 px on a desktop, the touch size on a phone */
+.harness-settings-link,
+.harness-browse-link,
+.harness-repo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  .harness-settings-link,
+  .harness-browse-link,
+  .harness-repo {
+    min-height: var(--touch);
+  }
+}
+
+.harness-lib-wait .number-input {
+  flex: none;
+}
+
+/* Phone: a version is a row you can press from edge to edge */
+@media (pointer: coarse), (max-width: 900px) {
+  .harness-ver-link {
+    min-height: var(--touch);
+    align-items: center;
+  }
+}

@@ -96,7 +96,10 @@ export function PhoneHeader({
       {dismiss ? <Dismiss dismiss={dismiss} /> : <BackButton label={back?.label ?? t('phoneHeader.back')} fallback={back?.fallback} onBack={back?.onBack} className="phone-head-back" />}
       {lead && <span className="phone-head-lead">{lead}</span>}
       <div className="phone-head-text">
-        <h1 className="ellipsis">{title}</h1>
+        {/* A long name (a harness's id) is cut by the ellipsis and then says the whole of it */}
+        <FullText as="h1" className="ellipsis">
+          {title}
+        </FullText>
         {subtitle && <FullText className="phone-head-sub ellipsis">{subtitle}</FullText>}
       </div>
       {actions && <div className="phone-head-actions">{actions}</div>}

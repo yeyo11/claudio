@@ -146,6 +146,7 @@ imperative forms wholesale (see "Terms that changed" for the full old → new li
 | Enable / Disable | Activar / Desactivar |
 | Enabled / Disabled | Activado / Desactivado (a status, stays adjective) |
 | Discard | Descartar |
+| Harness (a versioned package of instructions, agents, checks and CI for a stack; Settings → Extensions → Harnesses, the library page) | Arnés, los arneses: "Arneses" is the sidebar entry and the page, "Biblioteca" the git repository they come from. `harnessed`, its command and a harness's id (`public/react-vite`) stay as written |
 | Reset | Restablecer |
 | Apply | Aplicar |
 | Confirm | Confirmar |

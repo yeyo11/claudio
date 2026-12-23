@@ -3506,3 +3506,78 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .act-turn-call .out.is-bad { color: var(--bad); }
 .act-turn-call time { grid-row: 1; grid-column: 2; font-family: var(--sans); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 /* ---------- end of Steps on a timeline ---------- */
+
+/* ---------- Harnesses: the library and one harness (docs/design-system.md, "Harnesses: the library") ----------
+   Moved from the <style> of DesktopHarnesses and DesktopHarnessDetail. The Harness tab and the review
+   have their own block. */
+/* Library cards: a large preview of the tree the harness adds, then the name and two lines */
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.lib-card { display: flex; flex-direction: column; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast), transform var(--dur) var(--ease-out); color: inherit; text-decoration: none; }
+.lib-card:hover { border-color: var(--line-3); transform: translateY(-1px); }
+.lib-card[hidden] { display: none; }
+.lib-prev { position: relative; height: 168px; padding: 14px 16px; background: var(--bg-1); border-bottom: 1px solid var(--line); overflow: hidden; font-family: var(--mono); font-size: var(--fs-small); line-height: 22px; color: var(--fg-2); }
+.lib-prev::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: linear-gradient(to bottom, transparent, var(--bg-1)); pointer-events: none; }
+.lib-prev .ln { display: flex; align-items: center; gap: 7px; white-space: nowrap; padding-left: calc(var(--d, 0) * 16px); }
+.lib-prev .ln .ico { width: 13px; height: 13px; color: var(--fg-3); }
+.lib-prev .ln.dir { color: var(--fg); }
+.lib-prev .ln .x { margin-left: 2px; color: var(--fg-3); width: 12px; height: 12px; }
+.lib-body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
+.lib-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lib-name .mono { font-size: var(--fs-body); color: var(--fg); }
+.lib-desc { margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 39px; }
+.lib-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: var(--fs-small); color: var(--fg-3); }
+.trust { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.trust .ico { width: 13px; height: 13px; }
+.trust.rev .ico { color: var(--ok); }
+.filter-wrap { position: relative; }
+.filter-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 200px; display: none; }
+.filter-wrap.open > .menu { display: flex; }
+.menu-item .chk { width: 14px; height: 14px; margin-left: auto; color: var(--fg-2); visibility: hidden; }
+.menu-item.on .chk { visibility: visible; }
+/* Harness detail: a wide main column and a narrow metadata column */
+.hd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; min-height: 0; }
+.hd-meta { display: flex; flex-direction: column; gap: 0; }
+.hd-meta .mrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+.hd-meta .mrow > :first-child { color: var(--fg-3); }
+.hd-meta .mrow > :last-child { color: var(--fg); min-width: 0; }
+.cmd-box { display: inline-flex; align-items: center; gap: 4px; height: var(--control-h); padding: 0 4px 0 12px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-1); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: nowrap; min-width: 0; }
+.cmd-box .p { color: var(--fg-3); }
+.cmd-box .txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.copy-btn { font-family: var(--sans); }
+.copy-btn .st { display: inline-grid; }
+.copy-btn .st > span { grid-area: 1 / 1; }
+.copy-btn .st > .y { visibility: hidden; }
+.copy-btn.done .st > .y { visibility: visible; }
+.copy-btn.done .st > .n { visibility: hidden; }
+.risk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; }
+.risk-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; border-bottom: 1px solid var(--line); }
+.risk-row .ico { width: 16px; height: 16px; margin-top: 1px; color: var(--fg-3); }
+.risk-row b { font-weight: var(--fw-strong); color: var(--fg); }
+.metric { display: grid; grid-template-columns: 150px minmax(0, 1fr) 210px; gap: 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.metric:last-child { border-bottom: 0; }
+.metric .lbl { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); color: var(--fg); }
+.metric .lbl .hint { color: var(--fg-3); }
+.mbars { display: flex; flex-direction: column; gap: 5px; }
+.mbar { display: grid; grid-template-columns: 86px minmax(0, 1fr) 64px; gap: 10px; align-items: center; font-size: var(--fs-small); color: var(--fg-3); }
+.mbar .v { text-align: right; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.mbar.with .v { color: var(--fg); }
+.mbar .bar { height: 8px; }
+.mbar.with .bar > i { background: var(--accent); }
+.mbar.without .bar > i { background: var(--fg-3); }
+.metric .verdict { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.45; }
+.metric .verdict b { font-weight: var(--fw-strong); color: var(--fg); }
+.brings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; }
+.bring { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bring-head { display: flex; align-items: center; gap: 8px; }
+.bring-head .ico { color: var(--fg-3); }
+.bring .lit { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.bring .lit .mono { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bring p { margin: 0; font-size: var(--fs-small); color: var(--fg-3); line-height: 1.45; }
+.vers { display: flex; flex-direction: column; }
+.ver { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: var(--fs-small); color: var(--fg-2); }
+.ver .v { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ver .wait { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.ver .wait .ico { width: 13px; height: 13px; color: var(--fg-3); }
+/* ---------- end of Harnesses: the library ---------- */
+/* In the app the Resources list marks a file a harness wrote under its description */
+.resource-item-harness { display: block; overflow-wrap: anywhere; }

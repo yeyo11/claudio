@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api, keys } from '../../../api';
+import { useHarnessLibraries } from '../../../lib/api/harness-library';
 import { formatNumber } from '@claudio/ui/lib/format';
 import { PluginsTab } from '../PluginsTab';
 import { ResourcesTab } from '../ResourcesTab';
 import { sectionLabel, settingsHref } from '../settingsGroups';
 import { ToolPresetsTab } from '../ToolPresetsTab';
+import { HarnessesSetting } from '../../harnesses/LibrariesSetting';
 import { ResourceRow } from './ResourceRow';
 import { RowSections, SettingsRowSection, type GroupScreenProps } from './Section';
 
@@ -45,6 +47,22 @@ function ToolPresetsRow() {
   );
 }
 
+/** The libraries harnesses come from; the public one counts too */
+function HarnessesRow() {
+  const { t } = useTranslation(['config']);
+  const { data } = useHarnessLibraries();
+  return (
+    <SettingsRowSection
+      id="harnesses"
+      to={settingsHref('extensions', { detail: 'harnesses' })}
+      label={t(sectionLabel('harnesses'))}
+      description={t('harnesses.row')}
+      note={data ? formatNumber(data.libraries.length) : undefined}
+      setting="harnesses.list"
+    />
+  );
+}
+
 /**
  * Settings → Extensions (docs/plans/settings-ia.md §6.5): one row per kind, with how many there are
  * and where they come from, opening its editor. Each kind is a section of one row, so the row names
@@ -54,6 +72,7 @@ function ToolPresetsRow() {
 export function Extensions({ detail }: GroupScreenProps<'extensions'>) {
   if (detail === 'plugins') return <PluginsTab />;
   if (detail === 'tool-presets') return <ToolPresetsTab />;
+  if (detail === 'harnesses') return <HarnessesSetting />;
   if (detail) return <ResourcesTab scope={{}} kind={detail} />;
   return (
     <div className="settings-group">
@@ -64,6 +83,7 @@ export function Extensions({ detail }: GroupScreenProps<'extensions'>) {
         <ResourceRow kind="commands" />
         <ResourceRow kind="workflows" />
         <ToolPresetsRow />
+        <HarnessesRow />
       </RowSections>
     </div>
   );
