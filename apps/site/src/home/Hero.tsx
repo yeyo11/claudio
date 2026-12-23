@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/i18n/index.ts';
 import { INSTALL_COMMANDS } from '@/lib/install.ts';
+import { HeroPoster } from '@/shell/HeroPoster.tsx';
 import { CopyButton } from './CopyButton.tsx';
 
 // The 3D code is its own chunk and never part of the first paint: the headline is HTML
@@ -100,6 +101,9 @@ export function Hero({ t, repoUrl }: { t: Dictionary['hero']; repoUrl: string })
           </div>
           <p className="hero-requires">{t.requires}</p>
         </div>
+
+        {/* Shown only while data-scene is 'none': without WebGL the hero still shows the app */}
+        <HeroPoster />
 
         <ol className="hero-story">
           {t.story.map((line, i) => (
