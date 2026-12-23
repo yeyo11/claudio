@@ -255,6 +255,11 @@
       "on": "Aceptado",
       "consNo": "La rama espera tu aceptación.",
       "consYes": "Aceptado con este texto exacto.",
+      "leadStarter": "Nada viene aceptado. Cada una necesita tu aceptación antes de crear el proyecto.",
+      "consNoStarter": "Crear proyecto espera a que lo aceptes.",
+      "consNoCreate": "Sin él no se puede crear el proyecto desde el arnés.",
+      "consYesCreate": "Se ejecuta al pulsar Crear proyecto.",
+      "createTitle": "Ejecutar el starter de {{name}}",
       "tagNew": "Nuevo",
       "tagChanges": "Cambia"
     },

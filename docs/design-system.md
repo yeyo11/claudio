@@ -3697,6 +3697,7 @@ step of its own on a phone, only where the wizard makes the directory; the Spani
 | `.wizard-harness-params` | the harness's own questions | one control per parameter by its type (a `Select` for an enum, `Switch`, `NumberInput`, a text field); an answer equal to the default is not sent |
 | `.wizard-harness-checks` | the step | "Checks it sets up" as plain mono commands and one muted line: Claudio only offers them, from the Harness tab |
 | `.wizard-harness-fits` | the summary | on an imported repository: the harnesses that fit, in mono, with a line saying to apply them from the Harnesses tab once the project exists |
+| `.wizard-harness-slot` | the step | the command's room while the name is missing or the command is being worked out: a dashed box as tall as the command's card, so the card arriving moves nothing |
 | `.wizard-starter-confirm`, `.wizard-starter-note` | the review | the one primary action ("Create project") at the end of the runs step, its reasons for waiting under it, and a line saying the folder stays if the person leaves |
 | `.h-checks-use` | the Harness tab's aside | "Use to verify" under the list of checks: a small button, not primary; it opens a new orchestration with the commands in its verification |
 

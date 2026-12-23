@@ -244,17 +244,20 @@
       "running": "Running the starter…",
       "notRun": "The starter has not run yet",
       "review": {
-        "title": "Create from {{name}}",
+        "title": "Create from <m>{{name}}</m>",
         "back": "Back to the new project",
         "writes": "What it writes",
-        "note": "The starter's command already ran in a new folder of the workspace. If you leave now, that folder stays; nothing else was written."
+        "note": "The starter's command already ran in a new folder of the workspace. If you leave now, that folder stays; nothing else was written.",
+        "ready": "Everything is answered: the project is created when you press the button."
       },
       "summary": {
         "label": "Harness",
         "fitsLabel": "Harnesses",
         "none": "None fits yet",
         "hint": "Apply them from the project's Harnesses tab once it exists."
-      }
+      },
+      "working": "Working out the command",
+      "consented": "Accepted: it runs when you press Create project."
     }
   },
   "host": {

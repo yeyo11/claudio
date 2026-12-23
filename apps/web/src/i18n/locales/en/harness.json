@@ -255,6 +255,11 @@
       "on": "Accepted",
       "consNo": "The branch waits until you accept it.",
       "consYes": "Accepted at this exact text.",
+      "leadStarter": "Nothing comes accepted. Each one needs you to accept it before the project is created.",
+      "consNoStarter": "Create project waits until you accept it.",
+      "consNoCreate": "Without it the project cannot be created from the harness.",
+      "consYesCreate": "It runs when you press Create project.",
+      "createTitle": "Run the {{name}} starter",
       "tagNew": "New",
       "tagChanges": "Changes"
     },

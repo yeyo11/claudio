@@ -377,7 +377,7 @@ function ChecksOffer({ project, data }: { project: Project; data: ProjectHarness
       {checks.map((check) => (
         <span key={check.command} className="item">
           <span className="mono">{check.command}</span>
-          <span className="h-faint h-item-end">{check.harnesses.length === 1 ? check.harnesses[0] : t('aside.checkFrom', { count: check.harnesses.length, n: formatNumber(check.harnesses.length) })}</span>
+          <span className={`h-faint h-item-end${check.harnesses.length === 1 ? ' mono' : ''}`}>{check.harnesses.length === 1 ? check.harnesses[0] : t('aside.checkFrom', { count: check.harnesses.length, n: formatNumber(check.harnesses.length) })}</span>
         </span>
       ))}
       <Link to={verifyChecksHref(project.id, checks.map((c) => c.command))} className="btn btn-small h-checks-use">

@@ -50,9 +50,9 @@ function ParamField({ param, choice, onChange }: { param: HarnessParam; choice: 
   }
   return (
     <div className="form-row wizard-harness-param">
-      <span className="section-label">{param.name}</span>
+      <span className="section-label">{param.description || param.name}</span>
       {control}
-      {param.description && <span className="form-hint">{param.description}</span>}
+      {param.description && <span className="form-hint mono">{param.name}</span>}
     </div>
   );
 }
@@ -156,17 +156,20 @@ export function HarnessBody({ draft, set, starter }: { draft: Draft; set: (patch
             </div>
           )}
           {starter.item ? (
-            <Item item={starter.item} plan={null} accepted={starter.accepts} onToggle={starter.toggle} />
+            <Item item={starter.item} plan={null} accepted={starter.accepts} onToggle={starter.toggle} starter />
           ) : taken ? (
             <p className="field-error" role="alert">{t('wizard.harness.folderTaken')}</p>
           ) : starter.error ? (
             <ErrorBox error={starter.error} title={t('wizard.harness.commandFailed')} />
           ) : starter.path === null ? (
-            <p className="small muted">{t('wizard.harness.needsName')}</p>
+            <div className="wizard-harness-slot small muted">{t('wizard.harness.needsName')}</div>
           ) : (
-            <Skeleton rows={1} height={96} />
+            <div className="wizard-harness-slot" role="status" aria-label={t('wizard.harness.working')}>
+              <Skeleton rows={3} height={16} />
+            </div>
           )}
-          {!starter.accepted && starter.item && <span className="small muted wizard-harness-why">{t('wizard.harness.needsConsent')}</span>}
+          {/* One line either way, so accepting the command moves nothing */}
+          <span className="small muted wizard-harness-why">{starter.accepted ? t('wizard.harness.consented') : t('wizard.harness.needsConsent')}</span>
           <Checks detail={data} />
         </>
       )}

@@ -12,6 +12,7 @@ import i18n from '../src/i18n';
 import { en, es } from '../src/i18n/resources';
 import { harnessLibraryKeys } from '../src/lib/api/harness-library';
 import { HarnessBody, HarnessMode, HarnessSuggestion } from '../src/pages/projects/HarnessStep';
+import { ReviewRuns } from '../src/pages/home/harness/ReviewRuns';
 import { StarterReview } from '../src/pages/projects/StarterReview';
 import type { Starter } from '../src/pages/projects/use-starter';
 import type { Draft, Wizard } from '../src/pages/projects/wizard';
@@ -274,6 +275,17 @@ test('the review of a starter opens on what it writes, in two steps, with no bra
   // The step is in the heading row, and the diff of the first file is drawn
   assert.match(html, /aria-current="step"/);
   assert.match(text, /exit 2/);
+});
+
+test('what runs in a starter says the project is created, never that a branch waits, and the command is named by its harness', async () => {
+  const text = words(await render(<ReviewRuns plan={{ ...plan, items: [hook, create] }} accepted={new Set()} onToggle={noop} onBack={noop} onNext={noop} starter confirm={<button type="button">Create project</button>} />));
+  assert.match(text, /before the project is created\./);
+  assert.match(text, /Create project waits until you accept it\./);
+  assert.match(text, /Without it the project cannot be created from the harness\./);
+  assert.match(text, /Run the tanstack-start starter/);
+  assert.doesNotMatch(text, /branch/i);
+  // The apply review keeps its own words
+  assert.match(words(await render(<ReviewRuns plan={plan} accepted={new Set()} onToggle={noop} onBack={noop} onNext={noop} />)), /The branch waits until you accept it\./);
 });
 
 test('the review reads in Spanish', async () => {

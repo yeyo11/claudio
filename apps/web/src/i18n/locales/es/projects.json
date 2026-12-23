@@ -244,17 +244,20 @@
       "running": "Ejecutando el starter…",
       "notRun": "El starter aún no se ha ejecutado",
       "review": {
-        "title": "Crear desde {{name}}",
+        "title": "Crear desde <m>{{name}}</m>",
         "back": "Volver al nuevo proyecto",
         "writes": "Qué escribe",
-        "note": "El comando del starter ya se ejecutó en una carpeta nueva del espacio de trabajo. Si sales ahora, esa carpeta se queda; no se escribió nada más."
+        "note": "El comando del starter ya se ejecutó en una carpeta nueva del espacio de trabajo. Si sales ahora, esa carpeta se queda; no se escribió nada más.",
+        "ready": "Todo respondido: el proyecto se crea al pulsar el botón."
       },
       "summary": {
         "label": "Arnés",
         "fitsLabel": "Arneses",
         "none": "Ninguno encaja aún",
         "hint": "Aplícalos desde la pestaña Arneses del proyecto cuando exista."
-      }
+      },
+      "working": "Calculando el comando",
+      "consented": "Aceptado: se ejecuta al pulsar Crear proyecto."
     }
   },
   "host": {

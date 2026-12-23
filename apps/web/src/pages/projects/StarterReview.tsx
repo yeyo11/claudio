@@ -1,7 +1,7 @@
 import type { HarnessExecutableItem, HarnessPlan } from '@claudio/shared';
 import { Check, ChevronLeft, Plus, X } from 'lucide-react';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Spinner } from '@claudio/ui/components/Spinner';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { ErrorBox } from '@claudio/ui/components/ui';
@@ -76,7 +76,8 @@ export function StarterReview({
         {creating ? <Spinner /> : <Plus {...ICON_SM} />}
         {creating ? t('work:projects.creating') : t('projects:wizard.create')}
       </button>
-      {stops.length > 0 && (
+      {/* A line either way, so answering the last item moves nothing */}
+      {stops.length > 0 ? (
         <ul className="h-blockers" aria-live="polite">
           {stops.map((blocker) => (
             <li key={blocker.kind} className="small">
@@ -84,6 +85,10 @@ export function StarterReview({
             </li>
           ))}
         </ul>
+      ) : (
+        <span className="small muted" aria-live="polite">
+          {t('projects:wizard.harness.review.ready')}
+        </span>
       )}
     </div>
   );
@@ -99,7 +104,7 @@ export function StarterReview({
         <ReviewFiles plan={plan} current={file} onSelect={setFile} phone={phone} onNext={() => setStep(2)} stale={false} />
       ) : (
         <>
-          <ReviewRuns plan={plan} accepted={accepted} onToggle={onToggle} onBack={() => setStep(1)} onNext={() => undefined} confirm={create} />
+          <ReviewRuns plan={plan} accepted={accepted} onToggle={onToggle} onBack={() => setStep(1)} onNext={() => undefined} confirm={create} starter />
           <p className="small muted wizard-starter-note">{t('projects:wizard.harness.review.note')}</p>
         </>
       )}
@@ -114,7 +119,9 @@ export function StarterReview({
             <X {...ICON} />
           </button>
           <div className="wizard-phone-title">
-            <h1>{t('projects:wizard.harness.review.title', { name })}</h1>
+            <h1>
+              <Trans t={t} i18nKey="projects:wizard.harness.review.title" values={{ name }} components={{ m: <span className="mono" /> }} />
+            </h1>
             <span className="small muted ellipsis">{version ?? ''}</span>
           </div>
         </header>
@@ -126,7 +133,9 @@ export function StarterReview({
             </button>
             <div className="changes-head-text">
               <div className="changes-title-row">
-                <h1 className="changes-title">{t('projects:wizard.harness.review.title', { name })}</h1>
+                <h1 className="changes-title">
+                  <Trans t={t} i18nKey="projects:wizard.harness.review.title" values={{ name }} components={{ m: <span className="mono" /> }} />
+                </h1>
                 {version && <span className="h-ver h-ver-lg">{version}</span>}
               </div>
               <span className="changes-meta h-meta">
@@ -134,7 +143,7 @@ export function StarterReview({
                 {' · '}
                 {t('harness:review.steps.files', { count: totals.files, n: formatNumber(totals.files) })}{' '}
                 <span className="changes-counts">
-                  <span className="is-add">+{formatNumber(totals.additions)}</span> <span className="is-del">−{formatNumber(totals.deletions)}</span>
+                  {totals.additions > 0 && <span className="is-add">+{formatNumber(totals.additions)}</span>} {totals.deletions > 0 && <span className="is-del">−{formatNumber(totals.deletions)}</span>}
                 </span>
               </span>
             </div>

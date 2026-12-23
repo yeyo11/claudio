@@ -213,7 +213,8 @@ export function NewProject() {
             <li key={id} className={`wizard-step ${i === at ? 'is-on' : i < at ? 'is-done' : ''}`} aria-current={i === at ? 'step' : undefined}>
               <span className="wizard-step-name">
                 {i < at ? <Check {...ICON_SM} /> : <span className="tnum">{i + 1}</span>}
-                {t(`wizard.steps.${id}`)}
+                {/* Five steps do not fit with their names: only the one in progress keeps its name on screen */}
+                <span className={steps.length > 4 && i !== at ? 'sr-only' : undefined}>{t(`wizard.steps.${id}`)}</span>
               </span>
             </li>
           ))}

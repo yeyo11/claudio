@@ -76,7 +76,9 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const queryClient = useQueryClient();
   const projects = useProjects(false);
   const narrow = useMediaQuery(NARROW);
-  const [mode, setMode] = useState<Mode>(seed ? 'manual' : 'auto');
+  // Checks a harness offers arrive in the address and are shown in the manual form, where the verification is, not on the planner's
+  const offered = checksFromAddress(useSearchParams()[0]);
+  const [mode, setMode] = useState<Mode>(seed || offered.length > 0 ? 'manual' : 'auto');
   const [name, setName] = useState(seed?.name ?? '');
   const [objective, setObjective] = useState(seed?.objective ?? '');
   const [cwd, setCwd] = useState(seed?.cwd ?? '');
@@ -96,9 +98,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const [permissionMode, setPermissionMode] = useState<PermissionMode | ''>(seed?.permissionMode ?? '');
   const [limits, setLimits] = useState<TaskLimits | undefined>(seed?.limits);
   // Commands a harness's checks offer arrive in the address; they fill the verification, and the person launches it or does not
-  const [addressParams] = useSearchParams();
   const [verification, setVerification] = useState<VerificationDraft>(() => {
-    const offered = checksFromAddress(addressParams);
     return !seed && offered.length > 0 ? { ...EMPTY_VERIFICATION, enabled: true, commands: commandsText(offered) } : draftOfVerification(seed?.verification);
   });
   const [guards, setGuards] = useState<GuardOverride | undefined>(seed?.guards);
