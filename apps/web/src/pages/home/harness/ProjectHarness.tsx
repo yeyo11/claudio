@@ -282,7 +282,7 @@ function AppDetail({ app, facts, filesShown }: { app: HarnessApplication; facts:
       <span key="next">{t('detail.revokedNext')}</span>,
     );
   }
-  if (app.state === 'update-available' && app.latest) {
+  if (app.updateAvailable && app.latest && app.state !== 'revoked') {
     lines.push(
       <span key="offer" className="h-detail-line">
         <span className="section-label">

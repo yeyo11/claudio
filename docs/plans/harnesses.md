@@ -810,8 +810,9 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     harness, fetched by path, wait 0 days, no network).
   - It found one gap in C2's tab: a file the team edited turns the row's state into "local changes", and the
     row then offered no way to the update waiting. The row now links to the review whenever an update is
-    waiting and the state is `update-available` or `drift`. The tab's count and `summarize()` still count
-    only `update-available`, so an application with both is told by its badge and not by the count.
+    waiting and the state is `update-available` or `drift` (on a phone each button has its own line), the
+    opened row names the version offered, and the tab's summary counts an application with both as an
+    update waiting too.
 
 ## Risks
 

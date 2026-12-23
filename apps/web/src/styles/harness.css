@@ -484,6 +484,11 @@
     min-height: 44px;
   }
 
+  /* A row with local changes and an update waiting has two: one line each, or they share a cell and the first cannot be tapped */
+  .h-app > .h-acts > .btn + .btn {
+    grid-row: 3;
+  }
+
   .h-rec > .h-acts {
     flex-wrap: wrap;
   }

@@ -101,7 +101,8 @@ export function summarize(data: ProjectHarnesses): TabSummary {
   return {
     harnesses: data.applications.length,
     targets: nodes.length,
-    updates: data.applications.filter((a) => a.state === 'update-available').length,
+    // An application with local changes and a version waiting is both: the row offers the update, so the count tells of it
+    updates: data.applications.filter((a) => a.updateAvailable && a.state !== 'revoked').length,
     drift: data.applications.filter((a) => a.state === 'drift').length,
     revoked: data.applications.filter((a) => a.state === 'revoked').length,
   };

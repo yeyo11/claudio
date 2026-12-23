@@ -109,7 +109,7 @@ test('the tab draws the repository as a tree, with each harness, its state in wo
   const html = await tab('es');
   assert.match(html, /Repositorio/);
   assert.match(html, /2 arneses en 4 destinos/);
-  assert.match(html, /1 actualización disponible/);
+  assert.match(html, /2 actualizaciones disponibles/);
   assert.match(html, /1 con cambios locales/);
   for (const path of ['apps/web', 'apps/api', 'packages/shared']) assert.ok(html.includes(path), path);
   assert.match(html, /tanstack-start/);
