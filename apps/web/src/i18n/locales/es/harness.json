@@ -95,6 +95,12 @@
     "executable": "se ejecuta"
   },
   "aside": {
+    "checks": "Checks que configuran",
+    "checksHint": "Los arneses dejan estos comandos. Claudio puede usarlos para verificar el trabajo de los agentes.",
+    "checkFrom_one": "{{n}} arnés",
+    "checkFrom_other": "{{n}} arneses",
+    "useChecks": "Usar para verificar",
+    "useChecksNote": "Abre una orquestación nueva con ellos rellenados. No se verifica nada hasta que la lances.",
     "label": "Bibliotecas y registro",
     "libraries": "Bibliotecas",
     "public": "pública",

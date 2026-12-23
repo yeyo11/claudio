@@ -208,7 +208,7 @@ export function ModuleChoice({ draft, set }: { draft: Draft; set: (patch: Partia
   );
 }
 
-function SummaryRow({ label, children, top = false }: { label: string; children: ReactNode; top?: boolean }) {
+export function SummaryRow({ label, children, top = false }: { label: string; children: ReactNode; top?: boolean }) {
   return (
     <div className={`summary-row ${top ? 'summary-row-top' : ''}`}>
       <dt>{label}</dt>
@@ -217,7 +217,8 @@ function SummaryRow({ label, children, top = false }: { label: string; children:
   );
 }
 
-export function Summary({ draft, wizard, onChange }: { draft: Draft; wizard: Wizard; onChange?: () => void }) {
+/** `harness` is the row of the harness the project starts from, or the ones that fit a repository: it has its own query */
+export function Summary({ draft, wizard, onChange, harness }: { draft: Draft; wizard: Wizard; onChange?: () => void; harness?: ReactNode }) {
   const { t } = useTranslation(['projects', 'tasks']);
   const board = draft.modules.includes('board');
   const types = wizard.template?.board.types ?? [];
@@ -240,6 +241,7 @@ export function Summary({ draft, wizard, onChange }: { draft: Draft; wizard: Wiz
         )}
       </div>
       <dl className="summary-rows">
+        {harness}
         <SummaryRow label={t('wizard.steps.template')}>{t(`templates.${draft.template}.name`)}</SummaryRow>
         <SummaryRow label={t('wizard.summaryKeys')}>
           <WorkItemKey value={`${wizard.prefix}-1`} boxed />

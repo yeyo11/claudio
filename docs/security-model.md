@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-12-23T12:00:00Z
+updated_at: 2026-12-23T19:00:00Z
 tags:
     - security
     - secrets
@@ -652,7 +652,9 @@ the only gate between a harness's author and the person's machine, so ([harnesse
 
 - **Every write route is `person`.** Replacing the libraries, planning, executing and creating a
   project from a starter answer `403` to a chat's token ([Chat tokens](#chat-tokens)); reading the
-  libraries, the catalogue and a project's harnesses stays open.
+  libraries, the catalogue, a project's harnesses and the detection of a directory
+  (`GET /harnesses/detect`, a `work` read like `GET /projects/inspect`: it only asks which files exist
+  there) stays open.
 - **Consent is bound to content.** Each executable item carries the sha256 of its exact content;
   `execute` refuses a plan whose hash is not the one shown, a `HEAD` that moved, other answers, or
   an item not accepted at its hash, and the engine checks the items again from what it is about to

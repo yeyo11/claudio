@@ -30873,6 +30873,10 @@
           "$ref": "#/components/schemas/ProjectTeamRole"
         },
         "description": "Roles the template offers without adding them: \"Add the template's team\" with no `roles` adds `team` only, and a person or the assistant picks these by name. Empty when it offers none."
+      },
+      "suggestsHarnesses": {
+        "type": "boolean",
+        "description": "The wizard's summary and the empty Harness tab show the detected harness recommendations for this kind of project. A template never writes files (D12 of docs/plans/harnesses.md): applying a harness is its own reviewed operation."
       }
     },
     "required": [
@@ -46044,6 +46048,58 @@
       "seed",
       "keys"
     ]
+  },
+  "RepositoryHarnesses": {
+    "type": "object",
+    "properties": {
+      "git": {
+        "type": "boolean",
+        "description": "The project is a git repository; one that is not gets no Harness tab, and nothing else here"
+      },
+      "lock": {
+        "type": "boolean",
+        "description": "`harnessed.lock.json` exists at the repository root"
+      },
+      "packageManager": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "applications": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessApplication"
+        }
+      },
+      "targets": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDetection"
+        }
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What could not be read (a library offline, a lock that does not parse); the rest is still served"
+      },
+      "path": {
+        "type": "string",
+        "description": "The directory as the server resolved it"
+      }
+    },
+    "required": [
+      "applications",
+      "errors",
+      "git",
+      "lock",
+      "packageManager",
+      "path",
+      "targets"
+    ],
+    "description": "`GET /harnesses/detect?path=`: the same reading for a directory that is not a project yet, so the New project wizard can recommend harnesses for an import before it is made"
   },
   "HarnessPlanRequest": {
     "type": "object",

@@ -95,6 +95,12 @@
     "executable": "runs"
   },
   "aside": {
+    "checks": "Checks they set up",
+    "checksHint": "Harnesses leave these commands. Claudio can use them to verify the agents' work.",
+    "checkFrom_one": "{{n}} harness",
+    "checkFrom_other": "{{n}} harnesses",
+    "useChecks": "Use to verify",
+    "useChecksNote": "Opens a new orchestration with them filled in. Nothing is verified until you launch it.",
     "label": "Libraries and record",
     "libraries": "Libraries",
     "public": "public",

@@ -180,6 +180,7 @@
     "stepOf": "paso {{n}} de {{total}}",
     "steps": {
       "origin": "Origen",
+      "harness": "Arnés",
       "template": "Plantilla",
       "modules": "Módulos",
       "summary": "Resumen"
@@ -223,7 +224,38 @@
     "keyFailed": "El proyecto se ha creado, pero no se ha podido poner su prefijo de clave",
     "renameFailed": "El proyecto se ha creado, pero no se ha podido cambiarle el nombre",
     "next": "Siguiente",
-    "back": "Volver"
+    "back": "Volver",
+    "harness": {
+      "mode": "Arnés",
+      "without": "Sin arnés",
+      "with": "Con arnés",
+      "hint": "Opcional. Crea el proyecto desde el arnés de un stack.",
+      "pick": "Arnés del que partir",
+      "noStarters": "Ninguna biblioteca tiene aún un arnés que pueda iniciar un proyecto. <library>Ver los arneses</library>.",
+      "change": "Cambiar",
+      "loadFailed": "No se ha podido leer este arnés",
+      "notStarter": "{{name}} no tiene starter: se aplica a un repositorio que ya existe. Elige otro.",
+      "folderTaken": "El espacio de trabajo ya tiene una carpeta con este nombre, así que el starter no tiene dónde escribir. Elige otro nombre.",
+      "commandFailed": "No se ha podido calcular el comando del starter",
+      "needsName": "Pon nombre al proyecto para ver el comando que ejecutaría el starter.",
+      "needsConsent": "Crear proyecto espera a que aceptes el comando de arriba.",
+      "checks": "Checks que configura",
+      "checksHint": "Cuando el proyecto exista, puedes ofrecerlos para verificar el trabajo de los agentes, desde su pestaña Arneses. Nada los usa hasta que lo digas.",
+      "running": "Ejecutando el starter…",
+      "notRun": "El starter aún no se ha ejecutado",
+      "review": {
+        "title": "Crear desde {{name}}",
+        "back": "Volver al nuevo proyecto",
+        "writes": "Qué escribe",
+        "note": "El comando del starter ya se ejecutó en una carpeta nueva del espacio de trabajo. Si sales ahora, esa carpeta se queda; no se escribió nada más."
+      },
+      "summary": {
+        "label": "Arnés",
+        "fitsLabel": "Arneses",
+        "none": "Ninguno encaja aún",
+        "hint": "Aplícalos desde la pestaña Arneses del proyecto cuando exista."
+      }
+    }
   },
   "host": {
     "title": "Alojamiento del código",

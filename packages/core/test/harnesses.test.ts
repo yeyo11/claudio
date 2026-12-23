@@ -291,3 +291,26 @@ test('the real engine loads, and the adapter reads a workspace and refuses an un
 
   await assert.rejects(engine.plan({ dir: repo, libraries: [], request: { op: 'apply', harness: 'public/demo' }, resolutions: [] }), (err: unknown) => err instanceof HarnessEngineRefusal && err.reason === 'refused' && /namespace "public"/.test(err.message));
 });
+
+test('detecting a directory that is no project reads what a project reads, and a path that is no repository is git:false rather than a fault', async (t) => {
+  const { service, repo, config } = rig(t);
+  const read = await service.detectPath(`${repo}/`);
+  assert.deepEqual(read, { path: repo, git: true, lock: false, packageManager: null, applications: [], targets: [], errors: [] });
+
+  const plain = join(config.workspaceDir, 'plain');
+  mkdirSync(plain, { recursive: true });
+  const none = { git: false, lock: false, packageManager: null, applications: [], targets: [], errors: [] };
+  assert.deepEqual(await service.detectPath(plain), { path: plain, ...none });
+  assert.deepEqual(await service.detectPath(join(config.workspaceDir, 'missing')), { path: join(config.workspaceDir, 'missing'), ...none });
+  assert.deepEqual(await service.detectPath(join(repo, 'README.md')), { path: join(repo, 'README.md'), ...none });
+});
+
+test('detecting a directory refuses a missing or relative path as invalid, and never writes', async (t) => {
+  const { service, engine, repo } = rig(t);
+  for (const bad of [undefined, '', '   ', 'relative/dir', '../shop', 42]) {
+    await assert.rejects(service.detectPath(bad), (err: unknown) => err instanceof HarnessError && err.reason === 'invalid');
+  }
+  await service.detectPath(repo);
+  assert.equal(engine.writes.length, 0);
+  assert.equal(git(repo, 'branch', '--list', 'harnessed/*'), '');
+});

@@ -10,6 +10,8 @@ import { MiddleCut } from '@claudio/ui/components/MiddleCut';
 import { Empty, ErrorBox, Skeleton } from '@claudio/ui/components/ui';
 import { formatNumber } from '@claudio/ui/lib/format';
 import { useHarnessCatalog, useHarnessLibraries, useProjectHarnesses } from '../../../lib/api/harnesses';
+import { useAppliedChecks } from '../../../lib/api/harness-starter';
+import { verifyChecksHref } from './checks';
 import {
   changedClaims,
   changedPaths,
@@ -145,7 +147,7 @@ function HarnessTab({ project, data, facts }: { project: Project; data: ProjectH
             </div>
           )}
         </section>
-        <Aside data={data} facts={facts} />
+        <Aside project={project} data={data} facts={facts} />
       </div>
     </div>
   );
@@ -360,10 +362,37 @@ function Recommendation({ project, node, rec, facts }: { project: Project; node:
   );
 }
 
-function Aside({ data, facts }: { data: ProjectHarnesses; facts: Facts }) {
+/**
+ * The commands the applied harnesses set up. Claudio only offers them: "Use to verify" opens a new
+ * orchestration with them in its verification, and nothing is verified until that form is launched.
+ */
+function ChecksOffer({ project, data }: { project: Project; data: ProjectHarnesses }) {
+  const { t } = useTranslation('harness');
+  const { checks } = useAppliedChecks(data.applications);
+  if (checks.length === 0) return null;
+  return (
+    <section>
+      <span className="section-label">{t('aside.checks')}</span>
+      <span className="small muted">{t('aside.checksHint')}</span>
+      {checks.map((check) => (
+        <span key={check.command} className="item">
+          <span className="mono">{check.command}</span>
+          <span className="h-faint h-item-end">{check.harnesses.length === 1 ? check.harnesses[0] : t('aside.checkFrom', { count: check.harnesses.length, n: formatNumber(check.harnesses.length) })}</span>
+        </span>
+      ))}
+      <Link to={verifyChecksHref(project.id, checks.map((c) => c.command))} className="btn btn-small h-checks-use">
+        {t('aside.useChecks')}
+      </Link>
+      <span className="small muted">{t('aside.useChecksNote')}</span>
+    </section>
+  );
+}
+
+function Aside({ project, data, facts }: { project: Project; data: ProjectHarnesses; facts: Facts }) {
   const { t } = useTranslation('harness');
   return (
     <aside className="h-aside" aria-label={t('aside.label')}>
+      <ChecksOffer project={project} data={data} />
       {facts.libraries.length > 0 && (
         <section>
           <span className="section-label">{t('aside.libraries')}</span>

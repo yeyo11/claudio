@@ -1,5 +1,6 @@
 import type { HarnessExecutableItem, HarnessPlan } from '@claudio/shared';
 import { ChevronLeft, ChevronRight, Code, Package, Terminal, Workflow, Zap, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Switch } from '@claudio/ui/components/controls';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
@@ -42,12 +43,15 @@ export function ReviewRuns({
   onToggle,
   onBack,
   onNext,
+  confirm,
 }: {
   plan: HarnessPlan;
   accepted: ReadonlySet<string>;
   onToggle: (item: HarnessExecutableItem, on: boolean) => void;
   onBack: () => void;
   onNext: () => void;
+  /** Where the review ends on this step (a starter's has no third step): replaces the button to the next one */
+  confirm?: ReactNode;
 }) {
   const { t } = useTranslation('harness');
   const count = tally(plan, accepted);
@@ -88,10 +92,12 @@ export function ReviewRuns({
           <ChevronLeft {...ICON_SM} />
           {t('review.runs.back')}
         </button>
-        <button type="button" className="btn" onClick={onNext}>
-          {t('review.runs.next')}
-          <ChevronRight {...ICON_SM} />
-        </button>
+        {confirm ?? (
+          <button type="button" className="btn" onClick={onNext}>
+            {t('review.runs.next')}
+            <ChevronRight {...ICON_SM} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -114,13 +120,17 @@ function ItemGroup({ id, items, plan, accepted, onToggle }: { id: ItemGroupId; i
   );
 }
 
-function Item({ item, plan, accepted, onToggle, settled = false }: { item: HarnessExecutableItem; plan: HarnessPlan; accepted: ReadonlySet<string>; onToggle: (item: HarnessExecutableItem, on: boolean) => void; settled?: boolean }) {
+/**
+ * One executable item with its exact text and a switch of its own. The New project wizard shows the
+ * starter's command with it before any plan exists, so the plan is only for the file an item is.
+ */
+export function Item({ item, plan, accepted, onToggle, settled = false }: { item: HarnessExecutableItem; plan: HarnessPlan | null; accepted: ReadonlySet<string>; onToggle: (item: HarnessExecutableItem, on: boolean) => void; settled?: boolean }) {
   const { t } = useTranslation('harness');
   const Icon = iconOf(item);
   const on = settled || accepted.has(consentKey(item));
   const subject = itemSubject(item);
   const kind = kindOf(item);
-  const fileTag = item.kind === 'file' ? plan.files.find((f) => f.path === subject)?.status : undefined;
+  const fileTag = item.kind === 'file' ? plan?.files.find((f) => f.path === subject)?.status : undefined;
   const title = subject || item.id;
   return (
     <div className={`x-item${on ? ' on' : ''}`} data-item={item.id}>

@@ -1308,3 +1308,131 @@
     min-height: var(--touch);
   }
 }
+
+/* ---- the wizard's harness step: the project starts from a harness's starter (docs/design-system.md, "Harnesses: a project from a starter") ---- */
+
+.wizard-harness {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wizard-harness-chosen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px;
+  min-width: 0;
+}
+
+.wizard-harness-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wizard-harness-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wizard-harness-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.wizard-harness-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.wizard-harness-option:hover {
+  border-color: var(--line-3);
+}
+
+/* The one chosen takes the accent ring like a template does, never the gradient: that is Create project */
+.wizard-harness-option.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.wizard-harness-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wizard-harness-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.wizard-harness-param .form-hint {
+  overflow-wrap: anywhere;
+}
+
+.wizard-harness-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-harness-checks .section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wizard-harness-fits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Create project beside the plan's items, with why it waits under it */
+.wizard-starter-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.wizard-starter-note {
+  margin: 12px 0 0;
+}
+
+@media (max-width: 900px) {
+  .wizard-harness-list,
+  .wizard-harness-params {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wizard-harness-option {
+    min-height: 44px;
+  }
+  .wizard-harness-chosen .btn {
+    min-height: 44px;
+  }
+  .wizard-starter-confirm {
+    align-items: stretch;
+  }
+}

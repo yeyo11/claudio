@@ -1248,3 +1248,9 @@
     display: none;
   }
 }
+
+/* "Use to verify" under the checks the applied harnesses set up */
+.h-checks-use {
+  align-self: flex-start;
+  margin-top: 4px;
+}

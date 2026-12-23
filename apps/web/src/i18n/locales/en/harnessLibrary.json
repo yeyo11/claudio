@@ -39,6 +39,7 @@
     "back": "Back to Harnesses",
     "loadFailed": "Could not read this harness",
     "apply": "Apply to a project",
+    "createProject": "Create a project",
     "noRepositories": "No repositories yet",
     "noRepositoriesWhy": "A harness is applied to a project that is a git repository",
     "view": "What to show",

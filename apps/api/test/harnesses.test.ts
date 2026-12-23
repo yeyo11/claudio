@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig } from '@claudio/core';
-import type { HarnessLibrariesDocument, HarnessOperationResult, HarnessPlan, Project, ProjectHarnesses } from '@claudio/shared';
+import type { HarnessLibrariesDocument, HarnessOperationResult, HarnessPlan, Project, ProjectHarnesses, RepositoryHarnesses } from '@claudio/shared';
 import { HarnessEngineRefusal, type EnginePlan, type HarnessEngine } from '../../../packages/core/src/harnesses/engine.ts';
 import { buildApp } from '../src/app.ts';
 
@@ -155,7 +155,30 @@ test("a chat's token reads harnesses but cannot change libraries, plan, execute 
   assert.equal(libraries.json<HarnessLibrariesDocument>().libraries.length, 1);
   assert.equal((await w.app.inject({ url: `/api/projects/${w.project.id}/harnesses`, ...fromChat(chat) })).statusCode, 200);
   assert.equal((await w.app.inject({ url: '/api/harnesses', ...fromChat(chat) })).statusCode, 200);
+  assert.equal((await w.app.inject({ url: `/api/harnesses/detect?path=${encodeURIComponent(join(w.root, 'shop'))}`, ...fromChat(chat) })).statusCode, 200);
   // And the owner's credential reaches the same writes
   const plan = await w.app.inject({ method: 'POST', url: `/api/projects/${w.project.id}/harnesses/plan`, ...authed(owner, { op: 'apply', harness: 'public/demo' }) });
   assert.equal(plan.statusCode, 200, plan.body);
+});
+
+test('detecting a directory before it is a project answers what the Harness tab reads, git:false outside a repository and 400 for a bad path', async (t) => {
+  const w = await wrapper();
+  t.after(finish(w));
+  const detect = (path?: string) => w.app.inject({ url: `/api/harnesses/detect${path === undefined ? '' : `?path=${encodeURIComponent(path)}`}` });
+
+  const repo = await detect(join(w.root, 'shop'));
+  assert.equal(repo.statusCode, 200);
+  assert.deepEqual(repo.json<RepositoryHarnesses>(), { path: join(w.root, 'shop'), git: true, lock: false, packageManager: null, applications: [], targets: [], errors: [] });
+
+  const plain = join(w.root, 'not-a-repo');
+  mkdirSync(plain, { recursive: true });
+  assert.equal((await detect(plain)).json<RepositoryHarnesses>().git, false);
+  const missing = await detect(join(w.root, 'missing'));
+  assert.equal(missing.statusCode, 200);
+  assert.equal(missing.json<RepositoryHarnesses>().git, false);
+
+  for (const bad of [undefined, '', 'relative/dir']) {
+    const res = await detect(bad);
+    assert.equal(res.statusCode, 400, res.body);
+  }
 });

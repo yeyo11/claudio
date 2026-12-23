@@ -9,6 +9,7 @@ import {
   Layers,
   ListChecks,
   Package,
+  Plus,
   ShieldAlert,
   SquareTerminal,
   Workflow,
@@ -29,6 +30,7 @@ import { useProjects } from '../../api';
 import { BackButton } from '../../components/shell/BackButton';
 import { PhoneHeader, useOwnPhoneHeader } from '../../components/shell/PhoneHeader';
 import { useHarnessDetail, useHarnessLibraries } from '../../lib/api/harness-library';
+import { newProjectWithHarness } from '../projects/starter';
 import { TrustMark } from './Library';
 import {
   barShares,
@@ -527,6 +529,18 @@ function ApplyMenu() {
   );
 }
 
+/** A harness with a starter can also make the project: the wizard opens on it, and its command is accepted there */
+function CreateProjectLink({ detail }: { detail: HarnessDetail }) {
+  const { t } = useTranslation('harnessLibrary');
+  if (!detail.starter) return null;
+  return (
+    <Link to={newProjectWithHarness(detail.id, detail.version)} className="btn">
+      <Plus {...ICON} />
+      {t('detail.createProject')}
+    </Link>
+  );
+}
+
 function ReadmeSection({ readme }: { readme: string }) {
   return (
     <section className="harness-section harness-readme" aria-label="README">
@@ -607,6 +621,7 @@ export function HarnessDetailPage() {
         {!narrow && (
           <div className="harness-actions">
             <ApplyMenu />
+            <CreateProjectLink detail={data} />
           </div>
         )}
       </div>
@@ -655,6 +670,7 @@ export function HarnessDetailPage() {
       {narrow && (
         <div className="harness-apply-bar">
           <ApplyMenu />
+          <CreateProjectLink detail={data} />
         </div>
       )}
     </div>

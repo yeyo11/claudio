@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-23T18:00:00Z
+updated_at: 2026-12-23T20:00:00Z
 tags:
     - design-system
     - web
@@ -3682,6 +3682,29 @@ the files it adds (the index and the detail carry no file list), the detail has 
 switches between "What it brings" and the README), the author and licence rows are "Maintainers"
 and nothing, and "Reviewed by whom, when" is a sentence about the library instead. "Create
 project" joins "Apply to a project" with the starter flow of the new-project wizard.
+
+### Harnesses: a project from a starter
+
+Reference: `DesktopHarnessNewProject` (the mockup of the wizard's step; the review that follows is the
+apply review's, drawn in two steps). The step is an extra section between Origin and Template, and a
+step of its own on a phone, only where the wizard makes the directory; the Spanish word is "Arnés".
+
+| Class | Where | Rule |
+|---|---|---|
+| `.wizard-harness` | the step | one column, 12 px apart: the chosen harness, the picker when none is chosen or "Change" is pressed, its answers, the command, the checks |
+| `.wizard-harness-chosen`, `.wizard-harness-main`, `.wizard-harness-line` | the chosen harness | an icon tile, the name in mono (it is an id), the version and the trust mark on one line, the summary under it in `--fg-3`, and "Change" at the end; no box around it, as in the mockup |
+| `.wizard-harness-list`, `.wizard-harness-option` | the picker | a radio group of cards, 260 px minimum, one column on a phone; the chosen one takes the accent ring like a template does, never the gradient, because the gradient is Create project |
+| `.wizard-harness-params` | the harness's own questions | one control per parameter by its type (a `Select` for an enum, `Switch`, `NumberInput`, a text field); an answer equal to the default is not sent |
+| `.wizard-harness-checks` | the step | "Checks it sets up" as plain mono commands and one muted line: Claudio only offers them, from the Harness tab |
+| `.wizard-harness-fits` | the summary | on an imported repository: the harnesses that fit, in mono, with a line saying to apply them from the Harnesses tab once the project exists |
+| `.wizard-starter-confirm`, `.wizard-starter-note` | the review | the one primary action ("Create project") at the end of the runs step, its reasons for waiting under it, and a line saying the folder stays if the person leaves |
+| `.h-checks-use` | the Harness tab's aside | "Use to verify" under the list of checks: a small button, not primary; it opens a new orchestration with the commands in its verification |
+
+The starter's command is the apply review's executable item (`.x-item`) with its switch, nothing
+preselected: Create project is disabled until it is on, and the text under the button says why. The
+review of the plan after it has no third step (there is no branch to name), so the one primary action
+sits at the end of "What runs". The summary's "Harness" row shows the one chosen; for an import it
+becomes "Harnesses" with the ones detection says fit.
 
 ## Related
 

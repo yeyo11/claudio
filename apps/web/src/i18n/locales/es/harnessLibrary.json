@@ -39,6 +39,7 @@
     "back": "Volver a Arneses",
     "loadFailed": "No se ha podido leer este arnés",
     "apply": "Aplicar a un proyecto",
+    "createProject": "Crear proyecto",
     "noRepositories": "Aún no hay repositorios",
     "noRepositoriesWhy": "Un arnés se aplica a un proyecto que sea un repositorio git",
     "view": "Qué mostrar",

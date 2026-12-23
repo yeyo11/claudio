@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   errorMessage,
@@ -13,6 +13,7 @@ import {
   type HarnessResolution,
   type NewFromStarterResult,
   type ProjectHarnesses,
+  type RepositoryHarnesses,
 } from '@claudio/shared';
 import { currentBranch, deleteBranch, headCommit, isGitRepo, topLevel } from '../git.ts';
 import { HarnessConsentStore } from './consents.ts';
@@ -56,6 +57,14 @@ interface PendingStarter {
 }
 
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 /** The path an executable item is about, so a file row can say it holds one (`file:<path>`, `package-script:<file>#test`) */
 const itemPath = (id: string): string => (id.slice(id.indexOf(':') + 1).split('#')[0] ?? '');
@@ -175,6 +184,23 @@ export class HarnessService {
     const repo = topLevel(path);
     const read = await this.call(async (engine) => engine.overview(repo, await this.engineLibraries()));
     return { projectId, git: true, ...read };
+  }
+
+  /**
+   * The same reading for a directory that is not a project yet (the wizard's import). It only asks
+   * the engine what the files there say, so a directory that is missing, is a file or is no
+   * repository answers `git: false` like a project that is not one: the wizard asks while the person
+   * is still typing the path, and none of those is a fault.
+   */
+  async detectPath(raw: unknown): Promise<RepositoryHarnesses> {
+    if (typeof raw !== 'string' || raw.trim() === '' || raw.length > 4096) throw new HarnessError('invalid', 'path must be an absolute directory of at most 4096 characters');
+    if (!isAbsolute(raw.trim())) throw new HarnessError('invalid', 'path must be absolute');
+    const path = resolve(raw.trim());
+    const empty: RepositoryHarnesses = { path, git: false, lock: false, packageManager: null, applications: [], targets: [], errors: [] };
+    if (!isDirectory(path) || !isGitRepo(path)) return empty;
+    const repo = topLevel(path);
+    const read = await this.call(async (engine) => engine.overview(repo, await this.engineLibraries()));
+    return { path, git: true, ...read };
   }
 
   private sweep(): void {
