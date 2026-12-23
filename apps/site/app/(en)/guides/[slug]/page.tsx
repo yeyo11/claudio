@@ -1,4 +1,4 @@
-import { GuidePage, guideMetadata, guideParams } from '@/shell/stubs/GuidePage.tsx';
+import { GuidePage, guideMetadata, guideParams } from '@/guides/GuidePage.tsx';
 
 type Props = { params: Promise<{ slug: string }> };
 
