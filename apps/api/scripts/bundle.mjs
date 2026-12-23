@@ -12,11 +12,15 @@
 import { build } from 'esbuild';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkBundle, formatProblems } from '../../../scripts/bundle-guard.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const outdir = join(root, 'dist');
+// `--outdir <dir>` bundles somewhere else than dist/: the local `ci-checks` gate bundles into a scratch
+// directory, since the e2e runner beside it in the same push runs dist/guard.mjs
+const outAt = process.argv.indexOf('--outdir');
+const outdir = outAt >= 0 ? resolve(process.argv[outAt + 1] ?? '') : join(root, 'dist');
 
 // run_query's sandbox (packages/mcp/src/sandbox.ts) instantiates QuickJS from these bytes. The module
 // that reads them from the package is replaced by the bytes themselves, so mcp.mjs stays one file in
@@ -35,6 +39,7 @@ const inlineQuickjsWasm = {
 // stayed for run time and failed where the bundle ships alone: 0.24.0's harness engine could not load,
 // "Cannot find module './impl/format'" (docs/decisions/test-the-bundle.md). Only the packages listed:
 // `mainFields: ['module', 'main']` would also swap tsyringe's and two xterm addons' builds.
+// scripts/bundle-guard.mjs, run below, fails the bundle when another such package comes in.
 const ESM_OF_UMD = ['jsonc-parser'];
 const esmOfUmd = {
   name: 'esm-of-umd',
@@ -110,6 +115,16 @@ await build({
   banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
   logLevel: 'info',
 });
+
+// Nothing in the bundles may reach for a file beside a module it was built from (scripts/bundle-guard.mjs)
+{
+  const { files, problems } = checkBundle(outdir);
+  if (problems.length > 0) {
+    console.error(`\nThe bundles reach for ${String(problems.length)} file(s) they do not ship:\n${formatProblems(problems)}`);
+    process.exit(1);
+  }
+  console.log(`bundle-guard: ${String(files.length)} bundle(s) reach for nothing outside their directory`);
+}
 
 // What ships of node-pty is package.json, lib/ and the Linux x64 prebuild (172 KiB), copied with pnpm's
 // symlinks dereferenced. Node's resolution from terminal-host.mjs finds it in dist/node_modules, and
