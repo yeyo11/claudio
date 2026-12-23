@@ -1,0 +1,1250 @@
+/* Harnesses: the project's Harness tab and the apply review (docs/plans/harnesses.md §10.3,
+   docs/design-system.md "Harnesses"). References: DesktopHarness, DesktopHarnessReview and their
+   Mobile twins in docs/design-system/reference/. Tokens only. Each part answers to the width of its
+   own box (container queries), never to the window's. Nothing here moves: no harness screen is live. */
+
+/* ---- shared pieces ---- */
+
+.h-faint {
+  color: var(--fg-3);
+}
+
+.h-tone-idle {
+  color: var(--idle);
+}
+
+.h-tone-warn {
+  color: var(--warn);
+}
+
+.h-tone-bad {
+  color: var(--bad);
+}
+
+/* How a file belongs to its harness: dashed, because it is a fact about ownership, not a status */
+.h-mode {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px dashed var(--line-3);
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+.h-ver {
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.h-ver-lg {
+  font-size: var(--fs-section);
+}
+
+.h-arrow {
+  color: var(--fg-3);
+}
+
+.h-literal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- the tab ---- */
+
+.h-page {
+  container: harness / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.h-errors {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.h-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.h-summary-line {
+  flex: 1 1 280px;
+  margin: 0;
+  color: var(--fg-2);
+}
+
+.h-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 32px;
+  align-items: start;
+  min-width: 0;
+}
+
+.h-repo {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.h-repo .card-head {
+  justify-content: flex-start;
+  padding: 16px 20px;
+}
+
+.h-repo-title {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-title);
+}
+
+.h-repo-hint {
+  margin-left: auto;
+  min-width: 0;
+}
+
+.h-tree {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  min-width: 0;
+}
+
+.h-node {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.h-kids {
+  display: flex;
+  flex-direction: column;
+  margin-left: 21px;
+  padding-left: 12px;
+  box-shadow: inset 1px 0 0 var(--line);
+  min-width: 0;
+}
+
+.h-node:not(.open) > .h-kids {
+  display: none;
+}
+
+.h-node.open > .h-target .h-sum {
+  display: none;
+}
+
+.h-target {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 10px 6px 6px;
+  border-radius: var(--radius);
+}
+
+.h-target:hover {
+  background: var(--bg-3);
+}
+
+.h-twist {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+
+.h-twist svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.h-node.open > .h-target .h-twist svg {
+  transform: rotate(90deg);
+}
+
+.h-tname {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.h-tname > svg {
+  color: var(--fg-3);
+}
+
+.h-tpath {
+  font-family: var(--mono);
+  font-size: var(--fs-body);
+  color: var(--fg);
+}
+
+.h-tmeta {
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+.h-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.h-sum-name {
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.h-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.h-app,
+.h-rec {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 10px 8px 8px;
+  border-radius: var(--radius);
+}
+
+.h-appbox {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.h-appbox.sel > .h-app {
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+
+.h-rec {
+  margin: 2px 0 4px;
+  border: 1px dashed var(--line-2);
+}
+
+.h-ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  color: var(--fg-2);
+}
+
+.h-name {
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  color: var(--fg);
+}
+
+.h-app-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.h-app-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.h-app-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.h-app-meta > :not(:last-child)::after {
+  content: '·';
+  margin: 0 7px;
+  color: var(--fg-3);
+}
+
+.h-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 6px 46px;
+  padding: 2px 0 8px 14px;
+  box-shadow: inset 2px 0 0 var(--line-2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--fg-2);
+  min-width: 0;
+}
+
+.h-detail-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.h-detail-bad {
+  color: var(--bad);
+}
+
+.h-detail-warn {
+  color: var(--warn);
+}
+
+.h-claims {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.h-claims li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.h-empty-line {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+/* Beside the tree: plain sections, hierarchy by space, no cards */
+.h-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.h-aside section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.h-aside .item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  min-width: 0;
+}
+
+.h-aside .item .mono {
+  color: var(--fg);
+}
+
+.h-aside .item .middle-cut {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.h-item-end {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* A box answers to its own width: the aside goes under the tree, the rows give their actions a line of their own */
+@container harness (max-width: 900px) {
+  .h-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+@container harness (max-width: 620px) {
+  /* MobileHarness: the page's header says how many and what waits, the list is the screen */
+  .h-summary,
+  .h-repo .card-head,
+  .h-aside,
+  .h-twist,
+  .h-target > .h-acts,
+  .h-sum,
+  .h-ico {
+    display: none;
+  }
+
+  .h-repo {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .h-tree {
+    padding: 0;
+    gap: 18px;
+  }
+
+  .h-node.open > .h-target .h-sum,
+  .h-node > .h-target .h-sum {
+    display: none;
+  }
+
+  .h-target {
+    display: block;
+    min-height: 0;
+    padding: 0 4px 6px;
+  }
+
+  .h-target:hover {
+    background: none;
+  }
+
+  .h-node:not(.open) > .h-kids,
+  .h-kids {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .h-appbox,
+  .h-rec {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-2);
+    overflow: hidden;
+  }
+
+  .h-appbox.sel {
+    border-color: var(--line-3);
+  }
+
+  .h-appbox.sel > .h-app {
+    background: none;
+    box-shadow: none;
+  }
+
+  .h-rec {
+    border-style: dashed;
+    border-color: var(--line-2);
+    margin: 0;
+  }
+
+  .h-app {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px 14px;
+    border-radius: 0;
+  }
+
+  .h-rec {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+
+  /* The row's own action takes a line under it, full width; the "⋯" stays at the row's end */
+  .h-app > .h-acts {
+    display: contents;
+  }
+
+  .h-app > .h-acts > .btn {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .h-rec > .h-acts {
+    flex-wrap: wrap;
+  }
+
+  .h-rec > .h-acts .btn {
+    min-height: 44px;
+  }
+
+  .h-detail {
+    margin: 0;
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--line);
+    box-shadow: none;
+  }
+}
+
+/* ---- the review: three steps ---- */
+
+.harness-review {
+  container: harness-review / inline-size;
+}
+
+.changes-review.harness-review .h-meta {
+  white-space: normal;
+}
+
+.h-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 42px;
+  list-style: none;
+}
+
+.h-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--fg-3);
+  font: inherit;
+}
+
+.h-step::before {
+  content: '';
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-4);
+}
+
+.h-step.done::before {
+  background: var(--fg-3);
+}
+
+.h-step.on::before {
+  background: var(--fg);
+}
+
+.h-step .lbl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: var(--fs-small);
+}
+
+.h-step .n {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-3);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.h-step.on {
+  color: var(--fg);
+}
+
+.h-step.done {
+  color: var(--fg-2);
+}
+
+.h-step .sub {
+  margin-left: 2px;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+.trust.rev svg {
+  color: var(--ok);
+}
+
+.h-review-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.h-review-state,
+.h-review-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px 32px 0;
+}
+
+.h-review-notes {
+  align-items: stretch;
+}
+
+/* The phone's header cancels the page's padding with negative margins; this page has none to cancel */
+.changes-review.harness-review > .phone-head {
+  margin: 0;
+  padding: 2px 8px 0 4px;
+}
+
+/* A directory's name and a file's, cut at the end of a narrow map, still carry their whole text */
+.changes-review.harness-review .h-cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.changes-review.harness-review .changes-diff-scroll {
+  scrollbar-gutter: stable;
+}
+
+/* Step 1: the files beside one file's diff; the changes screen draws both, this only trims them */
+.changes-review.harness-review .h-files {
+  flex: 1 1 auto;
+}
+
+.changes-review.harness-review .h-files.is-stale {
+  opacity: 0.6;
+}
+
+.changes-review.harness-review button.changes-file {
+  width: calc(100% - 12px);
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+
+.changes-review.harness-review .changes-file .h-mode {
+  height: 18px;
+  padding: 0 5px;
+  font-family: var(--sans);
+}
+
+.changes-review.harness-review .changes-file-end {
+  gap: 8px;
+}
+
+.h-run-mark {
+  flex: none;
+  color: var(--fg-3);
+}
+
+.h-runs-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.h-map-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.h-note {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-1);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+.h-note-mark {
+  flex: none;
+  color: var(--accent);
+}
+
+.h-note-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.h-note-runs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.h-pane-foot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-1);
+}
+
+.h-pane-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.h-phone-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.changes-review.harness-review .h-phone-files .changes-map {
+  width: auto;
+  border-right: 0;
+  background: none;
+}
+
+/* What the plan cannot decide alone: conflicts and files already there */
+.h-answers {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 12px;
+  max-height: 46%;
+  padding: 14px 20px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-1);
+}
+
+.h-answers-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+
+.h-answers-head h2 {
+  margin: 0;
+}
+
+.h-answers-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.h-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.h-answer p {
+  margin: 0;
+}
+
+.h-answer-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.h-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.h-choices .btn.is-chosen {
+  border-color: var(--border-strong);
+  background: var(--selected-fill);
+  color: var(--on-selected);
+}
+
+.h-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.h-values dd {
+  margin: 4px 0 0;
+}
+
+.h-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.h-edit .field {
+  width: 100%;
+}
+
+/* Step 2: each thing that runs, with its own switch. Nothing is preselected. */
+.h-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 980px;
+  padding: 22px 32px 28px;
+}
+
+.h-runs-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.h-runs-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.h-runs-title {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-title);
+}
+
+.h-runs-text p {
+  margin: 0;
+}
+
+.h-runs-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.h-runs-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.x-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.x-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.x-group-head h3 {
+  margin: 0;
+}
+
+.x-group-hint {
+  margin: 0;
+  padding: 0 4px;
+}
+
+.x-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+}
+
+.x-item.on {
+  border-color: var(--line-3);
+}
+
+.x-ico {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  color: var(--fg-2);
+}
+
+.x-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.x-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+  color: var(--fg);
+}
+
+.x-subject {
+  overflow-wrap: anywhere;
+}
+
+.x-what {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+/* The exact text of what runs: a literal, wrapped, never cut */
+.x-cmd {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.x-cmd.h-literal {
+  align-items: flex-start;
+}
+
+.x-why {
+  margin: 0;
+  padding-left: 10px;
+  box-shadow: inset 2px 0 0 var(--line-2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+.x-why .who {
+  color: var(--fg-3);
+}
+
+.x-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+.x-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 132px;
+}
+
+.x-accept {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  cursor: pointer;
+}
+
+/* Both words are laid in one cell, so the longer one holds the width and the switch never moves */
+.x-accept .st {
+  display: inline-grid;
+  text-align: right;
+}
+
+.x-accept .st > span {
+  grid-area: 1 / 1;
+}
+
+.x-accept .st > .is-off {
+  visibility: hidden;
+}
+
+.x-item.on .x-accept .st {
+  color: var(--fg);
+}
+
+.x-cons {
+  max-width: 200px;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--fg-3);
+  text-align: right;
+}
+
+.x-tally {
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Step 3: where the branch starts, what goes in, and the one primary action */
+.h-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 40px;
+  max-width: 1080px;
+  padding: 24px 32px 28px;
+}
+
+.h-confirm-main,
+.h-confirm-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.h-confirm-aside {
+  gap: 14px;
+}
+
+.h-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.h-blockers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--warn);
+}
+
+.h-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--fs-small);
+  color: var(--fg-2);
+}
+
+.h-fact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.h-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--fg-2);
+}
+
+/* After the branch exists */
+.h-done {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+  padding: 28px 32px;
+}
+
+.h-done p {
+  margin: 0;
+}
+
+.h-done-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.h-done-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.h-done-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.h-gitout {
+  margin: 0;
+}
+
+/* A phone: the steps under the header, the work above a bar of its own */
+.h-steps-wrap {
+  flex: none;
+  padding: 0 16px 10px;
+}
+
+.h-steps-wrap .h-steps {
+  padding-left: 0;
+}
+
+.h-foot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--bg-1);
+}
+
+.h-foot-next {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+@container harness-review (max-width: 900px) {
+  .h-review-state,
+  .h-review-notes {
+    padding: 14px 16px 0;
+  }
+
+  .changes-review.harness-review .changes-file-head {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+
+  .changes-review.harness-review .changes-file {
+    height: 44px;
+  }
+
+  .h-answers {
+    padding: 12px 16px;
+  }
+
+  .h-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .h-runs {
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .h-runs-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .x-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .x-ico {
+    display: none;
+  }
+
+  .x-side {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .x-cons {
+    text-align: left;
+  }
+
+  .x-accept {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .h-confirm {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 16px;
+  }
+
+  .h-confirm-actions .btn-primary {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .h-done {
+    padding: 16px;
+  }
+
+  .h-step .lbl {
+    font-size: var(--fs-small);
+  }
+}
+
+@container harness-review (max-width: 560px) {
+  .h-step .n {
+    display: none;
+  }
+}

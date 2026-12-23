@@ -22,6 +22,7 @@
 @import './styles/orchestration.css';
 @import './styles/dashboard.css';
 @import './styles/projects.css';
+@import './styles/harness.css';
 @import './styles/assistant.css';
 @import './styles/claudio-assistant.css';
 @import './styles/board.css';

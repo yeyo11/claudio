@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-23T12:00:00Z
+updated_at: 2026-12-23T18:00:00Z
 tags:
     - plan
     - harnesses
@@ -767,6 +767,19 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     apply plan are each shown before they run.
   - Left out: the CLI canary's load check of a written rule and hook (§11), because the canary's
     checks are free by construction and a load check needs a turn.
+- **2026-12-23, C2: the Harness tab and the apply review** ([design-system.md](../design-system.md#harnesses-the-projects-tab-and-the-apply-review)):
+  - The tab (`?view=harness`) shows for any project that is a git repository, with its count in idle;
+    the review is a page of its own at `/projects/:id/harnesses/review?op=…&harness=…&target=…`
+    (`reviewPath()` in `pages/home/harness/model.ts` builds it for the library and the wizard).
+  - Create branch waits for every item that asks to be accepted, because a refused item stops the whole
+    operation (C1's departure); the mockup's "what you don't accept is not written" and its "left out"
+    list come back with `REFUSED_ITEM_STOPS_THE_OPERATION = false` once the engine can drop refusals.
+  - Not drawn, for want of data or a route: the "applied on" date (the lock keeps none), "Open pull
+    request" and "Merge" after the branch (no route opens a change request for an arbitrary branch),
+    "Measure" and "Checks that configure" in the tab (C5 and C4), the branch name and commit message as
+    editable fields (execute takes neither), "Ver la diferencia" and "Volver al del arnés" on local changes
+    (no route returns an edited file's diff or restores it).
+  - Conflicts and files already there are answered above the files of step 1, each answer plans again.
 
 ## Risks
 
