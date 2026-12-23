@@ -455,7 +455,7 @@ function Aside({ detail, library, base }: { detail: HarnessDetail; library: Harn
         <MetaRow label={t('meta.repository')}>
           {isWebAddress(detail.libraryUrl) ? (
             <a className="harness-repo" href={detail.libraryUrl} target="_blank" rel="noopener noreferrer">
-              <span className="mono ellipsis">{libraryLabel(detail.libraryUrl)}</span>
+              <span className="mono break">{libraryLabel(detail.libraryUrl)}</span>
               <ExternalLink {...ICON_SM} />
               <span className="sr-only">{t('meta.opensOutside')}</span>
             </a>
@@ -553,10 +553,23 @@ export function HarnessDetailPage() {
   const detail = useHarnessDetail(namespace, name, version);
   const libraries = useHarnessLibraries();
 
+  // While the harness is not there yet (or never will be) the screen still has its heading and its way back
+  const stateHead = ownHead ? (
+    <PhoneHeader title={<span className="mono">{name}</span>} back={{ label: t('detail.back'), fallback: HARNESSES_PATH }} />
+  ) : (
+    <div className="harness-head">
+      <BackButton fallback={HARNESSES_PATH} label={t('detail.back')} />
+      <div className="harness-head-main">
+        <div className="harness-title-line">
+          <h1 className="mono">{name}</h1>
+        </div>
+      </div>
+    </div>
+  );
   if (detail.isError) {
     return (
       <div className="harness-page">
-        <BackButton fallback={HARNESSES_PATH} label={t('detail.back')} />
+        {stateHead}
         <ErrorBox error={detail.error} title={t('detail.loadFailed')} />
       </div>
     );
@@ -564,6 +577,7 @@ export function HarnessDetailPage() {
   if (!detail.data) {
     return (
       <div className="harness-page">
+        {stateHead}
         <Skeleton rows={6} height={48} />
       </div>
     );

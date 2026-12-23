@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Menu, type MenuEntry } from '@claudio/ui/components/controls';
+import { FullText } from '@claudio/ui/components/FullText';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { Empty, ErrorBox, Skeleton } from '@claudio/ui/components/ui';
 import { formatList, formatNumber } from '@claudio/ui/lib/format';
@@ -61,12 +62,14 @@ function HarnessCard({ harness, libraries }: { harness: HarnessSummary; librarie
         <span className="mono">{harness.name}</span>
         {offered && <span className="harness-ver">{offered.version}</span>}
       </span>
-      <p className="harness-card-desc">{harness.summary}</p>
+      <FullText as="p" className="harness-card-desc">
+        {harness.summary}
+      </FullText>
       <span className="harness-card-foot">
         <TrustMark isPublicLibrary={isPublic(harness.namespace, libraries)} />
         {harness.measured && <span>{t('card.measured')}</span>}
         {!offered && <span>{everyVersionWaits ? t('card.waiting') : t('card.none')}</span>}
-        <span className="harness-card-stacks">{harness.stacks.slice(0, 2).join(' · ')}</span>
+        <FullText className="harness-card-stacks">{harness.stacks.join(' · ')}</FullText>
       </span>
     </Link>
   );
@@ -160,9 +163,10 @@ export function HarnessLibraryPage() {
         title={t('page.title')}
         subtitle={t('page.subtitle')}
         phone={{ subtitle: catalog.data ? t('page.count', { count: shown.length, n: formatNumber(shown.length) }) : undefined }}
-        {...(narrow ? {} : { actions: toolbar })}
+        // Search and facets are for a list: with no harness at all they would filter nothing
+        {...(narrow || harnesses.length === 0 ? {} : { actions: toolbar })}
       />
-      {narrow && toolbar}
+      {narrow && harnesses.length > 0 && toolbar}
 
       {catalog.isError ? (
         <ErrorBox error={catalog.error} title={t('page.loadFailed')} />
@@ -180,10 +184,12 @@ export function HarnessLibraryPage() {
               </span>
             )}
             <span className="grow" />
-            <Link className="harness-settings-link small" to={settingsHref('extensions', { detail: 'harnesses' })}>
-              <SlidersHorizontal {...ICON_SM} />
-              {t('page.librariesLink')}
-            </Link>
+            {harnesses.length > 0 && (
+              <Link className="harness-settings-link small" to={settingsHref('extensions', { detail: 'harnesses' })}>
+                <SlidersHorizontal {...ICON_SM} />
+                {t('page.librariesLink')}
+              </Link>
+            )}
           </div>
           <Unreadable catalog={catalog.data} />
           {harnesses.length === 0 ? (

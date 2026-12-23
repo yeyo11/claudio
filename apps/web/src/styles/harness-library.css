@@ -417,13 +417,14 @@
   border: 1px solid var(--line-2);
   border-radius: var(--radius);
   background: var(--bg-1);
-  font-family: var(--mono);
   font-size: var(--fs-small);
   color: var(--fg);
   white-space: nowrap;
 }
 
+/* Only the command is a literal; the Copy button beside it is a label and stays in the sans */
 .harness-cmd-text {
+  font-family: var(--mono);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -858,4 +859,12 @@
 
 .harness-lib-wait .number-input {
   flex: none;
+}
+
+/* Phone: a version is a row you can press from edge to edge */
+@media (pointer: coarse), (max-width: 900px) {
+  .harness-ver-link {
+    min-height: var(--touch);
+    align-items: center;
+  }
 }

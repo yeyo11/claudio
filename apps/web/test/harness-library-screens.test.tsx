@@ -215,6 +215,8 @@ test('with no harness at all the page leads to adding a library', async () => {
     c.setQueryData(harnessLibraryKeys.libraries, { libraries: [] });
   });
   assert.match(words(html), /No harnesses yet/);
+  // Nothing to search or filter: the toolbar is not drawn
+  assert.doesNotMatch(html, /Search harnesses/);
   assert.match(html, /href="\/settings\/extensions\/harnesses"/);
 });
 
@@ -307,7 +309,8 @@ test('the libraries setting lists each library with its namespace and its wait, 
   const text = words(html);
   assert.match(text, /Libraries Browse harnesses/);
   assert.match(text, /harnessed-library Public/);
-  assert.match(text, /Namespace public/);
+  assert.doesNotMatch(text, /Namespace public/);
+  assert.match(text, /Namespace acme/);
   assert.match(text, /A new version waits 7 days/);
   assert.match(text, /Acme harnesses/);
   assert.match(text, /A new version is offered at once/);

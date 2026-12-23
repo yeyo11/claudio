@@ -132,9 +132,12 @@ export function HarnessesSetting() {
                         {library.public && <Tag>{t('libraries.public')}</Tag>}
                       </span>
                       <span className="mono small muted break">{library.url}</span>
-                      <span className="small muted">
-                        {t('libraries.namespace')} <span className="mono">{library.namespace}</span>
-                      </span>
+                      {/* The public library's namespace is the Public tag above */}
+                      {!library.public && (
+                        <span className="small muted">
+                          {t('libraries.namespace')} <span className="mono">{library.namespace}</span>
+                        </span>
+                      )}
                     </div>
                     <div className="harness-lib-wait">
                       <span className="small muted" id={`wait-${library.namespace}`}>
@@ -165,16 +168,15 @@ export function HarnessesSetting() {
                 );
               })}
             </ul>
-            {changed && (
-              <div className="harness-lib-actions">
-                <button type="button" className="btn btn-primary" disabled={save.isPending} onClick={saveWaits}>
-                  {t('libraries.save')}
-                </button>
-                <button type="button" className="btn" disabled={save.isPending} onClick={() => setWaits({})}>
-                  {t('libraries.discard')}
-                </button>
-              </div>
-            )}
+            {/* Always there, so changing a wait moves nothing under it */}
+            <div className="harness-lib-actions">
+              <button type="button" className="btn btn-primary" disabled={!changed || save.isPending} onClick={saveWaits}>
+                {t('libraries.save')}
+              </button>
+              <button type="button" className="btn" disabled={!changed || save.isPending} onClick={() => setWaits({})}>
+                {t('libraries.discard')}
+              </button>
+            </div>
             <p className="small muted harness-wait-why">{t('libraries.waitWhy')}</p>
           </>
         )}
