@@ -78,7 +78,8 @@ const post = (n: number, by: SharedProjectAuthor, minutes: number, text: string,
 });
 
 const claim: SharedProjectChannelEvent = { type: 'event', id: 'claim:SCR-1', kind: 'claim', at: ago(70), item: { sharedId: 's1', itemId: 'i1', key: 'SCR-1', title: 'Translate' }, by: ana };
-const decision: SharedProjectChannelEvent = { type: 'event', id: 'decision:d1', kind: 'decision', at: ago(60 * 30), entry: 'd1', title: 'Greetings in English', approvers: [{ person: ME, name: 'Jose' }, { person: ANA, name: 'Ana' }] };
+// Under 24 hours, so it falls today or yesterday whatever the hour the test runs (30 hours was two days back before 06:00)
+const decision: SharedProjectChannelEvent = { type: 'event', id: 'decision:d1', kind: 'decision', at: ago(60 * 20), entry: 'd1', title: 'Greetings in English', approvers: [{ person: ME, name: 'Jose' }, { person: ANA, name: 'Ana' }] };
 
 const member = (person: string, name: string, role: SharedProjectMember['role'], me = false): SharedProjectMember => ({ person, name, role, addedAt: ago(9000), removedAt: null, devices: [], me });
 const shared = (role: SharedProject['role'] = 'owner'): SharedProject => ({
