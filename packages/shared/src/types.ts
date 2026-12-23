@@ -11142,7 +11142,10 @@ export interface GuardsChangedEvent extends ClaudioEventBase {
 /** What an eval measures: an agent file, a skill, a rule, or CLAUDE.md / CLAUDE.local.md. */
 export type EvalTargetKind = (typeof EVAL_KINDS)[number];
 
-/** The target variants a run compares; `proposed` is text the person sends, never written outside a lane. */
+/**
+ * The target variants a run compares; `proposed` is text the person sends, never written outside a
+ * lane, and `ref` is the whole tree at a git ref (a harness branch), measured against `pinned`.
+ */
 export type EvalVariant = (typeof EVAL_VARIANTS)[number];
 
 /** `judged` is Phase 2 and appears only in a version 2 file. */
@@ -11311,6 +11314,11 @@ export interface EvalRunRequest {
   pressures?: EvalPressure[];
   /** Required with `proposed` */
   proposed?: string;
+  /**
+   * Required with `ref`: a branch, tag or SHA of the project's repository (`EVAL_REF_PATTERN`),
+   * resolved to a full SHA at the start. Its samples run on that commit instead of the pin.
+   */
+  ref?: string;
   /** A subset of the case ids */
   cases?: string[];
   samples?: number;
@@ -11327,7 +11335,11 @@ export type EvalWarning =
   | 'target-absent'
   | 'models-differ'
   | 'user-scope'
-  | 'pin-behind-head';
+  | 'pin-behind-head'
+  /** The pin is not an ancestor of the ref: the arms differ by more than the ref's own commits */
+  | 'ref-not-on-pin'
+  /** The ref is more than one commit ahead of the pin: every one of them is in the difference */
+  | 'ref-several-commits';
 
 /** What a start would cost and need, computed without starting anything. */
 export interface EvalEstimate {
@@ -11361,6 +11373,41 @@ export interface EvalVariantInfo {
   contentSha: string | null;
   /** Null above 256 KiB; the SHA stays */
   content: string | null;
+  /** The `ref` variant only: the commit its samples ran on, and what it adds over the pin */
+  ref?: EvalRefInfo | null;
+}
+
+/** A harness application of the ref's `harnessed.lock.json` that the pin's lock does not hold as it is. */
+export interface EvalRefHarness {
+  /** `public/react-vite` */
+  id: string;
+  version: string;
+  part: string;
+  /** The package it was applied to, relative to the repository root (`.` for the root) */
+  target: string;
+  library: string | null;
+  /** The git tree of the harness directory it was rendered from: what a library's report must name */
+  tree: string | null;
+}
+
+/** The ref a `ref` variant ran on (docs/evals.md, "Measuring a harness"). */
+export interface EvalRefInfo {
+  /** As the request named it: a branch such as `harnessed/apply-react-vite-1a2b3c4`, a tag or a SHA */
+  name: string;
+  /** The full SHA it pointed at when the run started: every sample of the arm runs on it */
+  commit: string;
+  /** The eval's pin: the commit of the arm it is measured against */
+  base: string;
+  /** Whether the pin is an ancestor of the ref; when it is not, the arms differ by more than the ref's commits */
+  onPin: boolean;
+  /** Commits of the ref the pin lacks; a harness branch has one */
+  ahead: number;
+  /**
+   * Instruction text the ref adds over the pin, in `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and
+   * `.claude/rules/` anywhere (`EVAL_INSTRUCTION_PATHSPECS`). Tokens are estimated from characters.
+   */
+  instructions: { files: number; lines: number; tokens: number };
+  harnesses: EvalRefHarness[];
 }
 
 export interface EvalRunSummary {
@@ -11459,6 +11506,10 @@ export interface EvalSample {
   turns: number | null;
   /** The checks ran on the full list; only the stored one was cut */
   callsTruncated: boolean;
+  /** Tool calls the sample made, its subagents' included, counted before the stored list is cut; null until it was scored */
+  steps?: number | null;
+  /** Times a hook blocked the agent and the CLI handed it the hook's message, read from the transcript; null until it was scored */
+  hookFires?: number | null;
   /** Cut to 8 KiB and masked */
   resultText: string | null;
   startedAt: string | null;
@@ -11538,6 +11589,108 @@ export interface EvalComparison {
   }[];
   /** Per variant */
   mean: Partial<Record<EvalVariant, { costUsd: number | null; durationMs: number | null }>>;
+  /** Success, cost, steps, turns and hook fires of both, with the noise taken into account; absent from a server older than it */
+  measurement?: EvalMeasurement;
+}
+
+/**
+ * `higher` and `lower` say which way `other` moved from `base`, only when the 95 % interval of the
+ * difference leaves out zero; anything else is "no measurable difference", never a win.
+ */
+export type EvalDifferenceVerdict = 'higher' | 'lower' | 'no-measurable-difference';
+
+export interface EvalDifference {
+  verdict: EvalDifferenceVerdict;
+  /** `other` minus `base`; null when a side has nothing to read */
+  delta: number | null;
+  /** 95 % interval of `delta`; null with it */
+  interval: { low: number; high: number } | null;
+  /** Why there is no measurable difference: a side has fewer samples than the minimum, or the interval holds zero */
+  reason: 'small-n' | 'within-noise' | null;
+}
+
+/** A mean over the scored samples that reported the value, with its 95 % interval (null below two values). */
+export interface EvalMeanStat {
+  n: number;
+  mean: number | null;
+  interval: { low: number; high: number } | null;
+}
+
+/** One arm of a measurement: what its scored samples did, over every case. */
+export interface EvalArmMetrics {
+  variant: EvalVariant;
+  /** Scored samples, and the passing ones */
+  n: number;
+  c: number;
+  /** c / n; null when nothing was scored */
+  rate: number | null;
+  /** Wilson 95 % interval around the rate */
+  interval: { low: number; high: number };
+  costUsd: EvalMeanStat;
+  steps: EvalMeanStat;
+  turns: EvalMeanStat;
+  hookFires: EvalMeanStat;
+  /** Scored samples in which a hook blocked at least once */
+  hooked: number;
+  /** Of those, the ones that still passed: the agent recovered after the hook */
+  recovered: number;
+}
+
+/** One case of a measurement: pass@k on each arm and the difference in pass rate. */
+export interface EvalMeasuredCase {
+  caseId: string;
+  base: { n: number; c: number; passAtK: number | null };
+  other: { n: number; c: number; passAtK: number | null };
+  success: EvalDifference;
+}
+
+/** Two arms on the same cases (docs/plans/harnesses.md §9): deterministic success first, the rest beside it. */
+export interface EvalMeasurement {
+  /** Scored samples each arm needs per case before a difference is read (`EVAL_LIMITS.measureMinSamples`) */
+  minSamples: number;
+  /** The k of pass@k */
+  k: number;
+  base: EvalArmMetrics;
+  other: EvalArmMetrics;
+  difference: {
+    success: EvalDifference;
+    costUsd: EvalDifference;
+    steps: EvalDifference;
+    turns: EvalDifference;
+    hookFires: EvalDifference;
+  };
+  cases: EvalMeasuredCase[];
+}
+
+/**
+ * `GET /eval-runs/:runId/export?format=harness-report`: the `evals/report.json` a harness library
+ * commits beside a harness (docs/plans/harnesses.md §8.2), from a run with `pinned` and `ref`.
+ */
+export interface EvalHarnessReport {
+  schema: 1;
+  /** The harnesses the measured arm added; a library's CI checks the tree against the harness directory */
+  harnesses: EvalRefHarness[];
+  run: {
+    id: string;
+    evalName: string;
+    title: string;
+    definitionSha: string;
+    outcome: EvalRunOutcome | null;
+    samplesPerCase: number;
+    /** The models the samples reported */
+    models: string[];
+    costUsd: number;
+    createdAt: string;
+    endedAt: string | null;
+  };
+  /** The arm without the harness: the eval's pin */
+  base: { commit: string };
+  /** The arm with it */
+  harness: { ref: string; commit: string };
+  instructions: EvalRefInfo['instructions'];
+  measurement: EvalMeasurement;
+  /** Success did not fall, with enough samples on each arm to say so: what earns "measured" in a library */
+  noRegression: boolean;
 }
 
 /** An eval file in the project's list, with the newest run of that eval (null when it never ran). */

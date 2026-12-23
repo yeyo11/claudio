@@ -16933,9 +16933,10 @@
     "enum": [
       "pinned",
       "current",
-      "proposed"
+      "proposed",
+      "ref"
     ],
-    "description": "The target variants a run compares; `proposed` is text the person sends, never written outside a lane."
+    "description": "The target variants a run compares; `proposed` is text the person sends, never written outside a lane, and `ref` is the whole tree at a git ref (a harness branch), measured against `pinned`."
   },
   "EvalSampleState": {
     "type": "string",
@@ -43321,6 +43322,10 @@
         "type": "string",
         "description": "Required with `proposed`"
       },
+      "ref": {
+        "type": "string",
+        "description": "Required with `ref`: a branch, tag or SHA of the project's repository (`EVAL_REF_PATTERN`), resolved to a full SHA at the start. Its samples run on that commit instead of the pin."
+      },
       "cases": {
         "type": "array",
         "items": {
@@ -43466,7 +43471,9 @@
       "target-absent",
       "models-differ",
       "user-scope",
-      "pin-behind-head"
+      "pin-behind-head",
+      "ref-not-on-pin",
+      "ref-several-commits"
     ]
   },
   "EvalRun": {
@@ -43621,6 +43628,21 @@
               "passed",
               "of"
             ]
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "number"
+              },
+              "of": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passed",
+              "of"
+            ]
           }
         },
         "description": "Per variant: cases with every scored sample passing, out of cases with at least one scored sample"
@@ -43708,6 +43730,17 @@
           "null"
         ],
         "description": "Null above 256 KiB; the SHA stays"
+      },
+      "ref": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EvalRefInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The `ref` variant only: the commit its samples ran on, and what it adds over the pin"
       }
     },
     "required": [
@@ -43717,6 +43750,108 @@
       "contentSha",
       "content"
     ]
+  },
+  "EvalRefInfo": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "As the request named it: a branch such as `harnessed/apply-react-vite-1a2b3c4`, a tag or a SHA"
+      },
+      "commit": {
+        "type": "string",
+        "description": "The full SHA it pointed at when the run started: every sample of the arm runs on it"
+      },
+      "base": {
+        "type": "string",
+        "description": "The eval's pin: the commit of the arm it is measured against"
+      },
+      "onPin": {
+        "type": "boolean",
+        "description": "Whether the pin is an ancestor of the ref; when it is not, the arms differ by more than the ref's commits"
+      },
+      "ahead": {
+        "type": "number",
+        "description": "Commits of the ref the pin lacks; a harness branch has one"
+      },
+      "instructions": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "number"
+          },
+          "lines": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "files",
+          "lines",
+          "tokens"
+        ],
+        "description": "Instruction text the ref adds over the pin, in `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/` anywhere (`EVAL_INSTRUCTION_PATHSPECS`). Tokens are estimated from characters."
+      },
+      "harnesses": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvalRefHarness"
+        }
+      }
+    },
+    "required": [
+      "name",
+      "commit",
+      "base",
+      "onPin",
+      "ahead",
+      "instructions",
+      "harnesses"
+    ],
+    "description": "The ref a `ref` variant ran on (docs/evals.md, \"Measuring a harness\")."
+  },
+  "EvalRefHarness": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "`public/react-vite`"
+      },
+      "version": {
+        "type": "string"
+      },
+      "part": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string",
+        "description": "The package it was applied to, relative to the repository root (`.` for the root)"
+      },
+      "library": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "tree": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The git tree of the harness directory it was rendered from: what a library's report must name"
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "part",
+      "target",
+      "library",
+      "tree"
+    ],
+    "description": "A harness application of the ref's `harnessed.lock.json` that the pin's lock does not hold as it is."
   },
   "EvalSample": {
     "type": "object",
@@ -43815,6 +43950,20 @@
       "callsTruncated": {
         "type": "boolean",
         "description": "The checks ran on the full list; only the stored one was cut"
+      },
+      "steps": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Tool calls the sample made, its subagents' included, counted before the stored list is cut; null until it was scored"
+      },
+      "hookFires": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Times a hook blocked the agent and the CLI handed it the hook's message, read from the transcript; null until it was scored"
       },
       "resultText": {
         "type": [
@@ -44152,6 +44301,21 @@
               "passed",
               "of"
             ]
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "number"
+              },
+              "of": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passed",
+              "of"
+            ]
           }
         },
         "description": "Per variant: cases with every scored sample passing, out of cases with at least one scored sample"
@@ -44395,9 +44559,34 @@
               "costUsd",
               "durationMs"
             ]
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "costUsd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "durationMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "costUsd",
+              "durationMs"
+            ]
           }
         },
         "description": "Per variant"
+      },
+      "measurement": {
+        "$ref": "#/components/schemas/EvalMeasurement",
+        "description": "Success, cost, steps, turns and hook fires of both, with the noise taken into account; absent from a server older than it"
       }
     },
     "required": [
@@ -44416,6 +44605,308 @@
       "improved",
       "same"
     ]
+  },
+  "EvalMeasurement": {
+    "type": "object",
+    "properties": {
+      "minSamples": {
+        "type": "number",
+        "description": "Scored samples each arm needs per case before a difference is read (`EVAL_LIMITS.measureMinSamples`)"
+      },
+      "k": {
+        "type": "number",
+        "description": "The k of pass@k"
+      },
+      "base": {
+        "$ref": "#/components/schemas/EvalArmMetrics"
+      },
+      "other": {
+        "$ref": "#/components/schemas/EvalArmMetrics"
+      },
+      "difference": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "costUsd": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "turns": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "hookFires": {
+            "$ref": "#/components/schemas/EvalDifference"
+          }
+        },
+        "required": [
+          "success",
+          "costUsd",
+          "steps",
+          "turns",
+          "hookFires"
+        ]
+      },
+      "cases": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvalMeasuredCase"
+        }
+      }
+    },
+    "required": [
+      "minSamples",
+      "k",
+      "base",
+      "other",
+      "difference",
+      "cases"
+    ],
+    "description": "Two arms on the same cases (docs/plans/harnesses.md §9): deterministic success first, the rest beside it."
+  },
+  "EvalArmMetrics": {
+    "type": "object",
+    "properties": {
+      "variant": {
+        "$ref": "#/components/schemas/EvalVariant"
+      },
+      "n": {
+        "type": "number",
+        "description": "Scored samples, and the passing ones"
+      },
+      "c": {
+        "type": "number"
+      },
+      "rate": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "c / n; null when nothing was scored"
+      },
+      "interval": {
+        "type": "object",
+        "properties": {
+          "low": {
+            "type": "number"
+          },
+          "high": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ],
+        "description": "Wilson 95 % interval around the rate"
+      },
+      "costUsd": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "steps": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "turns": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "hookFires": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "hooked": {
+        "type": "number",
+        "description": "Scored samples in which a hook blocked at least once"
+      },
+      "recovered": {
+        "type": "number",
+        "description": "Of those, the ones that still passed: the agent recovered after the hook"
+      }
+    },
+    "required": [
+      "variant",
+      "n",
+      "c",
+      "rate",
+      "interval",
+      "costUsd",
+      "steps",
+      "turns",
+      "hookFires",
+      "hooked",
+      "recovered"
+    ],
+    "description": "One arm of a measurement: what its scored samples did, over every case."
+  },
+  "EvalMeanStat": {
+    "type": "object",
+    "properties": {
+      "n": {
+        "type": "number"
+      },
+      "mean": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "interval": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "low": {
+                "type": "number"
+              },
+              "high": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "low",
+              "high"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "n",
+      "mean",
+      "interval"
+    ],
+    "description": "A mean over the scored samples that reported the value, with its 95 % interval (null below two values)."
+  },
+  "EvalDifference": {
+    "type": "object",
+    "properties": {
+      "verdict": {
+        "$ref": "#/components/schemas/EvalDifferenceVerdict"
+      },
+      "delta": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "`other` minus `base`; null when a side has nothing to read"
+      },
+      "interval": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "low": {
+                "type": "number"
+              },
+              "high": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "low",
+              "high"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "95 % interval of `delta`; null with it"
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "small-n",
+          "within-noise",
+          null
+        ],
+        "description": "Why there is no measurable difference: a side has fewer samples than the minimum, or the interval holds zero"
+      }
+    },
+    "required": [
+      "verdict",
+      "delta",
+      "interval",
+      "reason"
+    ]
+  },
+  "EvalDifferenceVerdict": {
+    "type": "string",
+    "enum": [
+      "higher",
+      "lower",
+      "no-measurable-difference"
+    ],
+    "description": "`higher` and `lower` say which way `other` moved from `base`, only when the 95 % interval of the difference leaves out zero; anything else is \"no measurable difference\", never a win."
+  },
+  "EvalMeasuredCase": {
+    "type": "object",
+    "properties": {
+      "caseId": {
+        "type": "string"
+      },
+      "base": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "number"
+          },
+          "c": {
+            "type": "number"
+          },
+          "passAtK": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "n",
+          "c",
+          "passAtK"
+        ]
+      },
+      "other": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "number"
+          },
+          "c": {
+            "type": "number"
+          },
+          "passAtK": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "n",
+          "c",
+          "passAtK"
+        ]
+      },
+      "success": {
+        "$ref": "#/components/schemas/EvalDifference"
+      }
+    },
+    "required": [
+      "caseId",
+      "base",
+      "other",
+      "success"
+    ],
+    "description": "One case of a measurement: pass@k on each arm and the difference in pass rate."
   },
   "EvalFileListItem": {
     "type": "object",
@@ -44706,6 +45197,20 @@
       "callsTruncated": {
         "type": "boolean",
         "description": "The checks ran on the full list; only the stored one was cut"
+      },
+      "steps": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Tool calls the sample made, its subagents' included, counted before the stored list is cut; null until it was scored"
+      },
+      "hookFires": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Times a hook blocked the agent and the CLI handed it the hook's message, read from the transcript; null until it was scored"
       },
       "resultText": {
         "type": [

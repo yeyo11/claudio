@@ -767,6 +767,14 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     apply plan are each shown before they run.
   - Left out: the CLI canary's load check of a written rule and hook (§11), because the canary's
     checks are free by construction and a load check needs a turn.
+- **2026-12-23, C5: measuring** ([evals.md](../evals.md#measuring-a-harness)):
+  - The "git ref" variant is `ref`: the whole tree at the ref's commit, against `pinned`; the measurement
+    rides on the existing compare route and the report is an export format (`harness-report`), so no
+    route was added.
+  - Hook fires are read from the transcript (the CLI's `<Event> hook error|feedback` text), not from
+    hook events: samples run without `--include-hook-events`. Only the `PreToolUse` form is recorded.
+  - The run view does not draw the new metrics yet, and a harness's own library cases are not
+    imported: a project measures a harness with its own evals.
 
 ## Risks
 
