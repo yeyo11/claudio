@@ -1412,10 +1412,18 @@
 
 .wizard-harness-why {
   min-height: calc(2 * var(--lh-small));
+  line-height: var(--lh-small);
 }
 
+/* The block is as wide as its box, not as its text, and its lines are on the scale's own line height: the room reserved is then the room used */
 .wizard-starter-state {
   min-height: calc(2 * var(--lh-small));
+  line-height: var(--lh-small);
+  align-self: stretch;
+}
+
+.wizard-starter-state .small {
+  line-height: var(--lh-small);
 }
 
 .wizard-harness-checks {
@@ -1441,7 +1449,7 @@
 .wizard-starter-confirm {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 6px;
   /* Its two lines (what is missing, or that all is answered) wrap in one width, so the line never jumps */
   width: min(100%, 26rem);
@@ -1471,6 +1479,7 @@
 .wizard-starter-confirm .btn {
   min-width: 11em;
   justify-content: center;
+  align-self: flex-end;
 }
 
 @media (max-width: 900px) {
@@ -1513,5 +1522,15 @@
   }
   .wizard-starter-confirm {
     align-items: stretch;
+  }
+  .wizard-starter-confirm .btn {
+    align-self: stretch;
+  }
+  /* The wait and the ready line take up to four lines in this width */
+  .wizard-starter-state {
+    min-height: calc(4 * var(--lh-small));
+  }
+  .wizard-starter-review .x-cons {
+    min-height: calc(2 * var(--lh-small));
   }
 }

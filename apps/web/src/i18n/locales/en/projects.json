@@ -248,7 +248,7 @@
         "back": "Back to the new project",
         "writes": "What it writes",
         "note": "The starter's command already ran in a new folder of the workspace. If you leave now, that folder stays; nothing else was written.",
-        "ready": "Everything is answered: the project is created when you press the button."
+        "ready": "Everything is answered."
       },
       "summary": {
         "label": "Harness",

@@ -248,7 +248,7 @@
         "back": "Volver al nuevo proyecto",
         "writes": "Qué escribe",
         "note": "El comando del starter ya se ejecutó en una carpeta nueva del espacio de trabajo. Si sales ahora, esa carpeta se queda; no se escribió nada más.",
-        "ready": "Todo respondido: el proyecto se crea al pulsar el botón."
+        "ready": "Todo respondido."
       },
       "summary": {
         "label": "Arnés",
