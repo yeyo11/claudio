@@ -27,7 +27,7 @@ const stripTypes = {
 
 export default [
   // Built, vendored or archived code: not ours to lint
-  { ignores: ['**/dist/**', '**/build/**', '**/out/**', '**/coverage/**', 'docs/**', '**/fixtures/**'] },
+  { ignores: ['**/dist/**', '**/build/**', '**/out/**', '**/.next/**', '**/coverage/**', 'docs/**', '**/fixtures/**'] },
   // A second clause for the same case is dead code the type checker lets through, and two merged
   // branches leave one behind (packages/core/src/evals/matchers.ts carried a second 'judged' until 0.15.0)
   {
