@@ -39,6 +39,8 @@ RUN pnpm install --frozen-lockfile
 
 COPY packages packages
 COPY apps apps
+# The check the bundle step runs on what it wrote (docs/decisions/test-the-bundle.md)
+COPY scripts/bundle-guard.mjs scripts/
 RUN pnpm --filter @claudio/web build \
  && pnpm --filter @claudio/api bundle
 # The daemon beside the bundles, where the core looks for it (/app/mesh in the image, <version>/mesh in an

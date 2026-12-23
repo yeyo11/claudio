@@ -10,7 +10,11 @@
 //                                              the local `e2e-runner` gate)
 //
 // CI's `static` job runs the `fast` group right after lint and typecheck: those steps are
-// deterministic and take seconds, so they report within about a minute. The runner's own tests take
+// deterministic and take seconds, so they report within about a minute. The group bundles the API into a
+// scratch directory (apps/api/scripts/bundle.mjs, which runs scripts/bundle-guard.mjs on its output)
+// and starts it (scripts/bundle-smoke.mjs): nothing else in CI runs the bundle the desktop app and
+// the image ship, and 0.24.0 shipped one that could not load the harness engine
+// (docs/decisions/test-the-bundle.md). Both take about 4 s. The runner's own tests take
 // about four minutes and run last there, after the audit and the image (`--only runner-tests`; they
 // serve the apps/web/dist the build step made). They all used to run last in one serial job, so a
 // stale docs/status.md was reported after 17 minutes.
@@ -35,6 +39,14 @@ const scratch = process.argv.includes('--scratch-build') ? mkdtempSync(join(tmpd
 process.on('exit', () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
+// The API's bundles go to a directory of their own, always: the API's packaging tests, a pre-push gate
+// beside this one, rebuild apps/api/dist while they run
+let apiBundleDir = null;
+const apiBundle = () => (apiBundleDir ??= mkdtempSync(join(tmpdir(), 'claudio-ci-bundle-')));
+process.on('exit', () => {
+  if (apiBundleDir) rmSync(apiBundleDir, { recursive: true, force: true });
+});
+const bundleApi = () => spawnSync('node', ['apps/api/scripts/bundle.mjs', '--outdir', apiBundle()], { stdio: 'inherit' }).status;
 const buildArgs = scratch ? ['--filter', '@claudio/web', 'exec', 'vite', 'build', '--outDir', scratch, '--emptyOutDir'] : ['build'];
 // `--dist <dir>` points the build-reading step at another build: its own test hands it a fake one
 const distAt = process.argv.indexOf('--dist');
@@ -82,6 +94,17 @@ const steps = [
   // The CI shards are split on this table; a spec missing from it used to weigh the median in silence
   { id: 'e2e-timings', groups: ['fast'], name: 'e2e/timings.json has a timing for every spec and none for a gone one', cmd: 'node', args: ['e2e/timings-update.mjs', '--check'] },
   { id: 'build', groups: ['fast'], name: 'The web app builds', cmd: 'pnpm', args: buildArgs },
+  // The bundles every artifact ships, then run: 0.24.0's desktop could not load the harness engine,
+  // which only the bundle lacked (docs/decisions/test-the-bundle.md). bundle.mjs runs
+  // scripts/bundle-guard.mjs itself; the smoke starts server.mjs and calls what loads lazily
+  { id: 'api-bundle', groups: ['fast'], name: 'The API bundles, and reaches for no file it does not ship', run: bundleApi },
+  {
+    id: 'bundle-smoke',
+    groups: ['fast'],
+    name: 'The bundled server loads the modules it imports lazily',
+    // On its own (`--only bundle-smoke`) it bundles first
+    run: () => (existsSync(join(apiBundle(), 'server.mjs')) ? 0 : bundleApi()) || spawnSync('node', ['scripts/bundle-smoke.mjs', apiBundle()], { stdio: 'inherit' }).status,
+  },
   { id: 'three-entry', groups: ['fast'], name: "three.js stays out of the web app's entry chunks", run: threeOutOfEntry },
   // Every file in one process here; the local `e2e-runner` gate runs the same script with `--jobs`
   { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['scripts/runner-tests.mjs'] },

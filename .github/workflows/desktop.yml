@@ -96,6 +96,11 @@ jobs:
           # The AppImage packs linux-unpacked as it is; its size says it carries the same file
           ls -l apps/desktop/release/linux-unpacked/resources/mesh/claudio-mesh apps/desktop/release/*.AppImage
 
+      # The server as the package ships it (resources/server), started and asked for what it loads lazily:
+      # 0.24.0 went out with a harness engine only the bundle could not load (docs/decisions/test-the-bundle.md)
+      - name: The packaged server loads the modules it imports lazily
+        run: node scripts/bundle-smoke.mjs apps/desktop/release/linux-unpacked/resources/server
+
       # minShell is inherited from the previous release when nothing only a new shell can change moved
       # (shellInputs), as server-bundle.yml does for minImage: the newest published release's server
       # manifest carries both. None leaves it empty, and minShell is then this version.
