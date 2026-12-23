@@ -10,7 +10,8 @@
 // 4. A claim of Rubén's is one line of the stream, a system event nobody wrote.
 //    A mark under People leaves the agents' posts unread, and a post written under Agents shows.
 // 5. A reply is said on its thread's link until the thread is opened, and a draft stays in its thread.
-// 6. The floating bar covers no text of its message, and every project tab fits a 1280 px window.
+// 6. The floating bar covers no text of its message, and every project tab fits a 1280 px window (and
+//    the wider ones a laptop has).
 // 7. On a phone a thread is the whole screen, and its way back returns to its message and the draft;
 //    a finger has a "⋯" on each message.
 // 8. A viewer reads and cannot write: the box says why, and the route refuses.
@@ -212,7 +213,7 @@ export default async ({ check, peers: { yeyo, ana } }) => {
     return { cut: Math.round(p.top - b.top), covers: Math.round(b.bottom - t.top) }`);
   check(inPanel.cut <= 0 && inPanel.covers <= 2, `the first message of a thread shows its bar whole (${JSON.stringify(inPanel)})`);
   await his.eval(`localStorage.setItem('claudio-language', 'es'); localStorage.setItem('claudio-theme', 'light'); return true`);
-  for (const [width, height] of [[1440, 900], [1280, 800]]) {
+  for (const [width, height] of [[1600, 900], [1536, 864], [1440, 900], [1280, 800]]) {
     await his.viewport(width, height);
     await his.goto(`/?project=${pid}&view=channel`, 1000);
     await his.waitFor(onMessage(POST, 'return true'), { label: `the stream in Spanish, light, at ${width} px`, timeout: 30_000 });
@@ -228,6 +229,8 @@ export default async ({ check, peers: { yeyo, ana } }) => {
         const count = tab.querySelector('.count') ?? tab.appendChild(Object.assign(document.createElement('span'), { className: 'count' }));
         count.textContent = '12';
       }
+      // The shot below shows the strip, which a long stream scrolls out of a 1280 px window
+      tabs.scrollIntoView({ block: 'nearest' });
       return { tabs: tabs.querySelectorAll('.tab').length, needs: tabs.scrollWidth, ends: Math.round(tabs.lastElementChild.getBoundingClientRect().right - tabs.getBoundingClientRect().left), has: tabs.clientWidth }`);
     console.log(`project tabs at ${width} px`, JSON.stringify(strip));
     check(strip.needs <= strip.has, `every tab fits at ${width} px in Spanish with every count (${JSON.stringify(strip)})`);
