@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-23T23:30:00Z
+updated_at: 2026-12-23T23:45:00Z
 tags:
     - design-system
     - web
@@ -301,8 +301,9 @@ status bar (30 px).
 - **Sidebar**
   - Brand, then the command palette trigger ("Buscar o ejecutar… ⌘K").
   - Two labelled nav groups:
-    - Work: Home, Chats, Orchestrations, Schedules.
-    - Space: Projects, Accounts, Connectors, Usage, Settings.
+    - Work: Home, Assistant, Chats, Tasks, Orchestrations, Schedules.
+    - Space: Projects, Harnesses ("Arneses"), Accounts, Usage, You, Settings. Connectors live in
+      Settings → Connections. On a phone, More lists Harnesses between Projects and Accounts too.
   - "Live": the running and waiting chats and orchestrations, with braille spinners and segmented
     progress.
   - The API reference link.
@@ -2747,9 +2748,11 @@ Decided in the channel's design round (C1–C5 in
   sends. It holds the bottom of the screen however few messages there are (the stream takes what is left,
   and its messages end just above), on the stream and on a phone's thread. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
   line saying why there is no box.
-- **The project's tabs** (`.project-tabs`): with ten of them (a shared project with every module on), the
-  strip closes its gap to 12 px below 1240 px of its own width and drops its icons below 1100 px, so every
-  tab and its count show in a 1440 px window and in a 1280 px one.
+- **The project's tabs** (`.project-tabs`): with eleven of them (a shared git project with every module
+  on, Arneses included), the strip closes its gap to 12 px below 1240 px of its own width, drops its icons
+  below 1180 px, and below 1040 px sets its words at `--fs-small`, as every other tab strip, with a 10 px
+  gap, so every tab and its count show in Spanish in a 1440 px window and in a 1280 px one. Nothing hides
+  behind a menu; a narrower desktop window scrolls the strip, and a phone has the tab cells instead.
 - **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
 - **A phone** (`.ch-phone`): the filter spans the width, 44 px targets, the box at 16 px with "@" and send
   at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: each

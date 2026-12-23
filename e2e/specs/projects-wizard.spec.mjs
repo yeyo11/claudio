@@ -130,8 +130,28 @@ export default async ({ page, api, check, dirs }) => {
     await page.goto('/projects/new', 1500);
     await page.waitFor(`return !!document.querySelector('main .wizard-phone')`, { label: 'the phone wizard' });
     check(!(await page.eval(`return !!document.querySelector('.tabbar')`)), 'the wizard hides the tab bar');
-    check((await page.text('main .wizard-phone-title')).includes('step 1 of 4'), 'the header says the step');
+    // With the directory left empty the wizard makes one, so a harness's starter may fill it: five
+    // steps, the second the optional harness (docs/plans/harnesses.md, C4)
+    const stepCount = `return document.querySelectorAll('main .wizard-steps .wizard-step').length`;
+    check((await page.text('main .wizard-phone-title')).includes('step 1 of 5'), 'the header says the step, of five while the directory is empty');
+    check((await page.eval(stepCount)) === 5, 'the bar draws five steps');
+    await page.fill('main .wizard-name input', 'e2e-wizard-starter');
+    await page.click('main .wizard-phone-foot button', 'Next', 400);
+    await page.waitFor(`return document.querySelector('main .wizard-phone-body h2')?.textContent === 'Harness'`, { label: 'the harness step' });
+    check((await page.text('main .wizard-phone-title')).includes('step 2 of 5'), 'the header says the harness step is the second');
+    const mode = `return document.querySelector('main .wizard-phone-body .segmented [aria-checked=true]')?.textContent.trim()`;
+    check((await page.eval(mode)) === 'Without a harness', 'the harness is optional: the step starts without one');
+    check(!(await page.eval(`return !!document.querySelector('main .wizard-harness')`)), 'and offers no harness until asked');
+    await page.click('main .wizard-phone-body .segmented button', 'With a harness', 300);
+    await page.waitFor(`return !!document.querySelector('main .wizard-harness')`, { label: 'the harnesses to start from' });
+    await page.click('main .wizard-phone-body .segmented button', 'Without a harness', 300);
+    await page.click('main .wizard-phone-foot button', 'Back', 400);
+    await page.waitFor(`return document.querySelector('main .wizard-phone-body h2')?.textContent === 'Origin' && !!document.querySelector('main input[aria-label="Directory"]')`, { label: 'back to the first step' });
+    await page.fill('main .wizard-name input', '');
+    // A directory that exists is imported, and a starter cannot write into it: the harness step goes
     await page.fill('main input[aria-label="Directory"]', phoneDir);
+    await page.waitFor(`return (document.querySelector('main .wizard-phone-title')?.textContent ?? '').includes('step 1 of 4')`, { label: 'the header says the step, of four with a directory' });
+    check((await page.eval(stepCount)) === 4, 'the bar draws four steps, without the harness');
     await page.click('main .wizard-phone-foot button', 'Next', 400);
     await page.waitFor(`return !!document.querySelector('main .template-grid')`, { label: 'the template step' });
     await page.click('main .template-card[data-template=simple]', undefined, 300);
