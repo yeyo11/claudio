@@ -12,8 +12,23 @@ export const EVAL_SCOPES = ['project', 'user'] as const;
 /** The stages a team member runs in; the one named picks the flow's `stagePolicy`. */
 export const EVAL_STAGES = ['refine', 'work', 'verify'] as const;
 
-/** Variants of the target in a run: committed at the pin, in the checkout now, or text sent with the start. */
-export const EVAL_VARIANTS = ['pinned', 'current', 'proposed'] as const;
+/**
+ * Variants of the target in a run: committed at the pin, in the checkout now, text sent with the
+ * start, or the whole tree at a git ref (a harness branch measured against the pin, docs/evals.md).
+ */
+export const EVAL_VARIANTS = ['pinned', 'current', 'proposed', 'ref'] as const;
+
+/**
+ * A ref a `ref` variant may name: a branch, a tag or a SHA, never an option or a range. It is
+ * resolved to a full SHA once, at the start, so a branch that moves cannot change a run.
+ */
+export const EVAL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/+-]{0,254}$/;
+
+/**
+ * What a `ref` arm counts as instruction text it adds over the pin: what the CLI loads as memory or
+ * rules, in any directory. Skills, agents and commands load on demand and are not counted.
+ */
+export const EVAL_INSTRUCTION_PATHSPECS = [':(glob)**/AGENTS.md', ':(glob)**/CLAUDE.md', ':(glob)**/CLAUDE.local.md', ':(glob)**/.claude/rules/**'] as const;
 
 export const EXPECTATION_KINDS = [
   'called', 'not-called', 'before', 'after', 'sequence', 'text', 'file', 'touched', 'command',
@@ -87,6 +102,10 @@ export const EVAL_LIMITS = {
   draftCases: 5,
   /** Margin on a sample's cap when checking the ceiling (fact F10) */
   costMargin: 1.25,
+  /** Scored samples each arm needs, per case, before a difference between two arms is read (docs/plans/harnesses.md §9) */
+  measureMinSamples: 5,
+  /** Characters per token when the instruction text a ref adds is estimated; no tokenizer is run */
+  charsPerToken: 4,
 } as const;
 
 /** Flags a regex matcher may carry. */

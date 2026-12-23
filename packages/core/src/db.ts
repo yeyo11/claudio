@@ -2097,6 +2097,25 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      at         TEXT NOT NULL
    );
    CREATE INDEX harness_consents_project ON harness_consents (project_id, at);`,
+  // Measuring a harness (docs/evals.md, "Measuring a harness"): eval_variants admits the `ref`
+  // variant and records its ref, and a sample keeps its tool calls and hook fires. SQLite cannot
+  // widen a CHECK, so eval_variants is rebuilt; no table references it.
+  `CREATE TABLE eval_variants_v2 (
+     run_id TEXT NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+     variant TEXT NOT NULL CHECK (variant IN ('pinned','current','proposed','ref')),
+     target_path TEXT NOT NULL,
+     present INTEGER NOT NULL,
+     content_sha TEXT,
+     content TEXT,
+     ref TEXT,
+     PRIMARY KEY (run_id, variant)
+   );
+   INSERT INTO eval_variants_v2 (run_id, variant, target_path, present, content_sha, content)
+     SELECT run_id, variant, target_path, present, content_sha, content FROM eval_variants;
+   DROP TABLE eval_variants;
+   ALTER TABLE eval_variants_v2 RENAME TO eval_variants;
+   ALTER TABLE eval_samples ADD COLUMN steps INTEGER;
+   ALTER TABLE eval_samples ADD COLUMN hook_fires INTEGER;`,
 ];
 
 /**

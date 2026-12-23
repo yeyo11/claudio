@@ -121,12 +121,13 @@ test('the summary counts what the person acts on: updates waiting, local changes
     applications: [
       app({ state: 'update-available', updateAvailable: true, latest: '1.5.0' }),
       app({ harness: 'public/nestjs', state: 'drift', target: 'apps/api' }),
+      app({ harness: 'public/lint', state: 'drift', target: 'packages/lint', updateAvailable: true, latest: '1.1.0' }),
       app({ harness: 'public/react-vite', state: 'revoked', target: 'packages/ui', revoked: { reason: 'leaks a token', advisory: null } }),
       app({ harness: 'public/go', target: 'packages/go' }),
     ],
   });
-  assert.deepEqual(summarize(data), { harnesses: 4, targets: 5, updates: 1, drift: 1, revoked: 1 });
-  assert.equal(updatesWaiting(data), 1, 'the tab and the bell tell of versions waiting');
+  assert.deepEqual(summarize(data), { harnesses: 5, targets: 6, updates: 2, drift: 2, revoked: 1 }, 'local changes and a version waiting count in both');
+  assert.equal(updatesWaiting(data), 2, 'the tab and the bell tell of versions waiting');
   assert.equal(updatesWaiting(undefined), 0);
 });
 

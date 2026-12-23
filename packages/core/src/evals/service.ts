@@ -4,6 +4,7 @@ import { gitRaw, headCommit, isGitRepo } from '../git.js';
 import { EvalFileError, type EvalConsents, type EvalDefinitionStore } from './definition.ts';
 import { exportRun, loadEvalRun, type EvalExportFormat } from './export.ts';
 import { EvalStartError, type EvalRunner } from './runner.ts';
+import { measureArms } from './measure.ts';
 import { compareVariants } from './score.ts';
 import type { EvalHistoryPage, EvalStore } from './store.ts';
 
@@ -113,7 +114,9 @@ export class EvalService {
     const summary = this.deps.store.summary(runId);
     if (!summary) return null;
     for (const v of [base, other]) if (!summary.variants.includes(v)) throw new EvalStartError('variant-not-in-run', `the run has no ${v} variant`);
-    return compareVariants(runId, base, other, this.deps.store.samples(runId));
+    const samples = this.deps.store.samples(runId);
+    const k = this.deps.store.definition(runId)?.k;
+    return { ...compareVariants(runId, base, other, samples), measurement: measureArms(base, other, samples, k !== undefined ? { k } : {}) };
   }
 
   async file(projectId: string, name: string): Promise<EvalFile> {
@@ -169,7 +172,13 @@ export class EvalService {
     return this.deps.store.deleteRun(runId);
   }
 
+  /** A harness report of a run that does not hold `pinned` and `ref` is refused, not answered as a missing run. */
   export(runId: string, format: EvalExportFormat): { body: string; contentType: string; filename: string } | null {
+    if (format === 'harness-report') {
+      const summary = this.deps.store.summary(runId);
+      if (!summary) return null;
+      for (const v of ['pinned', 'ref'] as const) if (!summary.variants.includes(v)) throw new EvalStartError('variant-not-in-run', `a harness report needs the pinned and ref variants: the run has no ${v} variant`);
+    }
     return exportRun(this.deps.store, runId, format);
   }
 

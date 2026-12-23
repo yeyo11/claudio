@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T12:00:00Z
-updated_at: 2026-12-23T20:00:00Z
+updated_at: 2026-12-23T22:00:00Z
 tags:
     - harnesses
     - harnessed
@@ -161,6 +161,25 @@ cannot be drawn yet". The measuring ([evals.md](evals.md)) writes the report in 
   orchestration with them already in its verification (`/orchestration?new=1&verify=…`, one
   `verify` per command). Nothing is stored and nothing is verified until the person launches that
   form: it is the confirmation. The wizard names the checks of a chosen harness and says the same.
+
+## Tested end to end
+
+`e2e/specs/harnesses.spec.mjs` walks the path in a browser against an isolated server:
+
+1. A library is configured by its path (`PUT /harness-libraries`, wait 0 days; the public library is
+   left out of the list so nothing is fetched from a network) and its harness is a card.
+2. The Harness tab recommends the harness with the engine's evidence; the review lists its files, asks
+   for the two executable items one by one (nothing preselected, Create branch off until both are
+   accepted) and makes a branch. The checkout stays on `main`, at its commit, with no change.
+3. After the person merges, an update that meets a line the team edited merges: the branch holds the
+   harness's new rule and the team's own, and the lock moves on the branch only.
+4. An update that meets an edit on the same line is a conflict: the server refuses to execute it,
+   the review keeps Create branch off, no branch is made and the lock is byte for byte what it was;
+   answering "Take the harness's" plans again and then the branch is made.
+
+The library is built by `e2e/harness-library/library.mjs` as a real git repository (tags
+`guard@<version>`, `CODEOWNERS`, an `index.json` made by the engine's own `library index`), so the
+spec exercises the engine's fetch, index, merge and lock, not a fake of them.
 
 ## The API
 

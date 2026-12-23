@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-23T20:00:00Z
+updated_at: 2026-12-23T22:00:00Z
 tags:
     - plan
     - harnesses
@@ -796,6 +796,23 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     the applied harnesses and "Use to verify" opens a new orchestration with them in its verification.
     A project-level store of verification commands does not exist, and adding one is a feature of its
     own; the orchestration form is the person's confirmation.
+- **2026-12-23, C5: measuring** ([evals.md](../evals.md#measuring-a-harness)):
+  - The "git ref" variant is `ref`: the whole tree at the ref's commit, against `pinned`; the measurement
+    rides on the existing compare route and the report is an export format (`harness-report`), so no
+    route was added.
+  - Hook fires are read from the transcript (the CLI's `<Event> hook error|feedback` text), not from
+    hook events: samples run without `--include-hook-events`. Only the `PreToolUse` form is recorded.
+  - The run view does not draw the new metrics yet, and a harness's own library cases are not
+    imported: a project measures a harness with its own evals.
+- **2026-12-23, C6: the whole path** ([harnesses.md](../harnesses.md#tested-end-to-end)):
+  - `e2e/specs/harnesses.spec.mjs` runs library → apply → update with a local edit → update with a
+    conflict against a real git library built by `e2e/harness-library/library.mjs` (three versions of one
+    harness, fetched by path, wait 0 days, no network).
+  - It found one gap in C2's tab: a file the team edited turns the row's state into "local changes", and the
+    row then offered no way to the update waiting. The row now links to the review whenever an update is
+    waiting and the state is `update-available` or `drift` (on a phone each button has its own line), the
+    opened row names the version offered, and the tab's summary counts an application with both as an
+    update waiting too.
 
 ## Risks
 
