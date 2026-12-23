@@ -2080,6 +2080,42 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
   // a post dated ahead hides nothing written after it, and these are how what was read stays read
   // (docs/mesh-channel.md#unread). A bounded JSON list, written whole with its row.
   `ALTER TABLE channel_reads ADD COLUMN ahead TEXT NOT NULL DEFAULT '[]';`,
+  // Who accepted or refused which executable item of a harness plan, by its exact hash
+  // (docs/plans/harnesses.md §8.4): the lock in the repository holds no people and no times.
+  `CREATE TABLE harness_consents (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     project_id TEXT NOT NULL,
+     plan_hash  TEXT NOT NULL,
+     op         TEXT NOT NULL,
+     subject    TEXT NOT NULL,
+     item_id    TEXT NOT NULL,
+     item_hash  TEXT NOT NULL,
+     kind       TEXT NOT NULL,
+     harness    TEXT NOT NULL,
+     accepted   INTEGER NOT NULL,
+     actor      TEXT NOT NULL,
+     at         TEXT NOT NULL
+   );
+   CREATE INDEX harness_consents_project ON harness_consents (project_id, at);`,
+  // Measuring a harness (docs/evals.md, "Measuring a harness"): eval_variants admits the `ref`
+  // variant and records its ref, and a sample keeps its tool calls and hook fires. SQLite cannot
+  // widen a CHECK, so eval_variants is rebuilt; no table references it.
+  `CREATE TABLE eval_variants_v2 (
+     run_id TEXT NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+     variant TEXT NOT NULL CHECK (variant IN ('pinned','current','proposed','ref')),
+     target_path TEXT NOT NULL,
+     present INTEGER NOT NULL,
+     content_sha TEXT,
+     content TEXT,
+     ref TEXT,
+     PRIMARY KEY (run_id, variant)
+   );
+   INSERT INTO eval_variants_v2 (run_id, variant, target_path, present, content_sha, content)
+     SELECT run_id, variant, target_path, present, content_sha, content FROM eval_variants;
+   DROP TABLE eval_variants;
+   ALTER TABLE eval_variants_v2 RENAME TO eval_variants;
+   ALTER TABLE eval_samples ADD COLUMN steps INTEGER;
+   ALTER TABLE eval_samples ADD COLUMN hook_fires INTEGER;`,
 ];
 
 /**

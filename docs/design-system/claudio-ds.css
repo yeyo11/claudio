@@ -3329,6 +3329,122 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .ch-phone .ch-composer-phone textarea { font-size: var(--fs-input); }
 .ch-sheet-item { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 8px; border: 0; border-radius: var(--r); background: none; color: var(--fg); }
 
+/* ---------- Harnesses: the project's Harness tab and the apply review (docs/plans/harnesses.md §10.3) ----------
+   The tab is the repository as a tree (a target per workspace package, its harnesses under it, each with its
+   state in a badge: ok up to date, idle an update waits, warn local changes, bad revoked). The review is three
+   steps like a pull request: what changes (the files with how each belongs to its harness, DiffView), what runs
+   (every executable item with its exact text and a switch of its own, nothing preselected) and branch and
+   confirm. References: DesktopHarness*, MobileHarness* (reference/tools/harness_*.py). */
+.h-mode { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-xs); border: 1px dashed var(--line-3); font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.h-ver { font-size: var(--fs-small); color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.h-arrow { color: var(--fg-3); }
+/* The repository tree of the Harness tab: a target per workspace package, its applications under it */
+.h-tree { display: flex; flex-direction: column; padding: 6px; }
+.h-node { display: flex; flex-direction: column; }
+.h-kids { display: flex; flex-direction: column; margin-left: 21px; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line); }
+.h-node:not(.open) > .h-kids { display: none; }
+.h-target { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 6px; border-radius: var(--r); cursor: pointer; }
+.h-target:hover { background: var(--bg-3); }
+.h-twist { width: 22px; height: 22px; display: grid; place-items: center; border: 0; background: none; color: var(--fg-3); cursor: pointer; border-radius: var(--r-xs); padding: 0; }
+.h-twist .ico { width: 14px; height: 14px; transition: transform var(--dur-fast) var(--ease-out); }
+.h-node.open > .h-target .h-twist .ico { transform: rotate(90deg); }
+.h-tname { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.h-tname .path-main { font-family: var(--mono); font-size: var(--fs-body); color: var(--fg); }
+.h-tname .ico { color: var(--fg-3); }
+.h-tmeta { font-size: var(--fs-small); color: var(--fg-3); }
+.h-sum { display: none; align-items: center; gap: 6px; }
+.h-node:not(.open) > .h-target .h-sum { display: inline-flex; }
+.h-app { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: var(--r); }
+.h-app + .h-app, .h-app + .h-detail + .h-app { margin-top: 1px; }
+.h-app.sel { background: var(--sel-bg); box-shadow: var(--sel-mark); }
+.h-app .name { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); }
+.h-app-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.h-app-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.h-app-meta { display: flex; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.h-app-meta > * + *::before { content: '·'; margin: 0 7px; color: var(--fg-3); }
+.h-acts { display: flex; align-items: center; gap: 6px; }
+.h-detail { margin: 0 0 6px 46px; padding: 2px 0 8px 14px; box-shadow: inset 2px 0 0 var(--line-2); display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; }
+.h-detail[hidden] { display: none; }
+.h-detail .t-label { color: var(--fg-2); }
+.h-rec { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: var(--r); border: 1px dashed var(--line-2); margin: 2px 0 4px; }
+.h-rec .name { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); }
+.h-empty-line { font-size: var(--fs-small); color: var(--fg-3); }
+/* The overflow menu of a row */
+.h-menu-wrap { position: relative; }
+.h-menu-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 220px; display: none; }
+.h-menu-wrap.open > .menu { display: flex; }
+/* Aside of plain sections: hierarchy by space, no cards */
+.h-aside { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.h-aside section { display: flex; flex-direction: column; gap: 8px; }
+.h-aside .item { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.h-aside .item .mono { color: var(--fg); }
+/* Review: three steps like a pull request */
+.h-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.h-step { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--fg-3); font: inherit; }
+.h-step::before { content: ''; height: 3px; border-radius: var(--r-full); background: var(--bg-4); }
+.h-step.done::before { background: var(--fg-3); }
+.h-step.on::before { background: var(--fg); }
+.h-step .lbl { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); }
+.h-step .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-full); background: var(--bg-3); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.h-step.on { color: var(--fg); }
+.h-step.done { color: var(--fg-2); }
+.h-step .sub { margin-left: 2px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+/* An executable or sensitive item: what it does, its exact command, its own switch. Nothing preselected. */
+.x-group { display: flex; flex-direction: column; gap: 8px; }
+.x-group-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.x-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 14px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-2); }
+.x-item.on { border-color: var(--line-3); }
+/* Left out (a project's review answers each item Accept or Leave out): quieter, still readable */
+.x-item.is-declined { background: var(--bg-1); }
+.x-item.is-declined .x-cmd { color: var(--fg-2); }
+.x-with { display: flex; flex-direction: column; gap: 4px; }
+.h-declined-with { display: flex; flex-basis: 100%; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding-left: 14px; }
+.x-ico { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r); background: var(--bg-3); color: var(--fg-2); }
+.x-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.x-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-body); font-weight: var(--fw-strong); color: var(--fg); }
+.x-what { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; margin: 0; }
+.x-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--r); background: var(--bg-1); border: 1px solid var(--line); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.x-cmd .p { color: var(--fg-3); user-select: none; }
+.x-why { margin: 0; padding-left: 10px; box-shadow: inset 2px 0 0 var(--line-2); font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; }
+.x-why .who { color: var(--fg-3); }
+.x-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; font-size: var(--fs-small); color: var(--fg-3); }
+.x-facts > * + *::before { content: '·'; margin: 0 7px; color: var(--fg-3); }
+.x-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 132px; }
+.x-accept { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: var(--fs-small); color: var(--fg-2); }
+.x-accept .st { display: inline-grid; text-align: right; }
+.x-accept .st > span { grid-area: 1 / 1; }
+.x-accept .st > .y { visibility: hidden; color: var(--fg); }
+.x-item.on .x-accept .st > .y { visibility: visible; }
+.x-item.on .x-accept .st > .n { visibility: hidden; }
+.x-cons { font-size: var(--fs-small); color: var(--fg-3); text-align: right; max-width: 200px; line-height: 1.45; }
+.x-cons .y { display: none; }
+.x-item.on .x-cons .y { display: inline; }
+.x-item.on .x-cons .n { display: none; }
+.x-more[hidden] { display: none; }
+.x-tally { display: flex; align-items: center; gap: 10px; font-size: var(--fs-small); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+
+/* What the plan cannot decide alone: conflicts of an update and files already there. They sit above the files
+   of step 1 and each answer plans again. Keep mine / Take the harness's / Edit are buttons in a group, one pressed. */
+.h-answers { display: flex; flex-direction: column; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--bg-1); }
+.h-answers-head { display: flex; align-items: center; gap: 10px; }
+.h-answers-group, .h-answer { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.h-answer-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: var(--fs-small); }
+.h-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.h-choices .btn.is-chosen { border-color: var(--line-3); background: var(--sel-bg); color: var(--fg); }
+/* The note under a file's head: what its mode means for this file, and that it runs */
+.h-note { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--bg-1); font-size: var(--fs-small); line-height: 1.5; color: var(--fg-2); }
+/* Step 3 and after: where the branch starts, what goes in, and the one primary action; then the branch made */
+.h-confirm { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 40px; max-width: 1080px; padding: 24px 32px 28px; }
+.h-blockers { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; color: var(--warn); }
+.h-done { display: flex; flex-direction: column; gap: 14px; max-width: 760px; padding: 28px 32px; }
+/* A trust line: the library is the public, reviewed one */
+.trust { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.trust.rev .ico { color: var(--ok); }
+/* An application's row and what opens under it (the offer, what the team changed) are one box: on a phone it is the card */
+.h-appbox { display: flex; flex-direction: column; min-width: 0; }
+.h-appbox.sel > .h-app { background: var(--sel-bg); box-shadow: var(--sel-mark); }
+/* ---------- end of Harnesses ---------- */
+
 /* ---------- 24. Steps on a timeline ----------
    The agent's work as steps on a vertical hairline: a small piece beside a one-line title. Only the
    live piece is lit; finished pieces are graphite, and only a failure keeps its colour. The piece
@@ -3395,3 +3511,310 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .act-turn-call .out.is-bad { color: var(--bad); }
 .act-turn-call time { grid-row: 1; grid-column: 2; font-family: var(--sans); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 /* ---------- end of Steps on a timeline ---------- */
+
+/* ---------- Harnesses: the library and one harness (docs/design-system.md, "Harnesses: the library") ----------
+   Moved from the <style> of DesktopHarnesses and DesktopHarnessDetail. The Harness tab and the review
+   have their own block. */
+/* Library cards: a large preview of the tree the harness adds, then the name and two lines */
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.lib-card { display: flex; flex-direction: column; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast), transform var(--dur) var(--ease-out); color: inherit; text-decoration: none; }
+.lib-card:hover { border-color: var(--line-3); transform: translateY(-1px); }
+.lib-card[hidden] { display: none; }
+.lib-prev { position: relative; height: 168px; padding: 14px 16px; background: var(--bg-1); border-bottom: 1px solid var(--line); overflow: hidden; font-family: var(--mono); font-size: var(--fs-small); line-height: 22px; color: var(--fg-2); }
+.lib-prev::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: linear-gradient(to bottom, transparent, var(--bg-1)); pointer-events: none; }
+.lib-prev .ln { display: flex; align-items: center; gap: 7px; white-space: nowrap; padding-left: calc(var(--d, 0) * 16px); }
+.lib-prev .ln .ico { width: 13px; height: 13px; color: var(--fg-3); }
+.lib-prev .ln.dir { color: var(--fg); }
+.lib-prev .ln .x { margin-left: 2px; color: var(--fg-3); width: 12px; height: 12px; }
+.lib-body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
+.lib-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lib-name .mono { font-size: var(--fs-body); color: var(--fg); }
+.lib-desc { margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 39px; }
+.lib-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: var(--fs-small); color: var(--fg-3); }
+.trust { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.trust .ico { width: 13px; height: 13px; }
+.trust.rev .ico { color: var(--ok); }
+.filter-wrap { position: relative; }
+.filter-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 200px; display: none; }
+.filter-wrap.open > .menu { display: flex; }
+.menu-item .chk { width: 14px; height: 14px; margin-left: auto; color: var(--fg-2); visibility: hidden; }
+.menu-item.on .chk { visibility: visible; }
+/* Harness detail: a wide main column and a narrow metadata column */
+.hd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; min-height: 0; }
+.hd-meta { display: flex; flex-direction: column; gap: 0; }
+.hd-meta .mrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+.hd-meta .mrow > :first-child { color: var(--fg-3); }
+.hd-meta .mrow > :last-child { color: var(--fg); min-width: 0; }
+.cmd-box { display: inline-flex; align-items: center; gap: 4px; height: var(--control-h); padding: 0 4px 0 12px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-1); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: nowrap; min-width: 0; }
+.cmd-box .p { color: var(--fg-3); }
+.cmd-box .txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.copy-btn { font-family: var(--sans); }
+.copy-btn .st { display: inline-grid; }
+.copy-btn .st > span { grid-area: 1 / 1; }
+.copy-btn .st > .y { visibility: hidden; }
+.copy-btn.done .st > .y { visibility: visible; }
+.copy-btn.done .st > .n { visibility: hidden; }
+.risk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; }
+.risk-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; border-bottom: 1px solid var(--line); }
+.risk-row .ico { width: 16px; height: 16px; margin-top: 1px; color: var(--fg-3); }
+.risk-row b { font-weight: var(--fw-strong); color: var(--fg); }
+.metric { display: grid; grid-template-columns: 150px minmax(0, 1fr) 210px; gap: 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.metric:last-child { border-bottom: 0; }
+.metric .lbl { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); color: var(--fg); }
+.metric .lbl .hint { color: var(--fg-3); }
+.mbars { display: flex; flex-direction: column; gap: 5px; }
+.mbar { display: grid; grid-template-columns: 86px minmax(0, 1fr) 64px; gap: 10px; align-items: center; font-size: var(--fs-small); color: var(--fg-3); }
+.mbar .v { text-align: right; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.mbar.with .v { color: var(--fg); }
+.mbar .bar { height: 8px; }
+.mbar.with .bar > i { background: var(--accent); }
+.mbar.without .bar > i { background: var(--fg-3); }
+.metric .verdict { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.45; }
+.metric .verdict b { font-weight: var(--fw-strong); color: var(--fg); }
+.brings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; }
+.bring { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bring-head { display: flex; align-items: center; gap: 8px; }
+.bring-head .ico { color: var(--fg-3); }
+.bring .lit { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.bring .lit .mono { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bring p { margin: 0; font-size: var(--fs-small); color: var(--fg-3); line-height: 1.45; }
+.vers { display: flex; flex-direction: column; }
+.ver { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: var(--fs-small); color: var(--fg-2); }
+.ver .v { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ver .wait { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.ver .wait .ico { width: 13px; height: 13px; color: var(--fg-3); }
+/* ---------- end of Harnesses: the library ---------- */
+/* In the app the Resources list marks a file a harness wrote under its description */
+.resource-item-harness { display: block; overflow-wrap: anywhere; }
+
+/* ---------- Harnesses: a project from a starter (docs/design-system.md) ---------- */
+
+.wizard-harness {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wizard-harness-chosen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px;
+  min-width: 0;
+}
+
+.wizard-harness-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wizard-harness-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wizard-harness-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.wizard-harness-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.wizard-harness-option:hover {
+  border-color: var(--line-3);
+}
+
+/* The one chosen takes the accent ring like a template does, never the gradient: that is Create project */
+.wizard-harness-option.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.wizard-harness-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wizard-harness-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.wizard-harness-param .form-hint {
+  overflow-wrap: anywhere;
+}
+
+.wizard-harness-param .form-hint.mono {
+  font-size: var(--fs-small);
+}
+
+/* The command of the name before this one stays until the new one is worked out, so the step keeps its height */
+.wizard-harness .x-item {
+  min-height: 176px;
+}
+
+.wizard-harness-stale {
+  opacity: 0.55;
+}
+
+/* What the switch says changes with it, in lines of its own: both states are given the room of the longer, so answering moves nothing */
+.wizard-harness .x-cons,
+.wizard-starter-review .x-cons {
+  min-height: calc(4 * var(--lh-small));
+  line-height: var(--lh-small);
+}
+
+.wizard-harness-why {
+  min-height: calc(2 * var(--lh-small));
+  line-height: var(--lh-small);
+}
+
+/* The block is as wide as its box, not as its text, and its lines are on the scale's own line height: the room reserved is then the room used */
+.wizard-starter-state {
+  min-height: calc(2 * var(--lh-small));
+  line-height: var(--lh-small);
+  align-self: stretch;
+}
+
+.wizard-starter-state .small {
+  line-height: var(--lh-small);
+}
+
+.wizard-harness-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wizard-harness-checks .section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wizard-harness-fits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Create project beside the plan's items, with why it waits under it */
+.wizard-starter-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  /* Its two lines (what is missing, or that all is answered) wrap in one width, so the line never jumps */
+  width: min(100%, 26rem);
+  text-align: right;
+}
+
+.wizard-starter-note {
+  margin: 0;
+  padding: 0 32px 28px;
+}
+
+/* The command's room is held while the name is missing or the command is worked out, so it does not push the rest down when it arrives */
+.wizard-harness-slot {
+  display: flex;
+  align-items: center;
+  min-height: 176px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line-3);
+  border-radius: var(--radius-lg);
+}
+
+/* Two steps, not the apply review's three */
+.wizard-starter-review .h-steps {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.wizard-starter-confirm .btn {
+  min-width: 11em;
+  justify-content: center;
+  align-self: flex-end;
+}
+
+@media (max-width: 900px) {
+  .wizard-harness-list,
+  .wizard-harness-params {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The command is the apply review's item, which stacks in the review's own container: here the wizard is the page */
+  .wizard-harness .x-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px;
+  }
+  .wizard-harness .x-ico {
+    display: none;
+  }
+  .wizard-harness .x-side {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .wizard-harness .x-cons {
+    text-align: left;
+  }
+  .wizard-harness .x-accept {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .wizard-starter-note {
+    padding: 0 16px 16px;
+  }
+  .wizard-harness-option {
+    min-height: 44px;
+  }
+  .wizard-harness-chosen .btn {
+    min-height: 44px;
+  }
+  .wizard-starter-confirm {
+    align-items: stretch;
+  }
+  .wizard-starter-confirm .btn {
+    align-self: stretch;
+  }
+  /* The wait and the ready line take up to four lines in this width */
+  .wizard-starter-state {
+    min-height: calc(4 * var(--lh-small));
+  }
+  .wizard-starter-review .x-cons {
+    min-height: calc(3 * var(--lh-small));
+  }
+}
+
+/* "Use to verify" under the checks the applied harnesses set up */
+.h-checks-use {
+  align-self: flex-start;
+  margin-top: 4px;
+}

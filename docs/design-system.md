@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-22T14:00:00Z
+updated_at: 2026-12-23T23:45:00Z
 tags:
     - design-system
     - web
@@ -301,8 +301,9 @@ status bar (30 px).
 - **Sidebar**
   - Brand, then the command palette trigger ("Buscar o ejecutar… ⌘K").
   - Two labelled nav groups:
-    - Work: Home, Chats, Orchestrations, Schedules.
-    - Space: Projects, Accounts, Connectors, Usage, Settings.
+    - Work: Home, Assistant, Chats, Tasks, Orchestrations, Schedules.
+    - Space: Projects, Harnesses ("Arneses"), Accounts, Usage, You, Settings. Connectors live in
+      Settings → Connections. On a phone, More lists Harnesses between Projects and Accounts too.
   - "Live": the running and waiting chats and orchestrations, with braille spinners and segmented
     progress.
   - The API reference link.
@@ -2747,9 +2748,13 @@ Decided in the channel's design round (C1–C5 in
   sends. It holds the bottom of the screen however few messages there are (the stream takes what is left,
   and its messages end just above), on the stream and on a phone's thread. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
   line saying why there is no box.
-- **The project's tabs** (`.project-tabs`): with ten of them (a shared project with every module on), the
-  strip closes its gap to 12 px below 1240 px of its own width and drops its icons below 1100 px, so every
-  tab and its count show in a 1440 px window and in a 1280 px one.
+- **The project's tabs** (`.project-tabs`): the strip closes its gap to 12 px below 1240 px of its own
+  width and drops its icons below 1100 px. With ten tabs or more the icons go below 1240 px. With eleven
+  (a shared git project, Arneses included) each step comes earlier, where the one before stops fitting
+  in Spanish with a two-digit count on every tab: the gap below 1340 px, the icons below 1240 px, and
+  below 1040 px the words at `--fs-small`, as every other tab strip, with a 10 px gap. So every tab
+  and its count show in a desktop window from about 1270 px up (1280, 1440, 1536, 1600…); nothing hides
+  behind a menu, a narrower window scrolls the strip, and a phone has the tab cells instead.
 - **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
 - **A phone** (`.ch-phone`): the filter spans the width, 44 px targets, the box at 16 px with "@" and send
   at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: each
@@ -3528,6 +3533,77 @@ Variants the app drew where the reference had no class, mirrored in §19 of
   reader, and the question line adds "· skipped"; no status colour, since a skip is neither done nor a
   failure.
 
+### Harnesses: the project's tab and the apply review
+
+> **Landed** with C2 of [plans/harnesses.md](plans/harnesses.md) (2026-12-23), from the approved
+> references `DesktopHarness`, `DesktopHarnessReview` and their `Mobile` twins. The library, its detail
+> and the starter in the wizard are C3 and C4's. The classes are in the "Harnesses" block of
+> `claudio-ds.css` and in `apps/web/src/styles/harness.css`, with the same names.
+
+**The Harness tab** (`?view=harness`, `pages/home/harness/ProjectHarness.tsx`) exists for a project that
+is a git repository, between Recursos and Worktrees, with no module behind it. Its header has no
+actions (the tab only reads: every action leads to the review), and its count is the updates waiting,
+drawn in **idle** like Memoria's proposals, with the words in the tooltip and the accessible name.
+
+- **The tree.** `.h-tree` holds one `.h-node` per target: the repository's root, then each workspace
+  package by path, each with a twist (`.h-twist`), its path in mono, the package name and what
+  detection found there. A target starts open when something there needs a look (a harness not up to
+  date, or one that fits) and folded to one line (`.h-sum`: the first harness and its state) when not.
+  Under it `.h-kids` hangs a 1 px guide, and holds `.h-app` rows (a harness applied), `.h-rec` rows
+  (dashed: a harness that fits and is not applied, with the facts that matched) or a quiet "Sin arnés".
+- **A row's state is a badge with its word**, never a colour alone: **ok** up to date, **idle** an update
+  waits for the person (`CircleArrowUp`, "1.5.0 disponible"), **warn** local changes, **bad** revoked.
+  A row of an update waiting is selected (`.sel`, the selected fill and mark) and open: the versions,
+  when it was published and since when it is offered. Local changes open from "Ver cambios" and say
+  that the team's edit stays and the next update merges it.
+- **What a row says in mono** is only literal: the harness id, the path, the package name. The library
+  is "pública · revisado" or "privada"; there is no "applied on" date because the lock keeps none.
+- **Beside the tree** (`.h-aside`, plain sections, no cards): the libraries with public or private, and
+  the record, `harnessed.lock.json`.
+- **A phone** is MobileHarness's flat list, from the same markup: below 620 px (its own box's width, a
+  container query) the page's header says "tienda · 4 arneses · 1 actualización" with "+" leading to the
+  library, each target is a plain heading, every target is open, each harness is a card with its action
+  full width inside it (44 px) and its offer or changes under a hairline, and the aside is left out.
+
+**The review** (`/projects/:id/harnesses/review`, `HarnessReview.tsx`) is a page of its own in three steps
+(`.h-steps`: a 3 px bar over each label, the done ones in `--fg-3`, the current one in `--fg`; the step is
+in the address, `?step=`). It reuses the changes review's frame (`.changes-review`: header, map, pane), so
+the diff is `DiffView` in Reading with what was removed folded in the pill on the rail.
+
+1. **What changes.** The files by directory with a status letter, a mode badge (`.h-mode`, dashed: whole
+   file, section, extends, first time only, keys) and the counts; a bolt marks a file that runs. The
+   note under a file's head says what its mode means *for this file*. What the plan cannot decide alone
+   (`.h-answers`) comes first: a **conflict** has *Keep mine / Take the harness's / Edit* (a group of
+   buttons, one pressed; Edit opens the merged text), a file **already there** has *Keep mine /
+   Replace / Adopt* with its default pressed. Each answer plans again, and an answered row stays where
+   it is with its answer pressed (a row that moved would shift the page under the next tap); pressing
+   another answer changes it.
+2. **What runs and what it touches.** One `.x-item` per executable thing of the plan, grouped by where it
+   acts (`.x-group`: on your machine and in chats, in CI, dependencies and package.json scripts), with
+   the exact text (`.x-cmd`, wrapped, never cut), why the harness says it is there (`.x-why`), its hash
+   and **two answers of its own**, *Accept* and *Leave out* (the review's answer buttons, `.h-choices`,
+   as the conflicts have). **Neither is pressed beforehand and there is no "accept all"**: silence is
+   never consent, nor a decline. Leaving an item out plans again without it; the item stays in its
+   place, quieter (`.x-item.is-declined`), with what leaves with it under its text (`.x-with`: the script
+   only a declined hook runs, the hook entry that runs a declined script). What the lock already holds
+   at this hash is listed without a question, and what was left out before at the same text is listed
+   as "left out before" without one. Consent is an answer to one hash: if the plan moves, the item asks
+   again. (The starter's review in the New project wizard keeps the switch: it can only accept.)
+3. **Branch and confirm.** The branch Claudio will create and the commit's first line as literals, what goes
+   into the branch, **what is left out** (`.h-left-out`: each declined item with what goes with it,
+   made again with every answer), what still waits for an answer, and **Create branch**, the one
+   gradient on the screen. It is off while a conflict or a step that cannot be written is open, while an
+   item that runs has no answer, and while the plan is being made again with the latest one. When the
+   branch exists the page says so, with its commit and what the scripts did.
+
+In the Harness tab a declined item is never a local change: the row's facts say how many were left out
+(`.h-declined-count`) and its detail lists them (`.h-declined`), each with what went with it
+(`.h-declined-with`).
+
+The branch name and the commit message are shown, not edited: Claudio takes a free name when it creates
+the branch. The mockup's "Open pull request" and "Merge into main…" are not there yet: no route opens a
+change request for a branch that is not a task's.
+
 ### The skew notice and the LAN card's fingerprint
 
 > **Landed** with Servers (2026-11-09, removed on 2026-12-20: [decisions/remove-servers.md](decisions/remove-servers.md));
@@ -3590,6 +3666,60 @@ Variants the app drew where the reference had no class, mirrored in §19 of
 | `.machine-cell .meter-track` | Memory | the shared meter, stretched to the cell, in the usage colours |
 | `.machine-charts`, `.machine-chart-block`, `.machine-chart-title` | `MachinePage` | charts 20 px apart; heading `--fs-small`, `--fw-strong`, `--fg-2` |
 | `.machine-table`, `.machine-chat` | `MachinePage` | numbers right-aligned without wrapping; the chat's title at most 36ch |
+
+### Harnesses: the library, one harness and the libraries setting
+
+References: `DesktopHarnesses`, `DesktopHarnessDetail`, `MobileHarnesses`, `MobileHarnessDetail`
+(approved in the design round of [plans/harnesses.md](plans/harnesses.md)). The Spanish name is
+"Arneses" (a sidebar entry under Espacio, and in More on a phone). The mockup's classes (`.lib-*`,
+`.trust`, `.hd-*`, `.risk*`, `.metric`, `.mbar*`, `.brings`, `.vers`, `.cmd-box`) are in
+`claudio-ds.css`; the app draws them as `.harness-*` (`apps/web/src/styles/harness-library.css`),
+on the app's tokens and with container queries instead of the mockup's fixed widths.
+
+| Class | Where | Rule |
+|---|---|---|
+| `.harness-grid`, `.harness-card` | the library | 3 columns, 2 under 900 px of the page, 1 under 560 px; the card is a link and the only box, border `--line` and `--line-3` on hover (no lift, nothing moves) |
+| `.harness-card-name`, `.harness-ver` | a card | the name in mono (it is an id), the version `--fs-small`, tabular, `--fg-2` |
+| `.harness-card-foot` | a card | trust, then "measured" and the wait or "no version yet", then the first two stacks at the end; `·` between facts is drawn, not typed |
+| `.harness-trust.is-reviewed` | card and detail | a shield in `--ok` beside "Reviewed" (the public library takes a harness by pull request); a private library's harness is "Private" with a people icon and no colour: nobody reviewed it for the person |
+| `.harness-chip`, `.harness-chip-value` | the filters | a pill that names the facet and shows the chosen value (`--fg-3` while "All"), opening a `Menu` radio group; the Library facet appears only with two libraries or more; on a phone the search takes the row and the pills scroll sideways |
+| `.harness-risk`, `.harness-risk-row` | the detail | "What it runs and what it touches" comes **before** what it brings: one row per kind the harness declares (hooks, scripts, create, CI, dependencies, package scripts, settings, allow, network), two columns while there is room, the count in `--fw-strong`, every literal in mono exactly as written; the last row says nothing is accepted by default |
+| `.harness-metric`, `.harness-bars`, `.harness-bar` | measured quality | two bars per measure on one scale, "With the harness" in `--accent` and "Without" in `--fg-3`, the numbers at the end of each bar, and the difference in words under `.harness-verdict`; a difference under the noise reads "No measurable difference", never a win, and a report with no noise estimate claims nothing |
+| `.harness-cmd` | the detail | the `npx @yeyo11/harnessed apply …` command with its Copy button: a documented exception to "never hand out a command" (a rule about diffs), because it is how a harness is used without Claudio |
+| `.harness-aside`, `.harness-mrow` | the detail | the metadata column (300 px): rows by a hairline, then Trust and Versions as plain sections; a version that waits says "offered in N days" with a clock, a revoked one says why, in `--bad`, with an icon |
+| `.harness-apply-bar` | the detail, phone | "Apply to a project" (`.btn-primary`, the page's one gradient surface) sticks to the foot of the screen |
+| `.harness-libs`, `.harness-lib`, `.harness-add` | Settings → Extensions → Harnesses | one row per library: its name (with "Public" on the public one), its address in mono, its namespace and the days a new version waits as a stepper that keeps its width; only a library of the person's own has Remove; adding is one field and one button, the refusal in reserved space under the field |
+| `.resource-item-harness` | the project's Resources list | under the description of a file a harness wrote: "From `public/react-vite` 1.2.0 · your edits merge into its next update" |
+
+Departures from the mockups, because the contract has no data for them: the card has no preview of
+the files it adds (the index and the detail carry no file list), the detail has no Files switch (it
+switches between "What it brings" and the README), the author and licence rows are "Maintainers"
+and nothing, and "Reviewed by whom, when" is a sentence about the library instead. "Create
+project" joins "Apply to a project" with the starter flow of the new-project wizard.
+
+### Harnesses: a project from a starter
+
+Reference: `DesktopHarnessNewProject` (the mockup of the wizard's step; the review that follows is the
+apply review's, drawn in two steps). The step is an extra section between Origin and Template, and a
+step of its own on a phone, only where the wizard makes the directory; the Spanish word is "Arnés".
+
+| Class | Where | Rule |
+|---|---|---|
+| `.wizard-harness` | the step | one column, 12 px apart: the chosen harness, the picker when none is chosen or "Change" is pressed, its answers, the command, the checks |
+| `.wizard-harness-chosen`, `.wizard-harness-main`, `.wizard-harness-line` | the chosen harness | an icon tile, the name in mono (it is an id), the version and the trust mark on one line, the summary under it in `--fg-3`, and "Change" at the end; no box around it, as in the mockup |
+| `.wizard-harness-list`, `.wizard-harness-option` | the picker | a radio group of cards, 260 px minimum, one column on a phone; the chosen one takes the accent ring like a template does, never the gradient, because the gradient is Create project |
+| `.wizard-harness-params` | the harness's own questions | one control per parameter by its type (a `Select` for an enum, `Switch`, `NumberInput`, a text field); an answer equal to the default is not sent |
+| `.wizard-harness-checks` | the step | "Checks it sets up" as plain mono commands and one muted line: Claudio only offers them, from the Harness tab |
+| `.wizard-harness-fits` | the summary | on an imported repository: the harnesses that fit, in mono, with a line saying to apply them from the Harnesses tab once the project exists |
+| `.wizard-harness-slot` | the step | the command's room while the name is missing or the command is being worked out: a dashed box as tall as the command's card, so the card arriving moves nothing |
+| `.wizard-starter-confirm`, `.wizard-starter-note` | the review | the one primary action ("Create project") at the end of the runs step, its reasons for waiting under it, and a line saying the folder stays if the person leaves |
+| `.h-checks-use` | the Harness tab's aside | "Use to verify" under the list of checks: a small button, not primary; it opens a new orchestration with the commands in its verification |
+
+The starter's command is the apply review's executable item (`.x-item`) with its switch, nothing
+preselected: Create project is disabled until it is on, and the text under the button says why. The
+review of the plan after it has no third step (there is no branch to name), so the one primary action
+sits at the end of "What runs". The summary's "Harness" row shows the one chosen; for an import it
+becomes "Harnesses" with the ones detection says fit.
 
 ## Related
 

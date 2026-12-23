@@ -16933,9 +16933,10 @@
     "enum": [
       "pinned",
       "current",
-      "proposed"
+      "proposed",
+      "ref"
     ],
-    "description": "The target variants a run compares; `proposed` is text the person sends, never written outside a lane."
+    "description": "The target variants a run compares; `proposed` is text the person sends, never written outside a lane, and `ref` is the whole tree at a git ref (a harness branch), measured against `pinned`."
   },
   "EvalSampleState": {
     "type": "string",
@@ -30873,6 +30874,10 @@
           "$ref": "#/components/schemas/ProjectTeamRole"
         },
         "description": "Roles the template offers without adding them: \"Add the template's team\" with no `roles` adds `team` only, and a person or the assistant picks these by name. Empty when it offers none."
+      },
+      "suggestsHarnesses": {
+        "type": "boolean",
+        "description": "The wizard's summary and the empty Harness tab show the detected harness recommendations for this kind of project. A template never writes files (D12 of docs/plans/harnesses.md): applying a harness is its own reviewed operation."
       }
     },
     "required": [
@@ -43321,6 +43326,10 @@
         "type": "string",
         "description": "Required with `proposed`"
       },
+      "ref": {
+        "type": "string",
+        "description": "Required with `ref`: a branch, tag or SHA of the project's repository (`EVAL_REF_PATTERN`), resolved to a full SHA at the start. Its samples run on that commit instead of the pin."
+      },
       "cases": {
         "type": "array",
         "items": {
@@ -43466,7 +43475,9 @@
       "target-absent",
       "models-differ",
       "user-scope",
-      "pin-behind-head"
+      "pin-behind-head",
+      "ref-not-on-pin",
+      "ref-several-commits"
     ]
   },
   "EvalRun": {
@@ -43621,6 +43632,21 @@
               "passed",
               "of"
             ]
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "number"
+              },
+              "of": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passed",
+              "of"
+            ]
           }
         },
         "description": "Per variant: cases with every scored sample passing, out of cases with at least one scored sample"
@@ -43708,6 +43734,17 @@
           "null"
         ],
         "description": "Null above 256 KiB; the SHA stays"
+      },
+      "ref": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EvalRefInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The `ref` variant only: the commit its samples ran on, and what it adds over the pin"
       }
     },
     "required": [
@@ -43717,6 +43754,108 @@
       "contentSha",
       "content"
     ]
+  },
+  "EvalRefInfo": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "As the request named it: a branch such as `harnessed/apply-react-vite-1a2b3c4`, a tag or a SHA"
+      },
+      "commit": {
+        "type": "string",
+        "description": "The full SHA it pointed at when the run started: every sample of the arm runs on it"
+      },
+      "base": {
+        "type": "string",
+        "description": "The eval's pin: the commit of the arm it is measured against"
+      },
+      "onPin": {
+        "type": "boolean",
+        "description": "Whether the pin is an ancestor of the ref; when it is not, the arms differ by more than the ref's commits"
+      },
+      "ahead": {
+        "type": "number",
+        "description": "Commits of the ref the pin lacks; a harness branch has one"
+      },
+      "instructions": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "number"
+          },
+          "lines": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "files",
+          "lines",
+          "tokens"
+        ],
+        "description": "Instruction text the ref adds over the pin, in `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/` anywhere (`EVAL_INSTRUCTION_PATHSPECS`). Tokens are estimated from characters."
+      },
+      "harnesses": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvalRefHarness"
+        }
+      }
+    },
+    "required": [
+      "name",
+      "commit",
+      "base",
+      "onPin",
+      "ahead",
+      "instructions",
+      "harnesses"
+    ],
+    "description": "The ref a `ref` variant ran on (docs/evals.md, \"Measuring a harness\")."
+  },
+  "EvalRefHarness": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "`public/react-vite`"
+      },
+      "version": {
+        "type": "string"
+      },
+      "part": {
+        "type": "string"
+      },
+      "target": {
+        "type": "string",
+        "description": "The package it was applied to, relative to the repository root (`.` for the root)"
+      },
+      "library": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "tree": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The git tree of the harness directory it was rendered from: what a library's report must name"
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "part",
+      "target",
+      "library",
+      "tree"
+    ],
+    "description": "A harness application of the ref's `harnessed.lock.json` that the pin's lock does not hold as it is."
   },
   "EvalSample": {
     "type": "object",
@@ -43815,6 +43954,20 @@
       "callsTruncated": {
         "type": "boolean",
         "description": "The checks ran on the full list; only the stored one was cut"
+      },
+      "steps": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Tool calls the sample made, its subagents' included, counted before the stored list is cut; null until it was scored"
+      },
+      "hookFires": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Times a hook blocked the agent and the CLI handed it the hook's message, read from the transcript; null until it was scored"
       },
       "resultText": {
         "type": [
@@ -44152,6 +44305,21 @@
               "passed",
               "of"
             ]
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "number"
+              },
+              "of": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passed",
+              "of"
+            ]
           }
         },
         "description": "Per variant: cases with every scored sample passing, out of cases with at least one scored sample"
@@ -44395,9 +44563,34 @@
               "costUsd",
               "durationMs"
             ]
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "costUsd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "durationMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "costUsd",
+              "durationMs"
+            ]
           }
         },
         "description": "Per variant"
+      },
+      "measurement": {
+        "$ref": "#/components/schemas/EvalMeasurement",
+        "description": "Success, cost, steps, turns and hook fires of both, with the noise taken into account; absent from a server older than it"
       }
     },
     "required": [
@@ -44416,6 +44609,308 @@
       "improved",
       "same"
     ]
+  },
+  "EvalMeasurement": {
+    "type": "object",
+    "properties": {
+      "minSamples": {
+        "type": "number",
+        "description": "Scored samples each arm needs per case before a difference is read (`EVAL_LIMITS.measureMinSamples`)"
+      },
+      "k": {
+        "type": "number",
+        "description": "The k of pass@k"
+      },
+      "base": {
+        "$ref": "#/components/schemas/EvalArmMetrics"
+      },
+      "other": {
+        "$ref": "#/components/schemas/EvalArmMetrics"
+      },
+      "difference": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "costUsd": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "turns": {
+            "$ref": "#/components/schemas/EvalDifference"
+          },
+          "hookFires": {
+            "$ref": "#/components/schemas/EvalDifference"
+          }
+        },
+        "required": [
+          "success",
+          "costUsd",
+          "steps",
+          "turns",
+          "hookFires"
+        ]
+      },
+      "cases": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvalMeasuredCase"
+        }
+      }
+    },
+    "required": [
+      "minSamples",
+      "k",
+      "base",
+      "other",
+      "difference",
+      "cases"
+    ],
+    "description": "Two arms on the same cases (docs/plans/harnesses.md §9): deterministic success first, the rest beside it."
+  },
+  "EvalArmMetrics": {
+    "type": "object",
+    "properties": {
+      "variant": {
+        "$ref": "#/components/schemas/EvalVariant"
+      },
+      "n": {
+        "type": "number",
+        "description": "Scored samples, and the passing ones"
+      },
+      "c": {
+        "type": "number"
+      },
+      "rate": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "c / n; null when nothing was scored"
+      },
+      "interval": {
+        "type": "object",
+        "properties": {
+          "low": {
+            "type": "number"
+          },
+          "high": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ],
+        "description": "Wilson 95 % interval around the rate"
+      },
+      "costUsd": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "steps": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "turns": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "hookFires": {
+        "$ref": "#/components/schemas/EvalMeanStat"
+      },
+      "hooked": {
+        "type": "number",
+        "description": "Scored samples in which a hook blocked at least once"
+      },
+      "recovered": {
+        "type": "number",
+        "description": "Of those, the ones that still passed: the agent recovered after the hook"
+      }
+    },
+    "required": [
+      "variant",
+      "n",
+      "c",
+      "rate",
+      "interval",
+      "costUsd",
+      "steps",
+      "turns",
+      "hookFires",
+      "hooked",
+      "recovered"
+    ],
+    "description": "One arm of a measurement: what its scored samples did, over every case."
+  },
+  "EvalMeanStat": {
+    "type": "object",
+    "properties": {
+      "n": {
+        "type": "number"
+      },
+      "mean": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "interval": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "low": {
+                "type": "number"
+              },
+              "high": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "low",
+              "high"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "n",
+      "mean",
+      "interval"
+    ],
+    "description": "A mean over the scored samples that reported the value, with its 95 % interval (null below two values)."
+  },
+  "EvalDifference": {
+    "type": "object",
+    "properties": {
+      "verdict": {
+        "$ref": "#/components/schemas/EvalDifferenceVerdict"
+      },
+      "delta": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "`other` minus `base`; null when a side has nothing to read"
+      },
+      "interval": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "low": {
+                "type": "number"
+              },
+              "high": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "low",
+              "high"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "95 % interval of `delta`; null with it"
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "small-n",
+          "within-noise",
+          null
+        ],
+        "description": "Why there is no measurable difference: a side has fewer samples than the minimum, or the interval holds zero"
+      }
+    },
+    "required": [
+      "verdict",
+      "delta",
+      "interval",
+      "reason"
+    ]
+  },
+  "EvalDifferenceVerdict": {
+    "type": "string",
+    "enum": [
+      "higher",
+      "lower",
+      "no-measurable-difference"
+    ],
+    "description": "`higher` and `lower` say which way `other` moved from `base`, only when the 95 % interval of the difference leaves out zero; anything else is \"no measurable difference\", never a win."
+  },
+  "EvalMeasuredCase": {
+    "type": "object",
+    "properties": {
+      "caseId": {
+        "type": "string"
+      },
+      "base": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "number"
+          },
+          "c": {
+            "type": "number"
+          },
+          "passAtK": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "n",
+          "c",
+          "passAtK"
+        ]
+      },
+      "other": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "number"
+          },
+          "c": {
+            "type": "number"
+          },
+          "passAtK": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "n",
+          "c",
+          "passAtK"
+        ]
+      },
+      "success": {
+        "$ref": "#/components/schemas/EvalDifference"
+      }
+    },
+    "required": [
+      "caseId",
+      "base",
+      "other",
+      "success"
+    ],
+    "description": "One case of a measurement: pass@k on each arm and the difference in pass rate."
   },
   "EvalFileListItem": {
     "type": "object",
@@ -44706,6 +45201,20 @@
       "callsTruncated": {
         "type": "boolean",
         "description": "The checks ran on the full list; only the stored one was cut"
+      },
+      "steps": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Tool calls the sample made, its subagents' included, counted before the stored list is cut; null until it was scored"
+      },
+      "hookFires": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Times a hook blocked the agent and the CLI handed it the hook's message, read from the transcript; null until it was scored"
       },
       "resultText": {
         "type": [
@@ -45015,6 +45524,2011 @@
       "mustHold"
     ],
     "description": "Phase 2: one cell (case × variant × pressure) read as metrics. `n` counts scored samples, `c` the passing ones; a rate is never shown without `n`."
+  },
+  "HarnessLibrariesDocument": {
+    "type": "object",
+    "properties": {
+      "libraries": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessLibrary"
+        }
+      }
+    },
+    "required": [
+      "libraries"
+    ],
+    "description": "`GET` and `PUT /harness-libraries`: the `harness-libraries.json` document"
+  },
+  "HarnessLibrary": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string",
+        "description": "The library's own name, from its index"
+      },
+      "waitDays": {
+        "type": "number",
+        "description": "Days a new version waits after publication before it is offered; 7 by default, 0 offers at once"
+      },
+      "public": {
+        "type": "boolean",
+        "description": "The public library (`yeyo11/harnessed-library`), the only one that may use the `public` namespace"
+      }
+    },
+    "required": [
+      "url",
+      "namespace",
+      "name",
+      "waitDays",
+      "public"
+    ],
+    "description": "A harness library Claudio reads: a git repository with an `index.json` its CI writes. The namespace is learned from that index when the library is added, and every harness id of it starts with it (`public/react-vite`)."
+  },
+  "PutHarnessLibrariesRequest": {
+    "type": "object",
+    "properties": {
+      "libraries": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessLibraryInput"
+        }
+      }
+    },
+    "required": [
+      "libraries"
+    ],
+    "description": "`PUT /harness-libraries`: the whole list. A URL not configured yet is fetched to learn its namespace."
+  },
+  "HarnessLibraryInput": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "waitDays": {
+        "type": "number",
+        "description": "A whole number from 0 to 365; 7 when absent"
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "HarnessCatalog": {
+    "type": "object",
+    "properties": {
+      "harnesses": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessSummary"
+        }
+      },
+      "libraries": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessLibraryState"
+        }
+      }
+    },
+    "required": [
+      "harnesses",
+      "libraries"
+    ],
+    "description": "`GET /harnesses`: every configured library's harnesses, filtered by `stack` and `q`"
+  },
+  "HarnessSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "`<namespace>/<name>`"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "libraryUrl": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "stacks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maintainers": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "latest": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The newest version that is offered, null when none is yet"
+      },
+      "measured": {
+        "type": "boolean",
+        "description": "The newest offered version carries an eval report"
+      },
+      "versions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessVersion"
+        },
+        "description": "Newest first"
+      }
+    },
+    "required": [
+      "id",
+      "namespace",
+      "name",
+      "libraryUrl",
+      "summary",
+      "stacks",
+      "maintainers",
+      "latest",
+      "measured",
+      "versions"
+    ],
+    "description": "One harness of a library's index, for browsing"
+  },
+  "HarnessVersion": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string"
+      },
+      "commit": {
+        "type": "string",
+        "description": "The library commit the version is pinned to, 40 hex"
+      },
+      "tree": {
+        "type": "string",
+        "description": "The git tree of the harness directory at that commit"
+      },
+      "publishedAt": {
+        "type": "string"
+      },
+      "offeredAt": {
+        "type": "string",
+        "description": "When the wait of its library ends (or ended)"
+      },
+      "state": {
+        "$ref": "#/components/schemas/HarnessVersionState"
+      },
+      "revocation": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HarnessRevocation"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "measured": {
+        "type": "boolean",
+        "description": "The version carries an eval report (`evals/report.json`) for its tree"
+      }
+    },
+    "required": [
+      "version",
+      "commit",
+      "tree",
+      "publishedAt",
+      "offeredAt",
+      "state",
+      "revocation",
+      "measured"
+    ]
+  },
+  "HarnessVersionState": {
+    "type": "string",
+    "enum": [
+      "offered",
+      "waiting",
+      "revoked"
+    ]
+  },
+  "HarnessRevocation": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "type": "string"
+      },
+      "advisory": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "reason",
+      "advisory"
+    ]
+  },
+  "HarnessLibraryState": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "commit": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The library commit the index was read at; null when the engine does not say or it could not be read"
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "url",
+      "namespace",
+      "commit",
+      "error"
+    ],
+    "description": "How reading one library went: a library that could not be fetched leaves the others readable"
+  },
+  "HarnessDetail": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "`<namespace>/<name>`"
+      },
+      "namespace": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "libraryUrl": {
+        "type": "string"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "stacks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maintainers": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "latest": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The newest version that is offered, null when none is yet"
+      },
+      "measured": {
+        "type": "boolean",
+        "description": "The newest offered version carries an eval report"
+      },
+      "versions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessVersion"
+        },
+        "description": "Newest first"
+      },
+      "version": {
+        "type": "string",
+        "description": "The version this detail was read at"
+      },
+      "description": {
+        "type": "string"
+      },
+      "scope": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HarnessPart"
+          },
+          {
+            "type": "string",
+            "const": "both"
+          }
+        ]
+      },
+      "params": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessParam"
+        }
+      },
+      "permissions": {
+        "$ref": "#/components/schemas/HarnessPermissions"
+      },
+      "checks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "$ref": "#/components/schemas/HarnessPart"
+            },
+            "name": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part",
+            "name",
+            "command"
+          ]
+        },
+        "description": "The `checks` it sets up, per part (`lint`, `typecheck`, `test`, `build`, `format`)"
+      },
+      "starter": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "network": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "command",
+              "network"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The starter's `create` command, unfilled (`{{h:project.name}}` stays); null when it is not a starter"
+      },
+      "readme": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "evalReport": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "`evals/report.json` as the library committed it; its shape is the measuring's (docs/evals.md)"
+      },
+      "command": {
+        "type": "string",
+        "description": "How it is applied without Claudio: `npx"
+      }
+    },
+    "required": [
+      "checks",
+      "command",
+      "description",
+      "evalReport",
+      "id",
+      "latest",
+      "libraryUrl",
+      "maintainers",
+      "measured",
+      "name",
+      "namespace",
+      "params",
+      "permissions",
+      "readme",
+      "scope",
+      "stacks",
+      "starter",
+      "summary",
+      "version",
+      "versions"
+    ],
+    "description": "`GET /harnesses/:library/:name`: one harness at one version (the newest offered unless `version` names one)"
+  },
+  "HarnessPart": {
+    "type": "string",
+    "enum": [
+      "root",
+      "package"
+    ]
+  },
+  "HarnessParam": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "string",
+          "enum",
+          "boolean",
+          "integer"
+        ]
+      },
+      "description": {
+        "type": "string"
+      },
+      "default": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      },
+      "values": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "`enum` only"
+      }
+    },
+    "required": [
+      "name",
+      "type",
+      "description",
+      "default",
+      "values"
+    ]
+  },
+  "HarnessPermissions": {
+    "type": "object",
+    "properties": {
+      "hooks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "event": {
+              "$ref": "#/components/schemas/HarnessHookEvent"
+            },
+            "script": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "script",
+            "why"
+          ]
+        }
+      },
+      "scripts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "command": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "when": {
+              "type": "string",
+              "enum": [
+                "apply",
+                "update",
+                "remove"
+              ]
+            },
+            "why": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "command",
+            "when",
+            "why"
+          ]
+        }
+      },
+      "create": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "network": {
+                "type": "boolean"
+              },
+              "why": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "command",
+              "network",
+              "why"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "dependencies": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": "`name@version` per ecosystem (`npm`, `cargo`, `go`)"
+      },
+      "ci": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "permissions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "secrets": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "file",
+            "permissions",
+            "secrets",
+            "actions"
+          ]
+        }
+      },
+      "packageScripts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "settings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "JSON Pointers into tool settings files"
+      },
+      "allow": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "network": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "hooks",
+      "scripts",
+      "create",
+      "dependencies",
+      "ci",
+      "packageScripts",
+      "settings",
+      "allow",
+      "network"
+    ],
+    "description": "A harness's `permissions.json`: everything it can execute or widen, declared (plan §6.1)"
+  },
+  "HarnessHookEvent": {
+    "type": "string",
+    "enum": [
+      "after-edit",
+      "before-stop",
+      "session-start",
+      "before-shell"
+    ]
+  },
+  "ProjectHarnesses": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "git": {
+        "type": "boolean",
+        "description": "The project is a git repository; one that is not gets no Harness tab, and nothing else here"
+      },
+      "lock": {
+        "type": "boolean",
+        "description": "`harnessed.lock.json` exists at the repository root"
+      },
+      "packageManager": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "applications": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessApplication"
+        }
+      },
+      "targets": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDetection"
+        }
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What could not be read (a library offline, a lock that does not parse); the rest is still served"
+      }
+    },
+    "required": [
+      "projectId",
+      "git",
+      "lock",
+      "packageManager",
+      "applications",
+      "targets",
+      "errors"
+    ],
+    "description": "`GET /projects/:id/harnesses`: the lock's applications, their status, and detection per target"
+  },
+  "HarnessApplication": {
+    "type": "object",
+    "properties": {
+      "harness": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "part": {
+        "$ref": "#/components/schemas/HarnessPart"
+      },
+      "target": {
+        "type": "string",
+        "description": "Repository-relative, `.` for the root"
+      },
+      "libraryUrl": {
+        "type": "string",
+        "description": "The library and commit the lock pins"
+      },
+      "commit": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/HarnessApplicationState"
+      },
+      "latest": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The newest offered version, when the libraries could be read"
+      },
+      "updateAvailable": {
+        "type": "boolean"
+      },
+      "revoked": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HarnessRevocation"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessClaimStatus"
+        }
+      },
+      "executableDrift": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Claim ids of executable items whose content changed since they were accepted"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDeclinedRecord"
+        },
+        "description": "Executable items the person declined when this was applied or updated, as the lock records them: never written, so never drift. An update asks again only when one's content changes."
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "harness",
+      "version",
+      "part",
+      "target",
+      "libraryUrl",
+      "commit",
+      "state",
+      "latest",
+      "updateAvailable",
+      "revoked",
+      "claims",
+      "executableDrift",
+      "declined",
+      "warnings"
+    ]
+  },
+  "HarnessApplicationState": {
+    "type": "string",
+    "enum": [
+      "up-to-date",
+      "update-available",
+      "drift",
+      "revoked"
+    ],
+    "description": "One application as a row shows it. Revoked beats drift (any claim edited, deleted or with broken markers, or an executable edited by hand), and drift beats an update waiting for the person."
+  },
+  "HarnessClaimStatus": {
+    "type": "object",
+    "properties": {
+      "claim": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "seed",
+          "section",
+          "key"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "description": "Repository-relative"
+      },
+      "state": {
+        "$ref": "#/components/schemas/HarnessClaimState"
+      },
+      "executable": {
+        "type": "boolean",
+        "description": "An executable item the person accepted"
+      }
+    },
+    "required": [
+      "claim",
+      "kind",
+      "path",
+      "state",
+      "executable"
+    ],
+    "description": "One thing an applied harness wrote, and how it stands now"
+  },
+  "HarnessClaimState": {
+    "type": "string",
+    "enum": [
+      "ok",
+      "edited",
+      "deleted",
+      "markers-broken",
+      "present",
+      "unchecked"
+    ]
+  },
+  "HarnessDeclinedRecord": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The item's id (`file:<path>`, `settings-hook:<file>#<pointer>`, `script:<id>`…)"
+      },
+      "onlyFor": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The declined item this one (a hook's script) was left out with; null when the person declined it"
+      }
+    },
+    "required": [
+      "id",
+      "onlyFor"
+    ],
+    "description": "One item the lock records as declined"
+  },
+  "HarnessDetection": {
+    "type": "object",
+    "properties": {
+      "target": {
+        "type": "string",
+        "description": "Repository-relative, `.` for the root"
+      },
+      "name": {
+        "type": "string"
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessPart"
+        }
+      },
+      "workspaces": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The workspace definitions that list it (`pnpm`, `cargo`, `go`…)"
+      },
+      "facts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The tool facts that hold here (`biome`, `vitest`…)"
+      },
+      "recommendations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessRecommendation"
+        }
+      }
+    },
+    "required": [
+      "target",
+      "name",
+      "parts",
+      "workspaces",
+      "facts",
+      "recommendations"
+    ],
+    "description": "One target of the repository's workspace: the root, or a package"
+  },
+  "HarnessRecommendation": {
+    "type": "object",
+    "properties": {
+      "harness": {
+        "type": "string"
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessPart"
+        }
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessEvidence"
+        }
+      },
+      "existing": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "part": {
+              "$ref": "#/components/schemas/HarnessPart"
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "file",
+                "instructions",
+                "settings"
+              ]
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HarnessMode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "part",
+            "reason",
+            "mode"
+          ]
+        },
+        "description": "Files already there that the harness would write into or beside"
+      }
+    },
+    "required": [
+      "harness",
+      "parts",
+      "evidence",
+      "existing"
+    ]
+  },
+  "HarnessEvidence": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "dependency",
+          "workspace"
+        ]
+      },
+      "subject": {
+        "type": "string"
+      },
+      "negated": {
+        "type": "boolean"
+      },
+      "holds": {
+        "type": "boolean"
+      },
+      "found": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "text": {
+        "type": "string",
+        "description": "English, for a person: \"package.json exists\""
+      }
+    },
+    "required": [
+      "kind",
+      "subject",
+      "negated",
+      "holds",
+      "found",
+      "text"
+    ]
+  },
+  "HarnessMode": {
+    "type": "string",
+    "enum": [
+      "owned",
+      "section",
+      "extends",
+      "seed",
+      "keys"
+    ]
+  },
+  "RepositoryHarnesses": {
+    "type": "object",
+    "properties": {
+      "git": {
+        "type": "boolean",
+        "description": "The project is a git repository; one that is not gets no Harness tab, and nothing else here"
+      },
+      "lock": {
+        "type": "boolean",
+        "description": "`harnessed.lock.json` exists at the repository root"
+      },
+      "packageManager": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "applications": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessApplication"
+        }
+      },
+      "targets": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDetection"
+        }
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What could not be read (a library offline, a lock that does not parse); the rest is still served"
+      },
+      "path": {
+        "type": "string",
+        "description": "The directory as the server resolved it"
+      }
+    },
+    "required": [
+      "applications",
+      "errors",
+      "git",
+      "lock",
+      "packageManager",
+      "path",
+      "targets"
+    ],
+    "description": "`GET /harnesses/detect?path=`: the same reading for a directory that is not a project yet, so the New project wizard can recommend harnesses for an import before it is made"
+  },
+  "HarnessPlanRequest": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "$ref": "#/components/schemas/HarnessOp"
+      },
+      "harness": {
+        "type": "string",
+        "description": "Required for `apply` and `remove`; an `update` without it updates every applied harness"
+      },
+      "version": {
+        "type": "string",
+        "description": "`apply`: the version (the newest offered when absent); `update`: the version to go to"
+      },
+      "target": {
+        "type": "string",
+        "description": "Repository-relative; the root when absent"
+      },
+      "params": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "resolutions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessResolution"
+        }
+      },
+      "adopt": {
+        "type": "boolean",
+        "description": "`update`: when the applied version cannot be rendered again exactly, plan it as an apply over the current files"
+      },
+      "seeds": {
+        "type": "boolean",
+        "description": "`remove`: also delete seeds still as they were written"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Ids of executable items the person declined: the plan is made again without them and without what only exists for them, so its files, items and hash are what will be written"
+      }
+    },
+    "required": [
+      "op"
+    ],
+    "description": "`POST /projects/:id/harnesses/plan`"
+  },
+  "HarnessOp": {
+    "type": "string",
+    "enum": [
+      "apply",
+      "update",
+      "remove"
+    ]
+  },
+  "HarnessResolution": {
+    "type": "object",
+    "properties": {
+      "claim": {
+        "type": "string",
+        "description": "A claim id or a repository-relative path"
+      },
+      "answer": {
+        "type": "string",
+        "enum": [
+          "ours",
+          "theirs",
+          "skip",
+          "replace",
+          "adopt",
+          "content"
+        ]
+      },
+      "content": {
+        "type": "string",
+        "description": "`content` only: the merged text (for a `keys` claim, the value as JSON text)"
+      }
+    },
+    "required": [
+      "claim",
+      "answer"
+    ],
+    "description": "The person's answer for one claim: for a conflict `ours` keeps the team's content, `theirs` takes the harness's, `content` is the merged text; for an existing path at apply, `skip` (the default) keeps the team's file, `replace` writes the harness's, `adopt` keeps the team's as the current version and the harness's as its base."
+  },
+  "HarnessPlan": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "op": {
+        "$ref": "#/components/schemas/HarnessOp"
+      },
+      "subject": {
+        "type": "string",
+        "description": "The commit subject, after `chore(harness): `"
+      },
+      "base": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch",
+          "commit"
+        ]
+      },
+      "branch": {
+        "type": "string",
+        "description": "The branch the operation would create; a free name is taken at execute"
+      },
+      "ok": {
+        "type": "boolean",
+        "description": "Every step can be written: no conflict left, nothing stopped"
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessPlanStep"
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessPlanFile"
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessExecutableItem"
+        },
+        "description": "What will be written that runs; a declined item is not among them"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDeclinedItem"
+        },
+        "description": "What is left out because the person declined it, now or earlier, sorted by id"
+      },
+      "decisions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessDecision"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessConflict"
+        }
+      },
+      "outcomes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessOutcome"
+        }
+      },
+      "scripts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessPlannedScript"
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "planHash": {
+        "type": "string",
+        "description": "`sha256:<hex>` over everything the person sees; execute refuses another"
+      },
+      "expiresAt": {
+        "type": "string",
+        "description": "After this the plan is forgotten, and execute asks for a new one"
+      }
+    },
+    "required": [
+      "projectId",
+      "op",
+      "subject",
+      "base",
+      "branch",
+      "ok",
+      "steps",
+      "files",
+      "items",
+      "declined",
+      "decisions",
+      "conflicts",
+      "outcomes",
+      "scripts",
+      "warnings",
+      "planHash",
+      "expiresAt"
+    ],
+    "description": "`POST /projects/:id/harnesses/plan`: what the operation would do at `base.commit`, writing nothing"
+  },
+  "HarnessPlanStep": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "$ref": "#/components/schemas/HarnessOp"
+      },
+      "harness": {
+        "type": "string"
+      },
+      "part": {
+        "$ref": "#/components/schemas/HarnessPart"
+      },
+      "target": {
+        "type": "string"
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "to": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "stop": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why the step cannot be written, when it cannot (a base that no longer renders, claims that clash)"
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "action",
+      "harness",
+      "part",
+      "target",
+      "from",
+      "to",
+      "stop",
+      "warnings"
+    ]
+  },
+  "HarnessPlanFile": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "added",
+          "modified",
+          "deleted"
+        ]
+      },
+      "mode": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HarnessMode"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mode of the claim that writes it; null for the lock and for what no claim names"
+      },
+      "harness": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "diff": {
+        "type": "string",
+        "description": "`git diff` text for this file alone; empty for a binary file"
+      },
+      "additions": {
+        "type": "number"
+      },
+      "deletions": {
+        "type": "number"
+      },
+      "binary": {
+        "type": "boolean"
+      },
+      "executable": {
+        "type": "boolean",
+        "description": "The file holds an executable item, accepted in the plan's `items`, never by the file alone"
+      }
+    },
+    "required": [
+      "path",
+      "status",
+      "mode",
+      "harness",
+      "diff",
+      "additions",
+      "deletions",
+      "binary",
+      "executable"
+    ],
+    "description": "One file the plan writes, with the unified diff `DiffView` draws"
+  },
+  "HarnessExecutableItem": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "`file:<path>`, `script:<id>`, `create`…"
+      },
+      "kind": {
+        "type": "string",
+        "description": "`file`, `section`, `settings`, `package-script`, `dependency`, `script`, `create`…"
+      },
+      "harness": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string",
+        "description": "What runs, as a person reads it: the file's text, the value as JSON, the argv"
+      },
+      "hash": {
+        "type": "string",
+        "description": "`sha256:<hex>` of the exact content"
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The harness's own words for it, English"
+      },
+      "needsConsent": {
+        "type": "boolean",
+        "description": "False when the lock already holds this id with this hash: an update need not ask again"
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "harness",
+      "content",
+      "hash",
+      "why",
+      "needsConsent"
+    ],
+    "description": "One executable item: the person accepts or refuses it by its exact hash (plan §6.3)"
+  },
+  "HarnessDeclinedItem": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "harness": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "hash": {
+        "type": "string"
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "declined",
+          "declined-earlier",
+          "only-for",
+          "with"
+        ]
+      },
+      "because": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "harness",
+      "content",
+      "hash",
+      "why",
+      "reason",
+      "because"
+    ],
+    "description": "An executable item the plan leaves out. `declined`: the person declined it in this review. `declined-earlier`: the lock records it declined with this same content, so it is left out again without asking (it is asked again when its content changes). `only-for`: it exists only for a declined item (a hook's script); `with`: what the declined items took with them otherwise (the hook entry that runs a declined script). `because` names the declined item, when one is known."
+  },
+  "HarnessDecision": {
+    "type": "object",
+    "properties": {
+      "harness": {
+        "type": "string"
+      },
+      "claim": {
+        "type": "string"
+      },
+      "mode": {
+        "$ref": "#/components/schemas/HarnessMode"
+      },
+      "path": {
+        "type": "string"
+      },
+      "detail": {
+        "type": "string"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "ours",
+            "theirs",
+            "adopt",
+            "content"
+          ]
+        }
+      },
+      "chosen": {
+        "type": "string",
+        "enum": [
+          "ours",
+          "theirs",
+          "adopt",
+          "content"
+        ]
+      },
+      "defaulted": {
+        "type": "boolean",
+        "description": "The person did not answer and the default was taken"
+      }
+    },
+    "required": [
+      "harness",
+      "claim",
+      "mode",
+      "path",
+      "detail",
+      "options",
+      "chosen",
+      "defaulted"
+    ],
+    "description": "A path the harness wants that already exists with other content: skip, replace or adopt"
+  },
+  "HarnessConflict": {
+    "type": "object",
+    "properties": {
+      "harness": {
+        "type": "string"
+      },
+      "claim": {
+        "type": "string"
+      },
+      "mode": {
+        "$ref": "#/components/schemas/HarnessMode"
+      },
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "content",
+          "value",
+          "markers",
+          "structure",
+          "unreadable"
+        ]
+      },
+      "detail": {
+        "type": "string"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "ours",
+            "theirs",
+            "content"
+          ]
+        }
+      },
+      "merged": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Whole files and sections: the merge with conflict markers, when it is text"
+      },
+      "values": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "current": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "base",
+              "current",
+              "next"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Keys: the three values as JSON text"
+      }
+    },
+    "required": [
+      "harness",
+      "claim",
+      "mode",
+      "path",
+      "kind",
+      "detail",
+      "options",
+      "merged",
+      "values"
+    ]
+  },
+  "HarnessOutcome": {
+    "type": "object",
+    "properties": {
+      "harness": {
+        "type": "string"
+      },
+      "claim": {
+        "type": "string"
+      },
+      "mode": {
+        "$ref": "#/components/schemas/HarnessMode"
+      },
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "created",
+          "unchanged",
+          "updated",
+          "merged",
+          "replaced",
+          "adopted",
+          "skipped",
+          "kept",
+          "deleted",
+          "resolved"
+        ]
+      },
+      "detail": {
+        "type": "string"
+      },
+      "attention": {
+        "type": "boolean",
+        "description": "The person should read it: their content was kept, a file they deleted stays deleted…"
+      }
+    },
+    "required": [
+      "harness",
+      "claim",
+      "mode",
+      "path",
+      "kind",
+      "detail",
+      "attention"
+    ]
+  },
+  "HarnessPlannedScript": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "harness": {
+        "type": "string"
+      },
+      "command": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "hash": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "harness",
+      "command",
+      "cwd",
+      "hash"
+    ]
+  },
+  "HarnessExecuteRequest": {
+    "type": "object",
+    "properties": {
+      "planHash": {
+        "type": "string"
+      },
+      "consents": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessConsent"
+        }
+      },
+      "resolutions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessResolution"
+        },
+        "description": "The answers the plan was computed with; others change the plan, and it is refused"
+      },
+      "declined": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The declined ids the plan was computed with; others change the plan, and it is refused"
+      }
+    },
+    "required": [
+      "planHash",
+      "consents"
+    ],
+    "description": "`POST /projects/:id/harnesses/execute`"
+  },
+  "HarnessConsent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "hash": {
+        "type": "string"
+      },
+      "accepted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "hash",
+      "accepted"
+    ],
+    "description": "The person's answer for one executable item, bound to the hash they saw"
+  },
+  "HarnessOperationResult": {
+    "type": "object",
+    "properties": {
+      "written": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "nothing-to-do",
+          null
+        ],
+        "description": "Why nothing was written: the plan changes nothing"
+      },
+      "branch": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "commit": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "stat": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`git diff --stat` of the commit"
+      },
+      "kept": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessOutcome"
+        },
+        "description": "What was kept or left for the person (their edits, a file they deleted)"
+      },
+      "scripts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessScriptRun"
+        }
+      },
+      "unreviewed": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Executable items the consented scripts wrote beyond the plan: committed for review, never accepted item by item"
+      }
+    },
+    "required": [
+      "written",
+      "reason",
+      "branch",
+      "commit",
+      "stat",
+      "kept",
+      "scripts",
+      "unreviewed"
+    ],
+    "description": "`POST /projects/:id/harnesses/execute`: one commit on a new branch, made in a Claudio worktree"
+  },
+  "HarnessScriptRun": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "harness": {
+        "type": "string"
+      },
+      "command": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "code": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "timedOut": {
+        "type": "boolean"
+      },
+      "output": {
+        "type": "string",
+        "description": "The tail of what it wrote, stdout then stderr"
+      }
+    },
+    "required": [
+      "id",
+      "harness",
+      "command",
+      "code",
+      "timedOut",
+      "output"
+    ]
+  },
+  "NewFromStarterRequest": {
+    "type": "object",
+    "properties": {
+      "harness": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "Absolute; absent or empty. Its last segment is the project name the starter gets."
+      },
+      "params": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "consents": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/HarnessConsent"
+        },
+        "description": "The starter's `create` item accepted, and, on the call after a review, the apply plan's items"
+      },
+      "planHash": {
+        "type": "string",
+        "description": "The call after a review: the hash of the apply plan the person saw"
+      }
+    },
+    "required": [
+      "harness",
+      "path"
+    ],
+    "description": "`POST /projects/new-from-starter`"
+  },
+  "NewFromStarterResult": {
+    "type": "object",
+    "properties": {
+      "stage": {
+        "type": "string",
+        "enum": [
+          "create",
+          "review",
+          "done"
+        ]
+      },
+      "path": {
+        "type": "string"
+      },
+      "create": {
+        "$ref": "#/components/schemas/HarnessExecutableItem",
+        "description": "The starter's command, filled for this project, with its hash"
+      },
+      "plan": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HarnessPlan"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "`review`: the apply plan over the created files"
+      },
+      "commit": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "`done`: the first commit"
+      }
+    },
+    "required": [
+      "stage",
+      "path",
+      "create",
+      "plan",
+      "commit"
+    ],
+    "description": "`POST /projects/new-from-starter` answers in stages: `create` (accept the starter's command first), `review` (the command ran; accept the apply plan's items, then call again with its hash), `done` (the harness is applied and the first commit made; import the project next)."
   },
   "DecisionFeedbackRequest": {
     "type": "object",

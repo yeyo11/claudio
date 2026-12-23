@@ -188,6 +188,8 @@ export function hidesTabBar(pathname: string, search = ''): boolean {
   // a file's own screen has a bar of its own at the bottom
   if (/^\/chats\/[^/]+\/changes\/?$/.test(pathname)) return true;
   if (/^\/orchestration\/[^/]+\/(?:tasks\/[^/]+\/)?changes\/?$/.test(pathname)) return true;
+  // The apply review of a harness walks its three steps with a bar of its own at the bottom
+  if (/^\/projects\/[^/]+\/harnesses\/review\/?$/.test(pathname)) return true;
   // A work item's branch is reviewed on the same screen
   if (/^\/tasks\/[^/]+\/changes\/?$/.test(pathname)) return true;
   return /^\/orchestration\/[^/]+\/?$/.test(pathname);

@@ -76,6 +76,8 @@ test('the five templates are data: each has its modules, a board with types, and
     assert.ok(t.board.types.length > 0, t.id);
     for (const m of t.modules) assert.ok(PROJECT_MODULES.includes(m), `${t.id}: ${m}`);
   }
+  // A template only says the wizard shows harness recommendations; it never writes files (D12 of docs/plans/harnesses.md)
+  assert.deepEqual(PROJECT_TEMPLATES.filter((t) => t.suggestsHarnesses).map((t) => t.id), ['software', 'library']);
   assert.deepEqual(projectTemplate('simple').modules, []);
   assert.deepEqual(projectTemplate('custom').modules, []);
   assert.deepEqual(projectTemplate('software').modules, ['board', 'team', 'documents', 'memory']);

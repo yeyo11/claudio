@@ -12,6 +12,7 @@ import enConfig from './locales/en/config.json';
 import enConnectors from './locales/en/connectors.json';
 import enDecisions from './locales/en/decisions.json';
 import enDocuments from './locales/en/documents.json';
+import enHarness from './locales/en/harness.json';
 import enHome from './locales/en/home.json';
 import enObserve from './locales/en/observe.json';
 import enOrchestration from './locales/en/orchestration.json';
@@ -39,6 +40,7 @@ import enTasks from './locales/en/tasks.json';
 import enTerminal from './locales/en/terminal.json';
 import enTeam from './locales/en/team.json';
 import enEvals from './locales/en/evals.json';
+import enHarnessLibrary from './locales/en/harnessLibrary.json';
 import enUsage from './locales/en/usage.json';
 import enWebhooks from './locales/en/webhooks.json';
 import enWork from './locales/en/work.json';
@@ -53,6 +55,7 @@ import esConfig from './locales/es/config.json';
 import esConnectors from './locales/es/connectors.json';
 import esDecisions from './locales/es/decisions.json';
 import esDocuments from './locales/es/documents.json';
+import esHarness from './locales/es/harness.json';
 import esHome from './locales/es/home.json';
 import esObserve from './locales/es/observe.json';
 import esOrchestration from './locales/es/orchestration.json';
@@ -80,6 +83,7 @@ import esTasks from './locales/es/tasks.json';
 import esTerminal from './locales/es/terminal.json';
 import esTeam from './locales/es/team.json';
 import esEvals from './locales/es/evals.json';
+import esHarnessLibrary from './locales/es/harnessLibrary.json';
 import esUsage from './locales/es/usage.json';
 import esWebhooks from './locales/es/webhooks.json';
 import esWork from './locales/es/work.json';
@@ -95,6 +99,7 @@ export const en = {
   work: enWork,
   ...chatUiEn,
   chats: enChats,
+  harness: enHarness,
   home: enHome,
   projects: enProjects,
   providers: enProviders,
@@ -125,6 +130,7 @@ export const en = {
   terminal: enTerminal,
   team: enTeam,
   evals: enEvals,
+  harnessLibrary: enHarnessLibrary,
   workItem: enWorkItem,
   decisions: enDecisions,
   documents: enDocuments,
@@ -147,6 +153,7 @@ export const es = {
   work: esWork,
   ...chatUiEs,
   chats: esChats,
+  harness: esHarness,
   home: esHome,
   projects: esProjects,
   providers: esProviders,
@@ -177,6 +184,7 @@ export const es = {
   terminal: esTerminal,
   team: esTeam,
   evals: esEvals,
+  harnessLibrary: esHarnessLibrary,
   workItem: esWorkItem,
   decisions: esDecisions,
   documents: esDocuments,

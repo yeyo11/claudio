@@ -1,5 +1,6 @@
 import {
   CalendarClock,
+  Blocks,
   ChartColumn,
   UsersRound,
   UserRound,
@@ -21,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, chatListQuery, keys, useOpenTaskCount } from './api';
 import { useMeshStatus } from './lib/api/me';
+import { HARNESSES_PATH } from './pages/harnesses/model';
 import { meshOff } from './lib/me-model';
 import { SignatureHost } from './components/SignatureHost';
 import { CommandPalette, CommandPaletteTrigger, NEW_ORCHESTRATION_PATH, RUN_WORKFLOW_EVENT } from './components/CommandPalette';
@@ -91,6 +93,7 @@ const NewProject = lazyPage(() => import('./pages/projects/NewProject').then((m)
 const JoinSharedProject = lazyPage(() => import('./pages/sharing/JoinPage').then((m) => m.JoinPage));
 const ClaudioAssistant = lazyPage(() => import('./pages/claudio-assistant/Entry').then((m) => m.ClaudioAssistant));
 const AssistantPage = lazyPage(() => import('./pages/assistant/Assistant').then((m) => m.AssistantPage));
+const HarnessReviewPage = lazyPage(() => import('./pages/home/harness/HarnessReview').then((m) => m.HarnessReviewPage));
 const TasksBoard = lazyPage(() => import('./pages/tasks/Board').then((m) => m.Board));
 const Milestones = lazyPage(() => import('./pages/tasks/Milestones').then((m) => m.Milestones));
 const ForYou = lazyPage(() => import('./pages/tasks/ForYou').then((m) => m.ForYou));
@@ -102,6 +105,8 @@ const RunWorkflowDialog = lazyPage(
 );
 const Schedules = lazyPage(() => import('./pages/Schedules').then((m) => m.Schedules));
 const ScheduleEditor = lazyPage(() => import('./pages/ScheduleEditor').then((m) => m.ScheduleEditor));
+const HarnessLibraryPage = lazyPage(() => import('./pages/harnesses/Library').then((m) => m.HarnessLibraryPage));
+const HarnessDetailPage = lazyPage(() => import('./pages/harnesses/HarnessDetail').then((m) => m.HarnessDetailPage));
 const Usage = lazyPage(() => import('./pages/Usage').then((m) => m.Usage));
 const Me = lazyPage(() => import('./pages/Me').then((m) => m.Me));
 const Settings = lazyPage(() => import('./pages/Settings').then((m) => m.Settings));
@@ -324,6 +329,7 @@ function Shell() {
   const terminals: NavItem = { to: '/terminals', label: t('terminal:page.title'), icon: SquareTerminal, count: { value: runningTerminals, what: t('terminal:bar.running') } };
   const schedules: NavItem = { to: '/schedules', label: t('nav.schedules'), icon: CalendarClock };
   const projects: NavItem = { to: '/projects', label: t('nav.projects'), icon: FolderGit2 };
+  const harnesses: NavItem = { to: HARNESSES_PATH, label: t('nav.harnesses'), icon: Blocks };
   const accounts: NavItem = { to: '/accounts', label: t('nav.accounts'), icon: UsersRound };
   const usage: NavItem = { to: '/usage', label: t('nav.usage'), icon: ChartColumn };
   // The person and their devices (docs/me-page.md). Asked of this Claudio, the hub, whatever the scope.
@@ -345,7 +351,7 @@ function Shell() {
   // What a person does, then where it happens: the sidebar's two groups
   const groups = [
     { id: 'work', label: t('shell:nav.work'), items: [home, assistant, chats, tasks, orchestrations, schedules] },
-    { id: 'space', label: t('shell:nav.space'), items: [projects, accounts, usage, ...meEntry, settings] },
+    { id: 'space', label: t('shell:nav.space'), items: [projects, harnesses, accounts, usage, ...meEntry, settings] },
   ];
   const items = groups.flatMap((group) => group.items);
 
@@ -492,6 +498,7 @@ function Shell() {
               <Route path="/projects/new" element={<NewProject />} />
               <Route path="/projects/join" element={<JoinSharedProject />} />
               <Route path="/projects/:id/assistant" element={<AssistantPage />} />
+              <Route path="/projects/:id/harnesses/review" element={<HarnessReviewPage />} />
               <Route path="/tasks" element={<TasksBoard />} />
               <Route path="/tasks/milestones" element={<Milestones />} />
               <Route path="/tasks/for-you" element={<ForYou />} />
@@ -505,6 +512,8 @@ function Shell() {
               <Route path="/schedules" element={<Schedules />} />
               <Route path="/schedules/new" element={<ScheduleEditor />} />
               <Route path="/schedules/:id/edit" element={<ScheduleEditor />} />
+              <Route path="/harnesses" element={<HarnessLibraryPage />} />
+              <Route path="/harnesses/:namespace/:name" element={<HarnessDetailPage />} />
               <Route path="/usage" element={<Usage />} />
               {/* Tú is this device's page: an address of it inside another device's scope leaves for this one */}
               <Route path="/me" element={deviceId ? <ToThisDevice path="/me" /> : <Me />} />
@@ -548,7 +557,7 @@ function Shell() {
             pathname={pathname}
             projectPage={projectPage}
             tabs={[home, chats, orchestrations]}
-            more={[assistant, tasks, projects, accounts, ...meEntry, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
+            more={[assistant, tasks, projects, harnesses, accounts, ...meEntry, ...(terminalAccess ? [terminals] : []), schedules, usage, settings]}
             start={startEntries}
             account={<AccountCard now={now} connection={connection} />}
             connection={

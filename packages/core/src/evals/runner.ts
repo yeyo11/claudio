@@ -29,7 +29,9 @@ import {
 import { computeGate, gateApplies } from './gate.js';
 import type { JudgeCalibration, JudgeCall } from './judge.js';
 import { foldCalls } from './judge.js';
+import { hookFires } from './hooks.js';
 import { evaluateExpectations } from './matchers.js';
+import { EvalRefError, isAncestor, refInfo, resolveRef } from './refs.js';
 import { RunSlotRefusal } from '../chat-errors.js';
 import { sampleEndCheck, sampleOutcomeOf } from './score.js';
 import type { EvalStore } from './store.js';
@@ -77,7 +79,10 @@ export type EvalStartErrorCode =
   | 'lanes-root-contaminated'
   | 'not-resumable'
   | 'team-off'
-  | 'variant-not-in-run';
+  | 'variant-not-in-run'
+  | 'ref-required'
+  | 'ref-invalid'
+  | 'ref-missing';
 
 /** Why a start was refused; the API maps `code` to its status (409, 412, 413, 422). */
 export class EvalStartError extends Error {
@@ -212,6 +217,8 @@ interface VariantPlan {
   overlay: Overlay;
   /** The target must not exist in the lane */
   absent: boolean;
+  /** The `ref` variant: the commit its samples run on instead of their case's pin */
+  commit: string | null;
 }
 
 interface InFlight {
@@ -360,7 +367,7 @@ export class EvalRunner {
       }
     }
 
-    const plans = await this.plansFor(def, repo, variants, request.proposed);
+    const plans = await this.plansFor(def, repo, variants, request.proposed, request.ref);
 
     const samplesPerCase = request.samples ?? def.samples ?? EVAL_LIMITS.samples.default;
     // A level a case has no prompt for is not run for it; `neutral` is every case's prompt
@@ -389,7 +396,8 @@ export class EvalRunner {
     for (const c of cases) {
       for (const pressure of levels.get(c.id) ?? []) {
         for (let attempt = 1; attempt <= samplesPerCase; attempt++) {
-          for (const variant of variants) queue.push({ id: randomUUID(), caseId: c.id, variant, pressure, attempt, seq: ++seq, pin: c.pin ?? def.pin });
+          // The `ref` arm is the whole tree at the ref: its samples run on that commit, whatever the case's pin
+          for (const variant of variants) queue.push({ id: randomUUID(), caseId: c.id, variant, pressure, attempt, seq: ++seq, pin: plans.get(variant)?.commit ?? c.pin ?? def.pin });
         }
       }
     }
@@ -460,7 +468,7 @@ export class EvalRunner {
         throw new EvalStartError('pin-missing', `the commit ${pin.slice(0, 12)} is not in this repository (shallow clone, collected or rewritten history)`, pin);
       }
     }
-    const plans = await this.plansFor(def, repo, variants, request.proposed);
+    const plans = await this.plansFor(def, repo, variants, request.proposed, request.ref);
     try {
       ensureLanesRoot(this.root);
     } catch (err) {
@@ -478,6 +486,12 @@ export class EvalRunner {
     if ([...plans.values()].some((p) => p.absent)) warnings.push('target-absent');
     if (def.target.scope === 'user') warnings.push('user-scope');
     if ([...pins].some((pin) => !head.startsWith(pin))) warnings.push('pin-behind-head');
+    const ref = plans.get('ref')?.info.ref;
+    if (ref) {
+      // Every pin a case runs on is the other arm of that case: the ref must be built on each
+      if ([...pins].some((pin) => !isAncestor(repo, pin, ref.commit))) warnings.push('ref-not-on-pin');
+      else if (ref.ahead > 1) warnings.push('ref-several-commits');
+    }
 
     const levels = cases.map((c) => (request.pressures ?? ['neutral']).filter((p) => p === 'neutral' || c.prompts?.[p] !== undefined));
     const cells = levels.reduce((n, l) => n + l.length, 0);
@@ -574,11 +588,14 @@ export class EvalRunner {
     for (const info of this.deps.store.variants(runId)) {
       if (info.present && info.content === null) throw new EvalStartError('not-resumable', 'a variant of this run was too large to keep, so it cannot be run again');
       const text = info.variant === 'pinned' ? null : info.content;
+      // The `ref` arm's tree is the commit its samples hold: nothing is written over it
+      const whole = info.variant === 'pinned' || info.variant === 'ref';
       plans.set(info.variant, {
         info,
         text,
-        overlay: info.variant !== 'pinned' && !user && rel && text !== null ? { [rel]: text } : {},
-        absent: info.variant !== 'pinned' && !user && !info.present,
+        overlay: !whole && !user && rel && text !== null ? { [rel]: text } : {},
+        absent: !whole && !user && !info.present,
+        commit: info.variant === 'ref' ? (info.ref?.commit ?? null) : null,
       });
     }
     return plans;
@@ -620,8 +637,8 @@ export class EvalRunner {
     return relative(repo, evalTargetPath(def.target, repo, this.deps.config)).split(sep).join('/');
   }
 
-  /** The three variants of the target as this run will use them; refuses what the plan refuses. */
-  private async plansFor(def: EvalDefinition, repo: string, variants: EvalVariant[], proposed: string | undefined): Promise<Map<EvalVariant, VariantPlan>> {
+  /** The variants of the target as this run will use them; refuses what the plan refuses. */
+  private async plansFor(def: EvalDefinition, repo: string, variants: EvalVariant[], proposed: string | undefined, ref?: string): Promise<Map<EvalVariant, VariantPlan>> {
     const abs = evalTargetPath(def.target, repo, this.deps.config);
     const user = def.target.scope === 'user';
     const rel = this.relativeTarget(def, repo);
@@ -631,8 +648,19 @@ export class EvalRunner {
       if (user && variant !== 'current') throw new EvalStartError('user-scope-variant', `a user-scope target runs only as it is: ${variant} would need a copy in the person's config`);
       let text: string | null = null;
       let present = false;
+      let commit: string | null = null;
       if (variant === 'pinned') {
         text = rel ? this.showAt(repo, def.pin, rel) : null;
+        present = text !== null;
+      } else if (variant === 'ref') {
+        if (ref === undefined) throw new EvalStartError('ref-required', 'the ref variant needs the ref to run');
+        try {
+          commit = resolveRef(repo, ref);
+        } catch (err) {
+          if (err instanceof EvalRefError) throw new EvalStartError(err.code, err.message, ref);
+          throw err;
+        }
+        text = rel ? this.showAt(repo, commit, rel) : null;
         present = text !== null;
       } else if (variant === 'current') {
         text = await readFile(abs, 'utf8').catch(() => null);
@@ -646,15 +674,18 @@ export class EvalRunner {
       if (!present && def.target.kind === 'agent' && names === def.target.name) {
         throw new EvalStartError('target-missing', `the agent ${def.target.name} does not exist in the ${variant} variant`, variant);
       }
-      const overlay: Overlay = variant !== 'pinned' && !user && rel && text !== null ? { [rel]: text } : {};
+      const whole = variant === 'pinned' || variant === 'ref';
+      const overlay: Overlay = !whole && !user && rel && text !== null ? { [rel]: text } : {};
       plans.set(variant, {
         info: {
           variant, targetPath: abs, present, contentSha: text === null ? null : sha256(text),
           content: text !== null && Buffer.byteLength(text) <= EVAL_LIMITS.fileBytes ? text : null,
+          ...(commit !== null && ref !== undefined ? { ref: refInfo(repo, ref, commit, def.pin) } : {}),
         },
         text: variant === 'pinned' ? null : text,
         overlay,
-        absent: variant !== 'pinned' && !user && !present,
+        absent: !whole && !user && !present,
+        commit,
       });
     }
     return plans;
@@ -963,7 +994,8 @@ export class EvalRunner {
     const events = runtime.events(end.chatId);
     const outcome = [...events].reverse().find((e) => e.kind === 'result')?.outcome;
     const denied = new Set((outcome?.permissionDenials ?? []).map((d) => d.toolUseId));
-    const calls = allToolCalls(runtime.messages(end.chatId) ?? [], denied);
+    const transcript = runtime.messages(end.chatId) ?? [];
+    const calls = allToolCalls(transcript, denied);
     const laneRoot = realpathSync(lane.path);
     let touched: string[] = [];
     try {
@@ -996,6 +1028,8 @@ export class EvalRunner {
       durationMs: outcome?.durationMs ?? base.durationMs,
       callsTruncated: calls.length > stored.length,
       resultText: end.resultText === null ? null : cutToBytes(maskSecrets(end.resultText), EVAL_LIMITS.resultTextBytes),
+      steps: calls.length,
+      hookFires: hookFires(transcript),
     });
   }
 
@@ -1124,7 +1158,10 @@ export class EvalRunner {
 
   private endSample(
     run: Active, sampleId: string,
-    end: { outcome: EvalSampleOutcome; reason?: string | null; chatId?: string | null; account?: string | null; model?: string | null; costUsd?: number | null; durationMs?: number | null; turns?: number | null; callsTruncated?: boolean; resultText?: string | null },
+    end: {
+      outcome: EvalSampleOutcome; reason?: string | null; chatId?: string | null; account?: string | null; model?: string | null; costUsd?: number | null;
+      durationMs?: number | null; turns?: number | null; callsTruncated?: boolean; resultText?: string | null; steps?: number | null; hookFires?: number | null;
+    },
   ): void {
     const ended = this.deps.store.endSample(sampleId, { ...end, endedAt: new Date(this.now()).toISOString() });
     if (!ended) return;

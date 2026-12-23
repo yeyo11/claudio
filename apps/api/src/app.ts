@@ -63,6 +63,7 @@ import { systemRoutes } from './routes/system.ts';
 import { serverUpdateRoutes } from './routes/server-update.ts';
 import { teamRoutes } from './routes/team.ts';
 import { evalRoutes } from './routes/evals.ts';
+import { harnessRoutes } from './routes/harnesses.ts';
 import { toolPresetRoutes } from './routes/tool-presets.ts';
 import { uploadRoutes } from './routes/uploads.ts';
 import { workspaceRoutes } from './routes/workspaces.ts';
@@ -258,6 +259,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(workItemRoutes, { core });
       await api.register(teamRoutes, { core });
       await api.register(evalRoutes, { core });
+      await api.register(harnessRoutes, { core });
       await api.register(flowRoutes, { core });
       await api.register(documentRoutes, { core });
       await api.register(projectDocsRoutes, { core });

@@ -8,6 +8,7 @@ import {
   type EvalGate,
   type EvalJudgement,
   type EvalPressure,
+  type EvalRefInfo,
   type EvalRunOutcome,
   type EvalRunState,
   type EvalRunSummary,
@@ -67,6 +68,9 @@ export interface SampleEnd {
   turns?: number | null;
   callsTruncated?: boolean;
   resultText?: string | null;
+  /** Tool calls, before the stored list is cut */
+  steps?: number | null;
+  hookFires?: number | null;
   endedAt: string;
 }
 
@@ -122,6 +126,8 @@ interface SampleRow {
   turns: number | null;
   calls_truncated: number;
   result_text: string | null;
+  steps: number | null;
+  hook_fires: number | null;
   owner_pid: number | null;
   started_at: string | null;
   ended_at: string | null;
@@ -166,6 +172,8 @@ interface VariantRow {
   present: number;
   content_sha: string | null;
   content: string | null;
+  /** JSON of `EvalRefInfo`, for the `ref` variant */
+  ref: string | null;
 }
 
 export interface EvalHistoryPage {
@@ -207,6 +215,8 @@ function sampleOf(row: SampleRow, checks: EvalCheck[]): EvalSample {
     durationMs: row.duration_ms,
     turns: row.turns,
     callsTruncated: row.calls_truncated === 1,
+    steps: row.steps,
+    hookFires: row.hook_fires,
     resultText: row.result_text,
     startedAt: row.started_at,
     endedAt: row.ended_at,
@@ -267,9 +277,9 @@ export class EvalStore {
             run.samplesPerCase, run.account, run.maxCostUsd, run.startedBy, owner?.pid ?? null, owner?.startedAt ?? null, run.createdAt,
           );
         const addVariant = this.db.prepare(
-          'INSERT INTO eval_variants (run_id, variant, target_path, present, content_sha, content) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO eval_variants (run_id, variant, target_path, present, content_sha, content, ref) VALUES (?, ?, ?, ?, ?, ?, ?)',
         );
-        for (const v of variants) addVariant.run(run.id, v.variant, v.targetPath, v.present ? 1 : 0, v.contentSha, v.content);
+        for (const v of variants) addVariant.run(run.id, v.variant, v.targetPath, v.present ? 1 : 0, v.contentSha, v.content, v.ref ? JSON.stringify(v.ref) : null);
         const addSample = this.db.prepare(
           `INSERT INTO eval_samples (id, run_id, case_id, variant, pressure, attempt, seq, state, pin) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
         );
@@ -328,13 +338,13 @@ export class EvalStore {
         .prepare(
           `UPDATE eval_samples SET state = 'ended', outcome = ?, reason = ?, chat_id = COALESCE(?, chat_id), account = COALESCE(?, account),
              model = COALESCE(?, model), cli_version = COALESCE(?, cli_version), cost_usd = ?, duration_ms = ?, turns = ?,
-             calls_truncated = ?, result_text = ?, owner_pid = NULL, ended_at = ?
+             calls_truncated = ?, result_text = ?, steps = ?, hook_fires = ?, owner_pid = NULL, ended_at = ?
            WHERE id = ? AND state = 'running'`,
         )
         .run(
           end.outcome, end.reason ?? null, end.chatId ?? null, end.account ?? null, end.model ?? null, end.cliVersion ?? null,
           end.costUsd ?? null, end.durationMs ?? null, end.turns ?? null, end.callsTruncated ? 1 : 0, end.resultText ?? null,
-          end.endedAt, sampleId,
+          end.steps ?? null, end.hookFires ?? null, end.endedAt, sampleId,
         );
       if (Number(result.changes) === 0) return false;
       if (end.costUsd) {
@@ -521,7 +531,7 @@ export class EvalStore {
         this.db
           .prepare(
             `UPDATE eval_samples SET state = 'queued', outcome = NULL, reason = NULL, owner_pid = NULL, chat_id = NULL, started_at = NULL, ended_at = NULL,
-               cost_usd = NULL, duration_ms = NULL, turns = NULL, result_text = NULL, calls_truncated = 0
+               cost_usd = NULL, duration_ms = NULL, turns = NULL, result_text = NULL, calls_truncated = 0, steps = NULL, hook_fires = NULL
              WHERE ${pending}`,
           )
           .run(runId);
@@ -570,6 +580,7 @@ export class EvalStore {
     const rows = this.db.prepare('SELECT * FROM eval_variants WHERE run_id = ?').all(runId) as unknown as VariantRow[];
     return rows.map((r) => ({
       variant: r.variant, targetPath: r.target_path, present: r.present === 1, contentSha: r.content_sha, content: r.content,
+      ...(r.ref ? { ref: JSON.parse(r.ref) as EvalRefInfo } : {}),
     }));
   }
 

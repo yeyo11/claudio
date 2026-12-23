@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Claudio · tanstack-start (móvil)</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="assets/fonts.css"><link rel="stylesheet" href="../claudio-ds.css"><style>body{margin:0;background:var(--bg)}
+/* ---- New pieces of the harness screens. Tokens only; each is a candidate for claudio-ds.css. ---- */
+.app [hidden] { display: none !important; }
+.h-mode { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-xs); border: 1px dashed var(--line-3); font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.h-ver { font-size: var(--fs-small); color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.h-arrow { color: var(--fg-3); }
+/* The repository tree of the Harness tab: a target per workspace package, its applications under it */
+.h-tree { display: flex; flex-direction: column; padding: 6px; }
+.h-node { display: flex; flex-direction: column; }
+.h-kids { display: flex; flex-direction: column; margin-left: 21px; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line); }
+.h-node:not(.open) > .h-kids { display: none; }
+.h-target { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 6px; border-radius: var(--r); cursor: pointer; }
+.h-target:hover { background: var(--bg-3); }
+.h-twist { width: 22px; height: 22px; display: grid; place-items: center; border: 0; background: none; color: var(--fg-3); cursor: pointer; border-radius: var(--r-xs); padding: 0; }
+.h-twist .ico { width: 14px; height: 14px; transition: transform var(--dur-fast) var(--ease-out); }
+.h-node.open > .h-target .h-twist .ico { transform: rotate(90deg); }
+.h-tname { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.h-tname .path-main { font-family: var(--mono); font-size: var(--fs-body); color: var(--fg); }
+.h-tname .ico { color: var(--fg-3); }
+.h-tmeta { font-size: var(--fs-small); color: var(--fg-3); }
+.h-sum { display: none; align-items: center; gap: 6px; }
+.h-node:not(.open) > .h-target .h-sum { display: inline-flex; }
+.h-app { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: var(--r); }
+.h-app + .h-app, .h-app + .h-detail + .h-app { margin-top: 1px; }
+.h-app.sel { background: var(--sel-bg); box-shadow: var(--sel-mark); }
+.h-app .name { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); }
+.h-app-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.h-app-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.h-app-meta { display: flex; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.h-app-meta > * + *::before { content: '·'; margin: 0 7px; color: var(--fg-3); }
+.h-acts { display: flex; align-items: center; gap: 6px; }
+.h-detail { margin: 0 0 6px 46px; padding: 2px 0 8px 14px; box-shadow: inset 2px 0 0 var(--line-2); display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; }
+.h-detail[hidden] { display: none; }
+.h-detail .t-label { color: var(--fg-2); }
+.h-rec { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px 8px 8px; border-radius: var(--r); border: 1px dashed var(--line-2); margin: 2px 0 4px; }
+.h-rec .name { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); }
+.h-empty-line { font-size: var(--fs-small); color: var(--fg-3); }
+/* The overflow menu of a row */
+.h-menu-wrap { position: relative; }
+.h-menu-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 220px; display: none; }
+.h-menu-wrap.open > .menu { display: flex; }
+/* Aside of plain sections: hierarchy by space, no cards */
+.h-aside { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.h-aside section { display: flex; flex-direction: column; gap: 8px; }
+.h-aside .item { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.h-aside .item .mono { color: var(--fg); }
+/* Review: three steps like a pull request */
+.h-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.h-step { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--fg-3); font: inherit; }
+.h-step::before { content: ''; height: 3px; border-radius: var(--r-full); background: var(--bg-4); }
+.h-step.done::before { background: var(--fg-3); }
+.h-step.on::before { background: var(--fg); }
+.h-step .lbl { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); }
+.h-step .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-full); background: var(--bg-3); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.h-step.on { color: var(--fg); }
+.h-step.done { color: var(--fg-2); }
+.h-step .sub { margin-left: 2px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.h-pane[hidden] { display: none !important; }
+.frow .h-mode { height: 18px; padding: 0 5px; font-family: var(--sans); }
+.frow { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.frow .xmark { color: var(--fg-3); width: 13px; height: 13px; }
+/* An executable or sensitive item: what it does, its exact command, its own switch. Nothing preselected. */
+.x-group { display: flex; flex-direction: column; gap: 8px; }
+.x-group-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.x-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 14px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--bg-2); }
+.x-item.on { border-color: var(--line-3); }
+.x-ico { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r); background: var(--bg-3); color: var(--fg-2); }
+.x-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.x-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-body); font-weight: var(--fw-strong); color: var(--fg); }
+.x-what { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; margin: 0; }
+.x-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--r); background: var(--bg-1); border: 1px solid var(--line); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.x-cmd .p { color: var(--fg-3); user-select: none; }
+.x-why { margin: 0; padding-left: 10px; box-shadow: inset 2px 0 0 var(--line-2); font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; }
+.x-why .who { color: var(--fg-3); }
+.x-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; font-size: var(--fs-small); color: var(--fg-3); }
+.x-facts > * + *::before { content: '·'; margin: 0 7px; color: var(--fg-3); }
+.x-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 132px; }
+.x-accept { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: var(--fs-small); color: var(--fg-2); }
+.x-accept .st { display: inline-grid; text-align: right; }
+.x-accept .st > span { grid-area: 1 / 1; }
+.x-accept .st > .y { visibility: hidden; color: var(--fg); }
+.x-item.on .x-accept .st > .y { visibility: visible; }
+.x-item.on .x-accept .st > .n { visibility: hidden; }
+.x-cons { font-size: var(--fs-small); color: var(--fg-3); text-align: right; max-width: 200px; line-height: 1.45; }
+.x-cons .y { display: none; }
+.x-item.on .x-cons .y { display: inline; }
+.x-item.on .x-cons .n { display: none; }
+.x-more[hidden] { display: none; }
+.x-tally { display: flex; align-items: center; gap: 10px; font-size: var(--fs-small); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+/* Library cards: a large preview of the tree the harness adds, then the name and two lines */
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.lib-card { display: flex; flex-direction: column; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast), transform var(--dur) var(--ease-out); color: inherit; text-decoration: none; }
+.lib-card:hover { border-color: var(--line-3); transform: translateY(-1px); }
+.lib-card[hidden] { display: none; }
+.lib-prev { position: relative; height: 168px; padding: 14px 16px; background: var(--bg-1); border-bottom: 1px solid var(--line); overflow: hidden; font-family: var(--mono); font-size: var(--fs-small); line-height: 22px; color: var(--fg-2); }
+.lib-prev::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: linear-gradient(to bottom, transparent, var(--bg-1)); pointer-events: none; }
+.lib-prev .ln { display: flex; align-items: center; gap: 7px; white-space: nowrap; padding-left: calc(var(--d, 0) * 16px); }
+.lib-prev .ln .ico { width: 13px; height: 13px; color: var(--fg-3); }
+.lib-prev .ln.dir { color: var(--fg); }
+.lib-prev .ln .x { margin-left: 2px; color: var(--fg-3); width: 12px; height: 12px; }
+.lib-body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
+.lib-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lib-name .mono { font-size: var(--fs-body); color: var(--fg); }
+.lib-desc { margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 39px; }
+.lib-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: var(--fs-small); color: var(--fg-3); }
+.trust { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-small); color: var(--fg-2); white-space: nowrap; }
+.trust .ico { width: 13px; height: 13px; }
+.trust.rev .ico { color: var(--ok); }
+.filter-wrap { position: relative; }
+.filter-wrap > .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 200px; display: none; }
+.filter-wrap.open > .menu { display: flex; }
+.menu-item .chk { width: 14px; height: 14px; margin-left: auto; color: var(--fg-2); visibility: hidden; }
+.menu-item.on .chk { visibility: visible; }
+/* Harness detail: a wide main column and a narrow metadata column */
+.hd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; min-height: 0; }
+.hd-meta { display: flex; flex-direction: column; gap: 0; }
+.hd-meta .mrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+.hd-meta .mrow > :first-child { color: var(--fg-3); }
+.hd-meta .mrow > :last-child { color: var(--fg); min-width: 0; }
+.cmd-box { display: inline-flex; align-items: center; gap: 4px; height: var(--control-h); padding: 0 4px 0 12px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--bg-1); font-family: var(--mono); font-size: var(--fs-small); color: var(--fg); white-space: nowrap; min-width: 0; }
+.cmd-box .p { color: var(--fg-3); }
+.cmd-box .txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.copy-btn { font-family: var(--sans); }
+.copy-btn .st { display: inline-grid; }
+.copy-btn .st > span { grid-area: 1 / 1; }
+.copy-btn .st > .y { visibility: hidden; }
+.copy-btn.done .st > .y { visibility: visible; }
+.copy-btn.done .st > .n { visibility: hidden; }
+.risk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; }
+.risk-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: var(--fs-small); color: var(--fg-2); line-height: 1.5; border-bottom: 1px solid var(--line); }
+.risk-row .ico { width: 16px; height: 16px; margin-top: 1px; color: var(--fg-3); }
+.risk-row b { font-weight: var(--fw-strong); color: var(--fg); }
+.metric { display: grid; grid-template-columns: 150px minmax(0, 1fr) 210px; gap: 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.metric:last-child { border-bottom: 0; }
+.metric .lbl { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); color: var(--fg); }
+.metric .lbl .hint { color: var(--fg-3); }
+.mbars { display: flex; flex-direction: column; gap: 5px; }
+.mbar { display: grid; grid-template-columns: 86px minmax(0, 1fr) 64px; gap: 10px; align-items: center; font-size: var(--fs-small); color: var(--fg-3); }
+.mbar .v { text-align: right; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.mbar.with .v { color: var(--fg); }
+.mbar .bar { height: 8px; }
+.mbar.with .bar > i { background: var(--accent); }
+.mbar.without .bar > i { background: var(--fg-3); }
+.metric .verdict { font-size: var(--fs-small); color: var(--fg-2); line-height: 1.45; }
+.metric .verdict b { font-weight: var(--fw-strong); color: var(--fg); }
+.brings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; }
+.bring { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bring-head { display: flex; align-items: center; gap: 8px; }
+.bring-head .ico { color: var(--fg-3); }
+.bring .lit { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--fg-2); min-width: 0; }
+.bring .lit .mono { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bring p { margin: 0; font-size: var(--fs-small); color: var(--fg-3); line-height: 1.45; }
+.vers { display: flex; flex-direction: column; }
+.ver { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: var(--fs-small); color: var(--fg-2); }
+.ver .v { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ver .wait { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.ver .wait .ico { width: 13px; height: 13px; color: var(--fg-3); }
+/* The mockup's own controls: not product UI */
+.mock-ctl { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: var(--r-full); background: var(--bg-2); border: 1px solid var(--line-3); box-shadow: var(--shadow-pop); font-family: var(--sans); font-size: var(--fs-small); color: var(--fg-2); }
+.mock-ctl .lbl { padding: 0 8px 0 10px; color: var(--fg-3); }
+.mock-ctl .btn { height: 30px; }
+.mock-ctl .sep { width: 1px; height: 20px; background: var(--line-2); }
+.mock-ctl select { appearance: none; height: 30px; padding: 0 10px; border-radius: var(--r-full); border: 1px solid var(--line-2); background: var(--bg-3); color: var(--fg); font: inherit; font-size: var(--fs-small); }
+.clean .mock-ctl { display: none; }
+</style><script>function t(){var m=location.hash==="#light"?"light":"dark";document.querySelectorAll("[data-theme]").forEach(function(e){e.setAttribute("data-theme",m)})}addEventListener("hashchange",t);addEventListener("DOMContentLoaded",t);</script></head><body data-theme="dark">
+<div class="app m-screen " data-theme="dark">
+<header class="row" style="flex-shrink: 0; padding: 8px 4px; gap: 4px; min-height: 60px">
+<a href="MobileHarnesses.html" class="btn btn-ghost btn-icon btn-lg" aria-label="Volver"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a>
+<span class="col grow" style="gap: 1px; min-width: 0; padding-left: 2px"><h1 class="t-h1 mono" style="font-weight: var(--fw-regular)">tanstack-start</h1><span class="t-num t-xs fg-3">1.5.0 · pública · <span style="color: var(--fg-2)">revisado</span> · medido</span></span>
+</header>
+<div class="m-body" style="gap: 18px; overflow-y: auto">
+<p class="t-body fg-2" style="margin: 0; line-height: 1.5">App web con rutas por archivo, funciones de servidor, Vitest y Playwright, y un hook que no deja cerrar un turno con tsc en rojo.</p>
+<section class="col" style="gap: 4px"><h2 class="t-h2">Qué ejecuta y qué toca</h2><div class="risk-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"></path></svg><span><b>1 hook de Claude Code</b> · <span class="mono">Stop</span> → <span class="mono">.claude/hooks/typecheck.sh</span>. Corre en cada chat del paquete, también los de Claudio.</span></div><div class="risk-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h4v4H5zM15 14h4v4h-4zM9 8h4a2 2 0 0 1 2 2v4"></path></svg><span><b>1 flujo de CI</b> · <span class="mono">web.yml</span>, permisos <span class="mono">contents: read</span>, sin secretos, acciones fijadas por SHA.</span></div><div class="risk-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5M8 5.3l8 4.5"></path></svg><span><b>3 dependencias</b> · <span class="mono">@biomejs/biome@2.3.8</span>, <span class="mono">vitest@3.2.1</span>, <span class="mono">@playwright/test@1.49.1</span>.</span></div><div class="risk-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8"></path></svg><span><b>1 script al aplicar</b> · <span class="mono">biome format --write .</span>, en un worktree temporal y sin credenciales.</span></div><div class="risk-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg><span><b>Red</b> · solo <span class="mono">registry.npmjs.org</span>; CI descarga Chromium.</span></div></section>
+<div class="seg" role="tablist" aria-label="Qué ver" style="display: flex"><button type="button" role="tab" aria-selected="true" class="on" data-view="brings" style="flex: 1 1 0">Qué trae</button><button type="button" role="tab" aria-selected="false" data-view="files" style="flex: 1 1 0">Archivos <span class="count">14</span></button></div>
+<div class="col" data-viewpane="brings" style="gap: 18px">
+<section class="col" style="gap: 0"><h2 class="t-h2">Calidad medida</h2><span class="t-xs fg-3" style="margin-top: 2px">24 tareas · 5 muestras por brazo · Sonnet 5 · 14 dic</span><div class="col" style="gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line)"><span class="row t-sm" style="gap: 8px"><span class="grow">Tareas resueltas</span><span class="t-xs fg-3">de 24, más es mejor</span></span>
+<span class="mbar with" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Con</span><span class="bar"><i style="width: 75%"></i></span><span class="v">18 de 24</span></span>
+<span class="mbar without" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Sin</span><span class="bar"><i style="width: 54%"></i></span><span class="v">13 de 24</span></span>
+<span class="t-xs fg-2" style="line-height: 1.45"><b>Resuelve 5 más.</b> La diferencia supera el ruido de 5 muestras.</span></div><div class="col" style="gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line)"><span class="row t-sm" style="gap: 8px"><span class="grow">Checks que pasan</span><span class="t-xs fg-3">tras el cambio del agente</span></span>
+<span class="mbar with" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Con</span><span class="bar"><i style="width: 92%"></i></span><span class="v">92 %</span></span>
+<span class="mbar without" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Sin</span><span class="bar"><i style="width: 71%"></i></span><span class="v">71 %</span></span>
+<span class="t-xs fg-2" style="line-height: 1.45"><b>21 puntos más</b> en verde. Es la señal principal: los checks son deterministas.</span></div><div class="col" style="gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line)"><span class="row t-sm" style="gap: 8px"><span class="grow">Coste por tarea</span><span class="t-xs fg-3">menos es mejor</span></span>
+<span class="mbar with" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Con</span><span class="bar"><i style="width: 82%"></i></span><span class="v">0,41 US$</span></span>
+<span class="mbar without" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Sin</span><span class="bar"><i style="width: 72%"></i></span><span class="v">0,36 US$</span></span>
+<span class="t-xs fg-2" style="line-height: 1.45"><b>Cuesta 0,05 US$ más</b> por tarea: el hook hace que el agente corrija antes de parar.</span></div><div class="col" style="gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line)"><span class="row t-sm" style="gap: 8px"><span class="grow">Pasos por tarea</span><span class="t-xs fg-3">llamadas a herramientas</span></span>
+<span class="mbar with" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Con</span><span class="bar"><i style="width: 78%"></i></span><span class="v">31</span></span>
+<span class="mbar without" style="grid-template-columns: 70px minmax(0, 1fr) 64px"><span>Sin</span><span class="bar"><i style="width: 82%"></i></span><span class="v">33</span></span>
+<span class="t-xs fg-2" style="line-height: 1.45"><b>Sin diferencia medible.</b> 31 frente a 33 está dentro del ruido.</span></div></section>
+<section class="col" style="gap: 14px"><h2 class="t-h2">Qué trae</h2><div class="brings" style="grid-template-columns: minmax(0, 1fr)"><div class="bring"><span class="bring-head"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM7 15V9l2.5 3L12 9v6M16 9v6M14 13l2 2 2-2"></path></svg><span class="t-label" style="color: var(--fg)">Instrucciones</span></span><span class="lit"><span class="mono">AGENTS.md</span><span class="fg-3">sección · 38 líneas</span></span><span class="lit"><span class="mono">CLAUDE.md</span><span class="fg-3">sección · importa AGENTS.md</span></span><p>Hechos que el modelo no puede adivinar: dónde viven las rutas, qué archivo no tocar.</p></div><div class="bring"><span class="bring-head"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg><span class="t-label" style="color: var(--fg)">Agentes y skills</span></span><span class="lit"><span class="mono">route-reviewer</span><span class="fg-3">agente</span></span><span class="lit"><span class="mono">tanstack-router</span><span class="fg-3">skill</span></span><p>Un revisor de rutas y la skill de TanStack Router, en el formato abierto de Agent Skills.</p></div><div class="bring"><span class="bring-head"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg><span class="t-label" style="color: var(--fg)">Checks</span></span><span class="lit"><span class="mono">pnpm lint</span><span class="fg-3">Biome</span></span><span class="lit"><span class="mono">pnpm typecheck</span><span class="fg-3">tsc</span></span><span class="lit"><span class="mono">pnpm test</span><span class="fg-3">Vitest</span></span><span class="lit"><span class="mono">pnpm test:e2e</span><span class="fg-3">Playwright</span></span><p>Claudio te ofrece usarlos para verificar el trabajo de los agentes.</p></div><div class="bring"><span class="bring-head"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h4v4H5zM15 14h4v4h-4zM9 8h4a2 2 0 0 1 2 2v4"></path></svg><span class="t-label" style="color: var(--fg)">CI</span></span><span class="lit"><span class="mono">.github/workflows/web.yml</span><span class="fg-3">entero</span></span><p>Lint, tipos, tests y e2e en cada push y pull request.</p></div><div class="bring"><span class="bring-head"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15c-1.5 1.5-2 4-2 6 2 0 4.5-.5 6-2M9 15l-3-3c1-4 4.5-8 12-9-1 7.5-5 11-9 12zM14.5 9.5h.01"></path></svg><span class="t-label" style="color: var(--fg)">Release</span></span><span class="lit"><span class="mono">release-please-config.json</span><span class="fg-3">claves · packages/apps/web</span></span><p>Un changelog y una versión para la app, junto a los de la raíz.</p></div><div class="bring"><span class="bring-head"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h7v6H4zM15 14h5v6h-5z"></path></svg><span class="t-label" style="color: var(--fg)">Plantilla</span></span><span class="lit"><span class="mono">src/routes/__root.tsx</span><span class="fg-3">solo la primera vez</span></span><span class="lit"><span class="mono">e2e/smoke.spec.ts</span><span class="fg-3">solo la primera vez</span></span><p>Se escriben si no existen; después son tuyos.</p></div></div></section>
+<section class="col" style="gap: 6px"><h2 class="t-h2">Versiones</h2><div class="vers"><div class="ver"><span class="v">1.5.1</span><span class="wait"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg>se ofrece en 5 días</span></div><div class="ver"><span class="v">1.5.0</span><span>9 dic 2026</span></div><div class="ver"><span class="v">1.4.0</span><span>26 oct 2026</span></div></div></section>
+</div>
+<div class="col" data-viewpane="files" hidden style="gap: 0"><div class="tree" style="padding: 0"><div class="tree-row" style="--depth: 0; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="name">(raíz del paquete)</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">AGENTS.md</span><span class="h-mode" title="Solo un bloque marcado dentro de tu archivo">sección</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">CLAUDE.md</span><span class="h-mode" title="Solo un bloque marcado dentro de tu archivo">sección</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">biome.json</span><span class="h-mode" title="Una base del arnés que tu archivo extiende; tu archivo no se toca">extiende</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="name">.claude/</span></div><div class="tree-row" style="--depth: 2; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">settings.json</span><span class="h-mode" title="Solo las claves que el arnés declara">claves</span></div><div class="tree-row" style="--depth: 2; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">hooks/typecheck.sh</span><span class="h-mode" title="El arnés es dueño del archivo entero">entero</span></div><div class="tree-row" style="--depth: 2; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">agents/route-reviewer.md</span><span class="h-mode" title="El arnés es dueño del archivo entero">entero</span></div><div class="tree-row" style="--depth: 2; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">skills/tanstack-router/SKILL.md</span><span class="h-mode" title="El arnés es dueño del archivo entero">entero</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">e2e/smoke.spec.ts</span><span class="h-mode" title="Se escribe si no existe y después es tuyo">solo la primera vez</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">src/routes/__root.tsx</span><span class="h-mode" title="Se escribe si no existe y después es tuyo">solo la primera vez</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">package.json</span><span class="h-mode" title="Solo las claves que el arnés declara">claves</span></div><div class="tree-row" style="--depth: 0; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="name">(raíz del repositorio)</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">.github/workflows/web.yml</span><span class="h-mode" title="El arnés es dueño del archivo entero">entero</span></div><div class="tree-row" style="--depth: 1; height: 44px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><span class="name mono">release-please-config.json</span><span class="h-mode" title="Solo las claves que el arnés declara">claves</span></div></div></div>
+</div>
+<div class="m-foot"><a href="MobileHarnessReview.html" class="btn btn-primary btn-lg"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"></path></svg>Aplicar a un proyecto</a></div>
+</div>
+<div class="mock-ctl" data-theme="dark" role="toolbar" aria-label="Controles de la maqueta"><span class="lbl">Maqueta</span><select aria-label="Pantalla" onchange="mockGo(this)"><option value="MobileHarness.html">Pestaña Arneses</option><option value="MobileHarnessReview.html">Revisar actualización</option><option value="MobileHarnesses.html">Biblioteca</option><option value="MobileHarnessDetail.html" selected>Detalle de un arnés</option><option value="DesktopHarnessNewProject.html">Nuevo proyecto con arnés</option></select><span class="sep"></span><button type="button" id="mock-theme" class="btn btn-ghost btn-sm"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path></svg><span>Oscuro</span></button><span class="sep"></span><a class="btn btn-ghost btn-sm" href="DesktopHarnessDetail.html"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM9 20h6M12 16v4"></path></svg>Escritorio</a></div>
+<script>t()</script>
+<script>
+(function () {
+  if (/[?&]clean/.test(location.search)) document.documentElement.classList.add('clean');
+  var light = function () { return location.hash === '#light'; };
+  function sync() {
+    var b = document.getElementById('mock-theme');
+    if (b) b.lastChild.textContent = light() ? 'Claro' : 'Oscuro';
+    document.body.style.background = light() ? 'var(--bg)' : '';
+  }
+  addEventListener('hashchange', sync);
+  addEventListener('DOMContentLoaded', sync);
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[href$=".html"]');
+    if (a && location.hash) { e.preventDefault(); location.href = a.getAttribute('href') + location.hash + location.search; return; }
+    if (e.target.closest('#mock-theme')) { location.hash = light() ? 'dark' : 'light'; }
+    // any [data-menu] button opens the .menu beside it; a click elsewhere closes it
+    var m = e.target.closest('[data-menu]');
+    document.querySelectorAll('.h-menu-wrap.open, .filter-wrap.open').forEach(function (w) { if (!m || w !== m.parentElement) w.classList.remove('open'); });
+    if (m) { m.parentElement.classList.toggle('open'); e.stopPropagation(); }
+    var c = e.target.closest('.copy-btn');
+    if (c) { c.classList.add('done'); setTimeout(function () { c.classList.remove('done'); }, 1600); }
+  });
+  window.mockGo = function (sel) { location.href = sel.value + location.hash + location.search; };
+})();
+
+var BODIES = {"AGENTS.md": ["<!-- harnessed:begin public/tanstack-start#instructions -->", "- Routes live in `src/routes/`; the file name is the URL. Never edit `routeTree.gen.ts`.", "- Server functions go in `src/server/` and validate their input with `zod`.", "- Before you stop, `{{h:pm.run}} typecheck` must pass: a hook checks it.", "- End-to-end tests live in `e2e/` and run with `{{h:pm.run}} test:e2e`.", "<!-- harnessed:end public/tanstack-start#instructions -->"], "hooks/typecheck.sh": ["#!/usr/bin/env bash", "# Blocks the end of a turn while the web app does not type-check.", "set -euo pipefail", "if ! out=$({{h:pm.exec}} tsc --noEmit 2>&1); then", "  echo \"$out\" | tail -n 20 >&2", "  exit 2", "fi"]};
+document.addEventListener('click', function (e) {
+  var s = e.target.closest('[data-view]');
+  if (s) { document.querySelectorAll('[data-view]').forEach(function (b) { b.classList.toggle('on', b === s); b.setAttribute('aria-selected', b === s); });
+    document.querySelectorAll('[data-viewpane]').forEach(function (p) { p.hidden = p.dataset.viewpane !== s.dataset.view; }); return; }
+  var r = e.target.closest('.tree-row[data-file]');
+  if (r && r.querySelector('.h-mode')) {
+    document.querySelectorAll('.tree-row.on').forEach(function (x) { x.classList.remove('on'); }); r.classList.add('on');
+    var name = r.dataset.file, body = BODIES[name] || ['// ' + name + ': contenido tal como lo escribe el arnés'];
+    document.getElementById('fv-path').textContent = name;
+    document.getElementById('fv-mode').innerHTML = r.querySelector('.h-mode').outerHTML;
+    document.getElementById('fv-code').innerHTML = body.map(function (l, i) { return '<span class="ln">' + (i + 1) + '</span><span class="tx">' + l.replace(/</g, '&lt;') + '</span>'; }).join('');
+  }
+});
+</script>
+</body></html>

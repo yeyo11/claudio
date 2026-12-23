@@ -43,7 +43,8 @@ import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { ALL_PROJECTS, inProject, useProjectScope } from '../lib/project-scope';
 import { layerTasks, liveTask, orchestrationProgress } from '../lib/orchestration-steps';
 import { canResume } from '../lib/orchestration-board';
-import { cleanTask, draftOfVerification, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { cleanTask, commandsText, draftOfVerification, EMPTY_VERIFICATION, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { checksFromAddress } from './home/harness/checks';
 import { AllDevicesOrchestrations, DevicesChoice } from '../components/devices/DevicesLists';
 import { useDevicesChoice } from '../lib/devices-choice';
 
@@ -75,7 +76,9 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const queryClient = useQueryClient();
   const projects = useProjects(false);
   const narrow = useMediaQuery(NARROW);
-  const [mode, setMode] = useState<Mode>(seed ? 'manual' : 'auto');
+  // Checks a harness offers arrive in the address and are shown in the manual form, where the verification is, not on the planner's
+  const offered = checksFromAddress(useSearchParams()[0]);
+  const [mode, setMode] = useState<Mode>(seed || offered.length > 0 ? 'manual' : 'auto');
   const [name, setName] = useState(seed?.name ?? '');
   const [objective, setObjective] = useState(seed?.objective ?? '');
   const [cwd, setCwd] = useState(seed?.cwd ?? '');
@@ -94,7 +97,10 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const [askPermissions, setAskPermissions] = useState(seed?.permissionPrompts === 'host');
   const [permissionMode, setPermissionMode] = useState<PermissionMode | ''>(seed?.permissionMode ?? '');
   const [limits, setLimits] = useState<TaskLimits | undefined>(seed?.limits);
-  const [verification, setVerification] = useState<VerificationDraft>(draftOfVerification(seed?.verification));
+  // Commands a harness's checks offer arrive in the address; they fill the verification, and the person launches it or does not
+  const [verification, setVerification] = useState<VerificationDraft>(() => {
+    return !seed && offered.length > 0 ? { ...EMPTY_VERIFICATION, enabled: true, commands: commandsText(offered) } : draftOfVerification(seed?.verification);
+  });
   const [guards, setGuards] = useState<GuardOverride | undefined>(seed?.guards);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [tasks, setTasks] = useState<OrchestrationTaskSpec[]>(() => seed?.tasks.map((t) => ({ ...t, dependsOn: t.dependsOn ?? [] })) ?? []);
@@ -748,7 +754,7 @@ function ThisDeviceOrchestrations({ choice }: { choice: ReactNode }) {
     setEditing(undefined);
     // Dropped from the entry, so Back or a reload does not open the same draft again
     if (handed) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
-    if (params.has('new')) setParam({ new: null });
+    if (params.has('new') || params.has('verify')) setParam({ new: null, verify: null });
   };
   // `?new` or a handed draft arriving opens the form. Taken while rendering, not in an effect: an
   // effect run late, after Cancel had already closed the form and dropped `new`, reopened it

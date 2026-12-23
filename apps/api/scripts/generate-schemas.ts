@@ -133,6 +133,8 @@ const ROOT_TYPES = [
   // Instruction evals
   'EvalDefinition', 'EvalFile', 'EvalRunRequest', 'EvalEstimate', 'EvalRun', 'EvalRunSummary', 'EvalSample', 'EvalCall', 'EvalCheck', 'EvalComparison',
   'EvalFileListItem', 'EvalHead', 'EvalFileDetail', 'PutEvalFileRequest', 'EvalConsentRequest', 'ResumeEvalRunRequest', 'EvalRunPage', 'EvalSampleDetail', 'EvalGate',
+  // Harnesses (docs/harnesses.md)
+  'HarnessLibrariesDocument', 'PutHarnessLibrariesRequest', 'HarnessCatalog', 'HarnessDetail', 'ProjectHarnesses', 'RepositoryHarnesses', 'HarnessPlanRequest', 'HarnessPlan', 'HarnessExecuteRequest', 'HarnessOperationResult', 'NewFromStarterRequest', 'NewFromStarterResult',
   'DecisionFeedbackRequest', 'DecisionPaletteActionRequest', 'DecisionNotificationOpenedRequest', 'DecisionNotificationOpenedResult', 'DecisionClearResult', 'DecisionStats', 'DecisionPaletteRequest', 'DecisionPaletteResult',
 ];
 

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-12-20T20:00:00Z
+updated_at: 2026-12-23T19:00:00Z
 tags:
     - security
     - secrets
@@ -642,6 +642,37 @@ eval route that writes or spends: saving or deleting an eval file, consenting to
 resuming or re-judging a run, accepting a judge, drafting cases and deleting a run's results (their
 `person` class, [Chat tokens](#chat-tokens)). Reading, estimating and cancelling stay open
 ([evals.md](evals.md)).
+
+## Harnesses
+
+A harness writes files that run: hooks run in every Claude Code session of the repository, and in
+Claudio's chats with no trust dialog, because `-p` and SDK sessions treat the folder as trusted; CI
+workflows run on every push; scripts and a starter's `create` command run at apply. The apply step is
+the only gate between a harness's author and the person's machine, so ([harnesses.md](harnesses.md)):
+
+- **Every write route is `person`.** Replacing the libraries, planning, executing and creating a
+  project from a starter answer `403` to a chat's token ([Chat tokens](#chat-tokens)); reading the
+  libraries, the catalogue, a project's harnesses and the detection of a directory
+  (`GET /harnesses/detect`, a `work` read like `GET /projects/inspect`: it only asks which files exist
+  there) stays open.
+- **Consent is bound to content.** Each executable item carries the sha256 of its exact content;
+  `execute` refuses a plan whose hash is not the one shown, a `HEAD` that moved, other answers, or
+  an item not accepted at its hash, and the engine checks the items again from what it is about to
+  write. Who accepted or refused which item hash, for which plan, is kept as rows
+  (`harness_consents`), not in the repository.
+- **Nothing reaches the person's checkout.** Plans are made in a detached worktree of `HEAD` and
+  writes in a worktree on a new branch, both under `<data>/harness-lanes`; Claudio's git runs there
+  with `core.hooksPath=/dev/null`, no fsmonitor, and `--no-textconv --no-ext-diff` on every diff
+  ([What a repository can make Claudio run](#what-a-repository-can-make-claudio-run)).
+- **Scripts and starters run without credentials.** argv only, a timeout, and the engine's
+  allowlisted environment (paths, locale, toolchain locations, `CI=1`): no token, no key and no
+  Claudio variable reaches them. What they write beyond the plan is checked before the commit: a
+  write the engine never makes (`.mcp.json`, `env` or `apiKeyHelper` in tool settings) stops it, and
+  other executable content is named in the result and the commit message.
+- **A library address reaches git only after a check.** A leading `-` (an option), a remote helper
+  (`ext::`, which runs a program) and control characters are refused before the engine sees it, and
+  the engine refuses anything but `https://`, `ssh://`, `user@host:path` and a local path. Libraries
+  are fetched with the person's own git and credentials; Claudio stores none.
 
 ## The local network listener
 

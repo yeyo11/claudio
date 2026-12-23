@@ -275,7 +275,8 @@
   "variant": {
     "pinned": "Commit fijado",
     "current": "Archivo actual",
-    "proposed": "Texto propuesto"
+    "proposed": "Texto propuesto",
+    "ref": "Rama o commit"
   },
   "matrix": {
     "title": "Casos",
@@ -377,12 +378,14 @@
     "variant": {
       "pinned": "Commit fijado",
       "current": "Archivo actual",
-      "proposed": "Texto propuesto"
+      "proposed": "Texto propuesto",
+      "ref": "Rama o commit"
     },
     "variantHint": {
       "pinned": "El objetivo tal como estaba en el commit de la evaluación.",
       "current": "El objetivo tal como está ahora en la copia de trabajo, guardado o no.",
-      "proposed": "Texto que escribes o pegas aquí. Nunca se guarda en un archivo."
+      "proposed": "Texto que escribes o pegas aquí. Nunca se guarda en un archivo.",
+      "ref": "El repositorio entero en una rama o un commit, como la rama de un arnés, medido frente al commit fijado."
     },
     "userScopeHint": "Un archivo de tu carpeta de usuario se mide tal como está.",
     "proposedLabel": "Texto propuesto de {{path}}",
@@ -412,7 +415,9 @@
       "target-absent": "El archivo objetivo no existe en una de las variantes, que se ejecuta sin archivo.",
       "models-differ": "Las variantes se ejecutarán con modelos distintos.",
       "user-scope": "Esta ejecución lee el objetivo de tu carpeta de usuario.",
-      "pin-behind-head": "El commit fijado está por detrás de HEAD. Se ejecuta igualmente sobre el fijado."
+      "pin-behind-head": "El commit fijado está por detrás de HEAD. Se ejecuta igualmente sobre el fijado.",
+      "ref-not-on-pin": "La rama no parte del commit fijado, así que los dos lados difieren en algo más que sus propios cambios.",
+      "ref-several-commits": "La rama va más de un commit por delante del commit fijado. Todos ellos entran en la diferencia."
     },
     "consent": {
       "title": "Revisa lo que ejecuta esta evaluación",

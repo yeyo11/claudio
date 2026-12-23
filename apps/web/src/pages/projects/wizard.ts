@@ -3,10 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { api, keys, useProjectCandidates } from '../../api';
 import { deriveKeyPrefix, folderNameFor, prefixProblem } from './model';
+import { startsFromNothing, type StarterChoice } from './starter';
 
 export type Source = 'local' | 'git';
-export const STEPS = ['origin', 'template', 'modules', 'summary'] as const;
+export const STEPS = ['origin', 'harness', 'template', 'modules', 'summary'] as const;
 export type Step = (typeof STEPS)[number];
+
+/** The harness step exists only where a starter can run: a project made from nothing */
+export const stepsFor = (draft: Pick<Draft, 'source' | 'path'>): readonly Step[] => (startsFromNothing(draft) ? STEPS : STEPS.filter((step) => step !== 'harness'));
 
 /** The last part of a path or a repository URL, which is what the project is called unless renamed. */
 function baseName(value: string): string {
@@ -25,10 +29,14 @@ export interface Draft {
   modules: ProjectModule[];
   /** Hand the new project to the assistant, which proposes its team, resources and first tasks */
   propose: boolean;
+  /** "With a harness" is chosen: the project starts from one, and Create waits for its command's consent */
+  harnessOn: boolean;
+  /** The harness chosen; null while the person has not picked one */
+  harness: StarterChoice | null;
 }
 
 /** A value that follows `value` after it has held still for `ms`: typing a path asks the server once, not per key. */
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [held, setHeld] = useState(value);
   useEffect(() => {
     const id = window.setTimeout(() => setHeld(value), ms);

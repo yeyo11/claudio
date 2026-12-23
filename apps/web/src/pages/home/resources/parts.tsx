@@ -7,6 +7,7 @@ import { AssistantMark, LiveRunHead, RunFacts, RunSources } from '../../../compo
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { Skeleton, Tag } from '@claudio/ui/components/ui';
 import { timeAgo } from '@claudio/ui/lib/format';
+import type { HarnessOwner } from '../../harnesses/model';
 import { savePath, shownName } from './model';
 
 const KIND_ICON: Record<AssistantResourceKind, LucideIcon> = { agents: Terminal, skills: Zap, commands: SquareSlash, rules: ScrollText };
@@ -221,6 +222,7 @@ export function InProjectList({
   teamMembers,
   teamTo,
   onOpen,
+  harnessOf,
   children,
 }: {
   kinds: AssistantResourceKind[];
@@ -232,9 +234,12 @@ export function InProjectList({
   teamMembers: number;
   teamTo: string;
   onOpen: (kind: AssistantResourceKind, name: string) => void;
+  /** The harness that wrote a file, by its absolute path: a resource it owns says so (editing stays allowed) */
+  harnessOf?: ((path: string) => HarnessOwner | undefined) | undefined;
   children?: ReactNode;
 }) {
   const { t } = useTranslation('config');
+  const { t: tHarness } = useTranslation('harnessLibrary');
   const [open, setOpen] = useState<Set<ResourceKind>>(new Set());
   return (
     <div className="resources-groups">
@@ -260,6 +265,7 @@ export function InProjectList({
               <ul className="master-list" aria-label={t(`config.tabs.${kind}`)}>
                 {shown.map((resource) => {
                   const on = current === `${kind}:${resource.name}`;
+                  const owner = harnessOf?.(resource.path);
                   return (
                     <li key={resource.name}>
                       <button
@@ -273,6 +279,12 @@ export function InProjectList({
                           {resource.updatedAt && <span className="small muted tnum">{timeAgo(resource.updatedAt)}</span>}
                         </span>
                         <span className="small muted resource-item-desc">{resource.description ?? t('resources.noDescription')}</span>
+                        {owner && (
+                          // Whose it is, and what editing it means: it stays allowed, and the next update merges
+                          <span className="small muted resource-item-harness">
+                            {tHarness('resource.from')} <span className="mono">{owner.harness}</span> <span className="tnum">{owner.version}</span> · {tHarness('resource.note')}
+                          </span>
+                        )}
                       </button>
                     </li>
                   );

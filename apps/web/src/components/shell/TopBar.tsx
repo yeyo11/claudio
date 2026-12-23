@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, NavLink } from 'react-router-dom';
 import { AssistantCrumbs, assistantProjectOf } from '../../pages/assistant/crumbs';
 import { asProjectView } from '../../pages/dashboard/views';
+import { HarnessReviewCrumbs, harnessReviewProjectOf } from '../../pages/home/harness/crumbs';
 import { useProjectScope } from '../../lib/project-scope';
 import type { LiveSummary } from '../../lib/shell-live';
 import { normalizeKey, TASKS_PATH } from '../../lib/work-items';
@@ -47,6 +48,7 @@ export function TopBar({
   // A tab its modules hide lands on Summary, so the crumb may name it for a moment before that
   const projectTab = pathname === '/' && project ? (asProjectView(new URLSearchParams(search).get('view')) ?? 'summary') : null;
   const assistantProject = assistantProjectOf(pathname);
+  const harnessProject = harnessReviewProjectOf(pathname);
   // A work item's page, and the review of its changes, add its key to the crumb: "Tasks / AGN-12"
   const taskKey = pathname.startsWith(`${TASKS_PATH}/`) ? normalizeKey(decodeURIComponent(pathname.slice(TASKS_PATH.length + 1).split('/')[0] ?? '')) : null;
   // In the desktop app this bar is also the window's title bar (lib/desktop.ts, styles/shell.css)
@@ -84,6 +86,8 @@ export function TopBar({
           </>
         ) : assistantProject ? (
           <AssistantCrumbs projectId={assistantProject} projectsLabel={projectsLabel} />
+        ) : harnessProject ? (
+          <HarnessReviewCrumbs projectId={harnessProject} projectsLabel={projectsLabel} />
         ) : taskKey ? (
           <>
             <Link to={TASKS_PATH} className="crumb-page muted ellipsis">

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { useAssistantRuns, useDocuments, useProjectSettings } from '../../api';
+import { useProjectHarnesses } from '../../lib/api/harnesses';
+import { summarize } from './harness/model';
 import type { MenuEntry } from '@claudio/ui/components/controls/Menu';
 import { ICON, ICON_SM, Monogram, ClaudioGlyph } from '@claudio/ui/components/icons';
 import { WorkItemKey } from '../../components/work-item-icons';
@@ -29,7 +31,7 @@ const newChatPath = (project: Project) =>
  * and how much it holds, and the ways to start work in it: its assistant, a chat, a task. "New task"
  * is the gradient only on Resumen; on a tab with a primary of its own it steps back. The assistant
  * leads them as a ghost (decision 3), since once a project has a team nothing else on its page
- * leads to it. A tab that is a form of its own (Ajustes, Recursos) has no actions here, as their
+ * leads to it. A tab that is a form of its own (Ajustes, Recursos) or reads only (Arneses) has no actions here, as their
  * references draw it: its own Save or Create is the thing to press there.
  */
 export function ProjectHead({
@@ -166,7 +168,7 @@ export function assistantEntry(project: Pick<Project, 'id' | 'exists'>, label: s
  */
 export function phoneViewMore(project: Project, view: ProjectViewId, t: TFunction<'projects'>, go: (path: string) => void, writes = true): MenuEntry[] {
   const assistant = assistantEntry(project, t('head.assistant'), go);
-  if (view === 'settings' || view === 'resources') return [assistant];
+  if (view === 'settings' || view === 'resources' || view === 'harness') return [assistant];
   return [
     assistant,
     { id: 'chat', label: t('worktrees.newChatHere'), icon: MessageCircle, disabled: !project.exists, onSelect: () => go(newChatPath(project)) },
@@ -180,18 +182,36 @@ export function phoneViewMore(project: Project, view: ProjectViewId, t: TFunctio
  * and a "⋯" that always leads to the assistant.
  */
 export function PhoneViewHead({ project, view }: { project: Project; view: ProjectViewId }) {
-  const { t } = useTranslation(['home', 'projects']);
+  const { t } = useTranslation(['home', 'projects', 'harness']);
   const { t: tp } = useTranslation('projects');
   const navigate = useNavigate();
   const writes = useSharedAccess(project.id).why === null;
   const root = useDocuments(view === 'documents' ? project.id : null).data?.root;
-  const where = view === 'documents' && root ? `${root.replace(/\/?$/, '/')}` : view === 'resources' ? '.claude/' : null;
+  // Arneses says how many there are and whether one waits, as MobileHarness's header does
+  const harnesses = useProjectHarnesses(project.id, view === 'harness' && project.repo !== null).data;
+  const summary = harnesses ? summarize(harnesses) : null;
+  const harnessLine = summary
+    ? [
+        t('harness:summary.harnesses', { count: summary.harnesses, n: formatNumber(summary.harnesses) }),
+        summary.updates > 0 ? t('harness:summary.updatesShort', { count: summary.updates, n: formatNumber(summary.updates) }) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
+  const where = view === 'documents' && root ? `${root.replace(/\/?$/, '/')}` : view === 'resources' ? '.claude/' : harnessLine;
   return (
     <PhoneHeader
       className="project-phone-head"
       title={t(`tabs.${view}`)}
       subtitle={where ? `${project.name} · ${where}` : project.name}
       back={{ label: t('dashboard.back'), fallback: projectPath(project.id) }}
+      actions={
+        view === 'harness' ? (
+          <Link to="/harnesses" className="icon-btn" aria-label={t('harness:phone.apply')}>
+            <Plus {...ICON} />
+          </Link>
+        ) : undefined
+      }
       more={phoneViewMore(project, view, tp, (path) => navigate(path), writes)}
     />
   );

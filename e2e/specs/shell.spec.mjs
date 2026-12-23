@@ -49,8 +49,8 @@ export default async ({ page, api, check, dirs }) => {
     // The sidebar's two groups, and the status bar at the bottom of the column
     const groups = await page.eval(`return [...document.querySelectorAll('#sidebar .nav-group')].map((g) => [...g.querySelectorAll('a')].map((a) => a.getAttribute('href').split('?')[0]))`);
     check(
-      JSON.stringify(groups) === JSON.stringify([['/', '/assistant', '/chats', '/tasks', '/orchestration', '/schedules'], ['/projects', '/accounts', '/usage', '/me', '/settings']]),
-      `the sidebar has the Work and Space groups, the Assistant under Home, Tasks between Chats and Orchestrations, Accounts after Projects, You before Settings (docs/me-page.md), and no Connectors: they live in Settings → Connections (docs/design-system.md, docs/plans/settings-ia.md §3) (${JSON.stringify(groups)})`,
+      JSON.stringify(groups) === JSON.stringify([['/', '/assistant', '/chats', '/tasks', '/orchestration', '/schedules'], ['/projects', '/harnesses', '/accounts', '/usage', '/me', '/settings']]),
+      `the sidebar has the Work and Space groups, the Assistant under Home, Tasks between Chats and Orchestrations, Harnesses then Accounts after Projects (docs/plans/harnesses.md, D0), You before Settings (docs/me-page.md), and no Connectors: they live in Settings → Connections (docs/design-system.md, docs/plans/settings-ia.md §3) (${JSON.stringify(groups)})`,
     );
     const status = await page.eval(`const s = document.querySelector('.statusbar'); if (!s) return null; const r = s.getBoundingClientRect(); return { height: r.height, bottom: r.bottom, text: s.innerText }`);
     check(status !== null && Math.round(status.height) === 30 && Math.abs(status.bottom - 900) <= 1, `the status bar is 30px at the bottom (${JSON.stringify(status)})`);
@@ -212,6 +212,15 @@ export default async ({ page, api, check, dirs }) => {
       const cut = await settled(`return [...document.querySelectorAll('.tabbar-label')].filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.textContent)`, (c) => c?.length === 0);
       check(cut?.length === 0, `[390px ${path}] no tab label is truncated (${cut?.join(', ')})`);
     }
+    // More holds the sidebar's sections on a phone: Harnesses sits where the sidebar has it, between
+    // Projects and Accounts (docs/plans/harnesses.md, D0)
+    await page.click('.tabbar-more', undefined, 300);
+    await page.waitFor(`return !!document.querySelector('.more-sheet .more-nav a.more-cell')`, { label: '[390px] the More sheet opens' });
+    const moreLinks = await page.eval(`return [...document.querySelectorAll('.more-sheet .more-nav a.more-cell')].map((a) => a.getAttribute('href').split('?')[0])`);
+    const at = (href) => moreLinks.indexOf(href);
+    check(at('/harnesses') === at('/projects') + 1 && at('/accounts') === at('/harnesses') + 1, `[390px] More offers Harnesses between Projects and Accounts, as the sidebar does (${JSON.stringify(moreLinks)})`);
+    await page.key('Escape');
+    await page.waitFor(`return !document.querySelector('.more-sheet')`, { label: '[390px] More closes' });
     // The FAB: the same round icon everywhere, named New chat, New orchestration on its page, none on
     // Settings — and none where the page's own empty state already offers what it would start
     // `name` is the FAB the page should end up with, null for none: the read waits until the page

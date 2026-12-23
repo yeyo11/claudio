@@ -275,7 +275,8 @@
   "variant": {
     "pinned": "Committed at the pin",
     "current": "Current file",
-    "proposed": "Proposed text"
+    "proposed": "Proposed text",
+    "ref": "Branch or commit"
   },
   "matrix": {
     "title": "Cases",
@@ -377,12 +378,14 @@
     "variant": {
       "pinned": "Committed at the pin",
       "current": "Current file",
-      "proposed": "Proposed text"
+      "proposed": "Proposed text",
+      "ref": "Branch or commit"
     },
     "variantHint": {
       "pinned": "The target as it was at the eval's commit.",
       "current": "The target as it is in the checkout now, saved or not.",
-      "proposed": "Text you write or paste here. It is never saved to a file."
+      "proposed": "Text you write or paste here. It is never saved to a file.",
+      "ref": "The whole repository at a branch or commit, such as a harness branch, measured against the pinned commit."
     },
     "userScopeHint": "A file in your user folder is measured as it is.",
     "proposedLabel": "Proposed text of {{path}}",
@@ -412,7 +415,9 @@
       "target-absent": "The target file does not exist in one of the variants, which then runs with no file.",
       "models-differ": "The variants will run on different models.",
       "user-scope": "This run reads the target from your user folder.",
-      "pin-behind-head": "The pinned commit is behind HEAD. It still runs on the pin."
+      "pin-behind-head": "The pinned commit is behind HEAD. It still runs on the pin.",
+      "ref-not-on-pin": "The branch is not built on the pinned commit, so the two sides differ by more than its own changes.",
+      "ref-several-commits": "The branch is more than one commit ahead of the pinned commit. Every one of them is in the difference."
     },
     "consent": {
       "title": "Review what this eval runs",

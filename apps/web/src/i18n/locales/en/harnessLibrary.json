@@ -1,0 +1,205 @@
+{
+  "page": {
+    "title": "Harnesses",
+    "subtitle": "Instructions, agents, checks and CI for each stack.",
+    "search": "Search harnesses",
+    "count_one": "{{n}} harness",
+    "count_other": "{{n}} harnesses",
+    "from": "from {{libraries}}",
+    "librariesLink": "Libraries in Settings",
+    "loadFailed": "Could not read the libraries",
+    "unreadable": "Libraries that could not be read",
+    "unreadableOne": "could not be read: {{reason}}",
+    "empty": "No harnesses yet",
+    "emptyText": "A harness comes from a library. Add one by its git address, or check that the public library can be reached.",
+    "addLibrary": "Add a library",
+    "noneMatch": "No harness matches",
+    "noneMatchText": "Try another word, or take a filter off.",
+    "reset": "Reset filters"
+  },
+  "filters": {
+    "stack": "Stack",
+    "library": "Library",
+    "all": "All",
+    "public": "Public"
+  },
+  "card": {
+    "measured": "measured",
+    "waiting": "waiting",
+    "none": "no version yet"
+  },
+  "trust": {
+    "reviewed": "Reviewed",
+    "private": "Private",
+    "title": "Trust",
+    "publicText": "It entered the public library by pull request. Its CI checked the permissions, looked for hidden text and measured the quality.",
+    "privateText": "It comes from a library you added. Claudio shows what it runs before anything is written; nobody reviewed it for you."
+  },
+  "detail": {
+    "back": "Back to Harnesses",
+    "loadFailed": "Could not read this harness",
+    "apply": "Apply to a project",
+    "createProject": "Create a project",
+    "noRepositories": "No repositories yet",
+    "noRepositoriesWhy": "A harness is applied to a project that is a git repository",
+    "view": "What to show",
+    "views": { "brings": "What it brings", "readme": "README" },
+    "noReadme": "This harness has no README",
+    "copyCommand": "Copy the command",
+    "waitingTag": "waiting",
+    "revoked": "Revoked."
+  },
+  "permissions": {
+    "title": "What it runs and what it touches",
+    "source": "from permissions.json, checked by the library's CI",
+    "none": "It runs nothing and touches no settings: only text files.",
+    "nothingByDefault": "Nothing is accepted by default.",
+    "nothingByDefaultText": "When you apply it, each one has its own switch and its exact content.",
+    "kind": {
+      "hooks_one": "{{n}} hook",
+      "hooks_other": "{{n}} hooks",
+      "scripts_one": "{{n}} script",
+      "scripts_other": "{{n}} scripts",
+      "create": "A command that creates the project",
+      "ci_one": "{{n}} CI workflow",
+      "ci_other": "{{n}} CI workflows",
+      "dependencies_one": "{{n}} dependency",
+      "dependencies_other": "{{n}} dependencies",
+      "packageScripts_one": "{{n}} package script",
+      "packageScripts_other": "{{n}} package scripts",
+      "settings_one": "{{n}} setting of your tools",
+      "settings_other": "{{n}} settings of your tools",
+      "allow_one": "{{n}} command allowed without asking",
+      "allow_other": "{{n}} commands allowed without asking",
+      "network": "Network"
+    },
+    "event": {
+      "after-edit": "after an edit",
+      "before-stop": "before the agent stops",
+      "session-start": "when a session starts",
+      "before-shell": "before a shell command"
+    },
+    "when": {
+      "apply": "when applying",
+      "update": "when updating",
+      "remove": "when removing"
+    },
+    "createNetwork": "uses the network",
+    "ciGrants": "permissions",
+    "ciNoSecrets": "no secrets",
+    "ciSecrets": "secrets: {{list}}",
+    "ciActions_one": "{{n}} action",
+    "ciActions_other": "{{n}} actions",
+    "networkOnly": "only"
+  },
+  "report": {
+    "title": "Measured quality",
+    "with": "With the harness",
+    "without": "Without",
+    "outOf": "{{n}} of {{of}}",
+    "tasks_one": "{{n}} task",
+    "tasks_other": "{{n}} tasks",
+    "samples_one": "{{n}} sample per task and arm",
+    "samples_other": "{{n}} samples per task and arm",
+    "version": "version {{version}}",
+    "unreadable": "A report is attached, but this version of Claudio cannot draw it yet.",
+    "metric": {
+      "resolved": { "label": "Tasks solved", "hint": "of {{n}}, more is better" },
+      "checks": { "label": "Checks that pass", "hint": "after the agent's change" },
+      "cost": { "label": "Cost per task", "hint": "less is better" },
+      "steps": { "label": "Steps per task", "hint": "tool calls" }
+    },
+    "lead": {
+      "resolved": { "more": "Solves {{n}} more.", "less": "Solves {{n}} fewer." },
+      "checks": {
+        "more_one": "{{n}} point more in green.",
+        "more_other": "{{n}} points more in green.",
+        "less_one": "{{n}} point less in green.",
+        "less_other": "{{n}} points less in green."
+      },
+      "cost": { "more": "Costs {{n}} more per task.", "less": "Costs {{n}} less per task." },
+      "steps": {
+        "more_one": "{{n}} step more per task.",
+        "more_other": "{{n}} steps more per task.",
+        "less_one": "{{n}} step fewer per task.",
+        "less_other": "{{n}} steps fewer per task."
+      }
+    },
+    "aboveNoise": "More than the noise of {{noise}}.",
+    "noEstimate": "The report gives no noise estimate, so this says nothing yet.",
+    "noDifference": "No measurable difference.",
+    "noDifferenceText": "{{a}} against {{b}} is within the noise.",
+    "same": "The same with and without."
+  },
+  "brings": {
+    "title": "What it brings",
+    "empty": "Its manifest declares no checks, parameters or starter.",
+    "checks": "Checks",
+    "checksText": "Claudio offers them to verify the agents' work in the project.",
+    "starter": "Starter",
+    "starterText": "Creates the project from zero. You see the command before it runs.",
+    "params": "Parameters",
+    "paramsText": "Asked when you apply it, and remembered for its updates.",
+    "default": "default {{value}}",
+    "type": { "string": "text", "enum": "choice", "boolean": "yes or no", "integer": "whole number" }
+  },
+  "meta": {
+    "maintainers": "Maintainers",
+    "repository": "Library",
+    "opensOutside": "Opens outside Claudio",
+    "stack": "Stack",
+    "version": "Version",
+    "commit": "commit",
+    "scope": "Applies to",
+    "scopes": {
+      "root": "the repository's root",
+      "package": "a package",
+      "both": "a package and the root"
+    }
+  },
+  "versions": {
+    "title": "Versions",
+    "offered": "{{published}} · offered since {{offered}}",
+    "waiting_one": "{{published}} · offered in {{n}} day",
+    "waiting_other": "{{published}} · offered in {{n}} days",
+    "revoked": "Revoked: {{reason}}",
+    "wait_one": "A new version waits {{n}} day before it is offered: attacks on known packages were found within hours.",
+    "wait_other": "A new version waits {{n}} days before it is offered: attacks on known packages were found within hours."
+  },
+  "libraries": {
+    "title": "Libraries",
+    "browse": "Browse harnesses",
+    "loadFailed": "Could not read the libraries",
+    "public": "Public",
+    "namespace": "Namespace",
+    "wait_one": "A new version waits {{n}} day",
+    "wait_other": "A new version waits {{n}} days",
+    "waitNone": "A new version is offered at once",
+    "waitLabel": "Days a new version of {{name}} waits",
+    "waitWhy": "The wait gives a bad release time to be found. Lower it only for a library you own.",
+    "remove": "Remove {{name}}",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "Its harnesses leave the list. What you applied from it stays in your repositories.",
+    "save": "Save",
+    "discard": "Discard",
+    "saved": "Waits saved",
+    "added": "Library added",
+    "saveFailed": "Could not save the libraries",
+    "addTitle": "Add a library",
+    "url": "Git address",
+    "urlHint": "Fetched with your own git; Claudio keeps no credential.",
+    "add": "Add library",
+    "adding": "Adding…",
+    "unreachable": "That library could not be read: {{reason}}",
+    "invalid": "That library is not accepted: {{reason}}",
+    "problem": {
+      "empty": "Write the library's git address.",
+      "unsafe": "That is not an address git can fetch.",
+      "duplicate": "That library is already in the list."
+    }
+  },
+  "resource": {
+    "from": "From",
+    "note": "your edits merge into its next update"
+  }
+}

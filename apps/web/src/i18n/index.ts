@@ -42,9 +42,13 @@
  *      its facts, what it read, its live head, a proposed work item's line
  *    - `devices`: the device switcher, the pages of another device, the lists across devices, the
  *      bell's other devices and Update all my devices (components/devices/*, docs/devices-ui.md)
+ *    - `harness`: the Arneses tab of a project and the apply review (pages/home/harness/*,
+ *      docs/harnesses.md)
  *    - `channel`: the Canal tab of a shared project (pages/home/channel/*, docs/mesh-channel.md)
  *    - `schedules`: the Schedules page and its form (pages/Schedules, pages/schedules/*)
  *    - `usage`: the Usage page (pages/Usage)
+ *    - `harnessLibrary`: the harness library page and a harness's page, and Settings → Extensions →
+ *      Harnesses, the libraries (pages/harnesses/*)
  *    - `work`: what is left of the pages the chats redesign removed (Dashboard, Agents, Sessions…)
  *    - `server`: sentences the server writes with a stable code (health signals, connector steps),
  *      keyed by that code and read through lib/server-strings, never with `t` directly

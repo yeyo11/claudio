@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-16T14:00:00Z
-updated_at: 2026-12-18T12:00:00Z
+updated_at: 2026-12-23T12:00:00Z
 tags:
     - evals
     - team
@@ -8,6 +8,7 @@ tags:
     - instructions
     - worktrees
     - verification
+    - harnesses
 ---
 # Instruction evals
 
@@ -47,6 +48,8 @@ client cannot start a run whose cost the person never saw.
 - `pinned`: the file as committed at the pin.
 - `current`: the file in the checkout now, saved or not.
 - `proposed`: text sent with the start request.
+- `ref`: the whole repository at a git ref (a branch, tag or SHA sent as `ref` with the start), for
+  measuring a harness against the pin: see [Measuring a harness](#measuring-a-harness).
 
 `current` and `proposed` are overlaid onto the sample's worktree only, never onto the checkout. For
 an agent target the same text also becomes the `--agents` definition, as the flow does. A user-scope
@@ -138,7 +141,8 @@ Every route is in the Evals tag (`apps/api/src/routes/evals.ts`) and in the [Eva
 
 Errors carry a `code`: `team-off`, `changed-on-disk`, `eval-running`, `cost-not-confirmed`,
 `consent-needed`, `not-resumable`, `variant-not-in-run`, `evals-phase2-off`, and for estimate and start `pin-missing`,
-`target-missing`, `not-git`, `no-commit`, `lanes-root-contaminated`, `user-scope-proposal`.
+`target-missing`, `not-git`, `no-commit`, `lanes-root-contaminated`, `user-scope-proposal`, and with the
+`ref` variant `ref-required`, `ref-invalid` (400) and `ref-missing` (422).
 
 **Auth.** A chat token may read, estimate and cancel, but is refused (403, `CHAT_FORBIDDEN_EVALS` in
 `apps/api/src/security.ts`) on writing or deleting eval files, consent, start, resume, deleting
@@ -226,6 +230,68 @@ assistant cannot write files. **Add to eval** appends the case through the file'
 `ifMatch`; a case that carries commands changes the SHA, so consent is asked again. **Discard** does
 nothing. The route is refused for a chat token and by the daily spend cap.
 
+## Measuring a harness
+
+A harness ([harnesses.md](harnesses.md)) is measured as two arms on the same cases
+([plans/harnesses.md §9](plans/harnesses.md#9-measuring-whether-a-harness-helps)): `pinned`, the eval's
+pin without the harness, and `ref`, the harness branch Apply made. The start request names it:
+`{ variants: ['pinned', 'ref'], ref: 'harnessed/apply-react-vite-1a2b3c4', samples: 5, … }`. Any eval
+of the project measures it, so the deterministic gates its cases check (`command` expectations
+running the harness's `checks`, `file`, `called`) are the main signal; no model judges it.
+
+- **The arm is a tree, not a file.** The ref is resolved to a full SHA at the start
+  (`EVAL_REF_PATTERN`: no option, no range), and every sample of the arm runs in a lane checked out
+  at that commit, whatever its case's pin; nothing is overlaid on it. A branch that moves later
+  changes nothing in the run. The target file is read at the ref, for an agent target's definition.
+- **What the run records about the ref** (`EvalVariantInfo.ref`, `eval_variants.ref`): the name, the
+  commit, the pin it is measured against, whether the pin is an ancestor and how many commits the
+  ref has over it, the instruction text it adds (added lines of `AGENTS.md`, `CLAUDE.md`,
+  `CLAUDE.local.md` and `.claude/rules/` anywhere, with tokens estimated at four characters each:
+  no tokenizer runs) and the applications of its `harnessed.lock.json` that the pin's lock lacks
+  (harness, version, part, target, library and the harness directory's tree).
+- **Warnings** in the estimate: `ref-not-on-pin` when a pin the run uses is not an ancestor of the
+  ref, `ref-several-commits` when the ref is more than one commit ahead. Either way the arms differ by
+  more than the harness, and the warning says so; it does not refuse.
+- **Beside success, per sample:** cost (the CLI's `total_cost_usd`), steps (tool calls, subagents'
+  included, counted before the stored list is cut), turns, and hook fires (below). They are columns
+  of `eval_samples` (`steps`, `hook_fires`); a sample stored before them reads `null` and is left out
+  of those means only.
+- **The measurement** (`measurement` on `GET /eval-runs/:runId/compare`,
+  `packages/core/src/evals/measure.ts`) holds, per arm, the scored samples and passes with the Wilson
+  interval, the mean and 95 % interval of cost, steps, turns and hook fires, the samples a hook
+  blocked and how many of them still passed (the agent recovered), and per case pass@k on each arm.
+  It works for any two variants of a run, not only `pinned` against `ref`.
+- **No measurable difference under the noise.** A difference is named `higher` or `lower` only when
+  its 95 % interval leaves out zero: Newcombe's interval (the two Wilson intervals combined) for a pass
+  rate, the Welch normal interval for a mean. Below `EVAL_LIMITS.measureMinSamples` (5) scored
+  samples on a side it is `no-measurable-difference` with reason `small-n`, however far apart the
+  rates are; overall success needs those 5 on every case both arms scored. An interval that holds zero
+  is `no-measurable-difference` with reason `within-noise`. Neither is ever shown as a win.
+
+### Hook fires
+
+A hook that blocks (exit 2) has the CLI hand its message to the model, and the transcript keeps it:
+for `PreToolUse` the call's result is `PreToolUse:<Tool> hook error: [<command>]: <stderr>` (recorded
+on CLI 2.1.278 and 2.1.300 in `packages/core/test/fixtures/recordings/claude-hooks/g0-NOTES.md`).
+`packages/core/src/evals/hooks.ts` counts one fire per tool result or CLI-written user message with
+a line that starts `<Event>[:<matcher>] hook error | blocking error | feedback`, for the events
+`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `UserPromptSubmit`,
+`SessionStart` and `PreCompact`. The person's prompt is never counted. A sample is started without
+`--include-hook-events`, so the transcript is the only record of a fire, and a hook that fails without
+blocking (any exit but 2) is not a fire: the tool runs.
+
+### The harness report
+
+`GET /eval-runs/:runId/export?format=harness-report` downloads `report.json`
+(`EvalHarnessReport`), what a harness library commits as `evals/report.json` beside the harness
+([plans/harnesses.md §8.2](plans/harnesses.md#82-the-public-librarys-review-flow)). It needs a run
+with `pinned` and `ref` (400 `variant-not-in-run` otherwise) and holds: `schema: 1`, the harnesses the
+ref adds with their tree SHA (what the library's CI checks against the harness directory), the run
+(eval, title, definition SHA, outcome, samples per case, the models the samples reported, cost,
+dates), the two commits, the instruction lines and tokens, the measurement, and `noRegression`:
+success did not fall and each arm had the minimum of samples, what earns "measured" on a library
+card. The library page reads it as `HarnessDetail.evalReport`.
+
 ## Known gaps
 
 - An invalid file shows its problems but not its raw JSON read-only: no route serves the raw text.
@@ -234,12 +300,22 @@ nothing. The route is refused for a chat token and by the daily spend cap.
   states and mutations run only in the e2e.
 - The fake CLI ignores the agent file, so `evals-phase2.spec.mjs` cannot produce a real regression; the
   gate's verdict paths are covered by core's tests.
+- The run view does not draw the measurement yet: it shows the two arms as variants of the matrix and
+  the comparison column, and `measurement` (cost, steps, hook fires, the difference in words) is in the
+  compare response only. The start dialog offers no `ref` variant: a `ref` run is started by a client
+  that sends `ref`, as the Harness tab's Measure is meant to.
+- Only the `PreToolUse` form of a hook's block is recorded; the `PostToolUse` and `Stop` forms the
+  hook-fire count reads were not checked against a recording.
+- A harness's own eval cases (`evals/*.json` in its library) are not imported into a project: a
+  project measures a harness with its own evals, which need the Team module on.
 - The CLI facts F2–F11 were not recorded: [reports/instruction-evals-e0.md](reports/instruction-evals-e0.md)
   is partial, because the account hit its usage limit.
 
 ## Tests
 
-Core and web unit tests cover the matchers, scoring, metrics, judge, gate and the screens. The e2e
+Core and web unit tests cover the matchers, scoring, metrics, judge, gate and the screens;
+`packages/core/test/eval-measure.test.ts` the measurement, the hook fires and what a ref adds, and
+`instruction-runner.test.ts` a `pinned` against `ref` run end to end with its report. The e2e
 specs are `e2e/specs/evals.spec.mjs` (Phase 1) and `evals-phase2.spec.mjs` (pressure levels, a judge
 scripted with `json:`, the metrics and the gate card), plus additions to `a11y-shared.mjs` and
 `motion.spec.mjs`.
@@ -248,4 +324,4 @@ scripted with `json:`, the metrics and the gate card), plus additions to `a11y-s
 
 [[plans/instruction-evals.md]] · [[reports/instruction-evals-e0.md]] · [[reports/ecc.md]] ·
 [[team-and-flow.md]] · [[decision-engine.md]] · [[prompts.md]] · [[security-model.md]] ·
-[[design-system.md]] · [[status.md]]
+[[design-system.md]] · [[status.md]] · [[harnesses.md]] · [[plans/harnesses.md]]
