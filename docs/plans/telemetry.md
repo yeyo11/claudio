@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-23T22:00:00Z
+updated_at: 2026-12-23T22:30:00Z
 tags:
     - plan
     - study
@@ -14,8 +14,8 @@ tags:
 # Plan (draft): telemetry for Claudio
 
 **State: design settled, nothing built.** The owner answered the open questions on 2026-12-23
-([answers](#owners-answers-2026-12-23)). Spikes S1–S4 come next. This plan is not in the knowledge
-base yet.
+([answers](#owners-answers-2026-12-23)). Spikes S1, S2 and S4 are done and propose four changes
+([results](#results-of-s1-s2-and-s4-2026-12-23)); S3 is open. This plan is not in the knowledge base yet.
 
 **Why.** Release 0.24.0 shipped a harness engine that failed to load only in the bundled server
 ([[decisions/test-the-bundle.md]]). The owner learned of it from his own screen. Claudio is public,
@@ -461,6 +461,134 @@ Following [[design-system.md]] and the `claudio-ui` skill; built and reviewed wi
 - **S4 — the scrubber on real text.** Run `scrubMessage` over this machine's own server logs (locally,
   nothing sent) and measure: canaries that survive (must be zero) and how readable the remaining
   messages are; tune the vocabulary.
+
+### Results of S1, S2 and S4 (2026-12-23)
+
+Run on Linux x64 with Node 24.22.1 and the desktop's Electron 45.2.3. Nothing was sent to Sentry: a
+fake ingest on loopback received the events. The spike code is not in the repository.
+
+**The plan's design needs four changes.** They are proposals; the sections above are unchanged.
+
+| # | Change | Why |
+|---|---|---|
+| C1 | `scrubMessage` step 3 matches Claudio's own message **templates** instead of keeping vocabulary words | With the vocabulary, 9 of 10 ordinary prompt sentences stay readable (S4) |
+| C2 | The rebuild runs in the **transport**, not only in `beforeSend` | An attachment on the scope reaches the wire although `beforeSend` rebuilt the event (S1) |
+| C3 | Add `debug_meta.images[]` to the allow-list: `type: 'sourcemap'`, `debug_id` (a UUID) and `code_file`, rewritten exactly like the frames' `filename` | Debug IDs are how Sentry finds the source map; without this field stacks stay unmapped (S2) |
+| C4 | The Node processes use `@sentry/core`, not `@sentry/node` | See S1 |
+
+#### S1: `@sentry/core` 11.29.0 with a `fetch` transport
+
+Both candidates load lazily from a copied `server.mjs`, under Node and under `ELECTRON_RUN_AS_NODE`,
+and the bundle guard (from PR #348) reports nothing new for either.
+
+| | `@sentry/node` | `@sentry/core` |
+|---|---|---|
+| Added to `server.mjs` (14.2 MB) | 1,224 kB, 276 kB gzip | 177 kB, 44 kB gzip |
+| First load and init, median of 9 | 78 ms, 4.8 MB RSS | 8 ms, 0.1 MB RSS |
+| Hostname in the event | Yes, unless `includeServerName: false` | No |
+| `Module.prototype._compile` patched | Yes, unless `enableRuntimeChannelInjection: false` | No |
+| Process listeners added | `beforeExit` (two; one with client reports off) | None |
+| With `SENTRY_DEBUG` in the environment | Writes 9 lines to stdout, which `mcp.mjs` uses for JSON-RPC and `server.mjs` for `CLAUDIO_READY` | Ignored |
+
+- **Shape to build:** a `ServerRuntimeClient` from `@sentry/core/server` with a `Scope` of its own,
+  `createStackParser(nodeStackLineParser())`, the integrations `eventFilters`, `linkedErrors` and
+  `dedupe`, `sendClientReports: false` and `traceLifecycle: 'static'`. No global `init`.
+- **Import named exports.** `await import('@sentry/node')` defeats tree shaking (1,470 kB). Put the
+  static imports in a module of our own and import that module lazily.
+- **Lazy means not run, not absent.** esbuild inlines the SDK in the one file, so an installation with
+  telemetry off still carries the 177 kB. The compile time did not measurably change.
+- **`dataCollection`:** the query-string key is `urlQueryParams`. The SDK exports
+  `ExhaustiveDataCollection`; use `satisfies ExhaustiveDataCollection` so a new category breaks the build.
+- **Spans stream by default in v11.** They leave as `span` items, which skip `beforeSendTransaction` and
+  which the tunnel refuses. `beforeSendSpan` cannot drop one: its type has no `null`. Set
+  `traceLifecycle: 'static'` in the server and in the web. On the server, build the request's
+  transaction by hand and pass it to `captureEvent`; that worked and needs no tracing code.
+- **Raw events do carry paths and emails** (messages and `filename`), as expected: the rebuild is what
+  removes them. After a rebuild the envelope holds only our fields plus `event_id` and `sent_at`.
+- **Proxies:** `fetch` does not use `http_proxy` by default, and `@sentry/node`'s transport does. An
+  installation behind a proxy may not report.
+- **For the web (sizes minified, gzip):** `@sentry/react` with tracing 55 kB, errors only 31 kB, a bare
+  `BrowserClient` 23 kB, the whole namespace 153 kB. In static mode the SDK names page loads after
+  `location.pathname`, which holds ids, so the name must become the route pattern. This was read in the
+  SDK's source, not run in a browser.
+
+#### S2: the builds are not identical, so each job uploads its own maps
+
+One commit was built twice: as the desktop job does (Node 22, whole workspace) and as the
+Dockerfile's `build` stage does (Node 26, its `COPY` order, another path). The second ran outside
+Docker because the disk had 3 GB free. The server-bundle job builds that same stage, so it was not
+built separately.
+
+| Output | Bytes | Debug IDs |
+|---|---|---|
+| Web, 601 scripts | Same code; the map of `Transcript-*.js` differs | 600 the same, 1 different |
+| `server.mjs`, `api.mjs` | Different | Different |
+| `mcp.mjs` | Different | Different |
+| `cli`, `guard`, `launcher`, `terminal-host` | Same | Same |
+
+- **`server.mjs` and `api.mjs`:** `debug` optionally requires `supports-color`. The desktop job finds it
+  through `apps/desktop`'s dependencies and bundles it; the image build does not.
+- **Those two and `mcp.mjs`:** `inlineQuickjsWasm` writes the build machine's absolute path into the bundle.
+- **Both have a small fix in `bundle.mjs`:** `external: ['node-pty', 'supports-color']`, and a path-free
+  module name (`quickjs-wasi/quickjs.wasm`) in the plugin. With them all seven files and their maps
+  were byte-identical.
+- **The web's one map changes on every build**, even on one tree: Rolldown writes random references into
+  `sourcesContent`. One upload can therefore never cover every build.
+
+For t8:
+
+- Each job that builds also injects and uploads. In Docker, inject in the `build` stage, move the maps
+  out, and export them through a `scratch` stage like `bundle-export`, so the token never enters the build.
+- `sentry sourcemap inject <dir>` and `sentry sourcemap upload <org>/<project> <dir>` are the right names in
+  CLI 4.9.0. Inject keeps `cli.mjs`'s shebang line first, and `cli.mjs --help` still ran.
+- Use esbuild's `sourcemap: 'external'`, not `true`: the CLI still pairs the maps and no dangling
+  `sourceMappingURL` ships. The maps weigh about 55 MB (API) and 35 MB (web).
+- `scripts/bundle-guard.mjs` and `scripts/bundle-smoke.mjs` are only in PR #348
+  (`fix/bundle-harness-engine`), which is not in this base. t8 needs it merged first.
+
+#### S4: the vocabulary lets prompts through; templates do not
+
+The corpus was every distinct warning, error and plain-text line in this machine's six logs (1.26 GB,
+255 distinct texts, versions 0.8 to 0.22). It was read locally and none of it is recorded here.
+Canaries (paths, user, email, tokens, repository, host, IPs, branch, title, prompt) were planted in each
+text in eight positions, and also used to fill the holes of today's own error templates.
+
+| | Vocabulary (the plan) | Templates |
+|---|---|---|
+| Canaries surviving in real lines (32,640 cases) | 1,513, all of them the prompt sentence | **0** |
+| Canaries surviving in today's error messages | 912 of 4,100 | **0** of 4,100 |
+| Ten ordinary prompt sentences | 9 readable, 87 % of words | 0 readable, no words |
+| This machine's project, account, user and host names | None, but the product's own name | None, but the product's own name |
+| Today's error messages that keep their own words | 96 % | 99.8 % |
+| Lines in the old logs that stay readable | 89 % | 39 % |
+
+A smaller vocabulary, from error and log literals only, still leaves 8 of the 10 prompts readable. Tuning it
+does not help: prompts are made of ordinary words.
+
+**The rule that works (C1).** A generator collects the string and template literals in `new …Error(…)`,
+log calls and `message`/`reason`/`detail`/`error` properties, with each `${…}` as a hole. At run time:
+
+1. Take the first line, at most 300 characters.
+2. Find the template with the most literal text that matches. Print its literal text, and treat each
+   hole the same way, to four levels, so a nested `ENOENT…` stays readable.
+3. Where nothing matches, apply step 2 of the plan's scrubber (structure) and turn every remaining word
+   into `<w>`.
+
+Whatever survives is then text from public source, a placeholder, punctuation or a number of up to
+three digits. A template needs two literal words, so no single common word becomes a pass.
+
+- **The cost is unknown wording.** Third-party messages (electron-updater, for example) become `<w>`.
+  Most of the 61 % above is that and lines whose wording has since changed. The stack, type and code still
+  locate the error. t1 can add a short list of third-party templates.
+- **Size and speed:** 2,297 templates, 108 kB, 30 kB gzip; about 0.6 ms a message. Match by plain string
+  search, not by regular expressions built from text.
+- **Runtime errors:** build Node's from `util.getSystemErrorMap()`, plus a short list for V8, `fetch` and SQLite.
+- **The generator cannot use `typescript`:** 7.0.2 ships no JavaScript API. esbuild plus espree, both
+  already here, read 1,315 files in 5 s.
+- **Generate the list in the bundle step** rather than check it in: every reworded error would change
+  the file. Runs from source have no DSN, so they do not need it.
+- **The browser** can skip the 30 kB: it applies structure only and posts to the person's own server,
+  which applies the templates before storing or sending.
 
 ## Tasks
 
