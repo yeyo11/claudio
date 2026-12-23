@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-23T23:30:00Z
+updated_at: 2026-12-23T23:59:00Z
 tags:
     - rest-api
     - api
@@ -1028,12 +1028,28 @@ Claude Code precedence is local > project > user.
 | PUT | `/config/tool-presets/default` | `{ defaultPresetId }` — the preset a new chat takes when it names neither `toolPreset` nor `allowedTools` (`toolPreset: null` opts out); `null` clears it |
 | POST | `/config/tool-presets/restore` | Rewrite the three shipped presets as they ship; every other preset and the default are left alone |
 | PUT / DELETE | `/config/tool-presets/:id` | Create, replace or delete a preset — body `{ name, description?, allowedTools, disallowedTools? }` |
-| GET / PUT | `/settings/app` | Settings that change without a restart (`app-settings.json`): `{ allowedHosts, maxConcurrentRuns, defaultPermissionMode, setupSeen, dailySpendCapUsd, openaiToolCallTimeoutMinutes, sources, allowedHostLayers }`, where each source is `env`, `file` or `default`. `allowedHosts` adds the hosts saved here to those of `CLAUDIO_ALLOWED_HOSTS`, and `allowedHostLayers` splits them into `env`, `file` and `runtime` (a running tunnel's host, read-only). The `PUT` body names only what changes; a setting the environment set is refused, except `allowedHosts`, which replaces the saved hosts; a pattern such as `*.com` is refused. `dailySpendCapUsd` is the daily spend cap in USD (above 0, up to 100000, `null` for none; `CLAUDIO_DAILY_SPEND_CAP_USD`): over it new automated work waits and a person's chat start answers `409 spend-cap` until they send `X-Claudio-Spend-Override: 1`; a chat's token cannot name it in a `PUT` (`403`). `openaiToolCallTimeoutMinutes` (1 to 1440, 10 by default; `CLAUDIO_OPENAI_TOOL_CALL_TIMEOUT_MINUTES`) is how long the OpenAI surface holds a client's tool call; `null` resets it to the default. Emits `settings.changed` |
+| GET / PUT | `/settings/app` | Settings that change without a restart (`app-settings.json`): `{ allowedHosts, maxConcurrentRuns, defaultPermissionMode, setupSeen, dailySpendCapUsd, openaiToolCallTimeoutMinutes, telemetry, telemetryNoticeSeen, sources, allowedHostLayers }`, where each source is `env`, `file` or `default`. `allowedHosts` adds the hosts saved here to those of `CLAUDIO_ALLOWED_HOSTS`, and `allowedHostLayers` splits them into `env`, `file` and `runtime` (a running tunnel's host, read-only). The `PUT` body names only what changes; a setting the environment set is refused, except `allowedHosts`, which replaces the saved hosts; a pattern such as `*.com` is refused. `dailySpendCapUsd` is the daily spend cap in USD (above 0, up to 100000, `null` for none; `CLAUDIO_DAILY_SPEND_CAP_USD`): over it new automated work waits and a person's chat start answers `409 spend-cap` until they send `X-Claudio-Spend-Override: 1`; a chat's token cannot name it in a `PUT` (`403`). `openaiToolCallTimeoutMinutes` (1 to 1440, 10 by default; `CLAUDIO_OPENAI_TOOL_CALL_TIMEOUT_MINUTES`) is how long the OpenAI surface holds a client's tool call; `null` resets it to the default. `telemetry` (`off`, `errors` or `all`; `CLAUDIO_TELEMETRY`) and `telemetryNoticeSeen` (`CLAUDIO_TELEMETRY_NOTICE_SEEN`) are what `GET /telemetry` starts from; a chat's token cannot name them in a `PUT` (`403`). Emits `settings.changed` |
 | GET | `/settings/state` | Where each settings row stands against its default: `{ settings: { [id]: { changed, source, default } } }`, keyed by the row's `data-setting` id (`runs.concurrent`, `lessons.miner-model`, `point-flow-bounce`, `guards.rule.push`, `accounts.threshold`…). `changed` means the store holds a value and it differs from the default; `source` is `env`, `stored` or `default`; `default` is this install's (the image's permission mode, the container's terminal `remote`). The browser's own settings are not here |
 | DELETE | `/settings/state/:setting` | Reset one row: removes the stored value, so the default applies again (and a later default too), through the store's own write and its own event. A decision point keeps its consent. Answers the row's `{ changed, source, default }`. `404 setting-unknown`, `409 setting-from-env`, `403` for a chat's token on every id; `terminal.*` ids pass the terminal's own gate; a reset the store's rules refuse is a `400` |
 | GET | `/settings/overrides` | The projects that override each global setting, `{ [id]: projectId[] }`, sorted by project name, only ids with one or more: `engine.who-answers`, `point-<id>`, `provider.limits` and `guards.rule.<rule>` (any flow stage). Project-only settings (`lessons`, `guards.chats`) are not counted |
 | GET / PUT / DELETE | `/dashboard/layout?project=<id\|all>` | The layout of one Home, per project and one for All projects (`dashboard-layouts.json`): `{ project, layout }`, `layout` being `null` while the default applies. `PUT` takes the whole layout `{ version: 1, widgets: [{ id, type, size, config? }] }` in drawing order and answers 400 for an unknown or misplaced widget type, a size the type does not offer or a repeated id, 404 for an unknown project; `DELETE` resets it. A chat's token cannot write (403). Emits `dashboard.layout` |
 | GET / PUT / DELETE | `/config/resources/:kind/:name?project=` | Markdown content (a script for `workflows`, whose `format` is `javascript`) — body `{ content }` |
+
+## Telemetry
+
+What this installation sends to the project's error tracker, and the one way out for it (design:
+[plans/telemetry.md](plans/telemetry.md)). Changing anything is refused to a chat's token, and
+another of your devices cannot reach these routes (`403 forward.device-forbidden`). The two intake
+routes write no audit line.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/telemetry` | `{ level, source, forcedBy?, variable?, noticeSeen, installId, dsn, release, environment, tracesSampleRate }`. `forcedBy` is `do-not-track`, `ci`, `env` or `no-dsn`; `dsn` is null while the level is `off` |
+| PUT | `/telemetry` | Body `{ level?, noticeSeen? }`. `409 telemetry.forced` for a level the environment holds. `off` drops what was waiting to be sent; leaving `all` deletes the usage counts |
+| POST | `/telemetry/install-id` | A new random installation id; what was waiting is dropped |
+| GET | `/telemetry/sent` | The last week of reports, at most 200, newest first, each with its state and its exact JSON |
+| POST | `/telemetry/usage` | Body `{ name }` from a closed list; `{ counted }`, false below `all`. `400 telemetry.unknown-counter` |
+| POST | `/telemetry/envelope` | A Sentry envelope, at most 200 KiB, from the web app or the MCP server |
 
 ## Config file explorer
 

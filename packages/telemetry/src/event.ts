@@ -1,3 +1,4 @@
+import type { TelemetryEnvironment } from '@claudio/shared';
 import { CHECKED_AT_EGRESS, type FactsSource } from './facts.ts';
 import { appFile, EXTERNAL, frameFile } from './frames.ts';
 import { looksSecret, UUID } from './patterns.ts';
@@ -12,7 +13,8 @@ import { createScrubber, isSystemName } from './scrub.ts';
 
 export const DISTRIBUTIONS = ['desktop', 'docker', 'docker-headless', 'source'] as const;
 export const COMPONENTS = ['server', 'web', 'desktop-shell', 'desktop-daemon', 'mcp'] as const;
-export const ENVIRONMENTS = ['production', 'edge', 'development'] as const;
+export const ENVIRONMENTS = ['production', 'edge', 'development'] as const satisfies readonly TelemetryEnvironment[];
+export type { TelemetryEnvironment };
 export const AREAS = [
   'accounts',
   'assistant',
@@ -49,7 +51,6 @@ const SPAN_STATUSES = ['ok', 'cancelled', 'internal_error', 'invalid_argument', 
 
 export type Distribution = (typeof DISTRIBUTIONS)[number];
 export type Component = (typeof COMPONENTS)[number];
-export type TelemetryEnvironment = (typeof ENVIRONMENTS)[number];
 export type TelemetryArea = (typeof AREAS)[number];
 
 export const MAX_BREADCRUMBS = 30;

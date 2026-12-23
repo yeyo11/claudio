@@ -5844,6 +5844,10 @@ export interface AppSettingValues {
    * from 1 to 1440, 10 by default; a `PUT` with `null` resets it to the default.
    */
   openaiToolCallTimeoutMinutes: number;
+  /** What may be sent to the project's error tracker (docs/plans/telemetry.md). `errors` by default */
+  telemetry: TelemetryLevel;
+  /** The first-run notice about telemetry was shown, so no other browser shows it again */
+  telemetryNoticeSeen: boolean;
 }
 
 /**
@@ -5893,6 +5897,115 @@ export type SettingOverrides = Record<string, string[]>;
  * hosts, which add to the environment's, so it is accepted whatever the environment says.
  */
 export type UpdateAppSettingsRequest = Partial<AppSettingValues>;
+
+// ---------- Telemetry ----------
+
+/**
+ * `off` sends nothing; `errors` is error and crash reports, the log lines around them and sampled
+ * timings; `all` adds usage counts, which a person turns on themselves.
+ */
+export const TELEMETRY_LEVELS = ['off', 'errors', 'all'] as const;
+export type TelemetryLevel = (typeof TELEMETRY_LEVELS)[number];
+
+/** Why a level cannot be changed from the UI */
+export type TelemetryForce = 'do-not-track' | 'ci' | 'env' | 'no-dsn';
+
+export type TelemetryEnvironment = 'production' | 'edge' | 'development';
+
+/** The share of requests and navigations whose timing is sent */
+export const TELEMETRY_TRACES_SAMPLE_RATE = 0.02;
+
+/** The largest envelope `POST /telemetry/envelope` takes, in bytes */
+export const TELEMETRY_MAX_ENVELOPE_BYTES = 200 * 1024;
+
+/**
+ * What can be counted: one name per screen and per feature start. A closed list, because a free
+ * string would be a way for a title or a path to leave the machine inside a counter's name.
+ */
+export const USAGE_COUNTERS = [
+  'screen.home',
+  'screen.assistant',
+  'screen.chats',
+  'screen.chat',
+  'screen.new-chat',
+  'screen.changes',
+  'screen.projects',
+  'screen.new-project',
+  'screen.terminals',
+  'screen.tasks',
+  'screen.milestones',
+  'screen.for-you',
+  'screen.work-item',
+  'screen.orchestrations',
+  'screen.orchestration',
+  'screen.accounts',
+  'screen.schedules',
+  'screen.harnesses',
+  'screen.usage',
+  'screen.me',
+  'screen.settings',
+  'screen.device-copy',
+  'feature.chat-start',
+  'feature.chat-resume',
+  'feature.chat-fork',
+  'feature.orchestration-start',
+  'feature.schedule-create',
+  'feature.project-create',
+  'feature.terminal-open',
+  'feature.work-item-create',
+  'feature.harness-apply',
+] as const;
+export type UsageCounter = (typeof USAGE_COUNTERS)[number];
+
+/** `GET /telemetry`: what this installation sends, and what a page needs to report to it */
+export interface TelemetryState {
+  /** The level in force, which `DO_NOT_TRACK`, CI or a build without a DSN can hold at `off` */
+  level: TelemetryLevel;
+  source: AppSettingSource;
+  /** Absent when the person's choice, or the default, decided */
+  forcedBy?: TelemetryForce;
+  /** The environment variable that decided, for the UI to name */
+  variable?: string;
+  noticeSeen: boolean;
+  /** Null until reports have been on once; never carried by usage counts */
+  installId: string | null;
+  /** Null while the level is `off`, so a page never starts an SDK it may not use */
+  dsn: string | null;
+  release: string;
+  environment: TelemetryEnvironment;
+  tracesSampleRate: number;
+}
+
+/** `PUT /telemetry`: only what it names changes */
+export interface UpdateTelemetryRequest {
+  level?: TelemetryLevel;
+  noticeSeen?: boolean;
+}
+
+export type TelemetryKind = 'error' | 'transaction' | 'usage';
+/** `sending`: claimed by one of the processes sharing the data directory */
+export type TelemetryOutboxState = 'queued' | 'sending' | 'sent' | 'dropped';
+
+/** One row of `GET /telemetry/sent`: an event exactly as it left, or as it waits to */
+export interface TelemetryLedgerEntry {
+  id: number;
+  createdAt: string;
+  kind: TelemetryKind;
+  state: TelemetryOutboxState;
+  sentAt: string | null;
+  /** Null when the stored text cannot be read back */
+  event: Record<string, unknown> | null;
+}
+
+/** `POST /telemetry/usage` */
+export interface CountUsageRequest {
+  name: UsageCounter;
+}
+
+/** Whether the name was added to today's count: only at level `all` */
+export interface CountUsageResponse {
+  counted: boolean;
+}
 
 /** `PUT /dashboard/layout`: the whole layout of one Home; widget order is the array's order. */
 export type SaveDashboardLayoutRequest = DashboardLayout;

@@ -278,8 +278,8 @@ test('a setting or the tunnel changing refreshes the page but never wakes anyone
       setupSeen: false,
       dailySpendCapUsd: null,
       evalsPhase2: false,
-      openaiToolCallTimeoutMinutes: 10,
-      sources: { allowedHosts: 'default', maxConcurrentRuns: 'env', defaultPermissionMode: 'file', setupSeen: 'default', dailySpendCapUsd: 'default', evalsPhase2: 'default', openaiToolCallTimeoutMinutes: 'default' },
+      openaiToolCallTimeoutMinutes: 10, telemetry: 'errors', telemetryNoticeSeen: false,
+      sources: { allowedHosts: 'default', maxConcurrentRuns: 'env', defaultPermissionMode: 'file', setupSeen: 'default', dailySpendCapUsd: 'default', evalsPhase2: 'default', openaiToolCallTimeoutMinutes: 'default', telemetry: 'default', telemetryNoticeSeen: 'default' },
       allowedHostLayers: { env: [], file: [], runtime: [] },
     },
   };

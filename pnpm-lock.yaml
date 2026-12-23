@@ -351,6 +351,9 @@ importers:
       '@claudio/shared':
         specifier: workspace:*
         version: link:../shared
+      '@claudio/telemetry':
+        specifier: workspace:*
+        version: link:../telemetry
       '@peculiar/asn1-schema':
         specifier: 3.0.0
         version: 3.0.0(asn1js@4.0.0)
@@ -417,6 +420,10 @@ importers:
   packages/shared: {}
 
   packages/telemetry:
+    dependencies:
+      '@claudio/shared':
+        specifier: workspace:*
+        version: link:../shared
     devDependencies:
       esbuild:
         specifier: ^0.28.2

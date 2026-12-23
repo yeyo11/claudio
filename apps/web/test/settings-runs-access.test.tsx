@@ -32,7 +32,9 @@ const APP: AppSettings = {
   dailySpendCapUsd: null,
   evalsPhase2: false,
   openaiToolCallTimeoutMinutes: 10,
-  sources: { allowedHosts: 'file', maxConcurrentRuns: 'default', defaultPermissionMode: 'default', setupSeen: 'default', dailySpendCapUsd: 'default', evalsPhase2: 'default', openaiToolCallTimeoutMinutes: 'default' },
+  telemetry: 'errors',
+  telemetryNoticeSeen: false,
+  sources: { allowedHosts: 'file', maxConcurrentRuns: 'default', defaultPermissionMode: 'default', setupSeen: 'default', dailySpendCapUsd: 'default', evalsPhase2: 'default', openaiToolCallTimeoutMinutes: 'default', telemetry: 'default', telemetryNoticeSeen: 'default' },
   allowedHostLayers: { env: [], file: ['claudio.example.com'], runtime: [] },
 };
 const AUTH: AuthConfig = { mode: 'token', tokenSet: true, readOnly: false, oidc: null } as unknown as AuthConfig;

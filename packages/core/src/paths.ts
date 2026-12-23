@@ -2,7 +2,8 @@ import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { isIPv4 } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
-import { PERMISSION_MODES, type AppSettingValues, type PermissionMode, type ServerProfile } from '@claudio/shared';
+import { PERMISSION_MODES, type AppSettingValues, type PermissionMode, type ServerProfile, type TelemetryLevel } from '@claudio/shared';
+import { DEFAULT_TELEMETRY_LEVEL, levelFromEnv } from '@claudio/telemetry';
 
 /**
  * What the environment may say about the guard. Read here with everything else the environment
@@ -91,6 +92,10 @@ export interface CoreConfig {
   evalsPhase2: boolean;
   /** How long an OpenAI client's tool call is held, from `CLAUDIO_OPENAI_TOOL_CALL_TIMEOUT_MINUTES` (or the default, 10) */
   openaiToolCallTimeoutMinutes: number;
+  /** `CLAUDIO_TELEMETRY`; see `AppSettingValues.telemetry` */
+  telemetry: TelemetryLevel;
+  /** `CLAUDIO_TELEMETRY_NOTICE_SEEN`, for images that start with the notice acknowledged */
+  telemetryNoticeSeen: boolean;
   /**
    * VAPID `sub` claim of every push the server signs: a `mailto:` or `https:` the push service can
    * complain to. It has to name a real domain — Apple refuses the whole JWT with `403 BadJwtToken`
@@ -403,6 +408,8 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettingValues> = Object.freeze({
   dailySpendCapUsd: null,
   evalsPhase2: false,
   openaiToolCallTimeoutMinutes: 10,
+  telemetry: DEFAULT_TELEMETRY_LEVEL,
+  telemetryNoticeSeen: false,
 });
 
 /** pnpm runs scripts from the package dir; default state dirs belong at the monorepo root instead. */
@@ -429,6 +436,8 @@ export const APP_SETTING_ENV = {
   dailySpendCapUsd: 'CLAUDIO_DAILY_SPEND_CAP_USD',
   evalsPhase2: 'CLAUDIO_EVALS_PHASE2',
   openaiToolCallTimeoutMinutes: 'CLAUDIO_OPENAI_TOOL_CALL_TIMEOUT_MINUTES',
+  telemetry: 'CLAUDIO_TELEMETRY',
+  telemetryNoticeSeen: 'CLAUDIO_TELEMETRY_NOTICE_SEEN',
 } as const satisfies Record<keyof AppSettingValues, string>;
 
 /**
@@ -519,6 +528,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     evalsPhase2: isSet(env.CLAUDIO_EVALS_PHASE2) ? parseSeenSwitch('CLAUDIO_EVALS_PHASE2', env.CLAUDIO_EVALS_PHASE2) : DEFAULT_APP_SETTINGS.evalsPhase2,
     maxConcurrentRuns: concurrentRunsFromEnv(env.CLAUDIO_MAX_CONCURRENT_RUNS),
     openaiToolCallTimeoutMinutes: toolCallTimeoutFromEnv(env.CLAUDIO_OPENAI_TOOL_CALL_TIMEOUT_MINUTES),
+    // Read as the consent resolver reads it, so a value nobody foresaw is a "no" here too
+    telemetry: isSet(env.CLAUDIO_TELEMETRY) ? levelFromEnv(env.CLAUDIO_TELEMETRY.trim()) : DEFAULT_APP_SETTINGS.telemetry,
+    telemetryNoticeSeen: isSet(env.CLAUDIO_TELEMETRY_NOTICE_SEEN) ? parseSeenSwitch('CLAUDIO_TELEMETRY_NOTICE_SEEN', env.CLAUDIO_TELEMETRY_NOTICE_SEEN) : DEFAULT_APP_SETTINGS.telemetryNoticeSeen,
     pushSubject: env.CLAUDIO_PUSH_SUBJECT?.trim() || 'https://github.com/yeyo11/claudio',
     allowedHosts: parseAllowedHosts(env.CLAUDIO_ALLOWED_HOSTS),
     settingsFromEnv: new Set((Object.keys(APP_SETTING_ENV) as (keyof AppSettingValues)[]).filter((key) => isSet(env[APP_SETTING_ENV[key]]) || (key === 'setupSeen' && isSet(env[OLD_SETUP_SEEN_ENV])))),

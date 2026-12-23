@@ -1,14 +1,9 @@
-/**
- * `off` sends nothing; `errors` is error and crash reports, the log lines around them and sampled
- * timings; `all` adds usage counts, which a person turns on themselves (docs/plans/telemetry.md, Q1).
- */
-export const TELEMETRY_LEVELS = ['off', 'errors', 'all'] as const;
-export type TelemetryLevel = (typeof TELEMETRY_LEVELS)[number];
+import { TELEMETRY_LEVELS, type TelemetryForce, type TelemetryLevel } from '@claudio/shared';
+
+export { TELEMETRY_LEVELS };
+export type { TelemetryForce, TelemetryLevel };
 
 export const DEFAULT_TELEMETRY_LEVEL: TelemetryLevel = 'errors';
-
-/** Why a level cannot be changed from the UI */
-export type TelemetryForce = 'do-not-track' | 'ci' | 'env' | 'no-dsn';
 
 export interface TelemetryConsent {
   level: TelemetryLevel;
@@ -58,7 +53,7 @@ export function ciVariable(env: Env): string | undefined {
  * variable was deciding about it, and the one mistake that must not happen is sending against a "no"
  * spelled in a way nobody foresaw.
  */
-function levelFromEnv(value: string): TelemetryLevel {
+export function levelFromEnv(value: string): TelemetryLevel {
   const asked = value.toLowerCase();
   if ((TELEMETRY_LEVELS as readonly string[]).includes(asked)) return asked as TelemetryLevel;
   return ['1', 'true', 'on', 'yes'].includes(asked) ? DEFAULT_TELEMETRY_LEVEL : 'off';

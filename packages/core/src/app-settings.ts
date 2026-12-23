@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PERMISSION_MODES, type AllowedHostLayers, type AppSettings, type AppSettingSource, type AppSettingValues, type PermissionMode } from '@claudio/shared';
+import { PERMISSION_MODES, TELEMETRY_LEVELS, type TelemetryLevel, type AllowedHostLayers, type AppSettings, type AppSettingSource, type AppSettingValues, type PermissionMode } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
 import type { ClaudioEventInput } from './events.ts';
 import { APP_SETTING_ENV, DEFAULT_APP_SETTINGS, hostPatternProblem, MAX_CONCURRENT_RUNS, MAX_DAILY_SPEND_CAP_USD, MAX_OPENAI_TOOL_CALL_TIMEOUT_MINUTES, normalizeSpendCap, normalizeToolCallTimeout, type CoreConfig } from './paths.ts';
@@ -70,6 +70,12 @@ function parseValue(key: keyof AppSettingValues, value: unknown): AppSettingValu
         throw new Error(`defaultPermissionMode must be one of ${PERMISSION_MODES.join(', ')}`);
       }
       return value as PermissionMode;
+    case 'telemetry':
+      if (typeof value !== 'string' || !(TELEMETRY_LEVELS as readonly string[]).includes(value)) throw new Error(`telemetry must be one of ${TELEMETRY_LEVELS.join(', ')}`);
+      return value as TelemetryLevel;
+    case 'telemetryNoticeSeen':
+      if (typeof value !== 'boolean') throw new Error('telemetryNoticeSeen must be true or false');
+      return value;
     case 'setupSeen':
       if (typeof value !== 'boolean') throw new Error('setupSeen must be true or false');
       return value;
@@ -199,7 +205,7 @@ export class AppSettingsStore implements RunDefaults {
   ) {
     this.file = join(config.dataDir, 'app-settings.json');
     this.fromEnv = config.settingsFromEnv;
-    this.env = { allowedHosts: [...config.allowedHosts], maxConcurrentRuns: config.maxConcurrentRuns, defaultPermissionMode: config.defaultPermissionMode, setupSeen: config.setupSeen, dailySpendCapUsd: config.dailySpendCapUsd, evalsPhase2: config.evalsPhase2, openaiToolCallTimeoutMinutes: config.openaiToolCallTimeoutMinutes };
+    this.env = { allowedHosts: [...config.allowedHosts], maxConcurrentRuns: config.maxConcurrentRuns, defaultPermissionMode: config.defaultPermissionMode, setupSeen: config.setupSeen, dailySpendCapUsd: config.dailySpendCapUsd, evalsPhase2: config.evalsPhase2, openaiToolCallTimeoutMinutes: config.openaiToolCallTimeoutMinutes, telemetry: config.telemetry, telemetryNoticeSeen: config.telemetryNoticeSeen };
     if (existsSync(this.file)) {
       try {
         this.stored = sanitize(JSON.parse(readFileSync(this.file, 'utf8')));

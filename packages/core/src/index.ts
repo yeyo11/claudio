@@ -104,6 +104,8 @@ import { AccountStore, DEFAULT_ID, isOut, PluginReconciler, readCache, SignInRec
 import { ProviderRotation, openWaitOf, probeTargets } from './rotation.ts';
 import { continueCutTurns } from './restart-resume.ts';
 import type { ChatWork } from './chat-service.ts';
+import { TelemetryService } from './telemetry-service.ts';
+import { TelemetryStore } from './telemetry-store.ts';
 import { AppSettingsStore } from './app-settings.ts';
 import { createSettingsRegistry, type SettingsRegistry } from './settings-registry.ts';
 import { startGuardSweep } from './guards/files.ts';
@@ -394,6 +396,9 @@ export { decide as decideGuard } from './guards/decide.ts';
 export { DEFAULT_LIMITS as GUARD_DEFAULT_LIMITS, type GuardRulesFile } from './guards/input.ts';
 export { guardsWeakened, projectGuardsWeakened } from './guards/resolve.ts';
 export { AppSettingsStore, RuntimeHosts } from './app-settings.ts';
+export { TelemetryService, type TelemetryServiceDeps } from './telemetry-service.ts';
+export { TelemetryStore, type TelemetryOutboxRow, type UsageCount } from './telemetry-store.ts';
+export type { TelemetryBuild } from './telemetry-build.ts';
 export { SettingsError } from './settings-registry.ts';
 export type { ChatRuntime, RunResult } from './chats.ts';
 export { AccountSwitchRefusal, ChatNotFoundError, ChatRefusal, MemoryRefusal, RunSlotRefusal } from './chats.ts';
@@ -521,6 +526,7 @@ export class Core {
   /** Deletes idle chats in headless (D15); null in a profile that keeps them */
   private retention: ChatRetention | null = null;
   readonly db: Db;
+  readonly telemetry: TelemetryService;
   /** Which chat a stateless OpenAI client's history belongs to (docs/openai-compatible-api.md) */
   readonly openaiConversations: OpenAiConversationStore;
   /** The responses `POST /v1/responses` stored for `previous_response_id` (docs/openai-compatible-api.md, phase 5) */
@@ -901,6 +907,11 @@ export class Core {
         this.forgetSystem();
         this.events.emit(event);
       },
+    });
+    this.telemetry = new TelemetryService({ dataDir: config.dataDir, version: CLAUDIO_VERSION, appSettings: this.appSettings, store: new TelemetryStore(this.db.connection) });
+    // Also for a change made through `PUT /settings/app` or a reset: nothing waiting outlives a "no"
+    this.events.observe((event) => {
+      if (event.type === 'settings.changed') this.telemetry.sync();
     });
     this.dashboardLayouts = new DashboardLayoutStore(config, {
       hasProject: async (id) => (await this.projects()).some((p) => p.id === id),

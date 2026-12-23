@@ -543,6 +543,12 @@ const READ_ONLY_ALLOWED = new Set([
   'PUT /security/auth',
 ]);
 
+/**
+ * Telemetry's intake writes no audit line: a page counting its screens and reporting its errors is
+ * not a change a person made, and would push those out of the log
+ */
+const UNAUDITED = new Set([`POST ${API_PREFIX}/telemetry/usage`, `POST ${API_PREFIX}/telemetry/envelope`]);
+
 /** The OpenAI-compatible surface, which needs a credential in every mode */
 const OPENAI_SURFACE = new RegExp(`^${API_PREFIX}/v1(?:/|$)`);
 
@@ -1019,6 +1025,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     // Another device's reads of what holds the person's work or credentials whole are recorded as writes are
     const deviceRead = isDeviceActor(req.actor) && sensitiveRead(req.method, pathOf(req.url));
     if ((!MUTATING.has(req.method) && !deviceRead) || req.actor === 'webhook') return;
+    // A refused one is still recorded: somebody was turned away
+    if (reply.statusCode < 400 && UNAUDITED.has(`${req.method} ${req.routeOptions.url ?? ''}`)) return;
     const path = pathOf(req.url);
     const anonymous = req.actor === 'anonymous';
     // A refused spelling of a path is a refusal like the others, whatever it looked like

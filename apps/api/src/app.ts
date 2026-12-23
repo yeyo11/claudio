@@ -22,6 +22,7 @@ import { ClientToolRegistry, openAiStubRoutes } from './routes/openai-tools.ts';
 import { configRoutes } from './routes/config.ts';
 import { connectorRoutes } from './routes/connectors.ts';
 import { appSettingsRoutes } from './routes/app-settings.ts';
+import { telemetryRoutes } from './routes/telemetry.ts';
 import { settingsStateRoutes } from './routes/settings-state.ts';
 import { spendRoutes } from './routes/spend.ts';
 import { dashboardLayoutRoutes } from './routes/dashboard-layout.ts';
@@ -270,6 +271,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(configRoutes, { core });
       await api.register(toolPresetRoutes, { core });
       await api.register(appSettingsRoutes, { core });
+      await api.register(telemetryRoutes, { core });
       await api.register(settingsStateRoutes, { core });
       await api.register(spendRoutes, { core });
       await api.register(dashboardLayoutRoutes, { core });

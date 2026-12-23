@@ -21,6 +21,8 @@ export const APP_SETTING_ENV: Record<keyof AppSettingValues, string> = {
   dailySpendCapUsd: 'CLAUDIO_DAILY_SPEND_CAP_USD',
   evalsPhase2: 'CLAUDIO_EVALS_PHASE2',
   openaiToolCallTimeoutMinutes: 'CLAUDIO_OPENAI_TOOL_CALL_TIMEOUT_MINUTES',
+  telemetry: 'CLAUDIO_TELEMETRY',
+  telemetryNoticeSeen: 'CLAUDIO_TELEMETRY_NOTICE_SEEN',
 };
 
 // The server's own bounds; a value outside them is refused with a 400
