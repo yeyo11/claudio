@@ -818,29 +818,43 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A shared git project with every module on has eleven tabs (Arneses came after the ten of #339). The
-   strip scrolls without a scrollbar, so the last ones, Ajustes among them, were cut with nothing to
-   say so. Measured in Spanish with a two-digit count on every tab that has one: the gap closes first,
-   then the icons go (a 1440 px window), then the words step down to the size every other tab strip
-   uses (1280 px). A tab is read by its words and its count */
+/* A shared project with every module on has ten tabs. The strip scrolls without a scrollbar, so the
+   last ones, Ajustes among them, were cut with nothing to say so. The gap closes first (a 1440 px
+   window), then the icons go (1280 px): a tab is read by its words and its count */
 @container project-tabs (max-width: 1240px) {
   .project-tabs .tabs {
     gap: 12px;
   }
 }
 
-@container project-tabs (max-width: 1180px) {
+@container project-tabs (max-width: 1100px) {
   .project-tabs .tab svg {
     display: none;
   }
 }
 
+/* A git one has eleven (Arneses), which need about 100 px more: measured in Spanish with a two-digit
+   count on every tab that has one, 1327 px with icons and the wide gap, 1227 with the narrow one,
+   1007 without icons, 943 in the small size. Each step comes where the one before stops fitting, so
+   a project with fewer tabs keeps its icons and its size */
+@container project-tabs (max-width: 1340px) {
+  .project-tabs .tabs:has(> .tab:nth-child(11)) {
+    gap: 12px;
+  }
+}
+
+@container project-tabs (max-width: 1240px) {
+  .project-tabs .tabs:has(> .tab:nth-child(11)) .tab svg {
+    display: none;
+  }
+}
+
 @container project-tabs (max-width: 1040px) {
-  .project-tabs .tabs {
+  .project-tabs .tabs:has(> .tab:nth-child(11)) {
     gap: 10px;
   }
 
-  .project-tabs .tab {
+  .project-tabs .tabs:has(> .tab:nth-child(11)) .tab {
     font-size: var(--fs-small);
   }
 }

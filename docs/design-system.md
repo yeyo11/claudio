@@ -2748,11 +2748,13 @@ Decided in the channel's design round (C1–C5 in
   sends. It holds the bottom of the screen however few messages there are (the stream takes what is left,
   and its messages end just above), on the stream and on a phone's thread. Under it, "Lo que escribas aquí lo ve todo el proyecto". A viewer or a removed member gets one
   line saying why there is no box.
-- **The project's tabs** (`.project-tabs`): with eleven of them (a shared git project with every module
-  on, Arneses included), the strip closes its gap to 12 px below 1240 px of its own width, drops its icons
-  below 1180 px, and below 1040 px sets its words at `--fs-small`, as every other tab strip, with a 10 px
-  gap, so every tab and its count show in Spanish in a 1440 px window and in a 1280 px one. Nothing hides
-  behind a menu; a narrower desktop window scrolls the strip, and a phone has the tab cells instead.
+- **The project's tabs** (`.project-tabs`): with ten of them (a shared project with every module on), the
+  strip closes its gap to 12 px below 1240 px of its own width and drops its icons below 1100 px. With
+  eleven (a shared git project, Arneses included) each step comes earlier, where the one before stops
+  fitting in Spanish with a two-digit count on every tab: the gap below 1340 px, the icons below 1240 px,
+  and below 1040 px the words at `--fs-small`, as every other tab strip, with a 10 px gap. So every tab
+  and its count show in a desktop window from about 1270 px up (1280, 1440, 1536, 1600…); nothing hides
+  behind a menu, a narrower window scrolls the strip, and a phone has the tab cells instead.
 - **Empty**: `Empty` with the `chats` illustration; a filter with nothing is one muted line.
 - **A phone** (`.ch-phone`): the filter spans the width, 44 px targets, the box at 16 px with "@" and send
   at its sides. On a touch screen (a coarse pointer, whatever the width) there is no hover bar: each
