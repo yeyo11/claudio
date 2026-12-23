@@ -157,6 +157,10 @@ export function HarnessBody({ draft, set, starter }: { draft: Draft; set: (patch
           )}
           {starter.item ? (
             <Item item={starter.item} plan={null} accepted={starter.accepts} onToggle={starter.toggle} starter />
+          ) : starter.stale && !starter.error ? (
+            <div className="wizard-harness-stale" inert aria-busy="true">
+              <Item item={starter.stale} plan={null} accepted={starter.accepts} onToggle={starter.toggle} starter />
+            </div>
           ) : taken ? (
             <p className="field-error" role="alert">{t('wizard.harness.folderTaken')}</p>
           ) : starter.error ? (

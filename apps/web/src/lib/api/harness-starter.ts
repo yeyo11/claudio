@@ -4,7 +4,7 @@
  * harnesses that fit a directory that is not a project yet. The libraries and a harness's detail are
  * the library client's.
  */
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import type { HarnessApplication, HarnessDetail, HarnessSummary, NewFromStarterRequest, NewFromStarterResult, RepositoryHarnesses } from '@claudio/shared';
 import { request, type ReadOptions } from '../../api';
 import { distinctApplications, groupChecks, type AppliedCheck } from '../../pages/home/harness/checks';
@@ -34,6 +34,8 @@ export function useStarterPreview(body: NewFromStarterRequest | null) {
     enabled: body !== null,
     staleTime: Infinity,
     gcTime: 30_000,
+    // The command of the name before this one stays on screen, dimmed, until the new one arrives
+    placeholderData: keepPreviousData,
     retry: false,
     refetchOnWindowFocus: false,
   });

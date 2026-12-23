@@ -91,6 +91,7 @@ const starter = (over: Partial<Starter> = {}): Starter => ({
   active: true,
   path: '/work/tienda',
   item: create,
+  stale: null,
   loading: false,
   error: null,
   accepted: false,

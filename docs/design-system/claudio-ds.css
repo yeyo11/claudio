@@ -3663,6 +3663,19 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
   overflow-wrap: anywhere;
 }
 
+.wizard-harness-param .form-hint.mono {
+  font-size: var(--fs-small);
+}
+
+/* The command of the name before this one stays until the new one is worked out, so the step keeps its height */
+.wizard-harness .x-item {
+  min-height: 176px;
+}
+
+.wizard-harness-stale {
+  opacity: 0.55;
+}
+
 .wizard-harness-checks {
   display: flex;
   flex-direction: column;
@@ -3688,6 +3701,9 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
+  /* Its two lines (what is missing, or that all is answered) wrap in one width, so the line never jumps */
+  width: min(100%, 26rem);
+  text-align: right;
 }
 
 .wizard-starter-note {
@@ -3699,7 +3715,7 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .wizard-harness-slot {
   display: flex;
   align-items: center;
-  min-height: 168px;
+  min-height: 176px;
   padding: 14px 16px;
   border: 1px dashed var(--line-3);
   border-radius: var(--radius-lg);
@@ -3733,6 +3749,7 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
     flex-direction: row-reverse;
     align-items: center;
     justify-content: space-between;
+    width: auto;
     min-width: 0;
     min-height: 44px;
   }

@@ -259,7 +259,8 @@
       "consNoStarter": "Crear proyecto espera a que lo aceptes.",
       "consNoCreate": "Sin él no se puede crear el proyecto desde el arnés.",
       "consYesCreate": "Se ejecuta al pulsar Crear proyecto.",
-      "createTitle": "Ejecutar el starter de {{name}}",
+      "createTitle": "Ejecutar el starter de <m>{{name}}</m>",
+      "createLabel": "Ejecutar el starter de {{name}}",
       "tagNew": "Nuevo",
       "tagChanges": "Cambia"
     },

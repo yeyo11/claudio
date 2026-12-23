@@ -24,7 +24,10 @@ export function useStarter(draft: Draft, wizard: Wizard, workspaceDir: string | 
   const preview = useStarterPreview(body);
   // What is on screen was asked for the path and answers on screen, not for the ones before them
   const settled = heldChoice === draft.harness && heldPath === path;
-  const item: HarnessExecutableItem | null = settled && preview.data?.stage === 'create' ? preview.data.create : null;
+  const shown: HarnessExecutableItem | null = preview.data?.stage === 'create' ? preview.data.create : null;
+  // The one before is only a placeholder: it cannot be accepted, and it is not the command that would run
+  const fresh = settled && !preview.isPlaceholderData;
+  const item = fresh ? shown : null;
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(() => new Set());
   const consented = item !== null && accepted.has(consentKey(item));
   const toggle = (next: HarnessExecutableItem, on: boolean) =>
@@ -39,6 +42,8 @@ export function useStarter(draft: Draft, wizard: Wizard, workspaceDir: string | 
     active,
     path,
     item,
+    /** The previous command, while the one for the new name is worked out */
+    stale: !fresh && active ? shown : null,
     /** The command is being worked out: asked, or waiting out the typing */
     loading: active && path !== null && (!settled || preview.isPending),
     error: settled ? preview.error : null,

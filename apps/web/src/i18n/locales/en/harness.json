@@ -259,7 +259,8 @@
       "consNoStarter": "Create project waits until you accept it.",
       "consNoCreate": "Without it the project cannot be created from the harness.",
       "consYesCreate": "It runs when you press Create project.",
-      "createTitle": "Run the {{name}} starter",
+      "createTitle": "Run the <m>{{name}}</m> starter",
+      "createLabel": "Run the {{name}} starter",
       "tagNew": "New",
       "tagChanges": "Changes"
     },

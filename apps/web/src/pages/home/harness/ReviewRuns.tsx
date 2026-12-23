@@ -135,7 +135,7 @@ export function Item({ item, plan, accepted, onToggle, settled = false, starter 
   const kind = kindOf(item);
   const fileTag = item.kind === 'file' ? plan?.files.find((f) => f.path === subject)?.status : undefined;
   // The starter's command is named by the harness, not by the folder it writes to
-  const title = item.kind === 'create' ? t('review.runs.createTitle', { name: harnessName(item.harness) }) : subject || item.id;
+  const title = subject || item.id;
   return (
     <div className={`x-item${on ? ' on' : ''}`} data-item={item.id}>
       <span className="x-ico" aria-hidden>
@@ -143,7 +143,13 @@ export function Item({ item, plan, accepted, onToggle, settled = false, starter 
       </span>
       <div className="x-main">
         <span className="x-title">
-          <span className={item.kind === 'create' ? 'x-subject' : 'mono x-subject'}>{title}</span>
+          {item.kind === 'create' ? (
+            <span className="x-subject">
+              <Trans t={t} i18nKey="review.runs.createTitle" values={{ name: harnessName(item.harness) }} components={{ m: <span className="mono" /> }} />
+            </span>
+          ) : (
+            <span className="mono x-subject">{title}</span>
+          )}
           <Tag>{t(`review.runs.kind.${kind}`)}</Tag>
           {fileTag && <Tag>{fileTag === 'added' ? t('review.runs.tagNew') : t('review.runs.tagChanges')}</Tag>}
         </span>
@@ -162,7 +168,7 @@ export function Item({ item, plan, accepted, onToggle, settled = false, starter 
       </div>
       {!settled && (
         <div className="x-side">
-          <Switch checked={on} onChange={(value) => onToggle(item, value)} className="x-accept" aria-label={t('review.runs.switch', { title })}>
+          <Switch checked={on} onChange={(value) => onToggle(item, value)} className="x-accept" aria-label={t('review.runs.switch', { title: item.kind === 'create' ? t('review.runs.createLabel', { name: harnessName(item.harness) }) : title })}>
             <span className="st">
               <span className={on ? 'is-off' : ''}>{t('review.runs.off')}</span>
               <span className={on ? '' : 'is-off'}>{t('review.runs.on')}</span>
