@@ -228,6 +228,8 @@ export default async ({ check, peers: { yeyo, ana } }) => {
         const count = tab.querySelector('.count') ?? tab.appendChild(Object.assign(document.createElement('span'), { className: 'count' }));
         count.textContent = '12';
       }
+      // The shot below shows the strip, which a long stream scrolls out of a 1280 px window
+      tabs.scrollIntoView({ block: 'nearest' });
       return { tabs: tabs.querySelectorAll('.tab').length, needs: tabs.scrollWidth, ends: Math.round(tabs.lastElementChild.getBoundingClientRect().right - tabs.getBoundingClientRect().left), has: tabs.clientWidth }`);
     console.log(`project tabs at ${width} px`, JSON.stringify(strip));
     check(strip.needs <= strip.has, `every tab fits at ${width} px in Spanish with every count (${JSON.stringify(strip)})`);

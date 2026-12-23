@@ -818,18 +818,30 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A shared project with every module on has ten tabs. The strip scrolls without a scrollbar, so the
-   last ones, Ajustes among them, were cut with nothing to say so. The gap closes first (a 1440 px
-   window), then the icons go (1280 px): a tab is read by its words and its count */
+/* A shared git project with every module on has eleven tabs (Arneses came after the ten of #339). The
+   strip scrolls without a scrollbar, so the last ones, Ajustes among them, were cut with nothing to
+   say so. Measured in Spanish with a two-digit count on every tab that has one: the gap closes first,
+   then the icons go (a 1440 px window), then the words step down to the size every other tab strip
+   uses (1280 px). A tab is read by its words and its count */
 @container project-tabs (max-width: 1240px) {
   .project-tabs .tabs {
     gap: 12px;
   }
 }
 
-@container project-tabs (max-width: 1100px) {
+@container project-tabs (max-width: 1180px) {
   .project-tabs .tab svg {
     display: none;
+  }
+}
+
+@container project-tabs (max-width: 1040px) {
+  .project-tabs .tabs {
+    gap: 10px;
+  }
+
+  .project-tabs .tab {
+    font-size: var(--fs-small);
   }
 }
 
