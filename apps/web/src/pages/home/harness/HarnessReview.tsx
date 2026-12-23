@@ -14,8 +14,8 @@ import { formatNumber } from '@claudio/ui/lib/format';
 import {
   asReviewStep,
   blockers,
-  consentKey,
   consentsFor,
+  declinedList,
   harnessName,
   harnessTabPath,
   libraryName,
@@ -24,8 +24,11 @@ import {
   planTotals,
   ROOT_TARGET,
   tally,
+  withAnswer,
   withResolution,
+  type ItemAnswer,
   type ReviewRequest,
+  type Tally,
   type ReviewStep,
 } from './model';
 import { ReviewAnswers } from './ReviewAnswers';
@@ -80,12 +83,16 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
   const queryClient = useQueryClient();
   const phone = useOwnPhoneHeader();
   const [resolutions, setResolutions] = useState<HarnessResolution[]>([]);
-  const [accepted, setAccepted] = useState<ReadonlySet<string>>(() => new Set());
+  // One answer per item: accepted at the hash shown, or declined by id (the engine leaves it out, with what only exists for it)
+  const [answers, setAnswers] = useState<{ accepted: ReadonlySet<string>; declined: ReadonlySet<string> }>(() => ({ accepted: new Set(), declined: new Set() }));
+  const { accepted, declined } = answers;
   const [result, setResult] = useState<HarnessOperationResult | null>(null);
   const [stale, setStale] = useState(false);
 
-  const planned = useHarnessPlan(project.id, planRequest(review, resolutions));
+  // A decline is part of the request: the plan is made again without it, so the files, the items and the hash are what will be written
+  const planned = useHarnessPlan(project.id, planRequest(review, resolutions, declined));
   const plan = planned.data;
+  const replanning = planned.isPlaceholderData || planned.isFetching;
   const step = asReviewStep(params.get('step'));
   const file = params.get('file');
   const go = (next: Partial<{ step: ReviewStep; file: string | null }>) => {
@@ -102,7 +109,7 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
   };
 
   const execute = useMutation({
-    mutationFn: (current: HarnessPlan) => harnessApi.execute(project.id, { planHash: current.planHash, consents: consentsFor(current, accepted), resolutions }),
+    mutationFn: (current: HarnessPlan) => harnessApi.execute(project.id, { planHash: current.planHash, consents: consentsFor(current, accepted), resolutions, declined: declinedList(declined) }),
     onSuccess: (done) => {
       setResult(done);
       void queryClient.invalidateQueries({ queryKey: harnessKeys.project(project.id) });
@@ -116,13 +123,8 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
     },
   });
 
-  const toggle = (item: HarnessExecutableItem, on: boolean) =>
-    setAccepted((held) => {
-      const next = new Set(held);
-      if (on) next.add(consentKey(item));
-      else next.delete(consentKey(item));
-      return next;
-    });
+  const answer = (item: HarnessExecutableItem, next: ItemAnswer) => setAnswers((held) => withAnswer(held, item, next));
+  const toggle = (item: HarnessExecutableItem, on: boolean) => answer(item, on ? 'accept' : 'decline');
   const resolve = (resolution: HarnessResolution) => setResolutions((held) => withResolution(held, resolution));
 
   const library = useLibraryOf(review.harness);
@@ -194,13 +196,16 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
             <ReviewFiles plan={plan} current={file} onSelect={(path) => go({ file: path })} phone={phone} onNext={() => go({ step: 2, file: null })} stale={planned.isPlaceholderData} />
           </>
         )}
-        {step === 2 && <ReviewRuns plan={plan} accepted={accepted} onToggle={toggle} onBack={() => go({ step: 1 })} onNext={() => go({ step: 3 })} />}
+        {step === 2 && (
+          <ReviewRuns plan={plan} accepted={accepted} onToggle={toggle} answering={{ declined, onAnswer: answer }} stale={replanning} onBack={() => go({ step: 1 })} onNext={() => go({ step: 3 })} />
+        )}
         {step === 3 && (
           <ReviewConfirm
             plan={plan}
             accepted={accepted}
             blockers={blockers(plan, accepted)}
             creating={execute.isPending}
+            replanning={replanning}
             onBack={() => go({ step: 2 })}
             onCreate={() => {
               setStale(false);
@@ -268,7 +273,7 @@ function ReviewHead({
   libraryText: string | null;
   step: ReviewStep;
   onStep: (step: ReviewStep) => void;
-  tallyText: { asked: number; accepted: number } | null;
+  tallyText: Tally | null;
   back: string;
   phone: boolean;
   name: string;
@@ -283,7 +288,7 @@ function ReviewHead({
     {
       id: 2,
       label: phone ? t('review.steps.runsShort') : t('review.steps.runs'),
-      sub: tallyText && tallyText.asked > 0 ? t('review.steps.accepted', { done: formatNumber(tallyText.accepted), total: formatNumber(tallyText.asked) }) : null,
+      sub: tallyText && tallyText.asked > 0 ? t('review.steps.answered', { done: formatNumber(tallyText.accepted + tallyText.declined), total: formatNumber(tallyText.asked) }) : null,
     },
     { id: 3, label: phone ? t('review.steps.confirmShort') : t('review.steps.confirm'), sub: null },
   ];

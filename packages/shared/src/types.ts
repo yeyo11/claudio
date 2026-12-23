@@ -13621,7 +13621,20 @@ export interface HarnessApplication {
   claims: HarnessClaimStatus[];
   /** Claim ids of executable items whose content changed since they were accepted */
   executableDrift: string[];
+  /**
+   * Executable items the person declined when this was applied or updated, as the lock records
+   * them: never written, so never drift. An update asks again only when one's content changes.
+   */
+  declined: HarnessDeclinedRecord[];
   warnings: string[];
+}
+
+/** One item the lock records as declined */
+export interface HarnessDeclinedRecord {
+  /** The item's id (`file:<path>`, `settings-hook:<file>#<pointer>`, `script:<id>`…) */
+  id: string;
+  /** The declined item this one (a hook's script) was left out with; null when the person declined it */
+  onlyFor: string | null;
 }
 
 export interface HarnessEvidence {
@@ -13709,6 +13722,11 @@ export interface HarnessPlanRequest {
   adopt?: boolean;
   /** `remove`: also delete seeds still as they were written */
   seeds?: boolean;
+  /**
+   * Ids of executable items the person declined: the plan is made again without them and without
+   * what only exists for them, so its files, items and hash are what will be written
+   */
+  declined?: string[];
 }
 
 /** One file the plan writes, with the unified diff `DiffView` draws */
@@ -13802,6 +13820,24 @@ export interface HarnessPlannedScript {
   hash: string;
 }
 
+/**
+ * An executable item the plan leaves out. `declined`: the person declined it in this review.
+ * `declined-earlier`: the lock records it declined with this same content, so it is left out again
+ * without asking (it is asked again when its content changes). `only-for`: it exists only for a
+ * declined item (a hook's script); `with`: what the declined items took with them otherwise (the
+ * hook entry that runs a declined script). `because` names the declined item, when one is known.
+ */
+export interface HarnessDeclinedItem {
+  id: string;
+  kind: string;
+  harness: string;
+  content: string;
+  hash: string;
+  why: string | null;
+  reason: 'declined' | 'declined-earlier' | 'only-for' | 'with';
+  because: string | null;
+}
+
 /** `POST /projects/:id/harnesses/plan`: what the operation would do at `base.commit`, writing nothing */
 export interface HarnessPlan {
   projectId: string;
@@ -13815,7 +13851,10 @@ export interface HarnessPlan {
   ok: boolean;
   steps: HarnessPlanStep[];
   files: HarnessPlanFile[];
+  /** What will be written that runs; a declined item is not among them */
   items: HarnessExecutableItem[];
+  /** What is left out because the person declined it, now or earlier, sorted by id */
+  declined: HarnessDeclinedItem[];
   decisions: HarnessDecision[];
   conflicts: HarnessConflict[];
   outcomes: HarnessOutcome[];
@@ -13840,6 +13879,8 @@ export interface HarnessExecuteRequest {
   consents: HarnessConsent[];
   /** The answers the plan was computed with; others change the plan, and it is refused */
   resolutions?: HarnessResolution[];
+  /** The declined ids the plan was computed with; others change the plan, and it is refused */
+  declined?: string[];
 }
 
 export interface HarnessScriptRun {

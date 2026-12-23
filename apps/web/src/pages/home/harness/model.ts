@@ -4,6 +4,8 @@ import type {
   HarnessApplicationState,
   HarnessClaimStatus,
   HarnessConsent,
+  HarnessDeclinedItem,
+  HarnessDeclinedRecord,
   HarnessExecutableItem,
   HarnessOp,
   HarnessPlan,
@@ -212,7 +214,10 @@ export function parseReview(params: URLSearchParams): ReviewRequest | null {
   return request;
 }
 
-export function planRequest(review: ReviewRequest, resolutions: readonly HarnessResolution[]): HarnessPlanRequest {
+/** The declined ids as a request names them: sorted, so the same answers are the same plan */
+export const declinedList = (declined: ReadonlySet<string>): string[] => [...declined].sort();
+
+export function planRequest(review: ReviewRequest, resolutions: readonly HarnessResolution[], declined: ReadonlySet<string> = new Set()): HarnessPlanRequest {
   return {
     op: review.op,
     harness: review.harness,
@@ -222,6 +227,7 @@ export function planRequest(review: ReviewRequest, resolutions: readonly Harness
     ...(review.seeds ? { seeds: true } : {}),
     ...(review.adopt ? { adopt: true } : {}),
     ...(resolutions.length > 0 ? { resolutions: [...resolutions] } : {}),
+    ...(declined.size > 0 ? { declined: declinedList(declined) } : {}),
   };
 }
 
@@ -261,29 +267,78 @@ export const consentKey = (item: Pick<HarnessExecutableItem, 'id' | 'hash'>): st
 /** The items that wait for an answer: one the lock already holds at this hash is not asked again */
 export const asked = (plan: HarnessPlan): HarnessExecutableItem[] => plan.items.filter((item) => item.needsConsent);
 
+/** What the person declined in this review: the plan was made again without them, so they are in its `declined` list */
+export const declinedByPerson = (plan: HarnessPlan): HarnessDeclinedItem[] => plan.declined.filter((item) => item.reason === 'declined');
+
+/** A declined item as the list of what runs shows it: it was asked, and its answer is "leave out" */
+export const asItem = (item: HarnessDeclinedItem): HarnessExecutableItem => ({ id: item.id, kind: item.kind, harness: item.harness, content: item.content, hash: item.hash, why: item.why, needsConsent: true });
+
 export interface Tally {
+  /** Every item the person answers: those still in the plan that ask, and those they declined */
   asked: number;
   accepted: number;
+  declined: number;
 }
 
 export function tally(plan: HarnessPlan, accepted: ReadonlySet<string>): Tally {
   const list = asked(plan);
-  return { asked: list.length, accepted: list.filter((item) => accepted.has(consentKey(item))).length };
+  const declined = declinedByPerson(plan).length;
+  return { asked: list.length + declined, accepted: list.filter((item) => accepted.has(consentKey(item))).length, declined };
 }
 
-/** Items that need an accept and have not got one */
+/** Items that ask and have no answer: neither accepted nor declined (a declined one is no longer in the plan's items) */
 export const notAccepted = (plan: HarnessPlan, accepted: ReadonlySet<string>): HarnessExecutableItem[] => asked(plan).filter((item) => !accepted.has(consentKey(item)));
 
+export type ItemAnswer = 'accept' | 'decline';
+
+/** The person's answer for one item, or null: silence is never consent, and never a decline either */
+export function answerOf(item: Pick<HarnessExecutableItem, 'id' | 'hash'>, accepted: ReadonlySet<string>, declined: ReadonlySet<string>): ItemAnswer | null {
+  if (declined.has(item.id)) return 'decline';
+  return accepted.has(consentKey(item)) ? 'accept' : null;
+}
+
+/** One answer per item: accepting takes it out of the declined, declining drops its accept */
+export function withAnswer(
+  held: { accepted: ReadonlySet<string>; declined: ReadonlySet<string> },
+  item: Pick<HarnessExecutableItem, 'id' | 'hash'>,
+  answer: ItemAnswer,
+): { accepted: ReadonlySet<string>; declined: ReadonlySet<string> } {
+  const accepted = new Set(held.accepted);
+  const declined = new Set(held.declined);
+  for (const key of accepted) if (key.startsWith(`${item.id}@`)) accepted.delete(key);
+  if (answer === 'accept') {
+    declined.delete(item.id);
+    accepted.add(consentKey(item));
+  } else declined.add(item.id);
+  return { accepted, declined };
+}
+
+/** What one declined item takes out of the branch: itself and what only exists for it */
+export interface LeftOut {
+  /** Null for what the declines took together, tied to no one of them */
+  item: HarnessDeclinedItem | null;
+  with: HarnessDeclinedItem[];
+}
+
 /**
- * The engine at the pinned commit cannot write a plan without an item the person refused: it
- * stops the whole operation (409 `consent-missing`, docs/harnesses.md "Departures from the plan"). So
- * Create branch waits until every item that asks has been accepted. When the engine can leave
- * a refused item out, this goes and the step 3 aside lists what stays out.
+ * Step 3's "left out", one entry per declined item (declined now or earlier) with what goes with it:
+ * the script only a declined hook runs, the hook entry that runs a declined script.
  */
-export const REFUSED_ITEM_STOPS_THE_OPERATION = true;
+export function leftOut(plan: HarnessPlan): LeftOut[] {
+  const heads = plan.declined.filter((item) => item.reason === 'declined' || item.reason === 'declined-earlier');
+  const ids = new Set(heads.map((item) => item.id));
+  const followers = plan.declined.filter((item) => item.reason === 'only-for' || item.reason === 'with');
+  const out: LeftOut[] = heads.map((item) => ({ item, with: followers.filter((f) => f.because === item.id) }));
+  const loose = followers.filter((f) => f.because === null || !ids.has(f.because));
+  if (loose.length > 0) out.push({ item: null, with: loose });
+  return out;
+}
+
+/** How many things stay out of the branch, each item once */
+export const leftOutCount = (plan: HarnessPlan): number => plan.declined.length;
 
 export interface Blocker {
-  kind: 'conflicts' | 'steps' | 'not-accepted';
+  kind: 'conflicts' | 'steps' | 'not-answered';
   count: number;
 }
 
@@ -293,8 +348,18 @@ export function blockers(plan: HarnessPlan, accepted: ReadonlySet<string>): Bloc
   if (plan.conflicts.length > 0) out.push({ kind: 'conflicts', count: plan.conflicts.length });
   const stopped = plan.steps.filter((s) => s.stop !== null).length;
   if (stopped > 0) out.push({ kind: 'steps', count: stopped });
+  // Silence is never consent: an item with no answer stops the branch, as the engine would
   const waiting = notAccepted(plan, accepted).length;
-  if (REFUSED_ITEM_STOPS_THE_OPERATION && waiting > 0) out.push({ kind: 'not-accepted', count: waiting });
+  if (waiting > 0) out.push({ kind: 'not-answered', count: waiting });
+  return out;
+}
+
+/** The lock's declined items of an application, the ones the person declined first and what went with each beside it */
+export function declinedRecords(app: HarnessApplication): { record: HarnessDeclinedRecord; with: HarnessDeclinedRecord[] }[] {
+  const heads = app.declined.filter((d) => d.onlyFor === null);
+  const out = heads.map((record) => ({ record, with: app.declined.filter((d) => d.onlyFor === record.id) }));
+  const ids = new Set(heads.map((d) => d.id));
+  for (const record of app.declined) if (record.onlyFor !== null && !ids.has(record.onlyFor)) out.push({ record, with: [] });
   return out;
 }
 

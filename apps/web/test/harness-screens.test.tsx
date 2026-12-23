@@ -2,7 +2,7 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { HarnessApplication, HarnessExecutableItem, HarnessPlan, Project, ProjectHarnesses } from '@claudio/shared';
+import type { HarnessApplication, HarnessDeclinedItem, HarnessExecutableItem, HarnessPlan, Project, ProjectHarnesses } from '@claudio/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -37,6 +37,7 @@ const app = (over: Partial<HarnessApplication> = {}): HarnessApplication => ({
   revoked: null,
   claims: [{ claim: 'file:AGENTS.md', kind: 'section', path: 'AGENTS.md', state: 'ok', executable: false }],
   executableDrift: [],
+  declined: [],
   warnings: [],
   ...over,
 });
@@ -182,6 +183,7 @@ const plan = (over: Partial<HarnessPlan> = {}): HarnessPlan => ({
     { path: 'harnessed.lock.json', status: 'modified', mode: null, harness: null, diff: '@@ -1 +1 @@\n-{}\n+{"a":1}\n', additions: 1, deletions: 1, binary: false, executable: false },
   ],
   items: [hook, flow, dep],
+  declined: [],
   decisions: [],
   conflicts: [],
   outcomes: [],
@@ -234,14 +236,16 @@ test('Create branch is the one primary action, and it is off while anything is u
   const p = plan();
   const blocked = await render(<ReviewConfirm plan={p} accepted={new Set()} blockers={blockers(p, new Set())} creating={false} onBack={noop} onCreate={noop} />);
   assert.match(blocked, /<button [^>]*class="btn btn-primary btn-tall"[^>]*disabled=""/);
-  assert.match(blocked, /Accept the 3 items that run, in step 2\./);
+  assert.match(blocked, /Answer the 3 items that run, in step 2: accept or leave out each one\./);
   assert.match(blocked, /harnessed\/update-tanstack-start-e41b2a0/);
   assert.match(blocked, /chore\(harness\): update tanstack-start to 1\.5\.0 in apps\/web/);
-  assert.match(blocked, /Still to accept \(3\)/);
+  assert.match(blocked, /Still to answer \(3\)/);
+  assert.match(blocked, /Left out \(0\)/);
+  assert.match(blocked, /Nothing: you left nothing out\./);
   const all = new Set([hook, flow, dep].map(consentKey));
   const ready = await render(<ReviewConfirm plan={p} accepted={all} blockers={blockers(p, all)} creating={false} onBack={noop} onCreate={noop} />);
   assert.doesNotMatch(ready, /class="btn btn-primary btn-tall"[^>]*disabled/);
-  assert.match(ready, /Nothing: you accepted every one, one by one\./);
+  assert.match(ready, /Nothing: you answered every one, one by one\./);
   assert.equal([...ready.matchAll(/btn-primary/g)].length, 1);
 });
 
@@ -287,4 +291,89 @@ test('on a phone step 1 is the list of files alone until one is opened', async (
   const file = await render(<ReviewFiles plan={plan()} current="AGENTS.md" onSelect={noop} phone onNext={noop} stale={false} />);
   assert.match(file, /changes-diff-box/);
   assert.doesNotMatch(file, /changes-map/);
+});
+
+const declinedItem = (from: HarnessExecutableItem, reason: HarnessDeclinedItem['reason'], because: string | null = null): HarnessDeclinedItem => ({
+  id: from.id,
+  kind: from.kind,
+  harness: from.harness,
+  content: from.content,
+  hash: from.hash,
+  why: from.why,
+  reason,
+  because,
+});
+
+const stop = item('settings-hook:apps/web/.claude/settings.json#/hooks/Stop', 'settings-hook', { content: '[{"hooks":[{"command":"apps/web/.claude/hooks/typecheck.sh"}]}]' });
+const answering = (declined: ReadonlySet<string> = new Set()) => ({ declined, onAnswer: noop });
+
+test('in a project\'s review each item is answered accept or leave out, with neither given beforehand', async () => {
+  const html = await render(<ReviewRuns plan={plan()} accepted={new Set()} onToggle={noop} answering={answering()} onBack={noop} onNext={noop} />);
+  assert.doesNotMatch(html, /role="switch"/);
+  assert.equal([...html.matchAll(/aria-pressed="false"/g)].length, 6, 'two answers per item, none pressed');
+  assert.equal([...html.matchAll(/>Leave out</g)].length, 3);
+  assert.match(html, /Answered 0 of 3/);
+  assert.match(html, /The branch waits for your answer\./);
+  assert.match(html, /What you leave out is not written/);
+});
+
+test('a declined item stays in its place, answered, with what leaves with it; the plan made without it holds the rest', async () => {
+  // The hook was declined: the plan was made again without it and without the script only it runs
+  const p = plan({ items: [flow, dep], declined: [declinedItem(hook, 'only-for', stop.id), declinedItem(stop, 'declined')] });
+  const html = await render(<ReviewRuns plan={p} accepted={new Set([consentKey(flow)])} onToggle={noop} answering={answering(new Set([stop.id]))} onBack={noop} onNext={noop} />);
+  assert.match(html, /Answered 2 of 3/);
+  assert.match(html, /<div class="x-item is-declined" data-item="settings-hook:apps\/web\/\.claude\/settings\.json#\/hooks\/Stop" data-answer="decline"/);
+  assert.match(html, /aria-pressed="true"[^>]*>Leave out</);
+  assert.match(html, /Left out: not written, and the rest goes ahead\./);
+  assert.match(html, /Leaves with it:.*apps\/web\/\.claude\/hooks\/typecheck\.sh/s);
+  assert.equal([...html.matchAll(/class="x-item[^"]*" data-item=/g)].length, 3, 'the script that left with the hook is not asked on its own');
+});
+
+test('an item left out earlier at the same text stays out without a question', async () => {
+  const p = plan({ items: [flow], declined: [declinedItem(dep, 'declined-earlier')] });
+  const html = await render(<ReviewRuns plan={p} accepted={new Set()} onToggle={noop} answering={answering()} onBack={noop} onNext={noop} />);
+  assert.match(html, /Left out before, unchanged/);
+  assert.match(html, /Stays out, as you chose\./);
+  assert.equal([...html.matchAll(/aria-pressed=/g)].length, 2, 'only the item still in the plan asks');
+});
+
+test('step 3 says what each declined item leaves out, and the branch can be made with the rest', async () => {
+  const p = plan({ items: [flow, dep], declined: [declinedItem(hook, 'only-for', stop.id), declinedItem(stop, 'declined')] });
+  const all = new Set([flow, dep].map(consentKey));
+  const html = await render(<ReviewConfirm plan={p} accepted={all} blockers={blockers(p, all)} creating={false} onBack={noop} onCreate={noop} />);
+  assert.doesNotMatch(html, /class="btn btn-primary btn-tall"[^>]*disabled/, 'a decline is an answer: nothing waits');
+  assert.match(html, /Left out \(2\)/);
+  assert.match(html, /2 items left out/);
+  assert.match(html, /apps\/web\/\.claude\/settings\.json#\/hooks\/Stop<\/span><span class="muted"> · takes with it:<\/span><ul class="h-list"><li class="mono">apps\/web\/\.claude\/hooks\/typecheck\.sh<\/li>/);
+  // While the plan is made again with a new answer, the one on screen is not the one that would be written
+  const busy = await render(<ReviewConfirm plan={p} accepted={all} blockers={blockers(p, all)} creating={false} replanning onBack={noop} onCreate={noop} />);
+  assert.match(busy, /<button [^>]*class="btn btn-primary btn-tall"[^>]*disabled=""/);
+  assert.match(busy, /Planning again with your answers/);
+});
+
+test('the tab shows what the person left out as declined, never as local changes', async () => {
+  const declinedApp = app({
+    harness: 'public/guard',
+    target: '.',
+    part: 'root',
+    // Opened, as a row with an update is, so its detail is drawn
+    state: 'update-available',
+    updateAvailable: true,
+    latest: '1.5.0',
+    declined: [
+      { id: 'file:.claude/hooks/harnessed/guard/check.sh', onlyFor: 'settings-hook:.claude/settings.json#/hooks/Stop' },
+      { id: 'settings-hook:.claude/settings.json#/hooks/Stop', onlyFor: null },
+    ],
+  });
+  const html = await tab('en', { ...overview, applications: [declinedApp], targets: [{ target: '.', name: 'shop', parts: ['root'], workspaces: [], facts: [], recommendations: [] }] });
+  assert.match(html, /2 items left out/);
+  assert.doesNotMatch(html, /Local changes/);
+  assert.match(html, /What you left out/);
+  assert.match(html, /Never written, so it is not a local change/);
+  assert.match(html, /\.claude\/settings\.json#\/hooks\/Stop<\/span><span class="h-faint">you left it out<\/span>/);
+  assert.match(html, /\.claude\/hooks\/harnessed\/guard\/check\.sh<\/span><span class="h-faint">goes with it<\/span>/);
+  await i18n.changeLanguage('es');
+  const es = await tab('es', { ...overview, applications: [declinedApp], targets: [{ target: '.', name: 'shop', parts: ['root'], workspaces: [], facts: [], recommendations: [] }] });
+  assert.match(es, /2 cosas dejadas fuera/);
+  assert.match(es, /Lo que dejaste fuera/);
 });

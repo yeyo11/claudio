@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessExecutableItem } from '@claudio/shared';
 import { Db } from '../src/db.ts';
-import { HarnessEngineRefusal, type EnginePlan, type EngineWriteInput, type HarnessEngine } from '../src/harnesses/engine.ts';
+import { HarnessEngineRefusal, type EngineOperationInput, type EnginePlan, type EngineWriteInput, type HarnessEngine } from '../src/harnesses/engine.ts';
 import { HarnessError } from '../src/harnesses/errors.ts';
 import { harnessedEngine, importHarnessed } from '../src/harnesses/harnessed.ts';
 import { DEFAULT_LIBRARIES, HARNESS_LIBRARIES_FILE } from '../src/harnesses/libraries.ts';
-import { HarnessService } from '../src/harnesses/service.ts';
+import { HarnessService, leftOutWith } from '../src/harnesses/service.ts';
 import { tempConfig } from './helpers.ts';
 
 // The harness service over a fake engine and a scratch repository (docs/harnesses.md): the
@@ -33,18 +34,23 @@ const HOOK: HarnessExecutableItem = {
 class FakeEngine implements HarnessEngine {
   hash = 'sha256:plan-1';
   writes: EngineWriteInput[] = [];
+  plans: EngineOperationInput[] = [];
   inspected: string[] = [];
 
-  private planned(): EnginePlan {
+  /** Planned without the hook when it is declined, to another hash, as the engine does */
+  private planned(declined: readonly string[] = []): EnginePlan {
     const text = (s: string) => ({ content: new TextEncoder().encode(s), executable: false });
+    const out = declined.includes(HOOK.id);
+    const { needsConsent: _asked, ...hook } = HOOK;
     return {
       op: 'apply',
       subject: 'apply public/demo 1.0.0',
       slug: 'apply-demo',
       ok: true,
-      planHash: this.hash,
+      planHash: out ? `${this.hash}-without-hook` : this.hash,
       steps: [{ action: 'apply', harness: 'public/demo', part: 'root', target: '.', from: null, to: '1.0.0', stop: null, warnings: [] }],
-      items: [HOOK],
+      items: out ? [] : [HOOK],
+      declined: out ? [{ ...hook, reason: 'declined', because: null }] : [],
       decisions: [],
       conflicts: [],
       outcomes: [{ harness: 'public/demo', claim: 'section:AGENTS.md#public/demo#instructions', mode: 'section', path: 'AGENTS.md', kind: 'created', detail: 'created', attention: false }],
@@ -53,7 +59,7 @@ class FakeEngine implements HarnessEngine {
       changes: [
         { path: 'AGENTS.md', after: text('# Demo\nRun the checks.\n') },
         { path: 'README.md', before: text('# Repo\n'), after: text('# Repo\n\nHarnessed.\n') },
-        { path: '.claude/hooks/harnessed/demo/check.sh', after: { content: new TextEncoder().encode(HOOK.content), executable: true } },
+        ...(out ? [] : [{ path: '.claude/hooks/harnessed/demo/check.sh', after: { content: new TextEncoder().encode(HOOK.content), executable: true } }]),
       ],
     };
   }
@@ -71,12 +77,13 @@ class FakeEngine implements HarnessEngine {
   async overview() {
     return { lock: false, packageManager: null, applications: [], targets: [], errors: [] };
   }
-  async plan() {
-    return this.planned();
+  async plan(input: EngineOperationInput) {
+    this.plans.push(input);
+    return this.planned(input.declined);
   }
   async write(input: EngineWriteInput) {
     this.writes.push(input);
-    const plan = this.planned();
+    const plan = this.planned(input.declined);
     if (plan.planHash !== input.planHash) throw new HarnessEngineRefusal('plan-changed', 'The plan changed since it was shown: review it again');
     for (const change of plan.changes) {
       if (!change.after) continue;
@@ -229,6 +236,53 @@ test('an executable item refused, or accepted at another hash, writes nothing, a
   assert.ok(rows.every((r) => !r.accepted));
 });
 
+test('a declined item is planned out and written out: the rest goes on the branch, and the decline is recorded as not accepted', async (t) => {
+  const { service, engine, repo } = rig(t);
+  const plan = await service.plan('p1', { op: 'apply', harness: 'public/demo', declined: [HOOK.id, HOOK.id] });
+  assert.deepEqual(engine.plans[0]?.declined, [HOOK.id], 'each id once');
+  assert.deepEqual(plan.items, []);
+  assert.deepEqual(plan.declined.map((d) => [d.id, d.reason]), [[HOOK.id, 'declined']]);
+  assert.equal(plan.files.some((f) => f.path.endsWith('check.sh')), false, 'the declined script is not among the files');
+  assert.equal(plan.planHash, 'sha256:plan-1-without-hook');
+
+  // The declines are part of the plan: others make another one, and an item cannot be both answers
+  await assert.rejects(service.execute('p1', { planHash: plan.planHash, consents: [], declined: [] }, 'local'), (err: unknown) => err instanceof HarnessError && err.reason === 'plan-changed');
+  await assert.rejects(service.execute('p1', { planHash: plan.planHash, consents: accept(), declined: [HOOK.id] }, 'local'), (err: unknown) => err instanceof HarnessError && err.reason === 'invalid' && err.message.includes(HOOK.id));
+  assert.equal(engine.writes.length, 0);
+
+  const result = await service.execute('p1', { planHash: plan.planHash, consents: [], declined: [HOOK.id] }, 'token:owner');
+  assert.equal(result.written, true);
+  assert.deepEqual(engine.writes.at(-1)?.declined, [HOOK.id]);
+  assert.match(git(repo, 'show', `${result.branch}:AGENTS.md`), /Run the checks/);
+  assert.equal(git(repo, 'ls-tree', '-r', '--name-only', `${result.branch}`).includes('check.sh'), false);
+  const rows = service.consents.list('p1');
+  assert.deepEqual(rows.map((r) => [r.itemId, r.accepted]), [[HOOK.id, false]]);
+});
+
+test('an item neither accepted nor declined still stops the operation: silence is never consent', async (t) => {
+  const { service, engine } = rig(t);
+  const plan = await service.plan('p1', { op: 'apply', harness: 'public/demo' });
+  await assert.rejects(service.execute('p1', { planHash: plan.planHash, consents: [], declined: [] }, 'local'), (err: unknown) => err instanceof HarnessError && err.reason === 'consent-missing');
+  assert.equal(engine.writes.length, 0);
+});
+
+test('what a declined script takes with it is named for it: the hook entry that runs it', () => {
+  const item = (id: string, content: string): HarnessExecutableItem => ({ id, kind: id.slice(0, id.indexOf(':')), harness: 'public/demo', content, hash: `sha256:${id}`, why: null, needsConsent: true });
+  const script = item('file:.claude/hooks/harnessed/demo/check.sh', '#!/bin/sh\n');
+  const stop = item('settings-hook:.claude/settings.json#/hooks/Stop', '[{"hooks":[{"command":"\\"$CLAUDE_PROJECT_DIR\\"/.claude/hooks/harnessed/demo/check.sh"}]}]');
+  const lint = item('package-script:package.json#/scripts/lint', '"biome check"');
+  const base = { op: 'apply' as const, subject: 's', slug: 's', ok: true, planHash: 'h', steps: [], decisions: [], conflicts: [], outcomes: [], scripts: [], warnings: [], changes: [] };
+  const full: EnginePlan = { ...base, items: [script, stop, lint], declined: [] };
+  const { needsConsent: _asked, ...declined } = script;
+  const without: EnginePlan = { ...base, items: [lint], declined: [{ ...declined, reason: 'declined', because: null }] };
+  assert.deepEqual(leftOutWith(full, without).map((d) => [d.id, d.reason, d.because]), [[stop.id, 'with', script.id]]);
+  // Two declined items and an entry that names neither: left out with them, for no one of them
+  const other = { ...declined, id: 'file:Makefile', reason: 'declined' as const, because: null };
+  const unnamed = { ...stop, content: '[]' };
+  assert.deepEqual(leftOutWith({ ...full, items: [script, unnamed, lint] }, { ...without, declined: [...without.declined, other] }).map((d) => [d.id, d.because]), [[stop.id, null]]);
+  assert.deepEqual(leftOutWith(full, full), []);
+});
+
 test('a project that is no git repository has no harnesses, and a plan for it is refused', async (t) => {
   const { service, config, db } = rig(t);
   const plain = join(config.workspaceDir, 'plain');
@@ -289,7 +343,7 @@ test('the real engine loads, and the adapter reads a workspace and refuses an un
   assert.deepEqual(read.targets.map((target) => target.target), ['.', 'apps/web']);
   assert.deepEqual(read.applications, []);
 
-  await assert.rejects(engine.plan({ dir: repo, libraries: [], request: { op: 'apply', harness: 'public/demo' }, resolutions: [] }), (err: unknown) => err instanceof HarnessEngineRefusal && err.reason === 'refused' && /namespace "public"/.test(err.message));
+  await assert.rejects(engine.plan({ dir: repo, libraries: [], request: { op: 'apply', harness: 'public/demo' }, resolutions: [], declined: [] }), (err: unknown) => err instanceof HarnessEngineRefusal && err.reason === 'refused' && /namespace "public"/.test(err.message));
 });
 
 test('detecting a directory that is no project reads what a project reads, and a path that is no repository is git:false rather than a fault', async (t) => {
@@ -313,4 +367,87 @@ test('detecting a directory refuses a missing or relative path as invalid, and n
   await service.detectPath(repo);
   assert.equal(engine.writes.length, 0);
   assert.equal(git(repo, 'branch', '--list', 'harnessed/*'), '');
+});
+
+/**
+ * A library of one harness, `t/guard`: a guide it owns and a hook that runs before a turn ends (a
+ * script and its settings entry, two items), indexed by the engine's own command line as a library
+ * without CI is
+ */
+function guardLibrary(dir: string): void {
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  const base = 'harnesses/guard';
+  put('CODEOWNERS', '/harnesses/guard/ @t\n');
+  put(`${base}/harness.json`, JSON.stringify({
+    schema: 1,
+    id: 't/guard',
+    version: '1.0.0',
+    summary: 'A guide and a hook',
+    stacks: ['t'],
+    engines: { harnessed: '>=0.0.0' },
+    detect: [{ file: 'README.md' }],
+    scope: 'root',
+    files: { root: [{ path: 'docs/GUARD.md', mode: 'owned' }] },
+    intent: { root: { hooks: [{ event: 'before-stop', script: 'intent/hooks/check.sh', blocking: true }] } },
+  }));
+  put(`${base}/permissions.json`, JSON.stringify({ hooks: [{ event: 'before-stop', script: 'intent/hooks/check.sh', why: 'Stop the turn while the guide is missing' }] }));
+  put(`${base}/README.md`, '# guard\n');
+  put(`${base}/files/root/docs/GUARD.md`, '# Guard\n');
+  put(`${base}/intent/hooks/check.sh`, '#!/bin/sh\ntest -f docs/GUARD.md\n');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'guard 1.0.0');
+  git(dir, 'tag', 'guard@1.0.0');
+  const bin = join(dirname(createRequire(import.meta.url).resolve('@yeyo11/harnessed/package.json')), 'dist/cli/index.js');
+  execFileSync(process.execPath, [bin, 'library', 'index', dir, '--namespace', 't', '--name', 'Test library'], { stdio: 'pipe' });
+  git(dir, 'add', 'index.json');
+  git(dir, 'commit', '-q', '-m', 'index');
+}
+
+test('with the real engine, a declined hook leaves its script out, the rest is applied, and the lock and the tab call it declined, not drift', async (t) => {
+  const { service, repo, config } = rig(t);
+  const mod = await importHarnessed();
+  service.useEngine(harnessedEngine(mod, { cacheDir: join(config.dataDir, 'harnessed', 'cache') }));
+  const library = join(config.dataDir, 'library');
+  guardLibrary(library);
+  await service.replaceLibraries({ libraries: [{ url: library, waitDays: 0 }] });
+  const request = { op: 'apply', harness: 't/guard', version: '1.0.0' };
+
+  const whole = await service.plan('p1', request);
+  const script = whole.items.find((i) => i.id.startsWith('file:'))?.id ?? '';
+  const hook = whole.items.find((i) => i.id.startsWith('settings-hook:'))?.id ?? '';
+  assert.match(script, /^file:\.claude\/hooks\/harnessed\/t\/guard\/.*check\.sh$/);
+  assert.match(hook, /^settings-hook:\.claude\/settings\.json#\/hooks\/Stop/);
+  assert.deepEqual(whole.declined, []);
+
+  // Declining the hook takes the script that only it runs
+  const noHook = await service.plan('p1', { ...request, declined: [hook] });
+  assert.deepEqual(noHook.items, []);
+  assert.deepEqual(noHook.declined.map((d) => [d.id, d.reason, d.because]), [[script, 'only-for', hook], [hook, 'declined', null]].sort((a, b) => ((a[0] ?? '') < (b[0] ?? '') ? -1 : 1)));
+  assert.notEqual(noHook.planHash, whole.planHash);
+  const paths = noHook.files.map((f) => f.path);
+  assert.ok(paths.includes('docs/GUARD.md') && paths.includes('harnessed.lock.json'), paths.join());
+  assert.ok(!paths.some((p) => p.endsWith('check.sh') || p === '.claude/settings.json'), paths.join());
+
+  // Declining the script takes the hook entry that runs it, which the engine leaves unnamed
+  const noScript = await service.plan('p1', { ...request, declined: [script] });
+  assert.deepEqual(noScript.declined.map((d) => [d.id, d.reason, d.because]), [[script, 'declined', null], [hook, 'with', script]].sort((a, b) => ((a[0] ?? '') < (b[0] ?? '') ? -1 : 1)));
+
+  const done = await service.execute('p1', { planHash: noHook.planHash, consents: [], declined: [hook] }, 'local');
+  assert.equal(done.written, true);
+  const files = git(repo, 'ls-tree', '-r', '--name-only', `${done.branch}`).split('\n');
+  assert.ok(files.includes('docs/GUARD.md') && !files.some((f) => f.endsWith('check.sh')) && !files.includes('.claude/settings.json'), files.join());
+  const lock = JSON.parse(git(repo, 'show', `${done.branch}:harnessed.lock.json`)) as { applications: { declined?: { id: string; onlyFor?: string }[] }[] };
+  assert.deepEqual(lock.applications[0]?.declined?.map((d) => [d.id, d.onlyFor ?? null]), [[script, hook], [hook, null]].sort((a, b) => ((a[0] ?? '') < (b[0] ?? '') ? -1 : 1)));
+
+  git(repo, 'merge', '--ff-only', '-q', `${done.branch}`);
+  const read = await service.project('p1');
+  const app = read.applications[0];
+  assert.equal(app?.state, 'up-to-date');
+  assert.deepEqual(app?.executableDrift, []);
+  assert.ok(app?.claims.every((c) => c.state === 'ok'), JSON.stringify(app?.claims));
+  assert.deepEqual(app?.declined, [{ id: script, onlyFor: hook }, { id: hook, onlyFor: null }].sort((a, b) => (a.id < b.id ? -1 : 1)));
 });

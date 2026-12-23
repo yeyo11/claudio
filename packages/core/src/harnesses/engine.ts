@@ -2,6 +2,7 @@ import type {
   HarnessCatalog,
   HarnessConflict,
   HarnessDecision,
+  HarnessDeclinedItem,
   HarnessDetail,
   HarnessExecutableItem,
   HarnessOp,
@@ -58,6 +59,8 @@ export interface EnginePlan {
   planHash: string;
   steps: HarnessPlanStep[];
   items: HarnessExecutableItem[];
+  /** What the declined ids left out; `with` is never the engine's, the service adds it */
+  declined: HarnessDeclinedItem[];
   decisions: HarnessDecision[];
   conflicts: HarnessConflict[];
   outcomes: HarnessOutcome[];
@@ -83,6 +86,8 @@ export interface EngineOperationInput {
   libraries: readonly EngineLibrary[];
   request: EngineRequest;
   resolutions: readonly HarnessResolution[];
+  /** Ids of the executable items the person declined: left out, with what only exists for them */
+  declined: readonly string[];
 }
 
 export interface EngineWriteInput extends EngineOperationInput {

@@ -2,7 +2,8 @@
 // finds it in the library, applies it to a project through the review, accepts what runs one item
 // at a time, and gets a branch while the checkout they work in stays as it was. Then a new version
 // merges with a line the team edited itself, and one that collides with the team's edit writes
-// nothing until the conflict has an answer.
+// nothing until the conflict has an answer. Last, in a second repository, the person leaves the hook
+// out: its script goes with it, the rest is applied, and the tab calls it declined, not a change.
 //
 // The library is a real git repository built in a scratch directory (e2e/harness-library/library.mjs)
 // and fetched by the engine from its path, so nothing here reaches a network. Its wait is 0 days,
@@ -37,10 +38,13 @@ export default async ({ page, api, check, dirs }) => {
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'init');
   let projectId = null;
+  const declinedRepo = join(dirs.workspaceDir, 'e2e-harness-outlet');
+  mkdirSync(declinedRepo, { recursive: true });
+  let declinedId = null;
 
   /** The review of an operation, opened from the tab's own link, up to the page with its steps */
-  const openReview = async (linkText) => {
-    await page.goto(tab(projectId), 1200);
+  const openReview = async (linkText, id = projectId) => {
+    await page.goto(tab(id), 1200);
     await page.click('main .h-app a, main .h-rec a', linkText, 600);
     await page.waitFor(`return !!document.querySelector('.harness-review .h-steps') && !!document.querySelector('.harness-review .h-review-body')`, { label: 'the review' });
   };
@@ -51,11 +55,13 @@ export default async ({ page, api, check, dirs }) => {
   /** Waits for the plan the review shows: its steps count the files once the engine has answered */
   const planned = () => page.waitFor(`return !document.querySelector('.harness-review .h-review-state') && /\\d+ files?/.test(document.querySelector('.harness-review .h-step')?.textContent ?? '')`, { label: 'the plan is drawn' });
   const create = () => page.eval(`const b=document.querySelector('.harness-review .h-confirm-actions .btn-primary');return !!b && !b.disabled`);
+  /** Each item's answers: Accept first, Leave out second, neither pressed until the person presses one */
+  const answerGroups = `.harness-review .x-item .h-choices`;
   const accept = async () => {
     await toStep(2, 'the step of what runs');
-    const asked = await page.eval(`return document.querySelectorAll('.harness-review .x-item [role=switch]').length`);
+    const asked = await page.eval(`return document.querySelectorAll('${answerGroups}').length`);
     for (let i = 0; i < asked; i += 1) {
-      await page.eval(`const s=document.querySelectorAll('.harness-review .x-item [role=switch]')[${i}];if(s.getAttribute('aria-checked')!=='true')s.click()`);
+      await page.eval(`const b=document.querySelectorAll('${answerGroups}')[${i}].querySelector('button');if(b.getAttribute('aria-pressed')!=='true')b.click()`);
       await page.waitFor(`return document.querySelectorAll('.harness-review .x-item.on').length >= ${i + 1}`, { label: `item ${i + 1} accepted` });
     }
     return asked;
@@ -104,17 +110,18 @@ export default async ({ page, api, check, dirs }) => {
     await toStep(2, 'the step of what runs');
     check((await page.eval(`return document.querySelectorAll('.harness-review .x-item').length`)) === 2, 'the hook script and its settings entry are two items');
     check((await page.eval(`return document.querySelectorAll('.harness-review .x-item.on').length`)) === 0, 'nothing is accepted beforehand');
+    check((await page.eval(`return document.querySelectorAll('.harness-review .x-item [aria-pressed=true]').length`)) === 0, 'nor left out: silence is neither answer');
     check((await page.text('.harness-review .x-item')).includes('check.sh'), 'each item shows its text');
     await toStep(3, 'the step of the branch');
     check(!(await create()), 'Create branch waits while nothing runs has been accepted');
-    check(/Accept the 2 items that run/.test(await page.text('.harness-review .h-blockers')), 'and says what it waits for');
+    check(/Answer the 2 items that run/.test(await page.text('.harness-review .h-blockers')), 'and says what it waits for');
     await toStep(2, 'back to what runs');
-    await page.eval(`document.querySelectorAll('.harness-review .x-item [role=switch]')[0].click()`);
+    await page.eval(`document.querySelectorAll('${answerGroups}')[0].querySelector('button').click()`);
     await page.waitFor(`return document.querySelectorAll('.harness-review .x-item.on').length === 1`, { label: 'one item accepted' });
     await toStep(3, 'the step of the branch');
     check(!(await create()), 'accepting one of two is not enough');
     const asked = await accept();
-    check(asked === 2, 'each item has a switch of its own');
+    check(asked === 2, 'each item has answers of its own');
     const applied = await createBranch();
     check(/^harnessed\/apply-/.test(applied), `the branch is named for the operation (${applied})`);
 
@@ -201,8 +208,58 @@ export default async ({ page, api, check, dirs }) => {
       return read.body?.applications?.length === 1 && read.body.applications[0].version === '1.2.0' && read.body.applications[0].state === 'up-to-date';
     });
     check(final, 'after the merge the project reads 1.2.0, up to date');
+
+    // ---- a hook the person leaves out: its script goes with it, and the rest is applied
+    git(declinedRepo, 'init', '-q', '-b', 'main');
+    writeFileSync(join(declinedRepo, 'README.md'), '# outlet\n');
+    git(declinedRepo, 'add', '.');
+    git(declinedRepo, 'commit', '-q', '-m', 'init');
+    const second = await api.post('/projects/import', { path: declinedRepo });
+    check(second.status === 201 || second.status === 200, `the second repository is a project (${second.status})`);
+    declinedId = second.body.id;
+    const declinedHead = git(declinedRepo, 'rev-parse', 'HEAD');
+
+    await openReview('Apply', declinedId);
+    await planned();
+    await toStep(2, 'the step of what runs');
+    const hookItem = `.harness-review .x-item[data-item^="settings-hook:"]`;
+    await page.click(`${hookItem} .h-choices button`, 'Leave out', 300);
+    // The plan is made again without the hook: the script only it runs leaves with it, and is not asked on its own
+    await page.waitFor(`return !!document.querySelector('${hookItem}.is-declined') && document.querySelectorAll('.harness-review .x-item').length === 1`, { label: 'the plan without the hook', timeout: 30000 });
+    check(/check\.sh/.test(await page.text(`${hookItem} .x-with`)), 'the hook says its script leaves with it');
+    check(/Answered 1 of 1/.test(await page.text('.harness-review .x-tally')), 'a decline is an answer');
+
+    await toStep(1, 'back to the files');
+    await planned();
+    const kept = await page.text('.harness-review .changes-tree');
+    check(['GUARD.md', 'AGENTS.md', 'harnessed.lock.json'].every((f) => kept.includes(f)) && !kept.includes('check.sh') && !kept.includes('settings.json'), `step 1 lists what will be written, without the hook (${kept.replace(/\n/g, ' ')})`);
+
+    await toStep(3, 'the step of the branch');
+    await page.waitFor(`const b=document.querySelector('.harness-review .h-confirm-actions .btn-primary');return !!b && !b.disabled`, { label: 'nothing waits once every item is answered' });
+    const left = await page.text('.harness-review .h-left-out');
+    check(/hooks\/Stop/.test(left) && /check\.sh/.test(left), `step 3 says what is left out and what goes with it (${left.replace(/\n/g, ' · ')})`);
+    const declinedBranch = await createBranch();
+    check(/^harnessed\/apply-/.test(declinedBranch), `the rest is a branch (${declinedBranch})`);
+    check(show(declinedRepo, declinedBranch, GUIDE) === guideOf('1.2.0').trimEnd(), 'the guide is written');
+    check(!exists(declinedRepo, declinedBranch, '.claude/hooks/harnessed/e2e/guard/root/check.sh'), 'the script the declined hook ran is not');
+    check(!exists(declinedRepo, declinedBranch, '.claude/settings.json'), 'nor the hook entry');
+    const declinedLock = JSON.parse(show(declinedRepo, declinedBranch, LOCK));
+    const records = declinedLock.applications[0]?.declined ?? [];
+    check(records.some((d) => d.id.startsWith('settings-hook:') && !d.onlyFor) && records.some((d) => d.id.endsWith('check.sh') && d.onlyFor?.startsWith('settings-hook:')), `the lock records the decline and what went with it (${JSON.stringify(records)})`);
+    check(git(declinedRepo, 'rev-parse', 'HEAD') === declinedHead && git(declinedRepo, 'status', '--porcelain') === '', 'the checkout is untouched');
+
+    git(declinedRepo, 'merge', '--ff-only', '-q', declinedBranch);
+    await page.goto(tab(declinedId), 1200);
+    await page.waitFor(`return [...document.querySelectorAll('main .h-app')].some((a) => /guard/.test(a.textContent) && /Up to date/.test(a.textContent))`, { label: 'the harness reads up to date' });
+    const row = await page.text('main .h-appbox');
+    check(/2 items left out/.test(row) && !/Local changes/.test(row), `the tab calls the hook left out, not a local change (${row.replace(/\n/g, ' · ')})`);
+    const read = await api.get(`/projects/${encodeURIComponent(declinedId)}/harnesses`);
+    const application = read.body?.applications?.[0];
+    check(application?.state === 'up-to-date' && application.declined.length === 2 && application.executableDrift.length === 0, `the server agrees (${JSON.stringify(application?.declined)})`);
   } finally {
     if (projectId) await api.request('DELETE', `/projects/${encodeURIComponent(projectId)}`);
+    if (declinedId) await api.request('DELETE', `/projects/${encodeURIComponent(declinedId)}`);
+    rmSync(declinedRepo, { recursive: true, force: true });
     // The libraries document is the server's: leaving it would give the next spec a library that no longer exists
     rmSync(join(dirs.dataDir, 'harness-libraries.json'), { force: true });
     rmSync(repo, { recursive: true, force: true });

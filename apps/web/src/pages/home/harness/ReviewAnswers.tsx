@@ -67,7 +67,7 @@ export function ReviewAnswers({
   );
 }
 
-function Choices<T extends string>({ label, options, chosen, onPick }: { label: string; options: readonly { id: T; text: string }[]; chosen: T | null; onPick: (id: T) => void }) {
+export function Choices<T extends string>({ label, options, chosen, onPick }: { label: string; options: readonly { id: T; text: string }[]; chosen: T | null; onPick: (id: T) => void }) {
   return (
     <div className="h-choices" role="group" aria-label={label}>
       {options.map((option) => (

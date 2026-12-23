@@ -7,6 +7,7 @@ import {
   isRecord,
   type HarnessConflict,
   type HarnessDecision,
+  type HarnessDeclinedItem,
   type HarnessDetail,
   type HarnessExecutableItem,
   type HarnessMode,
@@ -67,6 +68,10 @@ function item(raw: HExecutableItem): HarnessExecutableItem {
   return { id: raw.id, kind: raw.kind, harness: raw.harness, content: raw.content, hash: raw.hash, why: raw.why ?? null, needsConsent: raw.needsConsent };
 }
 
+function declinedItem(raw: H.DeclinedItem): HarnessDeclinedItem {
+  return { id: raw.id, kind: raw.kind, harness: raw.harness, content: raw.content, hash: raw.hash, why: raw.why ?? null, reason: raw.reason, because: raw.because ?? null };
+}
+
 function toPlan(raw: HPlan): EnginePlan {
   const stopOf = (step: HPlan['steps'][number]): string | null =>
     raw.stops.find((s) => s.harness === step.harness && s.part === step.part && s.target === step.target)?.stop.detail ?? null;
@@ -79,6 +84,7 @@ function toPlan(raw: HPlan): EnginePlan {
     planHash: raw.planHash,
     steps: raw.steps.map((s) => ({ action: s.action, harness: s.harness, part: s.part, target: s.target, from: s.from ?? null, to: s.to ?? null, stop: stopOf(s), warnings: s.warnings })),
     items: raw.items.map(item),
+    declined: raw.declined.map(declinedItem),
     decisions: raw.decisions.map((d) => ({ harness: d.harness, claim: d.claim, mode: d.mode, path: d.path, detail: d.detail, options: d.options.map(normal), chosen: normal(d.chosen), defaulted: d.defaulted })),
     conflicts: raw.conflicts.map((c) => ({
       harness: c.harness,
@@ -357,7 +363,8 @@ export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOp
         }
       }
       const detections = mod.detectStacks(reader, workspace, detectable);
-      const sourceOf = (app: HApplicationStatus) => lock?.applications.find((a) => a.harness === app.harness && a.part === app.part && a.target === app.target)?.source;
+      const lockOf = (app: HApplicationStatus) => lock?.applications.find((a) => a.harness === app.harness && a.part === app.part && a.target === app.target);
+      const sourceOf = (app: HApplicationStatus) => lockOf(app)?.source;
       const out: Omit<ProjectHarnesses, 'projectId' | 'git'> = {
         lock: lock !== null,
         packageManager: workspace.packageManager ?? null,
@@ -377,6 +384,7 @@ export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOp
             revoked: app.revoked ? { reason: app.revoked.reason, advisory: app.revoked.advisory ?? null } : null,
             claims: app.claims,
             executableDrift: app.executableDrift.map((c) => c.claim),
+            declined: (lockOf(app)?.declined ?? []).map((d) => ({ id: d.id, onlyFor: d.onlyFor ?? null })),
             warnings: app.warnings,
           };
         }),
@@ -393,21 +401,24 @@ export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOp
       return out;
     },
 
-    async plan({ dir, libraries, request, resolutions }) {
-      return toPlan(await guarded(() => mod.planOperation(request, { dir, provider: provider(libraries), resolutions: resolutionMap(resolutions) })));
+    async plan({ dir, libraries, request, resolutions, declined }) {
+      return toPlan(await guarded(() => mod.planOperation(request, { dir, provider: provider(libraries), resolutions: resolutionMap(resolutions), declined: new Set(declined) })));
     },
 
-    async write({ dir, libraries, request, resolutions, planHash, accepted }) {
+    async write({ dir, libraries, request, resolutions, declined, planHash, accepted }) {
+      // Planned with the declined ids from the start, so the plan `confirm` sees is the one the person saw, hash and all
+      const leave = new Set(declined);
       const result = await guarded(() =>
         mod.runOperation(request, {
           cwd: dir,
           here: true,
           provider: provider(libraries),
           resolutions: resolutionMap(resolutions),
+          declined: leave,
           exec,
           confirm: async (plan) => {
             if (plan.planHash !== planHash) throw new HarnessEngineRefusal('plan-changed', 'The plan changed since it was shown: review it again');
-            return { planHash, accepted };
+            return { planHash, accepted, declined: leave };
           },
         }),
       );

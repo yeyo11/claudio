@@ -94,15 +94,27 @@ export function consents(value: unknown): HarnessConsent[] {
   });
 }
 
+/**
+ * The ids of declined items, sorted and each once, so the same answers make the same plan whatever
+ * order the person gave them in
+ */
+export function declinedIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_ITEMS) return bad(`declined must be a list of at most ${MAX_ITEMS} item ids`);
+  const ids = value.map((entry: unknown, i) => text(entry, `declined[${i}]`, 2048));
+  return [...new Set(ids)].sort();
+}
+
 /** The accepted items as the engine takes them: id to the hash the person saw */
 export const acceptedMap = (list: readonly HarnessConsent[]): Map<string, string> => new Map(list.filter((c) => c.accepted).map((c) => [c.id, c.hash]));
 
 /** `POST /projects/:id/harnesses/plan`'s body as the engine's request, and the answers it is planned with */
-export function planRequest(raw: unknown): { request: EngineRequest; resolutions: HarnessResolution[] } {
+export function planRequest(raw: unknown): { request: EngineRequest; resolutions: HarnessResolution[]; declined: string[] } {
   if (!isRecord(raw)) return bad('the body must be an object');
   const op = raw.op;
   if (typeof op !== 'string' || !(OPS as readonly string[]).includes(op)) return bad(`op must be one of ${OPS.join(', ')}`);
   const answers = resolutions(raw.resolutions);
+  const declined = declinedIds(raw.declined);
   const p = params(raw.params);
   if (op === 'apply') {
     const request: EngineRequest = { op, harness: harnessId(raw.harness) };
@@ -111,7 +123,7 @@ export function planRequest(raw: unknown): { request: EngineRequest; resolutions
     if (v !== undefined) request.version = v;
     if (t !== undefined) request.target = t;
     if (p !== undefined) request.params = p;
-    return { request, resolutions: answers };
+    return { request, resolutions: answers, declined };
   }
   if (op === 'update') {
     const request: EngineRequest = { op };
@@ -124,20 +136,25 @@ export function planRequest(raw: unknown): { request: EngineRequest; resolutions
     if (p !== undefined) request.params = p;
     const adopt = flag(raw.adopt, 'adopt');
     if (adopt !== undefined) request.adopt = adopt;
-    return { request, resolutions: answers };
+    return { request, resolutions: answers, declined };
   }
   const request: EngineRequest = { op: 'remove', harness: harnessId(raw.harness) };
   const t = target(raw.target);
   if (t !== undefined) request.target = t;
   const seeds = flag(raw.seeds, 'seeds');
   if (seeds !== undefined) request.seeds = seeds;
-  return { request, resolutions: answers };
+  return { request, resolutions: answers, declined };
 }
 
-export function executeRequest(raw: unknown): { planHash: string; consents: HarnessConsent[]; resolutions: HarnessResolution[] | undefined } {
+export function executeRequest(raw: unknown): { planHash: string; consents: HarnessConsent[]; resolutions: HarnessResolution[] | undefined; declined: string[] | undefined } {
   if (!isRecord(raw)) return bad('the body must be an object');
   const planHash = text(raw.planHash, 'planHash', 100);
-  return { planHash, consents: consents(raw.consents), resolutions: raw.resolutions === undefined ? undefined : resolutions(raw.resolutions) };
+  return {
+    planHash,
+    consents: consents(raw.consents),
+    resolutions: raw.resolutions === undefined ? undefined : resolutions(raw.resolutions),
+    declined: raw.declined === undefined ? undefined : declinedIds(raw.declined),
+  };
 }
 
 export function starterRequest(raw: unknown): { harness: string; version?: string; path: string; params?: Record<string, string | number | boolean>; consents: HarnessConsent[]; planHash?: string } {

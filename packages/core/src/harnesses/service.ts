@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   errorMessage,
   type HarnessCatalog,
+  type HarnessDeclinedItem,
   type HarnessDetail,
   type HarnessExecutableItem,
   type HarnessLibrary,
@@ -17,7 +18,7 @@ import {
 } from '@claudio/shared';
 import { currentBranch, deleteBranch, headCommit, isGitRepo, topLevel } from '../git.ts';
 import { HarnessConsentStore } from './consents.ts';
-import { HarnessEngineRefusal, type EngineLibrary, type EnginePlan, type EngineRequest, type HarnessEngine } from './engine.ts';
+import { HarnessEngineRefusal, type EngineLibrary, type EngineOperationInput, type EnginePlan, type EngineRequest, type HarnessEngine } from './engine.ts';
 import { HarnessError } from './errors.ts';
 import { addLane, commitEverything, diffChange, diffStat, freeBranch, harnessGit, removeLane } from './git.ts';
 import { HarnessLibraryStore } from './libraries.ts';
@@ -42,6 +43,8 @@ interface PendingPlan {
   projectId: string;
   request: EngineRequest;
   resolutions: HarnessResolution[];
+  /** The declined ids it was planned with, sorted */
+  declined: string[];
   plan: EnginePlan;
   head: string;
   expiresAt: number;
@@ -68,6 +71,25 @@ const isDirectory = (path: string): boolean => {
 
 /** The path an executable item is about, so a file row can say it holds one (`file:<path>`, `package-script:<file>#test`) */
 const itemPath = (id: string): string => (id.slice(id.indexOf(':') + 1).split('#')[0] ?? '');
+
+/**
+ * What the declined items took with them beyond what the engine names: items of the plan made
+ * without any decline that the plan with them neither holds nor lists as left out. The engine says
+ * which script only exists for a declined hook (`only-for`); a declined script also takes the hook
+ * entry that runs it, and that the engine leaves unnamed. The entry names the script's path, so that
+ * is how it is tied to it; with one declined item there is nothing else it can be for.
+ */
+export function leftOutWith(full: EnginePlan, plan: EnginePlan): HarnessDeclinedItem[] {
+  const held = new Set([...plan.items.map((item) => item.id), ...plan.declined.map((item) => item.id)]);
+  const asked = plan.declined.filter((item) => item.reason !== 'only-for');
+  return full.items
+    .filter((item) => !held.has(item.id))
+    .map((item) => {
+      const named = asked.find((d) => d.id.startsWith('file:') && item.content.includes(itemPath(d.id)));
+      const because = named?.id ?? (asked.length === 1 ? (asked[0]?.id ?? null) : null);
+      return { id: item.id, kind: item.kind, harness: item.harness, content: item.content, hash: item.hash, why: item.why, reason: 'with' as const, because };
+    });
+}
 
 /**
  * Harnesses for Claudio's projects (docs/harnesses.md): the libraries setting, browsing, the
@@ -239,6 +261,7 @@ export class HarnessService {
       steps: plan.steps,
       files,
       items: plan.items,
+      declined: plan.declined,
       decisions: plan.decisions,
       conflicts: plan.conflicts,
       outcomes: plan.outcomes,
@@ -251,7 +274,7 @@ export class HarnessService {
 
   /** Plans in a detached worktree of `HEAD`, so what is planned is what execute will start from, and the person's checkout is never read half-edited */
   async plan(projectId: string, raw: unknown): Promise<HarnessPlan> {
-    const { request, resolutions } = planRequest(raw);
+    const { request, resolutions, declined } = planRequest(raw);
     const repo = this.repository(projectId);
     const head = this.head(repo);
     const libraries = await this.engineLibraries();
@@ -259,15 +282,27 @@ export class HarnessService {
     const lane = await addLane(repo, this.lanes, head);
     let plan: EnginePlan;
     try {
-      plan = await this.call(() => engine.plan({ dir: lane, libraries, request, resolutions }));
+      const input: EngineOperationInput = { dir: lane, libraries, request, resolutions, declined };
+      plan = await this.call(() => engine.plan(input));
+      if (declined.length > 0) plan = { ...plan, declined: [...plan.declined, ...(await this.withDeclines(engine, input, plan))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) };
     } finally {
       await removeLane(repo, lane);
     }
     this.sweep();
     const expiresAt = this.now().getTime() + PLAN_TTL_MS;
     this.pending.delete(`${projectId}\n${plan.planHash}`);
-    this.pending.set(`${projectId}\n${plan.planHash}`, { projectId, request, resolutions, plan, head, expiresAt });
+    this.pending.set(`${projectId}\n${plan.planHash}`, { projectId, request, resolutions, declined, plan, head, expiresAt });
     return this.present(projectId, plan, { branch: currentBranch(repo), commit: head }, expiresAt);
+  }
+
+  /** The same operation planned without any decline, read only for what the declines took with them */
+  private async withDeclines(engine: HarnessEngine, input: EngineOperationInput, plan: EnginePlan): Promise<HarnessDeclinedItem[]> {
+    try {
+      return leftOutWith(await engine.plan({ ...input, declined: [] }), plan);
+    } catch {
+      // The plan with the declines stands on its own; this only adds words to what it leaves out
+      return [];
+    }
   }
 
   private refusedItems(items: readonly HarnessExecutableItem[], accepted: ReadonlyMap<string, string>): HarnessExecutableItem[] {
@@ -288,6 +323,9 @@ export class HarnessService {
     if (body.resolutions !== undefined && canonical(body.resolutions) !== canonical(pending.resolutions)) {
       throw new HarnessError('plan-changed', 'These answers make another plan: review it again with them');
     }
+    if (body.declined !== undefined && canonical(body.declined) !== canonical(pending.declined)) {
+      throw new HarnessError('plan-changed', 'These declined items make another plan: review it again with them');
+    }
     if (!pending.plan.ok) throw new HarnessError('refused', 'This plan cannot be written: answer its conflicts and review it again');
     if (this.busy.has(projectId)) throw new HarnessError('busy', 'Another harness operation is writing in this project; wait for it to end');
     const repo = this.repository(projectId);
@@ -297,7 +335,11 @@ export class HarnessService {
       throw new HarnessError('plan-changed', 'The repository moved since the plan was made: review it again');
     }
     const accepted = acceptedMap(body.consents);
-    this.consents.record({ projectId, planHash: pending.plan.planHash, op: pending.plan.op, subject: pending.plan.subject }, pending.plan.items, accepted, actor, this.now().toISOString());
+    const both = pending.declined.filter((id) => accepted.has(id));
+    if (both.length > 0) throw new HarnessError('invalid', `These items are both accepted and declined; give one answer each: ${both.join(', ')}`);
+    // What the person declined is part of their answer: recorded as not accepted, beside the items that will be written
+    const answered = [...pending.plan.items, ...pending.plan.declined.filter((item) => item.reason === 'declined').map((item) => ({ ...item, needsConsent: true }))];
+    this.consents.record({ projectId, planHash: pending.plan.planHash, op: pending.plan.op, subject: pending.plan.subject }, answered, accepted, actor, this.now().toISOString());
     const refused = this.refusedItems(pending.plan.items, accepted);
     if (refused.length > 0) {
       throw new HarnessError('consent-missing', `These items run and were not accepted at the hash shown, so nothing was written: ${refused.map((item) => item.id).join(', ')}`);
@@ -312,7 +354,7 @@ export class HarnessService {
     try {
       lane = await addLane(repo, this.lanes, head, branch);
       const dir = lane;
-      const written = await this.call(() => engine.write({ dir, libraries, request: pending.request, resolutions: pending.resolutions, planHash: pending.plan.planHash, accepted }));
+      const written = await this.call(() => engine.write({ dir, libraries, request: pending.request, resolutions: pending.resolutions, declined: pending.declined, planHash: pending.plan.planHash, accepted }));
       if (!written.written) {
         if (written.reason === 'nothing-to-do') {
           this.pending.delete(key);
@@ -373,7 +415,7 @@ export class HarnessService {
       this.busy.add(path);
       try {
         const request: EngineRequest = { op: 'apply', harness: pending.harness, version: pending.version, ...(pending.params ? { params: pending.params } : {}) };
-        const written = await this.call((engine) => engine.write({ dir: path, libraries, request, resolutions: [], planHash: pending.plan.planHash, accepted }));
+        const written = await this.call((engine) => engine.write({ dir: path, libraries, request, resolutions: [], declined: [], planHash: pending.plan.planHash, accepted }));
         if (!written.written && written.reason !== 'nothing-to-do') throw new HarnessError('plan-changed', 'The plan cannot be written any more: start again from an empty directory');
         this.starters.delete(path);
         return { stage: 'done', path, create: pending.create, plan: null, commit: this.firstCommit(path, pending.harness, pending.version) };

@@ -33,6 +33,7 @@ function fakeEngine(state: { hash: string }): HarnessEngine {
     planHash: state.hash,
     steps: [],
     items: [],
+    declined: [],
     decisions: [],
     conflicts: [],
     outcomes: [],
