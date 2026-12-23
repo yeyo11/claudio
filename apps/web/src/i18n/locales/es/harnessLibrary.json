@@ -1,0 +1,204 @@
+{
+  "page": {
+    "title": "Arneses",
+    "subtitle": "Instrucciones, agentes, checks y CI para cada stack.",
+    "search": "Buscar arneses",
+    "count_one": "{{n}} arnés",
+    "count_other": "{{n}} arneses",
+    "from": "de {{libraries}}",
+    "librariesLink": "Bibliotecas en Ajustes",
+    "loadFailed": "No se han podido leer las bibliotecas",
+    "unreadable": "Bibliotecas que no se han podido leer",
+    "unreadableOne": "no se ha podido leer: {{reason}}",
+    "empty": "Aún no hay arneses",
+    "emptyText": "Un arnés viene de una biblioteca. Añade una con su dirección git, o comprueba que se puede llegar a la biblioteca pública.",
+    "addLibrary": "Añadir una biblioteca",
+    "noneMatch": "Ningún arnés coincide",
+    "noneMatchText": "Prueba con otra palabra o quita un filtro.",
+    "reset": "Restablecer filtros"
+  },
+  "filters": {
+    "stack": "Stack",
+    "library": "Biblioteca",
+    "all": "Todos",
+    "public": "Pública"
+  },
+  "card": {
+    "measured": "medido",
+    "waiting": "en espera",
+    "none": "aún sin versión"
+  },
+  "trust": {
+    "reviewed": "Revisado",
+    "private": "Privado",
+    "title": "Confianza",
+    "publicText": "Entró en la biblioteca pública por pull request. Su CI validó los permisos, buscó texto oculto y midió la calidad.",
+    "privateText": "Viene de una biblioteca que has añadido tú. Claudio te muestra qué ejecuta antes de escribir nada; nadie lo ha revisado por ti."
+  },
+  "detail": {
+    "back": "Volver a Arneses",
+    "loadFailed": "No se ha podido leer este arnés",
+    "apply": "Aplicar a un proyecto",
+    "noRepositories": "Aún no hay repositorios",
+    "noRepositoriesWhy": "Un arnés se aplica a un proyecto que sea un repositorio git",
+    "view": "Qué mostrar",
+    "views": { "brings": "Qué trae", "readme": "README" },
+    "noReadme": "Este arnés no tiene README",
+    "copyCommand": "Copiar el comando",
+    "waitingTag": "en espera",
+    "revoked": "Revocado."
+  },
+  "permissions": {
+    "title": "Qué ejecuta y qué toca",
+    "source": "de permissions.json, comprobado por la CI de la biblioteca",
+    "none": "No ejecuta nada ni toca ajustes: solo archivos de texto.",
+    "nothingByDefault": "Nada viene aceptado de antemano.",
+    "nothingByDefaultText": "Al aplicarlo, cada uno lleva su propio interruptor y su contenido exacto.",
+    "kind": {
+      "hooks_one": "{{n}} hook",
+      "hooks_other": "{{n}} hooks",
+      "scripts_one": "{{n}} script",
+      "scripts_other": "{{n}} scripts",
+      "create": "Un comando que crea el proyecto",
+      "ci_one": "{{n}} flujo de CI",
+      "ci_other": "{{n}} flujos de CI",
+      "dependencies_one": "{{n}} dependencia",
+      "dependencies_other": "{{n}} dependencias",
+      "packageScripts_one": "{{n}} script del paquete",
+      "packageScripts_other": "{{n}} scripts del paquete",
+      "settings_one": "{{n}} ajuste de tus herramientas",
+      "settings_other": "{{n}} ajustes de tus herramientas",
+      "allow_one": "{{n}} comando permitido sin preguntar",
+      "allow_other": "{{n}} comandos permitidos sin preguntar",
+      "network": "Red"
+    },
+    "event": {
+      "after-edit": "después de una edición",
+      "before-stop": "antes de que el agente pare",
+      "session-start": "al empezar una sesión",
+      "before-shell": "antes de un comando de shell"
+    },
+    "when": {
+      "apply": "al aplicar",
+      "update": "al actualizar",
+      "remove": "al quitar"
+    },
+    "createNetwork": "usa la red",
+    "ciGrants": "permisos",
+    "ciNoSecrets": "sin secretos",
+    "ciSecrets": "secretos: {{list}}",
+    "ciActions_one": "{{n}} acción",
+    "ciActions_other": "{{n}} acciones",
+    "networkOnly": "solo"
+  },
+  "report": {
+    "title": "Calidad medida",
+    "with": "Con el arnés",
+    "without": "Sin arnés",
+    "outOf": "{{n}} de {{of}}",
+    "tasks_one": "{{n}} tarea",
+    "tasks_other": "{{n}} tareas",
+    "samples_one": "{{n}} muestra por tarea y brazo",
+    "samples_other": "{{n}} muestras por tarea y brazo",
+    "version": "versión {{version}}",
+    "unreadable": "Hay un informe adjunto, pero esta versión de Claudio aún no sabe dibujarlo.",
+    "metric": {
+      "resolved": { "label": "Tareas resueltas", "hint": "de {{n}}, más es mejor" },
+      "checks": { "label": "Checks que pasan", "hint": "tras el cambio del agente" },
+      "cost": { "label": "Coste por tarea", "hint": "menos es mejor" },
+      "steps": { "label": "Pasos por tarea", "hint": "llamadas a herramientas" }
+    },
+    "lead": {
+      "resolved": { "more": "Resuelve {{n}} más.", "less": "Resuelve {{n}} menos." },
+      "checks": {
+        "more_one": "{{n}} punto más en verde.",
+        "more_other": "{{n}} puntos más en verde.",
+        "less_one": "{{n}} punto menos en verde.",
+        "less_other": "{{n}} puntos menos en verde."
+      },
+      "cost": { "more": "Cuesta {{n}} más por tarea.", "less": "Cuesta {{n}} menos por tarea." },
+      "steps": {
+        "more_one": "{{n}} paso más por tarea.",
+        "more_other": "{{n}} pasos más por tarea.",
+        "less_one": "{{n}} paso menos por tarea.",
+        "less_other": "{{n}} pasos menos por tarea."
+      }
+    },
+    "aboveNoise": "Supera el ruido de {{noise}}.",
+    "noEstimate": "El informe no da una estimación del ruido, así que esto aún no dice nada.",
+    "noDifference": "Sin diferencia medible.",
+    "noDifferenceText": "{{a}} frente a {{b}} está dentro del ruido.",
+    "same": "Igual con y sin arnés."
+  },
+  "brings": {
+    "title": "Qué trae",
+    "empty": "Su manifiesto no declara checks, parámetros ni starter.",
+    "checks": "Checks",
+    "checksText": "Claudio te ofrece usarlos para verificar el trabajo de los agentes en el proyecto.",
+    "starter": "Starter",
+    "starterText": "Crea el proyecto desde cero. Ves el comando antes de que se ejecute.",
+    "params": "Parámetros",
+    "paramsText": "Se preguntan al aplicarlo y se recuerdan en sus actualizaciones.",
+    "default": "predeterminado: {{value}}",
+    "type": { "string": "texto", "enum": "opción", "boolean": "sí o no", "integer": "número entero" }
+  },
+  "meta": {
+    "maintainers": "Mantenedores",
+    "repository": "Biblioteca",
+    "opensOutside": "Se abre fuera de Claudio",
+    "stack": "Stack",
+    "version": "Versión",
+    "commit": "commit",
+    "scope": "Se aplica a",
+    "scopes": {
+      "root": "la raíz del repositorio",
+      "package": "un paquete",
+      "both": "un paquete y la raíz"
+    }
+  },
+  "versions": {
+    "title": "Versiones",
+    "offered": "{{published}} · ofrecida desde el {{offered}}",
+    "waiting_one": "{{published}} · se ofrece en {{n}} día",
+    "waiting_other": "{{published}} · se ofrece en {{n}} días",
+    "revoked": "Revocada: {{reason}}",
+    "wait_one": "Una versión nueva espera {{n}} día antes de ofrecerse: los ataques a paquetes conocidos se descubrieron en horas.",
+    "wait_other": "Una versión nueva espera {{n}} días antes de ofrecerse: los ataques a paquetes conocidos se descubrieron en horas."
+  },
+  "libraries": {
+    "title": "Bibliotecas",
+    "browse": "Ver arneses",
+    "loadFailed": "No se han podido leer las bibliotecas",
+    "public": "Pública",
+    "namespace": "Espacio de nombres",
+    "wait_one": "Una versión nueva espera {{n}} día",
+    "wait_other": "Una versión nueva espera {{n}} días",
+    "waitNone": "Una versión nueva se ofrece al momento",
+    "waitLabel": "Días que espera una versión nueva de {{name}}",
+    "waitWhy": "La espera da tiempo a descubrir una versión mala. Redúcela solo en una biblioteca que sea tuya.",
+    "remove": "Quitar {{name}}",
+    "removeTitle": "¿Quitar {{name}}?",
+    "removeBody": "Sus arneses salen de la lista. Lo que aplicaste desde ella se queda en tus repositorios.",
+    "save": "Guardar",
+    "discard": "Descartar",
+    "saved": "Esperas guardadas",
+    "added": "Biblioteca añadida",
+    "saveFailed": "No se han podido guardar las bibliotecas",
+    "addTitle": "Añadir una biblioteca",
+    "url": "Dirección git",
+    "urlHint": "Se descarga con tu propio git; Claudio no guarda ninguna credencial.",
+    "add": "Añadir biblioteca",
+    "adding": "Añadiendo…",
+    "unreachable": "No se ha podido leer esa biblioteca: {{reason}}",
+    "invalid": "Esa biblioteca no se acepta: {{reason}}",
+    "problem": {
+      "empty": "Escribe la dirección git de la biblioteca.",
+      "unsafe": "Esa dirección no se puede descargar con git.",
+      "duplicate": "Esa biblioteca ya está en la lista."
+    }
+  },
+  "resource": {
+    "from": "De",
+    "note": "tus cambios se fusionan en su próxima actualización"
+  }
+}

@@ -645,6 +645,7 @@
       "commands": "Comandos",
       "workflows": "Workflows",
       "tool-presets": "Presets de herramientas",
+      "harnesses": "Arneses",
       "engine": "Quién responde",
       "points": "Puntos de decisión",
       "runs": "Ejecuciones",
@@ -674,6 +675,7 @@
       "commands": "Comandos",
       "workflows": "Workflows",
       "tool-presets": "Presets de herramientas",
+      "harnesses": "Arneses",
       "history": "Todas las decisiones",
       "audit": "Registro de auditoría",
       "machine": "Máquina"
@@ -770,6 +772,9 @@
       },
       "tool-presets": {
         "list": "Presets de herramientas"
+      },
+      "harnesses": {
+        "list": "Arneses"
       },
       "engine": {
         "who-answers": "Quién responde",
@@ -959,6 +964,10 @@
       "tool-presets": {
         "section": "herramientas permitidas denegadas",
         "list": "herramientas permitidas denegadas"
+      },
+      "harnesses": {
+        "section": "arnés arneses biblioteca stack plantilla starter ci",
+        "list": "arnés arneses biblioteca git url espera días"
       },
       "engine": {
         "section": "motor proveedor jev cli",
@@ -1223,6 +1232,9 @@
     "removeNamed": "Quitar {{name}}",
     "row": "Añadir, editar y comprobar servidores",
     "listAria": "Servidores MCP de esta cuenta"
+  },
+  "harnesses": {
+    "row": "De dónde vienen los arneses y cuánto espera una versión nueva"
   },
   "toolPresets": {
     "intro": "Conjuntos con nombre de herramientas permitidas y bloqueadas. Elige uno al iniciar o reanudar un chat; el chat conserva el conjunto que recibió aunque edites el preset después.",

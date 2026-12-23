@@ -7,6 +7,7 @@ import { Menu } from '@claudio/ui/components/controls/Menu';
 import { ICON_SM, ClaudioGlyph } from '@claudio/ui/components/icons';
 import { Spinner } from '@claudio/ui/components/Spinner';
 import { ErrorBox } from '@claudio/ui/components/ui';
+import { useHarnessOwnerOf } from '../../lib/api/harness-library';
 import { useLeaveGuard } from '../../lib/dirty';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { NameForm, ResourceEditor, ResourcesTab } from '../config/ResourcesTab';
@@ -32,6 +33,8 @@ export function ProjectResources({ project }: { project: Project }) {
   const guard = useLeaveGuard();
   const [params, setParams] = useSearchParams();
   const scope = useMemo(() => ({ projectId: project.id }), [project.id]);
+  // The files a harness wrote carry its name and version in the list
+  const harnessOf = useHarnessOwnerOf(project);
 
   const section = sectionFrom(params.get('section'));
   const resParam = params.get('res');
@@ -224,6 +227,7 @@ export function ProjectResources({ project }: { project: Project }) {
         current={current}
         teamMembers={teamMembers}
         teamTo={`/?project=${encodeURIComponent(project.id)}&view=team`}
+        harnessOf={harnessOf}
         onOpen={(kind, name) => {
           setDraft(null);
           setNaming(null);
@@ -298,6 +302,7 @@ export function ProjectResources({ project }: { project: Project }) {
                 current={null}
                 teamMembers={teamMembers}
                 teamTo={`/?project=${encodeURIComponent(project.id)}&view=team`}
+                harnessOf={harnessOf}
                 onOpen={(kind, name) => go({ res: `${kind}:${name}`, proposal: null, scope: null })}
               />
             )}

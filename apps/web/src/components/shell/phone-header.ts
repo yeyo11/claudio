@@ -57,6 +57,8 @@ export const PHONE_HEADER_ROUTES: readonly PhoneHeaderRoute[] = [
   { path: /^\/schedules\/?$/, phoneHeader: 'page' },
   // The schedule editor, a modal flow headed by "Cancelar" (the MobileNuevaTarea pattern)
   { path: /^\/schedules\/(?:new|[^/]+\/edit)\/?$/, phoneHeader: 'page' },
+  // The harness library and one harness's page (MobileHarnesses, MobileHarnessDetail)
+  { path: /^\/harnesses(?:\/[^/]+\/[^/]+)?\/?$/, phoneHeader: 'page' },
   { path: /^\/accounts\/?$/, phoneHeader: 'page' },
   { path: /^\/usage\/?$/, phoneHeader: 'page' },
   // Settings: its list, each group and each detail (MobileAjustes, MobileInstalar)

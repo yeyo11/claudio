@@ -14,8 +14,8 @@ const GROUPS = {
     details: ['claude-md', 'memory', 'lessons', 'rules', 'output-styles'],
   },
   extensions: {
-    sections: ['plugins', 'skills', 'agents', 'commands', 'workflows', 'tool-presets'],
-    details: ['plugins', 'skills', 'agents', 'commands', 'workflows', 'tool-presets'],
+    sections: ['plugins', 'skills', 'agents', 'commands', 'workflows', 'tool-presets', 'harnesses'],
+    details: ['plugins', 'skills', 'agents', 'commands', 'workflows', 'tool-presets', 'harnesses'],
   },
   decisions: { sections: ['engine', 'points'], details: ['history'] },
   runs: { sections: ['runs', 'spend-cap', 'evals', 'machine'], details: ['machine'] },
@@ -80,6 +80,7 @@ const DIRTY_KEYS: Readonly<Record<string, SettingsGroupId>> = {
   commands: 'extensions',
   workflows: 'extensions',
   tools: 'extensions',
+  'harness-libraries': 'extensions',
   decisions: 'decisions',
   supervisor: 'decisions',
 };

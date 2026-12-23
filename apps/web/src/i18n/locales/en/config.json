@@ -645,6 +645,7 @@
       "commands": "Commands",
       "workflows": "Workflows",
       "tool-presets": "Tool presets",
+      "harnesses": "Harnesses",
       "engine": "Who answers",
       "points": "Decision points",
       "runs": "Runs",
@@ -674,6 +675,7 @@
       "commands": "Commands",
       "workflows": "Workflows",
       "tool-presets": "Tool presets",
+      "harnesses": "Harnesses",
       "history": "Every decision",
       "audit": "Audit log",
       "machine": "Machine"
@@ -770,6 +772,9 @@
       },
       "tool-presets": {
         "list": "Tool presets"
+      },
+      "harnesses": {
+        "list": "Harnesses"
       },
       "engine": {
         "who-answers": "Who answers",
@@ -959,6 +964,10 @@
       "tool-presets": {
         "section": "tools allowed denied",
         "list": "tools allowed denied"
+      },
+      "harnesses": {
+        "section": "harness library stack template starter ci",
+        "list": "harness library git url wait days"
       },
       "engine": {
         "section": "engine provider jev cli",
@@ -1223,6 +1232,9 @@
     "removeNamed": "Remove {{name}}",
     "row": "Add, edit and check servers",
     "listAria": "MCP servers of this account"
+  },
+  "harnesses": {
+    "row": "Where harnesses come from, and how long a new version waits"
   },
   "toolPresets": {
     "intro": "Named sets of allowed and blocked tools. Pick one when you start or resume a chat; a chat keeps the set it was given even if you edit the preset later.",

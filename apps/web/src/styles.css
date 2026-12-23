@@ -33,6 +33,7 @@
 @import './styles/issues.css';
 @import './styles/team.css';
 @import './styles/evals.css';
+@import './styles/harness-library.css';
 @import './styles/suggestion.css';
 @import './styles/documents.css';
 @import './styles/editors.css';
