@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T06:00:00Z
-updated_at: 2026-10-19T17:00:00Z
+updated_at: 2026-12-23T20:00:00Z
 tags:
     - projects
     - modules
@@ -233,6 +233,11 @@ writes each role's agent file and fills the flow's empty columns, with the flow 
 `name` and `description` are the English copy; a client that knows the `id` shows its own
 translation.
 
+`software` and `library` also carry `suggestsHarnesses: true`: the wizard's summary names the
+harnesses that fit an imported repository (below). A template never writes files, and a harness
+never changes the modules, the team or the board a template configures
+([harnesses.md](harnesses.md), D12 of [plans/harnesses.md](plans/harnesses.md)).
+
 ## The screens
 
 Orchestration 2 built these from the validated `NuevoProyecto`, `Proyecto`, `ProyectoAjustes` and
@@ -258,6 +263,32 @@ The wizard replaces the create and import dialogs of the Projects page. It has f
 
 It sends the existing `POST /projects` or `POST /projects/import` request, with `template` and
 `modules`.
+
+**A harness to start from** (`apps/web/src/pages/projects/HarnessStep.tsx`). When the wizard makes
+the directory itself (a local origin with the directory left empty), a step between Origin and
+Template switches "Without a harness" / "With a harness". With one, the person picks a harness that
+has a starter (the library's detail page also opens the wizard on one, `?harness=public/react-vite`),
+answers its parameters, and sees the starter's command for the folder the project would get, as an
+item of its own with a switch, the same one the apply review uses. Nothing is preselected: "Create
+project" waits for that switch, and the hash it is bound to follows the name and the answers, so
+changing either asks again. The flow it drives is `POST /projects/new-from-starter`
+([harnesses.md](harnesses.md#a-project-from-a-starter)):
+
+1. The command is shown (stage `create`, nothing has run) and accepted.
+2. "Create project" runs it, and the apply over what it made is read in a review of its own (the
+   files with how each belongs to the harness, then what runs, each item with its own switch). It has
+   two steps and no branch to name: the harness goes into the new directory with its first commit.
+   Leaving the review keeps the folder the command made; going back to the wizard and pressing
+   Create again returns to the same plan while the name and the answers are as they were.
+3. "Create project" there writes the harness and the first commit (stage `done`), imports the
+   directory as a project with the template and modules chosen, and goes on as any new project does
+   (rename, key prefix, the assistant's proposal).
+
+A clone or an existing directory already holds files, so the step does not exist there: a harness
+is applied to those from the project's Harnesses tab. For an imported repository under a template
+that suggests harnesses, the summary lists the ones that fit (`GET /harnesses/detect?path=`, the
+engine's own detection, no model involved) and says to apply them from the tab once the project
+exists. Nothing is applied by the wizard.
 
 **"Proponer equipo, recursos y tareas"** (orchestration 4) is a switch in the summary, on by default
 for every template but Simple. With it on, creating the project starts a `project` run of the

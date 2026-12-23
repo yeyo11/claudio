@@ -95,6 +95,12 @@
     "executable": "runs"
   },
   "aside": {
+    "checks": "Checks they set up",
+    "checksHint": "Harnesses leave these commands. Claudio can use them to verify the agents' work.",
+    "checkFrom_one": "{{n}} harness",
+    "checkFrom_other": "{{n}} harnesses",
+    "useChecks": "Use to verify",
+    "useChecksNote": "Opens a new orchestration with them filled in. Nothing is verified until you launch it.",
     "label": "Libraries and record",
     "libraries": "Libraries",
     "public": "public",
@@ -249,6 +255,12 @@
       "on": "Accepted",
       "consNo": "The branch waits until you accept it.",
       "consYes": "Accepted at this exact text.",
+      "leadStarter": "Nothing comes accepted. Each one needs you to accept it before the project is created.",
+      "consNoStarter": "Create project waits until you accept it.",
+      "consNoCreate": "Without it the project cannot be created from the harness.",
+      "consYesCreate": "It runs when you press Create project.",
+      "createTitle": "Run the <m>{{name}}</m> starter",
+      "createLabel": "Run the {{name}} starter",
       "tagNew": "New",
       "tagChanges": "Changes"
     },

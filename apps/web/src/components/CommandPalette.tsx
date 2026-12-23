@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
+  Blocks,
   Brain,
   CalendarClock,
   ChartColumn,
@@ -190,6 +191,7 @@ export function CommandPalette() {
       { id: `nav:${TASKS_PATH}`, group: 'goTo', title: t('shell:nav.tasks'), hint: t('shell:tasks.goToHint'), keywords: 'board work items backlog kanban milestones issues', icon: SquareCheck, run: go(TASKS_PATH) },
       { id: 'nav:/orchestration', group: 'goTo', title: t('nav.orchestrations'), keywords: 'multi agent graph', icon: Network, run: go('/orchestration') },
       { id: 'nav:/projects', group: 'goTo', title: t('nav.projects'), keywords: 'import workspace directories', icon: FolderGit2, run: go('/projects') },
+      { id: 'nav:/harnesses', group: 'goTo', title: t('nav.harnesses'), keywords: 'arneses library stack instructions agents checks ci template starter', icon: Blocks, run: go('/harnesses') },
       { id: 'nav:/schedules', group: 'goTo', title: t('nav.schedules'), keywords: 'cron recurring timetable automatic every', icon: CalendarClock, run: go('/schedules') },
       { id: 'nav:/usage', group: 'goTo', title: t('nav.usage'), keywords: 'cost spend tokens money chart model project', icon: ChartColumn, run: go('/usage') },
       { id: 'nav:/settings', group: 'goTo', title: t('nav.settings'), keywords: 'config preferences', icon: Settings2, run: go('/settings') },

@@ -180,6 +180,7 @@
     "stepOf": "step {{n}} of {{total}}",
     "steps": {
       "origin": "Origin",
+      "harness": "Harness",
       "template": "Template",
       "modules": "Modules",
       "summary": "Summary"
@@ -223,7 +224,41 @@
     "keyFailed": "The project was created, but its key prefix could not be set",
     "renameFailed": "The project was created, but it could not be renamed",
     "next": "Next",
-    "back": "Back"
+    "back": "Back",
+    "harness": {
+      "mode": "Harness",
+      "without": "Without a harness",
+      "with": "With a harness",
+      "hint": "Optional. Create the project from a stack's harness.",
+      "pick": "Harness to start from",
+      "noStarters": "No library has a harness that can start a project yet. <library>Browse the harnesses</library>.",
+      "change": "Change",
+      "loadFailed": "Could not read this harness",
+      "notStarter": "{{name}} has no starter: it is applied to a repository that already exists. Pick another.",
+      "folderTaken": "The workspace already has a folder with this name, so the starter has nowhere to write. Pick another name.",
+      "commandFailed": "Could not work out the starter's command",
+      "needsName": "Name the project to see the command the starter would run.",
+      "needsConsent": "Create project waits for you to accept the command above.",
+      "checks": "Checks it sets up",
+      "checksHint": "Once the project exists you can offer them as the way to verify the agents' work, from its Harnesses tab. Nothing uses them until you say so.",
+      "running": "Running the starter…",
+      "notRun": "The starter has not run yet",
+      "review": {
+        "title": "Create from <m>{{name}}</m>",
+        "back": "Back to the new project",
+        "writes": "What it writes",
+        "note": "The starter's command already ran in a new folder of the workspace. If you leave now, that folder stays; nothing else was written.",
+        "ready": "Everything is answered."
+      },
+      "summary": {
+        "label": "Harness",
+        "fitsLabel": "Harnesses",
+        "none": "None fits yet",
+        "hint": "Apply them from the project's Harnesses tab once it exists."
+      },
+      "working": "Working out the command",
+      "consented": "Accepted. Press Create project to go on."
+    }
   },
   "host": {
     "title": "Code host",

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-23T18:00:00Z
+updated_at: 2026-12-23T20:00:00Z
 tags:
     - plan
     - harnesses
@@ -780,6 +780,22 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     editable fields (execute takes neither), "Ver la diferencia" and "Volver al del arnés" on local changes
     (no route returns an edited file's diff or restores it).
   - Conflicts and files already there are answered above the files of step 1, each answer plans again.
+- **2026-12-23, C4: a project from a harness, template suggestions, checks** ([projects.md](../projects.md#the-wizard-projectsnew), [harnesses.md](../harnesses.md#a-new-project-from-a-harness-and-the-checks-it-offers)):
+  - The wizard's step shows only where it makes the directory (a local origin with the directory left
+    empty): a clone or an existing directory is not empty, and the engine's `new` refuses one. "Change"
+    opens the picker in the step instead of leading to the library, so the draft is not lost; the
+    library's detail opens the wizard on a harness (`?harness=`).
+  - The apply plan of a starter is read in a review of its own inside the wizard (two steps, no branch),
+    reusing C2's file list, diff and item switches; C2's `ReviewRuns` gained an optional `confirm` slot
+    and exports `Item`. The plan lives in the server's memory for an hour, so a reload after the
+    command ran leaves its folder in the workspace and the wizard refuses that name (409 `refused`).
+  - "Recommendations in the summary" needed a read that works before a project exists:
+    `GET /harnesses/detect?path=` (`RepositoryHarnesses`). `ProjectTemplate.suggestsHarnesses` marks
+    `software` and `library`; the summary names the harnesses that fit an imported repository.
+  - Checks as verification are offered, not stored: the Harness tab's aside lists the commands of
+    the applied harnesses and "Use to verify" opens a new orchestration with them in its verification.
+    A project-level store of verification commands does not exist, and adding one is a feature of its
+    own; the orchestration form is the person's confirmation.
 
 ## Risks
 

@@ -200,7 +200,7 @@ test('every item that runs has its own accept, none is on, and there is no accep
   // The exact text of each, the harness's reason and the hash the accept is bound to
   assert.match(html, /exit 2/);
   assert.match(html, /Block the end of a turn while tsc fails\./);
-  assert.match(html, /sha256 [0-9a-f]{6}…[0-9a-f]{4}/);
+  assert.match(html, /sha256 (?:<[^>]+>)*[0-9a-f]{6}…[0-9a-f]{4}/);
   // Grouped by where each acts
   assert.match(html, /On your machine and in chats/);
   assert.match(html, /In CI/);
@@ -233,7 +233,7 @@ test('Create branch is the one primary action, and it is off while anything is u
   assert.match(blocked, /Accept the 3 items that run, in step 2\./);
   assert.match(blocked, /harnessed\/update-tanstack-start-e41b2a0/);
   assert.match(blocked, /chore\(harness\): update tanstack-start to 1\.5\.0 in apps\/web/);
-  assert.match(blocked, /Still waiting for your accept \(3\)/);
+  assert.match(blocked, /Still to accept \(3\)/);
   const all = new Set([hook, flow, dep].map(consentKey));
   const ready = await render(<ReviewConfirm plan={p} accepted={all} blockers={blockers(p, all)} creating={false} onBack={noop} onCreate={noop} />);
   assert.doesNotMatch(ready, /class="btn btn-primary btn-tall"[^>]*disabled/);

@@ -18,6 +18,9 @@ export const harnessRoutes: FastifyPluginAsync<{ core: Core }> = async (app, { c
     core.harnesses.catalog({ ...(req.query.stack ? { stack: req.query.stack } : {}), ...(req.query.q ? { q: req.query.q } : {}) }),
   );
 
+  // Registered beside the catalogue's own routes: `detect` has one segment, `:library/:name` two, so neither shadows the other
+  app.get<{ Querystring: { path?: string } }>('/harnesses/detect', (req) => core.harnesses.detectPath(req.query.path));
+
   app.get<{ Params: { library: string; name: string }; Querystring: { version?: string } }>('/harnesses/:library/:name', (req) =>
     core.harnesses.detail(req.params.library, req.params.name, req.query.version || undefined),
   );

@@ -97,6 +97,7 @@ add('extensions', 'agents', { list: { detail: 'agents' } });
 add('extensions', 'commands', { list: { detail: 'commands' } });
 add('extensions', 'workflows', { list: { detail: 'workflows' } });
 add('extensions', 'tool-presets', { list: { detail: 'tool-presets' } });
+add('extensions', 'harnesses', { list: { detail: 'harnesses' } });
 
 add('decisions', 'engine', {
   'who-answers': { consequence: true },

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T12:00:00Z
-updated_at: 2026-12-23T12:00:00Z
+updated_at: 2026-12-23T20:00:00Z
 tags:
     - harnesses
     - harnessed
@@ -108,6 +108,59 @@ The person then merges the branch or opens a change request through the project'
 - **Scripts run through the engine's own runner** (argv, a timeout that stops the process group, an
   allowlisted environment without credentials) rather than a runner of Claudio's: the allowlist is
   stricter than `childEnv`, which keeps the person's environment minus the server's.
+
+## The library page and the libraries setting
+
+`apps/web/src/pages/harnesses/` (screens in [design-system.md](design-system.md#harnesses-the-library-one-harness-and-the-libraries-setting)):
+
+- **Arneses** (`/harnesses`, a sidebar entry under Espacio and a cell of More on a phone): every
+  harness of every configured library as a card, filtered by text, stack and library in the
+  address. A library that could not be read is named with the reason; the others still show.
+- **One harness** (`/harnesses/:namespace/:name?version=`): what it runs and touches first, from
+  `permissions.json`; then the measured quality (two arms, the difference in words), what it brings
+  (checks, parameters, starter) or the README, the `npx` command with Copy, and the versions with
+  their wait. "Apply to a project" leads to the project's Harness tab (`?view=harness`).
+- **Settings → Extensions → Harnesses**: the configured libraries with the days a new version waits
+  in each, and adding one by its git address. The public library cannot be removed. A new address
+  is fetched by the server to learn its namespace, so an unreadable one is refused there, next to the
+  field.
+- **Resources** marks a file an application owns ("From `public/react-vite` 1.2.0"), read from the
+  lock through `GET /projects/:id/harnesses`; a project that is not a repository, or a lock that
+  cannot be read, leaves the files unmarked.
+
+**Before a project exists.** The New project wizard recommends harnesses for a directory it is about
+to import through `GET /harnesses/detect?path=`, which reads what `GET /projects/:id/harnesses` reads
+for an absolute path. A path that does not exist, is not a directory or is no repository answers
+`git: false` (the wizard asks while the person types, and none of those is a fault); a relative or
+missing `path` is 400 `invalid`. A template carries `suggestsHarnesses` (`software` and `library`):
+the wizard's summary and the empty Harness tab show the recommendations, and the template itself
+never writes a file (D12 of [the plan](plans/harnesses.md)).
+
+The measured-quality section reads `HarnessDetail.evalReport` as `{ tasks, samples, model,
+measuredAt, version, metrics: [{ id, with, without, of?, noise? }] }` with `id` one of `resolved`
+(of `of` tasks), `checks` (0 to 1), `cost` (USD per task) and `steps`. `noise` is what two runs of
+one arm differ by: a difference within it is "no measurable difference", and a metric with no
+`noise` claims nothing either way. A report with no metric it can draw reads as "attached, but
+cannot be drawn yet". The measuring ([evals.md](evals.md)) writes the report in this shape.
+
+## A new project from a harness, and the checks it offers
+
+- **In the wizard** (`apps/web/src/pages/projects/`, [projects.md](projects.md#the-wizard-projectsnew)):
+  a step "With a harness" shows the starter's command for the folder the project would get, with a
+  switch of its own; Create project waits for it. The command is asked of the server without any
+  consent first (`POST /projects/new-from-starter` answers the `create` stage and runs nothing), so
+  what the person accepts is the exact text and hash the server will run. Pressing Create runs it
+  and opens `StarterReview`, which reuses the apply review's file list, diff and item switches in
+  two steps (what it writes, what runs) with no branch; confirming there writes the harness, makes
+  the first commit and imports the directory.
+- **From the library's detail**: "Create a project" (only for a harness with a `starter`) opens
+  `/projects/new?harness=<id>&version=<v>`, and the wizard starts on that harness.
+- **Checks as verification.** A harness's `checks` are commands it sets up (`pnpm lint`,
+  `pnpm typecheck`). The Harness tab lists those of the applied harnesses (read from each harness's
+  page at the version applied, because the lock holds no commands) and "Use to verify" opens a new
+  orchestration with them already in its verification (`/orchestration?new=1&verify=…`, one
+  `verify` per command). Nothing is stored and nothing is verified until the person launches that
+  form: it is the confirmation. The wizard names the checks of a chosen harness and says the same.
 
 ## The API
 

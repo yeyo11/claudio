@@ -2483,6 +2483,12 @@ export interface ProjectTemplate {
    * `team` only, and a person or the assistant picks these by name. Empty when it offers none.
    */
   optionalTeam: ProjectTeamRole[];
+  /**
+   * The wizard's summary and the empty Harness tab show the detected harness recommendations for
+   * this kind of project. A template never writes files (D12 of docs/plans/harnesses.md): applying
+   * a harness is its own reviewed operation.
+   */
+  suggestsHarnesses?: boolean;
 }
 
 // ---------- Work items ----------
@@ -13508,6 +13514,15 @@ export interface ProjectHarnesses {
   targets: HarnessDetection[];
   /** What could not be read (a library offline, a lock that does not parse); the rest is still served */
   errors: string[];
+}
+
+/**
+ * `GET /harnesses/detect?path=`: the same reading for a directory that is not a project yet, so the
+ * New project wizard can recommend harnesses for an import before it is made
+ */
+export interface RepositoryHarnesses extends Omit<ProjectHarnesses, 'projectId'> {
+  /** The directory as the server resolved it */
+  path: string;
 }
 
 export type HarnessOp = 'apply' | 'update' | 'remove';

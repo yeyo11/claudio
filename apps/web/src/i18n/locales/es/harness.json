@@ -95,6 +95,12 @@
     "executable": "se ejecuta"
   },
   "aside": {
+    "checks": "Checks que configuran",
+    "checksHint": "Los arneses dejan estos comandos. Claudio puede usarlos para verificar el trabajo de los agentes.",
+    "checkFrom_one": "{{n}} arnés",
+    "checkFrom_other": "{{n}} arneses",
+    "useChecks": "Usar para verificar",
+    "useChecksNote": "Abre una orquestación nueva con ellos rellenados. No se verifica nada hasta que la lances.",
     "label": "Bibliotecas y registro",
     "libraries": "Bibliotecas",
     "public": "pública",
@@ -249,6 +255,12 @@
       "on": "Aceptado",
       "consNo": "La rama espera tu aceptación.",
       "consYes": "Aceptado con este texto exacto.",
+      "leadStarter": "Nada viene aceptado. Cada una necesita tu aceptación antes de crear el proyecto.",
+      "consNoStarter": "Crear proyecto espera a que lo aceptes.",
+      "consNoCreate": "Sin él no se puede crear el proyecto desde el arnés.",
+      "consYesCreate": "Se ejecuta al pulsar Crear proyecto.",
+      "createTitle": "Ejecutar el starter de <m>{{name}}</m>",
+      "createLabel": "Ejecutar el starter de {{name}}",
       "tagNew": "Nuevo",
       "tagChanges": "Cambia"
     },

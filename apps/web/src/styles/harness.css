@@ -994,6 +994,8 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+  /* One width for both of its lines, so answering moves nothing beside or under it */
+  width: 200px;
   min-width: 132px;
 }
 
@@ -1210,6 +1212,7 @@
     flex-direction: row-reverse;
     align-items: center;
     justify-content: space-between;
+    width: auto;
     min-width: 0;
     min-height: 44px;
   }
@@ -1247,4 +1250,10 @@
   .h-step .n {
     display: none;
   }
+}
+
+/* "Use to verify" under the checks the applied harnesses set up */
+.h-checks-use {
+  align-self: flex-start;
+  margin-top: 4px;
 }

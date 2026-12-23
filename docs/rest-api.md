@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-23T12:00:00Z
+updated_at: 2026-12-23T19:00:00Z
 tags:
     - rest-api
     - api
@@ -622,6 +622,7 @@ carry `code`; 503 `engine-unavailable` while the engine cannot be loaded.
 | PUT | `/harness-libraries` | `{ libraries: [{ url, waitDays? }] }` — replace the list. A new URL is fetched to learn its namespace. 400 `invalid` (a dash or `ext::` address, a URL twice, two libraries with one namespace, `public` claimed by another, `waitDays` outside 0-365); 502 `library-unreachable` |
 | GET | `/harnesses?stack=&q=` | Every library's harnesses with their versions (`offered`, `waiting`, `revoked`); a library that cannot be read is listed with its `error` |
 | GET | `/harnesses/:library/:name?version=` | One harness: description, parameters, checks, `permissions.json`, starter, README, eval report and the `npx` command. 404 |
+| GET | `/harnesses/detect?path=` | `RepositoryHarnesses`: what `/projects/:id/harnesses` reads, for an absolute directory that is not a project yet (the wizard's import). `git: false` for a path that does not exist, is not a directory or is no repository. 400 `invalid` for a missing or relative `path` |
 | GET | `/projects/:id/harnesses` | The lock's applications with the state of every claim, updates and revocations, and detection per workspace target. `git: false` outside a repository. 404 |
 | POST | `/projects/:id/harnesses/plan` | `HarnessPlanRequest` → `HarnessPlan` (files with mode and diff, executable items with hash and `why`, decisions, conflicts, `planHash`), held for an hour. 400 `invalid`; 409 `not-git`, `no-commit`, `refused` |
 | POST | `/projects/:id/harnesses/execute` | `{ planHash, consents, resolutions? }` → the branch, its commit and diff stat. Consents are recorded as rows first. 409 `plan-unknown`, `plan-changed`, `consent-missing`, `busy` |

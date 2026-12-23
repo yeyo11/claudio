@@ -73,6 +73,7 @@ export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
     board: { types: [...WORK_ITEM_TYPES], columnLimits: { in_progress: 3, in_review: 2 } },
     team: SOFTWARE_TEAM,
     optionalTeam: OPTIONAL_SOFTWARE_TEAM,
+    suggestsHarnesses: true,
   },
   {
     id: 'library',
@@ -83,6 +84,7 @@ export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
     board: { types: ['epic', 'task', 'bug'], columnLimits: { in_progress: 2 } },
     team: [ARCHITECT, DEVELOPER, QA],
     optionalTeam: OPTIONAL_SOFTWARE_TEAM,
+    suggestsHarnesses: true,
   },
   {
     id: 'research',

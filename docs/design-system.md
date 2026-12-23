@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-23T18:00:00Z
+updated_at: 2026-12-23T20:00:00Z
 tags:
     - design-system
     - web
@@ -3652,6 +3652,60 @@ change request for a branch that is not a task's.
 | `.machine-cell .meter-track` | Memory | the shared meter, stretched to the cell, in the usage colours |
 | `.machine-charts`, `.machine-chart-block`, `.machine-chart-title` | `MachinePage` | charts 20 px apart; heading `--fs-small`, `--fw-strong`, `--fg-2` |
 | `.machine-table`, `.machine-chat` | `MachinePage` | numbers right-aligned without wrapping; the chat's title at most 36ch |
+
+### Harnesses: the library, one harness and the libraries setting
+
+References: `DesktopHarnesses`, `DesktopHarnessDetail`, `MobileHarnesses`, `MobileHarnessDetail`
+(approved in the design round of [plans/harnesses.md](plans/harnesses.md)). The Spanish name is
+"Arneses" (a sidebar entry under Espacio, and in More on a phone). The mockup's classes (`.lib-*`,
+`.trust`, `.hd-*`, `.risk*`, `.metric`, `.mbar*`, `.brings`, `.vers`, `.cmd-box`) are in
+`claudio-ds.css`; the app draws them as `.harness-*` (`apps/web/src/styles/harness-library.css`),
+on the app's tokens and with container queries instead of the mockup's fixed widths.
+
+| Class | Where | Rule |
+|---|---|---|
+| `.harness-grid`, `.harness-card` | the library | 3 columns, 2 under 900 px of the page, 1 under 560 px; the card is a link and the only box, border `--line` and `--line-3` on hover (no lift, nothing moves) |
+| `.harness-card-name`, `.harness-ver` | a card | the name in mono (it is an id), the version `--fs-small`, tabular, `--fg-2` |
+| `.harness-card-foot` | a card | trust, then "measured" and the wait or "no version yet", then the first two stacks at the end; `·` between facts is drawn, not typed |
+| `.harness-trust.is-reviewed` | card and detail | a shield in `--ok` beside "Reviewed" (the public library takes a harness by pull request); a private library's harness is "Private" with a people icon and no colour: nobody reviewed it for the person |
+| `.harness-chip`, `.harness-chip-value` | the filters | a pill that names the facet and shows the chosen value (`--fg-3` while "All"), opening a `Menu` radio group; the Library facet appears only with two libraries or more; on a phone the search takes the row and the pills scroll sideways |
+| `.harness-risk`, `.harness-risk-row` | the detail | "What it runs and what it touches" comes **before** what it brings: one row per kind the harness declares (hooks, scripts, create, CI, dependencies, package scripts, settings, allow, network), two columns while there is room, the count in `--fw-strong`, every literal in mono exactly as written; the last row says nothing is accepted by default |
+| `.harness-metric`, `.harness-bars`, `.harness-bar` | measured quality | two bars per measure on one scale, "With the harness" in `--accent` and "Without" in `--fg-3`, the numbers at the end of each bar, and the difference in words under `.harness-verdict`; a difference under the noise reads "No measurable difference", never a win, and a report with no noise estimate claims nothing |
+| `.harness-cmd` | the detail | the `npx @yeyo11/harnessed apply …` command with its Copy button: a documented exception to "never hand out a command" (a rule about diffs), because it is how a harness is used without Claudio |
+| `.harness-aside`, `.harness-mrow` | the detail | the metadata column (300 px): rows by a hairline, then Trust and Versions as plain sections; a version that waits says "offered in N days" with a clock, a revoked one says why, in `--bad`, with an icon |
+| `.harness-apply-bar` | the detail, phone | "Apply to a project" (`.btn-primary`, the page's one gradient surface) sticks to the foot of the screen |
+| `.harness-libs`, `.harness-lib`, `.harness-add` | Settings → Extensions → Harnesses | one row per library: its name (with "Public" on the public one), its address in mono, its namespace and the days a new version waits as a stepper that keeps its width; only a library of the person's own has Remove; adding is one field and one button, the refusal in reserved space under the field |
+| `.resource-item-harness` | the project's Resources list | under the description of a file a harness wrote: "From `public/react-vite` 1.2.0 · your edits merge into its next update" |
+
+Departures from the mockups, because the contract has no data for them: the card has no preview of
+the files it adds (the index and the detail carry no file list), the detail has no Files switch (it
+switches between "What it brings" and the README), the author and licence rows are "Maintainers"
+and nothing, and "Reviewed by whom, when" is a sentence about the library instead. "Create
+project" joins "Apply to a project" with the starter flow of the new-project wizard.
+
+### Harnesses: a project from a starter
+
+Reference: `DesktopHarnessNewProject` (the mockup of the wizard's step; the review that follows is the
+apply review's, drawn in two steps). The step is an extra section between Origin and Template, and a
+step of its own on a phone, only where the wizard makes the directory; the Spanish word is "Arnés".
+
+| Class | Where | Rule |
+|---|---|---|
+| `.wizard-harness` | the step | one column, 12 px apart: the chosen harness, the picker when none is chosen or "Change" is pressed, its answers, the command, the checks |
+| `.wizard-harness-chosen`, `.wizard-harness-main`, `.wizard-harness-line` | the chosen harness | an icon tile, the name in mono (it is an id), the version and the trust mark on one line, the summary under it in `--fg-3`, and "Change" at the end; no box around it, as in the mockup |
+| `.wizard-harness-list`, `.wizard-harness-option` | the picker | a radio group of cards, 260 px minimum, one column on a phone; the chosen one takes the accent ring like a template does, never the gradient, because the gradient is Create project |
+| `.wizard-harness-params` | the harness's own questions | one control per parameter by its type (a `Select` for an enum, `Switch`, `NumberInput`, a text field); an answer equal to the default is not sent |
+| `.wizard-harness-checks` | the step | "Checks it sets up" as plain mono commands and one muted line: Claudio only offers them, from the Harness tab |
+| `.wizard-harness-fits` | the summary | on an imported repository: the harnesses that fit, in mono, with a line saying to apply them from the Harnesses tab once the project exists |
+| `.wizard-harness-slot` | the step | the command's room while the name is missing or the command is being worked out: a dashed box as tall as the command's card, so the card arriving moves nothing |
+| `.wizard-starter-confirm`, `.wizard-starter-note` | the review | the one primary action ("Create project") at the end of the runs step, its reasons for waiting under it, and a line saying the folder stays if the person leaves |
+| `.h-checks-use` | the Harness tab's aside | "Use to verify" under the list of checks: a small button, not primary; it opens a new orchestration with the commands in its verification |
+
+The starter's command is the apply review's executable item (`.x-item`) with its switch, nothing
+preselected: Create project is disabled until it is on, and the text under the button says why. The
+review of the plan after it has no third step (there is no branch to name), so the one primary action
+sits at the end of "What runs". The summary's "Harness" row shows the one chosen; for an import it
+becomes "Harnesses" with the ones detection says fit.
 
 ## Related
 
