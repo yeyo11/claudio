@@ -2080,6 +2080,23 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
   // a post dated ahead hides nothing written after it, and these are how what was read stays read
   // (docs/mesh-channel.md#unread). A bounded JSON list, written whole with its row.
   `ALTER TABLE channel_reads ADD COLUMN ahead TEXT NOT NULL DEFAULT '[]';`,
+  // Who accepted or refused which executable item of a harness plan, by its exact hash
+  // (docs/plans/harnesses.md §8.4): the lock in the repository holds no people and no times.
+  `CREATE TABLE harness_consents (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     project_id TEXT NOT NULL,
+     plan_hash  TEXT NOT NULL,
+     op         TEXT NOT NULL,
+     subject    TEXT NOT NULL,
+     item_id    TEXT NOT NULL,
+     item_hash  TEXT NOT NULL,
+     kind       TEXT NOT NULL,
+     harness    TEXT NOT NULL,
+     accepted   INTEGER NOT NULL,
+     actor      TEXT NOT NULL,
+     at         TEXT NOT NULL
+   );
+   CREATE INDEX harness_consents_project ON harness_consents (project_id, at);`,
 ];
 
 /**
