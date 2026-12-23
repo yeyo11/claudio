@@ -7,6 +7,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiRequestError, useProjects } from '../../../api';
 import { useOwnPhoneHeader, PhoneHeader } from '../../../components/shell/PhoneHeader';
 import { harnessApi, harnessKeys, useHarnessCatalog, useHarnessLibraries, useHarnessPlan } from '../../../lib/api/harnesses';
+import { telemetry } from '../../../lib/telemetry';
 import '../../../components/changes/changes.css';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Empty, ErrorBox, Skeleton, Tag, usePageTitle } from '@claudio/ui/components/ui';
@@ -110,7 +111,9 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
 
   const execute = useMutation({
     mutationFn: (current: HarnessPlan) => harnessApi.execute(project.id, { planHash: current.planHash, consents: consentsFor(current, accepted), resolutions, declined: declinedList(declined) }),
-    onSuccess: (done) => {
+    onSuccess: (done, current) => {
+      // Counted here: the call that writes an apply is also the one that writes an update or a removal
+      if (current.op === 'apply' && done.written) telemetry.count('feature.harness-apply');
       setResult(done);
       void queryClient.invalidateQueries({ queryKey: harnessKeys.project(project.id) });
     },
