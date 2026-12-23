@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-22T12:00:00Z
-updated_at: 2026-12-23T20:00:00Z
+updated_at: 2026-12-23T22:00:00Z
 tags:
     - plan
     - harnesses
@@ -804,6 +804,14 @@ them. Haiku is used only for S3 and mechanical fixture regeneration; fable is no
     hook events: samples run without `--include-hook-events`. Only the `PreToolUse` form is recorded.
   - The run view does not draw the new metrics yet, and a harness's own library cases are not
     imported: a project measures a harness with its own evals.
+- **2026-12-23, C6: the whole path** ([harnesses.md](../harnesses.md#tested-end-to-end)):
+  - `e2e/specs/harnesses.spec.mjs` runs library → apply → update with a local edit → update with a
+    conflict against a real git library built by `e2e/harness-library/library.mjs` (three versions of one
+    harness, fetched by path, wait 0 days, no network).
+  - It found one gap in C2's tab: a file the team edited turns the row's state into "local changes", and the
+    row then offered no way to the update waiting. The row now links to the review whenever an update is
+    waiting and the state is `update-available` or `drift`. The tab's count and `summarize()` still count
+    only `update-available`, so an application with both is told by its badge and not by the count.
 
 ## Risks
 

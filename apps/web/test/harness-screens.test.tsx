@@ -53,6 +53,9 @@ const overview: ProjectHarnesses = {
       version: '2.1.0',
       target: 'apps/api',
       state: 'drift',
+      // A file the team edited and a newer version waiting: the update is the case with most to merge
+      updateAvailable: true,
+      latest: '2.2.0',
       claims: [
         { claim: 'a', kind: 'file', path: 'biome.json', state: 'edited', executable: false },
         { claim: 'b', kind: 'file', path: 'tsconfig.json', state: 'ok', executable: false },
@@ -122,6 +125,7 @@ test('an update waiting leads to its review, a drifted one offers its changes, a
   const html = await tab();
   assert.match(html, /<a [^>]*href="\/projects\/p1\/harnesses\/review\?project=p1&amp;op=update&amp;harness=public%2Ftanstack-start&amp;target=apps%2Fweb&amp;version=1\.5\.0"[^>]*>.*?Review update/);
   assert.match(html, /<button [^>]*aria-expanded="false"[^>]*>(?:<svg.*?<\/svg>)?View changes/);
+  assert.match(html, /<a [^>]*href="\/projects\/p1\/harnesses\/review\?project=p1&amp;op=update&amp;harness=public%2Fnestjs&amp;target=apps%2Fapi&amp;version=2\.2\.0"[^>]*>.*?Review update/, 'local changes do not hide the way to the update');
   assert.match(html, /href="\/projects\/p1\/harnesses\/review\?project=p1&amp;op=apply&amp;harness=public%2Ftypescript-lib&amp;target=packages%2Fshared"[^>]*>(?:<svg.*?<\/svg>)?Apply</);
   assert.match(html, /href="\/harnesses"[^>]*>(?:<svg.*?<\/svg>)?Browse the library/);
   // A state is never a colour alone: each badge carries its word

@@ -239,7 +239,8 @@ function AppRow({ project, app, facts }: { project: Project; app: HarnessApplica
           </span>
         </span>
         <span className="h-acts">
-          {app.state === 'update-available' && app.latest && (
+          {/* A file the team edited makes the state "local changes", and that is when an update has most to merge: the way in must not depend on the state alone */}
+          {app.updateAvailable && app.latest && (app.state === 'update-available' || app.state === 'drift') && (
             <Link to={review('update')} className="btn btn-small">
               <Zap {...ICON_SM} />
               {t('app.reviewUpdate')}
