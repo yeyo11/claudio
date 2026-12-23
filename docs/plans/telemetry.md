@@ -1,0 +1,547 @@
+---
+created_at: 2026-12-23T22:00:00Z
+updated_at: 2026-12-23T22:00:00Z
+tags:
+    - plan
+    - study
+    - telemetry
+    - privacy
+    - sentry
+    - release
+    - architecture
+    - draft
+---
+# Plan (draft): telemetry for Claudio
+
+**State: design settled, nothing built.** The owner answered the open questions on 2026-12-23
+([answers](#owners-answers-2026-12-23)). Spikes S1–S4 come next. This plan is not in the knowledge
+base yet.
+
+**Why.** Release 0.24.0 shipped a harness engine that failed to load only in the bundled server
+([[decisions/test-the-bundle.md]]). The owner learned of it from his own screen. Claudio is public,
+self-hosted and used by other people, and today nothing tells the project that an installation is
+failing.
+
+## The owner's decisions (2026-12-23)
+
+Recorded verbatim:
+
+- **Consent:** on by default, with a clear notice on first run and a switch in Settings to turn it off, as VS Code, Next.js and Homebrew do.
+- **Data:** errors and crashes; warn/error log lines around a failure, scrubbed; performance (sampled); anonymous usage (which screens and features are used, counted without identity).
+- **Backend:** Sentry SaaS. The owner's org is `jose-garrido-dev` on sentry.io, and the Sentry CLI is installed and signed in on this machine. Source maps are uploaded per release.
+- **Identity:** a random UUID per installation, generated on first run and stored in Claudio's data dir, with a way to regenerate it from Settings. No name or email.
+
+This plan keeps all four. It proposes one change, to the default of **usage** only, for the legal
+reason in [GDPR and ePrivacy](#gdpr-and-eprivacy) (question Q1).
+
+## Prior art and pitfalls
+
+| Project | What it does | What happened |
+|---|---|---|
+| **Audacity** (2021) | Muse Group's PR added opt-in telemetry (Google Analytics and Yandex Metrica) to GitHub builds. | Hundreds of objections even though it was opt-in; dropped within ten days. A new privacy policy two months later ("data for law enforcement", transfers to Russia) led to the Tenacity fork, whose stated goal was "no telemetry, crash reports". Habr and DTF covered it widely in Russian. The lesson: the trigger was third-party trackers and vague policy wording more than the opt-in switch. |
+| **Go toolchain** (2023) | Russ Cox proposed *transparent telemetry*, on by default, aggregated counters, published data. | Hundreds of replies against it being on by default. Redesigned as **opt-in** (`go telemetry on`), accepted April 2023, shipped in Go 1.23. This is the closest precedent to "anonymous counters on by default", and it moved to opt-in. |
+| **VS Code** | `telemetry.telemetryLevel`: `all` / `error` / `crash` / `off`. Crash, error and usage are separate levels. | VSCodium exists to remove it. The level split is the pattern worth copying: a person can keep error reports and drop usage. Extensions have their own telemetry outside the switch, a known complaint. |
+| **Next.js** | Anonymous usage on by default, a notice printed on first run, `NEXT_TELEMETRY_DISABLED=1`, `next telemetry disable`, and `NEXT_TELEMETRY_DEBUG=1` to print what would be sent. | Tolerated: the notice and the debug printout are the reasons. |
+| **Homebrew** | Analytics on by default with a first-run notice, `HOMEBREW_NO_ANALYTICS=1`, `brew analytics off`. Moved from Google Analytics to a self-hosted InfluxDB in the EU (4.1.0, 2023); stores no IP and no user token; 365-day retention; public aggregated data. | The 2016 introduction drew criticism; the 2023 move to EU hosting with no user id answered most of it. |
+| **Home Assistant** | Analytics **opt-in** during onboarding, in levels (basic, integrations used, statistics); a random id; 60-day retention; only aggregated totals published at analytics.home-assistant.io. | Over 100 k installs opted in by 2021: opt-in with a good onboarding question still gives usable numbers. |
+| **Grafana** | `reporting_enabled` (anonymous usage) on by default for the self-hosted server. | Accepted in a server context; operators turn it off in config. |
+| **Zed** | Two switches: `diagnostics` (crashes) and `metrics` (usage), and a telemetry log a person can open from the command palette. | The 2026 backlash was about server-side collection in its Terms, not the client switches. The in-app log of what was sent is worth copying. |
+| **GitHub CLI** (2026) | Added opt-out usage telemetry, honours `DO_NOT_TRACK` and its own variable; the environment wins over the config. | Recent precedent that a developer tool can ship opt-out usage, outside the EU. |
+| **Warp** | Required sign-in and telemetry at launch; later made telemetry, crash reports included, optional, and added a network log; dropped the login in November 2024. | Mandatory telemetry was the complaint; the network log was part of the answer. |
+| **Syncthing** (2019) | Crash reports (version, panic message, backtrace, no id) on by default; usage reporting opt-in. | Accepted. The same split this plan recommends. |
+| **Element** | Analytics opt-in (self-hosted PostHog); crash reports through Sentry with consent. | No controversy. |
+| **Joplin** (2.14) | `@sentry/electron` contacted sentry.io with a unique id **before** the person agreed. | A user complaint ("Need for Sentry.io in Joplin, without my consent?"); fixed in 2.14.13. The SDK must not open a connection before consent is resolved. |
+| **Gatsby** | `GATSBY_TELEMETRY_DISABLED=1`; the endpoint was later shut down. | Listed for the env-var convention. |
+| **Electron apps with `@sentry/electron`** | Crash and error reporting through Sentry, with native minidumps. | Minidumps are memory snapshots; they are the hardest part to scrub. See [the SDKs](#which-sdk-in-each-process). |
+
+Pitfalls drawn from them:
+
+1. **A third party in the path is what people object to most** (Audacity's Google/Yandex). Sentry is
+   a processor, but a browser talking straight to `*.ingest.sentry.io` from a person's phone looks
+   like a tracker. Every event leaves through Claudio's own server ([the tunnel](#one-egress-the-servers-tunnel)).
+2. **Default-on usage counting is where projects retreat** (Go, Audacity). Error reports on by
+   default are widely accepted (VS Code's `error` level, Homebrew, Next.js).
+3. **Show exactly what is sent** (Next.js debug mode, Zed's log, Homebrew's `brew analytics state`).
+4. **One environment variable, and `DO_NOT_TRACK`**: `DO_NOT_TRACK=1` (the "Console Do Not Track"
+   proposal; its original site is gone, so do not link it) is honoured by Bun, Dagger, dbt, GitHub
+   CLI, Netlify, Prisma, Unity and Grafana's MCP server, though most JS packages ignore it. Values
+   differ (`1` vs `true`), so accept any non-empty value other than `0`/`false`. Most tools add a
+   debug variable that prints events instead of sending them (`NEXT_TELEMETRY_DEBUG`); Claudio gets
+   `CLAUDIO_TELEMETRY_DEBUG=1`, which writes each rebuilt event to the log and sends nothing.
+5. **CI is not a person**: Claudio's e2e and smoke runs must never send anything, so `CI` (and the
+   vendor variables `ci-info` knows) turns telemetry off. Next.js and Homebrew only *record* `isCI`;
+   for a server that runs real work inside CI runners rarely, off is the safer default.
+6. **Nothing on the wire before consent is resolved** (Joplin): the SDK is not even imported until
+   the level is known and the notice has been shown.
+
+## GDPR and ePrivacy
+
+Two laws apply to software distributed from Spain to EU users.
+
+- **ePrivacy Directive art. 5(3)** (in Spain, LSSI art. 22.2): storing information on, or reading it
+  from, a person's device needs consent unless it is *strictly necessary* for a service the person
+  explicitly asked for. The EDPB's Guidelines 2/2023 (final v2, October 2024) say the article is
+  not limited to cookies: it covers any information an app makes the device send, which includes
+  software telemetry and a stored installation UUID. Whether the result is anonymous does not
+  matter for 5(3); the act of reading and sending does.
+- **GDPR**: an installation UUID is pseudonymous, not anonymous, so it is personal data (Breyer,
+  C-582/14, for identifiers that can be linked; SRB v EDPS, 2025, keeps pseudonymised data personal
+  for whoever holds the link). The IP address Sentry sees on ingest is personal data too. The legal
+  basis for error reports can be legitimate interest (art. 6(1)(f)): fixing defects in software the
+  person runs, with minimal data, a notice and an easy objection (the switch).
+
+**Plain answer.**
+
+- **Error and crash reports on by default: defensible**, with a residual ePrivacy risk. The data is
+  minimised, the purpose is keeping the software the person installed working (the closest thing to
+  "strictly necessary" a client-side report gets), the notice is shown before anything is sent, and
+  the switch is one click. This is what VS Code, Zed and Syncthing do, and no authority has acted
+  against crash reporting of this kind. The residual risk is that a strict reading of 5(3) (EDPB
+  §53, the DSK) wants consent even for crash reports; it is real but low for minimised reports.
+  The installation id raises it a little: it is the one field that makes reports linkable over
+  time. It stays, as decided, on error events only, never on usage, regenerable, and never
+  combined with the IP (which Sentry is told not to store).
+- **Usage analytics on by default: not defensible with confidence in the EU.** Counting which screens
+  and features are used is not strictly necessary for the service, so ePrivacy wants consent no
+  matter how anonymous the output is. The audience-measurement exemptions are narrow: the AEPD's
+  guide on analytics (January 2024, under LSSI art. 22.2) and CNIL's both cover a *website or mobile
+  app* measuring its own audience, with anonymous statistics only, daily or hourly aggregation, no
+  reuse by the provider, an id that lives at most 13 months and an audited configuration. Desktop
+  or self-hosted server software is not named; applying it there is by analogy and untested. The
+  German DSK (OH Digitale Dienste, 2024) refuses any blanket exemption for measurement and says
+  unique ids are "only in a few cases" strictly necessary. Go's toolchain, which faced the same
+  question with aggregated counters, moved to opt-in. The EU's Digital Omnibus (November 2025)
+  proposes consent-free aggregated measurement, but it is not law; do not design on it.
+
+**Compliant variant (recommended): usage is opt-in, everything else stays as decided.** The
+first-run notice asks once, with the usage switch off; errors, the log lines around them and the
+sampled performance are on. When a person turns usage on, it is still counted the way the owner
+decided, without identity: counters aggregated per day on the machine and sent once a day with no
+installation id (see [usage counts](#usage-counts)). That keeps the decision "counted without
+identity" and changes only who flips the switch (Q1).
+
+Other obligations, whatever Q1's answer:
+
+- A privacy notice (`docs/telemetry.md`, linked from the app) naming the controller (the project
+  owner), the processor (Sentry, Functional Software Inc., under its DPA), the purposes, the data,
+  retention (Sentry's default 30/90 days per plan) and how to object.
+- Sentry's org in the **EU data region** (`de.sentry.io`) if possible, and "Prevent storing IP
+  addresses" on every project, plus an Advanced Data Scrubbing rule removing `$user.geo.**`
+  (Sentry still derives a location from the IP otherwise). The region (Frankfurt, `de.sentry.io`)
+  is chosen when an org is created and cannot be changed; moving means a new org with new DSNs and
+  no data migrated. DSN keys themselves are stored in the US either way. Spike S3 checks where
+  `jose-garrido-dev` lives (Q4). Transfers rely on Sentry's DPA, SCCs and the EU-US Data Privacy
+  Framework.
+- No transfer of telemetry to anyone else, and no product analytics service besides Sentry.
+
+## What never leaves a machine
+
+Claudio holds Claude credentials, private code and transcripts. None of the following may appear
+in any event, breadcrumb, span, log or attachment:
+
+- prompts, transcripts, tool inputs and outputs, a model's answer, the CLI's stderr;
+- file contents, diffs, commit messages, branch names, repository and project names, work item and
+  chat titles, orchestration and agent names, document text;
+- paths that are not inside Claudio's own install directory (they carry the home, the user name and
+  repo names);
+- tokens and secrets of any shape (Claudio's API token, `sk-ant-…`, OAuth tokens, `gh`/`glab`
+  tokens, webhook secrets, the LAN certificate, mesh keys), cookies, `Authorization` headers;
+- emails, account ids and names, the mesh `instanceId`, device ids and names, peer names;
+- hostnames, IPs, URLs other than Claudio's own route templates, the environment, `argv`;
+- SQL text, request and response bodies, query strings, memory dumps.
+
+### An allow-list, not a deny-list
+
+A deny-list filter on Sentry's event leaves every field nobody thought of. Instead, every event is
+**rebuilt from nothing** by one function, `toTelemetryEvent(raw)`, which copies only these fields:
+
+| Field | Rule |
+|---|---|
+| `release`, `environment` | From the build (see [release](#release-wiring)) |
+| `tags.distribution` | `desktop` · `docker` · `docker-headless` · `source` |
+| `tags.component` | `server` · `web` · `desktop-shell` · `desktop-daemon` · `mcp` |
+| `tags.shell`, `tags.payload` | The two versions on the desktop, where a payload update can run a newer server in an older shell |
+| `contexts.os`, `contexts.runtime` | OS name and major version, architecture, Node/Electron/browser name and major. No kernel string, no hostname (Sentry's Node SDK sets `server_name` to `os.hostname()` by default; it is dropped). |
+| `user.id` | The installation id, on error events only, never on usage |
+| `exception[].type` | `^[A-Z][A-Za-z0-9]{0,40}$`, else `Error` |
+| `exception[].code` | Node's `E[A-Z0-9_]+`, or a Claudio error code from the shared registry (`ApiRequestError.code`, `terminal.<reason>`, `forward.<reason>`…), else absent |
+| `exception[].value` | The message through the [scrubber](#the-message-scrubber) |
+| `stacktrace.frames[]` | `filename` rewritten to `app:///<bundle>.mjs` when inside the install directory, `node:` for Node internals, `<external>` otherwise; `function` (identifier regex), `lineno`, `colno`, `in_app`. No `vars`, no `context_line` (Sentry fills context from the uploaded source maps, which are public code). |
+| `tags.route` | The Fastify route template (`GET /chats/:id`) or the React Router pattern, never a URL |
+| `tags.area` | A closed enum (`chats`, `orchestrations`, `flow`, `harnesses`, `terminal`, `mesh`, `updates`, `accounts`…) |
+| `tags.status` | HTTP status, when there is one |
+| `breadcrumbs[]` | At most 30: log lines from the ring buffer and navigations as route templates, each through the scrubber; `level`, `category` from an enum, `timestamp` |
+| `fingerprint` | Type + code + top in-app frame |
+
+Everything else (request, headers, cookies, extra, contexts not listed, modules, threads,
+attachments, `server_name`, `sdk.integrations` detail) is absent because nothing copies it. Spans
+follow the same rule: a transaction keeps its name (a route template), `op` from an allow-list
+(`http.server`, `ui.load`, `ui.navigation`, `task`), status and timings; span `data` and
+`description` are dropped.
+
+### The message scrubber
+
+`scrubMessage(text)` is pure and shared by Node and the browser:
+
+1. Cut to 300 characters.
+2. Replace structure: URLs → `<url>`; emails → `<email>`; IPv4/IPv6 → `<ip>`; paths (two or more
+   `/` or `\` segments, `~/…`) → `<path>`, except under Claudio's install directory, which becomes
+   `app:///…`; UUIDs and hex runs of 8 or more → `<id>`; numbers of 4 or more digits → `<n>`;
+   quoted text (`'…'`, `"…"`, `` `…` ``) → `<str>`; anything shaped like a secret (known prefixes,
+   base64/base64url runs of 20 or more) → `<secret>`; JSON fragments → `<json>`.
+3. Keep only known words: each remaining word stays if it is in the **vocabulary**, else it becomes
+   `<w>`. The vocabulary is generated at build time from the string literals in Claudio's own
+   source (public code), Node's error messages and a small English function-word list, and checked
+   in as `vocabulary.generated.ts` with a drift check in `ci-checks`, as the OpenAPI schemas have.
+   A user's repo called `acme-billing` never survives; `ENOENT: no such file or directory, open <path>`
+   does.
+
+The log ring buffer (the "warn/error lines around a failure") keeps the last 50 `warn` and `error`
+lines of the process in memory, already scrubbed, and attaches up to 30 to an error event as
+breadcrumbs. Nothing is sent as a standalone log line, so Sentry Logs is not used for them.
+
+### Where the guard runs
+
+1. **In each process**, as the SDK's `beforeSend`, `beforeSendTransaction`, `beforeSendSpan`,
+   `beforeBreadcrumb`, `beforeSendLog` and `beforeSendMetric`: each returns the rebuilt item or
+   `null`. The SDK is also configured to collect nothing on its own: from JS SDK v11,
+   `sendDefaultPii` is gone and an **unset `dataCollection` collects everything** (user and IP,
+   cookies, headers, request and response bodies, query strings), so every init passes an explicit
+   `dataCollection` with all of it off, and a unit test asserts the options object.
+2. **At the server's one egress**, again: every envelope that arrives from the web, the MCP server or
+   the desktop's spool is parsed and rebuilt with the same function before it is stored or sent. An
+   old web bundle cached in a phone, or a bug in one process's hook, is caught here.
+3. **At Sentry**, as a last net: server-side data scrubbing on, IP storage off, and Advanced Data
+   Scrubbing rules for `<home>`-like paths and token prefixes.
+
+A **canary corpus test** plants a home path, a user name, an email, an `sk-ant-` token, a repo name,
+a hostname, an IP, a prompt sentence and a chat title into every event shape (exception, rejection,
+log line, span, breadcrumb, nested `cause`) and asserts that none survives `toTelemetryEvent`, plus
+a property test with random strings around the canaries. It runs in `test-others`.
+
+## The end-state design
+
+### One package
+
+A new package, `packages/telemetry` (`@claudio/telemetry`), depending only on `@claudio/shared`:
+
+- `consent.ts` — resolves the level from the layers (below), `DO_NOT_TRACK` and CI;
+- `install-id.ts` — reads, creates and regenerates `<data>/telemetry.json`;
+- `event.ts`, `scrub.ts`, `vocabulary.generated.ts` — the allow-list (browser-safe);
+- `node.ts` — the Node adapter: lazy SDK init, the process-guard hook, the log ring buffer;
+- `browser.ts` — the browser adapter for `apps/web`;
+- subpath exports, so `apps/web` never pulls Node code.
+
+`packages/core` and `apps/desktop` depend on it; `apps/web` imports `@claudio/telemetry/browser`.
+The SDK packages are imported **lazily** (`import()`), only when telemetry is on, so an
+installation that turned it off never loads them, and so the bundle smoke must exercise the import
+([release](#release-wiring)).
+
+### Consent and identity: where they live
+
+Both are settings-shaped documents, so both are JSON files (CONTRIBUTING); nothing here is a stream
+except the outbox and the counters.
+
+- **The level** is a layered app setting in `app-settings.json`, beside `setupSeen`, with the usual
+  environment layer that wins and shows read-only in the UI:
+  - `telemetry: 'off' | 'errors' | 'all'` — `errors` is error and crash reports, the log lines
+    around them and sampled performance; `all` adds usage counts. VS Code's levels, cut to what
+    Claudio collects. Default `errors` (with Q1's recommendation; `all` if the owner keeps usage on
+    by default).
+  - `telemetryNoticeSeen: boolean`, default `false`, kept on the server like `setupSeen` so a phone,
+    a second browser and the desktop do not each show the notice.
+  - Environment: `CLAUDIO_TELEMETRY` (`off`/`errors`/`all`). `DO_NOT_TRACK` set to anything but
+    `0`/`false` forces `off`. `CI` set (or the `ci-info` list: `GITHUB_ACTIONS`, `GITLAB_CI`,
+    `BUILDKITE`…) forces `off`. Either shows in the UI as "Off, set by `DO_NOT_TRACK`".
+  - No DSN built in (a source build, `pnpm dev`, a fork) means off, whatever the setting.
+- **The installation id** is `<data>/telemetry.json`: `{ installId, createdAt }`, a random UUID made
+  on the first start with telemetry on, written atomically like `instance.json`. It is **not**
+  `instance.json`'s `instanceId`: that id is the server's identity to every paired device
+  (`packages/core/src/meta.ts`), so reusing it would link telemetry to mesh identity and could never
+  be regenerated without breaking pairings. Regenerating writes a new UUID and drops the outbox.
+  An unreadable file is replaced (unlike `instance.json`, nothing depends on this id).
+- **The outbox** is a SQLite table in `packages/core/src/db.ts`, with a migration:
+  `telemetry_outbox(id, created_at, kind, payload, state, sent_at)`, `kind` in `error`, `transaction`,
+  `usage`; `state` in `held`, `queued`, `sent`, `dropped`. It is the send queue and also the ledger
+  the "what we send" page reads. Pruned to 7 days and 200 rows. Two processes share a data directory
+  (the desktop window and its daemon's server, or the API and the launcher), so the sender claims
+  rows with a guarded update (`UPDATE … SET state = 'sending' WHERE id = ? AND state = 'queued'`),
+  as `flow.ts` does for its claims.
+- **Usage counters**: `usage_counts(day, name, count, PRIMARY KEY (day, name))`, incremented with an
+  upsert; `name` from a closed enum in `packages/shared` (`USAGE_COUNTERS`: one per screen and per
+  feature start, never a free string).
+
+### Contract (`packages/shared/src/types.ts`)
+
+- `AppSettingValues`: `telemetry: TelemetryLevel`, `telemetryNoticeSeen: boolean`; `APP_SETTING_ENV`
+  gains `CLAUDIO_TELEMETRY` (`telemetryNoticeSeen` takes `CLAUDIO_TELEMETRY_NOTICE_SEEN`, for images
+  that start pre-acknowledged).
+- `TelemetryLevel`, `TelemetryState` (`GET /telemetry`: level and its source, `noticeSeen`,
+  `installId`, the web's `dsn`, `release`, `environment`, sample rates, `forcedBy?: 'env' | 'do-not-track' | 'ci' | 'no-dsn'`),
+  `TelemetryLedgerEntry` (`GET /telemetry/sent`), `USAGE_COUNTERS`.
+- Routes (each with a summary and tag in `apps/api/src/openapi/routes.ts` and a row in
+  `docs/rest-api.md`, then `pnpm --filter @claudio/api openapi:schemas`):
+  - `GET /telemetry`, `PUT /telemetry` (level, `noticeSeen`);
+  - `POST /telemetry/install-id` (regenerate);
+  - `GET /telemetry/sent` (the ledger, newest first);
+  - `POST /telemetry/envelope` (the tunnel, below);
+  - `POST /telemetry/usage` (`{ name }` from `USAGE_COUNTERS`, counted only at level `all`).
+- The forward gateway refuses `/api/telemetry/*` (`403 forward.device-forbidden`): a person's
+  browser on device A must never use device B's egress or change B's consent.
+
+### One egress: the server's tunnel
+
+Every event from a browser (desktop window, LAN, phone, tunnel) goes to `POST /api/telemetry/envelope`
+on the server that served the page, using the Sentry browser SDK's `tunnel` option with a relative
+URL. Reasons:
+
+- the CSP stays `connect-src 'self'` (`apps/api/src/app.ts`, `contentSecurityPolicy`);
+- a phone never talks to a third party, and ad blockers do not drop the events;
+- the browser does not need the installation id: the server stamps `user.id` when it rebuilds;
+- the server re-applies the allow-list and the consent of *this* installation;
+- one place holds the rate limits.
+
+The route sits behind the normal guard (a signed-in person or the desktop's token), accepts only
+`event` and `transaction` items, at most 200 KiB and 30 envelopes a minute per client, checks the
+DSN in the envelope header against the web project's, and forwards with no client IP and no
+`X-Forwarded-For`. Errors on the sign-in page, before a token exists, are kept in the page's memory
+and sent after sign-in, or lost; an unauthenticated tunnel would be an open relay on the LAN.
+
+### Which SDK in each process
+
+| Process | SDK | How it reports |
+|---|---|---|
+| **API server** (`server.mjs`, `api.mjs`) | `@sentry/node` v11, initialised lazily with `defaultIntegrations: false`, an explicit list (inbound filters, linked errors, dedupe) and `dataCollection` all off; no bundler plugin instrumentation. Spike S1 compares it with `@sentry/core` and a small `fetch` transport (`@sentry/node-core/light` is deprecated and merging back into `@sentry/node`). | `installProcessGuards` (`packages/core/src/launcher/process-guards.ts`) also hands the error to telemetry, so Sentry never installs its own `uncaughtException` handler and never changes the process's "goes on" behaviour. A Fastify `onError` hook reports 5xx with the route template. Performance: a manual span per request in `onRequest`/`onResponse` named by `routeOptions.url`, sampled (`tracesSampleRate` 0.02). v11's auto-instrumentation is a build-time transform through `@sentry/bundler-plugins`; it is not used, because it would record SQL, URLs and outgoing calls that the allow-list drops anyway, and error capture does not need it. No request sessions (each request would count as one); `processSessionIntegration` only if crash-free rates prove useful. |
+| **Web** (`apps/web`, also the Electron renderer and phones) | `@sentry/react` with `tunnel: '/api/telemetry/envelope'`, browser tracing at 0.02 with React Router route names, no Replay, no console capture, no fetch breadcrumbs. | A root `ErrorBoundary` and `WidgetBoundary` report; `window.onerror` and `unhandledrejection` through the SDK. Config from `GET /telemetry`. |
+| **Desktop shell** (Electron main) | `@sentry/node` in the main process, not `@sentry/electron`. | `render-process-gone` and `child-process-gone` (reason, exit code), the shell's own errors, and the server failing to start. `@sentry/electron` (v8, Electron 35+) is refused for now: its value is native minidumps, which are memory snapshots that can hold prompts and tokens; on Linux it does not catch native crashes of `child_process` children, which is how the server runs; its renderer half cannot serve the same web bundle on a phone; and it adds `LocalVariables` by default. |
+| **Desktop daemon** | `@sentry/node`, as the shell. | It sees the server's exits and backoff; it reports "server exited N times" with the exit code and the scrubbed last log lines. |
+| **MCP server** (`mcp.mjs`) | `@sentry/node` with `tunnel` pointed at `$CLAUDIO_API_URL/api/telemetry/envelope` and the bearer token; consent read from `GET /telemetry`. | Through the server, so it adds no egress. |
+| **terminal-host**, **guard**, **launcher**, **cli** | None. | The guard runs per tool call and must stay fast; the others are supervised: the server's host client and the launcher record an abnormal exit (code, signal, scrubbed stderr tail) and the server reports it. A launcher that rolls back a payload that failed to boot writes a marker the surviving server reports on its next start. |
+| **Mesh daemon** (Rust) | None in v1. | It is built `panic = "abort"`, stripped and size-optimised (`Cargo.toml`, `profile.dist`); the `sentry` crate would add an HTTP and TLS stack. Instead a panic hook writes one structured line (`claudio-mesh panic at <file>:<line>: <message>`, crate paths only) to stderr, and the supervisor (`packages/core/src/mesh/supervisor.ts`), which already reads stderr and exits, reports it. The `sentry` crate with `sentry-cli debug-files upload` stays a later option if panics need native stacks. |
+
+**Before the notice is seen.** On the desktop and with the web UI, events are stored as `held` and
+not sent until `telemetryNoticeSeen` is true (the notice was shown in some UI). Then held rows from
+the last 24 hours become `queued`; older ones are dropped. Turning telemetry off drops held rows. A
+headless image has no UI: its notice is the log banner (below), so its events are `queued` from the
+start (Q3).
+
+**Client-side caps**, so one broken install cannot spend the quota: the same fingerprint at most
+once an hour per installation; at most 20 error events an hour and 100 a day; transactions at most
+200 a day; the sender batches and backs off on 429 using Sentry's rate-limit headers.
+
+### Usage counts
+
+Only at level `all`. The web posts `POST /telemetry/usage` on a screen view or a feature start with a
+name from `USAGE_COUNTERS`; the server increments `usage_counts`. Once a day the sender sends the
+previous days' rows as Sentry **Application Metrics** (`Sentry.metrics.count(name, value)`, GA
+since May 2026, 5 GB included on every plan) with only `release`, `distribution` and the day as
+attributes: **no installation id, no timestamp finer than the day**, and deletes the rows. Metrics
+are trace-connected, so `beforeSendMetric` strips any trace link. Spike S3 checks that daily
+counts with a value sum correctly in Sentry's explorer; the fallback is one Sentry log record per
+day with the counters as numeric attributes. The old 2024 custom-metrics product is a different,
+retired thing.
+
+### The headless image
+
+- `CLAUDIO_TELEMETRY` and `DO_NOT_TRACK` are the switches; both are documented in `docs/deploy.md`
+  and in the image's `README` section.
+- Default (Q2, recommended): `errors`, with a banner in the log at every start, Next.js-style:
+  `Claudio sends anonymous error reports to fix defects (no prompts, code, paths or names). See
+  https://…/docs/telemetry.md. Turn it off with CLAUDIO_TELEMETRY=off or DO_NOT_TRACK=1.`
+- Usage stays off in the image unless `CLAUDIO_TELEMETRY=all`: there is no screen to ask on.
+- The full (non-headless) image behaves as the desktop: the notice shows in its web UI.
+
+### Collaborators and mesh peers
+
+Each installation decides for itself. Nothing about another person reaches an event: the allow-list
+has no field for a peer, a device, a shared project or a person, and the forward gateway refuses
+the telemetry routes. An error on device B caused by a request forwarded from A is B's event under
+B's consent, tagged only `forwarded: true`. Telemetry never travels over the mesh.
+
+### Release wiring
+
+- **Names.** `release` is `claudio@<version>` for tagged releases and `claudio@<version>+<sha>` for
+  `edge` images; `environment` is `production`, `edge` or `development`. No `dist`: Sentry's debug
+  IDs match each file to its map, so the three builds of one version (desktop, image, server bundle)
+  need no further split.
+- **The DSN** is public by design (Sentry's docs ship it in every browser bundle); it is set at build
+  time from a repository *variable* (`CLAUDIO_TELEMETRY_DSN_*`) through esbuild's and Vite's
+  `define`. A build without it has no telemetry. Three Sentry projects, so each has its own key and
+  rate limit: `claudio-server` (server, daemon, shell, MCP), `claudio-web`, and later
+  `claudio-mesh` if the Rust SDK comes. An operator may set `CLAUDIO_TELEMETRY_DSN` at run time to
+  send to their own Sentry instead.
+- **Abuse limits.** Sentry says a DSN is safe to publish because it only allows submitting events.
+  Per-key rate limits and filtering by release are Business-plan features, so on Developer or Team
+  the limits are Claudio's own: the client caps below, the tunnel's limits on every browser event,
+  spike protection (Team), inbound filters (browser extensions, crawlers, IP ranges, message
+  text), and key rotation in a release if a key is abused (the old key then rejects). "Allowed
+  domains" is useless here: everything arrives from servers, LAN addresses and loopback.
+- **Source maps.** After `apps/api/scripts/bundle.mjs` (esbuild, `sourcemap: true`) and the Vite
+  build (`sourcemap: 'hidden'`), run the Sentry CLI's inject on the output, then its upload with
+  `--release claudio@<version>`, then delete the `.map` files before packaging, signing the server
+  bundle or building the image. Sentry CLI v4 renamed the binary to `sentry` (`sentry sourcemap
+  inject`, `sentry sourcemap upload`); the workflow pins the CLI version and t8 checks the names
+  against it. The CLI route is preferred over `@sentry/bundler-plugins` (`/esbuild`, `/vite`):
+  it keeps `bundle.mjs` free of Sentry and works the same for both builds; the plugin's own
+  telemetry would also have to be turned off. Inject runs **before** the bundle
+  guard and the signature, so the signed and smoked bytes are the shipped bytes. A
+  `SENTRY_AUTH_TOKEN` (org token, `project:releases` only) lives in the `release` environment.
+  Spike S2 checks whether the image, desktop and server-bundle builds of one commit give identical
+  bytes; if they do, one upload covers all three, otherwise each job uploads its own.
+  Releases are created in the jobs that upload, and set-commits and finalize run in `publish`.
+- **The bundle smoke** (`scripts/bundle-smoke.mjs`, PR #348) gains one check: it starts the copied
+  `server.mjs` with `CLAUDIO_TELEMETRY=errors`, `CLAUDIO_TELEMETRY_NOTICE_SEEN=1` and a DSN pointing
+  at a fake ingest it serves on loopback, triggers a test error, and asserts that one envelope
+  arrives, rebuilt (no hostname, no path outside the install). That loads the lazy SDK import from
+  the shipped bundle, which is exactly the 0.24.0 failure mode ([[decisions/test-the-bundle.md]]).
+  Everywhere else `CI` turns telemetry off, so no test or e2e run sends anything.
+
+### "What we send"
+
+- **`docs/telemetry.md`**, public: what is sent at each level, what never is, an example event of
+  each kind in full JSON, the switches, retention, controller and processor, and how to ask for
+  deletion (by installation id).
+- **In the app**, Settings → General → *Diagnostics and usage* → *What we send* (a detail screen,
+  `/settings/general/telemetry`): the installation id, the level and its source, and the ledger
+  (`GET /telemetry/sent`): each event as it was sent, with its state (held, sent, dropped), expandable
+  to its exact JSON. A "Send a test report" action fills the ledger with a test event so a person can
+  inspect one before anything real happens.
+
+### The notice and the Settings row (design, described only)
+
+Following [[design-system.md]] and the `claudio-ui` skill; built and reviewed with `/ui-review`.
+
+- **First run (new installs).** The setup assistant's first step carries a short paragraph under its
+  intro: what is sent, what never is, a link *What we send*, and two `Switch` rows from
+  `components/controls`: *Error reports* (on) and *Usage counts* (off, per Q1). Finishing or
+  skipping the assistant sets `telemetryNoticeSeen`.
+- **Existing installs** (the assistant never comes back): a one-time `.notice` card at the top of
+  Home, `--info` tone with its icon, no illustration (it sits next to live data), no gradient (it is
+  not the zone's primary action). Text, then *Turn off*, *What we send* and *Got it*. Any of the
+  three sets `telemetryNoticeSeen`. On a phone the actions stack, each at least 44 px.
+- **Settings → General**, a new section `privacy` after `updates` (`settingsGroups.ts`), titled
+  *Diagnostics and usage*: two `PrefRow`s with `Switch` (*Error reports* — "Errors, the log lines
+  around them and a sample of timings"; *Usage counts* — "Which screens and features are used,
+  counted per day without your id"); the usage switch is disabled while error reports are off. A
+  value set by the environment shows read-only with the variable's name, as other layered settings
+  do. A row *Installation id* with the id in Geist Mono and *Regenerate* (a confirm dialog). A row
+  linking to *What we send*.
+- Copy through i18n with `en`/`es` parity and the glossary (*Informes de errores*, *Recuentos de
+  uso*, *Qué enviamos*). No status colour for "on": it is not a state of health.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| A leak of a prompt, path or token through an event | Rebuild by allow-list, scrubber with vocabulary, re-scrub at the egress, Sentry scrubbing, canary corpus test; no minidumps, no request data, no local variables. |
+| Usage on by default challenged under ePrivacy, or a community backlash (Go, Audacity) | Usage opt-in (Q1), one daily aggregate without id, public `docs/telemetry.md`, in-app ledger. |
+| The SDK does not load from the bundle (0.24.0 again, in the very tool meant to catch it) | Lazy import exercised by the bundle smoke against a fake ingest; S1 before anything else. |
+| Sentry's handlers change process behaviour (exit on uncaught exception) | `defaultIntegrations: false`; errors reach Sentry through `installProcessGuards`. |
+| Quota exhausted by one broken install or by a fork reusing the DSN | Client caps, per-key rate limits, spike protection, inbound filter on release, key rotation. |
+| The free plan (5 k errors a month, one user, 30-day lookback) is too small | Team plan (29 USD a month, 26 billed yearly: 50 k errors, 5 M spans, 5 GB logs, unlimited users, 90-day lookback, spike protection and spend caps); Q4. |
+| A Sentry SDK default that collects more than expected (v11's unset `dataCollection` collects everything) | Explicit options asserted by a unit test; the rebuild drops what the options miss; the bundle smoke's fake ingest asserts the shape of a real envelope. |
+| The installation id makes error reports linkable (personal data) | Error events only, never usage; regenerable; IP and geo not stored at Sentry. |
+| Two processes sending the same outbox rows | Guarded claim on `telemetry_outbox`; shell and daemon spool to the server when it answers. |
+| A phone's cached old web bundle sends an old event shape | The server rebuilds every envelope; unknown shapes are dropped. |
+| Sentry org in the US region | S3 checks; a new EU org if needed (Q4). |
+| Startup time or bundle size | Lazy import only when on; S1 measures. |
+
+## Spikes
+
+- **S1 — the SDK in the bundle.** `@sentry/node` v11 (explicit integrations, `dataCollection` off,
+  no bundler plugin) vs `@sentry/core` with a `fetch` transport: loads lazily from `server.mjs` under
+  `ELECTRON_RUN_AS_NODE`, size added to the bundle, cold-start cost, no process handlers installed,
+  the bundle guard stays clean, and the envelope a fake ingest receives has nothing beyond the
+  allow-list. Pick one.
+- **S2 — identical builds.** Build the server and web bundles in the desktop job, the image and the
+  server-bundle job from one commit; compare bytes and the debug IDs the CLI's inject writes.
+- **S3 — the Sentry org.** With the Sentry CLI: the org's region and plan, projects, inbound
+  filters, spike protection; send one test metric count and one log record with numeric attributes
+  and check that each can be summed per day.
+- **S4 — the scrubber on real text.** Run `scrubMessage` over this machine's own server logs (locally,
+  nothing sent) and measure: canaries that survive (must be zero) and how readable the remaining
+  messages are; tune the vocabulary.
+
+## Tasks
+
+| # | Task | Depends on | Model |
+|---|---|---|---|
+| t0 | Spikes S1–S4, results appended to this plan | — | opus |
+| t1 | `packages/telemetry`: consent resolver (layers, `DO_NOT_TRACK`, CI, no DSN), install id, `toTelemetryEvent`, `scrubMessage`, vocabulary generator and its drift check, canary and property tests | t0 | opus |
+| t2 | Contract and storage: shared types, `AppSettingValues` and `APP_SETTING_ENV`, routes with OpenAPI summaries and tags, `docs/rest-api.md` rows, schema regeneration, migration for `telemetry_outbox` and `usage_counts`, forward gateway refusal | t1 | sonnet |
+| t3 | Server: lazy init, `installProcessGuards` hook, Fastify `onError` and route spans, log ring buffer, the tunnel, the outbox sender with claims, caps and backoff, held-until-notice, abnormal-exit reports from terminal-host, launcher and mesh supervisor, headless log banner | t2 | opus |
+| t4 | Web: `@sentry/react` from `GET /telemetry`, root `ErrorBoundary` and `WidgetBoundary`, route-named navigation spans, usage counter calls | t2 | sonnet |
+| t5 | Desktop shell and daemon: Node SDK, process-gone and failed-start reports, spool through the server | t3 | sonnet |
+| t6 | MCP server through the tunnel | t3 | haiku |
+| t7 | Mesh daemon panic hook (Rust) and the supervisor's report | t3 | sonnet |
+| t8 | Release wiring: DSN variables and `define`, inject, upload and delete maps in `desktop.yml`, `image.yml` and `server-bundle.yml`, release new and finalize in `release.yml`, the bundle smoke's fake-ingest check | t3, t4 | sonnet |
+| t9 | UI: first-run step, Home notice, Settings section, *What we send* detail, i18n `en`/`es`, `/ui-review` | t2, t4 | sonnet |
+| t10 | `docs/telemetry.md` (privacy notice and example events), `docs/deploy.md` variables, README line, and the decision record of the chosen defaults | t3, t9 | sonnet |
+| t11 | Sentry setup with the Sentry CLI: projects, inbound filters, spike protection, server-side scrubbing with the `$user.geo.**` rule, IP storage off, the release token in the `release` environment | S3, owner | haiku |
+
+## Open questions for the owner
+
+1. **Q1 — Usage counts by default.**
+   (a) Opt-in, asked in the first-run notice with the switch off; errors stay on by default
+   (recommended: the defensible reading of ePrivacy, and Go's path). (b) On by default, as decided,
+   accepting the legal and reputational risk. (c) No usage counts in the first version.
+2. **Q2 — The headless image's default.**
+   (a) Error reports on, with a log banner at every start; usage only with `CLAUDIO_TELEMETRY=all`
+   (recommended). (b) Off unless `CLAUDIO_TELEMETRY` is set. (c) The same as the desktop, usage
+   included.
+3. **Q3 — Sending before the notice was seen.**
+   (a) Hold events until the notice was shown in some UI, then send the last 24 hours (recommended).
+   (b) Send from the first start, as Next.js does.
+4. **Q4 — Sentry plan and region.**
+   (a) Team plan in the EU region, creating an EU org if `jose-garrido-dev` is in the US
+   (recommended; the region cannot be changed later). (b) The free Developer plan with tight
+   client caps, current org. (c) Team plan, current org whatever its region.
+
+## Owner's answers (2026-12-23)
+
+| # | Answer |
+|---|---|
+| Q1 | **(a)** Usage counts are opt-in, asked in the first-run notice with the switch off. Errors, the log lines around them and sampled performance stay on by default. |
+| Q2 | **(a)** The headless image sends error reports by default and writes a log banner on every start. Usage is sent only with `CLAUDIO_TELEMETRY=all`. |
+| Q3 | **(b)** Events are sent from the first start, as Next.js does. Install failures that keep the UI from opening are caught too. The notice still shows on first open, and turning telemetry off stops sending from then on. |
+| Q4 | **(b)** The free Developer plan, in the current org `jose-garrido-dev`. It is already in the EU region (`https://de.sentry.io`, checked with the Sentry CLI on 2026-12-23) and was created on 2026-12-23. Its projects today are `queconste` and `queconste-fetcher`. The client must enforce tight caps, since per-key rate limits need the Business plan. Move to Team if 5,000 errors a month is not enough. |
+
+## Sentry project (set up 2026-12-23)
+
+The coordinator created the project with the Sentry CLI. It is project `claudio` (id
+4512653216120912) in the org `jose-garrido-dev`, EU region, with the platform set to node and no
+default alert rules. Server-side settings:
+- the data scrubber and its defaults are on;
+- IP addresses are scrubbed;
+- crash reports (minidumps) are not stored;
+- the sensitive fields are `prompt`, `transcript`, `token`, `authorization`, `cookie`, `email`,
+  `path`, `cwd` and `home`.
+
+The public DSN is
+`https://858b967b4860f14beb4e11d26170e702@o4512653159956480.ingest.de.sentry.io/4512653216120912`.
+A DSN is public by design: it is a write-only ingest key. The project is the only one for
+every process, and the process is a tag on each event. S3's org facts (region, plan, projects) are
+answered above and in the owner's answers. What S3 still has to check is whether a metric count
+and a log record can each be summed per day.
+
+## Sources
+
+- Audacity: [The Register, 2021-05-14](https://www.theregister.com/2021/05/14/audacity_telemetry/), [Hackaday, 2021-05-17](https://hackaday.com/2021/05/17/telemetry-debate-rocks-audacity-community-in-open-source-dustup), [It's FOSS on the fork](https://itsfoss.com/news/audacity-fiasco-fork/), [Habr 566316](https://habr.com/ru/post/566316), [Habr 567608](https://habr.com/ru/post/567608)
+- Go: [golang/go#58894](https://github.com/golang/go/issues/58894), [Telemetry in Go 1.23 and beyond](https://go.dev/blog/gotelemetry), [The Register, 2023-05-17](https://www.theregister.com/2023/05/17/googles_go_data_collection/)
+- VS Code: [Telemetry docs](https://code.visualstudio.com/docs/configure/telemetry); Zed: [Telemetry docs](https://zed.dev/docs/telemetry)
+- Homebrew: [Anonymous Analytics](https://docs.brew.sh/Analytics), [4.1.0](https://brew.sh/2023/07/20/homebrew-4.1.0)
+- Home Assistant: [Analytics integration](https://www.home-assistant.io/integrations/analytics/), [analytics.home-assistant.io](https://analytics.home-assistant.io/)
+- GitHub CLI: [Opt-out usage telemetry](https://github.blog/changelog/2026-04-22-github-cli-opt-out-usage-telemetry), [cli telemetry](https://cli.github.com/telemetry); `DO_NOT_TRACK`: [Dagger](https://docs.dagger.io/1218/cli-telemetry), [dbt-core#5000](https://github.com/dbt-labs/dbt-core/pull/5000)
+- EDPB: [Guidelines 2/2023 v2](https://edpb.europa.eu/system/files/2024-10/edpb_guidelines_202302_technical_scope_art_53_eprivacydirective_v2_en_0.pdf); CNIL: [Solutions pour la mesure d'audience](https://www.cnil.fr/fr/cookies-solutions-pour-les-outils-de-mesure-daudience); AEPD: [Guía sobre cookies analíticas externas](https://www.aepd.es/guias/guia-cookies-analiticas-externas.pdf); DSK: [OH Digitale Dienste](https://datenschutzkonferenz-online.de/media/oh/OH_Digitale_Dienste.pdf); [EDPS v SRB, C-413/23 P](https://eur-lex.europa.eu/case/EN/C_413_23_P)
+- Joplin: [forum thread](https://discourse.joplinapp.org/t/need-for-sentry-io-in-joplin-without-my-consent/36146); Warp: [telemetry now optional](https://warp.dev/blog/telemetry-now-optional-in-warp); Syncthing: [crash data poll](https://forum.syncthing.net/t/poll-the-sending-of-crash-data); Go: [telemetry opt-in](https://research.swtch.com/telemetry-opt-in)
+- Sentry: [pricing](https://sentry.io/pricing/), [v10 to v11 migration](https://docs.sentry.io/platforms/javascript/guides/node/migration/v10-to-v11/), [tunneling](https://docs.sentry.io/platforms/javascript/configuration/tunneling/), [native crashes on Electron](https://docs.sentry.io/platforms/javascript/guides/electron/features/native-crash-reporting/), [server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/), [data storage location](https://docs.sentry.io/organization/data-storage-location/), [DSN explainer](https://docs.sentry.io/concepts/key-terms/dsn-explainer/), [event stream and rate limits](https://docs.sentry.io/pricing/quotas/manage-event-stream-guide/), [metrics](https://docs.sentry.io/platforms/javascript/guides/node/metrics/), [CLI v4 migration](https://cli.sentry.dev/migrating-from-v3/)
+
+Not verified in this study: the exact name of v11's `dataCollection` key for query strings, Sentry
+CLI v4's exact subcommand spelling (t8 checks against the pinned version), whether spike protection
+is on by default for new orgs, and the current region of the `jose-garrido-dev` org (S3).
+
+## Related
+
+[[decisions/test-the-bundle.md]] · [[desktop.md]] · [[deploy.md]] · [[design-system.md]] ·
+[[plans/settings-ia.md]] · [[plans/headless-image.md]] · [[plans/survive-restarts.md]] ·
+[[mesh-daemon.md]] · [[rest-api.md]] · [[knowledge-base.md]]
