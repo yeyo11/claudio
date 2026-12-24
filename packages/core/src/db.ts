@@ -2116,6 +2116,33 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
    ALTER TABLE eval_variants_v2 RENAME TO eval_variants;
    ALTER TABLE eval_samples ADD COLUMN steps INTEGER;
    ALTER TABLE eval_samples ADD COLUMN hook_fires INTEGER;`,
+  // Telemetry (docs/plans/telemetry.md). The outbox is the send queue and also the ledger the "what
+  // we send" page reads; `claimed_at` lets a claim left by a process that died be taken back. Usage
+  // is only a count per day and name: no installation id and no finer time, by design.
+  `CREATE TABLE telemetry_outbox (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     created_at TEXT NOT NULL,
+     kind       TEXT NOT NULL CHECK (kind IN ('error','transaction','usage')),
+     payload    TEXT NOT NULL,
+     state      TEXT NOT NULL CHECK (state IN ('queued','sending','sent','dropped')),
+     claimed_at TEXT,
+     sent_at    TEXT
+   );
+   CREATE INDEX telemetry_outbox_state ON telemetry_outbox (state, id);
+   CREATE TABLE usage_counts (
+     day   TEXT NOT NULL,
+     name  TEXT NOT NULL,
+     count INTEGER NOT NULL,
+     PRIMARY KEY (day, name)
+   );`,
+  // Every report this installation let through in the last day, which its caps are counted from. The
+  // outbox cannot answer that: it keeps 200 rows of all kinds, fewer than a day may hold.
+  `CREATE TABLE telemetry_admitted (
+     at          TEXT NOT NULL,
+     kind        TEXT NOT NULL,
+     fingerprint TEXT NOT NULL
+   );
+   CREATE INDEX telemetry_admitted_at ON telemetry_admitted (at);`,
 ];
 
 /**
@@ -2203,6 +2230,8 @@ export const CONTEXT_CONTROL_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof
 export const REVIEW_GATE_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE review_rounds')) + 1;
 /** The migration that added the lessons tables: a test starts a database from just before it */
 export const LESSONS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE lessons')) + 1;
+/** The migration that added the telemetry outbox and the usage counts: a test starts a database from just before it */
+export const TELEMETRY_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE telemetry_outbox')) + 1;
 export const EVALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE eval_runs')) + 1;
 /** The migration that dropped the tables of the removed Collaborators: a test starts a database from just before it */
 export const COLLAB_REMOVED_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('DROP TABLE IF EXISTS collab_records')) + 1;

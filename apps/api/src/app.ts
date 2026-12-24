@@ -14,6 +14,7 @@ import { enforceHeadless, headlessNotFound } from './headless.ts';
 import { allowedOrigin, warnWildcardIgnored } from './origins.ts';
 import { registerOpenApi } from './openapi/plugin.ts';
 import { RequestLog, reported } from './request-log.ts';
+import { keepLogLines, registerTelemetry } from './telemetry.ts';
 import { registerSecurity } from './security.ts';
 import { assetName, findPreviousAsset, namesFile, previousAssetDirs, requestPath } from './web-assets.ts';
 import { chatRoutes } from './routes/chats.ts';
@@ -22,6 +23,7 @@ import { ClientToolRegistry, openAiStubRoutes } from './routes/openai-tools.ts';
 import { configRoutes } from './routes/config.ts';
 import { connectorRoutes } from './routes/connectors.ts';
 import { appSettingsRoutes } from './routes/app-settings.ts';
+import { telemetryRoutes } from './routes/telemetry.ts';
 import { settingsStateRoutes } from './routes/settings-state.ts';
 import { spendRoutes } from './routes/spend.ts';
 import { dashboardLayoutRoutes } from './routes/dashboard-layout.ts';
@@ -150,6 +152,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
         // Fastify's own shape, with the credentials in the URL taken out
         req: (req) => ({ method: req.method, url: redactUrl(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }),
       },
+      hooks: keepLogLines(core),
     },
     logController: new RequestLog(),
     // The event stream is a hijacked, never-ending response: without this a browser tab left open
@@ -172,6 +175,9 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
   if (process.env.CLAUDIO_CORS_ORIGIN) {
     await app.register(cors, { origin: (origin, cb) => cb(null, allowedOrigin(origin, core.security.mode) !== null) });
   }
+
+  // Before any plugin, so its routes and their own error handlers are covered too
+  registerTelemetry(app, core);
 
   // Core throws plain Errors for bad input / missing things; map them to 4xx instead of 500.
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
@@ -270,6 +276,7 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(configRoutes, { core });
       await api.register(toolPresetRoutes, { core });
       await api.register(appSettingsRoutes, { core });
+      await api.register(telemetryRoutes, { core, guard });
       await api.register(settingsStateRoutes, { core });
       await api.register(spendRoutes, { core });
       await api.register(dashboardLayoutRoutes, { core });

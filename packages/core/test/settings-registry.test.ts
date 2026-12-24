@@ -260,3 +260,23 @@ test('overrides are counted from the projects that set them, sorted by project n
   assert.equal(overrides['guards.rule.secrets'], undefined);
   assert.ok(!Object.values(overrides).some((ids) => ids.includes(plain.id)));
 });
+
+test('the two telemetry switches are one stored level, and either Reset removes it', async (t) => {
+  const core = wrapper(t);
+  await core.appSettings.update({ telemetry: 'all' });
+  let { settings } = await core.settings.state();
+  // Errors are on by default and still on: only the usage row moved
+  assert.deepEqual(settings['privacy.errors'], { changed: false, source: 'stored', default: true });
+  assert.deepEqual(settings['privacy.usage'], { changed: true, source: 'stored', default: false });
+
+  assert.deepEqual(await core.settings.reset('privacy.usage'), { changed: false, source: 'default', default: false });
+  assert.equal(core.appSettings.get().telemetry, 'errors');
+
+  await core.appSettings.update({ telemetry: 'off' });
+  ({ settings } = await core.settings.state());
+  assert.equal(settings['privacy.errors']?.changed, true);
+  assert.equal(settings['privacy.usage']?.changed, false);
+  await core.settings.reset('privacy.errors');
+  assert.equal(core.appSettings.get().telemetry, 'errors');
+  assert.ok(!('telemetry' in fileOf(core, 'app-settings.json')));
+});

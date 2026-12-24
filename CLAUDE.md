@@ -20,6 +20,8 @@ describes what a provider is.
   their sign-in, usage readings (`get_usage`) and the choice of account for a run
 - `packages/mcp` — `@claudio/mcp`, Claudio's own MCP server, which a chat can switch on to read and
   drive Claudio through its REST API
+- `packages/telemetry` — `@claudio/telemetry`, what may leave an installation: consent, the installation
+  id, and the allow-list every event is rebuilt from
 - `apps/api` — Fastify REST API; route docs in `src/openapi/routes.ts`
 - `packages/ui` — `@claudio/ui`, the web's primitives: tokens and shared styles, controls, dialogs,
   toasts, icons, illustrations, formatters, Markdown and syntax highlighting

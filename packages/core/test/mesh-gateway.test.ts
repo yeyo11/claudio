@@ -96,6 +96,10 @@ test("a forwarded request never manages the person's identity, devices or keys, 
   ]) {
     assert.equal(deviceForbidden(method ?? '', path ?? '')?.code, 'forward.device-forbidden', `${method} ${path}`);
   }
+  // Another device's telemetry: neither its consent, nor its ledger, nor its way out
+  for (const [method, path] of [['GET', '/api/telemetry'], ['PUT', '/api/telemetry'], ['GET', '/api/telemetry/sent'], ['POST', '/api/telemetry/envelope'], ['POST', '/api/telemetry/usage']] as const) {
+    assert.equal(deviceForbidden(method, path)?.code, 'forward.device-forbidden', `${method} ${path}`);
+  }
   assert.equal(deviceForbidden('GET', '/api/forward/x/api/me')?.code, 'forward.one-hop');
   for (const path of ['/api/me', '/api/devices', '/api/presence', '/api/me/profile', '/api/chats', '/api/system/desktop-update']) assert.equal(deviceForbidden('GET', path), null, path);
   assert.equal(deviceForbidden('POST', '/api/system/desktop-update'), null);

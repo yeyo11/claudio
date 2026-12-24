@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { MeshError } from '../src/mesh/protocol.ts';
 import { MESH_VAULT_TOOL, MeshService, type MeshServiceEvent, type MeshServiceStatus } from '../src/mesh/service.ts';
-import { MESH_BIN_ENV, MeshSupervisor, RELAY_TOKEN_FILE, meshSocketPath } from '../src/mesh/supervisor.ts';
+import { MESH_BIN_ENV, MeshSupervisor, type MeshDeath, RELAY_TOKEN_FILE, meshSocketPath } from '../src/mesh/supervisor.ts';
 import { SecretVault, VAULT_FILE } from '../src/secret-vault.ts';
 
 /*
@@ -27,7 +27,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
-if (process.env.FAKE_MODE === 'die') process.exit(3);
+if (process.env.FAKE_MODE === 'die') { process.stderr.write('thread panicked\\nat the end'); process.exitCode = 3; return; }
+if (process.env.FAKE_MODE === 'panic') { process.stderr.write('claudio-mesh panic at claudio-mesh/src/daemon.rs:12: the state is gone\\n', () => process.kill(process.pid, 'SIGABRT')); return; }
+if (process.env.FAKE_MODE === 'survived') { process.stderr.write('claudio-mesh panic at claudio-mesh/src/daemon.rs:12: the state is gone\\n'); process.exitCode = 1; return; }
 const socketPath = arg('--socket');
 const dataDir = arg('--data-dir');
 const stateFile = path.join(dataDir, 'state.json');
@@ -452,10 +454,12 @@ test("the relay's token is handed over in a private file read at start, removed 
 test('a daemon that keeps dying is given up as kept-dying', async () => {
   const { dataDir, vault } = setup();
   const reasons: string[] = [];
+  const deaths: MeshDeath[] = [];
   const service = new MeshService({
     dataDir: join(dataDir, 'mesh'),
     vault,
     binPath: fakeBin,
+    died: (death) => deaths.push(death),
     env: { FAKE_MODE: 'die' },
     maxRestarts: 2,
     restartDelayMs: () => 10,
@@ -467,17 +471,36 @@ test('a daemon that keeps dying is given up as kept-dying', async () => {
   assert.equal(status.unavailable?.reason, 'kept-dying');
   assert.equal(reasons.filter((r) => r.includes('restart')).length, 2);
   assert.equal(service.pid, null);
+  await until('every death to be told', () => deaths.length === 3);
+  assert.deepEqual(deaths[0], { code: 3, signal: null, unresponsive: false, output: ['thread panicked', 'at the end'] });
   await service.stop();
+});
+
+test('a daemon that panicked is told with where and why, and only when the panic is what ended it', async () => {
+  for (const [mode, panic] of [
+    ['panic', { file: 'claudio-mesh/src/daemon.rs', line: 12, message: 'the state is gone' }],
+    ['survived', undefined],
+  ] as const) {
+    const { dataDir, vault } = setup();
+    const deaths: MeshDeath[] = [];
+    const service = new MeshService({ dataDir: join(dataDir, 'mesh'), vault, binPath: fakeBin, died: (death) => deaths.push(death), env: { FAKE_MODE: mode }, maxRestarts: 0 });
+    service.start();
+    await until('the death to be told', () => deaths.length === 1);
+    assert.deepEqual(deaths[0]?.panic, panic, mode);
+    await service.stop();
+  }
 });
 
 test('a daemon that stops answering fails calls at once, then is killed and started again', async (t) => {
   const { dataDir, vault } = setup();
   const logs: string[] = [];
   const events: MeshServiceEvent[] = [];
+  const deaths: MeshDeath[] = [];
   const service = new MeshService({
     dataDir: join(dataDir, 'mesh'),
     vault,
     binPath: fakeBin,
+    died: (death) => deaths.push(death),
     livenessIntervalMs: 100,
     livenessTimeoutMs: 200,
     livenessFailures: 4,
@@ -508,6 +531,8 @@ test('a daemon that stops answering fails calls at once, then is killed and star
   assert.ok(events.some((e) => e.event === 'status' && e.params.availability === 'starting'));
   await until('running again', () => service.status.availability === 'running');
   assert.equal((await service.identity()).state, 'new', 'the new daemon answers calls');
+  await service.stop();
+  assert.deepEqual(deaths.map((death) => [death.signal, death.unresponsive]), [['SIGKILL', true]], 'the one it was killed for, and not the stop');
 });
 
 test('a daemon that misses a probe and answers again keeps running, and the misses count from zero again', async (t) => {

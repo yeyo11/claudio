@@ -217,6 +217,7 @@ searches are documents nobody wrote.
 | `packages/core` | The CLI driver: runs, sessions, accounts, orchestration, config, storage |
 | `packages/accounts` | `@claudio/accounts`: the Claude accounts, their usage readings and the `claudio-accounts` CLI |
 | `packages/mcp` | Claudio's own MCP server, through which the assistant and confined chats read and change Claudio |
+| `packages/telemetry` | `@claudio/telemetry`: whether an error report may leave the installation, and the allow-list every event is rebuilt from |
 | `apps/api` | Fastify REST API and the OpenAPI document |
 | `packages/ui` | `@claudio/ui`: the web's primitives (tokens, controls, dialogs, toasts, icons, illustrations, formatters, Markdown, highlighting) |
 | `packages/chat-ui` | `@claudio/chat-ui`: the conversation (transcript, composer, permission prompts, chat hooks) |
@@ -276,7 +277,7 @@ it — the output of the command counts for more than a claim that it works.
 
 You do not tag anything by hand. [release-please](https://github.com/googleapis/release-please)
 reads the commits on `main` and keeps a pull request open with the next version's changelog and
-every version number already bumped: the root `package.json`, the nine of the packages and apps,
+every version number already bumped: the root `package.json`, the ten of the packages and apps,
 and the image tag in the Helm chart's `values.yaml`. The running version is read
 from `packages/core/package.json`, so no source file carries it.
 

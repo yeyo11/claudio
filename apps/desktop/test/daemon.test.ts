@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { ADOPTED_PORT_TAKEN_EXIT_CODE } from '@claudio/core/launcher/protocol';
-import { CRASH_DELAY_MAX_MS, CRASH_LIMIT, CRASH_WINDOW_MS, Daemon, crashDelay, idleSince, portTakenDetail, type DaemonHost, type DaemonServer } from '../src/daemon.ts';
+import { CRASH_DELAY_MAX_MS, CRASH_LIMIT, CRASH_WINDOW_MS, Daemon, crashDelay, idleSince, portTakenDetail, type DaemonHost, type DaemonServer, type ServerEnd } from '../src/daemon.ts';
 import { DaemonClient } from '../src/daemon-launch.ts';
 import { DAEMON_PROTOCOL, readDaemonRecord, type DaemonState, type FromDaemon, type LaunchFacts } from '../src/daemon-protocol.ts';
 import { EMPTY_SNAPSHOT, type LiveSnapshot } from '../src/live.ts';
@@ -125,6 +125,9 @@ interface Harness {
   exit: Promise<number>;
   idle: { push(snapshot: LiveSnapshot): void; started: number };
   clock: { now: number };
+  /** What the daemon told the error reports */
+  ends: ServerEnd[];
+  ready: string[];
 }
 
 function harness(o: { ackStopWork?: boolean; idleStopMs?: number; waitingMaxMs?: number; dir?: string } = {}): Harness {
@@ -134,6 +137,8 @@ function harness(o: { ackStopWork?: boolean; idleStopMs?: number; waitingMaxMs?:
   const envs: NodeJS.ProcessEnv[] = [];
   const logs: string[] = [];
   const clock = { now: 1_000_000 };
+  const ends: ServerEnd[] = [];
+  const ready: string[] = [];
   let onSnapshot: ((s: LiveSnapshot) => void) | null = null;
   const idle = {
     started: 0,
@@ -169,8 +174,9 @@ function harness(o: { ackStopWork?: boolean; idleStopMs?: number; waitingMaxMs?:
     }),
     newHost: fakeHost,
     log: (line) => logs.push(line),
+    reports: { serverEnded: (end) => ends.push(end), serverReady: (origin) => ready.push(origin) },
   });
-  return { dir, daemon, servers, envs, logs, exit: daemon.run(), idle, clock };
+  return { dir, daemon, servers, envs, logs, exit: daemon.run(), idle, clock, ends, ready };
 }
 
 async function attach(h: Harness): Promise<{ client: DaemonClient; states: DaemonState[]; messages: FromDaemon[] }> {
@@ -384,4 +390,34 @@ test('a daemon no window ever came to (a unit restarted on its own) ends by itse
   h.clock.now += 2_000;
   assert.equal(await h.exit, 0);
   assert.equal(h.servers.length, 0);
+});
+
+test('a server that dies or never starts is told to the reports, and one that listens too', async () => {
+  const h = harness();
+  const { client, states } = await attach(h);
+  await until(() => h.servers.length === 1);
+  h.servers[0]?.listen(48123);
+  await until(() => h.ready.length === 1);
+  assert.deepEqual(h.ready, ['http://127.0.0.1:48123']);
+  h.servers[0]?.crash(134);
+  await until(() => h.servers.length === 2);
+  assert.deepEqual(h.ends, [{ code: 134, ready: true, detail: 'server.log tail', crashes: 1 }]);
+  h.servers[1]?.crash(1);
+  await until(() => last(states)?.phase === 'failed');
+  assert.deepEqual(h.ends[1], { code: 1, ready: false, detail: 'server.log tail', crashes: 2 });
+  client.close();
+  await h.daemon.stop('detach');
+  await h.exit;
+});
+
+test('a taken port is not told to the reports: it is the person who has to free it', async () => {
+  const h = harness();
+  const { client, states } = await attach(h);
+  await until(() => h.servers.length === 1);
+  h.servers[0]?.crash(ADOPTED_PORT_TAKEN_EXIT_CODE);
+  await until(() => last(states)?.phase === 'failed');
+  assert.deepEqual(h.ends, []);
+  client.close();
+  await h.daemon.stop('detach');
+  await h.exit;
 });

@@ -1,0 +1,32 @@
+{
+  "name": "@claudio/telemetry",
+  "version": "0.24.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
+    "./install-id": "./src/install-id.ts",
+    "./node": "./src/node.ts",
+    "./sentry": "./src/sentry.ts",
+    "./source-facts": "./src/source-facts.ts",
+    "./bundle-plugin": {
+      "types": "./scripts/source-facts.d.mts",
+      "default": "./scripts/source-facts.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node ../../scripts/test-tmp.mjs tsx --test --test-timeout=240000 test/*.test.ts"
+  },
+  "dependencies": {
+    "@claudio/shared": "workspace:*",
+    "@sentry/core": "^11.29.0",
+    "@sentry/react": "^11.29.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "espree": "^11.2.0",
+    "tsx": "^4.23.15"
+  }
+}

@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useDocuments, useOpenTaskCount, useTeam } from '../api';
+import { TelemetryNotice } from '../components/telemetry/TelemetryNotice';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Skeleton, TabPanel, Tabs, usePageTitle, useTabGroup } from '@claudio/ui/components/ui';
 import { useProjectHarnesses } from '../lib/api/harnesses';
@@ -356,9 +357,19 @@ export function Home() {
   const redirect = legacyTabRedirect(params);
   if (redirect !== null) return <Navigate to={{ pathname: '/', search: redirect }} replace />;
   if (!ready) return <Skeleton rows={5} height={18} />;
-  if (!project) return <AllProjectsHome />;
+  // At the top of Home itself, not of a project's other tabs
+  const notice = !params.has('view') && <TelemetryNotice />;
+  if (!project) {
+    return (
+      <>
+        {notice}
+        <AllProjectsHome />
+      </>
+    );
+  }
   return (
     <DirtyProvider>
+      {notice}
       <ProjectPage key={project.id} project={project} />
     </DirtyProvider>
   );

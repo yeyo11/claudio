@@ -18,7 +18,7 @@ import { resolveTerminalCwd, type CwdLookup } from './cwd.ts';
 import { buildTerminalEnv } from './env.ts';
 import { TerminalError } from './errors.ts';
 import { Coalescer, FlowControl, RECHECK_MS, type CoalescerClock, type FlowDecision } from './flow.ts';
-import { HostSpawnError, forkedHost, type HostFactory, type TerminalHost } from './host-client.ts';
+import { HostSpawnError, forkedHost, type HostDeath, type HostFactory, type TerminalHost } from './host-client.ts';
 import { PeerCheck } from './peer.ts';
 import { TerminalSettingsStore, resolveShell } from './settings.ts';
 import type { TerminalStore } from './store.ts';
@@ -83,6 +83,8 @@ export interface TerminalServiceDeps {
   env?: NodeJS.ProcessEnv;
   /** How the host is reached: a forked child by default, a fake in tests */
   host?: HostFactory;
+  /** The host died with nobody asking it to */
+  onHostDeath?: (death: HostDeath) => void;
   peer?: PeerCheck;
   /** Wall clock in milliseconds; a test moves it */
   now?: () => number;
@@ -649,6 +651,9 @@ export class TerminalService {
       data: (id, data) => this.onData(id, data),
       exit: (id, code, signal) => this.onExit(id, code, signal),
       failed: (reason) => this.onHostFailed(reason),
+      died: (death) => {
+        if (!this.stopped) this.deps.onHostDeath?.(death);
+      },
     });
     return this.host;
   }

@@ -205,6 +205,7 @@ fn read_capability() -> Result<Capability> {
 }
 
 fn main() -> Result<()> {
+    claudio_mesh::panic_line::install();
     let args: Vec<String> = std::env::args().collect();
     let Some(mut a) = parse_args(&args)? else { return Ok(()) };
     if a.confirm_key_stdin {

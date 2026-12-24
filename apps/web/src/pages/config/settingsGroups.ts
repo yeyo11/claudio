@@ -6,7 +6,7 @@
  * screen of its own at `/settings/<group>/<detail>`, reached from a row of its section.
  */
 const GROUPS = {
-  general: { sections: ['appearance', 'notifications', 'updates', 'install'], details: [] },
+  general: { sections: ['appearance', 'notifications', 'updates', 'privacy', 'install'], details: ['telemetry'] },
   'claude-code': { sections: ['sign-in', 'provider', 'behaviour', 'files'], details: ['behaviour', 'files'] },
   connections: { sections: ['connectors', 'code-hosts', 'trackers', 'webhooks', 'mcp'], details: ['mcp'] },
   instructions: {

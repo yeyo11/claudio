@@ -5,6 +5,7 @@ import { useRouteError } from 'react-router-dom';
 import { Empty } from '@claudio/ui/components/ui';
 import { activeServerId, scopedHref } from '@claudio/ui/lib/server-scope';
 import { isChunkLoadError, noticeStaleChunk } from '../lib/reload';
+import { telemetry } from '../lib/telemetry';
 import { ReloadButton } from './ReloadOffer';
 
 /**
@@ -24,7 +25,10 @@ export function RouteError() {
   useEffect(() => {
     // A chunk deployed away has its own story (the reload offer); anything else is a bug worth a trace
     if (stale) noticeStaleChunk();
-    else console.error('[claudio] the page failed to render:', error);
+    else {
+      console.error('[claudio] the page failed to render:', error);
+      telemetry.report(error);
+    }
   }, [error, stale]);
   return (
     <main className="route-error">

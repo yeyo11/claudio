@@ -21,6 +21,11 @@ on:
         default: ''
         type: string
 
+# Where error reports go (docs/plans/telemetry.md): the repository variable, else Claudio's own project
+# here and nothing in a fork, which then has no telemetry. A DSN is public by design: it only takes events.
+env:
+  CLAUDIO_BUILD_TELEMETRY_DSN: ${{ vars.CLAUDIO_TELEMETRY_DSN || (github.repository == 'yeyo11/claudio' && 'https://858b967b4860f14beb4e11d26170e702@o4512653159956480.ingest.de.sentry.io/4512653216120912' || '') }}
+
 jobs:
   # The mesh daemon (docs/mesh-daemon.md), built for linux x64, linux arm64 and macOS arm64 by mesh.yml,
   # which attaches all three to the release. The linux x64 build goes into the .deb and the AppImage below;
@@ -87,6 +92,17 @@ jobs:
       - run: pnpm desktop:dist
         env:
           CLAUDIO_MESH_BIN: ${{ github.workspace }}/mesh-artifact/claudio-mesh
+          CLAUDIO_BUILD_TELEMETRY_ENVIRONMENT: ${{ inputs.tag != '' && 'production' || 'development' }}
+          # The maps leave the builds for this directory before electron-builder packs them
+          CLAUDIO_SOURCEMAPS: ${{ github.workspace }}/sourcemaps
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.tag != ''
+        with:
+          name: claudio-sourcemaps-desktop
+          path: sourcemaps
+          retention-days: 7
+          if-no-files-found: error
 
       # A package without the daemon would install, run and offer no mesh: say so here, before publish
       - name: The daemon is in both packages
@@ -182,6 +198,32 @@ jobs:
           fi
           gh release upload "$TAG" apps/desktop/release/*.AppImage apps/desktop/release/*.deb \
             apps/desktop/release/latest-linux.yml --clobber
+
+  # Its own job, so the token is never beside a build. It waits on the `release` environment's approval
+  # with `sign`, and never holds a release back: a report without its map is still a report.
+  sourcemaps:
+    needs: linux
+    if: inputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: claudio-sourcemaps-desktop
+          path: sourcemaps
+      - name: Upload the source maps
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: node scripts/sentry-sourcemaps.mjs upload sourcemaps "claudio@${TAG#v}"
 
   # Signs the desktop manifest with the payload's Ed25519 key, so the shell's own keys (<resources>/keys,
   # from docker/keys) verify it. A job of its own beside `apt-repo`: both wait on the `release`

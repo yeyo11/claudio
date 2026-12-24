@@ -424,6 +424,13 @@ const DESKTOP_UPDATE_WRITES = new Set([
   `POST ${API_PREFIX}/system/server-update/revert`,
 ]);
 
+/**
+ * The other write the shell and its daemon make, and only where they supervise the server: their own
+ * error reports (docs/plans/telemetry.md). The tunnel rebuilds each one and holds it to the consent and
+ * the caps, so it writes nothing of the person's.
+ */
+const DESKTOP_REPORT = `POST ${API_PREFIX}/telemetry/envelope`;
+
 /** Failed authentications a client address gets for free before it is asked to wait. */
 const FAILURES_BEFORE_WAIT = 10;
 const FIRST_WAIT_MS = 1_000;
@@ -542,6 +549,12 @@ const READ_ONLY_ALLOWED = new Set([
   'POST /chats/:id/permissions/:requestId',
   'PUT /security/auth',
 ]);
+
+/**
+ * Telemetry's intake writes no audit line: a page counting its screens and reporting its errors is
+ * not a change a person made, and would push those out of the log
+ */
+const UNAUDITED = new Set([`POST ${API_PREFIX}/telemetry/usage`, `POST ${API_PREFIX}/telemetry/envelope`]);
 
 /** The OpenAI-compatible surface, which needs a credential in every mode */
 const OPENAI_SURFACE = new RegExp(`^${API_PREFIX}/v1(?:/|$)`);
@@ -716,6 +729,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
   const chatCredentials = new WeakSet<FastifyRequest>();
   const desktopUpdateWrite = (req: FastifyRequest): boolean => core.serverUpdates.desktopHost && DESKTOP_UPDATE_WRITES.has(`${req.method} ${req.routeOptions.url ?? ''}`);
 
+  const desktopReport = (req: FastifyRequest): boolean => core.serverUpdates.desktopHost && `${req.method} ${req.routeOptions.url ?? ''}` === DESKTOP_REPORT;
+
   /**
    * Checks the credential a request presents, the one flow every guarded check goes through: no
    * credential is refused without touching the back-off, a client in its back-off waits (429) unless
@@ -857,7 +872,7 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
         return actor ? { actor, chat: chat !== null } : null;
       });
       if (!found) return reply;
-      if (found.actor === DESKTOP_ACTOR && !DESKTOP_METHODS.has(req.method) && !desktopUpdateWrite(req)) {
+      if (found.actor === DESKTOP_ACTOR && !DESKTOP_METHODS.has(req.method) && !desktopUpdateWrite(req) && !desktopReport(req)) {
         void reply.status(403).send({ error: "the desktop app's own credential only reads; sign in with the API token to change anything" });
         return reply;
       }
@@ -1019,6 +1034,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     // Another device's reads of what holds the person's work or credentials whole are recorded as writes are
     const deviceRead = isDeviceActor(req.actor) && sensitiveRead(req.method, pathOf(req.url));
     if ((!MUTATING.has(req.method) && !deviceRead) || req.actor === 'webhook') return;
+    // A refused one is still recorded: somebody was turned away
+    if (reply.statusCode < 400 && UNAUDITED.has(`${req.method} ${req.routeOptions.url ?? ''}`)) return;
     const path = pathOf(req.url);
     const anonymous = req.actor === 'anonymous';
     // A refused spelling of a path is a refusal like the others, whatever it looked like

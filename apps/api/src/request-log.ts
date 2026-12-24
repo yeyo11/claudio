@@ -19,7 +19,7 @@ const hijacked = new WeakSet<FastifyReply>();
  * A stream stays open for as long as its reader does (the event stream, a chat's stream, a streamed
  * `/v1` completion): its elapsed time is how long someone watched, never a slow answer.
  */
-function isStream(reply: FastifyReply): boolean {
+export function isStream(reply: FastifyReply): boolean {
   if (hijacked.has(reply)) return true;
   const type = reply.getHeader('content-type');
   return typeof type === 'string' && type.startsWith('text/event-stream');

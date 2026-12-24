@@ -24,6 +24,11 @@ on:
         default: ''
         type: string
 
+# Where error reports go (docs/plans/telemetry.md): the repository variable, else Claudio's own project
+# here and nothing in a fork, which then has no telemetry. A DSN is public by design: it only takes events.
+env:
+  CLAUDIO_BUILD_TELEMETRY_DSN: ${{ vars.CLAUDIO_TELEMETRY_DSN || (github.repository == 'yeyo11/claudio' && 'https://858b967b4860f14beb4e11d26170e702@o4512653159956480.ingest.de.sentry.io/4512653216120912' || '') }}
+
 jobs:
   bundle:
     runs-on: ubuntu-latest
@@ -67,9 +72,27 @@ jobs:
         env:
           PREVIOUS: ${{ steps.previous.outputs.url }}
         run: |
-          docker buildx build -f docker/Dockerfile --target bundle-export --output type=local,dest=out \
+          telemetry=(
+            --build-arg "CLAUDIO_BUILD_TELEMETRY_DSN=${CLAUDIO_BUILD_TELEMETRY_DSN}"
+            --build-arg "CLAUDIO_BUILD_TELEMETRY_ENVIRONMENT=${TAG:+production}"
+          )
+          if [ -n "$TAG" ]; then telemetry+=(--build-arg CLAUDIO_SOURCEMAPS=/sourcemaps); fi
+          docker buildx build -f docker/Dockerfile --target bundle-export --output type=local,dest=out "${telemetry[@]}" \
             --build-arg "BUNDLE_PREVIOUS=${PREVIOUS}" --build-arg "CLAUDIO_COMMIT=$(git rev-parse HEAD)" .
           ls -l out
+          # The same `build` stage, from the builder's cache. An older tag has no such stage
+          if [ -n "$TAG" ]; then
+            docker buildx build -f docker/Dockerfile --target sourcemaps-export --output type=local,dest=sourcemaps "${telemetry[@]}" . \
+              || echo "::warning::the source maps of $TAG were not exported"
+          fi
+
+      # This job is already in the release environment when tagged, so no other approval is needed
+      - name: Upload the source maps
+        if: inputs.tag != ''
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: node scripts/sentry-sourcemaps.mjs upload sourcemaps "claudio@${TAG#v}"
 
       # The signature is base64 Ed25519 over the manifest's exact bytes, which is what the launcher and
       # the server check with node:crypto. Never publish unsigned: on a release tag a missing key fails

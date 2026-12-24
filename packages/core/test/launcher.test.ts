@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
-import { readState, writeState, EMPTY_STATE, type LauncherState } from '../src/launcher/protocol.ts';
+import { readState, SERVER_EXIT_FILE, takeServerExit, writeState, EMPTY_STATE, type LauncherState } from '../src/launcher/protocol.ts';
 import { signingKey, writeOverlay, writeTree, type SigningKey } from './bundle-helpers.ts';
 
 const harness = fileURLToPath(new URL('./fixtures/launcher-harness.ts', import.meta.url));
@@ -116,7 +116,7 @@ test('the plain image boots /app as before, with the image guard, and ends with 
   assert.equal(result.boots[0]?.launcher, '1');
   assert.equal(result.boots[0]?.appDir, s.appDir);
   assert.equal(result.boots[0]?.guard, join(s.appDir, 'guard.mjs'));
-  assert.equal(existsSync(join(s.dataDir, 'app')), false, 'nothing is written without an update');
+  assert.deepEqual(readdirSync(join(s.dataDir, 'app')), [SERVER_EXIT_FILE], 'nothing but word of the crash is written without an update');
 });
 
 test('exit 75 starts the server again; any other exit ends the launcher with it', async () => {
@@ -300,6 +300,17 @@ test('SIGTERM goes to the server, and the launcher ends with the server\'s code'
     },
   });
   assert.equal(result.code, 7);
+  assert.equal(takeServerExit(s.dataDir), null, 'an end somebody asked for is no crash');
   assert.equal(readFileSync(join(s.dataDir, 'signals.log'), 'utf8'), 'SIGTERM\n');
   assert.equal(result.boots.length, 1, 'not started again');
+});
+
+test('a server that crashes leaves word for the next one; one that ends on purpose does not', async () => {
+  const crashed = setup('exit1');
+  assert.equal((await run(crashed)).code, 1);
+  const exit = takeServerExit(crashed.dataDir);
+  assert.deepEqual([exit?.version, exit?.code], ['0.6.0', 1]);
+  const planned = setup('exit0');
+  await run(planned);
+  assert.equal(takeServerExit(planned.dataDir), null);
 });

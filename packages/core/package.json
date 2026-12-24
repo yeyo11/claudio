@@ -18,6 +18,7 @@
     "@claudio/accounts": "workspace:*",
     "@claudio/mcp": "workspace:*",
     "@claudio/shared": "workspace:*",
+    "@claudio/telemetry": "workspace:*",
     "@peculiar/asn1-schema": "3.0.0",
     "@peculiar/x509": "3.1.0",
     "@typesafe-ai/sdk": "0.7.0",

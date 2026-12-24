@@ -19,6 +19,7 @@
     "tsx": "^4.23.15"
   },
   "dependencies": {
+    "@claudio/telemetry": "workspace:*",
     "quickjs-wasi": "3.7.1"
   }
 }

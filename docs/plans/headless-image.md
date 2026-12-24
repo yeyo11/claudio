@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-28T21:00:00Z
-updated_at: 2026-12-16T22:30:00Z
+updated_at: 2026-12-24T00:20:00Z
 tags:
     - plan
     - docker
@@ -766,6 +766,7 @@ records what started in `core.started`; `packages/core/test/profile.test.ts` che
 | `transcriptWarmRead` | kept | The first `GET /api/chats` does not wait for every transcript |
 | `providersWatch` (server) | kept | `/ready`, `/health` and `/system` answer from it |
 | `chatRetention` | headless only | D15 |
+| `telemetry` (server) | kept | Error reports, on by default with a line in the log that says so ([telemetry.md](telemetry.md), Q2) |
 | the workspace sweeper | kept | Started by task `workspaces` |
 | `sampler` | dropped | The Machine page's charts (`/system/history` is not served) |
 | `decisionResolvers` | dropped | Outcomes of the flow's, orchestrations' and reviews' decisions; none run |

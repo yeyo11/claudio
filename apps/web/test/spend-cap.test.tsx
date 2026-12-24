@@ -54,7 +54,9 @@ const settings = (cap: number | null, source: 'env' | 'file' | 'default' = 'defa
   dailySpendCapUsd: cap,
   evalsPhase2: false,
   openaiToolCallTimeoutMinutes: 10,
-  sources: { allowedHosts: 'default', maxConcurrentRuns: 'default', defaultPermissionMode: 'default', setupSeen: 'default', dailySpendCapUsd: source, evalsPhase2: 'default', openaiToolCallTimeoutMinutes: 'default' },
+  telemetry: 'errors',
+  telemetryNoticeSeen: false,
+  sources: { allowedHosts: 'default', maxConcurrentRuns: 'default', defaultPermissionMode: 'default', setupSeen: 'default', dailySpendCapUsd: source, evalsPhase2: 'default', openaiToolCallTimeoutMinutes: 'default', telemetry: 'default', telemetryNoticeSeen: 'default' },
   allowedHostLayers: { env: [], file: [], runtime: [] },
 });
 

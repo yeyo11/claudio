@@ -3,7 +3,7 @@
 // file, `machine.ts` and `main.ts`, and the desktop shell runs the same files: both are the part of
 // Claudio an update cannot replace, so everything here imports `node:*` only.
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
-import { lstatSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorMessage } from '@claudio/shared';
 
@@ -202,6 +202,48 @@ export function writeState(file: string, state: LauncherState): void {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   renameSync(tmp, file);
+}
+
+/** `<dataDir>/app/server-exit.json`: how the server last died under the launcher, until the next one reports it */
+export const SERVER_EXIT_FILE = 'server-exit.json';
+
+export interface ServerExit {
+  version: string;
+  /** 128 + the signal's number when a signal ended it */
+  code: number;
+  at: string;
+}
+
+/** The codes a server ends with on purpose; any other is a crash */
+const PLANNED_EXITS: ReadonlySet<number> = new Set([0, RESTART_EXIT_CODE, RELAUNCH_EXIT_CODE, DATA_DIR_LOCKED_EXIT_CODE, ADOPTED_PORT_TAKEN_EXIT_CODE]);
+
+/**
+ * Leaves word of a crash for the next server: the launcher sends nothing itself. Never throws; a data
+ * directory that cannot be written has bigger problems than this one.
+ */
+export function recordServerExit(dataDir: string, exit: ServerExit): void {
+  if (PLANNED_EXITS.has(exit.code)) return;
+  const root = join(dataDir, 'app');
+  try {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, SERVER_EXIT_FILE), `${JSON.stringify(exit)}\n`, { mode: 0o600 });
+  } catch {
+    // As above
+  }
+}
+
+/** The last crash, once: reading it removes it */
+export function takeServerExit(dataDir: string): ServerExit | null {
+  const file = join(dataDir, 'app', SERVER_EXIT_FILE);
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> | null;
+    rmSync(file, { force: true });
+    const v = version(raw?.version);
+    const code = raw?.code;
+    return v !== null && typeof code === 'number' && Number.isInteger(code) && code > 0 && code < 256 ? { version: v, code, at: text(raw?.at) ?? '' } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `<root>/<version>`, from a version string that was validated, never from a path read off disk */

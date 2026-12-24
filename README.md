@@ -146,6 +146,10 @@ pnpm dev          # API on :8797, UI on :5181
 
 The API's OpenAPI 3.1 document is at `/openapi.json` on the same port.
 
+A release build sends error reports to the project, never prompts, code, paths or names; usage counts
+are off unless you turn them on. `CLAUDIO_TELEMETRY=off` stops it: see
+[what is sent](docs/telemetry.md).
+
 ## Documentation
 
 | | |
@@ -156,6 +160,7 @@ The API's OpenAPI 3.1 document is at `/openapi.json` on the same port.
 | [REST API](docs/rest-api.md) | Every route, grouped by tag |
 | [Configuration](docs/configuration.md) | The environment variables |
 | [Deploying](docs/deploy.md) | Docker, Compose, TLS, Helm, the volumes, updating and restarts |
+| [Telemetry](docs/telemetry.md) | What is sent about failures, what never is, and how to turn it off |
 | [Securing an install](docs/securing.md) | Authentication, the host allowlist, guards, the proxy |
 | [Desktop app](docs/desktop.md) | Installing, the tray, updates and building from source |
 | [On a phone](docs/pwa.md) | Installing the web app and Web Push |

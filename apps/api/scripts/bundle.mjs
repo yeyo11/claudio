@@ -14,6 +14,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceFactsPlugin } from '../../../packages/telemetry/scripts/source-facts.mjs';
 import { checkBundle, formatProblems } from '../../../scripts/bundle-guard.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -86,7 +87,23 @@ const inlineHarnessedSchemas = {
   },
 };
 
+// What a release build writes into the bundle about its error reports (packages/core/src/telemetry-build.ts).
+// Names of their own, so a developer's CLAUDIO_TELEMETRY_DSN, which the server reads at run time, is not
+// baked into what they build. Without them the bundle has no DSN and sends nothing.
+const telemetryDefines = Object.fromEntries(
+  [
+    ['__CLAUDIO_TELEMETRY_DSN__', process.env.CLAUDIO_BUILD_TELEMETRY_DSN],
+    ['__CLAUDIO_TELEMETRY_ENVIRONMENT__', process.env.CLAUDIO_BUILD_TELEMETRY_ENVIRONMENT],
+    ['__CLAUDIO_TELEMETRY_SHA__', process.env.CLAUDIO_BUILD_TELEMETRY_SHA],
+  ]
+    .filter(([, value]) => value)
+    .map(([name, value]) => [name, JSON.stringify(value)]),
+);
+
 await build({
+  define: telemetryDefines,
+  // For the error tracker only: scripts/sentry-sourcemaps.mjs takes them out before anything ships
+  sourcemap: process.env.CLAUDIO_SOURCEMAPS ? 'external' : false,
   // Both outputs repeat the code they share on purpose: splitting would emit a chunk beside them,
   // and each one ships alone (electron-builder copies server.mjs, the image copies api.mjs).
   // mcp.mjs is Claudio's own MCP server (packages/mcp): the CLI starts it as a child of a chat, so it is a
@@ -104,7 +121,9 @@ await build({
     cli: `${root}src/cli/main.ts`,
   },
   external: ['node-pty'],
-  plugins: [inlineQuickjsWasm, esmOfUmd, inlineHarnessedSchemas],
+  // sourceFactsPlugin: the wording error reports are checked against (packages/telemetry), read from
+  // the source being bundled
+  plugins: [inlineQuickjsWasm, esmOfUmd, inlineHarnessedSchemas, sourceFactsPlugin()],
   outdir,
   outExtension: { '.js': '.mjs' },
   bundle: true,
