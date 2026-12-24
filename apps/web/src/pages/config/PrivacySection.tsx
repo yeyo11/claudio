@@ -45,6 +45,8 @@ export function PrivacySection() {
     state.forcedBy === undefined ? <ServerSettingChange id={id} label={label} invalidate={[TELEMETRY_KEY, keys.appSettings]} /> : undefined;
 
   const renew = async () => {
+    // Not disabled while it runs: the dialog hands focus back to this button, and a disabled one drops it
+    if (regenerate.isPending) return;
     const ok = await confirm({
       title: t('telemetry:installId.confirmTitle'),
       body: t('telemetry:installId.confirmBody'),
@@ -73,7 +75,7 @@ export function PrivacySection() {
         hint={state.installId ? <span className="mono telemetry-install-id">{state.installId}</span> : t('telemetry:installId.none')}
       >
         {state.installId && (
-          <button type="button" className="btn btn-small" disabled={regenerate.isPending} onClick={() => void renew()}>
+          <button type="button" className="btn btn-small" onClick={() => void renew()}>
             {t('telemetry:installId.regenerate')}
           </button>
         )}

@@ -1,5 +1,6 @@
 import type { TelemetryLedgerEntry, TelemetryState } from '@claudio/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { CodeBlock } from '@claudio/ui/components/CodeBlock';
 import { Collapsible } from '@claudio/ui/components/controls';
@@ -67,39 +68,50 @@ function Ledger({ state }: { state: TelemetryState }) {
   const toast = useToast();
   const { data, error, isLoading } = useSentReports();
   const [shown, setShown] = useState(PAGE);
+  const list = useRef<HTMLUListElement>(null);
   const off = state.dsn === null;
+  // Held off by the machine or the build: nobody can turn it on here, and the status card says why
+  const locked = off && state.forcedBy !== undefined;
+  // The button goes away with the last page, so focus moves to the first report it brought
+  const showMore = () => {
+    flushSync(() => setShown(shown + PAGE));
+    list.current?.children[shown]?.querySelector('button')?.focus();
+  };
   const rest = (data?.length ?? 0) - shown;
   return (
     <div data-setting="privacy.sent">
       <Card title={t('ledger.title')}>
         <p className="small muted">{t('ledger.intro')}</p>
-        <div className="telemetry-test">
-          <button
-            type="button"
-            className="btn btn-small"
-            data-action="telemetry-test"
-            disabled={off}
-            onClick={() => {
-              sendTestReport();
-              toast.success(t('ledger.testDone'));
-            }}
-          >
-            {t('ledger.test')}
-          </button>
-          <span className="small muted">{t(off ? 'ledger.testOff' : 'ledger.testHint')}</span>
-        </div>
+        {!locked && (
+          <div className="telemetry-test">
+            <button
+              type="button"
+              className="btn btn-small"
+              data-action="telemetry-test"
+              disabled={off}
+              onClick={() => {
+                // The page cannot know whether it was kept: the list below is what shows that
+                sendTestReport();
+                toast.info(t('ledger.testDone'));
+              }}
+            >
+              {t('ledger.test')}
+            </button>
+            <span className="small muted">{t(off ? 'ledger.testOff' : 'ledger.testHint')}</span>
+          </div>
+        )}
         <ErrorBox error={error} />
         {isLoading && <Skeleton rows={3} />}
         {data && data.length === 0 && <Empty title={t('ledger.empty')}>{t('ledger.emptyHint')}</Empty>}
         {data && data.length > 0 && (
-          <ul className="telemetry-reports">
+          <ul ref={list} className="telemetry-reports">
             {data.slice(0, shown).map((entry) => (
               <Report key={entry.id} entry={entry} />
             ))}
           </ul>
         )}
         {rest > 0 && (
-          <button type="button" className="btn btn-quiet btn-small telemetry-more" onClick={() => setShown(shown + PAGE)}>
+          <button type="button" className="btn btn-quiet btn-small telemetry-more" onClick={showMore}>
             {t('ledger.more', { n: formatNumber(Math.min(rest, PAGE)) })}
           </button>
         )}

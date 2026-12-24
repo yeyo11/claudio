@@ -10,7 +10,7 @@
   },
   "installId": {
     "title": "Installation id",
-    "none": "Created the first time reports are on",
+    "none": "Created with the first report",
     "regenerate": "Regenerate",
     "confirmTitle": "Regenerate the installation id?",
     "confirmBody": "New reports will not be linked to earlier ones, and reports still waiting are not sent.",
@@ -27,7 +27,8 @@
   "whatWeSend": "What we send",
   "ask": {
     "title": "Diagnostics and usage",
-    "body": "When something fails, Claudio sends a report so it can be fixed: the error, the log lines around it and a sample of timings. Never prompts, code, paths or names."
+    "body": "When something fails, Claudio sends a report so it can be fixed: the error, the log lines around it and a sample of timings. Never prompts, code, paths or names.",
+    "where": "Change these later in Settings → General."
   },
   "notice": {
     "title": "Claudio sends error reports",
@@ -74,7 +75,7 @@
     "test": "Send a test report",
     "testHint": "The same report is kept at most once an hour.",
     "testOff": "Turn on error reports to send a test.",
-    "testDone": "Test report created",
+    "testDone": "Test report asked for. It shows in the list once your server keeps it.",
     "empty": "Nothing yet",
     "emptyHint": "Reports appear here when there is something to send.",
     "kind": {

@@ -27,7 +27,10 @@ export function SetupTelemetry({ state }: { state: TelemetryState }) {
           {t('ask.title')}
         </h2>
       </div>
-      <p className="small muted">{t('ask.body')}</p>
+      {/* The assistant's foot names another tab of Settings, so the card says where these two live */}
+      <p className="small muted">
+        {t('ask.body')} {t('ask.where')}
+      </p>
       <LockedNote state={state} />
       <ConsentSwitches state={state} busy={update.isPending} onChange={(level) => update.mutate({ level }, { onError: (error) => toast.error(t('saveFailed'), error) })} />
       <button type="button" className="link-btn small telemetry-ask-more" onClick={() => setOpen(true)}>

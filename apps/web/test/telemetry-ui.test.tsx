@@ -102,6 +102,7 @@ test("the setup assistant's card has error reports on and usage counts off", () 
   ]);
   assert.match(text(html), /Never prompts, code, paths or names\./);
   assert.match(text(html), /What we send/);
+  assert.match(text(html), /Change these later in Settings → General/);
 });
 
 test("Home's notice asks about usage with the switch off and offers the three answers", () => {
@@ -201,10 +202,11 @@ test('What we send lists each report with its state, and the level with its sour
   assert.match(html, /data-action="telemetry-test"(?![^>]*disabled)/);
 });
 
-test('with nothing to send to, the ledger is empty and the test is held', () => {
-  const html = render(<TelemetryDetail />, UNBUILT);
-  assert.match(html, /data-action="telemetry-test"[^>]*disabled=""/);
-  assert.match(text(html), /Nothing yet/);
+test('with reports off by choice the test is held; where nobody can turn them on it is not offered', () => {
+  const chosen = render(<TelemetryDetail />, { ...STATE, level: 'off', source: 'file', dsn: null });
+  assert.match(chosen, /data-action="telemetry-test"[^>]*disabled=""/);
+  assert.match(text(chosen), /Nothing yet/);
+  for (const state of [UNBUILT, DO_NOT_TRACK]) assert.doesNotMatch(render(<TelemetryDetail />, state), /telemetry-test/);
 });
 
 test('the Spanish copy', async () => {

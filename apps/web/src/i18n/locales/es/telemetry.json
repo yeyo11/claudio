@@ -10,7 +10,7 @@
   },
   "installId": {
     "title": "Id de instalación",
-    "none": "Se crea la primera vez que los informes están activados",
+    "none": "Se crea con el primer informe",
     "regenerate": "Regenerar",
     "confirmTitle": "¿Regenerar el id de instalación?",
     "confirmBody": "Los informes nuevos no se relacionarán con los anteriores, y los que estén pendientes no se enviarán.",
@@ -27,7 +27,8 @@
   "whatWeSend": "Qué enviamos",
   "ask": {
     "title": "Diagnósticos y uso",
-    "body": "Cuando algo falla, Claudio envía un informe para poder arreglarlo: el error, las líneas del registro que lo rodean y una muestra de tiempos. Nunca prompts, código, rutas ni nombres."
+    "body": "Cuando algo falla, Claudio envía un informe para poder arreglarlo: el error, las líneas del registro que lo rodean y una muestra de tiempos. Nunca prompts, código, rutas ni nombres.",
+    "where": "Se pueden cambiar en Ajustes → General."
   },
   "notice": {
     "title": "Claudio envía informes de errores",
@@ -74,7 +75,7 @@
     "test": "Enviar un informe de prueba",
     "testHint": "El mismo informe se conserva como mucho una vez por hora.",
     "testOff": "Activa los informes de errores para enviar una prueba.",
-    "testDone": "Se ha creado el informe de prueba",
+    "testDone": "Informe de prueba pedido. Aparece en la lista cuando el servidor lo guarda.",
     "empty": "Todavía no hay nada",
     "emptyHint": "Los informes aparecen aquí cuando hay algo que enviar.",
     "kind": {
