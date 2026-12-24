@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Claudio API",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "description": "REST + SSE API over the Claude Code CLI: runs, sessions, orchestration, plugins, memory and every piece of user or project configuration.\n\nErrors are `{ \"error\": \"…\" }` with a 4xx status.\n\nAuthentication is off by default (`mode: none`), which is what a local install wants. With `token` or `oidc` (see the Security tag) every route needs `Authorization: Bearer …` except `GET /api/health`; Claudio never terminates TLS itself, so put a reverse proxy in front before exposing the port.\n\nWith a daily spend cap set (`dailySpendCapUsd`), the routes that start work on a person's say-so answer `409 { error, code: \"spend-cap\", spend }` once the day's spend reaches it. A request carrying `X-Claudio-Spend-Override: 1` goes on, and on a route that starts or resumes a graph it gives that graph today's pass. A request authenticated by a chat's token cannot override: the header is ignored and the 409 stands."
   },
   "components": {
@@ -14039,6 +14039,14 @@
             "type": "number",
             "description": "How long the OpenAI-compatible surface holds a client's tool call, in minutes, from the end of the turn that handed it over until the client's next request brings the result. A call still owed then is answered to the CLI with an error result, and the chat is stopped. A whole number from 1 to 1440, 10 by default; a `PUT` with `null` resets it to the default."
           },
+          "telemetry": {
+            "$ref": "#/components/schemas/TelemetryLevel",
+            "description": "What may be sent to the project's error tracker (docs/plans/telemetry.md). `errors` by default"
+          },
+          "telemetryNoticeSeen": {
+            "type": "boolean",
+            "description": "The first-run notice about telemetry was shown, so no other browser shows it again"
+          },
           "sources": {
             "type": "object",
             "properties": {
@@ -14062,6 +14070,12 @@
               },
               "openaiToolCallTimeoutMinutes": {
                 "$ref": "#/components/schemas/AppSettingSource"
+              },
+              "telemetry": {
+                "$ref": "#/components/schemas/AppSettingSource"
+              },
+              "telemetryNoticeSeen": {
+                "$ref": "#/components/schemas/AppSettingSource"
               }
             },
             "required": [
@@ -14071,7 +14085,9 @@
               "setupSeen",
               "dailySpendCapUsd",
               "evalsPhase2",
-              "openaiToolCallTimeoutMinutes"
+              "openaiToolCallTimeoutMinutes",
+              "telemetry",
+              "telemetryNoticeSeen"
             ],
             "description": "For `allowedHosts`, the highest layer that names any host (`env`, then `file`, then `default`); it does not make the list read-only, `allowedHostLayers` does that per host."
           },
@@ -14088,9 +14104,19 @@
           "maxConcurrentRuns",
           "openaiToolCallTimeoutMinutes",
           "setupSeen",
-          "sources"
+          "sources",
+          "telemetry",
+          "telemetryNoticeSeen"
         ],
         "description": "`GET /settings/app`: every layered setting, and where each one's value comes from."
+      },
+      "TelemetryLevel": {
+        "type": "string",
+        "enum": [
+          "off",
+          "errors",
+          "all"
+        ]
       },
       "AppSettingSource": {
         "type": "string",
@@ -20099,6 +20125,215 @@
           "spend"
         ],
         "description": "The 409 body of a person's request refused at the cap."
+      },
+      "TelemetryState": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/TelemetryLevel",
+            "description": "The level in force, which `DO_NOT_TRACK`, CI or a build without a DSN can hold at `off`"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AppSettingSource"
+          },
+          "forcedBy": {
+            "$ref": "#/components/schemas/TelemetryForce",
+            "description": "Absent when the person's choice, or the default, decided"
+          },
+          "variable": {
+            "type": "string",
+            "description": "The environment variable that decided, for the UI to name"
+          },
+          "noticeSeen": {
+            "type": "boolean"
+          },
+          "installId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null until reports have been on once; never carried by usage counts"
+          },
+          "dsn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null while the level is `off`, so a page never starts an SDK it may not use"
+          },
+          "release": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/TelemetryEnvironment"
+          },
+          "tracesSampleRate": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "level",
+          "source",
+          "noticeSeen",
+          "installId",
+          "dsn",
+          "release",
+          "environment",
+          "tracesSampleRate"
+        ],
+        "description": "`GET /telemetry`: what this installation sends, and what a page needs to report to it"
+      },
+      "TelemetryForce": {
+        "type": "string",
+        "enum": [
+          "do-not-track",
+          "ci",
+          "env",
+          "no-dsn"
+        ],
+        "description": "Why a level cannot be changed from the UI"
+      },
+      "TelemetryEnvironment": {
+        "type": "string",
+        "enum": [
+          "production",
+          "edge",
+          "development"
+        ]
+      },
+      "UpdateTelemetryRequest": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/TelemetryLevel"
+          },
+          "noticeSeen": {
+            "type": "boolean"
+          }
+        },
+        "description": "`PUT /telemetry`: only what it names changes"
+      },
+      "TelemetryLedgerEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TelemetryKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TelemetryOutboxState"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored text cannot be read back"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "kind",
+          "state",
+          "sentAt",
+          "event"
+        ],
+        "description": "One row of `GET /telemetry/sent`: an event exactly as it left, or as it waits to"
+      },
+      "TelemetryKind": {
+        "type": "string",
+        "enum": [
+          "error",
+          "transaction",
+          "usage"
+        ]
+      },
+      "TelemetryOutboxState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "sending",
+          "sent",
+          "dropped"
+        ],
+        "description": "`sending`: claimed by one of the processes sharing the data directory"
+      },
+      "CountUsageRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/UsageCounter"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "`POST /telemetry/usage`"
+      },
+      "UsageCounter": {
+        "type": "string",
+        "enum": [
+          "screen.home",
+          "screen.assistant",
+          "screen.chats",
+          "screen.chat",
+          "screen.new-chat",
+          "screen.changes",
+          "screen.projects",
+          "screen.new-project",
+          "screen.terminals",
+          "screen.tasks",
+          "screen.milestones",
+          "screen.for-you",
+          "screen.work-item",
+          "screen.orchestrations",
+          "screen.orchestration",
+          "screen.accounts",
+          "screen.schedules",
+          "screen.harnesses",
+          "screen.usage",
+          "screen.me",
+          "screen.settings",
+          "screen.device-copy",
+          "feature.chat-start",
+          "feature.chat-resume",
+          "feature.chat-fork",
+          "feature.orchestration-start",
+          "feature.schedule-create",
+          "feature.project-create",
+          "feature.terminal-open",
+          "feature.work-item-create",
+          "feature.harness-apply"
+        ]
+      },
+      "CountUsageResponse": {
+        "type": "object",
+        "properties": {
+          "counted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counted"
+        ],
+        "description": "Whether the name was added to today's count: only at level `all`"
       },
       "ModelFallback": {
         "type": "object",
@@ -36563,6 +36798,14 @@
           "openaiToolCallTimeoutMinutes": {
             "type": "number",
             "description": "How long the OpenAI-compatible surface holds a client's tool call, in minutes, from the end of the turn that handed it over until the client's next request brings the result. A call still owed then is answered to the CLI with an error result, and the chat is stopped. A whole number from 1 to 1440, 10 by default; a `PUT` with `null` resets it to the default."
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/TelemetryLevel",
+            "description": "What may be sent to the project's error tracker (docs/plans/telemetry.md). `errors` by default"
+          },
+          "telemetryNoticeSeen": {
+            "type": "boolean",
+            "description": "The first-run notice about telemetry was shown, so no other browser shows it again"
           }
         },
         "description": "`PUT /settings/app`: the settings to change, and only those. A setting the environment set is refused rather than written to the file, where it would do nothing until the variable goes away and then change behaviour by surprise. `allowedHosts` is the exception: it replaces the UI's hosts, which add to the environment's, so it is accepted whatever the environment says."
@@ -64532,7 +64775,7 @@
         "tags": [
           "Configuration"
         ],
-        "description": "The settings that change without a restart (`allowedHosts`, `maxConcurrentRuns`, `defaultPermissionMode`, `setupSeen`), and in `sources` where each value comes from: `env` (the environment set it, so it is read-only here), `file` (`app-settings.json`) or `default`. `allowedHosts` is the configured allowlist, the environment's hosts followed by the ones added here; their layers add up instead of replacing each other, so for this key `sources` names the highest layer that names any host and does not make it read-only. `allowedHostLayers` splits it by layer: `env` (fixed by `CLAUDIO_ALLOWED_HOSTS`), `file` (editable) and `runtime`, the exact hosts lent while their owner runs (a running tunnel's host), listed for reading only and never part of `allowedHosts`.",
+        "description": "The settings that change without a restart (`allowedHosts`, `maxConcurrentRuns`, `defaultPermissionMode`, `setupSeen`, `telemetry`, `telemetryNoticeSeen`), and in `sources` where each value comes from: `env` (the environment set it, so it is read-only here), `file` (`app-settings.json`) or `default`. `allowedHosts` is the configured allowlist, the environment's hosts followed by the ones added here; their layers add up instead of replacing each other, so for this key `sources` names the highest layer that names any host and does not make it read-only. `allowedHostLayers` splits it by layer: `env` (fixed by `CLAUDIO_ALLOWED_HOSTS`), `file` (editable) and `runtime`, the exact hosts lent while their owner runs (a running tunnel's host), listed for reading only and never part of `allowedHosts`.",
         "responses": {
           "200": {
             "description": "Success",
@@ -64580,6 +64823,211 @@
                 "schema": {
                   "$ref": "#/components/schemas/AppSettings"
                 }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry": {
+      "get": {
+        "summary": "What this installation sends",
+        "tags": [
+          "Telemetry"
+        ],
+        "description": "The level in force (`off`, `errors` or `all`), where it comes from and, in `forcedBy`, why it cannot be changed: `DO_NOT_TRACK`, a CI variable, `CLAUDIO_TELEMETRY` or a build without a DSN. Also whether the notice was seen, the installation id, and what a page needs to report to this server: the DSN (null while `off`), the release, the environment and the sample rate.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Change what this installation sends",
+        "tags": [
+          "Telemetry"
+        ],
+        "description": "Only what the body names: `level`, `noticeSeen`. `409 telemetry.forced` for a level the environment holds. Turning it off drops what was waiting to be sent; leaving `all` deletes the usage counts.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTelemetryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry/install-id": {
+      "post": {
+        "summary": "Renew the installation id",
+        "tags": [
+          "Telemetry"
+        ],
+        "description": "A new random id, unlinked from the reports sent before; what was waiting to be sent is dropped.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry/sent": {
+      "get": {
+        "summary": "What was sent, and what waits",
+        "tags": [
+          "Telemetry"
+        ],
+        "description": "The last week of reports, at most 200, newest first, each exactly as it left or as it waits to.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelemetryLedgerEntry"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry/usage": {
+      "post": {
+        "summary": "Count a screen view or a feature start",
+        "tags": [
+          "Telemetry"
+        ],
+        "description": "Adds one to today's count of `name`, a member of a closed list. `{ counted: false }` below level `all`; `400 telemetry.unknown-counter` for any other name. Not audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountUsageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountUsageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry/envelope": {
+      "post": {
+        "summary": "Report through this server",
+        "tags": [
+          "Telemetry"
+        ],
+        "description": "The one way out for the reports of the web app and the MCP server: a Sentry envelope of at most 200 KiB, so no page talks to a third party. It is rebuilt from an allow-list and queued; the answer is the same when nothing in it may be sent, or while the level is `off`. `400 telemetry.bad-envelope` for a body that is no envelope, `403 telemetry.wrong-dsn` for one that names another project, `429 telemetry.rate-limited` past 30 a minute from one client. Not audited.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -81559,6 +82007,10 @@
     {
       "name": "Usage",
       "description": "What Claudio's automation spent today against the daily spend cap (`dailySpendCapUsd` in `GET /settings/app`). The chat usage report is `GET /usage`, under Chats."
+    },
+    {
+      "name": "Telemetry",
+      "description": "Error reports and opt-in usage counts: the consent, the installation id, the ledger of what was sent and the one way out. A device's telemetry is never reached through another device."
     },
     {
       "name": "Schedules",

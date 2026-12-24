@@ -1,0 +1,15 @@
+# Cloudflare Pages reads this file from the root of what is deployed (docs/site.md).
+# Next's build files carry a hash of their content in their name, so they never change.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Recordings and stills are replaced under the same name when they are recorded again: a day in the
+# browser, revalidated after it.
+/media/*
+  Cache-Control: public, max-age=86400
+
+/stills/*
+  Cache-Control: public, max-age=86400
+
+/brand/*
+  Cache-Control: public, max-age=86400
