@@ -424,6 +424,13 @@ const DESKTOP_UPDATE_WRITES = new Set([
   `POST ${API_PREFIX}/system/server-update/revert`,
 ]);
 
+/**
+ * The other write the shell and its daemon make, and only where they supervise the server: their own
+ * error reports (docs/plans/telemetry.md). The tunnel rebuilds each one and holds it to the consent and
+ * the caps, so it writes nothing of the person's.
+ */
+const DESKTOP_REPORT = `POST ${API_PREFIX}/telemetry/envelope`;
+
 /** Failed authentications a client address gets for free before it is asked to wait. */
 const FAILURES_BEFORE_WAIT = 10;
 const FIRST_WAIT_MS = 1_000;
@@ -722,6 +729,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
   const chatCredentials = new WeakSet<FastifyRequest>();
   const desktopUpdateWrite = (req: FastifyRequest): boolean => core.serverUpdates.desktopHost && DESKTOP_UPDATE_WRITES.has(`${req.method} ${req.routeOptions.url ?? ''}`);
 
+  const desktopReport = (req: FastifyRequest): boolean => core.serverUpdates.desktopHost && `${req.method} ${req.routeOptions.url ?? ''}` === DESKTOP_REPORT;
+
   /**
    * Checks the credential a request presents, the one flow every guarded check goes through: no
    * credential is refused without touching the back-off, a client in its back-off waits (429) unless
@@ -863,7 +872,7 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
         return actor ? { actor, chat: chat !== null } : null;
       });
       if (!found) return reply;
-      if (found.actor === DESKTOP_ACTOR && !DESKTOP_METHODS.has(req.method) && !desktopUpdateWrite(req)) {
+      if (found.actor === DESKTOP_ACTOR && !DESKTOP_METHODS.has(req.method) && !desktopUpdateWrite(req) && !desktopReport(req)) {
         void reply.status(403).send({ error: "the desktop app's own credential only reads; sign in with the API token to change anything" });
         return reply;
       }

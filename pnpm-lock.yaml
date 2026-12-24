@@ -98,6 +98,9 @@ importers:
       '@claudio/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@claudio/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       '@claudio/ui':
         specifier: workspace:*
         version: link:../../packages/ui
