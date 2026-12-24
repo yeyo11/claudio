@@ -561,6 +561,38 @@ test('get_usage answers the plan, both windows, a model-scoped weekly limit and 
   await c.done();
 });
 
+test('a fake-account.json in the config dir is the account auth status, initialize and get_usage answer', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'claudio-fake-account-'));
+  try {
+    writeFileSync(join(config, 'fake-account.json'), JSON.stringify({ email: 'ops@example.com', organization: 'Northwind Labs', subscriptionType: 'team', fiveHour: 12, sevenDay: 41, sevenDayScoped: 9 }));
+    const auth = JSON.parse(spawnSync(bin, ['auth', 'status', '--json'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: config } }).stdout);
+    assert.equal(auth.email, 'ops@example.com');
+    assert.equal(auth.orgName, 'Northwind Labs');
+    assert.equal(auth.subscriptionType, 'team');
+    const c = chat({ CLAUDE_CONFIG_DIR: config });
+    const init = (await control(c, 'i-acc', { subtype: 'initialize' })).response.response;
+    assert.equal(init.account.email, 'ops@example.com');
+    const usage = (await control(c, 'g-acc', { subtype: 'get_usage' })).response.response;
+    assert.equal(usage.subscription_type, 'team');
+    assert.equal(usage.rate_limits.five_hour.utilization, 12);
+    assert.equal(usage.rate_limits.seven_day.utilization, 41);
+    assert.equal(usage.rate_limits.limits.find((l) => l.kind === 'weekly_scoped').percent, 9);
+    await c.done();
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+  }
+});
+
+test('CLAUDIO_FAKE_CLI_NO_DESCRIPTION leaves the description out of a Bash call', async () => {
+  const c = chat({ CLAUDIO_FAKE_CLI_NO_DESCRIPTION: '1' });
+  c.say('run: echo plain\nask: node --test');
+  const run = await c.next(toolUse);
+  assert.deepEqual(run.message.content.find((b) => b.type === 'tool_use').input, { command: 'echo plain' });
+  const asked = await c.next(toolUse);
+  assert.deepEqual(asked.message.content.find((b) => b.type === 'tool_use').input, { command: 'node --test' });
+  await c.done();
+});
+
 test('get_usage answers the recorded refusal for an invalid token or key', async () => {
   for (const variable of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']) {
     const c = chat({ [variable]: 'invalid' });
