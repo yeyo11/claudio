@@ -156,7 +156,7 @@ test('the .deb runs our postinst and postrm, and ships the apt keyring, shell.js
   assert.match(stage, /server-bundle\.mjs --shell-json dist\/package\/shell\.json/);
   // 0644 whatever the checkout's umask: dpkg installs it with the mode it has in the package
   assert.match(stage, /install -m 0644 \.\.\/\.\.\/packaging\/apt\/claudio-archive-keyring\.gpg dist\/package\/claudio-archive-keyring\.gpg/);
-  assert.match(pkg.scripts['dist:linux'] ?? '', /pnpm run build && pnpm run package:stage && electron-builder /);
+  assert.match(pkg.scripts['dist:linux'] ?? '', /pnpm run build && node \.\.\/\.\.\/scripts\/sentry-sourcemaps\.mjs collect \.\.\/web\/dist \.\.\/api\/dist dist && pnpm run package:stage && electron-builder /);
 });
 
 test('the AppImage uses the static runtime, which needs fusermount3 and no libfuse2', () => {

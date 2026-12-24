@@ -1,7 +1,7 @@
 {
   "name": "claudio",
   "private": true,
-  "version": "0.24.0",
+  "version": "0.24.1",
   "description": "Run Claude Code as a service: a REST API, a web UI, a Linux desktop app and multi-agent orchestration over the Claude Code CLI",
   "type": "module",
   "packageManager": "pnpm@10.17.1",
@@ -19,7 +19,7 @@
     "lint": "eslint",
     "docker:up": "docker compose up --build",
     "docker:down": "docker compose down",
-    "test": "pnpm --filter @claudio/shared --filter @claudio/accounts --filter @claudio/core --filter @claudio/api --filter @claudio/mcp --filter @claudio/telemetry --filter @claudio/web --filter @claudio/ui --filter @claudio/chat-ui --filter @claudio/desktop test && node --test e2e/fake-cli/claude.test.mjs e2e/fake-cli/mcp.test.mjs scripts/ci-stats.test.mjs scripts/runner-tests.test.mjs scripts/git-hooks.test.mjs",
+    "test": "pnpm --filter @claudio/shared --filter @claudio/accounts --filter @claudio/core --filter @claudio/api --filter @claudio/mcp --filter @claudio/telemetry --filter @claudio/web --filter @claudio/ui --filter @claudio/chat-ui --filter @claudio/desktop test && node --test e2e/fake-cli/claude.test.mjs e2e/fake-cli/mcp.test.mjs scripts/ci-stats.test.mjs scripts/runner-tests.test.mjs scripts/git-hooks.test.mjs scripts/bundle-guard.test.mjs scripts/sentry-sourcemaps.test.mjs",
     "e2e": "node e2e/run.mjs",
     "e2e:gate": "pnpm build && node e2e/run.mjs",
     "ci:checks": "node scripts/ci-checks.mjs",

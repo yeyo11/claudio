@@ -680,6 +680,24 @@ three digits. A template needs two literal words, so no single common word becom
   library's and unnamed files are `<external>`. The message passes the scrubber as any other: a few of
   Rust's own panic messages are known to it, the rest keeps punctuation and hides the words.
 
+### What the release task settled (t8)
+
+- **Build values.** A release build reads `CLAUDIO_BUILD_TELEMETRY_DSN`, `_ENVIRONMENT` and `_SHA`, names
+  of their own so a developer's run-time `CLAUDIO_TELEMETRY_DSN` is never baked in. The workflows take the
+  repository variable `CLAUDIO_TELEMETRY_DSN`, else Claudio's project in `yeyo11/claudio` and nothing in a fork.
+- **Maps.** `CLAUDIO_SOURCEMAPS=<dir>` makes the builds emit them, and `scripts/sentry-sourcemaps.mjs collect`
+  injects the debug ids and moves the maps there, before anything is signed or packaged. The CLI is pinned
+  to `sentry@4.9.0`.
+- **The token** (`SENTRY_AUTH_TOKEN`, in the `release` environment) is only in jobs that build nothing: a
+  `sourcemaps` job in `desktop.yml` and `image.yml`, and the server bundle's job, already in that
+  environment. Without it each step prints a notice and succeeds, and none of them holds a release back.
+- **`edge` images** carry the DSN and `claudio@<version>+<sha>` but upload no maps: their build cannot
+  enter the `release` environment without an approval per push.
+- **The Sentry release** is created, given its commits and finalized by one job of `release.yml` that
+  starts with the release, not in `publish`, which would ask for a second approval.
+- **The bundle smoke** checks a page's report through the tunnel, a fault of `mcp.mjs` and a start that
+  fails, all against a fake ingest on loopback.
+
 ## Open questions for the owner
 
 1. **Q1 — Usage counts by default.**

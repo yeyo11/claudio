@@ -1,10 +1,11 @@
 {
   "name": "@claudio/telemetry",
-  "version": "0.24.0",
+  "version": "0.24.1",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
     "./install-id": "./src/install-id.ts",
     "./node": "./src/node.ts",
     "./sentry": "./src/sentry.ts",
@@ -20,7 +21,8 @@
   },
   "dependencies": {
     "@claudio/shared": "workspace:*",
-    "@sentry/core": "^11.29.0"
+    "@sentry/core": "^11.29.0",
+    "@sentry/react": "^11.29.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

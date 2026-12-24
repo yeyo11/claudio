@@ -2,6 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ErrorBox } from '@claudio/ui/components/ui';
 import { isChunkLoadError, noticeStaleChunk } from '../../lib/reload';
+import { telemetry } from '../../lib/telemetry';
 
 /**
  * What a widget shows in place of itself. A chunk that is gone is not a bug in the widget: the page
@@ -25,6 +26,7 @@ export class WidgetBoundary extends Component<{ title: string; children: ReactNo
   componentDidCatch(error: unknown) {
     // A side effect, so it lives here and not in render: the offer is what turns the cell's message into a Reload
     if (isChunkLoadError(error)) noticeStaleChunk();
+    else telemetry.report(error);
   }
 
   render() {
