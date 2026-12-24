@@ -142,6 +142,7 @@ function ChapterRun({ chapters, heading, labels }: ChaptersProps) {
   }
   const current = chapters[active];
   const shown = current ? mediaKey(current) : undefined;
+  const shownAt = stage.findIndex((s) => s.key === shown);
 
   return (
     <div className="tour-body">
@@ -177,9 +178,9 @@ function ChapterRun({ chapters, heading, labels }: ChaptersProps) {
 
       <div className="tour-stage" data-empty={shown ? undefined : true}>
         <div className="screen">
-          {stage.map(({ key, clip, still, alt }) =>
+          {stage.map(({ key, clip, still, alt }, i) =>
             clip ? (
-              <Clip key={key} clip={clip} alt={alt} labels={labels} active={key === shown} className="stage-clip" />
+              <Clip key={key} clip={clip} alt={alt} labels={labels} active={key === shown} near={Math.abs(i - Math.max(shownAt, 0)) <= 1} className="stage-clip" />
             ) : still ? (
               <Still key={key} still={still} alt={alt} active={key === shown} className="stage-clip" />
             ) : null,

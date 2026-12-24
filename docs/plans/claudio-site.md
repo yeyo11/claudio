@@ -341,12 +341,12 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
    (Playwright's build, in its container), not from a device.
 3. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
    account reached its usage limit" in English.
-4. **Copy and housekeeping the first graph listed** and nobody has gone back to: the row "Your devices
-   as one" says a phone is linked with the six-digit code, where the documents say it opens Claudio as
-   a web app; `src/shell/stubs/` is unused; the API document's version is ignored by the drift test
-   because release-please bumps it.
-5. **The posters on `/features/`.** The sticky screen loads the 14 posters (about 600 KB), not just
-   the one in view.
+4. **Housekeeping the first graph listed** and nobody has gone back to: the API document's version
+   is ignored by the drift test because release-please bumps it. (The row "Your devices as one" now
+   says a phone opens Claudio as a web app, as the documents do, and the unused `src/shell/stubs/`
+   is gone.)
+5. **The posters on `/features/`**, done since: the screen that stays in place fetches the poster of
+   the chapter being read and of the ones next to it, not all of them at once.
 
 ### Documents found out of date
 

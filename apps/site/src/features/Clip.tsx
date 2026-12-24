@@ -16,6 +16,8 @@ interface ClipProps {
   labels: ClipLabels;
   /** In a stack of clips (the screen beside the chapters) only the active one shows and plays */
   active?: boolean;
+  /** In a stack, whether the reader is at this clip or next to it: its poster is fetched from then on */
+  near?: boolean;
   /** Read the alternative aloud: false where another copy of the same clip already says it */
   describe?: boolean;
   className?: string;
@@ -54,9 +56,10 @@ const choose = (next: Exclude<Choice, null>) => {
  *
  * The poster is an <img> under the video, not the video's `poster` attribute: an image can load
  * lazily, so a page of seventeen recordings fetches only the posters the reader scrolls to, and it
- * keeps its fixed size with or without scripts.
+ * keeps its fixed size with or without scripts. In a stack every clip is in the window at once, where
+ * lazy loading fetches them all, so a stacked clip has its poster only once the reader is near it.
  */
-export function Clip({ clip, alt, labels, active = true, describe = true, className }: ClipProps) {
+export function Clip({ clip, alt, labels, active = true, near = true, describe = true, className }: ClipProps) {
   const figure = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [inView, setInView] = useState(false);
@@ -68,6 +71,11 @@ export function Clip({ clip, alt, labels, active = true, describe = true, classN
     () => null,
   );
   const [playing, setPlaying] = useState(false);
+  const [reached, setReached] = useState(near);
+
+  useEffect(() => {
+    if (near) setReached(true);
+  }, [near]);
 
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -111,7 +119,7 @@ export function Clip({ clip, alt, labels, active = true, describe = true, classN
   return (
     <figure ref={figure} className={['clip', className].filter(Boolean).join(' ')} data-shape={tall ? 'tall' : 'wide'} data-active={active || undefined} data-playing={playing || undefined}>
       <div className="clip-frame">
-        <img className="clip-poster" src={clip.poster} alt="" width={clip.width} height={clip.height} loading="lazy" decoding="async" />
+        {reached && <img className="clip-poster" src={clip.poster} alt="" width={clip.width} height={clip.height} loading="lazy" decoding="async" />}
         <video
           ref={video}
           className="clip-video"
