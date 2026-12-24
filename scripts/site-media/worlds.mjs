@@ -307,6 +307,8 @@ async function bootMain(locale) {
     locale,
     copy: C,
     url: w.url,
+    // the instance's own token, for a scene that calls the API as a person's script would
+    token,
     api,
     w,
     store,

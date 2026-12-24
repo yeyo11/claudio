@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:30:00Z
-updated_at: 2026-12-24T18:00:00Z
+updated_at: 2026-12-24T23:00:00Z
 tags:
     - plan
     - site
@@ -8,11 +8,11 @@ tags:
     - docs
     - i18n
     - design-system
-    - proposed
+    - built
 ---
 # Plan: Claudio's public website
 
-Status: **built, deployed and merged** (2026-12-24): pull request #352 is in `main`.
+Status: **built, deployed and merged** (2026-12-24): pull requests #352 and #356 are in `main`.
 The owner confirmed the design on a live preview on 2026-12-23, the [task graph](#task-graph) built
 every page, and the site answers at <https://claudio.josegarrido.dev>. What is left is in the
 [Outcome](#outcome). How the site works is [site.md](../site.md).
@@ -307,17 +307,17 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 | Item | State |
 | --- | --- |
 | Every page in both languages | Done: home, features (and people and harnesses), install, API and its 39 tags, OpenAI, guides, best practices, changelog and a 404 each, answering on the deployment |
-| A section and a real recording per feature theme | 16 of 17 sections play a recording (people and coordination share one), the terminal's among them: the app refuses its terminal to a browser an agent started, so with the owner's leave it was recorded on 2026-12-24 as a systemd user job, outside the agent's process, the way the e2e suite runs. `api` has no screen and shows a still of the reference |
+| A section and a real recording per feature theme | Done: all 17 sections play a recording of the real app, in both languages (people and coordination share one). Two of them use the app's terminal, which refuses a browser an agent started: the terminal's own, and the API's, where a curl call to the instance's REST API answers 201 and the chat it started appears in the list. With the owner's leave both were recorded on 2026-12-24 as a systemd user job, outside the agent's process, the way the e2e suite runs |
 | Nothing removed is advertised | Done, with a test; the changelog's history is exempt |
 | No real address or name in any frame | Done: checked by the recorder before each frame, and by a site test |
 | Install covers every way, each command checked | Done, with `install.test.ts` |
 | API reference cannot drift | Done: `api.test.ts` fails when the committed document differs from a fresh export, as it did when `main` added the telemetry settings |
 | The OpenAI-compatible limit kept | Done, with a test |
 | Changelog updates on a release with no edit | Done: read from `CHANGELOG.md` at build time; a release shows on the next deployment, which `site.yml` makes on the push that changes the file |
-| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The poster, reduced-motion and no-GPU paths were looked at. Not measured on a phone's own GPU |
+| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The fallback was measured on the deployment at 390 × 844 with the device reporting 2 GB of memory, with Save-Data on, and with WebGL2 withheld: in each the hero is flat from the first paint, with no canvas and no draw call, its poster loaded, the three lines of the story shown and no sideways scroll, where the same size with nothing withheld runs the scene. The reduced-motion path was looked at. On a real phone, the owner opened the home and the features page on 2026-12-24 and reported the scene fluid and the recordings playing; no frame time was measured on the device |
 | Readable without JavaScript | Done, tested for the home |
 | Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
-| Contrast and keyboard | Done: measured by the review in both themes |
+| Contrast and keyboard | Contrast: measured by the review in both themes, no text pair under 4.5:1. Keyboard: on the deployment, every page of the sitemap (130, both languages) was walked with real Tab presses at 1440 × 900, 20,162 stops in all: every stop is reached, shows its focus ring, is in the window and is not under the top bar. The twelve kinds of page were walked again at 390 × 844 in both languages (3,226 stops), with the same result. Operated by keys alone: the skip link, the install tabs (arrows, Home, End) and their Copy, the theme switch, the language link, the API search (`/`, arrows, Enter, Escape), an API fold, the changelog's filters and its table, a recording's pause (Space and Enter), a guide's contents and the install chooser, and the phone menu (Enter opens, Tab stays inside, Escape closes and gives the focus back). One thing to know: on a wide window the features page has one pause control, in the screen that stays in place, and it comes after the chapters' links in the order of the Tab key |
 | `docs/design-system.md` has the scale and the new variants | Done |
 | `/ui-review` on every page | Done on the deployment, after an independent review: thirteen pages in both languages at 320, 390, 768 and 1440, both themes. Its first pass found seven blocking points (sideways scroll on the install page on a phone, the Spanish top bar at 320, three axe errors, small code in the API examples, the copy button and the install tabs moving the layout), its second a copy button that copied another tab's command, and its third passed: SHIPPABLE, with axe at 0 violations and no target under 44 px on a phone |
 | Sitemap, robots, Open Graph, structured data | Done, the API's tag pages included |
@@ -330,11 +330,10 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 1. **The owner's.** A Cloudflare token with only *Cloudflare Pages: Edit*,
    stored with the account id as the repository's secrets, for `site.yml` to deploy by itself. The
    `CNAME` record in the infra repository's OpenTofu.
-2. **Not checked on the device itself.** The recordings were played and sought in WebKit, Safari's
-   engine, as a desktop and with an iPhone 15's profile (Playwright's build, in its container): the
-   clip in view plays, MP4 and WebM both play and seek, with no error. That is WebKit on Linux, not
-   Safari on an iPhone, which nobody has held this site in. Nor was the scene's frame rate measured
-   on a phone's own GPU.
+2. **Measured only in emulation.** On a real phone the site was checked by the owner's eye, on
+   2026-12-24: the scene fluid and the recordings playing. The numbers in this document come from
+   Chrome with a phone's profile and from WebKit, Safari's engine, with an iPhone 15's profile
+   (Playwright's build, in its container), not from a device.
 3. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
    account reached its usage limit" in English.
 4. **Copy and housekeeping the first graph listed** and nobody has gone back to: the row "Your devices

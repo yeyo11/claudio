@@ -36,7 +36,7 @@ test('a theme names only bullets and documents that exist', () => {
 test('the themes are the ones the plan lists, with stable ids', () => {
   assert.deepEqual(
     THEMES.map((t) => t.id),
-    ['chats', 'orchestrations', 'changes', 'accounts', 'projects-board', 'people', 'devices', 'harnesses', 'assistant', 'schedules', 'usage-spend', 'safety', 'terminal', 'phone', 'settings'],
+    ['chats', 'orchestrations', 'changes', 'accounts', 'projects-board', 'people', 'devices', 'harnesses', 'assistant', 'schedules', 'usage-spend', 'safety', 'terminal', 'from-code', 'phone', 'settings'],
   );
   for (const t of THEMES) assert.match(t.id, /^[a-z]+(-[a-z]+)*$/);
 });

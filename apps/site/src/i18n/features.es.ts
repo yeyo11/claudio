@@ -32,7 +32,8 @@ export const features: FeaturesCopy = {
     'usage-spend': 'Los tokens del último mes por proyecto y por modelo y, después, los ajustes de ejecuciones y gasto.',
     safety: 'Una guarda detiene una subida en un chat; después, las guardas en Ajustes y el registro de auditoría de cada escritura.',
     terminal: 'La terminal se abre desde la barra de estado en harbor-api, y en ella se escriben y ejecutan git log --oneline y node --test.',
-    phone: 'Un chat en un móvil pide permiso para ejecutar un comando y se permite con el pulgar.',
+    'from-code': 'Los chats de harbor-api con la terminal abierta debajo: una llamada con curl a la API REST de Claudio inicia un chat, la API responde 201 y el chat aparece en la lista.',
+    phone: 'Un chat seguido en un móvil mientras ejecuta su suite, y después un mensaje escrito con el pulgar y enviado.',
   },
   themes: {
     people: {

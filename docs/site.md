@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-24T12:00:00Z
-updated_at: 2026-12-24T23:00:00Z
+updated_at: 2026-12-24T23:30:00Z
 tags:
     - site
     - landing
@@ -146,8 +146,9 @@ against the recorder's invented world: Maya of Northwind Labs, her repositories 
 5. **Write the words**, in both `apps/site/src/i18n/features.en.ts` and `features.es.ts`: the
    section's `themes.<id>` (name, title, text, points) and `clips.<clip id>`, a sentence saying
    what the recording shows, which is its alternative text.
-6. **Record it, from your own shell** (the terminal refuses a browser an agent started, and the
-   recorder is one):
+6. **Record it, from your own shell.** A scene that opens the app's terminal (`terminal`, and
+   `from-code`, which calls the API from it) needs that: the terminal refuses a browser an agent
+   started. The other scenes record from anywhere:
 
    ```bash
    pnpm build
