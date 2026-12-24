@@ -13,16 +13,8 @@ const HeroScene = dynamic(() => import('@/scene/HeroScene.tsx'), { ssr: false })
 /** Which line of the story the scroll is on */
 const storyStage = (p: number) => (p < 0.2 ? 0 : p < 0.79 ? 1 : 2);
 
-function canDraw(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: true });
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return Boolean(gl);
-  } catch {
-    return false;
-  }
-}
+/** What the script in the page's head decided before the first paint (src/Document.tsx) */
+const sceneAllowed = () => document.documentElement.dataset.hero === 'scene';
 
 export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: string; locale: Locale }) {
   const section = useRef<HTMLElement>(null);
@@ -36,11 +28,10 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
 
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
     setStill(reduced.matches);
     const onMotion = () => setStill(reduced.matches);
     reduced.addEventListener('change', onMotion);
-    if (!saving && canDraw()) setScene('loading');
+    if (sceneAllowed()) setScene('loading');
     return () => reduced.removeEventListener('change', onMotion);
   }, []);
 
@@ -103,7 +94,7 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
           <p className="hero-requires">{t.requires}</p>
         </div>
 
-        {/* Shown only while data-scene is 'none': without WebGL the hero still shows the app */}
+        {/* Displayed only where the scene may not run: the hero still shows the app */}
         <HeroPoster />
 
         <ol className="hero-story">

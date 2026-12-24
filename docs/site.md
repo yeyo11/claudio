@@ -272,11 +272,26 @@ file. When `out/` is missing or older than its sources, a test run builds it fir
 - **In CI**, the `site` job of `ci.yml` builds the site, runs `node scripts/unit-tests.mjs site` and
   keeps `apps/site/out` as the `site-out` artifact for seven days. It runs on every pull request that
   changes code, not on a documentation-only one.
-- **Deploying** is Cloudflare Pages: Node 22, the build command `pnpm --filter @claudio/site build`
-  and the output directory `apps/site/out`. For the Discussions to appear in best practices, the
-  build needs `GITHUB_TOKEN` in its environment (and Discussions switched on in the repository);
-  without it the page links to them. Merging into `main` is the owner's, and so is the deployment's
-  account: see the plan's [Outcome](plans/claudio-site.md#outcome) for what is set up.
+- **Deploying** is Cloudflare Pages, project `claudio-site`, served at `claudio.josegarrido.dev` (a
+  proxied `CNAME claudio → claudio-site.pages.dev`). `.github/workflows/site.yml` builds the site and
+  uploads `apps/site/out` on a push to `main` that changes the site or what its pages are generated
+  from (`CHANGELOG.md`, the README, `docs/openai-compatible-api.md`, `docs/deploy.md`,
+  `scripts/install.sh`), and by hand from the Actions tab. It needs two secrets of the repository,
+  `CLOUDFLARE_API_TOKEN` (a token with *Cloudflare Pages: Edit* and nothing else) and
+  `CLOUDFLARE_ACCOUNT_ID`; without them it says so and uploads nothing. The build reads the
+  repository's discussions with the job's own token. By hand, with those two in the environment:
+  `pnpm --filter @claudio/site build`, then
+  `wrangler pages deploy apps/site/out --project-name claudio-site --branch main`. Merging into
+  `main` is the owner's.
+- **What Pages reads from `apps/site/public/`.** `_headers` sets the caching (a year for Next's hashed
+  files, a day for recordings and stills). `_worker.js`, bound by `_routes.json` to `/media/*` only,
+  answers byte ranges: Pages serves a `Range` request whole, and Safari does not play a video served
+  that way. It is the one piece of code that runs at request time, and it does nothing but cut the
+  file Pages holds. `404.html` and `es/404.html` are the page a missing address gets, in its language.
+- **The scene and a machine without a GPU.** A script in the page's head (`HERO_SCRIPT`,
+  `src/Document.tsx`) sets `data-hero="scene"` before the first paint when WebGL2 runs on a real GPU,
+  the device has 4 GB or more and Save-Data is off. Without it the hero is flat and shows its poster.
+  That is what Lighthouse measures, and why the layout does not shift after hydration.
 
 ## Rules the site keeps
 

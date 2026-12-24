@@ -284,7 +284,7 @@ pre {
 }
 
 .hero[data-still],
-.hero[data-scene='none'] {
+:root:not([data-hero='scene']) .hero {
   height: auto;
 }
 
@@ -444,7 +444,7 @@ pre {
 
 /* Without the scene (no WebGL, reduced motion) the story is read whole */
 .hero[data-still] .hero-story li,
-.hero[data-scene='none'] .hero-story li {
+:root:not([data-hero='scene']) .hero .hero-story li {
   grid-template-rows: auto 1fr;
   color: var(--text);
 }
@@ -455,7 +455,7 @@ pre {
  * (src/scene/fleet.ts keeps it clear of the column). On a phone the scene takes a box of its own
  * between the copy and the story. Nothing is drawn behind text.
  */
-.hero[data-still]:not([data-scene='none']) .hero-pin {
+:root[data-hero='scene'] .hero[data-still] .hero-pin {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -465,31 +465,31 @@ pre {
   padding: calc(var(--nav-height) + clamp(2rem, 7vh, 4.5rem)) 0 4rem;
 }
 
-.hero[data-still]:not([data-scene='none']) .hero-copy,
-.hero[data-still]:not([data-scene='none']) .hero-story {
+:root[data-hero='scene'] .hero[data-still] .hero-copy,
+:root[data-hero='scene'] .hero[data-still] .hero-story {
   position: static;
   margin-inline: var(--gutter);
   width: min(38rem, calc(100% - 2 * var(--gutter)));
 }
 
-.hero[data-scene='none'] .hero-pin {
+:root:not([data-hero='scene']) .hero .hero-pin {
   position: static;
   height: auto;
   min-height: 0;
   padding-bottom: 4rem;
 }
 
-.hero[data-scene='none'] .hero-copy,
-.hero[data-scene='none'] .hero-story {
+:root:not([data-hero='scene']) .hero .hero-copy,
+:root:not([data-hero='scene']) .hero .hero-story {
   position: static;
   margin: 0 var(--gutter);
 }
 
-.hero[data-scene='none'] .hero-copy {
+:root:not([data-hero='scene']) .hero .hero-copy {
   padding-top: calc(var(--nav-height) + 3rem);
 }
 
-.hero[data-scene='none'] .hero-story {
+:root:not([data-hero='scene']) .hero .hero-story {
   margin-top: 3rem;
   width: min(30rem, calc(100% - 2 * var(--gutter)));
 }
@@ -659,7 +659,7 @@ pre {
  * swatch tokens are the same in both themes.
  */
 :root[data-theme='light'] .screen,
-:root[data-theme='light'] .hero[data-scene='none'] .hero-poster {
+:root[data-theme='light']:not([data-hero='scene']) .hero .hero-poster {
   border: 0.375rem solid var(--swatch-dark-bg);
   background: var(--swatch-dark-bg);
   box-shadow:
@@ -669,7 +669,7 @@ pre {
 
 @media (prefers-color-scheme: light) {
   :root[data-theme='system'] .screen,
-  :root[data-theme='system'] .hero[data-scene='none'] .hero-poster {
+  :root[data-theme='system']:not([data-hero='scene']) .hero .hero-poster {
     border: 0.375rem solid var(--swatch-dark-bg);
     background: var(--swatch-dark-bg);
     box-shadow:
@@ -1014,8 +1014,9 @@ html:has(.sheet:popover-open) {
   display: none;
 }
 
-/* With scripts on it waits for the page to start, so a reader whose scene does run never sees it */
-.hero[data-scene='none'] .hero-poster {
+/* Whether the scene may run is known before the first paint (src/Document.tsx), so the poster is
+   there from the start where it is wanted and never shown where the scene runs */
+:root:not([data-hero='scene']) .hero .hero-poster {
   display: block;
   max-width: 72rem;
   margin: 3rem var(--gutter) 0;
@@ -1025,10 +1026,6 @@ html:has(.sheet:popover-open) {
   border-radius: var(--radius-xl);
   background: var(--bg-sunken);
   box-shadow: var(--shadow-lg);
-}
-
-:root[data-js] .hero[data-scene='none'] .hero-poster:not([data-mounted]) {
-  display: none;
 }
 
 .hero-poster img {
@@ -1400,7 +1397,7 @@ html:has(.sheet:popover-open) {
    * The scene runs to the bottom edge, where the story is read: the line sits on the page's own
    * colour, faded in from the scene, so a window passing under it never covers its words
    */
-  .hero:not([data-still]):not([data-scene='none']) .hero-story {
+  :root[data-hero='scene'] .hero:not([data-still]) .hero-story {
     left: 0;
     bottom: 0;
     width: 100%;
@@ -1409,12 +1406,12 @@ html:has(.sheet:popover-open) {
   }
 
   .hero[data-still] .hero-story li,
-  .hero[data-scene='none'] .hero-story li {
+  :root:not([data-hero='scene']) .hero .hero-story li {
     display: grid;
     padding: 0.5rem 0;
   }
 
-  .hero[data-still]:not([data-scene='none']) .hero-canvas {
+  :root[data-hero='scene'] .hero[data-still] .hero-canvas {
     position: relative;
     inset: auto;
     order: 1;
@@ -1424,7 +1421,7 @@ html:has(.sheet:popover-open) {
     mask-image: linear-gradient(to bottom, var(--mask-ink) 70%, transparent);
   }
 
-  .hero[data-still]:not([data-scene='none']) .hero-story {
+  :root[data-hero='scene'] .hero[data-still] .hero-story {
     order: 2;
   }
 

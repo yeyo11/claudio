@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:30:00Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-24T18:00:00Z
 tags:
     - plan
     - site
@@ -12,9 +12,10 @@ tags:
 ---
 # Plan: Claudio's public website
 
-Status: **built, not yet deployed** (2026-12-24). The owner confirmed the design on a live preview on
-2026-12-23, and the [task graph](#task-graph) built every page. What is left, and what waits for the
-owner, is in the [Outcome](#outcome). How the site works is [site.md](../site.md).
+Status: **built and deployed** (2026-12-24), in pull request #352, which waits for the owner's merge.
+The owner confirmed the design on a live preview on 2026-12-23, the [task graph](#task-graph) built
+every page, and the site answers at <https://claudio.josegarrido.dev>. What is left is in the
+[Outcome](#outcome). How the site works is [site.md](../site.md).
 
 This document is the goal of the work: it is done when every item under [Done means](#done-means) is
 verified with evidence.
@@ -227,11 +228,42 @@ Each item needs evidence.
 
 ## Outcome
 
-Written on 2026-12-24 from what the eight tasks left on their branches, merged into one, and from a
-build and a run of the site's tests on that merge. The site is built and not yet deployed: no pull
-request is open, nothing is on Cloudflare Pages, and two of the site's own tests fail on the merge
-for reasons that sit in files `shell` owns ([What is not done](#what-is-not-done)). How the site
-works and how to change it is [site.md](../site.md).
+Written on 2026-12-24. The eight tasks' branches were merged into one, a review of the built pages was
+answered by a second graph (`polish` and `rerecord`), `main` (0.25.0) was merged in, and the result is
+pull request #352, deployed to Cloudflare Pages. How the site works and how to change it is
+[site.md](../site.md).
+
+### After the graph
+
+- **Integration.** The two tests that failed on the merge were fixed (the API's tag pages joined the
+  route list and the sitemap; the changelog's history is left out of the removed-features rule).
+- **Review.** An independent review looked at every page in both languages, at 1440 × 900 and
+  390 × 844, in both themes: no horizontal overflow on any page, no text pair under 4.5:1 (the lowest
+  measured, 4.97), focus visible on every stop, 270 internal links and every anchor resolving. Its
+  thirteen findings were fixed by `polish`: the hero under reduced motion, a pause control on every
+  recording, the gradient kept to Install, touch targets of 44 px, the Spanish terms brought to the
+  app's glossary (with a test), the copy fallback, and smaller things.
+- **Recordings.** `rerecord` recorded all 28 again: agents run real commands, the accounts and every
+  address are invented on `example.com`, and each recording uses its own language's data.
+- **The owner's review of the hero.** A recording drawn into the scene as a video texture came out as
+  a green block on the owner's Chrome. The scene's windows now keep their posters; the recordings
+  play as video in the tour and on the features page.
+- **Deployment.** Cloudflare Pages project `claudio-site` (`claudio-site.pages.dev`), with the custom
+  domain `claudio.josegarrido.dev` and a proxied `CNAME claudio → claudio-site.pages.dev` in the
+  `josegarrido.dev` zone, both created through the API on 2026-12-24 (the record is not in the infra
+  repository's OpenTofu yet). `.github/workflows/site.yml` deploys on a push to `main` once the
+  repository has `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit, nothing else) and
+  `CLOUDFLARE_ACCOUNT_ID`; until then it uploads nothing, and the first deployment was made by hand.
+- **Byte ranges.** Pages answered a `Range` request with the whole file. A worker bound to `/media/*`
+  (`apps/site/public/_worker.js`, `_routes.json`) answers 206, checked on the deployment. Playback on
+  a real iPhone was not checked.
+- **Lighthouse.** The first run on the deployment gave performance 45: without a GPU the scene
+  blocked the main thread, and the hero changed layout after hydration (CLS 0.96). A script in the
+  page's head now decides before the first paint whether the scene may run (a real GPU, enough
+  memory, no Save-Data) and the hero shows its poster otherwise. Measured after it, phone profile, on
+  the home in both languages: performance 94, accessibility 100, best practices 100, SEO 100, CLS 0.
+- **GitHub Discussions** was switched on in the repository by the owner's decision, and the site
+  links to it.
 
 ### What each task built
 
@@ -272,72 +304,41 @@ works and how to change it is [site.md](../site.md).
 
 | Item | State |
 | --- | --- |
-| Every page in both languages | Built: the build writes home, features (and people and harnesses), install, API and its 39 tags, OpenAI, guides, best practices, changelog and a 404 each |
-| A section and a real recording per feature theme | 15 of 17 sections play a recording (people and coordination share one). `terminal` is not recorded and `api` has no screen, by design |
-| Nothing removed is advertised | The copy is checked, but the test fails on the changelog page, whose history says "Collaborators" and "Servers" where it removes them |
-| No real address or name in any frame | Checked by the recorder before each frame, and by a site test that passes |
+| Every page in both languages | Done: home, features (and people and harnesses), install, API and its 39 tags, OpenAI, guides, best practices, changelog and a 404 each, answering on the deployment |
+| A section and a real recording per feature theme | 15 of 17 sections play a recording (people and coordination share one). `terminal` waits for the owner's recording and `api` shows a still of the reference |
+| Nothing removed is advertised | Done, with a test; the changelog's history is exempt |
+| No real address or name in any frame | Done: checked by the recorder before each frame, and by a site test |
 | Install covers every way, each command checked | Done, with `install.test.ts` |
-| API reference cannot drift | `api.test.ts` fails when the committed document differs from a fresh export; its version number is ignored |
+| API reference cannot drift | Done: `api.test.ts` fails when the committed document differs from a fresh export, as it did when `main` added the telemetry settings |
 | The OpenAI-compatible limit kept | Done, with a test |
-| Changelog updates on a release with no edit | Done: it is read from `CHANGELOG.md` at build time. A release shows when the site is next built and deployed |
-| 60 fps, fallbacks, a hidden tab | Measured by `features` (above); the poster, reduced-motion and no-WebGL paths are built. Not measured on a phone |
-| Readable without JavaScript | Tested for the home; the scene is decoration |
-| Lighthouse on the deployment | **Not run**: nothing is deployed |
-| Contrast and keyboard | Built to the tokens and with visible focus; contrast was not measured with a tool |
-| `docs/design-system.md` has the scale and the new variants | Done in this task |
-| `/ui-review` on every page | **Not run** |
-| Sitemap, robots, Open Graph, structured data | Present. The sitemap lacks the 78 API tag pages (below) |
-| `typecheck`, `lint`, unit tests, `ci-checks`, the whole e2e suite | Each task passed lint and typecheck. The site's tests are 84 of 86 on the merge. `ci-checks` and the e2e suite have **not** been run |
+| Changelog updates on a release with no edit | Done: read from `CHANGELOG.md` at build time; a release shows on the next deployment, which `site.yml` makes on the push that changes the file |
+| 60 fps, fallbacks, a hidden tab | 60 fps measured in Chrome on an Intel UHD at 1440 × 900; the poster, reduced-motion and no-GPU paths are built and were looked at. Not measured on a phone |
+| Readable without JavaScript | Done, tested for the home |
+| Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
+| Contrast and keyboard | Done: measured by the review in both themes |
+| `docs/design-system.md` has the scale and the new variants | Done |
+| A review of every page | Done by an independent reviewer with screenshots, and its findings fixed. The repository's `/ui-review` command, which is written for the app's screens, was not the tool used |
+| Sitemap, robots, Open Graph, structured data | Done, the API's tag pages included |
+| `typecheck`, `lint`, unit tests, `ci-checks`, the whole e2e suite | Done through Sluice on the merged tree, and green in CI on the pull request |
 | A document describes the site | [site.md](../site.md) |
-| The pull request, and the site at its address | **Not done** |
+| The pull request, and the site at its address | Pull request #352; <https://claudio.josegarrido.dev> |
 
 ### What is not done
 
-Everything here is the owner's or the final integration's, or sits in a path that was not the task's.
-
-1. **Two failing tests, both in files `shell` owns.**
-   - `test/content.test.ts`, "no page advertises what the product removed", fails on
-     `changelog/index.html` and `es/changelog/index.html`: the history legitimately says "Collaborators"
-     and "Servers" in the entries that removed them. The test should skip the changelog's history.
-   - `test/routes.test.ts`, "each language has its 404 page, and no page is built that
-     `src/shell/routes.ts` does not list", fails on the 78 API tag pages, and `app/sitemap.ts` leaves
-     them out. The fix is `apiTagPaths()` from `src/api/spec.ts` in both: in the test,
-     `for (const path of apiTagPaths()) for (const locale of LOCALES) paths.push(localePath(locale, path));`
-     before it returns, and in the sitemap `for (const path of apiTagPaths()) add(path, LOCALES);`
-     before it returns. The `api` task ran the suite with it applied and the test passed.
-   - Until both are fixed, the `test-site` gate and CI's `site` job fail.
-2. **Deployment.** The Cloudflare Pages project and the DNS record are not created, and this
-   document does not invent their names. The project builds with Node 22, the command `pnpm --filter
-   @claudio/site build` and the output directory `apps/site/out`. For `claudio.josegarrido.dev` to
-   answer, a CNAME record for `claudio` in the `josegarrido.dev` zone must point at the project's
-   `<project>.pages.dev` address; until it does, the site answers at that preview address. Write the
-   project's real name and the record here when they exist.
-3. **GitHub Discussions in best practices.** Discussions is switched off on the repository, so the
-   page shows links to Discussions and Issues. Switching it on is the owner's. For the list to appear,
-   the build also needs `GITHUB_TOKEN`: add `env: GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}` to the
-   "Build the site" step of `ci.yml` (`shell`'s file) and set it in Cloudflare Pages' build
-   environment.
-4. **The terminal's recording.** The terminal refuses a browser an agent started. From your own shell:
-   `pnpm media:site terminal`; then remove `terminal` from `THEMES_WITHOUT_CLIP` and add it to
-   `THEME_CLIPS` in `apps/site/src/features/themes.ts`.
-5. **Copy that is slightly wrong, in `shell`'s dictionaries** (`src/i18n/en.ts`, `es.ts`):
-   - The row "Your devices as one" says your computers and your phone are linked with a six-digit
-     code. By the documents the phone is not linked: it opens Claudio as a web app.
-   - `pages.features.lead`, the features page's meta description, does not mention people or devices.
-   - `tour.chapters[].media` is no longer used.
-6. **Housekeeping in `shell`'s paths.**
-   - Delete `src/shell/stubs/`: no page imports any of its ten files now.
-   - `src/shell/HeroPoster.tsx` says its posters are placeholders of 1280 × 800; they are the
-     recordings' own, at 1600 × 1000.
-   - `GuideMeta` drops the front matter's other fields, so `group` is read apart in
-     `src/guides/catalog.ts`; `shell` may want to expose it.
-   - The API document's version is ignored by the drift test because release-please bumps it. To check
-     it strictly, add `apps/site/src/api/openapi.json` to release-please's `extra-files` with the
-     JSON path `$.info.version`.
-7. **The posters on `/features/`.** The sticky screen loads the 14 posters (about 600 KB), not just
+1. **The owner's.** Merging pull request #352. A Cloudflare token with only *Cloudflare Pages: Edit*,
+   stored with the account id as the repository's secrets, for `site.yml` to deploy by itself. The
+   `CNAME` record in the infra repository's OpenTofu.
+2. **The terminal's recording.** The terminal refuses a browser an agent started. From your own shell:
+   `pnpm media:site terminal`; the features page plays it once the manifest has it.
+3. **Not checked.** Playback of the recordings on a real iPhone; the scene's frame rate on a phone.
+4. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
+   account reached its usage limit" in English.
+5. **Copy and housekeeping the first graph listed** and nobody has gone back to: the row "Your devices
+   as one" says a phone is linked with the six-digit code, where the documents say it opens Claudio as
+   a web app; `src/shell/stubs/` is unused; the API document's version is ignored by the drift test
+   because release-please bumps it.
+6. **The posters on `/features/`.** The sticky screen loads the 14 posters (about 600 KB), not just
    the one in view.
-8. **Not run:** the whole e2e suite (a pull request needs it once), `ci-checks`, `/ui-review` on every
-   page, Lighthouse on the deployment, and a contrast check with a tool.
 
 ### Documents found out of date
 
