@@ -116,6 +116,7 @@ export const es: Dictionary = {
       { id: 'source', label: 'Desde el código', note: 'Node 22 o posterior, pnpm 10 y un claude con la sesión iniciada. La API escucha en el 8797 y la interfaz en el 5181.' },
     ],
     more: 'Compose, la imagen headless y Helm',
+    commandLabel: 'Comando',
   },
   releases: {
     title: 'Novedades',

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { capitalise } from './capitalise.ts';
 
 export interface Release {
   version: string;
@@ -14,14 +15,15 @@ const HEADING = /^## \[?(\d+\.\d+\.\d+)\]?(?:\([^)]*\))? \((\d{4}-\d{2}-\d{2})\)
 
 /** A changelog line without its issue and commit links, and without the scope's bold */
 function plain(line: string): string {
-  return line
+  const words = line
     .replace(/^\* /, '')
     .replace(/\s*\(\[[^\]]*\]\([^)]*\)\)/g, '')
     // a link inside the words ("finishes [#214](…)") reads as its text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*\s*/g, '')
-    .replace(/`/g, '')
     .trim();
+  // capitalised while its backticks still say where code starts
+  return capitalise(words).replace(/`/g, '');
 }
 
 /**

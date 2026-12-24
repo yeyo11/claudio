@@ -16,8 +16,9 @@ export function LanguageLinks({ locale, label, paths, className = 'lang' }: { lo
   const target = path === '/404/' ? '/' : path;
   return (
     <div className={className} role="group" aria-label={label}>
+      {/* The name says the language and keeps the code on screen, so voice control finds the link by what it shows */}
       {LOCALES.map((l) => (
-        <a key={l} href={paths?.[l] ?? localePath(l, target)} hrefLang={l} lang={l} aria-current={l === locale ? 'true' : undefined} title={LANGUAGE_NAMES[l]}>
+        <a key={l} href={paths?.[l] ?? localePath(l, target)} hrefLang={l} lang={l} aria-current={l === locale ? 'true' : undefined} aria-label={`${LANGUAGE_NAMES[l]}, ${l.toUpperCase()}`}>
           {l.toUpperCase()}
         </a>
       ))}

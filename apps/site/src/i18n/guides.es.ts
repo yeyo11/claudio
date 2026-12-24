@@ -65,7 +65,7 @@ export const guides: GuidesCopy = {
       {
         id: 'rotate-before-the-limit',
         title: 'Cambia de cuenta antes del límite, no al llegar a él',
-        body: 'Con varias cuentas, deja el umbral de rotación por debajo de 100: de forma predeterminada, una cuenta cuenta como en su límite desde el 90 % de su ventana de 5 horas o de 7 días, y el trabajo nuevo va a una cuenta con margen. Una cuenta que pasó el umbral no se vuelve a elegir hasta que baja 10 puntos por debajo.',
+        body: 'Con varias cuentas, deja el umbral de rotación por debajo de 100: de forma predeterminada, una cuenta cuenta como en su límite desde el 90 por ciento de su ventana de 5 horas o de 7 días, y el trabajo nuevo va a una cuenta con margen. Una cuenta que pasó el umbral no se vuelve a elegir hasta que baja 10 puntos por debajo.',
         why: 'El trabajo que cambia antes del límite empieza en una cuenta que puede terminarlo. Un turno que llega al límite se corta, y hay que repetirlo en otra cuenta o esperar al reinicio.',
         guideSlug: 'accounts-and-limits',
         sources: ['docs/accounts.md'],

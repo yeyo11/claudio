@@ -150,7 +150,7 @@ export function operationHtml(op: Operation, labels: Labels, named: Set<string>)
     const items = responses.map(([status, response]) => {
       const content = bodySchema(response.content);
       const type = content ? ` <code class=api-muted>${content.type === 'application/json' ? typeHtml(content.schema) : esc(content.type)}</code>` : '';
-      const head = `<code class=api-status>${esc(status)}</code> <span lang=en>${esc(response.description ?? '')}</span>${type}`;
+      const head = `<code class=api-status>${esc(status)}</code> <span lang=en>${inlineHtml(response.description ?? '')}</span>${type}`;
       return content?.schema ? bodyFold(head, content.schema, labels, named) : `<p class="api-fold api-fold-plain">${head}</p>`;
     });
     html += `<h3>${esc(labels.responses)}</h3><div class=api-folds>${items.join('')}</div>`;

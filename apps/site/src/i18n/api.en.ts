@@ -46,6 +46,7 @@ export const api = {
   },
   tag: {
     allSections: 'All sections',
+    sectionsNav: 'API sections',
     routesTitle: 'Routes',
     parameters: 'Parameters',
     in: { path: 'path', query: 'query', header: 'header', cookie: 'cookie' },

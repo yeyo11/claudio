@@ -48,6 +48,7 @@ export const api: ApiCopy = {
   },
   tag: {
     allSections: 'Todas las secciones',
+    sectionsNav: 'Secciones de la API',
     routesTitle: 'Rutas',
     parameters: 'Parámetros',
     in: { path: 'ruta', query: 'consulta', header: 'cabecera', cookie: 'cookie' },

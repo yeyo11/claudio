@@ -4,6 +4,7 @@ import { releaseId } from './data.ts';
 import type { Entry, GroupKey, ReleaseEntry } from './parse.ts';
 import { count, fill, longDay } from './format.ts';
 import { changelogText } from './text.ts';
+import { capitalise } from '@/lib/capitalise.ts';
 
 /** A Markdown link inside an entry's words: "(finishes [#214](https://…))" */
 const LINK = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
@@ -86,7 +87,7 @@ export function Releases({ locale, releases }: { locale: Locale; releases: Relea
             </header>
             <div className="cl-body">
               {release.groups.map((group) => (
-                <section key={group.heading} className="cl-group" data-cl-group={group.key} aria-label={label(group.key, group.heading)}>
+                <section key={group.heading} className="cl-group" data-cl-group={group.key}>
                   <h3 lang={group.key === 'other' ? 'en' : undefined}>
                     {label(group.key, group.heading)} <span className="cl-count">{group.entries.length}</span>
                   </h3>
@@ -99,7 +100,7 @@ export function Releases({ locale, releases }: { locale: Locale; releases: Relea
                           </span>
                         )}
                         <span className="cl-text" lang="en">
-                          <Inline text={entry.text} />
+                          <Inline text={capitalise(entry.text)} />
                         </span>
                         <Reference entry={entry} locale={locale} />
                       </li>

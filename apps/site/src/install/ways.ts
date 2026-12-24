@@ -52,8 +52,13 @@ export interface Way {
 }
 
 const SCRIPT = 'curl -fsSL https://raw.githubusercontent.com/yeyo11/claudio/main/scripts/install.sh | bash';
-/** The same, with the script's options after it, as the desktop guide gives them */
-const SCRIPT_WITH = `${SCRIPT} -s --`;
+/**
+ * The same, with the script's options after it, as the desktop guide gives them. The pipe goes to a
+ * line of its own: the address is longer than the block is wide, and on one line every variant
+ * looked the same, its option scrolled out of sight. The test joins continued lines before it
+ * compares a command with its source.
+ */
+const SCRIPT_WITH = `${SCRIPT.replace(' | bash', ' \\\n  | bash')} -s --`;
 
 const DOCKER_RUN = `docker run -d --init --name claudio --restart unless-stopped -p 127.0.0.1:8797:8797 \\
   -v claudio-config:/home/node/.claude \\

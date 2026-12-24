@@ -9,8 +9,6 @@ import { CopyButton } from '@/lib/CopyButton.tsx';
 export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dictionary['hero']; more: string }) {
   const [active, setActive] = useState(t.tabs[0]?.id ?? 'script');
   const id = useId();
-  const tab = t.tabs.find((x) => x.id === active) ?? t.tabs[0];
-  const command = INSTALL_COMMANDS[active] ?? '';
 
   return (
     <section className="install" id="install" aria-labelledby="install-title">
@@ -44,7 +42,7 @@ export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dic
               type="button"
               role="tab"
               aria-selected={x.id === active}
-              aria-controls={`${id}-panel`}
+              aria-controls={`${id}-${x.id}-panel`}
               tabIndex={x.id === active ? 0 : -1}
               onClick={() => setActive(x.id)}
             >
@@ -52,20 +50,33 @@ export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dic
             </button>
           ))}
         </div>
-        <div className="terminal-body" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${active}`}>
-          <pre>
-            <code>{command}</code>
-          </pre>
-          <CopyButton text={command} label={hero.copyLabel} copy={hero.copy} copied={hero.copied} failed={hero.copyFailed} />
+        {/* Every way's panel is drawn in one grid cell and only the chosen one is shown, so the block
+            is as tall as its tallest way and changing tab never moves the page under it */}
+        <div className="terminal-panels">
+          {t.tabs.map((x) => {
+            const command = INSTALL_COMMANDS[x.id] ?? '';
+            const on = x.id === active;
+            return (
+              <div key={x.id} className="terminal-panel" id={`${id}-${x.id}-panel`} role="tabpanel" aria-labelledby={`${id}-${x.id}`} data-active={on || undefined}>
+                <div className="terminal-body">
+                  {/* a long command scrolls sideways, so a keyboard reaches it as it reaches a guide's code */}
+                  <pre tabIndex={on ? 0 : -1} role="group" aria-label={`${t.commandLabel}: ${x.label}`}>
+                    <code>{command}</code>
+                  </pre>
+                  <CopyButton text={command} label={hero.copyLabel} copy={hero.copy} copied={hero.copied} failed={hero.copyFailed} />
+                </div>
+                <p className="terminal-note">
+                  {x.note}{' '}
+                  {x.id === 'apt' && (
+                    <a href={APT_PAGE} className="link">
+                      {APT_PAGE.replace('https://', '')}
+                    </a>
+                  )}
+                </p>
+              </div>
+            );
+          })}
         </div>
-        <p className="terminal-note">
-          {tab?.note}{' '}
-          {active === 'apt' && (
-            <a href={APT_PAGE} className="link">
-              {APT_PAGE.replace('https://', '')}
-            </a>
-          )}
-        </p>
       </div>
 
       <p className="install-more">

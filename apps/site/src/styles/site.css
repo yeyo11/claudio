@@ -155,6 +155,7 @@ pre {
 }
 
 .copy {
+  position: relative;
   flex: none;
   min-height: 2rem;
   padding: 0 0.75rem;
@@ -184,6 +185,30 @@ pre {
 .copy[data-failed] {
   color: var(--bad);
   border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+}
+
+/* "Copy" and "Copied" in one cell: the button is as wide as the longer one, whichever it says */
+.copy-stack {
+  display: inline-grid;
+}
+
+.copy-stack > span {
+  grid-area: 1 / 1;
+  text-align: center;
+  visibility: hidden;
+}
+
+.copy-stack > [data-on] {
+  visibility: visible;
+}
+
+.copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ── Top bar ── */
@@ -442,11 +467,15 @@ pre {
   transform: none;
 }
 
-/* Without the scene (no WebGL, reduced motion) the story is read whole */
+/* Without the scene (no WebGL, reduced motion) the story is read whole, and no line is marked */
 .hero[data-still] .hero-story li,
 :root:not([data-hero='scene']) .hero .hero-story li {
   grid-template-rows: auto 1fr;
   color: var(--text);
+}
+
+:root:not([data-hero='scene']) .hero .hero-story li::before {
+  transform: scaleY(0);
 }
 
 /*
@@ -656,10 +685,10 @@ pre {
 /*
  * The recordings are of the dark app. On a light page a dark picture edged in a hairline reads as a
  * hole in the page, so there every clip and still stands in a dark bezel, as a screen does. The
- * swatch tokens are the same in both themes.
+ * swatch tokens are the same in both themes. The hero's poster has a light picture of its own for
+ * the light theme, so it keeps its hairline.
  */
-:root[data-theme='light'] .screen,
-:root[data-theme='light']:not([data-hero='scene']) .hero .hero-poster {
+:root[data-theme='light'] .screen {
   border: 0.375rem solid var(--swatch-dark-bg);
   background: var(--swatch-dark-bg);
   box-shadow:
@@ -668,8 +697,7 @@ pre {
 }
 
 @media (prefers-color-scheme: light) {
-  :root[data-theme='system'] .screen,
-  :root[data-theme='system']:not([data-hero='scene']) .hero .hero-poster {
+  :root[data-theme='system'] .screen {
     border: 0.375rem solid var(--swatch-dark-bg);
     background: var(--swatch-dark-bg);
     box-shadow:
@@ -733,6 +761,22 @@ pre {
 .terminal-tabs button[aria-selected='true'] {
   color: var(--text);
   border-bottom-color: var(--accent);
+}
+
+/* Every way's panel sits in the same cell and one is shown: the block keeps the tallest one's height */
+.terminal-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.terminal-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+  visibility: hidden;
+}
+
+.terminal-panel[data-active] {
+  visibility: visible;
 }
 
 .terminal-body {
@@ -809,10 +853,6 @@ pre {
   color: var(--text-muted);
 }
 
-.release ul li::first-letter {
-  text-transform: uppercase;
-}
-
 /* ── Closing and footer ── */
 
 .closing {
@@ -860,6 +900,15 @@ pre {
 .footer-base p {
   flex: 1;
   min-width: 14rem;
+}
+
+/* 24 px at least, the smallest target a pointer is given; a finger gets 44 below 60rem */
+.footer-nav a,
+.footer-licence,
+.install-more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
 }
 
 /* ── Phone menu: a sheet up from the bottom edge, a native popover ── */
@@ -1034,6 +1083,40 @@ html:has(.sheet:popover-open) {
   object-fit: cover;
 }
 
+/* On a wide window the copy and the story stand in a column at the left and the poster beside them */
+@media (min-width: 60.0625rem) {
+  :root:not([data-hero='scene']) .hero .hero-pin {
+    display: grid;
+    grid-template-columns: minmax(0, 38rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    column-gap: clamp(2.5rem, 4vw, 4.5rem);
+    max-width: var(--page);
+    margin: 0 auto;
+    padding: calc(var(--nav-height) + 3rem) var(--gutter) 4rem;
+  }
+
+  :root:not([data-hero='scene']) .hero .hero-copy {
+    grid-area: 1 / 1;
+    width: auto;
+    margin: 0;
+    padding-top: 0;
+  }
+
+  :root:not([data-hero='scene']) .hero .hero-story {
+    grid-area: 2 / 1;
+    width: min(30rem, 100%);
+    margin: 3rem 0 0;
+  }
+
+  :root:not([data-hero='scene']) .hero .hero-poster {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+    width: 100%;
+    margin: 0;
+  }
+}
+
 /* ── Inner pages: a title, a lead and the content, at one measure ── */
 
 .page {
@@ -1126,6 +1209,8 @@ html:has(.sheet:popover-open) {
 
 .toc a {
   display: block;
+  /* 24 px at least, the smallest target a pointer is given */
+  padding-block: 0.125rem;
   padding-left: 0.875rem;
   color: var(--text-muted);
 }
@@ -1355,6 +1440,21 @@ html:has(.sheet:popover-open) {
     padding-inline: 0.875rem;
   }
 
+  .footer-nav a {
+    justify-content: center;
+    min-width: 2.75rem;
+  }
+
+  /*
+   * A literal is kept whole on a wide window. On a narrow one it may break anywhere rather than push
+   * the page sideways: a fingerprint, a path or an address is longer than a phone is wide
+   */
+  :not(pre) > code,
+  .prose :not(pre) > code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .toc a {
     display: flex;
     align-items: center;
@@ -1417,8 +1517,9 @@ html:has(.sheet:popover-open) {
     order: 1;
     height: min(24rem, 66vw);
     margin-top: -0.5rem;
-    /* the floor of the scene fades into the page instead of ending on a line */
-    mask-image: linear-gradient(to bottom, var(--mask-ink) 70%, transparent);
+    /* the floor of the scene fades into the page instead of ending on a line; the window stands
+       above the fade (src/scene/fleet.ts frames it in the top of the box) */
+    mask-image: linear-gradient(to bottom, var(--mask-ink) 84%, transparent);
   }
 
   :root[data-hero='scene'] .hero[data-still] .hero-story {
@@ -1482,6 +1583,19 @@ html:has(.sheet:popover-open) {
   /* The language moves into the menu, where its links are full-size */
   .nav-end > .lang {
     display: none;
+  }
+
+  /* The logo, Install and the menu fit a 320 px window in either language */
+  .nav {
+    gap: 0.75rem;
+  }
+
+  .nav-end {
+    gap: 0.5rem;
+  }
+
+  .nav-brand img {
+    height: 1.75rem;
   }
 }
 

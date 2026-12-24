@@ -130,7 +130,7 @@ export function Clip({ clip, alt, labels, active = true, describe = true, classN
           <source src={clip.mp4} type="video/mp4" />
         </video>
         {/* Always there, so a moving recording can always be stopped; its name says what it will do */}
-        <button type="button" className="clip-play" aria-label={wanted ? labels.pause : labels.play} title={wanted ? labels.pause : labels.play} tabIndex={active ? 0 : -1} onClick={() => choose(wanted ? 'pause' : 'play')}>
+        <button type="button" className="clip-play" aria-label={wanted ? labels.pause : labels.play} tabIndex={active ? 0 : -1} onClick={() => choose(wanted ? 'pause' : 'play')}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             {wanted ? <path d="M8 5h3v14H8zM13 5h3v14h-3z" /> : <path d="M8 5.5v13l10.5-6.5z" />}
           </svg>

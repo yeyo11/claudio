@@ -299,7 +299,8 @@
 
 .cl-entry {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  /* wide enough for the longest scope in mono ("design-system"), so a tag never breaks inside a word */
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
   align-items: start;
   gap: 0 0.75rem;
   padding: 0.5rem 0;
@@ -323,10 +324,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
   text-wrap: pretty;
-}
-
-.cl-text::first-letter {
-  text-transform: uppercase;
 }
 
 .cl-text code {

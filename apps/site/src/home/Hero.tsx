@@ -6,6 +6,7 @@ import type { Dictionary, Locale } from '@/i18n/index.ts';
 import { INSTALL_COMMANDS } from '@/lib/install.ts';
 import { HeroPoster } from '@/shell/HeroPoster.tsx';
 import { CopyButton } from '@/lib/CopyButton.tsx';
+import { DEFAULT_BAND, type FreeBand } from '@/scene/fleet.ts';
 
 // The 3D code is its own chunk and never part of the first paint: the headline is HTML
 const HeroScene = dynamic(() => import('@/scene/HeroScene.tsx'), { ssr: false });
@@ -19,6 +20,7 @@ const sceneAllowed = () => document.documentElement.dataset.hero === 'scene';
 export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: string; locale: Locale }) {
   const section = useRef<HTMLElement>(null);
   const progress = useRef(0);
+  const free = useRef<FreeBand>(DEFAULT_BAND);
   const [stage, setStage] = useState(0);
   // while the scene plays it takes the whole window; the headline is there at both ends
   const [away, setAway] = useState(false);
@@ -45,6 +47,17 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
       const span = rect.height - window.innerHeight;
       const p = span > 0 ? Math.min(1, Math.max(0, -rect.top / span)) : 0;
       progress.current = p;
+      // what the headline, its buttons and the story leave free of the pinned view, for the opening window
+      const pin = el.querySelector<HTMLElement>('.hero-pin')?.getBoundingClientRect();
+      const copy = el.querySelector<HTMLElement>('.hero-copy')?.getBoundingClientRect();
+      const story = el.querySelector<HTMLElement>('.hero-story')?.getBoundingClientRect();
+      if (pin && copy && pin.height > 0 && !el.hasAttribute('data-away')) {
+        const top = (copy.bottom - pin.top) / pin.height + 0.02;
+        // on a phone the story's line sits at the bottom on a fade 3.5rem tall: the window may reach
+        // half way into it
+        const bottom = story ? (story.top + 28 - pin.top) / pin.height : DEFAULT_BAND.bottom;
+        free.current = bottom - top > 0.12 ? { top, bottom } : DEFAULT_BAND;
+      }
       setStage(storyStage(p));
       setAway(p > 0.05 && p < 0.9);
     };
@@ -52,6 +65,8 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
       if (!frame) frame = requestAnimationFrame(read);
     };
     read();
+    // the headline wraps differently once its font has arrived
+    void document.fonts?.ready.then(onScroll);
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
     const seen = new IntersectionObserver(([entry]) => setPaused(!entry?.isIntersecting));
@@ -71,7 +86,7 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
     <section ref={section} className="hero" data-scene={scene} data-still={still || undefined} data-away={(away && !still && scene !== 'none') || undefined} aria-labelledby="hero-title">
       <div className="hero-pin">
         <div className="hero-canvas" role="img" aria-label={t.sceneLabel}>
-          {scene !== 'none' && <HeroScene progress={progress} still={still} paused={paused} labels={t.devices} locale={locale} onReady={() => setScene('ready')} />}
+          {scene !== 'none' && <HeroScene progress={progress} free={free} still={still} paused={paused} labels={t.devices} locale={locale} onReady={() => setScene('ready')} />}
         </div>
 
         <div className="hero-copy">

@@ -67,7 +67,7 @@ export const guides = {
       {
         id: 'rotate-before-the-limit',
         title: 'Rotate accounts before a limit, not at it',
-        body: 'With several accounts, keep the rotation threshold below 100: by default an account counts as at its limit from 90 % of its 5-hour or 7-day window, and new work goes to an account with room. An account over the threshold is chosen again only once it falls 10 points under it.',
+        body: 'With several accounts, keep the rotation threshold below 100: by default an account counts as at its limit from 90 percent of its 5-hour or 7-day window, and new work goes to an account with room. An account over the threshold is chosen again only once it falls 10 points under it.',
         why: 'Work that moves before the limit starts on an account that can finish it. A turn that reaches the limit is cut instead, and has to be replayed on another account or wait for the reset.',
         guideSlug: 'accounts-and-limits',
         sources: ['docs/accounts.md'],

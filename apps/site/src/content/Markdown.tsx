@@ -133,12 +133,12 @@ function inline(node: InlineNode, key: string): ReactNode {
       return <s key={key}>{inlines(node.children, key)}</s>;
     case 'link':
       return (
-        <a key={key} href={node.href} title={node.title} className="link" rel={isExternal(node.href) ? 'noopener' : undefined}>
+        <a key={key} href={node.href} className="link" rel={isExternal(node.href) ? 'noopener' : undefined}>
           {inlines(node.children, key)}
         </a>
       );
     case 'image':
-      return <img key={key} src={node.src} alt={node.alt} title={node.title} loading="lazy" decoding="async" />;
+      return <img key={key} src={node.src} alt={node.alt} loading="lazy" decoding="async" />;
     case 'break':
       return <br key={key} />;
     case 'footnoteReference':

@@ -5,7 +5,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { PerspectiveCamera } from 'three';
 import type { Locale } from '@/i18n/index.ts';
 import { type ClipId, clip } from '@/media/manifest.ts';
-import { createFleet, type FleetPalette, type FleetTone, type Pointer } from './fleet.ts';
+import { createFleet, type FleetPalette, type FleetTone, type FreeBand, type Pointer } from './fleet.ts';
 
 const TOKENS: Record<keyof FleetPalette, string> = {
   live: '--live',
@@ -72,6 +72,7 @@ function useLook(): Look | null {
 
 interface StageProps {
   progress: RefObject<number>;
+  free: RefObject<FreeBand>;
   still: boolean;
   paused: boolean;
   look: Look;
@@ -80,7 +81,7 @@ interface StageProps {
   onReady: () => void;
 }
 
-function Stage({ progress, still, paused, look, labels, locale, onReady }: StageProps) {
+function Stage({ progress, free, still, paused, look, labels, locale, onReady }: StageProps) {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const size = useThree((s) => s.size);
@@ -141,7 +142,7 @@ function Stage({ progress, still, paused, look, labels, locale, onReady }: Stage
     leaning.current.x += (pointer.current.x - leaning.current.x) * lean;
     leaning.current.y += (pointer.current.y - leaning.current.y) * lean;
     const play = !paused && visible && size.width >= WIDE;
-    fleet.update(eased.current, time, camera, size.width, size.height, still, leaning.current, play);
+    fleet.update(eased.current, time, camera, size.width, size.height, still, leaning.current, play, free.current ?? undefined);
     if (!ready.current) {
       ready.current = true;
       onReady();
@@ -154,6 +155,8 @@ function Stage({ progress, still, paused, look, labels, locale, onReady }: Stage
 export interface HeroSceneProps {
   /** How far the hero has scrolled, 0 to 1 */
   progress: RefObject<number>;
+  /** What the hero's text leaves free of the view at the start, on a tall window */
+  free: RefObject<FreeBand>;
   /** Draw every device at rest, once: reduced motion */
   still: boolean;
   /** Stop drawing: the hero is off screen */
@@ -165,7 +168,7 @@ export interface HeroSceneProps {
   onReady: () => void;
 }
 
-export default function HeroScene({ progress, still, paused, labels, locale, onReady }: HeroSceneProps) {
+export default function HeroScene({ progress, free, still, paused, labels, locale, onReady }: HeroSceneProps) {
   const look = useLook();
   if (!look) return null;
   return (
@@ -177,7 +180,7 @@ export default function HeroScene({ progress, still, paused, labels, locale, onR
       flat
       onCreated={({ gl }) => gl.setClearColor(0, 0)}
     >
-      <Stage progress={progress} still={still} paused={paused} look={look} labels={labels} locale={locale} onReady={onReady} />
+      <Stage progress={progress} free={free} still={still} paused={paused} look={look} labels={labels} locale={locale} onReady={onReady} />
     </Canvas>
   );
 }

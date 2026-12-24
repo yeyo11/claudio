@@ -3,10 +3,20 @@
  * scanned by path, so the method and the path lead every route and every search result, in mono.
  */
 
+/* A description may carry an address longer than a phone is wide: it breaks rather than overflow */
+.api-page {
+  overflow-wrap: break-word;
+}
+
 .api-page code {
   font-family: var(--mono);
   font-size: 0.9em;
   overflow-wrap: anywhere;
+}
+
+/* A block of code is already set small: its code keeps that size, as a code block does on every page */
+.api-page pre code {
+  font-size: inherit;
 }
 
 .api-muted {
@@ -299,6 +309,8 @@
   gap: 1.5rem;
   max-height: calc(100svh - var(--nav-height) - 3rem);
   overflow-y: auto;
+  /* the list keeps its width whether or not it needs a scrollbar */
+  scrollbar-gutter: stable;
   font-size: var(--fs-small);
 }
 
@@ -362,12 +374,15 @@
 
 .api-ops {
   display: grid;
+  /* an open fold's widest line must not widen the column past a phone's width */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   min-width: 0;
 }
 
 .api-op {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem;
   padding: 2.25rem 0;
@@ -420,11 +435,21 @@
  */
 .api-fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border-bottom: 1px solid var(--border);
+}
+
+/* A long type or name breaks where it must instead of pushing the row past its box on a phone */
+.api-fields > li,
+.api-fields > li > *,
+.api-fields > li > p:first-child > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .api-fields > li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
   padding: 0.625rem 0;
   border-top: 1px solid var(--border);
@@ -491,18 +516,23 @@
 
 .api-schema {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
   min-width: 0;
 }
 
 /* ── Folds: a body or a schema, closed until asked for ── */
 
+/* Open, a schema's widest line must not widen its fold past a phone's width */
 .api-folds {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .api-fold {
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-sunken);
@@ -571,7 +601,9 @@
 
 .api-schemas {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+  min-width: 0;
   padding-top: 2.5rem;
   border-top: 1px solid var(--border);
 }

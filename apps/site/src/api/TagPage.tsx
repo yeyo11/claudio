@@ -78,7 +78,7 @@ export function TagPage({ locale, slug }: { locale: Locale; slug: string }) {
               ))}
             </ol>
           </nav>
-          <nav aria-label={c.index.sectionsTitle} className="api-tags-nav">
+          <nav aria-label={c.tag.sectionsNav} className="api-tags-nav">
             <ol>
               {apiTags().map((other) => (
                 <li key={other.slug}>

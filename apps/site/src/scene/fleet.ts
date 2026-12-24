@@ -62,14 +62,26 @@ export interface Pointer {
 /** Light pages need a lighter night: the pool and the floor are drawn softer there */
 export type FleetTone = 'dark' | 'light';
 
+/**
+ * The band of the view, as shares of its height from the top, that the hero's text leaves free at
+ * the start of the scroll on a tall window: below the headline and its buttons, above the story.
+ */
+export interface FreeBand {
+  top: number;
+  bottom: number;
+}
+
+/** Where the opening window went before the hero measured its text: about the lower half */
+export const DEFAULT_BAND: FreeBand = { top: 0.45, bottom: 0.95 };
+
 export interface Fleet {
   root: Group;
   /**
    * `progress` is the scroll, 0 to 1; `time` is seconds; `still` draws the opening frame at rest,
    * framed for the hero's still layout; `play` lets the window the camera is close to play its
-   * recording.
+   * recording; `free` is where the opening window may stand on a tall window.
    */
-  update(progress: number, time: number, camera: PerspectiveCamera, width: number, height: number, still: boolean, pointer: Pointer, play: boolean): void;
+  update(progress: number, time: number, camera: PerspectiveCamera, width: number, height: number, still: boolean, pointer: Pointer, play: boolean, free?: FreeBand): void;
   /** Stop every recording: the hero left the window, or the tab was hidden */
   pause(): void;
   dispose(): void;
@@ -472,7 +484,8 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   const links = LINKS.map(([a, b]) => {
     const group = new Group();
     const dots = [0, 1, 2].map(() => {
-      const dot = new Mesh(dotGeometry, new MeshBasicMaterial({ color: LIVE.clone(), transparent: true, toneMapped: false }));
+      // On a light floor a see-through mark mixes with the page into slate: there it is drawn opaque
+      const dot = new Mesh(dotGeometry, new MeshBasicMaterial({ color: LIVE.clone(), transparent: tone !== 'light', toneMapped: false }));
       dot.renderOrder = ORDER.link;
       group.add(dot);
       return dot;
@@ -542,7 +555,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   return {
     root,
     pause: pauseAll,
-    update(progress, time, camera, width, height, still, pointer, play) {
+    update(progress, time, camera, width, height, still, pointer, play, free = DEFAULT_BAND) {
       // A still scene is the opening frame: one window, nothing behind the text (the hero lays it
       // out beside the copy, or under it on a phone)
       const tall = still ? width < NARROW : height > width * 1.05;
@@ -617,9 +630,17 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
         link.dots.forEach((dot, i) => {
           const along = (time * 0.32 + i / 3 + link.b * 0.17) % 1;
           const material = dot.material as MeshBasicMaterial;
-          material.opacity = flowing * Math.sin(Math.PI * along);
-          material.color.copy(link.b === 3 ? WARN : LIVE).lerp(EDGE, 0.15);
-          dot.visible = material.opacity > 0.01;
+          const strength = flowing * Math.sin(Math.PI * along);
+          material.color.copy(link.b === 3 ? WARN : LIVE);
+          if (tone === 'light') {
+            // opaque, in the token's own colour: it grows in and out instead of fading
+            dot.scale.setScalar(strength);
+            dot.visible = strength > 0.05;
+          } else {
+            material.opacity = strength;
+            material.color.lerp(EDGE, 0.15);
+            dot.visible = strength > 0.01;
+          }
           link.curve?.getPoint(back && link.b !== 3 ? 1 - along : along, dot.position);
           dot.position.y += 0.03;
         });
@@ -636,21 +657,34 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
         // scene has a box of its own under the copy
         // the device under the window reaches out past its left edge and towards the camera, so the
         // window is fitted with room for it: the slab stays clear of the column too
-        const region = tall ? { x0: 0.06, x1: 0.94, y0: 0.06, y1: 0.94 } : { x0: copyEdge(width) + 0.04, x1: 0.97, y0: 0.12, y1: 0.88 };
+        // On a phone the box's bottom fades into the page (site.css): the window keeps above the fade
+        const region = tall ? { x0: 0.06, x1: 0.94, y0: 0.04, y1: 0.8 } : { x0: copyEdge(width) + 0.04, x1: 0.97, y0: 0.12, y1: 0.88 };
         const fit = frameIn(region, WIN_W * (tall ? 1 : 1.3), WIN_H, aspect, camera.fov);
         look.copy(first);
         at.set(-0.9, 0.5, 4.5).normalize().multiplyScalar(fit.distance).add(first);
         px = fit.px;
         py = fit.py;
       } else if (tall) {
+        // The opening window stands in the band the headline, its buttons and the story leave free,
+        // never larger than it was drawn before the band was measured
+        const opening = frameIn({ x0: 0.08, x1: 0.92, y0: free.top, y1: free.bottom }, WIN_W, WIN_H, aspect, camera.fov);
         lookA.copy(first);
-        eyeA.copy(first).add(at.set(-0.4, 1.2, 8.6));
+        eyeA.copy(first).add(at.set(-0.4, 1.2, 8.6).normalize().multiplyScalar(Math.max(8.7, opening.distance)));
+        // While the phone is asked for permission the view leans towards it, which stands nearest
+        // the camera, so it is framed above the story at the bottom and not under it
+        const asking = ease(clamp((s - 0.56) / 0.08)) * (1 - ease(clamp((s - 0.8) / 0.05)));
+        const phone = devices[3]?.home;
         lookW.set(0, 0, 0.9);
         eyeW.set(0, 14.5, 14.5);
+        if (phone) {
+          at.set(phone.x * 0.3, 0, (phone.z - 0.9) * 0.42).multiplyScalar(asking);
+          lookW.add(at);
+          eyeW.add(at);
+        }
         lookD.copy(resultAt);
         eyeD.copy(resultAt).add(at.set(0.3, 0.6, 8.4));
         px = 0.5;
-        py = lerp(lerp(0.7, 0.5, out), 0.66, into);
+        py = lerp(lerp(opening.py, 0.5 - 0.03 * asking, out), 0.66, into);
       } else {
         // At both ends the headline and the command are on screen at the left, and the story at the
         // top right: the window in view keeps to the space they leave

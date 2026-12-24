@@ -114,6 +114,7 @@ export const en = {
       { id: 'source', label: 'From source', note: 'Node 22 or later, pnpm 10 and a signed in claude. The API listens on 8797 and the UI on 5181.' },
     ],
     more: 'Compose, the headless image and Helm',
+    commandLabel: 'Command',
   },
   releases: {
     title: 'What is new',

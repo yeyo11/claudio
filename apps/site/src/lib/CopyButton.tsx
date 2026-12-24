@@ -71,7 +71,19 @@ export function CopyButton({ text, label, copy, copied, failed }: CopyButtonProp
         void copyText(text).then((ok) => setState(ok ? 'done' : 'failed'));
       }}
     >
-      <span aria-live="polite">{state === 'done' ? copied : state === 'failed' ? failed : copy}</span>
+      {/* "Copy" and "Copied" share one cell, so the button is as wide as the longer of the two in
+          either state and the command beside it never moves. The rare failure says so in its own words. */}
+      {state === 'failed' ? (
+        <span className="copy-label">{failed}</span>
+      ) : (
+        <span className="copy-label copy-stack" aria-hidden="true">
+          <span data-on={state === 'idle' || undefined}>{copy}</span>
+          <span data-on={state === 'done' || undefined}>{copied}</span>
+        </span>
+      )}
+      <span className="copy-status" aria-live="polite">
+        {state === 'done' ? copied : state === 'failed' ? failed : ''}
+      </span>
     </button>
   );
 }
