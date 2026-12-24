@@ -109,6 +109,8 @@ export const guides = {
       none: 'The discussions are not shown on this page right now. Ask a question or share what you built on GitHub:',
       discussionsLink: 'GitHub Discussions',
       issuesLink: 'GitHub Issues',
+      leadIssues: 'Questions, bugs and ideas about Claudio go to the repository’s issues on GitHub.',
+      askIssue: 'Ask in an issue',
     },
   },
 };

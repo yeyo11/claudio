@@ -32,7 +32,7 @@ test('headings get ids from their words, without accents, numbered when they rep
   );
 });
 
-const render = (markdown: string) => renderToStaticMarkup(createElement(Markdown, { doc: parseContent(markdown), labels: { copy: 'Copy', copied: 'Copied', copyCode: 'Copy the code' } }));
+const render = (markdown: string) => renderToStaticMarkup(createElement(Markdown, { doc: parseContent(markdown), labels: { copy: 'Copy', copied: 'Copied', failed: 'Could not copy', copyCode: 'Copy the code' } }));
 
 test('raw HTML in a guide stays text', () => {
   const html = render('<script>alert(1)</script>\n\nA <b>bold</b> word\n');
@@ -105,4 +105,10 @@ test('a built guide has linkable headings, its table of contents, and code with 
       assert.match(html, /<button[^>]*class="copy"/);
     }
   }
+});
+
+test('a short inline literal is marked to stay whole, and only a long one may break', () => {
+  const html = render('Run `pnpm install` from `https://github.com/yeyo11/claudio/blob/main/docs/x.md`.\n');
+  assert.match(html, /<code>pnpm install<\/code>/);
+  assert.match(html, /<code data-long="true">https:/);
 });

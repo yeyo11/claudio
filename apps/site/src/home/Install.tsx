@@ -25,9 +25,13 @@ export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dic
           role="tablist"
           aria-label={t.title}
           onKeyDown={(event) => {
-            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+            // the keys of a tab list: the arrows move one tab and wrap, Home and End go to the ends
             const index = t.tabs.findIndex((x) => x.id === active);
-            const next = t.tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + t.tabs.length) % t.tabs.length];
+            const moves: Record<string, number> = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: t.tabs.length - 1 };
+            const to = moves[event.key];
+            if (to === undefined) return;
+            event.preventDefault();
+            const next = t.tabs[(to + t.tabs.length) % t.tabs.length];
             if (!next) return;
             setActive(next.id);
             document.getElementById(`${id}-${next.id}`)?.focus();
@@ -52,7 +56,7 @@ export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dic
           <pre>
             <code>{command}</code>
           </pre>
-          <CopyButton text={command} label={hero.copyLabel} copy={hero.copy} copied={hero.copied} />
+          <CopyButton text={command} label={hero.copyLabel} copy={hero.copy} copied={hero.copied} failed={hero.copyFailed} />
         </div>
         <p className="terminal-note">
           {tab?.note}{' '}

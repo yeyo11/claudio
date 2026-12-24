@@ -25,7 +25,7 @@ export function OpenAiPage({ locale }: { locale: Locale }) {
   const leads = [c.curlLead, c.pythonLead, c.responsesLead, c.responsesCurlLead, c.roundTripLead];
   const routes = allOperations().filter((op) => op.path.startsWith('/api/v1/'));
   const reference = localePath(locale, tagPath(tagSlug('OpenAI-compatible')));
-  const labels = { copy: t.hero.copy, copied: t.hero.copied, copyCode: t.shell.copyCode };
+  const labels = { copy: t.hero.copy, copied: t.hero.copied, failed: t.hero.copyFailed, copyCode: t.shell.copyCode };
   const list = (items: string[]) => (
     <ul className="api-notes">
       {items.map((item, i) => (

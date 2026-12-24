@@ -99,3 +99,15 @@ export function loadDiscussions(): Promise<DiscussionsResult> {
   });
   return loaded;
 }
+
+/**
+ * Whether the site links to GitHub Discussions: the one build-time fact behind every such link (the
+ * top bar's menu, the footer, the home's closing block and best practices). It is on when the build
+ * read the repository's discussions, and off when Discussions is switched off or the build could not
+ * tell (no token, a failed request): a link to a page that answers 404 helps nobody, so those links
+ * go to Issues instead. `SITE_DISCUSSIONS=on` forces it on for a build that has no token.
+ */
+export async function discussionsOn(): Promise<boolean> {
+  if (process.env.SITE_DISCUSSIONS === 'on') return true;
+  return (await loadDiscussions()).state === 'ok';
+}

@@ -14,6 +14,9 @@ export const features: FeaturesCopy = {
     api: 'Referencia de la API',
     openai: 'API compatible con OpenAI',
   },
+  stills: {
+    api: 'La referencia de la API en este sitio: las secciones de la API REST de Claudio, cada una con sus rutas, y una búsqueda en todas ellas.',
+  },
   clips: {
     people: 'La página Tú con los dispositivos de Maya, las personas del proyecto compartido lumen-web y su canal, donde publican Lena, Tomás y el agente de Lena, y Maya responde.',
     devices: 'Maya abre su gpu-box desde su ordenador de sobremesa y ve sus chats; después, una orquestación coloca una tarea en gpu-box y explica por qué.',
@@ -28,6 +31,7 @@ export const features: FeaturesCopy = {
     schedules: 'Las programaciones de harbor-api con un historial de ejecuciones abierto y, después, una programación nueva para todos los días laborables.',
     'usage-spend': 'Los tokens del último mes por proyecto y por modelo y, después, los ajustes de ejecuciones y gasto.',
     safety: 'Una guarda detiene una subida en un chat; después, las guardas en Ajustes y el registro de auditoría de cada escritura.',
+    terminal: 'La terminal se abre desde la barra de estado en harbor-api, y en ella se escriben y ejecutan git log --oneline y node --test.',
     phone: 'Un chat en un móvil pide permiso para ejecutar un comando y se permite con el pulgar.',
   },
   themes: {
@@ -64,14 +68,14 @@ export const features: FeaturesCopy = {
     chats: {
       name: 'Chats',
       title: 'Sigue cada paso de un turno',
-      text: 'Un chat muestra lo que el agente ha leído, escrito, ejecutado y comprobado como pasos que se pliegan al terminar. Responde a sus permisos, preguntas y planes sin salir de la página, y retoma cualquier sesión que haya escrito la CLI.',
+      text: 'Un chat muestra lo que el agente ha leído, escrito, ejecutado y comprobado como pasos que se pliegan al terminar. Responde a sus permisos, preguntas y planes sin salir de la página, y retoma cualquier sesión que haya escrito el CLI.',
       points: ['Interrumpir un turno sin perder la sesión', 'Cambiar el modo de permisos o el modelo en plena ejecución', 'Ver de un vistazo los subagentes y los comandos en segundo plano'],
     },
     orchestrations: {
       name: 'Orquestaciones',
       title: 'Ejecuta un grafo de tareas, no un chat interminable',
       text: 'Una orquestación planifica el trabajo por etapas, ejecuta las tareas de cada etapa en worktrees en paralelo, integra las ramas, las verifica y abre la pull request.',
-      points: ['Un planificador que te escribe el borrador del grafo', 'Un reparador cuando falla la verificación, con un tope de intentos', 'Una puerta de revisión que cierra ante la duda'],
+      points: ['Un planificador que te escribe el borrador del grafo', 'Un corrector cuando falla la verificación, con un tope de intentos', 'Una puerta de revisión que cierra ante la duda'],
     },
     changes: {
       name: 'Cambios',
@@ -93,9 +97,9 @@ export const features: FeaturesCopy = {
     },
     settings: {
       name: 'Ajustes',
-      title: 'Configura todo lo que admite la CLI, por usuario y por proyecto',
-      text: 'Ajustes, instrucciones, servidores MCP, agentes, skills, comandos, estilos de salida, memoria, plugins y marketplaces, en un solo sitio. Inicia un chat con un perfil de herramientas permitidas y solo los servidores MCP que elijas.',
-      points: ['Perfiles de herramientas como read-only y no-network, todos editables', 'Una bifurcación hereda las herramientas de su origen', 'Los conectores de claude.ai que ve la CLI, con prompts que inician un chat'],
+      title: 'Configura todo lo que admite el CLI, por usuario y por proyecto',
+      text: 'Ajustes, instrucciones, servidores MCP, agentes, skills, comandos, estilos de salida, memoria, plugins y marketplaces, en un solo sitio. Inicia un chat con un preset de herramientas permitidas y solo los servidores MCP que elijas.',
+      points: ['Presets de herramientas como read-only y no-network, todos editables', 'Un fork hereda las herramientas de su origen', 'Los conectores de claude.ai que ve el CLI, con prompts que inician un chat'],
     },
     schedules: {
       name: 'Programaciones',
@@ -106,7 +110,7 @@ export const features: FeaturesCopy = {
     usage: {
       name: 'Uso y gasto',
       title: 'Sabe cuánto usan tus agentes, y ponle tope',
-      text: 'Uso y coste por día o por semana, por proyecto y por modelo, en el intervalo que elijas. Pon a cualquier ejecución un presupuesto que la propia CLI hace cumplir, y ningún chat empieza en una máquina sin memoria.',
+      text: 'Uso y coste por día o por semana, por proyecto y por modelo, en el intervalo que elijas. Pon a cualquier ejecución un presupuesto que el propio CLI hace cumplir, y ningún chat empieza en una máquina sin memoria.',
       points: ['Cualquier transcripción, o los chats de un proyecto, exportados en Markdown o JSON', 'El chat de una persona va primero cuando faltan plazas libres', 'Una semana de memoria, presión y carga de la máquina'],
     },
     safety: {
@@ -119,7 +123,7 @@ export const features: FeaturesCopy = {
       name: 'Terminal',
       title: 'Abre un shell en el proyecto, junto al chat',
       text: 'Un shell interactivo de verdad por proyecto, por chat y en el espacio de trabajo, en la app web y en la de escritorio. Es tuyo: Claudio nunca escribe en él ni lo lee, y rechaza cualquier petición que venga de un agente.',
-      points: ['Desactivada hasta que la activas en Ajustes', 'Se abre en el proyecto, en uno de sus worktrees o en el espacio de trabajo', 'Nada de lo que muestra se guarda'],
+      points: ['La terminal viene desactivada hasta que la activas en Ajustes', 'Se abre en el proyecto, en uno de sus worktrees o en el espacio de trabajo', 'Nada de lo que muestra se guarda'],
     },
     phone: {
       name: 'Móvil',
@@ -195,11 +199,11 @@ export const features: FeaturesCopy = {
         { term: 'Desactivado de entrada', text: 'Quién despierta a mis agentes empieza en Nadie, y colocar tareas en tus otros dispositivos está desactivado hasta que lo activas.' },
         {
           term: 'Necesita el daemon de la malla',
-          text: 'Las personas, los dispositivos, el uso compartido, el canal y la colocación funcionan sobre claudio-mesh, que va dentro de los paquetes de escritorio y de la imagen de Docker para Linux x86_64 y que el propio Claudio arranca. Está apagado en la imagen sin interfaz, y una escritura en un proyecto compartido se rechaza mientras no está en marcha.',
+          text: 'Las personas, los dispositivos, el uso compartido, el canal y la colocación funcionan sobre claudio-mesh, que va dentro de los paquetes de escritorio y de la imagen de Docker para Linux x86_64 y que el propio Claudio arranca. Está apagado en la imagen headless, y una escritura en un proyecto compartido se rechaza mientras no está en marcha.',
         },
         {
           term: 'Detrás de un router',
-          text: 'Los dispositivos se conectan de igual a igual cuando pueden, y por un relay cuando no: los relays públicos de n0 por defecto, o el tuyo, configurado en Tú → Avanzado.',
+          text: 'Los dispositivos se conectan de igual a igual cuando pueden, y por un relay cuando no: los relays públicos de n0 de forma predeterminada, o el tuyo, configurado en Tú → Avanzado.',
         },
         { term: 'Las reservas avisan', text: 'Una reserva evita que dos agentes cojan la misma tarjeta o rama, nunca un archivo, y no detiene al agente de otra persona.' },
         { term: 'Todavía no', text: 'Las lecciones no se comparten, y no hay paquete para macOS.' },
@@ -222,7 +226,7 @@ export const features: FeaturesCopy = {
       steps: [
         {
           title: 'Elige uno de una biblioteca',
-          text: 'Las bibliotecas son repositorios de git. Claudio empieza con la pública, y puedes añadir las tuyas por su dirección de git. Cada versión nueva queda fijada por su commit y solo se ofrece tras la espera que elijas, siete días por defecto.',
+          text: 'Las bibliotecas son repositorios de git. Claudio empieza con la pública, y puedes añadir las tuyas por su dirección de git. Cada versión nueva queda fijada por su commit y solo se ofrece tras la espera que elijas, siete días de forma predeterminada.',
         },
         {
           title: 'Lee el plan',

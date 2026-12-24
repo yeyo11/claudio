@@ -12,6 +12,11 @@ const HEIGHT = AXIS + 50;
 const LABEL_GAP = 66;
 const DATE_GAP = 64;
 const DAY = 86_400_000;
+/** Half the width a version's or a date's label takes: a label is kept this far inside the drawing */
+const LABEL_HALF = 28;
+
+/** Where a centred label stands so that none runs off either edge: the newest are the ones a phone sees first */
+const inside = (x: number) => Math.min(WIDTH - LABEL_HALF, Math.max(LABEL_HALF, x));
 
 /**
  * A year of releases as one bar per week, drawn as inline SVG from the numbers the changelog
@@ -76,11 +81,9 @@ export function Histogram({ locale, data }: { locale: Locale; data: Data }) {
         <div className="hist-scroll" tabIndex={0} role="group" aria-label={t.chart.scroll}>
           <svg className="hist-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={t.chart.label}>
             <line className="hist-base" x1={PLOT.left} x2={WIDTH - PLOT.right} y1={AXIS} y2={AXIS} />
+            {/* No number at the top of the axis: the tallest bar carries its own count, the same number */}
             <text className="hist-y" x={PLOT.left - 6} y={AXIS} textAnchor="end">
               0
-            </text>
-            <text className="hist-y" x={PLOT.left - 6} y={PLOT.top + 4} textAnchor="end">
-              {max}
             </text>
             {weeks.map((week, index) => {
               const height = week.entries * scale;
@@ -95,7 +98,7 @@ export function Histogram({ locale, data }: { locale: Locale; data: Data }) {
                     </text>
                   )}
                   {index % everyWeeks === 0 && (
-                    <text className="hist-date" x={x + barWidth / 2} y={AXIS + 44} textAnchor="middle">
+                    <text className="hist-date" x={inside(x + barWidth / 2)} y={AXIS + 44} textAnchor="middle">
                       {shortDay(week.start, locale)}
                     </text>
                   )}
@@ -106,7 +109,7 @@ export function Histogram({ locale, data }: { locale: Locale; data: Data }) {
               <g key={tick.version}>
                 <line className="hist-tick" x1={tick.x} x2={tick.x} y1={AXIS} y2={AXIS + 7} />
                 {labelled.has(tick.version) && (
-                  <text className="hist-version" x={tick.x} y={AXIS + 20} textAnchor="middle">
+                  <text className="hist-version" x={inside(tick.x)} y={AXIS + 20} textAnchor="middle">
                     {tick.version}
                   </text>
                 )}

@@ -158,7 +158,8 @@
   width: 100%;
   min-height: 2.75rem;
   padding: 0 3rem 0 1rem;
-  border: 1px solid var(--border-strong);
+  /* a field's edge reaches 3:1 against the page in both themes */
+  border: 1px solid color-mix(in srgb, var(--text-faint) 80%, transparent);
   border-radius: var(--radius-lg);
   background: var(--bg-sunken);
   color: var(--text);
@@ -327,8 +328,19 @@
   color: var(--text);
 }
 
+/* The section the page is: marked by colour and a rail, never by a heavier weight */
+.api-tags-nav a {
+  padding-left: 0.75rem;
+  border-left: 2px solid transparent;
+}
+
 .api-tags-nav a[aria-current] {
-  font-weight: var(--fw-strong);
+  border-left-color: var(--accent);
+}
+
+/* A path breaks after a slash (<wbr>), not inside a word */
+.api-toc .api-path {
+  overflow-wrap: break-word;
 }
 
 .api-toc .api-op-line {

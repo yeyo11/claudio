@@ -145,8 +145,8 @@
   min-height: 2.75rem;
 }
 
-/* A command is what the reader copies, so a long one wraps where it stands and none is cut at the edge */
+/* A command is what the reader copies: it keeps its lines and scrolls sideways, never breaking inside a flag */
 .install-body .code pre {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
+  white-space: pre;
+  overflow-x: auto;
 }

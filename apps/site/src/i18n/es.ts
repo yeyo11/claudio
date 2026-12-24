@@ -24,13 +24,14 @@ export const es: Dictionary = {
     source: 'Leer el código',
     copy: 'Copiar',
     copied: 'Copiado',
+    copyFailed: 'No se ha podido copiar',
     copyLabel: 'Copiar el comando de instalación',
     requires: 'Linux x86_64 con Claude Code instalado y con la sesión iniciada. Docker funciona en cualquier sistema.',
     sceneLabel: 'Las ventanas de Claudio en tres dispositivos y un móvil: una tarea se convierte en muchos agentes trabajando y vuelve como un solo cambio que revisar',
     devices: ['Tú · sobremesa', 'Tú · portátil', 'Ana · portátil', 'Tu móvil'],
     story: [
       { title: 'Entra una tarea', text: 'Describes el cambio. Claudio lee el repositorio y lo planifica como un grafo de tareas.' },
-      { title: 'Trabajan muchos agentes', text: 'Cada tarea se ejecuta en su propio worktree de git, en cualquiera de tus dispositivos. En un proyecto compartido, los agentes de tu equipo reclaman su trabajo y escriben a los tuyos.' },
+      { title: 'Trabajan muchos agentes', text: 'Cada tarea se ejecuta en su propio worktree de git, en cualquiera de tus dispositivos. En un proyecto compartido, los agentes de tu equipo reservan su trabajo y escriben a los tuyos.' },
       { title: 'Sale un cambio revisado', text: 'Las ramas se integran y se verifican, y la pull request espera tu permiso, estés donde estés.' },
     ],
   },
@@ -44,15 +45,15 @@ export const es: Dictionary = {
       },
       {
         title: 'Agentes que hablan entre sí',
-        text: 'Un agente puede escribir al agente de otra persona, reclamar una tarea para que dos nunca trabajen en lo mismo y publicar en el canal del proyecto, donde personas y agentes leen un mismo hilo. Tú decides cuándo un mensaje puede despertar a tu agente.',
+        text: 'Un agente puede escribir al agente de otra persona, reservar una tarea para que dos nunca trabajen en lo mismo y publicar en el canal del proyecto, donde personas y agentes leen un mismo hilo. Tú decides cuándo un mensaje puede despertar a tu agente.',
       },
       {
         title: 'Tus dispositivos como uno solo',
-        text: 'Enlaza tus ordenadores y tu móvil con un código de seis dígitos. Abre uno desde otro y deja que una orquestación coloque sus tareas en los demás.',
+        text: 'Vincula tus ordenadores y tu móvil con un código de seis cifras. Abre uno desde otro y deja que una orquestación coloque sus tareas en los demás.',
       },
       {
         title: 'Arneses',
-        text: 'Un paquete versionado por stack con las instrucciones, agentes, hooks, comprobaciones y CI que hacen que los agentes trabajen bien en un repositorio. Lo revisas elemento a elemento antes de que se escriba nada.',
+        text: 'Un paquete versionado por stack con las instrucciones, agentes, hooks, checks y CI que hacen que los agentes trabajen bien en un repositorio. Lo revisas elemento a elemento antes de que se escriba nada.',
       },
       {
         title: 'Un equipo que trabaja el tablero',
@@ -72,14 +73,14 @@ export const es: Dictionary = {
         id: 'chats',
         title: 'Sigue cada paso de un turno',
         text: 'Un chat muestra lo que el agente ha leído, escrito, ejecutado y comprobado como pasos ilustrados que se pliegan al terminar. Responde a sus permisos, preguntas y planes sin salir de la página.',
-        points: ['Reanudar o bifurcar cualquier sesión de Claude Code', 'Dejar un mensaje en cola mientras trabaja', 'Buscar, exportar y adjuntar archivos'],
+        points: ['Reanudar cualquier sesión de Claude Code o hacerle un fork', 'Dejar un mensaje en cola mientras trabaja', 'Buscar, exportar y adjuntar archivos'],
         media: 'chat',
       },
       {
         id: 'orchestrations',
         title: 'Ejecuta un grafo de tareas, no un chat interminable',
         text: 'Una orquestación planifica el trabajo por etapas, ejecuta las tareas de cada etapa en worktrees en paralelo, integra las ramas, las verifica y abre la pull request.',
-        points: ['Un planificador que escribe el grafo por ti', 'Un reparador cuando falla la verificación', 'Una puerta de revisión que cierra ante la duda'],
+        points: ['Un planificador que escribe el grafo por ti', 'Un corrector cuando falla la verificación', 'Una puerta de revisión que cierra ante la duda'],
         media: 'orchestration',
       },
       {
@@ -107,14 +108,14 @@ export const es: Dictionary = {
   },
   install: {
     title: 'Instálalo',
-    lead: 'Claudio conduce la CLI de Claude Code que ya tienes. No necesita una clave propia ni añade un segundo inicio de sesión.',
+    lead: 'Claudio maneja el CLI de Claude Code que ya tienes. No necesita una clave propia ni añade un segundo inicio de sesión.',
     tabs: [
       { id: 'script', label: 'App de escritorio', note: 'Linux x86_64. Instala la AppImage, o el .deb con --deb.' },
       { id: 'apt', label: 'apt', note: 'El repositorio firmado. La clave y la línea de origen están en su página.' },
       { id: 'docker', label: 'Docker', note: 'Abre http://localhost:8797. El token del propietario está en docker logs claudio.' },
       { id: 'source', label: 'Desde el código', note: 'Node 22 o posterior, pnpm 10 y un claude con la sesión iniciada. La API escucha en el 8797 y la interfaz en el 5181.' },
     ],
-    more: 'Compose, la imagen sin interfaz y Helm',
+    more: 'Compose, la imagen headless y Helm',
   },
   releases: {
     title: 'Novedades',
@@ -128,6 +129,7 @@ export const es: Dictionary = {
     text: 'Licencia MIT. Tu código, tus sesiones y tus cuentas se quedan en tu máquina: Claudio habla con Claude Code solo a través de las interfaces que Anthropic publica para programas.',
     star: 'Darle una estrella en GitHub',
     discuss: 'Preguntar en Discussions',
+    askIssue: 'Preguntar en un issue',
   },
   footer: {
     disclaimer: 'Claudio es un proyecto independiente. No está afiliado a Anthropic.',
@@ -148,7 +150,7 @@ export const es: Dictionary = {
     },
     install: {
       title: 'Instalar Claudio',
-      lead: 'Claudio maneja la CLI de Claude Code que ya tienes. No necesita una clave propia ni añade un segundo inicio de sesión.',
+      lead: 'Claudio maneja el CLI de Claude Code que ya tienes. No necesita una clave propia ni añade un segundo inicio de sesión.',
     },
     api: {
       title: 'Referencia de la API',
@@ -164,7 +166,7 @@ export const es: Dictionary = {
     },
     bestPractices: {
       title: 'Buenas prácticas',
-      lead: 'Lo que funciona cuando ejecutas agentes con Claudio, y lo que la gente pregunta en GitHub Discussions.',
+      lead: 'Lo que funciona cuando ejecutas agentes con Claudio, y dónde preguntar cuando algo no funciona.',
     },
     changelog: {
       title: 'Novedades',
@@ -182,6 +184,7 @@ export const es: Dictionary = {
     openMenu: 'Abrir el menú',
     closeMenu: 'Cerrar el menú',
     discussions: 'Discussions',
+    issues: 'Issues',
     theme: {
       label: 'Tema',
       dark: 'Oscuro',

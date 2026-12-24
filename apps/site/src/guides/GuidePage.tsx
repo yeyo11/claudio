@@ -28,7 +28,7 @@ export function GuidePage({ locale, slug }: { locale: Locale; slug: string }) {
           </p>
         </aside>
         <div className="guide-main">
-          <Markdown doc={guide.doc} labels={{ copy: t.hero.copy, copied: t.hero.copied, copyCode: t.shell.copyCode }} />
+          <Markdown doc={guide.doc} labels={{ copy: t.hero.copy, copied: t.hero.copied, failed: t.hero.copyFailed, copyCode: t.shell.copyCode }} />
           <footer className="guide-foot">
             <a href={editUrl(locale, slug)} className="link guide-edit" rel="noopener">
               {copy.edit}

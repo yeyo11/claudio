@@ -26,7 +26,7 @@ export function GuidePage({ locale, slug }: { locale: Locale; slug: string }) {
             {t.shell.updated} <time dateTime={guide.updated}>{day(guide.updated, locale)}</time>
           </p>
         </aside>
-        <Markdown doc={guide.doc} labels={{ copy: t.hero.copy, copied: t.hero.copied, copyCode: t.shell.copyCode }} />
+        <Markdown doc={guide.doc} labels={{ copy: t.hero.copy, copied: t.hero.copied, failed: t.hero.copyFailed, copyCode: t.shell.copyCode }} />
       </div>
     </Page>
   );

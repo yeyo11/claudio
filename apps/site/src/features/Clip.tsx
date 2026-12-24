@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Clip as ClipData } from '@/media/manifest.ts';
 import './features.css';
 
@@ -29,10 +29,28 @@ function wantsStill(): boolean {
   return saving || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/*
+ * The reader's choice, play or pause, for every recording of the page at once: a looping video must
+ * have a pause (WCAG 2.2.2), and one pressed on the tour's screen should not be undone by the next
+ * chapter's recording starting by itself. null until the reader chooses.
+ */
+type Choice = 'play' | 'pause' | null;
+let choice: Choice = null;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const choose = (next: Exclude<Choice, null>) => {
+  choice = next;
+  for (const listener of listeners) listener();
+};
+
 /**
  * One recording of the app: muted, looping, inline, and fetched only once it plays. It plays while
- * it is on screen and the tab is visible, and stops otherwise. Under reduced motion or `saveData` it
- * stays on its poster until the reader presses play.
+ * it is on screen and the tab is visible, and stops otherwise. Its button pauses it, and every other
+ * recording of the page with it, and plays them again. Under reduced motion or `saveData` it stays
+ * on its poster until the reader presses play.
  *
  * The poster is an <img> under the video, not the video's `poster` attribute: an image can load
  * lazily, so a page of seventeen recordings fetches only the posters the reader scrolls to, and it
@@ -44,7 +62,11 @@ export function Clip({ clip, alt, labels, active = true, describe = true, classN
   const [inView, setInView] = useState(false);
   const [visible, setVisible] = useState(true);
   const [still, setStill] = useState(false);
-  const [chosen, setChosen] = useState(false);
+  const chosen = useSyncExternalStore(
+    subscribe,
+    () => choice,
+    () => null,
+  );
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
@@ -69,7 +91,9 @@ export function Clip({ clip, alt, labels, active = true, describe = true, classN
     return () => seen.disconnect();
   }, []);
 
-  const shouldPlay = active && inView && visible && (still ? chosen : true);
+  // what the reader asked for, or by default: moving unless the reader asked for a still page
+  const wanted = chosen ? chosen === 'play' : !still;
+  const shouldPlay = active && inView && visible && wanted;
 
   useEffect(() => {
     const v = video.current;
@@ -105,13 +129,12 @@ export function Clip({ clip, alt, labels, active = true, describe = true, classN
           <source src={clip.webm} type="video/webm" />
           <source src={clip.mp4} type="video/mp4" />
         </video>
-        {still && (
-          <button type="button" className="clip-play" aria-pressed={chosen} aria-label={chosen ? labels.pause : labels.play} tabIndex={active ? 0 : -1} onClick={() => setChosen((c) => !c)}>
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-              {chosen ? <path d="M8 5h3v14H8zM13 5h3v14h-3z" /> : <path d="M8 5.5v13l10.5-6.5z" />}
-            </svg>
-          </button>
-        )}
+        {/* Always there, so a moving recording can always be stopped; its name says what it will do */}
+        <button type="button" className="clip-play" aria-label={wanted ? labels.pause : labels.play} title={wanted ? labels.pause : labels.play} tabIndex={active ? 0 : -1} onClick={() => choose(wanted ? 'pause' : 'play')}>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            {wanted ? <path d="M8 5h3v14H8zM13 5h3v14h-3z" /> : <path d="M8 5.5v13l10.5-6.5z" />}
+          </svg>
+        </button>
       </div>
       {describe && <figcaption className="clip-alt">{alt}</figcaption>}
     </figure>

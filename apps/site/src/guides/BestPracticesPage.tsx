@@ -6,7 +6,7 @@ import { routePath } from '@/shell/routes.ts';
 import { catalog, repoFileUrl } from './catalog.ts';
 import { guidesCopy } from './copy.ts';
 import { Community } from './Community.tsx';
-import { loadDiscussions } from './discussions.ts';
+import { discussionsOn, loadDiscussions } from './discussions.ts';
 import './guides.css';
 
 /**
@@ -19,6 +19,7 @@ export async function BestPracticesPage({ locale }: { locale: Locale }) {
   const copy = guidesCopy(locale).bestPractices;
   const titles = new Map(catalog(locale).map((g) => [g.slug, g.title]));
   const discussions = await loadDiscussions();
+  const linkDiscussions = await discussionsOn();
   const headings: Heading[] = [...copy.practices.map((p) => ({ id: p.id, text: p.title, depth: 2 as const })), { id: 'community', text: copy.community.title, depth: 2 }];
   return (
     <Page locale={locale} route="bestPractices">
@@ -60,7 +61,7 @@ export async function BestPracticesPage({ locale }: { locale: Locale }) {
                 </section>
               );
             })}
-            <Community locale={locale} result={discussions} />
+            <Community locale={locale} result={discussions} linkDiscussions={linkDiscussions} />
           </div>
         </div>
       </div>

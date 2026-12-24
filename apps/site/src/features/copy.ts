@@ -4,7 +4,7 @@ import type { Locale } from '@/i18n/index.ts';
 import { type ClipId, clip } from '@/media/manifest.ts';
 import { routePath } from '@/shell/routes.ts';
 import type { ChapterData, ChapterLink } from './Chapters.tsx';
-import { THEME_CLIPS, THEME_IDS, THEME_PAGES, type ThemeId } from './themes.ts';
+import { STILL_SIZE, THEME_CLIPS, THEME_IDS, THEME_PAGES, THEME_STILLS, type ThemeId } from './themes.ts';
 
 const COPY: Record<Locale, FeaturesCopy> = { en, es };
 
@@ -20,6 +20,12 @@ export function clipAlt(id: ClipId, locale: Locale): string {
 export function clipFor(id: ClipId | undefined, locale: Locale): Pick<ChapterData, 'clip' | 'alt'> {
   const found = id ? clip(id, locale) : undefined;
   return found && id ? { clip: found, alt: clipAlt(id, locale) } : {};
+}
+
+/** A theme's still and its words, when it is told with a picture instead of a recording */
+function stillFor(theme: ThemeId, locale: Locale): Pick<ChapterData, 'still' | 'alt'> {
+  const name = THEME_STILLS[theme];
+  return name ? { still: { src: `/stills/${locale}/${name}.webp`, ...STILL_SIZE }, alt: COPY[locale].stills[name] } : {};
 }
 
 function themeLinks(theme: ThemeId, locale: Locale): ChapterLink[] {
@@ -40,6 +46,7 @@ export function themeChapters(locale: Locale): ChapterData[] {
   return THEME_IDS.map((id) => ({
     id,
     ...t.themes[id],
+    ...stillFor(id, locale),
     ...clipFor(THEME_CLIPS[id], locale),
     links: themeLinks(id, locale),
   }));

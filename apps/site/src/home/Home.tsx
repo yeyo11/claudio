@@ -1,6 +1,7 @@
 import './home.css';
 import type { ThemeId } from '@/features/themes.ts';
 import { dictionary, type Locale, REPO_URL } from '@/i18n/index.ts';
+import { discussionsOn } from '@/guides/discussions.ts';
 import { readReleases } from '@/lib/changelog.ts';
 import { routePath } from '@/shell/routes.ts';
 import { Hero } from './Hero.tsx';
@@ -18,8 +19,9 @@ const day = (iso: string, locale: Locale) =>
 const APART_THEMES: readonly ThemeId[] = ['people', 'coordination', 'devices', 'harnesses', 'team', 'team'];
 
 /** The home's sections. The top bar and the footer are the language's layout's (src/shell/Shell.tsx). */
-export function Home({ locale }: { locale: Locale }) {
+export async function Home({ locale }: { locale: Locale }) {
   const t = dictionary(locale);
+  const discussions = await discussionsOn();
   const releases = readReleases()
     .filter((r) => r.features.length > 0)
     .slice(0, 3);
@@ -82,11 +84,12 @@ export function Home({ locale }: { locale: Locale }) {
         <h2 id="closing-title">{t.closing.title}</h2>
         <p>{t.closing.text}</p>
         <div className="hero-actions">
-          <a className="btn btn-primary" href={REPO_URL}>
+          {/* The gradient is Install's: the closing block's buttons are both quiet */}
+          <a className="btn btn-quiet" href={REPO_URL}>
             {t.closing.star}
           </a>
-          <a className="btn btn-quiet" href={`${REPO_URL}/discussions`}>
-            {t.closing.discuss}
+          <a className="btn btn-quiet" href={discussions ? `${REPO_URL}/discussions` : `${REPO_URL}/issues`}>
+            {discussions ? t.closing.discuss : t.closing.askIssue}
           </a>
         </div>
       </section>

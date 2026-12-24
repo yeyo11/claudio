@@ -14,6 +14,9 @@ export function Markdown({ doc, labels }: { doc: MarkdownDocument; labels: CodeL
 
 const blocks = (nodes: BlockNode[], labels: CodeLabels, key: string): ReactNode[] => nodes.map((node, i) => block(node, labels, `${key}${i}`));
 
+/** Characters of inline code beyond which it may wrap: about a phone's line of mono */
+export const LONG_CODE = 36;
+
 const isExternal = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('mailto:');
 
 function block(node: BlockNode, labels: CodeLabels, key: string): ReactNode {
@@ -116,7 +119,12 @@ function inline(node: InlineNode, key: string): ReactNode {
     case 'text':
       return node.value;
     case 'inlineCode':
-      return <code key={key}>{node.value}</code>;
+      // a literal longer than a phone's line may break; a shorter one never does (site.css)
+      return (
+        <code key={key} data-long={node.value.length > LONG_CODE || undefined}>
+          {node.value}
+        </code>
+      );
     case 'strong':
       return <strong key={key}>{inlines(node.children, key)}</strong>;
     case 'emphasis':

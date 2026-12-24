@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-24T12:00:00Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-24T18:00:00Z
 tags:
     - site
     - landing
@@ -110,6 +110,14 @@ time, or committed with a test that fails when it drifts.
 Two things follow from "read at build time". A release or a change to the API reaches the site when
 the site is next built and deployed, not before. And a check that fails is the site telling you it
 drifted: regenerate it, do not loosen the test.
+
+Every link to GitHub Discussions (the top bar's menu, the footer, the home's closing block and best
+practices) follows one build-time fact, `discussionsOn()` in `apps/site/src/guides/discussions.ts`:
+it is on when the build read the repository's discussions with `GITHUB_TOKEN`, and off when
+Discussions is switched off or the build cannot tell (no token, a failed request). Off, those links go
+to Issues instead ("Ask in an issue" / "Preguntar en un issue"), so the site never points at a page
+that answers 404. A build without a token can force them on with `SITE_DISCUSSIONS=on`, once
+Discussions is switched on in the repository.
 
 To refresh the API document after a route changes:
 

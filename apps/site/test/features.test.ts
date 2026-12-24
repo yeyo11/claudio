@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import { THEME_CLIPS, THEME_IDS, THEME_PAGES, THEMES_WITHOUT_CLIP } from '../src/features/themes.ts';
+import { THEME_CLIPS, THEME_IDS, THEME_PAGES, THEME_STILLS, THEMES_WITHOUT_CLIP } from '../src/features/themes.ts';
+import { features as es } from '../src/i18n/features.es.ts';
 import { features as en } from '../src/i18n/features.en.ts';
 import { LOCALES, localePath } from '../src/i18n/index.ts';
 import { manifest } from '../src/media/manifest.ts';
@@ -17,9 +18,11 @@ test('every theme of the features page has a recording in each language, or says
   for (const theme of THEME_IDS) {
     const clip = THEME_CLIPS[theme];
     const reason = THEMES_WITHOUT_CLIP[theme];
-    if (clip && reason) problems.push(`${theme}: has a clip and a reason to have none`);
     if (!clip && !reason?.trim()) problems.push(`${theme}: no clip and no reason`);
-    if (clip) for (const locale of LOCALES) if (!has(clip, locale)) problems.push(`${theme}: ${clip} is not in the manifest in ${locale}`);
+    // a clip with a reason is one still to be recorded: the section plays it once the manifest has it
+    if (clip && !reason) for (const locale of LOCALES) if (!has(clip, locale)) problems.push(`${theme}: ${clip} is not in the manifest in ${locale}`);
+    const still = THEME_STILLS[theme];
+    if (still) for (const locale of LOCALES) if (!existsSync(join(SITE, 'public', 'stills', locale, `${still}.webp`))) problems.push(`${theme}: no still ${locale}/${still}.webp`);
   }
   assert.deepEqual(problems, []);
 });
@@ -49,7 +52,46 @@ test('every theme has its section, under its anchor, with its recording, in both
       if (!ids.has(theme)) problems.push(`${locale}: no #${theme}`);
       if (!index.has(`#${theme}`)) problems.push(`${locale}: #${theme} is not in the page's index`);
       const clip = THEME_CLIPS[theme];
-      if (clip && !sources.has(`/media/${locale}/${clip}.webm`)) problems.push(`${locale}: ${theme} does not play ${clip}.webm`);
+      if (clip && has(clip, locale) && !sources.has(`/media/${locale}/${clip}.webm`)) problems.push(`${locale}: ${theme} does not play ${clip}.webm`);
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('a theme with no recording shows its still, or is told across the page, never beside an empty screen', () => {
+  const problems: string[] = [];
+  for (const locale of LOCALES) {
+    const file = fileOf(localePath(locale, '/features/'));
+    assert.ok(file);
+    const html = readOut(file);
+    const images = new Set(tags(html, 'img').map((img) => img.src));
+    for (const theme of THEME_IDS) {
+      const clip = THEME_CLIPS[theme];
+      if (clip && has(clip, locale)) continue;
+      const still = THEME_STILLS[theme];
+      if (still) {
+        if (!images.has(`/stills/${locale}/${still}.webp`)) problems.push(`${locale}: ${theme} does not show its still`);
+      } else if (!new RegExp(`<article id="${theme}" class="chapter chapter-text"`).test(html)) {
+        problems.push(`${locale}: ${theme} is not told across the page`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('every recording can be paused: a labelled button of 44 px for each one, in the page’s language', () => {
+  const problems: string[] = [];
+  for (const locale of LOCALES) {
+    const labels = locale === 'es' ? es.clip : en.clip;
+    for (const path of ['/', '/features/', '/features/people/', '/features/harnesses/']) {
+      const file = fileOf(localePath(locale, path));
+      assert.ok(file);
+      const html = readOut(file);
+      const videos = tags(html, 'video').length;
+      const buttons = tags(html, 'button').filter((b) => b.class === 'clip-play');
+      if (buttons.length !== videos) problems.push(`${locale}${path}: ${videos} recordings, ${buttons.length} buttons`);
+      // before a script runs nothing has been chosen, so the button offers to pause what will play
+      for (const b of buttons) if (b['aria-label'] !== labels.pause) problems.push(`${locale}${path}: a button says ${b['aria-label']}`);
     }
   }
   assert.deepEqual(problems, []);

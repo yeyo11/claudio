@@ -1,7 +1,7 @@
 /*
  * The changelog page. Everything is a token of the app or the site's own scale: neutral colours
- * for the chart (it informs, nothing in it is working now), warn for the one word that needs
- * attention, and no motion at all.
+ * for the chart (it informs, nothing in it is working now) and for the breaking tag (a release
+ * that changes something is not a warning about this page), and no motion at all.
  */
 
 .cl-meta {
@@ -192,7 +192,8 @@
   max-width: 24rem;
   min-height: 2.75rem;
   padding: 0 0.875rem;
-  border: 1px solid var(--border-strong);
+  /* a field's edge reaches 3:1 against the page in both themes */
+  border: 1px solid color-mix(in srgb, var(--text-faint) 80%, transparent);
   border-radius: var(--radius);
   background: var(--bg-elev);
   color: var(--text);
@@ -269,10 +270,16 @@
 }
 
 .cl-breaking {
-  flex-basis: 100%;
-  color: var(--warn);
+  flex: none;
+  margin-top: 0.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  color: var(--text);
   font-size: var(--fs-small);
   font-weight: var(--fw-strong);
+  line-height: 1.6;
 }
 
 .cl-body {

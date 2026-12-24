@@ -4,6 +4,7 @@ import { highlight } from './highlight.ts';
 export interface CodeLabels {
   copy: string;
   copied: string;
+  failed: string;
   copyCode: string;
 }
 
@@ -25,7 +26,7 @@ export function CodeBlock({ code, lang, labels }: { code: string; lang?: string;
           )}
         </code>
       </pre>
-      <CopyButton text={text} label={labels.copyCode} copy={labels.copy} copied={labels.copied} />
+      <CopyButton text={text} label={labels.copyCode} copy={labels.copy} copied={labels.copied} failed={labels.failed} />
     </div>
   );
 }

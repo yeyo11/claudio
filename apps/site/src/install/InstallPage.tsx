@@ -124,7 +124,7 @@ function WaySection({ way, copy, labels }: { way: Way; copy: InstallCopy; labels
 export function InstallPage({ locale }: { locale: Locale }) {
   const copy = COPY[locale];
   const t = dictionary(locale);
-  const labels: CodeLabels = { copy: t.hero.copy, copied: t.hero.copied, copyCode: t.shell.copyCode };
+  const labels: CodeLabels = { copy: t.hero.copy, copied: t.hero.copied, failed: t.hero.copyFailed, copyCode: t.shell.copyCode };
 
   const headings: Heading[] = [
     { id: 'need', text: copy.need.title, depth: 2 },

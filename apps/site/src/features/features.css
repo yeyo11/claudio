@@ -125,6 +125,36 @@
   color: var(--text);
 }
 
+/* ── Runs of chapters beside a screen, and chapters told in words across the width ── */
+
+.chapters {
+  display: grid;
+}
+
+.chapter.chapter-text {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  column-gap: clamp(2rem, 5vw, 5rem);
+  align-items: start;
+  min-height: 0;
+  padding-block: clamp(3rem, 8vh, 5rem);
+  border-left: 1px solid var(--border-strong);
+}
+
+.chapter-text > * {
+  grid-column: 1;
+}
+
+.chapter-text > ul {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+}
+
+/* A still stands where a recording would: its picture is always drawn, under no button */
+.tour-stage .screen .still .clip-poster {
+  opacity: 1;
+}
+
 .chapter-links {
   display: flex;
   flex-wrap: wrap;
@@ -219,8 +249,10 @@
 }
 
 /* A step is shorter than a feature: the screen beside the steps still has time to be read */
-.deep .chapter {
-  min-height: 60vh;
+@media (min-width: 60.0625rem) {
+  .deep .chapter {
+    min-height: 60vh;
+  }
 }
 
 /* What travels and what stays: two lists side by side, a rule between them */
@@ -273,6 +305,7 @@
 .chapter code {
   font-family: var(--mono);
   font-size: 0.92em;
+  white-space: nowrap;
 }
 
 /* The limits: a name and what it means, row by row, as the home tells what sets Claudio apart */
@@ -308,6 +341,21 @@
 @media (max-width: 60rem) {
   .tour-stage[data-empty] {
     display: none;
+  }
+
+  .chapters {
+    gap: 4rem;
+  }
+
+  .chapter.chapter-text {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 0;
+    border-left: 0;
+  }
+
+  .chapter-text > ul {
+    grid-column: 1;
+    grid-row: auto;
   }
 
   .page .tour-body {

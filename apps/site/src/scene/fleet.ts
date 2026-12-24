@@ -65,8 +65,9 @@ export type FleetTone = 'dark' | 'light';
 export interface Fleet {
   root: Group;
   /**
-   * `progress` is the scroll, 0 to 1; `time` is seconds; `still` draws every device at rest;
-   * `play` lets the window the camera is close to play its recording.
+   * `progress` is the scroll, 0 to 1; `time` is seconds; `still` draws the opening frame at rest,
+   * framed for the hero's still layout; `play` lets the window the camera is close to play its
+   * recording.
    */
   update(progress: number, time: number, camera: PerspectiveCamera, width: number, height: number, still: boolean, pointer: Pointer, play: boolean): void;
   /** Stop every recording: the hero left the window, or the tab was hidden */
@@ -76,6 +77,39 @@ export interface Fleet {
 
 /** A window this close fills enough of the view for its recording to be read, as a share of its width */
 const NEAR = 0.3;
+
+/** The site's one breakpoint (60rem in src/styles/site.css): below it the still hero puts the scene under the copy */
+const NARROW = 960;
+
+/**
+ * Where the hero's copy ends on a wide window, as a share of the width: its gutter (`--gutter`,
+ * clamp(1.25rem, 4.4vw, 4rem)), the copy (38rem at most) and a little air. The scene keeps its
+ * subject right of it, so no window is drawn behind the headline or the command.
+ */
+function copyEdge(width: number): number {
+  const rem = 16;
+  const gutter = clamp(0.044 * width, 1.25 * rem, 4 * rem);
+  return Math.min(0.66, (gutter + 38 * rem + 1.75 * rem) / Math.max(1, width));
+}
+
+/** A part of the view, as shares of its width and height from the top left */
+interface Region {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/**
+ * How far the camera stands from a window of `w` × `h` so that it fits `region`, and where on the
+ * view its centre goes. A little margin covers the window's turn and the perspective.
+ */
+function frameIn(region: Region, w: number, h: number, aspect: number, fov: number): { distance: number; px: number; py: number } {
+  const span = 2 * Math.tan((fov * Math.PI) / 360);
+  const byWidth = (w * 1.08) / ((region.x1 - region.x0) * span * aspect);
+  const byHeight = (h * 1.08) / ((region.y1 - region.y0) * span);
+  return { distance: Math.max(byWidth, byHeight), px: (region.x0 + region.x1) / 2, py: (region.y0 + region.y1) / 2 };
+}
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => x * x * (3 - 2 * x);
@@ -202,11 +236,12 @@ interface WindowSpec {
 }
 
 /*
- * The task on the first device; then an orchestration that places agents on two more, one of them a
+ * The task on the first device, idle until the reader starts to scroll (its screen at rest is an
+ * idle chat, so it is not edged as working); then an orchestration that places agents on two more, one of them a
  * teammate's, at work on the shared board and its channel; then the phone, asked for permission
  */
 const WINDOWS: readonly WindowSpec[] = [
-  { picture: 'chats', device: 0, x: -0.86, z: 0.34, turn: 0.2, appear: -1, from: -1, to: 0.26, tone: 'live' },
+  { picture: 'chats', device: 0, x: -0.86, z: 0.34, turn: 0.2, appear: -1, from: 0.03, to: 0.26, tone: 'live' },
   { picture: 'orchestrations', device: 0, x: 0.96, z: -0.34, turn: -0.08, appear: 0.09, from: 0.15, to: 0.76, tone: 'live' },
   { picture: 'devices', device: 1, x: -0.98, z: 0.24, turn: 0.12, appear: 0.16, from: 0.27, to: 0.5, tone: 'live' },
   { picture: 'schedules', device: 1, x: 0.98, z: -0.3, turn: -0.12, appear: 0.19, from: 0.31, to: 0.57, tone: 'live' },
@@ -215,6 +250,8 @@ const WINDOWS: readonly WindowSpec[] = [
   { picture: 'phone', device: 3, x: 0, z: 0, turn: -0.1, tall: true, appear: 0.6, from: 0.66, to: 0.8, tone: 'warn' },
 ];
 const RESULT_PICTURE: ClipId = 'changes';
+/** How much larger the window of the reviewed change grows at the end, on a wide window */
+const RESULT_WIDE = 1.75;
 
 interface DeviceSpec {
   w: number;
@@ -475,15 +512,17 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
     root,
     pause: pauseAll,
     update(progress, time, camera, width, height, still, pointer, play) {
-      const tall = height > width * 1.05;
+      // A still scene is the opening frame: one window, nothing behind the text (the hero lays it
+      // out beside the copy, or under it on a phone)
+      const tall = still ? width < NARROW : height > width * 1.05;
       layout(tall);
-      const s = still ? 0.79 : clamp(progress);
-      const out = still ? 1 : ease(clamp((s - 0.05) / 0.2));
-      const into = still ? 0 : ease(clamp((s - 0.82) / 0.13));
+      const s = still ? 0 : clamp(progress);
+      const out = ease(clamp((s - 0.05) / 0.2));
+      const into = ease(clamp((s - 0.82) / 0.13));
       const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
 
       for (const device of devices) {
-        const k = still ? 1 : ease(clamp((s - device.spec.appear) / 0.08));
+        const k = ease(clamp((s - device.spec.appear) / 0.08));
         const gone = 1 - into;
         device.group.visible = k * gone > 0.002;
         device.group.position.copy(device.home);
@@ -496,10 +535,10 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
 
       for (const win of windows) {
         const { spec } = win;
-        const k = still ? 1 : ease(clamp((s - spec.appear) / 0.07));
-        const working = still ? 0 : clamp((s - spec.from) / 0.025) * (1 - clamp((s - spec.to) / 0.025));
+        const k = ease(clamp((s - spec.appear) / 0.07));
+        const working = clamp((s - spec.from) / 0.025) * (1 - clamp((s - spec.to) / 0.025));
         // a finished window says so on its edge for a moment, then goes quiet
-        const done = still ? 0 : clamp((s - spec.to) / 0.025) * (1 - clamp((s - spec.to - 0.05) / 0.08));
+        const done = clamp((s - spec.to) / 0.025) * (1 - clamp((s - spec.to - 0.05) / 0.08));
         const shown = k * (1 - into);
         win.group.visible = shown > 0.002;
         // it folds into the window where the change is reviewed
@@ -522,7 +561,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
 
       result.group.visible = into > 0.002;
       result.group.position.copy(resultAt);
-      result.group.scale.setScalar(lerp(0.6, tall ? 1.05 : 1.75, into));
+      result.group.scale.setScalar(lerp(0.6, tall ? 1.05 : RESULT_WIDE, into));
       (result.screen.material as MeshBasicMaterial).opacity = into;
       (result.body.material as MeshBasicMaterial).opacity = into;
       (result.body.material as MeshBasicMaterial).color.copy(EDGE).lerp(OK, into * 0.5);
@@ -534,12 +573,12 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       for (const link of links) {
         const to = devices[link.b];
         if (!to || !link.curve) continue;
-        const drawn = still ? 1 : ease(clamp((s - to.spec.appear) / 0.1));
+        const drawn = ease(clamp((s - to.spec.appear) / 0.1));
         link.group.visible = drawn * (1 - into) > 0.002;
         linkMaterial.opacity = 0.9 * (1 - into);
         link.tube?.geometry.setDrawRange(0, Math.floor(48 * 6 * 6 * drawn));
         // work goes out to a device while its agents run, and comes back when they are done
-        const flowing = still ? 0 : clamp((s - to.spec.appear - 0.08) / 0.04) * (1 - clamp((s - 0.78) / 0.04));
+        const flowing = clamp((s - to.spec.appear - 0.08) / 0.04) * (1 - clamp((s - 0.78) / 0.04));
         const back = link.b === 3 || s > 0.6;
         link.dots.forEach((dot, i) => {
           const along = (time * 0.32 + i / 3 + link.b * 0.17) % 1;
@@ -556,25 +595,47 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       const first = windows[0]?.home ?? at;
       const aspect = width / Math.max(1, height);
       const far = Math.max(1, 1.62 / aspect);
-      if (tall) {
+      let px: number;
+      let py: number;
+      if (still) {
+        // On a wide window the copy and the story stand in a column at the left; on a phone the
+        // scene has a box of its own under the copy
+        // the device under the window reaches out past its left edge and towards the camera, so the
+        // window is fitted with room for it: the slab stays clear of the column too
+        const region = tall ? { x0: 0.06, x1: 0.94, y0: 0.06, y1: 0.94 } : { x0: copyEdge(width) + 0.04, x1: 0.97, y0: 0.12, y1: 0.88 };
+        const fit = frameIn(region, WIN_W * (tall ? 1 : 1.3), WIN_H, aspect, camera.fov);
+        look.copy(first);
+        at.set(-0.9, 0.5, 4.5).normalize().multiplyScalar(fit.distance).add(first);
+        px = fit.px;
+        py = fit.py;
+      } else if (tall) {
         lookA.copy(first);
         eyeA.copy(first).add(at.set(-0.4, 1.2, 8.6));
         lookW.set(0, 0, 0.9);
         eyeW.set(0, 14.5, 14.5);
         lookD.copy(resultAt);
         eyeD.copy(resultAt).add(at.set(0.3, 0.6, 8.4));
+        px = 0.5;
+        py = lerp(lerp(0.7, 0.5, out), 0.66, into);
       } else {
+        // At both ends the headline and the command are on screen at the left, and the story at the
+        // top right: the window in view keeps to the space they leave
+        const region = { x0: copyEdge(width), x1: 0.97, y0: 0.4, y1: 0.95 };
+        const opening = frameIn(region, WIN_W, WIN_H, aspect, camera.fov);
+        const closing = frameIn(region, WIN_W * RESULT_WIDE, WIN_H * RESULT_WIDE, aspect, camera.fov);
         lookA.copy(first);
-        eyeA.copy(first).add(at.set(-0.9, 0.5, 4.5));
+        eyeA.set(-0.9, 0.5, 4.5).normalize().multiplyScalar(opening.distance).add(first);
         lookW.set(0, 0.4, 0);
         eyeW.set(0, 7.4 * far, 12.4 * far);
         lookD.copy(resultAt);
-        eyeD.copy(resultAt).add(at.set(0.7, 0.35, 7.6));
+        eyeD.set(0.7, 0.35, 7.6).normalize().multiplyScalar(closing.distance).add(resultAt);
+        px = lerp(lerp(opening.px, 0.5, out), closing.px, into);
+        py = lerp(lerp(opening.py, 0.56, out), closing.py, into);
       }
-      at.copy(eyeA).lerp(eyeW, out).lerp(eyeD, into);
-      look.copy(lookA).lerp(lookW, out).lerp(lookD, into);
-      // the scene leans a little after the pointer: depth you can feel with the mouse
       if (!still) {
+        at.copy(eyeA).lerp(eyeW, out).lerp(eyeD, into);
+        look.copy(lookA).lerp(lookW, out).lerp(lookD, into);
+        // the scene leans a little after the pointer: depth you can feel with the mouse
         at.x += pointer.x * lerp(0.25, 0.9, out) * (1 - into * 0.6);
         at.y += -pointer.y * lerp(0.12, 0.45, out) * (1 - into * 0.6);
       }
@@ -582,8 +643,6 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       camera.lookAt(look);
 
       // where on the window the subject sits, as a share of it
-      const px = tall ? 0.5 : lerp(lerp(0.73, 0.5, out), 0.7, into);
-      const py = tall ? lerp(lerp(0.7, 0.5, out), 0.66, into) : lerp(lerp(0.67, 0.56, out), 0.64, into);
       camera.setViewOffset(width, height, (0.5 - px) * width, (0.5 - py) * height, width, height);
       camera.updateProjectionMatrix();
 

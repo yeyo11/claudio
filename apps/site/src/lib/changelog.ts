@@ -17,6 +17,8 @@ function plain(line: string): string {
   return line
     .replace(/^\* /, '')
     .replace(/\s*\(\[[^\]]*\]\([^)]*\)\)/g, '')
+    // a link inside the words ("finishes [#214](…)") reads as its text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*\s*/g, '')
     .replace(/`/g, '')
     .trim();

@@ -4,9 +4,10 @@ import type { DiscussionsResult } from './discussions.ts';
 
 /**
  * GitHub Discussions inside the page, as plain links the build wrote: the latest ones when the build
- * could read them, and otherwise the way to Discussions and Issues.
+ * could read them, the way to Discussions and Issues when `linkDiscussions` (discussionsOn) says
+ * Discussions is there, and otherwise the way to Issues alone.
  */
-export function Community({ locale, result }: { locale: Locale; result: DiscussionsResult }) {
+export function Community({ locale, result, linkDiscussions }: { locale: Locale; result: DiscussionsResult; linkDiscussions: boolean }) {
   const copy = guidesCopy(locale).bestPractices.community;
   const plural = new Intl.PluralRules(intlLocale(locale));
   const count = new Intl.NumberFormat(intlLocale(locale));
@@ -14,8 +15,14 @@ export function Community({ locale, result }: { locale: Locale; result: Discussi
   return (
     <section className="practice community" aria-labelledby="community">
       <h2 id="community">{copy.title}</h2>
-      <p>{copy.lead}</p>
-      {discussions.length > 0 ? (
+      <p>{linkDiscussions ? copy.lead : copy.leadIssues}</p>
+      {!linkDiscussions ? (
+        <p className="practice-links">
+          <a href={`${REPO_URL}/issues`} className="link" rel="noopener">
+            {copy.askIssue}
+          </a>
+        </p>
+      ) : discussions.length > 0 ? (
         <>
           <h3>{copy.latest}</h3>
           <ul className="discussions">

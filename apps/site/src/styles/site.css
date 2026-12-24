@@ -181,6 +181,11 @@ pre {
   border-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
 
+.copy[data-failed] {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+}
+
 /* ── Top bar ── */
 
 .nav {
@@ -444,6 +449,29 @@ pre {
   color: var(--text);
 }
 
+/*
+ * Under reduced motion the scene is its opening frame, drawn once, and the hero is not pinned: the
+ * copy and the whole story stand in a column at the left, and the one window is drawn right of it
+ * (src/scene/fleet.ts keeps it clear of the column). On a phone the scene takes a box of its own
+ * between the copy and the story. Nothing is drawn behind text.
+ */
+.hero[data-still]:not([data-scene='none']) .hero-pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  height: auto;
+  min-height: 100svh;
+  padding: calc(var(--nav-height) + clamp(2rem, 7vh, 4.5rem)) 0 4rem;
+}
+
+.hero[data-still]:not([data-scene='none']) .hero-copy,
+.hero[data-still]:not([data-scene='none']) .hero-story {
+  position: static;
+  margin-inline: var(--gutter);
+  width: min(38rem, calc(100% - 2 * var(--gutter)));
+}
+
 .hero[data-scene='none'] .hero-pin {
   position: static;
   height: auto;
@@ -625,6 +653,31 @@ pre {
   box-shadow: var(--shadow-lg);
 }
 
+/*
+ * The recordings are of the dark app. On a light page a dark picture edged in a hairline reads as a
+ * hole in the page, so there every clip and still stands in a dark bezel, as a screen does. The
+ * swatch tokens are the same in both themes.
+ */
+:root[data-theme='light'] .screen,
+:root[data-theme='light'] .hero[data-scene='none'] .hero-poster {
+  border: 0.375rem solid var(--swatch-dark-bg);
+  background: var(--swatch-dark-bg);
+  box-shadow:
+    0 0 0 1px var(--swatch-dark-line),
+    var(--shadow-lg);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='system'] .screen,
+  :root[data-theme='system'] .hero[data-scene='none'] .hero-poster {
+    border: 0.375rem solid var(--swatch-dark-bg);
+    background: var(--swatch-dark-bg);
+    box-shadow:
+      0 0 0 1px var(--swatch-dark-line),
+      var(--shadow-lg);
+  }
+}
+
 .tour-stage .screen img {
   position: absolute;
   inset: 0;
@@ -647,11 +700,9 @@ pre {
 
 .terminal {
   max-width: 56rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
-  background:
-    linear-gradient(var(--bg-sunken), var(--bg-sunken)) padding-box,
-    var(--grad-border) border-box;
+  background: var(--bg-sunken);
   box-shadow: var(--shadow-lg);
 }
 
@@ -691,11 +742,12 @@ pre {
   padding: 1.5rem 1rem 1.25rem 1.5rem;
 }
 
+/* A command is copied whole: it scrolls sideways rather than breaking inside a flag */
 .terminal-body pre {
   flex: 1;
   min-width: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
+  overflow-x: auto;
   font-size: var(--fs-section);
   line-height: 1.7;
 }
@@ -878,6 +930,11 @@ pre {
 
 .sheet::backdrop {
   background: var(--scrim);
+}
+
+/* While the menu is open the page behind it holds still */
+html:has(.sheet:popover-open) {
+  overflow: hidden;
 }
 
 .sheet-head {
@@ -1153,12 +1210,19 @@ pre {
 }
 
 .prose :not(pre) > code {
+  /* a short literal is read whole: it moves to the next line rather than breaking inside */
+  white-space: nowrap;
   padding: 0.0625rem 0.375rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--bg-sunken);
   color: var(--text);
   font-size: 0.9em;
+}
+
+.prose :not(pre) > code[data-long] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .prose blockquote {
@@ -1229,6 +1293,7 @@ pre {
 .code pre {
   flex: 1;
   min-width: 0;
+  white-space: pre;
   overflow-x: auto;
   color: var(--text);
   font-size: var(--fs-small);
@@ -1274,8 +1339,27 @@ pre {
     min-height: 2.75rem;
   }
 
-  .footer-nav a {
+  /* A finger needs 44 px wherever the reader can tap */
+  .footer-nav a,
+  .footer-licence,
+  .nav-brand,
+  .apart-link,
+  .install-more a,
+  .switch button,
+  .copy {
     display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .copy,
+  .switch button {
+    justify-content: center;
+    padding-inline: 0.875rem;
+  }
+
+  .toc a {
+    display: flex;
     align-items: center;
     min-height: 2.75rem;
   }
@@ -1310,6 +1394,38 @@ pre {
 
   .hero-story li::before {
     display: none;
+  }
+
+  /*
+   * The scene runs to the bottom edge, where the story is read: the line sits on the page's own
+   * colour, faded in from the scene, so a window passing under it never covers its words
+   */
+  .hero:not([data-still]):not([data-scene='none']) .hero-story {
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    padding: 3.5rem var(--gutter) 1.5rem;
+    background: linear-gradient(to bottom, transparent, var(--bg) 3rem);
+  }
+
+  .hero[data-still] .hero-story li,
+  .hero[data-scene='none'] .hero-story li {
+    display: grid;
+    padding: 0.5rem 0;
+  }
+
+  .hero[data-still]:not([data-scene='none']) .hero-canvas {
+    position: relative;
+    inset: auto;
+    order: 1;
+    height: min(24rem, 66vw);
+    margin-top: -0.5rem;
+    /* the floor of the scene fades into the page instead of ending on a line */
+    mask-image: linear-gradient(to bottom, var(--mask-ink) 70%, transparent);
+  }
+
+  .hero[data-still]:not([data-scene='none']) .hero-story {
+    order: 2;
   }
 
   .hero-lead {

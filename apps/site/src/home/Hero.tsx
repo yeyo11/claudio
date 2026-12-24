@@ -73,7 +73,8 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
     };
   }, []);
 
-  const shown = still ? 2 : stage;
+  // Under reduced motion nothing plays the story line by line: every line is read whole, none marked
+  const shown = still ? -1 : stage;
 
   return (
     <section ref={section} className="hero" data-scene={scene} data-still={still || undefined} data-away={(away && !still && scene !== 'none') || undefined} aria-labelledby="hero-title">
@@ -89,7 +90,7 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
           <p className="hero-lead">{t.lead}</p>
           <div className="hero-command">
             <code>{INSTALL_COMMANDS.script}</code>
-            <CopyButton text={INSTALL_COMMANDS.script ?? ''} label={t.copyLabel} copy={t.copy} copied={t.copied} />
+            <CopyButton text={INSTALL_COMMANDS.script ?? ''} label={t.copyLabel} copy={t.copy} copied={t.copied} failed={t.copyFailed} />
           </div>
           <div className="hero-actions">
             <a className="btn btn-primary" href="#install">

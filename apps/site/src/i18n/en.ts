@@ -22,6 +22,7 @@ export const en = {
     source: 'Read the source',
     copy: 'Copy',
     copied: 'Copied',
+    copyFailed: 'Could not copy',
     copyLabel: 'Copy the install command',
     requires: 'Linux x86_64 with Claude Code installed and signed in. Docker runs anywhere.',
     sceneLabel: 'Claudio’s windows on three devices and a phone: one task becomes many agents at work, and comes back as one change to review',
@@ -126,6 +127,7 @@ export const en = {
     text: 'MIT licensed. Your code, your sessions and your accounts stay on your machine: Claudio talks to Claude Code only through the interfaces Anthropic ships for programs.',
     star: 'Star it on GitHub',
     discuss: 'Ask in Discussions',
+    askIssue: 'Ask in an issue',
   },
   footer: {
     disclaimer: 'Claudio is an independent project. It is not affiliated with Anthropic.',
@@ -163,7 +165,7 @@ export const en = {
     },
     bestPractices: {
       title: 'Best practices',
-      lead: 'What works when you run agents with Claudio, and what people ask in GitHub Discussions.',
+      lead: 'What works when you run agents with Claudio, and where to ask when something does not.',
     },
     changelog: {
       title: 'Changelog',
@@ -182,6 +184,7 @@ export const en = {
     openMenu: 'Open the menu',
     closeMenu: 'Close the menu',
     discussions: 'Discussions',
+    issues: 'Issues',
     theme: {
       label: 'Theme',
       dark: 'Dark',

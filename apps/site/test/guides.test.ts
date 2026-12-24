@@ -11,7 +11,7 @@ import { guides as en } from '../src/i18n/guides.en.ts';
 import { guides as es } from '../src/i18n/guides.es.ts';
 import { LOCALES, type Locale, localePath, REPO_URL } from '../src/i18n/index.ts';
 import { ROUTES, routePath } from '../src/shell/routes.ts';
-import { attrValues, ensureBuilt, fileOf, readOut, SITE } from './helpers.ts';
+import { attrValues, ensureBuilt, fileOf, htmlPages, readOut, SITE, visibleText } from './helpers.ts';
 
 const ROOT = join(SITE, '..', '..');
 
@@ -233,18 +233,36 @@ test('the built index lists every guide of its language', () => {
   }
 });
 
-test('the built best-practices page links to Discussions and Issues, and to every practice’s guide', () => {
+/** What this build knew of Discussions: forced on, or unknown (no token), when the test can tell */
+const discussionsBuild = () => (process.env.SITE_DISCUSSIONS === 'on' ? 'on' : process.env.GITHUB_TOKEN?.trim() ? 'read' : 'unknown');
+
+test('the built best-practices page links to the community, and to every practice’s guide', () => {
   ensureBuilt();
   for (const locale of LOCALES) {
     const file = fileOf(routePath('bestPractices', locale));
     assert.ok(file);
     const html = readOut(file);
     const hrefs = attrValues(html, 'href');
-    assert.ok(hrefs.includes(`${REPO_URL}/discussions`) && hrefs.includes(`${REPO_URL}/issues`), `${file} lacks the community links`);
+    assert.ok(hrefs.includes(`${REPO_URL}/issues`), `${file} lacks the link to Issues`);
+    if (discussionsBuild() === 'on') assert.ok(hrefs.includes(`${REPO_URL}/discussions`), `${file} lacks the link to Discussions`);
     for (const p of en.bestPractices.practices) {
       assert.ok(hrefs.includes(routePath('guide', locale, p.guideSlug)), `${file}: ${p.id} has no guide link`);
       assert.match(html, new RegExp(`<h2 id="${p.id}"`));
     }
     assert.ok(!/api\.github\.com/.test(html), `${file} would ask GitHub from the browser`);
+  }
+});
+
+test('no page links to Discussions, or says people ask there, unless the build knows it is on', (t) => {
+  if (discussionsBuild() === 'read') return t.skip('built with a token: GitHub decides');
+  ensureBuilt();
+  const on = discussionsBuild() === 'on';
+  for (const file of htmlPages()) {
+    const html = readOut(file);
+    const linked = attrValues(html, 'href').some((href) => href.startsWith(`${REPO_URL}/discussions`));
+    assert.equal(linked, on, `${file} ${on ? 'lacks' : 'has'} a link to Discussions`);
+    if (!on) assert.ok(!/GitHub Discussions/.test(visibleText(html)), `${file} speaks of GitHub Discussions`);
+    // every page has the footer, which points the reader at one of the two
+    assert.ok(attrValues(html, 'href').includes(`${REPO_URL}/${on ? 'discussions' : 'issues'}`), `${file} has no community link`);
   }
 });

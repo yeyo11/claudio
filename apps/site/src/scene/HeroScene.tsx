@@ -93,6 +93,8 @@ function Stage({ progress, still, paused, look, labels, locale, onReady }: Stage
   const pointer = useRef<Pointer>({ x: 0, y: 0 });
   const leaning = useRef<Pointer>({ x: 0, y: 0 });
   const ready = useRef(false);
+  // The scene's own clock: three's Clock is deprecated, and the scene needs only seconds and a step
+  const clock = useRef({ start: performance.now(), last: performance.now() });
   const [visible, setVisible] = useState(true);
 
   useEffect(() => () => fleet.dispose(), [fleet]);
@@ -125,8 +127,12 @@ function Stage({ progress, still, paused, look, labels, locale, onReady }: Stage
     return () => timers.forEach(clearTimeout);
   }, [still, size, invalidate, fleet]);
 
-  useFrame((state, dt) => {
-    const step = Math.min(dt, 0.05);
+  useFrame(() => {
+    const now = performance.now();
+    // after a pause (the hero off screen, a hidden tab) the first step is short, not the whole wait
+    const step = Math.min((now - clock.current.last) / 1000, 0.05);
+    clock.current.last = now;
+    const time = (now - clock.current.start) / 1000;
     const wanted = progress.current ?? 0;
     // the scroll is followed with a little weight, so a wheel's steps become one movement
     const follow = 1 - Math.exp(-step * 7);
@@ -135,7 +141,7 @@ function Stage({ progress, still, paused, look, labels, locale, onReady }: Stage
     leaning.current.x += (pointer.current.x - leaning.current.x) * lean;
     leaning.current.y += (pointer.current.y - leaning.current.y) * lean;
     const play = !paused && visible && size.width >= WIDE;
-    fleet.update(eased.current, state.clock.elapsedTime, camera, size.width, size.height, still, leaning.current, play);
+    fleet.update(eased.current, time, camera, size.width, size.height, still, leaning.current, play);
     if (!ready.current) {
       ready.current = true;
       onReady();

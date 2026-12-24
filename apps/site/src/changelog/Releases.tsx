@@ -1,17 +1,39 @@
+import { Fragment, type ReactNode } from 'react';
 import { type Locale, REPO_URL } from '@/i18n/index.ts';
 import { releaseId } from './data.ts';
 import type { Entry, GroupKey, ReleaseEntry } from './parse.ts';
 import { count, fill, longDay } from './format.ts';
 import { changelogText } from './text.ts';
 
-/** What a filter can match on: the words of the entry, its scope and its number */
-export const searchable = (entry: Entry): string => [entry.text, entry.scope, entry.pr ? `#${entry.pr}` : entry.commit].filter(Boolean).join(' ').toLowerCase();
+/** A Markdown link inside an entry's words: "(finishes [#214](https://…))" */
+const LINK = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
 
-/** An entry's text with its `code` spans set in the code font; the rest is plain text */
-function Inline({ text }: { text: string }) {
+/** An entry's words as they read, its links reduced to their text */
+export const readable = (text: string): string => text.replace(LINK, '$1');
+
+/** What a filter can match on: the words of the entry, its scope and its number */
+export const searchable = (entry: Entry): string => [readable(entry.text), entry.scope, entry.pr ? `#${entry.pr}` : entry.commit].filter(Boolean).join(' ').toLowerCase();
+
+/** An entry's text with its `code` spans set in the code font and its Markdown links as links */
+export function Inline({ text }: { text: string }) {
   return (
     <>
-      {text.split(/(`[^`]+`)/).map((part, i) => (part.startsWith('`') && part.endsWith('`') && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code> : part))}
+      {text.split(/(`[^`]+`)/).map((part, i) => {
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>;
+        const pieces: ReactNode[] = [];
+        let from = 0;
+        for (const link of part.matchAll(LINK)) {
+          pieces.push(part.slice(from, link.index));
+          pieces.push(
+            <a key={`${i}-${link.index}`} className="link" href={link[2]}>
+              {link[1]}
+            </a>,
+          );
+          from = link.index + link[0].length;
+        }
+        pieces.push(part.slice(from));
+        return <Fragment key={i}>{pieces}</Fragment>;
+      })}
     </>
   );
 }

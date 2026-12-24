@@ -1,3 +1,4 @@
+import { discussionsOn } from '@/guides/discussions.ts';
 import { dictionary, type Locale, localePath, REPO_URL } from '@/i18n/index.ts';
 import { LanguageLinks } from './LanguageLinks.tsx';
 import { type NavItem, NavLinks } from './NavLinks.tsx';
@@ -6,14 +7,15 @@ import { routeLabel, routePath, SITE_NAV, TOP_NAV } from './routes.ts';
 const MENU_ID = 'site-menu';
 
 /** The bar over every page: the logo, the sections, the language and Install, the one gradient button */
-export function TopBar({ locale, languagePaths }: { locale: Locale; languagePaths?: Record<Locale, string> }) {
+export async function TopBar({ locale, languagePaths }: { locale: Locale; languagePaths?: Record<Locale, string> }) {
   const t = dictionary(locale);
+  const discussions = await discussionsOn();
   const home = localePath(locale);
   const sections: NavItem[] = [...TOP_NAV.map((key) => ({ href: routePath(key, locale), label: routeLabel(t, key) })), { href: REPO_URL, label: t.nav.github }];
   const everything: NavItem[] = [
     ...SITE_NAV.map((key) => ({ href: routePath(key, locale), label: routeLabel(t, key) })),
     { href: REPO_URL, label: t.nav.github },
-    { href: `${REPO_URL}/discussions`, label: t.shell.discussions },
+    discussions ? { href: `${REPO_URL}/discussions`, label: t.shell.discussions } : { href: `${REPO_URL}/issues`, label: t.shell.issues },
   ];
 
   return (
@@ -38,7 +40,7 @@ export function TopBar({ locale, languagePaths }: { locale: Locale; languagePath
           </svg>
         </button>
       </div>
-      <div id={MENU_ID} className="sheet" popover="auto" aria-label={t.shell.menu}>
+      <div id={MENU_ID} className="sheet" popover="auto" role="dialog" aria-label={t.shell.menu}>
         <div className="sheet-head">
           <span>{t.shell.menu}</span>
           <button type="button" className="sheet-close" popoverTarget={MENU_ID} popoverTargetAction="hide" aria-label={t.shell.closeMenu}>

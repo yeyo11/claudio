@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { CodeBlock } from '@/content/CodeBlock.tsx';
 import { dictionary, type Locale, localePath } from '@/i18n/index.ts';
 import { JsonLd } from '@/seo/jsonld.tsx';
@@ -11,10 +12,29 @@ import { apiTag, apiTags, components, curlExample, SEARCH_INDEX_PATH, tagPath } 
 import './api.css';
 
 /** A method and a path, the way a reader finds a route: in mono, as they are typed */
-export function OpLine({ method, path }: { method: string; path: string }) {
+export function OpLine({ method, path, breaks = false }: { method: string; path: string; breaks?: boolean }) {
   return (
     <code className="api-op-line">
-      <span className="api-method">{method.toUpperCase()}</span> {path}
+      <span className="api-method">{method.toUpperCase()}</span>{' '}
+      {breaks ? (
+        // in the narrow list beside the routes a long path may wrap, and only after a slash
+        <span className="api-path">
+          {path.split('/').map((part, i) => (
+            <Fragment key={i}>
+              {i > 1 ? (
+                <>
+                  /<wbr />
+                </>
+              ) : i === 1 ? (
+                '/'
+              ) : null}
+              {part}
+            </Fragment>
+          ))}
+        </span>
+      ) : (
+        path
+      )}
     </code>
   );
 }
@@ -31,7 +51,7 @@ export function TagPage({ locale, slug }: { locale: Locale; slug: string }) {
   const named = new Set<string>();
   const routes = tag.operations.map((op) => ({ op, html: operationHtml(op, c.tag, named) }));
   const schemas = schemasHtml(named, components(), c.tag);
-  const codeLabels = { copy: t.hero.copy, copied: t.hero.copied, copyCode: c.tag.copyExample };
+  const codeLabels = { copy: t.hero.copy, copied: t.hero.copied, failed: t.hero.copyFailed, copyCode: c.tag.copyExample };
   return (
     <article className="page api-page">
       <JsonLd data={tagBreadcrumbs(locale, slug)} />
@@ -52,7 +72,7 @@ export function TagPage({ locale, slug }: { locale: Locale; slug: string }) {
               {tag.operations.map((op) => (
                 <li key={op.anchor}>
                   <a href={`#${op.anchor}`}>
-                    <OpLine method={op.method} path={op.path.replace(/^\/api/, '')} />
+                    <OpLine method={op.method} path={op.path.replace(/^\/api/, '')} breaks />
                   </a>
                 </li>
               ))}

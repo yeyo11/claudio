@@ -16,6 +16,10 @@ export const features = {
     api: 'API reference',
     openai: 'OpenAI-compatible API',
   },
+  /** What each still shows, by its name in src/features/themes.ts */
+  stills: {
+    api: 'The API reference on this site: the sections of Claudio’s REST API, each with its routes, and a search across all of them.',
+  },
   /** What each recording shows, by its id in src/media/manifest.json */
   clips: {
     people: 'The You page with Maya’s devices, the people of the shared project lumen-web, and its channel, where Lena, Tomás and Lena’s agent post and Maya replies.',
@@ -31,6 +35,8 @@ export const features = {
     schedules: 'The schedules of harbor-api with a run history open, then a new schedule written for every weekday.',
     'usage-spend': 'Tokens over the last month by project and model, then the settings for runs and spend.',
     safety: 'A guard stops a push in a chat, then the guards in Settings, then the audit log of every write.',
+    // ready for the recording scripts/site-media/scenes.mjs makes of it, which the manifest does not have yet
+    terminal: 'The terminal opened from the status bar in harbor-api, where git log --oneline and node --test are typed and run.',
     phone: 'A chat on a phone asks for permission to run a command, and it is allowed with a thumb.',
   },
   themes: {
