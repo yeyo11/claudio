@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:30:00Z
-updated_at: 2026-12-24T18:00:00Z
+updated_at: 2026-12-24T20:00:00Z
 tags:
     - plan
     - site
@@ -8,11 +8,11 @@ tags:
     - docs
     - i18n
     - design-system
-    - proposed
+    - built
 ---
 # Plan: Claudio's public website
 
-Status: **built, deployed and merged** (2026-12-24): pull request #352 is in `main`.
+Status: **built, deployed and merged** (2026-12-24): pull requests #352 and #356 are in `main`.
 The owner confirmed the design on a live preview on 2026-12-23, the [task graph](#task-graph) built
 every page, and the site answers at <https://claudio.josegarrido.dev>. What is left is in the
 [Outcome](#outcome). How the site works is [site.md](../site.md).
@@ -314,7 +314,7 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 | API reference cannot drift | Done: `api.test.ts` fails when the committed document differs from a fresh export, as it did when `main` added the telemetry settings |
 | The OpenAI-compatible limit kept | Done, with a test |
 | Changelog updates on a release with no edit | Done: read from `CHANGELOG.md` at build time; a release shows on the next deployment, which `site.yml` makes on the push that changes the file |
-| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The poster, reduced-motion and no-GPU paths were looked at. Not measured on a phone's own GPU |
+| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The fallback was measured on the deployment at 390 × 844 with the device reporting 2 GB of memory, with Save-Data on, and with WebGL2 withheld: in each the hero is flat from the first paint, with no canvas and no draw call, its poster loaded, the three lines of the story shown and no sideways scroll, where the same size with nothing withheld runs the scene. The reduced-motion path was looked at. Not measured on a phone's own GPU |
 | Readable without JavaScript | Done, tested for the home |
 | Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
 | Contrast and keyboard | Done: measured by the review in both themes |
