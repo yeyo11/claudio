@@ -12,7 +12,7 @@ export const changelog = {
     performance: 'Rendimiento',
     refactoring: 'Refactorización',
     docs: 'Documentación',
-    build: 'Compilación y empaquetado',
+    build: 'Build y empaquetado',
   },
   release: {
     breaking: 'Incompatible',

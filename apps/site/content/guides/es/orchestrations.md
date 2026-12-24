@@ -17,7 +17,7 @@ Abre **Orquestaciones** en la barra lateral y pulsa **Nueva orquestación**.
 Con **Plan automático**, un agente planificador divide tu objetivo en tareas que editas antes de
 lanzarlas. Con **Manual**, las escribes tú.
 
-1. Escribe el **Objetivo**, por ejemplo "Limitar las peticiones al login de harbor-api".
+1. Escribe el **Objetivo**, por ejemplo «Limitar las peticiones al login de harbor-api».
 2. Elige el **Directorio de trabajo** (un proyecto, o el espacio de trabajo del wrapper si lo dejas
    vacío) y, si quieres, un **Modelo**.
 3. Ajusta el **Máximo de tareas** (5 de forma predeterminada, hasta 12) y pulsa **Generar el plan**.
@@ -30,8 +30,8 @@ no se paga dos veces.
 ### Editar el plan
 
 Cada tarea tiene **Id**, **Nombre**, **Modelo**, **Prompt** y **Depende de**. **Añadir una tarea** suma
-una y **Quitar la tarea** la elimina. Debajo de la lista, una línea como "3 etapas en serie · core →
-web → docs" muestra la cadena de dependencias más larga, que marca cuánto dura la fase de tareas. Por
+una y **Quitar la tarea** la elimina. Debajo de la lista, una línea como «3 etapas en serie · core →
+web → docs» muestra la cadena de dependencias más larga, que marca cuánto dura la fase de tareas. Por
 encima de cuatro etapas, una nota neutra sugiere cómo acortarla; nunca impide lanzar. Hay más
 consejos, en inglés, en
 [Writing an orchestration graph](https://github.com/yeyo11/claudio/blob/main/docs/orchestrations.md).
@@ -61,7 +61,7 @@ Cuando todas las tareas terminan, sus ramas se fusionan en una rama de integraci
 `claudio/<nombre>-<id>`; si hay conflictos, se encarga un agente integrador. Después, **Quitar los
 worktrees** borra los directorios y conserva todas las ramas.
 
-## La verificación y el agente de arreglo
+## La verificación y el corrector
 
 **Verificar la rama de integración** viene desactivado, y solo aparece con el motor de grafo y los
 worktrees activados. Los workers pasan el typecheck y los tests unitarios; lo lento se ejecuta una sola
@@ -84,7 +84,7 @@ mirando corrección (siempre), pruebas, seguridad (**Automática**, **Siempre** 
 convenciones. Un verificador aparte revisa cada hallazgo crítico o alto, y solo bloquea uno así si queda
 confirmado o dudoso; el resto es informativo.
 
-Una revisión bloqueante pasa a un agente de arreglo y se repiten comprobaciones y revisión, hasta 2
+Una revisión bloqueante pasa al corrector y se repiten comprobaciones y revisión, hasta 2
 **Rondas de arreglo**. El **Presupuesto de la revisión (US$)** es de 5 para toda la puerta y el
 **Presupuesto por ejecución (US$)**, de 1; los revisores usan tu cuenta.
 

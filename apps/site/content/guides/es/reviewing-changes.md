@@ -18,14 +18,14 @@ cambios**:
 
 - **Un chat**: la pestaña **Cambios** del inspector.
 - **Una tarea de una orquestación**: su panel de trabajo, en la página de la orquestación.
-- **La rama de integración**: la tarjeta "Lo que cambia la rama de integración".
+- **La rama de integración**: la tarjeta «Lo que cambia la rama de integración».
 - **Una tarea del tablero**: los cambios de su rama, en la página de la tarea.
 
-Mientras el agente trabaja, la pantalla dice "se actualiza solo".
+Mientras el agente trabaja, la pantalla dice «se actualiza solo».
 
 ## Resultado y Paso a paso
 
-La pantalla tiene dos vistas, en "Qué ver".
+La pantalla tiene dos vistas, en «Qué ver».
 
 - **Resultado** es el cambio neto respecto a la base de la rama, archivo a archivo. Necesita una rama
   con la que comparar: un chat con su propio worktree (como el que arranca **Trabajar en ella** desde
@@ -39,9 +39,9 @@ no hay Resultado. Las ediciones de los subagentes de un chat no salen en Paso a 
 
 ## Elegir qué trabajo
 
-En Resultado, el menú bajo el título ("Qué trabajo") acota lo que comparas:
+En Resultado, el menú bajo el título («Qué trabajo») acota lo que comparas:
 
-- **Todo el trabajo**: todo desde la base, por defecto.
+- **Todo el trabajo**: todo desde la base. Es la opción predeterminada.
 - **Commits**: un commit de la rama.
 - **Sin commit todavía**: lo que está en disco sin commit.
 
@@ -51,7 +51,7 @@ La cabecera muestra la rama, su base, los recuentos y una huella con un segmento
 
 Cada archivo se dibuja en uno de tres modos; `m` pasa de uno a otro.
 
-- **Lectura**, por defecto: el archivo como queda. Lo nuevo lleva el carril, y lo quitado se pliega
+- **Lectura**, el modo predeterminado: el archivo como queda. Lo nuevo lleva el carril, y lo quitado se pliega
   en una pastilla como `−2`; haz clic en ella, o pulsa `o`, para abrirlo.
 - **Unificado**: el antes y el después intercalados, con los dos números de línea.
 - **Lado a lado**: el antes y el después enfrentados. Necesita unos 1.100 píxeles de ancho para el
@@ -81,10 +81,10 @@ no tiene commit y lo que Claude Code está editando ahora.
 
 ## El porqué de cada cambio
 
-- En Resultado, un archivo que editó un chat o una tarea lleva "Por qué ha cambiado este archivo": lo
+- En Resultado, un archivo que editó un chat o una tarea lleva «Por qué ha cambiado este archivo»: lo
   que escribió el agente antes del último paso que lo tocó, con **Ver los pasos**. Si no explica el
   cambio, la línea lo dice.
-- En Paso a paso, cada edición muestra "Lo que escribió Claude Code justo antes de esta edición", y
+- En Paso a paso, cada edición muestra «Lo que escribió Claude Code justo antes de esta edición», y
   **Ver en la conversación** abre el chat en ese punto. **Ver los pasos de** filtra por archivo, y
   **Ver cómo quedó** salta a ese archivo en Resultado.
 - Un paso arriesgado lleva **Riesgo alto** o **Riesgo medio** con sus motivos, como **Irreversible**

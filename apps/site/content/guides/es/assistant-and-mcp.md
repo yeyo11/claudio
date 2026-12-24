@@ -6,7 +6,7 @@ updated: 2026-12-24
 group: work
 ---
 
-El asistente de Claudio es un chat que conoce Claudio. Responde a preguntas como "¿cómo va HARBOR-12?" o "¿cuánto he gastado hoy?" leyendo el propio Claudio, y puede cambiar cosas, pero solo cuando le das permiso para cada cambio.
+El asistente de Claudio es un chat que conoce Claudio. Responde a preguntas como «¿cómo va HARBOR-12?» o «¿cuánto he gastado hoy?» leyendo el propio Claudio, y puede cambiar cosas, pero solo cuando le das permiso para cada cambio.
 
 Lo hace a través del servidor MCP propio de Claudio, que se llama `claudio`. Ese servidor también lo puedes activar en cualquier otro chat de Claude Code, de modo que un agente que trabaja en harbor-api puede consultar su tablero o lanzar una orquestación sin salir de la conversación.
 
@@ -14,8 +14,8 @@ Lo hace a través del servidor MCP propio de Claudio, que se llama `claudio`. Es
 
 1. Abre **Asistente** en la barra lateral, debajo de **Inicio**. En el móvil es la primera fila de **Más**. También lo tienes en la paleta de comandos.
 2. Escribe una pregunta en el cuadro o elige una de las cuatro sugerencias de **Para empezar**: **Estado del tablero**, **Orquestaciones**, **Flujo y equipo** o **Uso y límites**. Una sugerencia solo rellena el cuadro.
-3. Si tienes un proyecto seleccionado, el cuadro indica "Con harbor-api como contexto". Pulsa la × de al lado para preguntar por todo.
-4. Los chips de modelo y esfuerzo abren las opciones del chat. El modelo es `sonnet` salvo que lo cambies.
+3. Si tienes un proyecto seleccionado, el cuadro indica «Con harbor-api como contexto». Pulsa la × de al lado para preguntar por todo.
+4. Los chips de modelo y effort abren las opciones del chat. El modelo es `sonnet` salvo que lo cambies.
 5. Pulsa **Enviar**. La conversación se abre como un chat.
 
 El saludo lo dibuja Claudio y no cuesta nada. El chat en sí es un chat normal de Claude Code: aparece en Chats con su primera pregunta, cuenta en Uso y puedes volver a él. Bajo las sugerencias, **Recientes** muestra las últimas conversaciones, y **Ver todas** abre Chats filtrado por ellas.
@@ -24,7 +24,7 @@ El saludo lo dibuja Claudio y no cuesta nada. El chat en sí es un chat normal d
 
 Leer no necesita permiso. El asistente puede consultar tus proyectos, tableros y tareas con sus criterios e historial, hitos, orquestaciones con sus planes y plantillas, chats con su transcripción, el equipo y sus ejecuciones del flujo, el diario, los documentos, la memoria, el uso, las cuentas y las programaciones.
 
-Cada cambio es una petición de permiso en el chat que enseña la herramienta y su entrada exacta. Tú pulsas **Permitir** o **Denegar**. No existe "permitir siempre": el siguiente cambio vuelve a preguntar. Si lo deniegas, o si nadie responde, todo queda como estaba. Los cambios que puede proponer son:
+Cada cambio es una petición de permiso en el chat que enseña la herramienta y su entrada exacta. Tú pulsas **Permitir** o **Denegar**. No existe «permitir siempre»: el siguiente cambio vuelve a preguntar. Si lo deniegas, o si nadie responde, todo queda como estaba. Los cambios que puede proponer son:
 
 - crear, editar, mover y comentar tareas, y marcar sus criterios de aceptación;
 - planificar, lanzar, detener, reanudar, verificar y relanzar orquestaciones, y reintentar, saltar o mandar una pista a una de sus tareas;
@@ -51,7 +51,7 @@ La cabecera de cada proyecto tiene su propio botón **Asistente**, que abre el *
 En un chat que ya está en marcha:
 
 1. Abre el menú **+** del cuadro de mensaje.
-2. Busca la fila **Claudio** ("Edita proyectos, tareas, chats y orquestaciones") y actívala.
+2. Busca la fila **Claudio** («Edita proyectos, tareas, chats y orquestaciones») y actívala.
 
 Al iniciar un chat nuevo, reanudarlo o hacerle un fork, la misma opción es el interruptor **Servidor de Claudio** de sus opciones. La elección se mantiene en los procesos siguientes del chat.
 

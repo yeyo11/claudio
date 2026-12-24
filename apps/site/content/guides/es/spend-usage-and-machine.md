@@ -51,7 +51,7 @@ Recibes un aviso al 75 % del tope y otro al alcanzarlo. La variable de entorno `
 
 ## Qué admite la máquina
 
-Claudio arranca un proceso de Claude Code por chat, y cada uno puede lanzar compilaciones, tests o navegadores. Antes de empezar un chat, Claudio lee la memoria de la máquina y lo rechaza si:
+Claudio arranca un proceso de Claude Code por chat, y cada uno puede lanzar builds, tests o navegadores. Antes de empezar un chat, Claudio lee la memoria de la máquina y lo rechaza si:
 
 - la memoria disponible baja de 2048 MB (`CLAUDIO_ADMIT_MEMORY_FLOOR_MB`), o
 - la presión de memoria llega al 20 % o más (`CLAUDIO_ADMIT_MEMORY_PRESSURE`).

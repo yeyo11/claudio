@@ -49,23 +49,23 @@ export const installCopy: InstallCopy = {
     script: {
       title: 'El script de una línea',
       intro:
-        'Descarga la última versión y elige el formato que le va a tu sistema: el AppImage en `~/.local`, donde no pide contraseña, o el `.deb` a través del repositorio apt firmado en los Debian y Ubuntu que restringen el sandbox del AppImage, como Ubuntu 24.04 y posteriores. Si el sistema ya tiene el paquete, ejecutarlo otra vez lo actualiza en vez de instalar una segunda copia. El AppImage se comprueba contra el manifiesto firmado de la versión antes de instalarse.',
+        'Descarga la última versión y elige el formato que le va a tu sistema: la AppImage en `~/.local`, donde no pide contraseña, o el `.deb` a través del repositorio apt firmado en los Debian y Ubuntu que restringen el sandbox de la AppImage, como Ubuntu 24.04 y posteriores. Si el sistema ya tiene el paquete, ejecutarlo otra vez lo actualiza en vez de instalar una segunda copia. La AppImage se comprueba contra el manifiesto firmado de la versión antes de instalarse.',
       captions: {
         main: 'Instalar la última versión.',
         version: 'Una versión distinta de la última, por su etiqueta; sustituye `vX.Y.Z`. Las opciones del script van después de `bash -s --`.',
-        appimage: 'El AppImage, esté donde esté.',
+        appimage: 'La AppImage, esté donde esté.',
         deb: 'El `.deb` a través del repositorio apt, esté donde esté.',
       },
       runs: 'Nada. La app arranca cuando la abres, y deja una entrada en el menú y un comando `claudio`.',
       open: 'Desde el menú de aplicaciones, o ejecutando `claudio`. La ventana arranca su propio servidor, que escucha solo en esta máquina.',
       update:
-        'Ajustes → General → Actualizaciones, o Help → Check for updates… en la app. La mayoría de las versiones actualizan Claudio sin contraseña y sin reemplazar la app. En el `.deb`, apt actualiza la app.',
-      remove: 'El mismo script con `--uninstall` quita el AppImage, su entrada de menú y su enlace, y el paquete si se instaló el `.deb`. Tus datos en `~/.config/Claudio` y `~/Claudio` se quedan.',
+        'Desde Ajustes → General → Actualizaciones, o desde el menú «Help → Check for updates…» de la app, que muestra sus menús en inglés. La mayoría de las versiones actualizan Claudio sin contraseña y sin reemplazar la app. En el `.deb`, apt actualiza la app.',
+      remove: 'El mismo script con `--uninstall` quita la AppImage, su entrada de menú y su enlace, y el paquete si se instaló el `.deb`. Tus datos en `~/.config/Claudio` y `~/Claudio` se quedan.',
     },
     appimage: {
-      title: 'El AppImage a mano',
+      title: 'La AppImage a mano',
       intro:
-        'Cada versión lleva un `Claudio-<version>-x86_64.AppImage` en su página de releases de GitHub. Se monta solo con FUSE, que necesita `/dev/fuse` y `fusermount3`, presentes en los escritorios actuales; sin FUSE, ejecútalo con `--appimage-extract-and-run`. Ubuntu 24.04 y posteriores restringen los espacios de nombres de usuario sin privilegios, y el sandbox de Chromium no puede arrancar dentro de un AppImage en una carpeta de usuario: usa el `.deb`. Claudio nunca arranca sin el sandbox.',
+        'Cada versión lleva un `Claudio-<version>-x86_64.AppImage` en su página de releases de GitHub. Se monta solo con FUSE, que necesita `/dev/fuse` y `fusermount3`, presentes en los escritorios actuales; sin FUSE, ejecútalo con `--appimage-extract-and-run`. Ubuntu 24.04 y posteriores restringen los espacios de nombres de usuario sin privilegios, y el sandbox de Chromium no puede arrancar dentro de una AppImage en una carpeta de usuario: usa el `.deb`. Claudio nunca arranca sin el sandbox.',
       captions: { main: 'Haz el archivo ejecutable y lánzalo.' },
       runs: 'Nada: el archivo es la app.',
       open: 'Vuelve a ejecutar el archivo, o apunta un lanzador a él.',
@@ -76,7 +76,7 @@ export const installCopy: InstallCopy = {
     deb: {
       title: 'El .deb a mano',
       intro:
-        'Para Debian y Ubuntu en amd64. Se instala en `/opt/Claudio`, enlaza `/usr/bin/claudio` y añade una entrada de lanzador. El paquete también registra una vez el repositorio apt de Claudio, y desde entonces apt mantiene la app al día; define `CLAUDIO_APT_REPO=off` en `/etc/default/claudio`, o en el entorno de la instalación, para evitarlo. Puede que apt termine con un aviso de que la descarga se hizo «unsandboxed as root»: es inofensivo, y instalar desde `/tmp` lo evita.',
+        'Para Debian y Ubuntu en amd64. Se instala en `/opt/Claudio`, crea el enlace `/usr/bin/claudio` y añade una entrada de lanzador. El paquete también registra una vez el repositorio apt de Claudio, y desde entonces apt mantiene la app al día; define `CLAUDIO_APT_REPO=off` en `/etc/default/claudio`, o en el entorno de la instalación, para evitarlo. Puede que apt termine con un aviso de que la descarga se hizo «unsandboxed as root»: es inofensivo, y instalar desde `/tmp` lo evita.',
       captions: { main: 'Instala el `.deb` que has descargado de la versión.' },
       runs: 'Nada: el paquete instala la app y un lanzador.',
       open: 'Desde el menú de aplicaciones, o ejecutando `claudio`.',
@@ -141,7 +141,7 @@ export const installCopy: InstallCopy = {
       intro:
         'El chart de `deploy/helm/claudio` es un Deployment con una réplica, un Service y un PersistentVolumeClaim para los datos, la configuración de la cuenta y el workspace. No lo escales: la base SQLite la comparten la API y los procesos del CLI que arranca. No hay plantilla de Ingress. Trae la tuya y pon el nombre de host que dé al pod en `CLAUDIO_ALLOWED_HOSTS` mediante el `env` del chart.',
       captions: { main: 'Desde un clon del repositorio: crea la clave que sella las credenciales, instala el chart y lee el token de propietario del log.' },
-      runs: 'Un pod y su Service, en el puerto 8797. `auth.mode` vale `auto` por defecto, así que el primer arranque crea el token de propietario.',
+      runs: 'Un pod y su Service, en el puerto 8797. `auth.mode` vale `auto` de forma predeterminada, así que el primer arranque crea el token de propietario.',
       open: 'Redirige el Service a tu máquina y abre `http://localhost:8797`.',
       update: 'Sube `image.tag` a una versión, no a `latest`, y ejecuta `helm upgrade`. El claim lo conserva todo.',
       remove: '`helm uninstall` quita la release y conserva el claim, así que la configuración de la cuenta y las transcripciones se quedan hasta que lo borres.',

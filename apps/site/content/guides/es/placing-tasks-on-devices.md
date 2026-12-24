@@ -15,7 +15,7 @@ Viene desactivado y solo mueve tareas entre dispositivos de la misma persona. Lo
 - Dos o más [dispositivos vinculados](/es/guides/people-and-devices/#vincular-otro-dispositivo-con-el-codigo-de-seis-cifras), encendidos y con versiones compatibles.
 - El mismo repositorio añadido como proyecto en cada dispositivo, con un remoto `origin`. La rama viaja por `origin`; un proyecto cuyo remoto se llama de otra forma no se reparte.
 - El motor **Grafo** con **Dar a cada tarea su propio worktree de git y su rama** activado. Los grafos **Workflow**, los grafos sin worktrees y las tareas con su propio directorio de trabajo se ejecutan siempre aquí.
-- **El dispositivo que recibe tiene que aceptar tareas.** Cada dispositivo tiene un único ajuste de reparto, desactivado por defecto, que decide a la vez si reparte tareas y si las acepta. Todavía no hay interruptor en la aplicación: en el dispositivo que debe aceptarlas, envía `PUT /api/me/placement` con `{ "enabled": true }` a su propia API, con tu sesión (lo tienes en la [referencia de la API](/es/api/)). Otro dispositivo no puede cambiarlo por ti, y un chat tampoco.
+- **El dispositivo que recibe tiene que aceptar tareas.** Cada dispositivo tiene un único ajuste de reparto, desactivado de forma predeterminada, que decide a la vez si reparte tareas y si las acepta. Todavía no hay interruptor en la aplicación: en el dispositivo que debe aceptarlas, envía `PUT /api/me/placement` con `{ "enabled": true }` a su propia API, con tu sesión (lo tienes en la [referencia de la API](/es/api/)). Otro dispositivo no puede cambiarlo por ti, y un chat tampoco.
 
 ## Elegir dónde se ejecutan las tareas de un grafo
 
@@ -33,19 +33,19 @@ Un proyecto cuyo `origin` puede leer cualquiera sin iniciar sesión nunca se rep
 
 ## Fijar una tarea en un dispositivo
 
-En el editor de la tarea, **Ejecutar en** ofrece **Automático**, **Este dispositivo** y cada uno de tus dispositivos; uno apagado aparece con "apagado" y no se puede elegir. Fijar es una condición: si ese dispositivo no puede con la tarea, la tarea falla y dice por qué, y nunca se va a otro. Un dispositivo lleno acepta la tarea fijada, que espera allí una plaza libre.
+En el editor de la tarea, **Ejecutar en** ofrece **Automático**, **Este dispositivo** y cada uno de tus dispositivos; uno apagado aparece con «apagado» y no se puede elegir. Fijar es una condición: si ese dispositivo no puede con la tarea, la tarea falla y dice por qué, y nunca se va a otro. Un dispositivo lleno acepta la tarea fijada, que espera allí una plaza libre.
 
 Fijar necesita el reparto activo para ese grafo: el ajuste de este dispositivo activado, o **En mis dispositivos** elegido al lanzar. Con **Solo aquí** y el ajuste desactivado, la tarea fijada falla diciendo que el reparto está desactivado.
 
 ## Seguir una tarea en otro dispositivo
 
-Una tarea que se ha ido muestra la marca del dispositivo en su fila y en su nodo, con "Se ejecuta en" o, si está fijada, "Fijada en" y un candado. En el cuerpo de la tarea, el desplegable **Por qué** seguido del nombre del dispositivo dice en qué punto está ("En marcha en …", "Terminada en …; trayendo aquí su resultado.") y cómo le fue a cada dispositivo: "Elegido", "menos hueco", "sin clon del repositorio", "sin hueco libre", "apagado", "no acepta tareas".
+Una tarea que se ha ido muestra la marca del dispositivo en su fila y en su nodo, con «Se ejecuta en» o, si está fijada, «Fijada en» y un candado. En el cuerpo de la tarea, el desplegable **Por qué** seguido del nombre del dispositivo dice en qué punto está («En marcha en …», «Terminada en …; trayendo aquí su resultado.») y cómo le fue a cada dispositivo: «Elegido», «menos hueco», «sin clon del repositorio», «sin hueco libre», «apagado», «no acepta tareas».
 
-El chat de la tarea corre en el otro dispositivo. Ábrelo con el selector de dispositivos: allí la orquestación sale en la lista normal con "desde" y el nombre de este. El coste de la tarea cuenta en el total del grafo aquí y en el gasto del dispositivo que la ejecutó. Si detienes el grafo aquí, la tarea se detiene allí.
+El chat de la tarea corre en el otro dispositivo. Ábrelo con el selector de dispositivos: allí la orquestación sale en la lista normal con «desde» y el nombre de este. El coste de la tarea cuenta en el total del grafo aquí y en el gasto del dispositivo que la ejecutó. Si detienes el grafo aquí, la tarea se detiene allí.
 
 ## Cuando un dispositivo se apaga
 
-Si el dispositivo se apaga, se revoca o deja de responder a mitad de tarea, la tarea queda interrumpida: "Interrumpida · … se apagó a mitad de la tarea." Claudio nunca la relanza por su cuenta, porque el dispositivo puede volver con el trabajo hecho, y las tareas que dependen de ella esperan. **Reintentar aquí** la ejecuta en este dispositivo, en su worktree, desde el mismo punto de partida.
+Si el dispositivo se apaga, se revoca o deja de responder a mitad de tarea, la tarea queda interrumpida: «Interrumpida · … se apagó a mitad de la tarea.» Claudio nunca la relanza por su cuenta, porque el dispositivo puede volver con el trabajo hecho, y las tareas que dependen de ella esperan. **Reintentar aquí** la ejecuta en este dispositivo, en su worktree, desde el mismo punto de partida.
 
 Una tarea que falla del todo en el otro dispositivo falla también aquí, con el nombre del dispositivo en el motivo. Al reintentarla se vuelve a repartir.
 

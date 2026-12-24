@@ -23,7 +23,7 @@ Necesitas Claude Code y una cuenta de Claude.
 
 La app de escritorio arranca los chats nuevos en el modo **Aceptar ediciones**: las ediciones se
 aplican y lo demás que necesite permiso te lo pregunta. La imagen de Docker los
-arranca en **Sin comprobar permisos**, porque el contenedor hace de frontera. El valor por defecto
+arranca en **Sin comprobar permisos**, porque el contenedor hace de frontera. El valor predeterminado
 está en Ajustes → Ejecuciones y gasto → Ejecuciones → **Modo de permisos predeterminado**.
 
 ## El asistente de configuración
@@ -31,14 +31,14 @@ está en Ajustes → Ejecuciones y gasto → Ejecuciones → **Modo de permisos 
 Al arrancar por primera vez, Claudio muestra un asistente en lugar de la app. Cada paso tiene
 **Omitir**, y la cabecera tiene **Omitir la configuración**.
 
-1. **Acceso** ("Quién puede abrir Claudio"): **Ninguno** o **Token**. Con Ninguno, cualquiera que
+1. **Acceso** («Quién puede abrir Claudio»): **Ninguno** o **Token**. Con Ninguno, cualquiera que
    llegue al puerto puede usar Claudio: vale en tu ordenador, no en una red.
-2. **Agentes** ("Inicia sesión en tus agentes"): Claude Code con su estado. Si no tiene la sesión
+2. **Agentes** («Inicia sesión en tus agentes»): Claude Code con su estado. Si no tiene la sesión
    iniciada, pulsa **Iniciar sesión** y elige **Cuenta de Claude** (abres el enlace, apruebas y pegas
    el código que te enseña la página) o **Clave de API**. Una clave de API se cobra a su cuenta de la
    API, no a tu suscripción.
 3. **Código y tareas**: GitHub, GitLab y YouTrack, todo opcional.
-4. **Listo** ("Claudio está listo"): un resumen de lo que has configurado. Pulsa **Empezar a usar
+4. **Listo** («Claudio está listo»): un resumen de lo que has configurado. Pulsa **Empezar a usar
    Claudio**.
 
 Terminado u omitido, el asistente no vuelve. Lo que configura sigue en Ajustes →
@@ -53,7 +53,7 @@ solo chat.
 Si aún no tienes ninguno, Inicio dice **Aún no hay ningún proyecto**; pulsa **Importar tu primer
 proyecto**.
 
-1. En Proyectos, bajo "Empieza por los repositorios en los que ya trabajas", salen los repositorios
+1. En Proyectos, bajo «Empieza por los repositorios en los que ya trabajas», salen los repositorios
    donde más ha trabajado Claude Code. Pulsa **Importar** junto a uno, o **Nuevo proyecto**.
 2. En el asistente del proyecto, elige **Local** y un **Directorio**, o una **URL de git** que se
    clona en el espacio de trabajo. Un directorio local vacío crea una carpeta nueva allí.
@@ -74,11 +74,11 @@ trabajo**. Si lo dejas vacío, el chat se ejecuta en la carpeta de trabajo del p
    archivos para adjuntarlos, y empieza con `/` para elegir un slash command o una skill.
 3. La línea bajo el cuadro indica la carpeta del chat. Los chips de al lado (carpeta, modelo, modo
    de permisos) abren las opciones: **Directorio de trabajo**, **Modelo**, **Effort**, **Modo de permisos**, **Cuenta** (si tienes más de una), **Añadir al
-   system prompt** y las herramientas. Si no tocas nada, valen los de por defecto.
+   system prompt** y las herramientas. Si no tocas nada, valen los predeterminados.
 4. Pulsa **Empezar**, o `Ctrl/⌘ Enter`. En esta página, Enter a secas hace un salto de línea.
 
-Ojo con un interruptor de las opciones: "Responder desde el panel a las peticiones de permiso,
-preguntas y planes". Viene activado; desactivado, se deniega todo lo que te preguntaría.
+Ojo con un interruptor de las opciones: «Responder desde el panel a las peticiones de permiso,
+preguntas y planes». Viene activado; desactivado, se deniega todo lo que te preguntaría.
 
 ## Qué vas a ver
 
@@ -102,7 +102,7 @@ El chat sale en **En directo**, en la barra lateral, mientras trabaja, y luego e
 
 ## Si algo no aparece
 
-- **"No se ha encontrado ningún agente"** en Inicio: Claudio busca Claude Code en tu `PATH`.
+- **«No se ha encontrado ningún agente»** en Inicio: Claudio busca Claude Code en tu `PATH`.
   Instálalo y Claudio lo detecta solo.
 - **Claude Code no tiene la sesión iniciada**: iníciala desde Ajustes → Claude Code.
 - **No sale la lista al escribir `/`**: sale del último chat arrancado en esa carpeta, así que una

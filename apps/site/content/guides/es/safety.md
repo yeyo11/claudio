@@ -23,11 +23,11 @@ Las guardas son reglas fijas que revisan cada llamada a una herramienta antes de
 
 Dónde actúan:
 
-- **Activadas de forma predeterminada** en workers, arreglos, integración y etapas del flujo: el interruptor **Workers de orquestación y flujo**.
+- **Activadas de forma predeterminada** en workers, correctores, integración y etapas del flujo: el interruptor **Workers de orquestación y flujo**.
 - **A elección** en tus chats, por proyecto: pestaña **Ajustes** del proyecto, **Guardas en los chats de este proyecto**.
 - **Por orquestación**, la fila **Guardas** del formulario de lanzamiento las desactiva, todas o regla a regla, en ese grafo.
 
-La sección **Guardas** tiene además **Solo observar** (registra sin bloquear, ante un falso positivo), **Archivos protegidos**, **Probar un comando** (consulta a la guarda sin ejecutar nada) y **Bloqueos recientes**. Un cambio vale desde el siguiente proceso que arranque Claudio. Un chat con guardas lleva la etiqueta **Guardas**, y un bloqueo sale en su transcripción como "Guardia: bloqueado".
+La sección **Guardas** tiene además **Solo observar** (registra sin bloquear, ante un falso positivo), **Archivos protegidos**, **Probar un comando** (consulta a la guarda sin ejecutar nada) y **Bloqueos recientes**. Un cambio vale desde el siguiente proceso que arranque Claudio. Un chat con guardas lleva la etiqueta **Guardas**, y un bloqueo sale en su transcripción como «Guardia: bloqueado».
 
 Las guardas frenan errores, no son un sandbox. El aislamiento real lo dan el contenedor, la cuenta de usuario y el worktree.
 

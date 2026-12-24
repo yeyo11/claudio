@@ -29,7 +29,7 @@ La biblioteca pública no se puede quitar. Si quitas otra, lo que aplicaste desd
 La página de un arnés enseña, por este orden:
 
 - **Qué ejecuta y qué toca**: hooks, scripts, flujos de CI, dependencias y ajustes de herramientas, sacados de su `permissions.json`.
-- **Calidad medida**: las mismas tareas con el arnés y sin él. Si la diferencia cae dentro del ruido, verás "Sin diferencia medible".
+- **Calidad medida**: las mismas tareas con el arnés y sin él. Si la diferencia cae dentro del ruido, verás «Sin diferencia medible».
 - **Qué trae** (sus **Checks**, **Parámetros** y **Starter**) o su **README**.
 - El comando para aplicarlo fuera de Claudio, con **Copiar el comando**, y sus **Versiones**.
 

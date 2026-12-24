@@ -45,7 +45,7 @@ Abre **Tareas** en la barra lateral, o la pestaña **Tablero** de un proyecto. L
 
 Una columna puede tener un límite, que se fija en la pestaña **Ajustes** del proyecto, en **Límites del
 tablero**. Pasarse no está prohibido: el movimiento se hace y la columna avisa en color de aviso con
-"Sobre el límite: 4 de 3". Las épicas nunca cuentan para el límite. **Hecho** enseña sus tarjetas más
+«Sobre el límite: 4 de 3». Las épicas nunca cuentan para el límite. **Hecho** enseña sus tarjetas más
 recientes y termina en **Mostrar N más**.
 
 Para mover una tarjeta, arrástrala. Con el teclado, Espacio la coge, las flechas la llevan, Espacio la

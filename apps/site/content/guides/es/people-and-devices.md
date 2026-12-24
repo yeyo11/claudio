@@ -31,17 +31,17 @@ Claudio no guarda copia de `claudio-recovery.json`. Si pierdes todos tus disposi
 5. **Siguiente** muestra qué se lleva el dispositivo nuevo: **Plugins y servidores MCP** y **Ajustes de Claude Code y de Claudio**, los dos activados. Los **Secretos** se activan uno a uno, más tarde, en el dispositivo nuevo.
 6. Pulsa **Aprobar** y luego **Vincular** en **Confirmar con tu clave personal**. Sin confirmar, la firma caduca a los 90 segundos sin cambiar nada.
 
-El "⋯" de cada dispositivo tiene **Cambiar el nombre** y **Revocar**. Revocar es definitivo: esa máquina, si vuelve, entra como dispositivo nuevo.
+El «⋯» de cada dispositivo tiene **Cambiar el nombre** y **Revocar**. Revocar es definitivo: esa máquina, si vuelve, entra como dispositivo nuevo.
 
 ## Tus dispositivos como uno solo
 
 - **El selector de dispositivos**, la primera miga de la barra superior, lista todos tus dispositivos con su estado. Al elegir uno, se cargan sus páginas; la barra de estado ofrece **Volver a** este.
-- **Chats** y **Orquestaciones** tienen **Este dispositivo · Todos mis dispositivos**. Con **Guardar aquí los chats de mis otros dispositivos** activado (lo está por defecto en un sobremesa o un portátil), el chat de un dispositivo apagado se abre como copia de solo lectura, y **Continuar aquí** lo sigue como chat nuevo.
+- **Chats** y **Orquestaciones** tienen **Este dispositivo · Todos mis dispositivos**. Con **Guardar aquí los chats de mis otros dispositivos** activado (lo está de forma predeterminada en un sobremesa o un portátil), el chat de un dispositivo apagado se abre como copia de solo lectura, y **Continuar aquí** lo sigue como chat nuevo.
 - **La campana** reúne las peticiones de permiso bajo **En tus otros dispositivos**, con **Permitir** y **Denegar**.
 - **Actualizar todos mis dispositivos** dice qué hará cada uno antes de empezar. **Mantener mis dispositivos al día** lo lanza cada hora; viene desactivado y nunca instala una versión anterior.
 - **Lo que te sigue a** este dispositivo lista tus plugins, definiciones MCP, archivos de usuario y ajustes. Los inicios de sesión de las cuentas de Claude nunca viajan.
 
-> Para llegar a otro dispositivo, este Claudio necesita autenticación. Con **Modo de autenticación** en **Ninguno** (Ajustes → **Acceso y seguridad**), sus páginas, las listas, la campana y las copias se rechazan: "este Claudio no pide inicio de sesión: protégelo con un token".
+> Para llegar a otro dispositivo, este Claudio necesita autenticación. Con **Modo de autenticación** en **Ninguno** (Ajustes → **Acceso y seguridad**), sus páginas, las listas, la campana y las copias se rechazan: «este Claudio no pide inicio de sesión: protégelo con un token».
 
 ## Compartir un proyecto con otras personas
 

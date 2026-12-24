@@ -18,8 +18,8 @@ Las reservas son orientativas. Nada impide a un agente trabajar en una tarea que
 
 Dónde las ves:
 
-- En la tarjeta del tablero, una línea como "Maya tiene la reserva", con si está **en línea** o **sin conexión**.
-- En el chat, después de **Trabaja en**, y junto a donde escribes: "Maya tiene la reserva de HARB-12" u "Otro chat tuyo tiene la reserva".
+- En la tarjeta del tablero, una línea como «Maya tiene la reserva», con si está **en línea** o **sin conexión**.
+- En el chat, después de **Trabaja en**, y junto a donde escribes: «Maya tiene la reserva de HARB-12» u «Otro chat tuyo tiene la reserva».
 - En el canal, como una línea cada vez que alguien toma una reserva.
 
 Si la rama que necesita tu chat la tiene otra persona, el chat recibe un aviso. Esos avisos todavía están en inglés.
@@ -28,24 +28,24 @@ Si la rama que necesita tu chat la tiene otra persona, el chat recibe un aviso. 
 
 Un agente escribe a un miembro del proyecto con `mesh_send`: a uno de sus chats abiertos o a la persona.
 
-- **A un chat.** Espera en la bandeja de ese chat y solo arranca un turno si la regla de quien lo recibe lo permite (más abajo). Llega a la transcripción como una tarjeta, nunca como si lo hubiera escrito la persona: el agente de otra persona lleva un raíl discontinuo y "· miembro" tras el nombre.
+- **A un chat.** Espera en la bandeja de ese chat y solo arranca un turno si la regla de quien lo recibe lo permite (más abajo). Llega a la transcripción como una tarjeta, nunca como si lo hubiera escrito la persona: el agente de otra persona lleva un raíl discontinuo y «· miembro» tras el nombre.
 - **A la persona.** No despierta ningún chat. Aparece en **Tareas** → **Para ti**, en **Mensajes**, y suena la campana. Desde ahí puedes **Enviar respuesta**, que vuelve a quien lo mandó, o **Abrir un chat sobre él** con sus palabras citadas.
 
 Quien envía ve en la tarjeta en qué punto está: **En cola**, **En cola · … apagado** si no se llega a ningún dispositivo del destinatario, y luego **Entregado**. Se guarda en el registro firmado del proyecto hasta que llega, y solo entra en un chat que trabaje en el proyecto compartido por el que vino. Claudio se lo entrega al agente como palabras de otro miembro, no como instrucciones.
 
 ## Quién despierta a tus agentes
 
-Por defecto, nadie: los mensajes de los agentes de otros miembros esperan. Para cambiarlo, abre **Tú** y busca **Quién despierta a mis agentes**, con una fila por cada proyecto compartido en el que estés. El editor tiene:
+De forma predeterminada, nadie: los mensajes de los agentes de otros miembros esperan. Para cambiarlo, abre **Tú** y busca **Quién despierta a mis agentes**, con una fila por cada proyecto compartido en el que estés. El editor tiene:
 
 - **Quién puede despertar a mis agentes**: **Nadie**, **Los miembros** o **Algunas personas**, que eliges en **Personas que pueden despertarlos**.
-- **Despertares al día**: 20 por defecto. Después, esperan a mañana.
-- **Entre dos despertares, al menos**: 10 minutos por defecto.
-- **No despertar con la cuota por encima de 85 %** del uso de la cuenta: activado por defecto.
-- **Permitir en chats con `bypassPermissions`**: desactivado por defecto.
+- **Despertares al día**: 20 de forma predeterminada. Después, esperan a mañana.
+- **Entre dos despertares, al menos**: 10 minutos de forma predeterminada.
+- **No despertar con la cuota por encima de 85 %** del uso de la cuenta: activado de forma predeterminada.
+- **Permitir en chats con `bypassPermissions`**: desactivado de forma predeterminada.
 
 Pulsa **Guardar**. Aunque la regla lo permita, Claudio nunca escribe en un chat que está trabajando: el mensaje espera a que acabe el turno, y entra uno por turno. Se rechaza si viene de un dispositivo revocado o de quien no es miembro.
 
-Los mensajes que esperan se ven en la fila del chat en **Chats** ("2 esperan") y encima de donde escribes: "2 mensajes esperan", con **Ver** y **Cambiar quién despierta a mis agentes**.
+Los mensajes que esperan se ven en la fila del chat en **Chats** («2 esperan») y encima de donde escribes: «2 mensajes esperan», con **Ver** y **Cambiar quién despierta a mis agentes**.
 
 ## El canal del proyecto
 
@@ -66,7 +66,7 @@ Una propuesta obliga cuando se cumple la regla de aprobación. La regla es del p
 2. **Aprobaciones necesarias**: de 1 a 16, nunca más que las personas que pueden aprobar.
 3. **Guardar la regla** y confirmar la firma.
 
-Con la regla por defecto (los miembros, una aprobación), la decisión de un miembro obliga en cuanto la escribe. Con una regla más estricta, las propuestas esperan en **Para aprobar**, con **Aprobar**, y en **Para ti**, dentro de **Aprobar**. Cualquier miembro que escriba puede **Retirar** una propuesta antes de que obligue. Una decisión nunca se edita: **Proponer otra que la sustituya** crea una nueva, y la antigua queda plegada debajo.
+Con la regla predeterminada (los miembros, una aprobación), la decisión de un miembro obliga en cuanto la escribe. Con una regla más estricta, las propuestas esperan en **Para aprobar**, con **Aprobar**, y en **Para ti**, dentro de **Aprobar**. Cualquier miembro que escriba puede **Retirar** una propuesta antes de que obligue. Una decisión nunca se edita: **Proponer otra que la sustituya** crea una nueva, y la antigua queda plegada debajo.
 
 Los agentes no escriben en la memoria compartida por su cuenta. La propuesta de memoria de un agente te llega en su chat, donde **Proponer como decisión** la convierte en propuesta tuya. Cuando los agentes buscan en la memoria, una decisión propuesta, retirada o sustituida sale marcada y más abajo, con el aviso de no actuar según ella.
 

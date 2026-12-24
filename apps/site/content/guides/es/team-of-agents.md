@@ -28,7 +28,7 @@ Abre la pestaña **Equipo** del proyecto. Un equipo vacío te da tres opciones:
 Cada miembro es un archivo de agente en `.claude/agents/` más su rol, su modelo, su
 **Responsabilidad**, las rutas de **Puede escribir en** y sus **Comandos de shell**. El archivo
 es tuyo: Claudio solo escribe uno donde no lo hay, y nunca sobrescribe uno que hayas editado (el
-miembro lo indica con "archivo editado"). **Más roles** añade los opcionales de la plantilla, como el
+miembro lo indica con «archivo editado»). **Más roles** añade los opcionales de la plantilla, como el
 Cazador de fallos silenciosos.
 
 Con el equipo de la plantilla, cada columna recibe su rol y el flujo queda desactivado.
@@ -68,7 +68,7 @@ Automático:
 - arrancar al rol de cada columna, hasta el límite de ejecuciones a la vez;
 - los movimientos de la tabla;
 - devolver una tarjeta: si QA encuentra un criterio sin cumplir, la tarjeta vuelve a **En curso** con
-  su comentario y se reanuda el mismo chat del Desarrollador. La tarjeta muestra "rebote 1 de 3".
+  su comentario y se reanuda el mismo chat del Desarrollador. La tarjeta muestra «rebote 1 de 3».
 
 Te toca a ti:
 
@@ -105,7 +105,7 @@ memoria del CLI o el diario del proyecto, y la propuesta espera en **Propuestas*
 **Memoria**, hasta que la apruebas, la editas o la descartas. El diario recoge las tareas que llegan a
 Hecho y las decisiones que añades, y cada ejecución recibe sus entradas más recientes.
 
-Las lecciones salen de tus correcciones ("no, usa pnpm"). Buscarlas viene desactivado: activa el punto
+Las lecciones salen de tus correcciones («no, usa pnpm»). Buscarlas viene desactivado: activa el punto
 de decisión **Buscar lecciones en tus correcciones** en Ajustes → **Decisiones** → **Puntos de
 decisión**, o usa **Buscar lecciones** en el menú de un chat. Cada lección espera en la pestaña
 Memoria y, cuando la apruebas, las ejecuciones del proyecto la reciben.

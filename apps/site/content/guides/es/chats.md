@@ -15,40 +15,40 @@ marcha** de Inicio.
 ## Seguir el trabajo por pasos
 
 La transcripción agrupa las llamadas a herramientas del agente en pasos sobre una línea de tiempo.
-Mientras un paso está en curso dice qué hace ("Leyendo `CHANGELOG.md`"), y al acabar, qué ha hecho
-("Ha leído 9 archivos · 1 min 40 s"). Solo se mueve el paso vivo; un fallo se queda en rojo. Abre un
+Mientras un paso está en curso dice qué hace («Leyendo `CHANGELOG.md`»), y al acabar, qué ha hecho
+(«Ha leído 9 archivos · 1 min 40 s»). Solo se mueve el paso vivo; un fallo se queda en rojo. Abre un
 paso para ver sus llamadas: un `Edit` muestra su diff, un `Read` el archivo numerado y un `Bash` el
 comando y su salida.
 
-- Un turno terminado se pliega en una sola línea, del estilo "Ha cambiado 3 archivos · 7 pasos,
-  7 min". Haz clic para abrirlo otra vez. La respuesta del agente nunca se pliega.
+- Un turno terminado se pliega en una sola línea, del estilo «Ha cambiado 3 archivos · 7 pasos,
+  7 min». Haz clic para abrirlo otra vez. La respuesta del agente nunca se pliega.
 - Una barra encima del cuadro lista los subagentes, comandos en segundo plano y workflows que están
   en marcha; cada fila abre su panel.
 - La pestaña **Actividad** del inspector lista los comandos del turno.
 
 Para ver una fila por llamada, cambia Ajustes → General → Apariencia → **Trabajo del
-agente** a **Lista**. **Pasos** es el valor por defecto, y la elección se guarda en cada navegador.
+agente** a **Lista**. **Pasos** es el valor predeterminado, y la elección se guarda en cada navegador.
 
 ## Responder a una petición de permiso
 
-Cuando una llamada necesita tu permiso, su paso dice "Esperando tu permiso" y la petición aparece
+Cuando una llamada necesita tu permiso, su paso dice «Esperando tu permiso» y la petición aparece
 bajo la transcripción, con el comando o la ruta exactos que quiere usar:
 
 - **Permitir** deja pasar esa llamada.
 - **Permitir y …** aparece cuando el CLI propone algo que recordar junto al permiso, y lo nombra:
-  "permitir siempre" una regla, "cambiar a" un modo de permisos o permitir un directorio.
-- **Denegar** la rechaza. Antes, escribe el motivo en "¿Por qué no? (se envía al modelo al
-  denegar)": el modelo lo lee y puede buscar otro camino.
+  «permitir siempre» una regla, «cambiar a» un modo de permisos o permitir un directorio.
+- **Denegar** la rechaza. Antes, escribe el motivo en «¿Por qué no? (se envía al modelo al
+  denegar)»: el modelo lo lee y puede buscar otro camino.
 
 Una petición que nadie responde se deniega a los diez minutos. Un permiso sencillo también se
 responde con **Permitir** o **Denegar** desde el panel de notificaciones, sin abrir el chat.
 
 ## Responder a una pregunta
 
-Cuando el agente llama a `AskUserQuestion`, el panel dice "Claude Code te pregunta" y muestra sus
+Cuando el agente llama a `AskUserQuestion`, el panel dice «Claude Code te pregunta» y muestra sus
 preguntas de una en una:
 
-1. Elige una opción, o varias donde pone "elige las que quieras". **Otra respuesta…** admite tus
+1. Elige una opción, o varias donde pone «elige las que quieras». **Otra respuesta…** admite tus
    propias palabras.
 2. Muévete con **Siguiente** y **Anterior**, o pulsa **Omitir pregunta**.
 3. Pulsa **Responder** cuando termines.
@@ -57,8 +57,8 @@ preguntas de una en una:
 
 ## Revisar un plan
 
-En el modo de permisos **Plan**, el agente propone antes de actuar. La petición dice "Plan listo para
-revisar" y muestra el plan.
+En el modo de permisos **Plan**, el agente propone antes de actuar. La petición dice «Plan listo para
+revisar» y muestra el plan.
 
 - **Aprobar** le deja empezar.
 - **Aprobar y aceptar las ediciones** le deja empezar y editar archivos sin preguntar durante el
@@ -67,8 +67,8 @@ revisar" y muestra el plan.
 
 ## Escribir mientras el agente trabaja
 
-Mientras el agente trabaja, el cuadro dice "Deja un mensaje en cola…". Envíalo y queda como una
-tarjeta encima del cuadro ("Esperando a que acabe el turno"). El agente lo lee en su siguiente paso o al terminar el turno.
+Mientras el agente trabaja, el cuadro dice «Deja un mensaje en cola…». Envíalo y queda como una
+tarjeta encima del cuadro («Esperando a que acabe el turno»). El agente lo lee en su siguiente paso o al terminar el turno.
 
 Desde la tarjeta puedes:
 
@@ -90,24 +90,24 @@ cuadro** te lo recupera. El borrador se guarda en este navegador siete días, y 
 
 ## Cambiar el modelo o el modo de permisos
 
-Los chips bajo el cuadro (modelo, modo, preset de herramientas, MCP) abren "Cómo se ejecuta este
-chat".
+Los chips bajo el cuadro (modelo, modo, preset de herramientas, MCP) abren «Cómo se ejecuta este
+chat».
 
 1. Elige un modo en **Permisos**: **Preguntar**, **Aceptar ediciones**, **Plan**, **Automático**,
    **No preguntar** o **Sin comprobar permisos**.
 2. Escribe un modelo en **Modelo** y pulsa **Aplicar**.
 
 Los dos cambios se aplican al momento al proceso en marcha. El preset de herramientas se fija al
-arrancar el chat; al reanudarlo puedes cambiarlo. El menú "+" junto al cuadro (**Añadir y
+arrancar el chat; al reanudarlo puedes cambiarlo. El menú «+» junto al cuadro (**Añadir y
 opciones**) adjunta archivos, lista los **Comandos y skills** y, con dos cuentas o más, pasa el chat
 a otra **Cuenta** ([cuentas y límites](/es/guides/accounts-and-limits/)).
 
 ## Reanudar un chat
 
 La página **Chats** lista todas las conversaciones de la máquina, también las que empezaron en una
-terminal. Un chat que nada retiene se puede reanudar: el cuadro dice "Mensaje para reanudar…" y el
+terminal. Un chat que nada retiene se puede reanudar: el cuadro dice «Mensaje para reanudar…» y el
 botón, **Reanudar**. Al enviarlo arranca una ejecución nueva de la misma sesión, con todo su
-historial. Antes, los chips ("Reanudar con") te dejan cambiar el modelo, el modo, el preset o la
+historial. Antes, los chips («Reanudar con») te dejan cambiar el modelo, el modo, el preset o la
 selección de MCP.
 
 Si Claudio se reinició mientras el chat trabajaba, un aviso lo dice, y **Reanudar** sigue donde se
@@ -123,7 +123,7 @@ orquestación en marcha recibe pistas desde la página de la orquestación
 Un fork es un chat nuevo con todo el historial de este; el original no cambia.
 
 1. Abre el menú ⋯ y pulsa **Crear un fork**.
-2. Escribe el primer mensaje de la copia. Sus chips ("Crear fork con") fijan el modelo, el modo y las
+2. Escribe el primer mensaje de la copia. Sus chips («Crear fork con») fijan el modelo, el modo y las
    herramientas.
 3. Pulsa **Crear un fork**.
 
