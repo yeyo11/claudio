@@ -33,12 +33,30 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- Settings → General ---- */
+
+/* The label and what it sends take the room, so a hint keeps to a line or two; a switch or a
+   button needs only a short column */
+.pref-row:is([data-setting='privacy.errors'], [data-setting='privacy.usage'], [data-setting='privacy.install-id']) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+}
+
+/* A switch has no text of its own, so a row aligned on the baseline lifts it above its label */
+.pref-row:is([data-setting='privacy.errors'], [data-setting='privacy.usage']) {
+  align-items: start;
+}
+
+@container (max-width: 560px) {
+  .pref-row:is([data-setting='privacy.errors'], [data-setting='privacy.usage'], [data-setting='privacy.install-id']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---- the notice at the top of Home ---- */
 
-/* Above a project's header as above All projects' hero */
+/* The hero's halo reaches up past the page's gap, and showed through the card's tint */
 .telemetry-notice {
-  flex: none;
-  margin-bottom: 18px;
+  margin-bottom: 8px;
 }
 
 .telemetry-notice-body {
@@ -78,6 +96,7 @@
 
 .telemetry-ask-more {
   align-self: flex-start;
+  min-height: 24px;
 }
 
 /* ---- what is and is not sent ---- */
@@ -118,6 +137,7 @@
   align-items: center;
   align-self: flex-start;
   gap: 6px;
+  min-height: 24px;
 }
 
 /* ---- What we send ---- */

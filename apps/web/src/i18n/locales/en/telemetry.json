@@ -5,7 +5,8 @@
   },
   "usage": {
     "title": "Usage counts",
-    "hint": "Which screens and features are used, counted per day without your id"
+    "hint": "Screens and features used, per day, without your id",
+    "needsErrors": "Turn on error reports to count usage"
   },
   "installId": {
     "title": "Installation id",
@@ -31,11 +32,11 @@
   "notice": {
     "title": "Claudio sends error reports",
     "gotIt": "Got it",
-    "turnOff": "Turn off",
+    "turnOff": "Turn off error reports",
     "offDone": "Error reports are off. You can turn them on in Settings."
   },
   "explain": {
-    "sentTitle": "What is sent",
+    "sentTitle": "What can be sent",
     "sent": {
       "error": "The kind of error and where it happened in Claudio's own code. Of the message, only Claudio's own wording is kept.",
       "logs": "The warning and error log lines before it, cleaned the same way.",

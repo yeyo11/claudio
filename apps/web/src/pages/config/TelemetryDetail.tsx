@@ -56,7 +56,7 @@ function Report({ entry }: { entry: TelemetryLedgerEntry }) {
           </>
         }
       >
-        {entry.event ? <CodeBlock code={JSON.stringify(entry.event, null, 2)} lang="json" /> : <p className="small muted">{t('ledger.unreadable')}</p>}
+        {entry.event ? <CodeBlock header code={JSON.stringify(entry.event, null, 2)} lang="json" /> : <p className="small muted">{t('ledger.unreadable')}</p>}
       </Collapsible>
     </li>
   );

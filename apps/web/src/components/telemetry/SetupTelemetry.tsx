@@ -35,7 +35,7 @@ export function SetupTelemetry({ state }: { state: TelemetryState }) {
       </button>
       {open && (
         <Dialog title={t('whatWeSend')} onClose={() => setOpen(false)}>
-          <WhatIsSent />
+          <WhatIsSent inDialog />
         </Dialog>
       )}
     </section>

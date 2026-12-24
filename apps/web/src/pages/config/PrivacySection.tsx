@@ -35,8 +35,11 @@ export function PrivacySection() {
 
   const errors = errorsOn(state.level);
   const usage = usageOn(state.level);
-  const held = state.forcedBy !== undefined || update.isPending;
-  const save = (level: typeof state.level) => update.mutate({ level }, { onError: (err) => toast.error(t('telemetry:saveFailed'), err) });
+  const held = state.forcedBy !== undefined;
+  // Ignored while a save is on its way, not disabled: a disabled switch drops the keyboard's focus
+  const save = (level: typeof state.level) => {
+    if (!update.isPending) update.mutate({ level }, { onError: (err) => toast.error(t('telemetry:saveFailed'), err) });
+  };
   // A held level has nothing a Reset could change: the stored value waits behind the machine's
   const reset = (id: 'privacy.errors' | 'privacy.usage', label: string) =>
     state.forcedBy === undefined ? <ServerSettingChange id={id} label={label} invalidate={[TELEMETRY_KEY, keys.appSettings]} /> : undefined;
@@ -60,7 +63,7 @@ export function PrivacySection() {
       <PrefRow id="privacy-errors" setting="privacy.errors" title={t('telemetry:errors.title')} hint={t('telemetry:errors.hint')} change={reset('privacy.errors', t('telemetry:errors.title'))}>
         <Switch aria-label={t('telemetry:errors.title')} checked={errors} disabled={held} onChange={(on) => save(levelFor(on, usage))} />
       </PrefRow>
-      <PrefRow id="privacy-usage" setting="privacy.usage" title={t('telemetry:usage.title')} hint={t('telemetry:usage.hint')} change={reset('privacy.usage', t('telemetry:usage.title'))}>
+      <PrefRow id="privacy-usage" setting="privacy.usage" title={t('telemetry:usage.title')} hint={t(errors || held ? 'telemetry:usage.hint' : 'telemetry:usage.needsErrors')} change={reset('privacy.usage', t('telemetry:usage.title'))}>
         <Switch aria-label={t('telemetry:usage.title')} checked={usage} disabled={held || !errors} onChange={(on) => save(levelFor(errors, on))} />
       </PrefRow>
       <PrefRow

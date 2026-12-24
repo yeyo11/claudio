@@ -8,18 +8,20 @@ const SENT = ['error', 'logs', 'timings', 'build', 'id', 'usage'] as const;
 const NEVER = ['content', 'names', 'identity'] as const;
 
 /** What leaves an installation and what never does, in words: the public notice has the full text */
-export function WhatIsSent({ level = 3 }: { level?: 3 | 4 }) {
+export function WhatIsSent({ inDialog = false }: { inDialog?: boolean }) {
   const { t } = useTranslation('telemetry');
-  const Heading = level === 3 ? 'h3' : 'h4';
   return (
     <div className="telemetry-explain">
-      <Heading className="telemetry-explain-title">{t('explain.sentTitle')}</Heading>
+      {/* A dialog opens on the first words, not scrolled down to its one link */}
+      <h3 className="telemetry-explain-title" {...(inDialog ? { tabIndex: -1, 'data-autofocus': true } : {})}>
+        {t('explain.sentTitle')}
+      </h3>
       <ul>
         {SENT.map((item) => (
           <li key={item}>{t(`explain.sent.${item}`)}</li>
         ))}
       </ul>
-      <Heading className="telemetry-explain-title">{t('explain.neverTitle')}</Heading>
+      <h3 className="telemetry-explain-title">{t('explain.neverTitle')}</h3>
       <ul>
         {NEVER.map((item) => (
           <li key={item}>{t(`explain.never.${item}`)}</li>

@@ -144,6 +144,7 @@ test('with error reports off, usage counts cannot be turned on, and a changed ro
     [false, true],
   ]);
   assert.match(html, /data-shown="true"/);
+  assert.match(text(html), /Turn on error reports to count usage/);
 });
 
 test('a level the machine holds is read-only and names why, with no Reset', () => {
@@ -194,7 +195,7 @@ test('What we send lists each report with its state, and the level with its sour
   const html = render(<TelemetryDetail />, STATE, { sent });
   const read = text(html);
   assert.equal([...html.matchAll(/class="telemetry-report"/g)].length, 3);
-  for (const words of ['TypeError', '/chats/:id', 'Sent', 'Waiting', 'Not sent', 'The default', 'What is never sent', 'Send a test report']) assert.ok(read.includes(words), words);
+  for (const words of ['TypeError', '/chats/:id', 'Sent', 'Waiting', 'Not sent', 'The default', 'What can be sent', 'What is never sent', 'Send a test report']) assert.ok(read.includes(words), words);
   // Only a report that left is done; a waiting or dropped one claims no health
   assert.equal([...html.matchAll(/badge-ok/g)].length, 1);
   assert.match(html, /data-action="telemetry-test"(?![^>]*disabled)/);
@@ -209,5 +210,5 @@ test('with nothing to send to, the ledger is empty and the test is held', () => 
 test('the Spanish copy', async () => {
   await speak('es');
   const read = text(render(<TelemetryNotice />, STATE) + render(<PrivacySection />, STATE));
-  for (const words of ['Claudio envía informes de errores', 'Recuentos de uso', 'Qué enviamos', 'Entendido', 'Desactivar', 'Id de instalación']) assert.ok(read.includes(words), words);
+  for (const words of ['Claudio envía informes de errores', 'Recuentos de uso', 'Qué enviamos', 'Entendido', 'Desactivar los informes', 'Id de instalación']) assert.ok(read.includes(words), words);
 });

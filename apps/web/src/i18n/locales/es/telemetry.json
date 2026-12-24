@@ -1,11 +1,12 @@
 {
   "errors": {
     "title": "Informes de errores",
-    "hint": "Los errores, las líneas del registro que los rodean y una muestra de tiempos"
+    "hint": "Errores, su registro y una muestra de tiempos"
   },
   "usage": {
     "title": "Recuentos de uso",
-    "hint": "Qué pantallas y funciones se usan, contadas por día sin tu id"
+    "hint": "Pantallas y funciones usadas, por día y sin tu id",
+    "needsErrors": "Activa los informes de errores para contar el uso"
   },
   "installId": {
     "title": "Id de instalación",
@@ -31,11 +32,11 @@
   "notice": {
     "title": "Claudio envía informes de errores",
     "gotIt": "Entendido",
-    "turnOff": "Desactivar",
+    "turnOff": "Desactivar los informes",
     "offDone": "Los informes de errores están desactivados. Puedes activarlos en Ajustes."
   },
   "explain": {
-    "sentTitle": "Qué se envía",
+    "sentTitle": "Qué se puede enviar",
     "sent": {
       "error": "El tipo de error y en qué punto del código de Claudio ha ocurrido. Del mensaje solo se conserva el texto propio de Claudio.",
       "logs": "Las líneas de aviso y de error del registro anteriores a él, limpiadas igual.",
