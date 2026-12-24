@@ -87,6 +87,11 @@ const REAL = [userInfo().username, hostname(), homedir()].filter((s) => s && s.l
 const PUBLIC = [/@yeyo11\/harnessed/g, /github\.com\/yeyo11\//g];
 async function refuseRealData(page) {
   const text = PUBLIC.reduce((t, re) => t.replace(re, ''), await page.eval('return document.body?.innerText ?? ""').catch(() => ''));
+  // An address that is not the invented world's reads as a real one: only example.com is in frame
+  const address = [...text.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi)].map((m) => m[0]).find((a) => !/@(?:[\w-]+\.)*example\.com$/i.test(a));
+  if (address) {
+    throw new Error(`the page shows the address "${address}": every address in frame is on example.com, so the frame is not taken`);
+  }
   const found = REAL.find((s) => text.includes(s));
   if (!found) return;
   const at = text.indexOf(found);

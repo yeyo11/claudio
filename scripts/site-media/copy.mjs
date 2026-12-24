@@ -11,7 +11,7 @@ export const COPY = {
       wrote: 'The middleware and its test are written. I need to run the suite to check the 61st request is refused.',
       done: 'The suite passes: the 61st request in a minute gets 429 and a Retry-After of at most 60 seconds.',
     },
-    phonePrompt: 'Run the orders tests before the release',
+    phonePrompt: 'Run the tests before the release',
     phone: {
       plan: 'The release branch is up to date. I will run the whole suite before tagging.',
       done: 'The suite passes, the webhook retries included. The branch is ready to tag.',
@@ -148,7 +148,7 @@ export const COPY = {
       wrote: 'El middleware y su test están escritos. Tengo que ejecutar la suite para comprobar que la petición 61 se rechaza.',
       done: 'La suite pasa: la petición 61 de un minuto recibe 429 y un Retry-After de 60 segundos como mucho.',
     },
-    phonePrompt: 'Ejecuta los tests de pedidos antes de la release',
+    phonePrompt: 'Ejecuta los tests antes de la release',
     phone: {
       plan: 'La rama de release está al día. Ejecuto la suite completa antes de etiquetar.',
       done: 'La suite pasa, reintentos de webhooks incluidos. La rama está lista para etiquetar.',

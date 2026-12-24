@@ -31,7 +31,7 @@
       "poster": "/media/en/orchestrations.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 14
+      "seconds": 12
     },
     {
       "id": "orchestrations",
@@ -42,7 +42,7 @@
       "poster": "/media/es/orchestrations.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 14
+      "seconds": 12
     },
     {
       "id": "changes",
@@ -97,7 +97,7 @@
       "poster": "/media/en/projects-board.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 10
+      "seconds": 14
     },
     {
       "id": "projects-board",
@@ -108,7 +108,7 @@
       "poster": "/media/es/projects-board.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 9
+      "seconds": 14
     },
     {
       "id": "people",
@@ -130,7 +130,7 @@
       "poster": "/media/es/people.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 11
+      "seconds": 12
     },
     {
       "id": "devices",
@@ -141,7 +141,7 @@
       "poster": "/media/en/devices.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 16
+      "seconds": 18
     },
     {
       "id": "devices",
@@ -240,7 +240,7 @@
       "poster": "/media/es/usage-spend.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 10
+      "seconds": 11
     },
     {
       "id": "safety",
@@ -251,7 +251,7 @@
       "poster": "/media/en/safety.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 10
+      "seconds": 9
     },
     {
       "id": "safety",
@@ -262,7 +262,7 @@
       "poster": "/media/es/safety.webp",
       "width": 1280,
       "height": 800,
-      "seconds": 10
+      "seconds": 9
     },
     {
       "id": "phone",
