@@ -1,4 +1,7 @@
+import { InstallPage } from '@/install/InstallPage.tsx';
 import { metadata as seo } from '@/seo/metadata.ts';
-import { InstallPage } from '@/shell/stubs/InstallPage.tsx';
+
 export const metadata = seo('es', 'install');
-export default function Page() { return <InstallPage locale="es" />; }
+export default function Page() {
+  return <InstallPage locale="es" />;
+}
