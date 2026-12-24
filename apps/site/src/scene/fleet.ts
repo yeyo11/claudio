@@ -252,6 +252,12 @@ const WINDOWS: readonly WindowSpec[] = [
 const RESULT_PICTURE: ClipId = 'changes';
 /** How much larger the window of the reviewed change grows at the end, on a wide window */
 const RESULT_WIDE = 1.75;
+/**
+ * Whether a window may play its recording as a texture. Off: a video drawn into WebGL comes out as a
+ * green block on some GPUs and drivers (seen on the owner's Chrome on Linux), and a still poster is
+ * sharper at this size anyway. The recordings play in the tour and on the features page, as video.
+ */
+const PLAY_IN_SCENE = false;
 
 interface DeviceSpec {
   w: number;
@@ -355,9 +361,11 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   sun.position.set(-4, 9, 6);
   root.add(sun);
 
+  const FLOOR_OPACITY = 0.13;
+  const poolOpacity = tone === 'light' ? 0.12 : 0.55;
   const floor = new Mesh(
     new PlaneGeometry(46, 46),
-    new MeshBasicMaterial({ map: floorTexture(), color: new Color(palette.accent), transparent: true, opacity: 0.13, depthWrite: false }),
+    new MeshBasicMaterial({ map: floorTexture(), color: new Color(palette.accent), transparent: true, opacity: FLOOR_OPACITY, depthWrite: false }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.06;
@@ -366,7 +374,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   // light page it is a shade, not a night, or the page would look stained
   const pool = new Mesh(
     new PlaneGeometry(34, 26),
-    new MeshBasicMaterial({ map: halo, color: 0x000000, transparent: true, opacity: tone === 'light' ? 0.12 : 0.55, depthWrite: false }),
+    new MeshBasicMaterial({ map: halo, color: 0x000000, transparent: true, opacity: poolOpacity, depthWrite: false }),
   );
   pool.rotation.x = -Math.PI / 2;
   pool.position.y = -0.065;
@@ -539,7 +547,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
         const working = clamp((s - spec.from) / 0.025) * (1 - clamp((s - spec.to) / 0.025));
         // a finished window says so on its edge for a moment, then goes quiet
         const done = clamp((s - spec.to) / 0.025) * (1 - clamp((s - spec.to - 0.05) / 0.08));
-        const shown = k * (1 - into);
+        const shown = k * (1 - clamp(into * 1.6));
         win.group.visible = shown > 0.002;
         // it folds into the window where the change is reviewed
         win.group.position.copy(win.home).lerp(resultAt, into);
@@ -564,7 +572,10 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       result.group.scale.setScalar(lerp(0.6, tall ? 1.05 : RESULT_WIDE, into));
       (result.screen.material as MeshBasicMaterial).opacity = into;
       (result.body.material as MeshBasicMaterial).opacity = into;
-      (result.body.material as MeshBasicMaterial).color.copy(EDGE).lerp(OK, into * 0.5);
+      (result.body.material as MeshBasicMaterial).color.copy(EDGE).lerp(OK, into * 0.35);
+      // the last shot is the change alone: the table it came from fades with the devices
+      (floor.material as MeshBasicMaterial).opacity = FLOOR_OPACITY * (1 - into);
+      (pool.material as MeshBasicMaterial).opacity = poolOpacity * (1 - into);
       (result.rim.material as MeshBasicMaterial).opacity = 0;
       const resultGlow = result.glow.material as MeshBasicMaterial;
       resultGlow.color.copy(OK);
@@ -649,7 +660,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       // The window the camera is close to plays its recording and every other one is paused: at most
       // one video decodes at a time, and none while the camera takes in the whole fleet
       let near: (typeof screens)[number] | undefined;
-      if (play && !still && !tall) {
+      if (PLAY_IN_SCENE && play && !still && !tall) {
         let best = NEAR;
         for (const win of screens) {
           const filled = share(win, camera, aspect);
