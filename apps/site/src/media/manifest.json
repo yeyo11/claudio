@@ -265,6 +265,28 @@
       "seconds": 9
     },
     {
+      "id": "terminal",
+      "theme": "terminal",
+      "locale": "en",
+      "webm": "/media/en/terminal.webm",
+      "mp4": "/media/en/terminal.mp4",
+      "poster": "/media/en/terminal.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 9
+    },
+    {
+      "id": "terminal",
+      "theme": "terminal",
+      "locale": "es",
+      "webm": "/media/es/terminal.webm",
+      "mp4": "/media/es/terminal.mp4",
+      "poster": "/media/es/terminal.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 9
+    },
+    {
       "id": "phone",
       "theme": "phone",
       "locale": "en",

@@ -307,7 +307,7 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
 | Item | State |
 | --- | --- |
 | Every page in both languages | Done: home, features (and people and harnesses), install, API and its 39 tags, OpenAI, guides, best practices, changelog and a 404 each, answering on the deployment |
-| A section and a real recording per feature theme | 15 of 17 sections play a recording (people and coordination share one). `terminal` waits for the owner's recording and `api` shows a still of the reference |
+| A section and a real recording per feature theme | 16 of 17 sections play a recording (people and coordination share one), the terminal's among them: the app refuses its terminal to a browser an agent started, so with the owner's leave it was recorded on 2026-12-24 as a systemd user job, outside the agent's process, the way the e2e suite runs. `api` has no screen and shows a still of the reference |
 | Nothing removed is advertised | Done, with a test; the changelog's history is exempt |
 | No real address or name in any frame | Done: checked by the recorder before each frame, and by a site test |
 | Install covers every way, each command checked | Done, with `install.test.ts` |
@@ -330,17 +330,14 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
 1. **The owner's.** Merging pull request #352. A Cloudflare token with only *Cloudflare Pages: Edit*,
    stored with the account id as the repository's secrets, for `site.yml` to deploy by itself. The
    `CNAME` record in the infra repository's OpenTofu.
-2. **The terminal's recording**, which the owner chose on 2026-12-24 to record himself later. The
-   terminal refuses a browser an agent started. From your own shell:
-   `pnpm media:site terminal`; the features page plays it once the manifest has it.
-3. **Not checked.** Playback of the recordings on a real iPhone; the scene's frame rate on a phone.
-4. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
+2. **Not checked.** Playback of the recordings on a real iPhone; the scene's frame rate on a phone.
+3. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
    account reached its usage limit" in English.
-5. **Copy and housekeeping the first graph listed** and nobody has gone back to: the row "Your devices
+4. **Copy and housekeeping the first graph listed** and nobody has gone back to: the row "Your devices
    as one" says a phone is linked with the six-digit code, where the documents say it opens Claudio as
    a web app; `src/shell/stubs/` is unused; the API document's version is ignored by the drift test
    because release-please bumps it.
-6. **The posters on `/features/`.** The sticky screen loads the 14 posters (about 600 KB), not just
+5. **The posters on `/features/`.** The sticky screen loads the 14 posters (about 600 KB), not just
    the one in view.
 
 ### Documents found out of date

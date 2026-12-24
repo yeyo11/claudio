@@ -46,7 +46,6 @@ export const THEME_CLIPS: Partial<Record<ThemeId, ClipId>> = {
   schedules: 'schedules',
   usage: 'usage-spend',
   safety: 'safety',
-  // not recorded yet (THEMES_WITHOUT_CLIP): the section plays it the moment the manifest has it
   terminal: 'terminal',
   phone: 'phone',
 };
@@ -56,8 +55,6 @@ export const THEME_CLIPS: Partial<Record<ThemeId, ClipId>> = {
  * when it has none it is told in words across the width of the page, never beside an empty frame.
  */
 export const THEMES_WITHOUT_CLIP: Partial<Record<ThemeId, string>> = {
-  terminal:
-    'The terminal refuses a browser started from an agent’s process (apps/api/src/terminal-gate.ts, reason from-agent), and the recorder is one: it is recorded from a person’s shell with `pnpm media:site terminal`, and plays here the moment the manifest has it.',
   api: 'An API has no screen of its own: the section shows the site’s own API reference as a still, and links to it and to the OpenAI-compatible page.',
 };
 
