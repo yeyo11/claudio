@@ -641,6 +641,8 @@
 
 .h-review-notes {
   align-items: stretch;
+  /* The file map starts right under it: a notice must not touch it */
+  padding-bottom: 12px;
 }
 
 /* The phone's header cancels the page's padding with negative margins; this page has none to cancel */

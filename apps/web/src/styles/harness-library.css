@@ -709,6 +709,8 @@
   position: sticky;
   bottom: 0;
   display: flex;
+  /* Two long labels do not fit a narrow phone side by side: the second takes a row of its own */
+  flex-wrap: wrap;
   gap: 10px;
   padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
   background: linear-gradient(to top, var(--bg) 70%, transparent);

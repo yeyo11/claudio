@@ -51,7 +51,7 @@
   },
   "waiting": {
     "title": "En espera.",
-    "text": "La versión {{version}} está disponible a partir del {{date}}. Usarla antes es pedirla por su número: revisas lo que escribe antes de nada."
+    "text": "La versión {{version}} está disponible a partir del {{date}}. Puedes usarla ya: antes revisas lo que escribe."
   },
   "permissions": {
     "title": "Qué ejecuta y qué toca",
