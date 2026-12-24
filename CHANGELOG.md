@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.1](https://github.com/yeyo11/claudio/compare/v0.25.0...v0.25.1) (2026-12-24)
+
+
+### Bug fixes
+
+* show a harness whose only version is still waiting instead of an error ([#353](https://github.com/yeyo11/claudio/issues/353)) ([86bf8e0](https://github.com/yeyo11/claudio/commit/86bf8e0818b2feded75382e25b56d5f5b2c3dfac))
+
 ## [0.25.0](https://github.com/yeyo11/claudio/compare/v0.24.1...v0.25.0) (2026-12-24)
 
 
