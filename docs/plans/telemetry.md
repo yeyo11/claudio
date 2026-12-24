@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-23T23:55:00Z
+updated_at: 2026-12-24T00:20:00Z
 tags:
     - plan
     - study
@@ -16,7 +16,8 @@ tags:
 **State: design settled, being built.** The owner answered the open questions on 2026-12-23
 ([answers](#owners-answers-2026-12-23)). Spikes S1, S2 and S4 are done; the owner approved the four
 changes they proposed (C1 to C4) the same day, and the sections below state them as settled
-([results](#results-of-s1-s2-and-s4-2026-12-23)). S3 is open. t1, `packages/telemetry`, is built. This
+([results](#results-of-s1-s2-and-s4-2026-12-23)). S3 is open. t1 to t3 are built: the package,
+the contract with its storage, and the server ([what t3 settled](#what-the-server-task-settled-t3)). This
 plan is not in the knowledge base yet.
 
 **Why.** Release 0.24.0 shipped a harness engine that failed to load only in the bundled server
@@ -74,7 +75,7 @@ Pitfalls drawn from them:
    vendor variables `ci-info` knows) turns telemetry off. Next.js and Homebrew only *record* `isCI`;
    for a server that runs real work inside CI runners rarely, off is the safer default.
 6. **Nothing on the wire before consent is resolved** (Joplin): the SDK is not even imported until
-   the level is known and the notice has been shown.
+   the level is known. The first draft also waited for the notice; the owner chose otherwise (Q3).
 
 ## GDPR and ePrivacy
 
@@ -175,6 +176,7 @@ A deny-list filter on Sentry's event leaves every field nobody thought of. Inste
 | `tags.area` | A closed enum (`chats`, `orchestrations`, `flow`, `harnesses`, `terminal`, `mesh`, `updates`, `accounts`…) |
 | `tags.status` | HTTP status, when there is one |
 | `breadcrumbs[]` | At most 30: log lines from the ring buffer and navigations as route templates, each through the scrubber; `level`, `category` from an enum, `timestamp` |
+| `sdk` | A constant: `{ name: 'claudio', version: '1', settings: { infer_ip: 'never' } }`. Without it Sentry's Relay fills a JavaScript event's `user.ip_address` from the connection it came over |
 | `fingerprint` | Type + code + top in-app frame, computed and never copied. In a web chunk the frame is the file without its hash, because hashes and minified names change in every build |
 
 Everything else (request, headers, cookies, extra, contexts not listed, modules, threads,
@@ -282,7 +284,7 @@ except the outbox and the counters.
   An unreadable file is replaced (unlike `instance.json`, nothing depends on this id).
 - **The outbox** is a SQLite table in `packages/core/src/db.ts`, with a migration:
   `telemetry_outbox(id, created_at, kind, payload, state, sent_at)`, `kind` in `error`, `transaction`,
-  `usage`; `state` in `held`, `queued`, `sent`, `dropped`. It is the send queue and also the ledger
+  `usage`; `state` in `queued`, `sending`, `sent`, `dropped`. It is the send queue and also the ledger
   the "what we send" page reads. Pruned to 7 days and 200 rows. Two processes share a data directory
   (the desktop window and its daemon's server, or the API and the launcher), so the sender claims
   rows with a guarded update (`UPDATE … SET state = 'sending' WHERE id = ? AND state = 'queued'`),
@@ -339,15 +341,16 @@ and sent after sign-in, or lost; an unauthenticated tunnel would be an open rela
 | **terminal-host**, **guard**, **launcher**, **cli** | None. | The guard runs per tool call and must stay fast; the others are supervised: the server's host client and the launcher record an abnormal exit (code, signal, scrubbed stderr tail) and the server reports it. A launcher that rolls back a payload that failed to boot writes a marker the surviving server reports on its next start. |
 | **Mesh daemon** (Rust) | None in v1. | It is built `panic = "abort"`, stripped and size-optimised (`Cargo.toml`, `profile.dist`); the `sentry` crate would add an HTTP and TLS stack. Instead a panic hook writes one structured line (`claudio-mesh panic at <file>:<line>: <message>`, crate paths only) to stderr, and the supervisor (`packages/core/src/mesh/supervisor.ts`), which already reads stderr and exits, reports it. The `sentry` crate with `sentry-cli debug-files upload` stays a later option if panics need native stacks. |
 
-**Before the notice is seen.** On the desktop and with the web UI, events are stored as `held` and
-not sent until `telemetryNoticeSeen` is true (the notice was shown in some UI). Then held rows from
-the last 24 hours become `queued`; older ones are dropped. Turning telemetry off drops held rows. A
-headless image has no UI: its notice is the log banner (below), so its events are `queued` from the
-start (Q3).
+**Before the notice is seen.** Reports are sent from the first start (Q3, answer b), so an
+installation whose UI never opens is heard too. `telemetryNoticeSeen` only decides whether the notice
+shows; there is no `held` state. Turning telemetry off drops what waits, ends the request under way and
+forgets the log lines kept.
 
 **Client-side caps**, so one broken install cannot spend the quota: the same fingerprint at most
 once an hour per installation; at most 20 error events an hour and 100 a day; transactions at most
-200 a day; the sender batches and backs off on 429 using Sentry's rate-limit headers.
+200 a day; the sender batches and backs off on 429 using Sentry's rate-limit headers. The caps are
+counted in `telemetry_admitted`, a table of its own, because the ledger keeps 200 rows and a restart must
+not reset them.
 
 ### Usage counts
 
@@ -424,7 +427,7 @@ B's consent, tagged only `forwarded: true`. Telemetry never travels over the mes
   deletion (by installation id).
 - **In the app**, Settings → General → *Diagnostics and usage* → *What we send* (a detail screen,
   `/settings/general/telemetry`): the installation id, the level and its source, and the ledger
-  (`GET /telemetry/sent`): each event as it was sent, with its state (held, sent, dropped), expandable
+  (`GET /telemetry/sent`): each event as it was sent, with its state (waiting, sent, dropped), expandable
   to its exact JSON. A "Send a test report" action fills the ledger with a test event so a person can
   inspect one before anything real happens.
 
@@ -619,7 +622,7 @@ three digits. A template needs two literal words, so no single common word becom
 | t0 | Spikes S1–S4, results appended to this plan | — | opus |
 | t1 | `packages/telemetry`: consent resolver (layers, `DO_NOT_TRACK`, CI, no DSN), install id, `toTelemetryEvent`, `rebuildEnvelope`, the scrubber, the template generator in the bundle step, canary and property tests. **Built** | t0 | opus |
 | t2 | Contract and storage: shared types, `AppSettingValues` and `APP_SETTING_ENV`, routes with OpenAPI summaries and tags, `docs/rest-api.md` rows, schema regeneration, migration for `telemetry_outbox` and `usage_counts`, forward gateway refusal | t1 | sonnet |
-| t3 | Server: lazy init, `installProcessGuards` hook, Fastify `onError` and route spans, log ring buffer, the tunnel, the outbox sender with claims, caps and backoff, held-until-notice, abnormal-exit reports from terminal-host, launcher and mesh supervisor, headless log banner | t2 | opus |
+| t3 | Server: lazy init, `installProcessGuards` hook, Fastify `onError` and route spans, log ring buffer, the tunnel, the outbox sender with claims, caps and backoff, held-until-notice, abnormal-exit reports from terminal-host, launcher and mesh supervisor, headless log banner. **Built**, without held-until-notice (Q3) | t2 | opus |
 | t4 | Web: `@sentry/react` from `GET /telemetry`, root `ErrorBoundary` and `WidgetBoundary`, route-named navigation spans, usage counter calls | t2 | sonnet |
 | t5 | Desktop shell and daemon: `@sentry/core`, process-gone and failed-start reports, spool through the server | t3 | sonnet |
 | t6 | MCP server through the tunnel | t3 | haiku |
@@ -628,6 +631,28 @@ three digits. A template needs two literal words, so no single common word becom
 | t9 | UI: first-run step, Home notice, Settings section, *What we send* detail, i18n `en`/`es`, `/ui-review` | t2, t4 | sonnet |
 | t10 | `docs/telemetry.md` (privacy notice and example events), `docs/deploy.md` variables, README line, and the decision record of the chosen defaults | t3, t9 | sonnet |
 | t11 | Sentry setup with the Sentry CLI: projects, inbound filters, spike protection, server-side scrubbing with the `$user.geo.**` rule, IP storage off, the release token in the `release` environment | S3, owner | haiku |
+
+### What the server task settled (t3)
+
+- **Where it lives.** `@claudio/telemetry/node` has the `Reporter` any Node process uses, and
+  `@claudio/telemetry/sentry` is the only module that touches the SDK, loaded with `import()`.
+  `packages/core/src/telemetry-reports.ts` is the server's side (its own reports and what the tunnel
+  receives), `telemetry-sender.ts` the one way out, and `apps/api/src/telemetry.ts` the Fastify hooks.
+- **What counts as a fault.** A 5xx is reported, except a 502, 503 or 504 that is an answer about something
+  else (a device that is off). One that carries a `cause` is a fault: the harness engine of 0.24.0 answered
+  a polite 503, so `HarnessError` now keeps the error that hid behind it.
+- **A server that cannot start** has no outbox. It sends its report itself, once an hour at most, and leaves
+  `telemetry-start-failure.json` in the data directory for the ledger of the next one that starts. What a
+  person has to fix (the port or the data directory taken, a refused setting) is not reported.
+- **A server that dies** under the launcher leaves `app/server-exit.json` with its version and exit code, and
+  the next one reports it as that version. The launcher keeps no tail of its stderr: the server writes
+  straight to the container's log, and a pipe between them would lose its last lines when the launcher dies.
+- **An unreadable `app-settings.json` means off**, because the choice in it may have been a "no".
+- **`CLAUDIO_TELEMETRY_DEBUG=1`** prints each rebuilt event in the log and sends none.
+- **Usage counts** leave as a `trace_metric` item with a random trace per count, as the protocol asks for one.
+  Whether Sentry adds them up per day is S3's question and is not verified.
+- **Location.** `infer_ip: 'never'` keeps the address out of the event, but Sentry may still derive
+  `user.geo` from the connection, so the `$user.geo.**` rule of t11 is needed and not only a last net.
 
 ## Open questions for the owner
 

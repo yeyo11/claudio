@@ -55,6 +55,18 @@ export interface MeshUnavailable {
   message: string;
 }
 
+export interface MeshDeath {
+  code: number | null;
+  signal: string | null;
+  /** The supervisor killed it: it had stopped answering */
+  unresponsive: boolean;
+  /** The last lines it wrote to stderr */
+  output: readonly string[];
+}
+
+/** Enough for a panic and its backtrace's first frames */
+const OUTPUT_LINES = 20;
+
 export interface MeshSupervisorListener {
   /** A daemon is up and its event stream subscribed; again after every restart or reconnection */
   connected?(client: MeshRpcClient): void;
@@ -64,6 +76,8 @@ export interface MeshSupervisorListener {
   /** The daemon died and is started again after a backoff */
   restarting?(info: { reason: string; attempt: number; delayMs: number }): void;
   unavailable?(reason: MeshUnavailable): void;
+  /** The daemon died with nobody asking it to, once its stderr was read to its end */
+  died?(death: MeshDeath): void;
   log?(message: string): void;
 }
 
@@ -343,12 +357,14 @@ export class MeshSupervisor {
     let release!: () => void;
     this.exited = new Promise((resolve) => (release = resolve));
     let tail = '';
+    let output: string[] = [];
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
       tail += chunk;
       const lines = tail.split('\n');
       tail = lines.pop() ?? '';
       for (const line of lines) if (line.trim()) this.opts.listener?.log?.(line.trim());
+      output = [...output, ...lines.map((line) => line.trim()).filter((line) => line !== '')].slice(-OUTPUT_LINES);
     });
     child.stdin?.on('error', () => undefined);
     child.on('error', (error) => {
@@ -356,7 +372,12 @@ export class MeshSupervisor {
       // A spawn that failed emits no exit
       if (child.pid === undefined) this.childGone(child, `the mesh daemon could not start: ${error.message}`, release);
     });
-    child.on('exit', (code, signal) => this.childGone(child, (this.child === child ? this.killedFor : null) ?? `the mesh daemon exited (${signal ?? String(code)})`, release));
+    child.on('exit', (code, signal) => {
+      const killedFor = this.child === child ? this.killedFor : null;
+      const unasked = this.child === child && this.running;
+      this.childGone(child, killedFor ?? `the mesh daemon exited (${signal ?? String(code)})`, release);
+      if (unasked) child.once('close', () => this.opts.listener?.died?.({ code, signal, unresponsive: killedFor !== null, output: [...output, tail.trim()].filter((line) => line !== '') }));
+    });
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
       if (this.child === child && !this.client.connected) {

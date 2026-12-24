@@ -2135,6 +2135,14 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      count INTEGER NOT NULL,
      PRIMARY KEY (day, name)
    );`,
+  // Every report this installation let through in the last day, which its caps are counted from. The
+  // outbox cannot answer that: it keeps 200 rows of all kinds, fewer than a day may hold.
+  `CREATE TABLE telemetry_admitted (
+     at          TEXT NOT NULL,
+     kind        TEXT NOT NULL,
+     fingerprint TEXT NOT NULL
+   );
+   CREATE INDEX telemetry_admitted_at ON telemetry_admitted (at);`,
 ];
 
 /**

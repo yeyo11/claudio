@@ -5,6 +5,7 @@ import {
   type CountUsageResponse,
   type TelemetryEnvironment,
   type TelemetryLedgerEntry,
+  type TelemetryLevel,
   type TelemetryState,
   type UpdateTelemetryRequest,
   type UsageCounter,
@@ -22,6 +23,20 @@ export interface TelemetryServiceDeps {
   store: TelemetryStore;
   env?: Readonly<Record<string, string | undefined>>;
   build?: TelemetryBuild;
+}
+
+/** The level the person chose, or undefined when nobody has */
+export function storedLevel(appSettings: AppSettingsStore): TelemetryLevel | undefined {
+  // A settings file that cannot be read may hold a "no": nothing is sent until it can be
+  if (appSettings.unreadable) return 'off';
+  const settings = appSettings.get();
+  return settings.sources.telemetry === 'file' ? settings.telemetry : undefined;
+}
+
+/** What a build calls itself in every report */
+export function telemetryRelease(version: string, build: TelemetryBuild = TELEMETRY_BUILD): { release: string; environment: TelemetryEnvironment } {
+  const environment = ENVIRONMENTS.find((name) => name === build.environment) ?? 'development';
+  return { release: `claudio@${version}${environment === 'edge' && build.sha ? `+${build.sha}` : ''}`, environment };
 }
 
 const refuse = (message: string, statusCode: number, code: string): Error => Object.assign(new Error(message), { statusCode, code });
@@ -47,18 +62,15 @@ export class TelemetryService {
 
   /** Read on every use: the person can change their mind at any time */
   consent(): TelemetryConsent {
-    const settings = this.deps.appSettings.get();
-    const stored = settings.sources.telemetry === 'file' ? settings.telemetry : undefined;
-    return resolveConsent({ env: this.env, stored, dsn: this.dsn });
+    return resolveConsent({ env: this.env, stored: storedLevel(this.deps.appSettings), dsn: this.dsn });
   }
 
   get environment(): TelemetryEnvironment {
-    return ENVIRONMENTS.find((name) => name === this.build.environment) ?? 'development';
+    return telemetryRelease(this.deps.version, this.build).environment;
   }
 
   get release(): string {
-    const sha = this.environment === 'edge' && this.build.sha ? `+${this.build.sha}` : '';
-    return `claudio@${this.deps.version}${sha}`;
+    return telemetryRelease(this.deps.version, this.build).release;
   }
 
   state(): TelemetryState {

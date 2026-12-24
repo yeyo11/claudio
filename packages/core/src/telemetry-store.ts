@@ -12,6 +12,14 @@ import { prepared } from './db.ts';
 export const TELEMETRY_KEEP_DAYS = 7;
 export const TELEMETRY_KEEP_ROWS = 200;
 
+/**
+ * What one installation may report, so that a broken one cannot spend the project's quota: the free
+ * plan takes 5,000 errors a month from everybody together, and has no limits per key.
+ */
+export const TELEMETRY_CAPS = { repeatMs: 3_600_000, errorsAnHour: 20, errorsADay: 100, transactionsADay: 200 } as const;
+
+const HOUR_MS = 3_600_000;
+
 export interface TelemetryOutboxRow {
   id: number;
   createdAt: string;
@@ -56,6 +64,36 @@ export class TelemetryStore {
     const { lastInsertRowid } = prepared(this.db, "INSERT INTO telemetry_outbox (created_at, kind, payload, state) VALUES (?, ?, ?, 'queued')").run(at, kind, payload);
     this.prune(now);
     return Number(lastInsertRowid);
+  }
+
+  /** An event that left on its own, before the store could open: the ledger has it too */
+  recordSent(kind: TelemetryKind, payload: string, at: Date): void {
+    prepared(this.db, "INSERT INTO telemetry_outbox (created_at, kind, payload, state, sent_at) VALUES (?, ?, ?, 'sent', ?)").run(at.toISOString(), kind, payload, at.toISOString());
+  }
+
+  /**
+   * Whether one more report fits this installation's caps, and counts it when it does. In the
+   * database because they are the installation's, over restarts and over every process on its data.
+   */
+  admit(kind: 'error' | 'transaction', fingerprint: string, now = new Date()): boolean {
+    const since = (ms: number): string => new Date(now.getTime() - ms).toISOString();
+    const count = (sql: string, ...values: string[]): number => (prepared(this.db, `SELECT count(*) AS n FROM telemetry_admitted WHERE ${sql}`).get(...values) as { n: number }).n;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      prepared(this.db, 'DELETE FROM telemetry_admitted WHERE at < ?').run(since(24 * HOUR_MS));
+      const fits =
+        kind === 'transaction'
+          ? count('kind = ?', kind) < TELEMETRY_CAPS.transactionsADay
+          : count('kind = ? AND fingerprint = ? AND at > ?', kind, fingerprint, since(TELEMETRY_CAPS.repeatMs)) === 0 &&
+            count('kind = ? AND at > ?', kind, since(HOUR_MS)) < TELEMETRY_CAPS.errorsAnHour &&
+            count('kind = ?', kind) < TELEMETRY_CAPS.errorsADay;
+      if (fits) prepared(this.db, 'INSERT INTO telemetry_admitted (at, kind, fingerprint) VALUES (?, ?, ?)').run(now.toISOString(), kind, fingerprint);
+      this.db.exec('COMMIT');
+      return fits;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /** The oldest queued rows, to be claimed one by one */

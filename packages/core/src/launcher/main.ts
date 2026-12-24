@@ -10,7 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NODE_FILES, TRIAL_MS, run, type Boot, type Running } from './machine.ts';
 import { installProcessGuards } from './process-guards.ts';
-import { VERSION, compareVersions, imageBase, loadKeys, readImageInfo, withServerThreadpool, type ImageInfo } from './protocol.ts';
+import { VERSION, compareVersions, imageBase, loadKeys, readImageInfo, recordServerExit, withServerThreadpool, type ImageInfo } from './protocol.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const POLL_MS = 1000;
@@ -116,10 +116,18 @@ export async function launch(options: LauncherOptions): Promise<number> {
           },
         });
         child = running;
-        const ended = exited(running).finally(() => {
+        // A trial that did not answer is stopped by the launcher, which records it as a rollback
+        let asked = false;
+        const end = (signal: NodeJS.Signals): void => {
+          asked = true;
+          running.kill(signal);
+        };
+        const ended = exited(running).then((code) => {
           if (child === running) child = null;
+          if (!stopping && !asked) recordServerExit(o.dataDir, { version: boot.version, code, at: new Date().toISOString() });
+          return code;
         });
-        return { exited: ended, stop: () => running.kill('SIGTERM'), kill: () => running.kill('SIGKILL') };
+        return { exited: ended, stop: () => end('SIGTERM'), kill: () => end('SIGKILL') };
       },
       trialCheck: (_boot, until, gone) => healthy(env.PORT || '8797', until, o.pollMs, gone),
       stopping: () => stopping,

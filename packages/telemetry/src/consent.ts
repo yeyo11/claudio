@@ -89,6 +89,12 @@ export function resolveConsent({ env, stored, dsn }: ConsentInput): TelemetryCon
 export const sendsErrors = (level: TelemetryLevel): boolean => level !== 'off';
 export const countsUsage = (level: TelemetryLevel): boolean => level === 'all';
 
+/** `CLAUDIO_TELEMETRY_DEBUG=1`: what would be sent is written to the log, and nothing is sent */
+export const debugsTelemetry = (env: Env): boolean => {
+  const value = read(env, 'CLAUDIO_TELEMETRY_DEBUG');
+  return value !== '' && !saysNo(value);
+};
+
 /**
  * Where events go: `CLAUDIO_TELEMETRY_DSN`, for an operator with a Sentry of their own, or the one
  * built in. An operator's DSN that does not parse is no destination at all, rather than a reason to

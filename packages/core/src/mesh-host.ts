@@ -24,7 +24,7 @@ import {
 } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
 import type { ClaudioEventInput } from './events.ts';
-import { CapacityReporter, ForwardClient, ForwardServer, isGuard, MESH_BIN_ENV, MeshError, MeshService, meshBinary, myDevices, parseItem, ProfileHost, type ForwardInboundHandler, type MeshProfileSwitchesPatch, type MeshServiceEvent, type MeshServiceStatus, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { CapacityReporter, ForwardClient, ForwardServer, isGuard, MESH_BIN_ENV, MeshError, MeshService, meshBinary, myDevices, parseItem, ProfileHost, type ForwardInboundHandler, type MeshDeath, type MeshProfileSwitchesPatch, type MeshServiceEvent, type MeshServiceStatus, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import type { SecretVault } from './secret-vault.ts';
 
 /*
@@ -343,6 +343,8 @@ export interface MeshHostOptions {
    */
   db?: DatabaseSync;
   log?(message: string): void;
+  /** The daemon died with nobody asking it to; it is started again on its own */
+  died?(death: MeshDeath): void;
 }
 
 export class MeshHost {
@@ -827,6 +829,7 @@ export class MeshHost {
       },
       ...(this.opts.deviceName ? { deviceName: this.opts.deviceName } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
+      ...(this.opts.died ? { died: this.opts.died } : {}),
     });
     this.off = service.on((event) => {
       for (const listener of this.listeners) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import type { Terminal, TerminalServerFrame } from '@claudio/shared';
 import { Db } from '../src/db.ts';
 import { loadConfig } from '../src/paths.ts';
 import { descendantsOf, processEntry, processTable } from '../src/processes.ts';
-import { forkedHost, terminalHostLaunch } from '../src/terminals/host-client.ts';
+import { forkedHost, terminalHostLaunch, type HostDeath } from '../src/terminals/host-client.ts';
 import { loadNodePty } from '../src/terminals/host/pty.ts';
 import { TerminalService, type TerminalClient } from '../src/terminals/service.ts';
 import { TerminalSettingsStore } from '../src/terminals/settings.ts';
@@ -272,4 +272,23 @@ test('reapStrays ends the tree a previous server left, and leaves a pid the syst
   assert.equal(ended.reused, 'server-crashed');
   assert.equal(ended.owned, null, 'a live server\'s row is not touched');
   await ctx.service.shutdown();
+});
+
+test('a host that dies is told once, with the last lines it wrote; one let go is not', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'claudio-terminal-host-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const entry = join(dir, 'host.mjs');
+  // Ends when it is asked for a shell, as a host whose PTY library brought it down
+  writeFileSync(entry, "process.on('message', () => { for (let n = 0; n < 30; n += 1) console.error(`frame ${n}`); process.exitCode = 9; process.disconnect(); });");
+  const deaths: HostDeath[] = [];
+  const failed: string[] = [];
+  const host = forkedHost({ launch: () => ({ entry, execArgv: [] }) })({ data: () => undefined, exit: () => undefined, failed: (reason) => failed.push(reason), died: (death) => deaths.push(death) });
+  const spawn = () => host.spawn({ id: 'x', shell: '/bin/sh', args: [], cwd: dir, env: {}, cols: 80, rows: 24, scrollbackLines: 10 });
+  await assert.rejects(spawn());
+  await until('the death', () => deaths.length === 1);
+  assert.deepEqual([failed.length, deaths[0]?.code, deaths[0]?.output.length, deaths[0]?.output.at(-1)], [1, 9, 20, 'frame 29']);
+  const second = spawn();
+  host.dispose();
+  await assert.rejects(second);
+  assert.equal(deaths.length, 1);
 });

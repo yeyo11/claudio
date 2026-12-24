@@ -46,6 +46,7 @@ export const SUBSYSTEMS = {
   tunnel: { full: true, headless: false, why: "Claudio's own Tailscale tunnel; the image sets CLAUDIO_TUNNEL=off and the host's proxy serves it" },
   mesh: { full: true, headless: false, why: "Runs the `claudio-mesh` daemon for the person's devices (docs/people.md); headless has no person and serves no `/me` route" },
   lan: { full: true, headless: true, why: 'The listener on the local network; the image sets CLAUDIO_LAN=off, and a headless start under `none` is refused before it (D2)' },
+  telemetry: { full: true, headless: true, why: 'Sends the error reports queued in the outbox (docs/plans/telemetry.md); a headless image reports by default and says so in its log (Q2)' },
 } as const satisfies Record<string, SubsystemRule>;
 
 export type Subsystem = keyof typeof SUBSYSTEMS;

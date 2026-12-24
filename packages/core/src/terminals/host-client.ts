@@ -22,7 +22,19 @@ export interface HostListener {
   exit(id: string, code: number | null, signal: string | null): void;
   /** The host process died, or could not be started: every shell it held is gone */
   failed(reason: string): void;
+  /** After `failed`, once the dead host's stderr was read to its end */
+  died?(death: HostDeath): void;
 }
+
+export interface HostDeath {
+  code: number | null;
+  signal: string | null;
+  /** The last lines it wrote to stderr */
+  output: readonly string[];
+}
+
+/** Enough for a stack trace */
+const OUTPUT_LINES = 20;
 
 export class HostSpawnError extends Error {
   constructor(
@@ -181,13 +193,22 @@ export function forkedHost(options: { launch?: () => { entry: string; execArgv: 
         return null;
       }
       const env: NodeJS.ProcessEnv = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
-      const started = fork(launch.entry, [], { execPath: process.execPath, execArgv: launch.execArgv, env, serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+      const started = fork(launch.entry, [], { execPath: process.execPath, execArgv: launch.execArgv, env, serialization: 'advanced', stdio: ['ignore', 'inherit', 'pipe', 'ipc'] });
+      let output: string[] = [];
+      started.stderr?.setEncoding('utf8');
+      started.stderr?.on('data', (chunk: string) => {
+        process.stderr.write(chunk);
+        output = [...output, ...chunk.split('\n').filter((line) => line.trim() !== '')].slice(-OUTPUT_LINES);
+      });
       started.on('message', (message: HostReply) => route(message, pending, listener));
       started.on('error', () => undefined);
       started.on('exit', (code, signal) => {
         child = null;
         pending.failAll(new Error('the terminal host stopped'));
         if (!disposed) listener.failed(`the terminal host exited (${signal ?? String(code)})`);
+      });
+      started.on('close', (code, signal) => {
+        if (!disposed) listener.died?.({ code, signal, output });
       });
       child = started;
       return started;

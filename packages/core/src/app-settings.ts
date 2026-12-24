@@ -219,6 +219,11 @@ export class AppSettingsStore implements RunDefaults {
     this.current = this.resolve();
   }
 
+  /** The file is there and cannot be read, so what the person chose in it is not known */
+  get unreadable(): boolean {
+    return this.broken !== null;
+  }
+
   get(): AppSettings {
     const { hostLayers, ...current } = this.current;
     return {

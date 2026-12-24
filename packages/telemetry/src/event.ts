@@ -98,6 +98,12 @@ export interface TelemetryContexts {
   runtime?: { name: string; version?: string };
 }
 
+/**
+ * A constant, the same in every event. Without it Sentry fills `user.ip_address` of a page's event from
+ * the connection it arrives on, which is this installation's own.
+ */
+const SDK = { name: 'claudio', version: '1', settings: { infer_ip: 'never' } } as const;
+
 interface Common {
   /** 32 hex digits, which Sentry asks for and which says nothing */
   event_id: string;
@@ -107,6 +113,7 @@ interface Common {
   release?: string;
   environment?: TelemetryEnvironment;
   tags: TelemetryTags;
+  sdk: typeof SDK;
 }
 
 export interface TelemetryErrorEvent extends Common {
@@ -307,6 +314,7 @@ export function createRebuilder({ facts, roots = [], identity = {}, installId }:
         environment: oneOf(ENVIRONMENTS, identity.environment ?? raw.environment),
       }),
       tags: tags(raw, code),
+      sdk: SDK,
     });
 
   const errorEvent = (raw: Fields): TelemetryErrorEvent | null => {

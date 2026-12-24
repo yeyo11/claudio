@@ -132,7 +132,7 @@ export class HarnessService {
     } catch (err) {
       // A later request tries again: the package may be installed while the server runs
       this.loaded = null;
-      throw new HarnessError('engine-unavailable', `The harness engine (@yeyo11/harnessed) could not be loaded: ${errorMessage(err)}`);
+      throw new HarnessError('engine-unavailable', `The harness engine (@yeyo11/harnessed) could not be loaded: ${errorMessage(err)}`, { cause: err });
     }
   }
 

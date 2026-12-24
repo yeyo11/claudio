@@ -308,6 +308,8 @@
     "test/system-load.test.ts": 0.2,
     "test/task-limits.test.ts": 2.7,
     "test/team.test.ts": 6.3,
+    "test/telemetry-reports.test.ts": 4,
+    "test/telemetry-sender.test.ts": 1.5,
     "test/telemetry.test.ts": 1.5,
     "test/temp-dirs.test.ts": 0.5,
     "test/terminals-cwd.test.ts": 0.3,

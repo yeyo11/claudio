@@ -21,7 +21,7 @@ import {
   type MeshProfileWriteResult,
   type MeshSignatureRequest,
 } from './protocol.ts';
-import { MeshSupervisor, type MeshSupervisorOptions, type MeshUnavailable, type MeshUnavailableReason } from './supervisor.ts';
+import { MeshSupervisor, type MeshDeath, type MeshSupervisorOptions, type MeshUnavailable, type MeshUnavailableReason } from './supervisor.ts';
 
 /*
  * What the rest of the core sees of the mesh (plan §7.1): the person's identity, their devices,
@@ -66,6 +66,8 @@ export interface MeshServiceOptions extends Omit<MeshSupervisorOptions, 'listene
   /** The name this device gives itself when the vault's keys rebuild a lost state; the host name by default */
   deviceName?: string;
   log?(message: string): void;
+  /** The daemon died with nobody asking it to; it is started again on its own */
+  died?(death: MeshDeath): void;
 }
 
 const IDENTITY_EVENTS: ReadonlySet<string> = new Set(['identity.revoked', 'enrol.completed', 'enrol.failed', 'devices.changed']);
@@ -98,6 +100,7 @@ export class MeshService {
         event: (event) => this.onEvent(event),
         restarting: ({ reason, attempt, delayMs }) => opts.log?.(`mesh: ${reason}; restart ${attempt} in ${delayMs} ms`),
         unavailable: (reason) => this.setStatus({ availability: 'unavailable', unavailable: reason, identity: null }),
+        died: (death) => opts.died?.(death),
         log: (message) => opts.log?.(message),
       },
     });

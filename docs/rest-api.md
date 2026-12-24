@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-23T23:59:00Z
+updated_at: 2026-12-24T00:20:00Z
 tags:
     - rest-api
     - api
@@ -1049,7 +1049,7 @@ routes write no audit line.
 | POST | `/telemetry/install-id` | A new random installation id; what was waiting is dropped |
 | GET | `/telemetry/sent` | The last week of reports, at most 200, newest first, each with its state and its exact JSON |
 | POST | `/telemetry/usage` | Body `{ name }` from a closed list; `{ counted }`, false below `all`. `400 telemetry.unknown-counter` |
-| POST | `/telemetry/envelope` | A Sentry envelope, at most 200 KiB, from the web app or the MCP server |
+| POST | `/telemetry/envelope` | A Sentry envelope, at most 200 KiB, from the web app or the MCP server, with any content type or none. It is rebuilt from the allow-list, held to this installation's caps and queued; `{}` also when nothing in it may be sent, or while the level is `off`. `400 telemetry.bad-envelope`, `403 telemetry.wrong-dsn` when its header does not name the DSN of `GET /telemetry`, `429 telemetry.rate-limited` with `Retry-After` past 30 a minute from one client |
 
 ## Config file explorer
 

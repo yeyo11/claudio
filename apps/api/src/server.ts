@@ -4,8 +4,9 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { acquireDataDirLock, Core, dataDirFrom, headlessStartProblems, installProcessGuards, loadConfig, MCP_ENTRY_ENV, RESTART_EXIT_CODE, type LanRequestHandler, type LanUpgradeHandler } from '@claudio/core';
+import { acquireDataDirLock, Core, DataDirLockedError, dataDirFrom, headlessStartProblems, installProcessGuards, loadConfig, MCP_ENTRY_ENV, reportStartFailure, RESTART_EXIT_CODE, tapConsole, type LanRequestHandler, type LanUpgradeHandler } from '@claudio/core';
 import { buildApp } from './app.ts';
+import { deliberate } from './errors.ts';
 
 export interface StartServerOptions {
   port?: number;
@@ -77,8 +78,26 @@ export class AdoptedPortTakenError extends Error {
   }
 }
 
+/** What a person has to fix, not a fault: another server on the data directory or the port, or a setting refused */
+const refusedStart = (err: unknown): boolean => err instanceof DataDirLockedError || (err instanceof Error && (deliberate(err) || ['EADDRINUSE', 'EADDRNOTAVAIL', 'EACCES'].includes(String((err as NodeJS.ErrnoException).code))));
+
+/** The one line a headless Claudio has instead of a screen with a notice (docs/plans/telemetry.md, Q2) */
+const telemetryBanner = (usage: boolean): string =>
+  `Claudio sends anonymous error reports${usage ? ' and usage counts' : ''} to fix defects (no prompts, code, paths or names). ` +
+  'See https://github.com/yeyo11/claudio/blob/main/docs/telemetry.md. Turn it off with CLAUDIO_TELEMETRY=off or DO_NOT_TRACK=1.';
+
 /** Creates the core, builds the app and listens. Shared by the CLI entrypoint and the desktop bundle. */
 export async function startServer(opts: StartServerOptions = {}): Promise<RunningServer> {
+  try {
+    return await start(opts);
+  } catch (err) {
+    // The process ends next, so this is the only moment it can be told
+    if (!refusedStart(err)) await reportStartFailure(err);
+    throw err;
+  }
+}
+
+async function start(opts: StartServerOptions): Promise<RunningServer> {
   const host = opts.host ?? '127.0.0.1';
   // Before anything reads or writes the data directory: a second server on it (one an agent started
   // with this one's CLAUDIO_DATA_DIR in its environment) stops here, with DataDirLockedError
@@ -121,7 +140,18 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   }
   // One chat's or one request's fault is never the server's: logged, and every other chat goes on
   // (2026-10-25: an account removed under a live chat took the whole server down)
-  const releaseGuards = installProcessGuards((line, err) => app.log.error({ err }, line));
+  const uninstallGuards = installProcessGuards((line, err) => {
+    app.log.error({ err }, line);
+    core.telemetryReports.error(err, { area: 'server' });
+  });
+  // The core writes its warnings with `console`, and they are the lines around a failure
+  const untapConsole = tapConsole((level, line) => core.telemetryReports.log(level, line));
+  const releaseGuards = (): void => {
+    untapConsole();
+    uninstallGuards();
+  };
+  core.startSubsystem('telemetry', () => core.telemetryReports.start());
+  if (core.profile === 'headless' && core.telemetryReports.enabled) app.log.info(telemetryBanner(core.telemetry.consent().level === 'all'));
   for (const stray of core.runtime.strays()) {
     app.log.warn(
       `chat ${stray.chatId}: CLI process ${stray.pid} from a previous wrapper is still working on it; ` +

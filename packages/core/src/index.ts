@@ -104,8 +104,10 @@ import { AccountStore, DEFAULT_ID, isOut, PluginReconciler, readCache, SignInRec
 import { ProviderRotation, openWaitOf, probeTargets } from './rotation.ts';
 import { continueCutTurns } from './restart-resume.ts';
 import type { ChatWork } from './chat-service.ts';
-import { TelemetryService } from './telemetry-service.ts';
+import { TelemetryService, telemetryRelease } from './telemetry-service.ts';
 import { TelemetryStore } from './telemetry-store.ts';
+import { ProcessExitError, telemetryIdentity, TelemetryReports } from './telemetry-reports.ts';
+import { reportStartFailure as reportStart } from './telemetry-start.ts';
 import { AppSettingsStore } from './app-settings.ts';
 import { createSettingsRegistry, type SettingsRegistry } from './settings-registry.ts';
 import { startGuardSweep } from './guards/files.ts';
@@ -399,6 +401,9 @@ export { AppSettingsStore, RuntimeHosts } from './app-settings.ts';
 export { TelemetryService, type TelemetryServiceDeps } from './telemetry-service.ts';
 export { TelemetryStore, type TelemetryOutboxRow, type UsageCount } from './telemetry-store.ts';
 export type { TelemetryBuild } from './telemetry-build.ts';
+export { ProcessExitError, TelemetryEnvelopeError, TelemetryReports } from './telemetry-reports.ts';
+export { tapConsole, type LogLevel, type ReportContext } from '@claudio/telemetry/node';
+export type { TelemetryArea } from '@claudio/telemetry';
 export { SettingsError } from './settings-registry.ts';
 export type { ChatRuntime, RunResult } from './chats.ts';
 export { AccountSwitchRefusal, ChatNotFoundError, ChatRefusal, MemoryRefusal, RunSlotRefusal } from './chats.ts';
@@ -469,6 +474,13 @@ export { Supervisor, supervisorModeOf, SupervisorConflictError, type SupervisorA
 // Read from the package rather than written into this file: the release tooling then only edits
 // package.json files, and never has to rewrite source to bump a version.
 const CLAUDIO_VERSION = pkg.version;
+
+/** Reports an error that kept the server from starting, before the process ends (docs/plans/telemetry.md, Q3) */
+export const reportStartFailure = (error: unknown, options: { env?: NodeJS.ProcessEnv; fetch?: typeof fetch } = {}): Promise<void> =>
+  reportStart(error, {
+    ...options,
+    identity: (config) => ({ ...telemetryRelease(CLAUDIO_VERSION), ...telemetryIdentity(config, CLAUDIO_VERSION, options.env) }),
+  });
 const SYSTEM_TTL_MS = 30_000;
 /** How long one reading of the overview's chats serves every caller, when no event says it changed */
 const OVERVIEW_TTL_MS = 2_000;
@@ -527,6 +539,8 @@ export class Core {
   private retention: ChatRetention | null = null;
   readonly db: Db;
   readonly telemetry: TelemetryService;
+  /** What this installation reports, its own and what the page and its other processes post */
+  readonly telemetryReports: TelemetryReports;
   /** Which chat a stateless OpenAI client's history belongs to (docs/openai-compatible-api.md) */
   readonly openaiConversations: OpenAiConversationStore;
   /** The responses `POST /v1/responses` stored for `previous_response_id` (docs/openai-compatible-api.md, phase 5) */
@@ -909,9 +923,16 @@ export class Core {
       },
     });
     this.telemetry = new TelemetryService({ dataDir: config.dataDir, version: CLAUDIO_VERSION, appSettings: this.appSettings, store: new TelemetryStore(this.db.connection) });
+    this.telemetryReports = new TelemetryReports({
+      telemetry: this.telemetry,
+      dataDir: config.dataDir,
+      identity: { release: this.telemetry.release, environment: this.telemetry.environment, ...telemetryIdentity(config, CLAUDIO_VERSION) },
+    });
     // Also for a change made through `PUT /settings/app` or a reset: nothing waiting outlives a "no"
     this.events.observe((event) => {
-      if (event.type === 'settings.changed') this.telemetry.sync();
+      if (event.type !== 'settings.changed') return;
+      this.telemetry.sync();
+      this.telemetryReports.consentChanged();
     });
     this.dashboardLayouts = new DashboardLayoutStore(config, {
       hasProject: async (id) => (await this.projects()).some((p) => p.id === id),
@@ -1012,6 +1033,7 @@ export class Core {
       carriesWork: () => config.parked !== undefined,
       audit: (row) => this.db.appendAudit({ at: new Date().toISOString(), actor: 'claudio', status: 200, ...row }),
       events: this.events,
+      onRollback: (from) => this.telemetryReports.rollback(from),
     });
     this.desktopUpdates = new DesktopUpdates({
       version: CLAUDIO_VERSION,
@@ -2048,6 +2070,8 @@ export class Core {
         },
         workspace: () => this.config.workspaceDir,
       },
+      onHostDeath: ({ code, signal, output }) =>
+        this.telemetryReports.error(new ProcessExitError('terminal.host-exit', `the terminal host exited (${signal ?? String(code)})`), { area: 'terminal', output }),
     });
     // Shells a previous server left running (it was killed hard) end before any new one opens
     this.startSubsystem('terminalStrays', () => this.terminals.reapStrays());
@@ -2060,7 +2084,12 @@ export class Core {
     const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
     // Read now: the server takes the desktop app's token out of the environment once the core is built
     const deviceKind = detectDeviceKind({ env: process.env, profile: config.profile, platform: process.platform, battery: () => linuxHasBattery() });
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, deviceKind, db: this.db.connection, log: (message) => console.warn(message) });
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, deviceKind, db: this.db.connection, log: (message) => console.warn(message), died: ({ code, signal, unresponsive, output }) =>
+        this.telemetryReports.error(
+          unresponsive ? new ProcessExitError('mesh.daemon-unresponsive', 'the mesh daemon stopped answering and was killed') : new ProcessExitError('mesh.daemon-exit', `the mesh daemon exited (${signal ?? String(code)})`),
+          { area: 'mesh', output },
+        ),
+    });
     this.startSubsystem('mesh', () => this.mesh.start());
     this.sharedProjects = new SharedProjects({
       dataDir: config.dataDir,
@@ -4702,6 +4731,8 @@ export class Core {
     clearTimeout(timer);
     this.repos.flush();
     this.sessions.flush();
+    // Last of all: what failed on the way out is reported too, and it is queued in the database
+    await this.telemetryReports.stop();
     this.db.close();
     await this.children.close();
   }
