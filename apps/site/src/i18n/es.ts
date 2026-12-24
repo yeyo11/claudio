@@ -133,4 +133,66 @@ export const es: Dictionary = {
     disclaimer: 'Claudio es un proyecto independiente. No está afiliado a Anthropic.',
     licence: 'Licencia MIT',
   },
+  pages: {
+    features: {
+      title: 'Funcionalidades',
+      lead: 'Lo que Claudio hace con Claude Code: chats que sigues paso a paso, grafos de tareas que se ejecutan en paralelo, revisión dentro de la app, varias cuentas y trabajo que dejas para más tarde.',
+    },
+    people: {
+      title: 'Personas y proyectos compartidos',
+      lead: 'Comparte un proyecto con otras personas. Su tablero, sus decisiones y su memoria viajan de igual a igual entre vuestros Claudios, y tus agentes y los suyos se coordinan en un mismo canal.',
+    },
+    harnesses: {
+      title: 'Arneses',
+      lead: 'Un paquete versionado por stack con las instrucciones, los agentes, los hooks, los checks y la CI que hacen que los agentes trabajen bien en un repositorio.',
+    },
+    install: {
+      title: 'Instalar Claudio',
+      lead: 'Claudio maneja la CLI de Claude Code que ya tienes. No necesita una clave propia ni añade un segundo inicio de sesión.',
+    },
+    api: {
+      title: 'Referencia de la API',
+      lead: 'Todas las rutas de la API REST de Claudio, a partir de su documento OpenAPI.',
+    },
+    openai: {
+      title: 'API compatible con OpenAI',
+      lead: 'Los clientes que hablan el formato Chat Completions o Responses de OpenAI llegan a Claudio, y cada petición se convierte en un chat real de Claudio. Es para uso local con tu propia sesión.',
+    },
+    guides: {
+      title: 'Guías',
+      lead: 'Cómo hacer lo esencial con Claudio, paso a paso.',
+    },
+    bestPractices: {
+      title: 'Buenas prácticas',
+      lead: 'Lo que funciona cuando ejecutas agentes con Claudio, y lo que la gente pregunta en GitHub Discussions.',
+    },
+    changelog: {
+      title: 'Novedades',
+      lead: 'Todas las versiones de Claudio, a partir del CHANGELOG.md del repositorio.',
+    },
+    notFound: {
+      title: 'Página no encontrada',
+      lead: 'No hay nada en esta dirección. Puede que la página se haya movido o que el enlace esté mal escrito.',
+    },
+  },
+  shell: {
+    sections: 'Secciones',
+    site: 'Sitio',
+    menu: 'Menú',
+    openMenu: 'Abrir el menú',
+    closeMenu: 'Cerrar el menú',
+    discussions: 'Discussions',
+    theme: {
+      label: 'Tema',
+      dark: 'Oscuro',
+      light: 'Claro',
+      system: 'Sistema',
+    },
+    breadcrumbHome: 'Inicio',
+    toc: 'En esta página',
+    updated: 'Actualizada',
+    copyCode: 'Copiar el código',
+    slot: 'Esta parte de la página se está escribiendo.',
+    home: 'Ir a la página de inicio',
+  },
 };

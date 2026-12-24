@@ -131,6 +131,70 @@ export const en = {
     disclaimer: 'Claudio is an independent project. It is not affiliated with Anthropic.',
     licence: 'MIT licence',
   },
+  /** The title and lead of every page but the home, by the route's key in src/shell/routes.ts */
+  pages: {
+    features: {
+      title: 'Features',
+      lead: 'What Claudio does with Claude Code: chats you can follow step by step, task graphs that run in parallel, review inside the app, several accounts and work left for later.',
+    },
+    people: {
+      title: 'People and shared projects',
+      lead: 'Share a project with other people. Its board, its decisions and its memory travel peer to peer between your Claudios, and your agents and theirs coordinate in one channel.',
+    },
+    harnesses: {
+      title: 'Harnesses',
+      lead: 'A versioned package per stack with the instructions, agents, hooks, checks and CI that make agents work well in a repository.',
+    },
+    install: {
+      title: 'Install Claudio',
+      lead: 'Claudio drives the Claude Code CLI you already have. It needs no key of its own and adds no second login.',
+    },
+    api: {
+      title: 'API reference',
+      lead: 'Every route of Claudio’s REST API, from its OpenAPI document.',
+    },
+    openai: {
+      title: 'OpenAI-compatible API',
+      lead: 'Clients that speak OpenAI’s Chat Completions or Responses format reach Claudio, and each request becomes a real Claudio chat. It is for local use with your own login.',
+    },
+    guides: {
+      title: 'Guides',
+      lead: 'How to do the essential things with Claudio, step by step.',
+    },
+    bestPractices: {
+      title: 'Best practices',
+      lead: 'What works when you run agents with Claudio, and what people ask in GitHub Discussions.',
+    },
+    changelog: {
+      title: 'Changelog',
+      lead: 'Every release of Claudio, from the repository’s CHANGELOG.md.',
+    },
+    notFound: {
+      title: 'Page not found',
+      lead: 'There is nothing at this address. The page may have moved, or the link may be mistyped.',
+    },
+  },
+  /** The frame every page shares: top bar, phone menu, footer, theme and page furniture */
+  shell: {
+    sections: 'Sections',
+    site: 'Site',
+    menu: 'Menu',
+    openMenu: 'Open the menu',
+    closeMenu: 'Close the menu',
+    discussions: 'Discussions',
+    theme: {
+      label: 'Theme',
+      dark: 'Dark',
+      light: 'Light',
+      system: 'System',
+    },
+    breadcrumbHome: 'Home',
+    toc: 'On this page',
+    updated: 'Updated',
+    copyCode: 'Copy the code',
+    slot: 'This part of the page is being written.',
+    home: 'Go to the home page',
+  },
 };
 
 export type Dictionary = typeof en;

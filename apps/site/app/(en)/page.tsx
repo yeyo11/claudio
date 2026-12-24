@@ -1,8 +1,14 @@
-import { homeMetadata } from '@/Document.tsx';
 import { Home } from '@/home/Home.tsx';
+import { JsonLd, softwareApplication } from '@/seo/jsonld.tsx';
+import { metadata as seo } from '@/seo/metadata.ts';
 
-export const metadata = homeMetadata('en');
+export const metadata = seo('en', 'home');
 
 export default function Page() {
-  return <Home locale="en" />;
+  return (
+    <>
+      <JsonLd data={softwareApplication('en')} />
+      <Home locale="en" />
+    </>
+  );
 }

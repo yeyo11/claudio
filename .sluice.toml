@@ -73,7 +73,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md", "docs",
+  ".github", ".claude", ".githooks", "*.md", "docs", "apps/site",
   "packages/ui", "packages/chat-ui", "apps/desktop",
   "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
   "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
@@ -89,7 +89,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md", "docs",
+  ".github", ".claude", ".githooks", "*.md", "docs", "apps/site",
   "packages/ui", "packages/chat-ui", "apps/desktop",
   "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
   "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
@@ -107,7 +107,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md",
+  ".github", ".claude", ".githooks", "*.md", "apps/site",
   "docs/plans", "docs/decisions", "docs/reports", "docs/qa", "docs/media", "docs/design-system",
   "packages/ui", "packages/chat-ui", "apps/desktop",
   "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
@@ -126,7 +126,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md", "docs",
+  ".github", ".claude", ".githooks", "*.md", "docs", "apps/site",
   "packages/ui", "packages/chat-ui", "apps/desktop", "apps/web",
   "packages/mcp", "packages/core/src", "apps/api/src", "apps/api/scripts",
 ]
@@ -141,7 +141,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md", "docs",
+  ".github", ".claude", ".githooks", "*.md", "docs", "apps/site",
   "packages/ui", "packages/chat-ui", "apps/desktop",
   "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
   "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
@@ -159,7 +159,7 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md", "docs",
+  ".github", ".claude", ".githooks", "*.md", "docs", "apps/site",
   "apps/api", "packages/mcp", "packages/accounts", "apps/desktop",
 ]
 
@@ -175,8 +175,33 @@ key_files = ["node_modules/.modules.yaml"]
 key_env = ["NODE_OPTIONS", "NODE_ENV"]
 env = { CI = "1" }
 paths_ignore = [
-  ".github", ".claude", ".githooks", "*.md",
+  ".github", ".claude", ".githooks", "*.md", "apps/site",
   "docs/*.md", "docs/plans", "docs/decisions", "docs/reports", "docs/qa", "docs/media",
+]
+
+# The public website (apps/site): its build, then its tests over the built out/ (links, hreflang,
+# i18n key parity, the CSS token rule). It reads only the site, the stylesheets of packages/ui
+# (tokens.css, also the source of the Open Graph picture's colours) and CHANGELOG.md (the home's
+# releases), besides the root's manifests and the scripts that run it, so everything else is left
+# out; the other test gates leave apps/site out in turn. `*.md` is not in the list because
+# CHANGELOG.md must rerun it: the other root Markdown files are named one by one.
+[gates.test-site]
+cmd = "pnpm --filter @claudio/site build && node scripts/unit-tests.mjs site --concurrency 4"
+weight = 4
+timeout = "15m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "docs", "e2e", "crates", "deploy", "docker", "packaging",
+  "README.md", "CLAUDE.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "ROADMAP.md", "SECURITY.md",
+  "docker-compose.yml",
+  "apps/api", "apps/web", "apps/desktop",
+  "packages/core", "packages/shared", "packages/accounts", "packages/mcp", "packages/chat-ui",
+  "packages/ui/src/components", "packages/ui/src/lib", "packages/ui/src/i18n", "packages/ui/src/locales",
+  "packages/ui/src/splash", "packages/ui/src/controls.css", "packages/ui/test", "packages/ui/types",
 ]
 
 # The e2e runner's own tests (shards, timings and the harness, which runs the real runner against
@@ -243,7 +268,7 @@ env = { E2E_SHARDS = "2", E2E_SHOTS = "e2e-shots", E2E_TIMEOUT = "2400000", npm_
 [queue]
 # A merge train runs lint and typecheck as well as the pre-push gates (Sluice adds those on its own;
 # they are listed so the train's set reads here in full). Not e2e: CI runs it on the pull request.
-gates = ["lint", "typecheck", "test-core-1", "test-core-2", "test-api", "test-accounts", "test-mcp", "test-web", "test-others", "e2e-runner", "ci-checks"]
+gates = ["lint", "typecheck", "test-core-1", "test-core-2", "test-api", "test-accounts", "test-mcp", "test-web", "test-others", "test-site", "e2e-runner", "ci-checks"]
 # A merge train verifies in a fresh worktree without node_modules: install once, before the gates
 # (Sluice 0.6.0; a failure is attributed by installing the target alone, josegarridodigio/sluice#3)
 prepare = "pnpm install --frozen-lockfile --prefer-offline"
