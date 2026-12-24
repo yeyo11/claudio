@@ -28,6 +28,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 if (process.env.FAKE_MODE === 'die') { process.stderr.write('thread panicked\\nat the end'); process.exitCode = 3; return; }
+if (process.env.FAKE_MODE === 'panic') { process.stderr.write('claudio-mesh panic at claudio-mesh/src/daemon.rs:12: the state is gone\\n', () => process.kill(process.pid, 'SIGABRT')); return; }
+if (process.env.FAKE_MODE === 'survived') { process.stderr.write('claudio-mesh panic at claudio-mesh/src/daemon.rs:12: the state is gone\\n'); process.exitCode = 1; return; }
 const socketPath = arg('--socket');
 const dataDir = arg('--data-dir');
 const stateFile = path.join(dataDir, 'state.json');
@@ -472,6 +474,21 @@ test('a daemon that keeps dying is given up as kept-dying', async () => {
   await until('every death to be told', () => deaths.length === 3);
   assert.deepEqual(deaths[0], { code: 3, signal: null, unresponsive: false, output: ['thread panicked', 'at the end'] });
   await service.stop();
+});
+
+test('a daemon that panicked is told with where and why, and only when the panic is what ended it', async () => {
+  for (const [mode, panic] of [
+    ['panic', { file: 'claudio-mesh/src/daemon.rs', line: 12, message: 'the state is gone' }],
+    ['survived', undefined],
+  ] as const) {
+    const { dataDir, vault } = setup();
+    const deaths: MeshDeath[] = [];
+    const service = new MeshService({ dataDir: join(dataDir, 'mesh'), vault, binPath: fakeBin, died: (death) => deaths.push(death), env: { FAKE_MODE: mode }, maxRestarts: 0 });
+    service.start();
+    await until('the death to be told', () => deaths.length === 1);
+    assert.deepEqual(deaths[0]?.panic, panic, mode);
+    await service.stop();
+  }
 });
 
 test('a daemon that stops answering fails calls at once, then is killed and started again', async (t) => {

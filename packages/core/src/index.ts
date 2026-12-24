@@ -106,7 +106,7 @@ import { continueCutTurns } from './restart-resume.ts';
 import type { ChatWork } from './chat-service.ts';
 import { TelemetryService, telemetryRelease } from './telemetry-service.ts';
 import { TelemetryStore } from './telemetry-store.ts';
-import { ProcessExitError, telemetryIdentity, TelemetryReports } from './telemetry-reports.ts';
+import { meshDeathError, ProcessExitError, telemetryIdentity, TelemetryReports } from './telemetry-reports.ts';
 import { reportStartFailure as reportStart } from './telemetry-start.ts';
 import { AppSettingsStore } from './app-settings.ts';
 import { createSettingsRegistry, type SettingsRegistry } from './settings-registry.ts';
@@ -2084,11 +2084,7 @@ export class Core {
     const runSlots = (): RunSlots => ({ slots: this.runtime.defaults.maxConcurrentRuns, active: this.runtime.activeCount() });
     // Read now: the server takes the desktop app's token out of the environment once the core is built
     const deviceKind = detectDeviceKind({ env: process.env, profile: config.profile, platform: process.platform, battery: () => linuxHasBattery() });
-    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, deviceKind, db: this.db.connection, log: (message) => console.warn(message), died: ({ code, signal, unresponsive, output }) =>
-        this.telemetryReports.error(
-          unresponsive ? new ProcessExitError('mesh.daemon-unresponsive', 'the mesh daemon stopped answering and was killed') : new ProcessExitError('mesh.daemon-exit', `the mesh daemon exited (${signal ?? String(code)})`),
-          { area: 'mesh', output },
-        ),
+    this.mesh = new MeshHost({ dataDir: config.dataDir, vault: this.vault, emit: (event) => this.events.emit(event), profile: this.meshProfileWiring(config), runSlots, deviceKind, db: this.db.connection, log: (message) => console.warn(message), died: (death) => this.telemetryReports.error(meshDeathError(death), { area: 'mesh', output: death.output }),
     });
     this.startSubsystem('mesh', () => this.mesh.start());
     this.sharedProjects = new SharedProjects({

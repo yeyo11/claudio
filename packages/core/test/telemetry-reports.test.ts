@@ -11,7 +11,7 @@ import { AppSettingsStore } from '../src/app-settings.ts';
 import { Db } from '../src/db.ts';
 import { recordServerExit, SERVER_EXIT_FILE, takeServerExit } from '../src/launcher/protocol.ts';
 import { loadConfig, type CoreConfig } from '../src/paths.ts';
-import { ProcessExitError, telemetryIdentity, TelemetryReports } from '../src/telemetry-reports.ts';
+import { meshDeathError, ProcessExitError, telemetryIdentity, TelemetryReports } from '../src/telemetry-reports.ts';
 import { TelemetryService } from '../src/telemetry-service.ts';
 import { reportStartFailure, START_FAILURE_FILE } from '../src/telemetry-start.ts';
 import { TelemetryStore } from '../src/telemetry-store.ts';
@@ -217,6 +217,28 @@ test('a rollback and a dead child are reported with a code of their own', async 
   const events = await sent();
   assert.deepEqual(events.map((event) => [event.release, event.exception.values[0]?.code]).sort(), [['claudio@1.2.3', 'terminal.host-exit'], ['claudio@1.3.0', 'launcher.rollback']]);
   assert.equal(/zoraida|quillberg/.test(JSON.stringify(events)), false);
+});
+
+test("a mesh daemon's panic is reported with its place in the crate, and its message only as far as it is known", async (t) => {
+  const { reports, sent, ingest } = await setup(t);
+  reports.start();
+  const died = (file: string, message: string): void => {
+    const death = { code: null, signal: 'SIGABRT', unresponsive: false, output: [`claudio-mesh panic at ${file}:12: ${message}`], panic: { file, line: 12, message } };
+    reports.error(meshDeathError(death), { area: 'mesh', output: death.output });
+  };
+  died('claudio-mesh/src/daemon.rs', 'called `Option::unwrap()` on a `None` value');
+  died('iroh-1.7.0/src/endpoint.rs', `zoraida's quillberg /home/zoraida/quillberg`);
+  died('<external>', 'attempt to subtract with overflow');
+  const events = await sent();
+  const caught = events.map((event) => event.exception.values[0] as { code?: string; value?: string; stacktrace?: { frames: { filename: string; lineno?: number }[] } });
+  assert.deepEqual(caught.map((value) => value.code), ['mesh.daemon-panic', 'mesh.daemon-panic', 'mesh.daemon-panic']);
+  assert.equal(caught[0]?.value, 'the mesh daemon panicked: called `Option::unwrap()` on a `None` value');
+  assert.deepEqual(caught.map((value) => value.stacktrace?.frames.map(({ filename, lineno }) => `${filename}:${String(lineno)}`)), [
+    ['app:///crates/claudio-mesh/src/daemon.rs:12'],
+    ['app:///crates/iroh-1.7.0/src/endpoint.rs:12'],
+    ['<external>:undefined'],
+  ]);
+  assert.equal(/zoraida|quillberg/.test(JSON.stringify(ingest.received.map(({ body }) => body))), false);
 });
 
 test('a server that cannot start says so once an hour, and the next that starts has it in its ledger', async (t) => {

@@ -4,6 +4,7 @@ import { ensureInstallIdentity } from '@claudio/telemetry/install-id';
 import { installRoot, loadSentry, Reporter, type LogLevel, type ReportContext, type Timing } from '@claudio/telemetry/node';
 import { SOURCE_FACTS } from '@claudio/telemetry/source-facts';
 import { takeServerExit } from './launcher/protocol.ts';
+import type { MeshDeath } from './mesh/index.ts';
 import { TelemetrySender } from './telemetry-sender.ts';
 import type { TelemetryService } from './telemetry-service.ts';
 import { takeStartFailure } from './telemetry-start.ts';
@@ -18,6 +19,17 @@ export class ProcessExitError extends Error {
     super(message);
     this.name = 'ProcessExitError';
   }
+}
+
+/** What a mesh daemon that ended when nobody asked it to is reported as */
+export function meshDeathError({ code, signal, unresponsive, panic }: MeshDeath): ProcessExitError {
+  if (unresponsive) return new ProcessExitError('mesh.daemon-unresponsive', 'the mesh daemon stopped answering and was killed');
+  if (!panic) return new ProcessExitError('mesh.daemon-exit', `the mesh daemon exited (${signal ?? String(code)})`);
+  const error = new ProcessExitError('mesh.daemon-panic', `the mesh daemon panicked: ${panic.message}`);
+  // The daemon's own place, not this process's: Sentry groups by it, and the allow-list keeps a
+  // Rust file only under its crate's name
+  error.stack = `${error.name}: ${error.message}\n    at app:///crates/${panic.file}:${String(panic.line)}:1`;
+  return error;
 }
 
 /** A page's envelope that is refused, with the status the route answers */

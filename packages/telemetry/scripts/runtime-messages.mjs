@@ -3,6 +3,14 @@
 // line is here because it says what kind of failure it was. Node's system errors are not listed, they
 // are read from `util.getSystemErrorMap()`.
 export const RUNTIME_MESSAGES = [
+  // Rust's standard library, in a panic of the mesh daemon
+  'called `Option::unwrap()` on a `None` value',
+  'called `Result::unwrap()` on an `Err` value: *',
+  'index out of bounds: the len is * but the index is *',
+  'attempt to add with overflow',
+  'attempt to subtract with overflow',
+  'attempt to multiply with overflow',
+  'attempt to divide by zero',
   // V8
   'Cannot read properties of undefined (reading *)',
   'Cannot read properties of null (reading *)',

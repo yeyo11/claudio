@@ -13,6 +13,8 @@ const SHIPPED = [
   /^(?:(?:app\.asar|dist|assets)\/){0,3}[\w@.-]{1,100}\.[mc]?js$/,
   /^(?:(?:app\.asar|dist)\/){0,2}node_modules\/node-pty\/(?:[\w-]+\/){0,3}[\w.-]{1,60}\.js$/,
   /^(?:packages\/(?:accounts|chat-ui|core|mcp|shared|telemetry|ui)|apps\/(?:api|desktop|web))\/src\/(?:[\w-]+\/){0,5}[\w.-]{1,80}\.tsx?$/,
+  // The mesh daemon's panic: its own sources, or a dependency's by name and version
+  /^crates\/(?:claudio-mesh|[a-z][a-z0-9_-]{0,40}-\d+\.\d+\.\d+)\/src\/(?:[\w-]+\/){0,5}[\w-]{1,60}\.rs$/,
 ];
 
 const shipped = (path: string): string | undefined => (!path.includes('..') && SHIPPED.some((shape) => shape.test(path)) ? `app:///${path}` : undefined);
