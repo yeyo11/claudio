@@ -58,6 +58,10 @@ export function libraryLabel(url: string): string {
 export const offeredVersion = (harness: Pick<HarnessSummary, 'versions' | 'latest'>): HarnessVersion | null =>
   harness.versions.find((version) => version.version === harness.latest && version.state === 'offered') ?? harness.versions.find((version) => version.state === 'offered') ?? null;
 
+/** The version to show while every one of a harness's still waits: the newest (versions are newest first); null once one is offered */
+export const waitingVersion = (harness: Pick<HarnessSummary, 'versions' | 'latest'>): HarnessVersion | null =>
+  offeredVersion(harness) ? null : (harness.versions.find((version) => version.state === 'waiting') ?? null);
+
 const DAY_MS = 86_400_000;
 
 /** Whole days from `now` to `at`, rounded up so "offered in 1 day" is never "in 0 days"; null when it is past or unreadable */

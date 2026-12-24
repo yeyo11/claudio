@@ -46,8 +46,12 @@
     "views": { "brings": "Qué trae", "readme": "README" },
     "noReadme": "Este arnés no tiene README",
     "copyCommand": "Copiar el comando",
-    "waitingTag": "en espera",
+    "useNow": "Usar ya esta versión",
     "revoked": "Revocado."
+  },
+  "waiting": {
+    "title": "En espera.",
+    "text": "La versión {{version}} está disponible a partir del {{date}}. Puedes usarla ya: antes revisas lo que escribe."
   },
   "permissions": {
     "title": "Qué ejecuta y qué toca",

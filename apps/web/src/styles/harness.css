@@ -34,6 +34,14 @@
   white-space: nowrap;
 }
 
+/* The word and clock beside a version that still waits */
+.h-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-small);
+}
+
 .h-ver {
   font-size: var(--fs-small);
   color: var(--fg-2);
@@ -633,6 +641,8 @@
 
 .h-review-notes {
   align-items: stretch;
+  /* The file map starts right under it: a notice must not touch it */
+  padding-bottom: 12px;
 }
 
 /* The phone's header cancels the page's padding with negative margins; this page has none to cancel */

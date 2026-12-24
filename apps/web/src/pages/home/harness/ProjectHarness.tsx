@@ -1,5 +1,5 @@
 import type { HarnessApplication, HarnessLibrary, HarnessRecommendation, HarnessSummary, Project, ProjectHarnesses } from '@claudio/shared';
-import { Code, GitCommitHorizontal, Layers, Package, Plus, Sparkles, Trash2, ChevronRight, Zap } from 'lucide-react';
+import { Clock, Code, GitCommitHorizontal, Layers, Package, Plus, Sparkles, Trash2, ChevronRight, Zap } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -8,9 +8,10 @@ import { MoreActions, type MenuEntry } from '@claudio/ui/components/controls';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { MiddleCut } from '@claudio/ui/components/MiddleCut';
 import { Empty, ErrorBox, Skeleton } from '@claudio/ui/components/ui';
-import { formatNumber } from '@claudio/ui/lib/format';
+import { formatDate, formatNumber } from '@claudio/ui/lib/format';
 import { useHarnessCatalog, useHarnessLibraries, useProjectHarnesses } from '../../../lib/api/harnesses';
 import { useAppliedChecks } from '../../../lib/api/harness-starter';
+import { waitingVersion } from '../../harnesses/model';
 import { verifyChecksHref } from './checks';
 import {
   changedClaims,
@@ -359,6 +360,8 @@ function Recommendation({ project, node, rec, facts }: { project: Project; node:
   const { t } = useTranslation('harness');
   const summary = facts.harnesses.find((h) => h.id === rec.harness);
   const library = summary ? libraryOf(facts, summary.libraryUrl) : undefined;
+  const waiting = summary ? waitingVersion(summary) : null;
+  const version = summary?.latest ?? waiting?.version;
   const why = rec.evidence.filter((e) => e.holds && !e.negated).map((e) => e.text);
   const kept = rec.existing.map((e) => e.path);
   return (
@@ -371,7 +374,13 @@ function Recommendation({ project, node, rec, facts }: { project: Project; node:
           <span className="h-empty-line">{t('target.none')}</span>
           <span className="small muted">{t('target.fits')}</span>
           <span className="h-name">{harnessName(rec.harness)}</span>
-          {summary?.latest && <span className="h-ver">{summary.latest}</span>}
+          {version && <span className="h-ver">{version}</span>}
+          {waiting && (
+            <span className="h-waiting h-tone-warn">
+              <Clock {...ICON_SM} />
+              {t('target.waiting', { date: formatDate(waiting.offeredAt) })}
+            </span>
+          )}
         </span>
         <span className="h-app-meta">
           {why.length > 0 && <span>{t('target.because', { evidence: why.join(' · ') })}</span>}
@@ -383,9 +392,9 @@ function Recommendation({ project, node, rec, facts }: { project: Project; node:
         <Link to={libraryHarnessPath(rec.harness)} className="btn btn-quiet btn-small">
           {t('target.view')}
         </Link>
-        <Link to={reviewPath(project.id, { op: 'apply', harness: rec.harness, target: node.target, ...(summary?.latest ? { version: summary.latest } : {}) })} className="btn btn-small">
+        <Link to={reviewPath(project.id, { op: 'apply', harness: rec.harness, target: node.target, ...(version ? { version } : {}) })} className="btn btn-small">
           <Plus {...ICON_SM} />
-          {t('target.apply')}
+          {t(waiting ? 'target.useNow' : 'target.apply')}
         </Link>
       </span>
     </div>

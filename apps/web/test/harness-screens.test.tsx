@@ -141,6 +141,17 @@ test('an update waiting opens its detail, and what the team changed says it stay
   assert.doesNotMatch(html, /Your changes stay/);
 });
 
+test('a harness that fits but still waits says from when and reviews that version only when asked', async () => {
+  const waiting = { version: '1.0.0', commit: 'a'.repeat(40), tree: 'b'.repeat(40), publishedAt: '2126-12-23T10:00:00Z', offeredAt: '2126-12-30T10:00:00Z', state: 'waiting', revocation: null, measured: false };
+  const summary = { id: 'public/typescript-lib', namespace: 'public', name: 'typescript-lib', libraryUrl: 'https://github.com/yeyo11/harnessed-library', summary: 'A library', stacks: [], maintainers: [], latest: null, measured: false, versions: [waiting] };
+  const html = await render(<ProjectHarness project={project} />, 'en', (client) => {
+    client.setQueryData(harnessKeys.project('p1'), overview);
+    client.setQueryData(harnessKeys.catalog, { harnesses: [summary], libraries: [] });
+  });
+  assert.match(html, /h-waiting h-tone-warn"><svg.*?<\/svg>Available from 12\/30\/2126</);
+  assert.match(html, /harness=public%2Ftypescript-lib&amp;target=packages%2Fshared&amp;version=1\.0\.0"[^>]*>(?:<svg.*?<\/svg>)?Use this version now</);
+});
+
 test('a repository with nothing applied and nothing that fits says so once, with the way to the library', async () => {
   const html = await tab('en', { ...overview, applications: [], lock: false, targets: [{ target: '.', name: 'shop', parts: ['root'], workspaces: [], facts: [], recommendations: [] }] });
   assert.match(html, /No harness here yet/);

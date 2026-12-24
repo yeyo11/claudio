@@ -51,7 +51,9 @@
     "because": "because {{evidence}}",
     "view": "View",
     "apply": "Apply",
-    "kept": "Already there: {{files}}"
+    "kept": "Already there: {{files}}",
+    "waiting": "Available from {{date}}",
+    "useNow": "Use this version now"
   },
   "app": {
     "state": {
