@@ -624,6 +624,7 @@
       "appearance": "Appearance",
       "notifications": "Notifications",
       "updates": "Updates",
+      "privacy": "Diagnostics and usage",
       "install": "Install",
       "sign-in": "Sign-in",
       "provider": "Provider",
@@ -678,7 +679,8 @@
       "harnesses": "Harnesses",
       "history": "Every decision",
       "audit": "Audit log",
-      "machine": "Machine"
+      "machine": "Machine",
+      "telemetry": "What we send"
     },
     "rows": {
       "appearance": {
@@ -694,6 +696,12 @@
       "updates": {
         "claudio": "Claudio updates",
         "cli": "Claude Code CLI version"
+      },
+      "privacy": {
+        "errors": "Error reports",
+        "usage": "Usage counts",
+        "install-id": "Installation id",
+        "sent": "What we send"
       },
       "install": {
         "app": "Install the app on this device"
@@ -863,6 +871,13 @@
         "section": "version upgrade new release",
         "claudio": "version upgrade release",
         "cli": "cli binary version path check"
+      },
+      "privacy": {
+        "section": "telemetry privacy sentry crash data",
+        "errors": "telemetry crash sentry diagnostics logs timings",
+        "usage": "analytics statistics anonymous screens",
+        "install-id": "uuid identifier regenerate",
+        "sent": "ledger report privacy telemetry"
       },
       "install": {
         "section": "app pwa desktop home screen",

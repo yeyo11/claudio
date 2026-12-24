@@ -1,0 +1,93 @@
+{
+  "errors": {
+    "title": "Error reports",
+    "hint": "Errors, the log lines around them and a sample of timings"
+  },
+  "usage": {
+    "title": "Usage counts",
+    "hint": "Which screens and features are used, counted per day without your id"
+  },
+  "installId": {
+    "title": "Installation id",
+    "none": "Created the first time reports are on",
+    "regenerate": "Regenerate",
+    "confirmTitle": "Regenerate the installation id?",
+    "confirmBody": "New reports will not be linked to earlier ones, and reports still waiting are not sent.",
+    "done": "The installation id was regenerated",
+    "failed": "The installation id could not be regenerated"
+  },
+  "locked": {
+    "env": "Set by <mono>{{variable}}</mono> where Claudio runs.",
+    "doNotTrack": "Off: <mono>{{variable}}</mono> is set where Claudio runs.",
+    "ci": "Off in CI: <mono>{{variable}}</mono> is set where Claudio runs.",
+    "noDsn": "Off: this build has no address to send reports to."
+  },
+  "saveFailed": "The choice could not be saved",
+  "whatWeSend": "What we send",
+  "ask": {
+    "title": "Diagnostics and usage",
+    "body": "When something fails, Claudio sends a report so it can be fixed: the error, the log lines around it and a sample of timings. Never prompts, code, paths or names."
+  },
+  "notice": {
+    "title": "Claudio sends error reports",
+    "gotIt": "Got it",
+    "turnOff": "Turn off",
+    "offDone": "Error reports are off. You can turn them on in Settings."
+  },
+  "explain": {
+    "sentTitle": "What is sent",
+    "sent": {
+      "error": "The kind of error and where it happened in Claudio's own code. Of the message, only Claudio's own wording is kept.",
+      "logs": "The warning and error log lines before it, cleaned the same way.",
+      "timings": "How long a sample of requests and screens take.",
+      "build": "Claudio's version, how it is installed, and the operating system and runtime.",
+      "id": "A random installation id, on error reports only.",
+      "usage": "Only if you turn usage counts on: how often each screen and feature is used in a day, without the id."
+    },
+    "neverTitle": "What is never sent",
+    "never": {
+      "content": "Prompts, transcripts, file contents and diffs.",
+      "names": "Repository, project, branch and chat names.",
+      "identity": "Paths outside Claudio's own folder, tokens, emails, host names and IP addresses."
+    },
+    "way": "Reports leave only through your own Claudio server: this browser never talks to anyone else about them.",
+    "full": "Read the full privacy notice",
+    "newTab": "Opens in a new tab"
+  },
+  "status": {
+    "title": "What this installation sends",
+    "level": {
+      "off": "Nothing",
+      "errors": "Error reports",
+      "all": "Error reports and usage counts"
+    },
+    "source": {
+      "default": "The default",
+      "file": "Your choice",
+      "env": "Set where Claudio runs"
+    }
+  },
+  "ledger": {
+    "title": "Recent reports",
+    "intro": "The last 7 days, each report exactly as it left or as it waits to.",
+    "test": "Send a test report",
+    "testHint": "The same report is kept at most once an hour.",
+    "testOff": "Turn on error reports to send a test.",
+    "testDone": "Test report created",
+    "empty": "Nothing yet",
+    "emptyHint": "Reports appear here when there is something to send.",
+    "kind": {
+      "error": "Error",
+      "transaction": "Timing",
+      "usage": "Usage counts"
+    },
+    "state": {
+      "queued": "Waiting",
+      "sending": "Sending",
+      "sent": "Sent",
+      "dropped": "Not sent"
+    },
+    "unreadable": "This report can no longer be read.",
+    "more": "Show {{n}} more"
+  }
+}

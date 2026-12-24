@@ -1,0 +1,221 @@
+/* Telemetry: the Home notice, the setup assistant's card, Settings → General → What we send. */
+
+/* A switch whose name carries what it sends: the control stays on the first line */
+.telemetry-switches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.telemetry-switch .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.telemetry-switch .switch {
+  flex: none;
+}
+
+.telemetry-switch-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.telemetry-switch-name {
+  color: var(--text);
+}
+
+.telemetry-locked {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the notice at the top of Home ---- */
+
+/* Above a project's header as above All projects' hero */
+.telemetry-notice {
+  flex: none;
+  margin-bottom: 18px;
+}
+
+.telemetry-notice-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.telemetry-notice-body p {
+  margin: 0;
+  max-width: 80ch;
+}
+
+.telemetry-notice-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+}
+
+.telemetry-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---- the setup assistant's card ---- */
+
+.telemetry-ask {
+  gap: 14px;
+}
+
+.telemetry-ask p {
+  margin: 0;
+}
+
+.telemetry-ask-more {
+  align-self: flex-start;
+}
+
+/* ---- what is and is not sent ---- */
+
+.telemetry-explain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 80ch;
+}
+
+.telemetry-explain-title {
+  margin: 8px 0 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+}
+
+.telemetry-explain-title:first-child {
+  margin-top: 0;
+}
+
+.telemetry-explain ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-muted);
+}
+
+.telemetry-explain p {
+  margin: 0;
+}
+
+.telemetry-docs {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+}
+
+/* ---- What we send ---- */
+
+.telemetry-status,
+.telemetry-status dd {
+  margin: 0;
+}
+
+.telemetry-install-id {
+  overflow-wrap: anywhere;
+}
+
+.telemetry-test {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.telemetry-reports {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A container of its own: the row folds by the width it has, not the window's */
+.telemetry-report {
+  container-type: inline-size;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+
+.telemetry-report-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  text-align: left;
+}
+
+.telemetry-report-time {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.telemetry-report-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.telemetry-more {
+  align-self: flex-start;
+}
+
+/* Narrow: what it is goes under when it was */
+@container (max-width: 420px) {
+  .telemetry-report-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding-block: 6px;
+  }
+
+  .telemetry-report-what {
+    flex-basis: 100%;
+    order: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 900px) {
+  /* A phone: the answers stack, the one that keeps things as they are first */
+  .telemetry-notice-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .telemetry-notice-actions .btn,
+  .telemetry-switch .check,
+  .telemetry-ask-more,
+  .telemetry-docs,
+  .telemetry-report-head,
+  .telemetry-test .btn,
+  .telemetry-more {
+    min-height: var(--touch);
+  }
+
+  .telemetry-notice-actions .btn {
+    justify-content: center;
+  }
+}

@@ -50,6 +50,8 @@
  *    - `harnessLibrary`: the harness library page and a harness's page, and Settings → Extensions →
  *      Harnesses, the libraries (pages/harnesses/*)
  *    - `work`: what is left of the pages the chats redesign removed (Dashboard, Agents, Sessions…)
+ *    - `telemetry`: the telemetry notice, the setup assistant's card, Settings → General →
+ *      Diagnostics and usage, and What we send (components/telemetry/*, docs/plans/telemetry.md)
  *    - `server`: sentences the server writes with a stable code (health signals, connector steps),
  *      keyed by that code and read through lib/server-strings, never with `t` directly
  * 2. Add the key to `locales/en/<ns>.json` with today's English text, byte for byte (the e2e specs

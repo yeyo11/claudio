@@ -57,6 +57,7 @@ function add<G extends SettingsGroupId>(group: G, section: SectionOf<G>, rows: R
 add('general', 'appearance', { theme: {}, language: {}, motion: {}, chatView: {} });
 add('general', 'notifications', { kinds: {}, devices: {} });
 add('general', 'updates', { claudio: {}, cli: {} });
+add('general', 'privacy', { errors: {}, usage: {}, 'install-id': {}, sent: { detail: 'telemetry' } });
 add('general', 'install', { app: {} });
 
 add('claude-code', 'sign-in', { account: {}, panel: {}, accounts: {} });
