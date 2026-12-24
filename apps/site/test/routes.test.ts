@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { listGuides } from '../src/content/guides.ts';
-import { LOCALES, SITE_URL } from '../src/i18n/index.ts';
+import { apiTagPaths } from '../src/api/spec.ts';
+import { LOCALES, localePath, SITE_URL } from '../src/i18n/index.ts';
 import { NOT_FOUND_PATHS, ROUTES, routePath } from '../src/shell/routes.ts';
 import { ensureBuilt, fileOf, htmlPages, internal, pathOf, readOut, tags } from './helpers.ts';
 
@@ -16,6 +17,8 @@ function expectedPaths(): string[] {
       else paths.push(r.paths[locale]);
     }
   }
+  // one page per tag of the OpenAPI document, which is where the reference's routes live
+  for (const locale of LOCALES) for (const path of apiTagPaths()) paths.push(localePath(locale, path));
   return paths;
 }
 

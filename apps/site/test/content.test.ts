@@ -7,7 +7,10 @@ before(ensureBuilt);
 
 test('no page advertises what the product removed', () => {
   // Servers and Collaborators were features until they were removed (docs/features.md at 0.24.0)
-  const found = htmlPages().flatMap((file) => [...visibleText(readOut(file)).matchAll(/\b(Servers|Collaborators)\b/g)].map((m) => `${file}: ${m[1]}`));
+  // The changelog is history: it says, rightly, that a release removed them
+  const found = htmlPages()
+    .filter((file) => !/(^|\/)changelog\//.test(file))
+    .flatMap((file) => [...visibleText(readOut(file)).matchAll(/\b(Servers|Collaborators)\b/g)].map((m) => `${file}: ${m[1]}`));
   assert.deepEqual(found, []);
 });
 

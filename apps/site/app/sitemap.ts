@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { apiTagPaths } from '@/api/spec.ts';
 import { guideLocales, listGuides } from '@/content/guides.ts';
 import { alternates, LOCALES, type Locale } from '@/i18n/index.ts';
 import { ROUTES, routeShape } from '@/shell/routes.ts';
@@ -26,5 +27,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       add(routeShape('guide', slug), locales, updated);
     }
   }
+  for (const path of apiTagPaths()) add(path, LOCALES);
   return entries;
 }
