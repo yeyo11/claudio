@@ -286,6 +286,27 @@ test('a revoked version is announced as an error beside the permissions, with it
   assert.match(words(html), /Revoked\. it leaked a token/);
 });
 
+const waitingOnly = (c: QueryClient) => {
+  seedDetail(c);
+  const offeredAt = '2126-12-30T10:00:00Z';
+  c.setQueryData(harnessLibraryKeys.detail('public', 'tanstack-start', undefined), { ...DETAIL, version: '1.0.0', latest: null, versions: [version({ version: '1.0.0', state: 'waiting', offeredAt })] });
+};
+
+test('a harness whose only version waits is drawn whole, says from when, and applying it is using that version on purpose', async () => {
+  const html = await render(<HarnessDetailPage />, '/harnesses/public/tanstack-start', 'en', waitingOnly, '/harnesses/:namespace/:name');
+  const text = words(html);
+  assert.match(html, /alert alert-warn" role="status"><svg/);
+  assert.match(text, /Waiting\. Version 1\.0\.0 is available from 12\/30\/2126\./);
+  assert.match(text, /What it runs and what it touches/);
+  assert.match(text, /Use this version now/);
+  assert.doesNotMatch(text, /Apply to a project/);
+  // Taking it early is never the screen's primary action
+  assert.doesNotMatch(html, /btn-primary/);
+  const es = words(await render(<HarnessDetailPage />, '/harnesses/public/tanstack-start', 'es', waitingOnly, '/harnesses/:namespace/:name'));
+  assert.match(es, /En espera\. La versión 1\.0\.0 está disponible a partir del \S+2126\./);
+  assert.match(es, /Usar ya esta versión/);
+});
+
 test('the command that applies a harness without Claudio is on the page, copyable', async () => {
   const text = words(await render(<HarnessDetailPage />, '/harnesses/public/tanstack-start', 'en', seedDetail, '/harnesses/:namespace/:name'));
   assert.match(text, /\$ npx @yeyo11\/harnessed apply public\/tanstack-start@1\.5\.0/);

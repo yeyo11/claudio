@@ -451,3 +451,35 @@ test('with the real engine, a declined hook leaves its script out, the rest is a
   assert.ok(app?.claims.every((c) => c.state === 'ok'), JSON.stringify(app?.claims));
   assert.deepEqual(app?.declined, [{ id: script, onlyFor: hook }, { id: hook, onlyFor: null }].sort((a, b) => (a.id < b.id ? -1 : 1)));
 });
+
+test('a harness whose only version is still waiting is listed, read and recommended, and applies only when the version is named', async (t) => {
+  const { service, config } = rig(t);
+  const mod = await importHarnessed();
+  const logged: string[] = [];
+  service.useEngine(harnessedEngine(mod, { cacheDir: join(config.dataDir, 'harnessed', 'cache'), warn: (text) => logged.push(text) }));
+  const library = join(config.dataDir, 'library');
+  // Committed now, so a library that waits 7 days offers nothing yet
+  guardLibrary(library);
+  await service.replaceLibraries({ libraries: [{ url: library, waitDays: 7 }] });
+
+  const [listed] = (await service.catalog()).harnesses;
+  assert.equal(listed?.id, 't/guard');
+  assert.equal(listed?.latest, null);
+  assert.deepEqual(listed?.versions.map((v) => [v.version, v.state]), [['1.0.0', 'waiting']]);
+
+  const detail = await service.detail('t', 'guard');
+  assert.equal(detail.version, '1.0.0');
+  assert.equal(detail.latest, null);
+  assert.equal(detail.versions[0]?.state, 'waiting');
+  assert.ok(Date.parse(detail.versions[0]?.offeredAt ?? '') > Date.now());
+  assert.equal(detail.permissions.hooks.length, 1);
+
+  const read = await service.project('p1');
+  assert.deepEqual(read.targets.flatMap((target) => target.recommendations.map((r) => r.harness)), ['t/guard']);
+  // Reading applies nothing, so nothing is logged as used
+  assert.deepEqual(logged, []);
+
+  await assert.rejects(service.plan('p1', { op: 'apply', harness: 't/guard' }), (err: unknown) => err instanceof HarnessError && /no version that can be offered yet/.test(err.message));
+  const plan = await service.plan('p1', { op: 'apply', harness: 't/guard', version: '1.0.0' });
+  assert.equal(plan.ok, true);
+});

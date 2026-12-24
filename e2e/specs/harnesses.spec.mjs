@@ -77,6 +77,25 @@ export default async ({ page, api, check, dirs }) => {
   try {
     await page.viewport(1440, 1024);
 
+    const imported = await api.post('/projects/import', { path: repo });
+    check(imported.status === 201 || imported.status === 200, `the repository is a project (${imported.status})`);
+    projectId = imported.body.id;
+
+    // ---- while the only version waits: the harness is there to read, says from when, and is used only by name
+    const slow = await api.put('/harness-libraries', { libraries: [{ url: library.dir, waitDays: 7 }] });
+    check(slow.status === 200, `a library with a week's wait is saved (${slow.status})`);
+    const early = await api.get(`/harnesses/${HARNESS}`);
+    check(early.status === 200 && early.body.version === '1.0.0' && early.body.latest === null && early.body.versions[0].state === 'waiting', `its page is read at the waiting version (${early.status} ${JSON.stringify(early.body?.versions ?? early.body)})`);
+    await page.goto(`/harnesses/${HARNESS}`, 1200);
+    await page.waitFor(`return /is available from/.test(document.querySelector('main .alert-warn')?.textContent ?? '')`, { label: 'the page says from when' });
+    check(await page.eval(`return /What it runs and what it touches/.test(document.querySelector('main').innerText)`), 'and shows what it runs');
+    await page.goto(tab(projectId), 1200);
+    await page.waitFor(`return /Available from/.test(document.querySelector('main .h-rec')?.textContent ?? '')`, { label: 'the tab recommends it as waiting' });
+    await openReview('Use this version now');
+    await planned();
+    check(await page.eval(`return /is available from/.test(document.querySelector('.harness-review .h-review-notes')?.textContent ?? '')`), 'the review of it says it waits');
+    check(branchesOf(repo).length === 0, 'and reading it writes nothing');
+
     // ---- the library: one address, read by the engine, with no public library beside it
     const saved = await api.put('/harness-libraries', { libraries: [{ url: library.dir, waitDays: 0 }] });
     check(saved.status === 200, `the library is saved (${saved.status} ${JSON.stringify(saved.body)})`);
@@ -84,10 +103,6 @@ export default async ({ page, api, check, dirs }) => {
     check(listed.length === 1 && listed[0].namespace === 'e2e' && listed[0].public === false && listed[0].waitDays === 0, `its namespace is the one its index declares (${JSON.stringify(listed)})`);
     const catalog = await api.get('/harnesses');
     check(catalog.status === 200 && catalog.body.harnesses.map((h) => h.id).join() === HARNESS, `its harness is browsable (${JSON.stringify(catalog.body)})`);
-
-    const imported = await api.post('/projects/import', { path: repo });
-    check(imported.status === 201 || imported.status === 200, `the repository is a project (${imported.status})`);
-    projectId = imported.body.id;
 
     await page.goto('/harnesses', 1200);
     await page.waitFor(`return [...document.querySelectorAll('main .harness-card')].some((c) => c.textContent.includes('guard'))`, { label: 'the harness is a card of the library' });

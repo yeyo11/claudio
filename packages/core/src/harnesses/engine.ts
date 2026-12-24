@@ -122,7 +122,7 @@ export interface HarnessEngine {
   /** Fetches a library and reads its index, to learn its namespace and name before it is configured */
   inspectLibrary(url: string): Promise<{ namespace: string; name: string }>;
   catalog(libraries: readonly EngineLibrary[]): Promise<HarnessCatalog>;
-  /** One harness at `version`, or at its newest offered one; null when no library has it */
+  /** One harness at `version`, or at its newest offered one (the newest waiting one when none is offered yet); null when no library has it */
   detail(libraries: readonly EngineLibrary[], id: string, version?: string): Promise<HarnessDetail | null>;
   /** Reads only: the lock, each application's status, and detection per workspace target */
   overview(dir: string, libraries: readonly EngineLibrary[]): Promise<Omit<ProjectHarnesses, 'projectId' | 'git'>>;

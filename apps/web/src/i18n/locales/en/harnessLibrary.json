@@ -46,8 +46,12 @@
     "views": { "brings": "What it brings", "readme": "README" },
     "noReadme": "This harness has no README",
     "copyCommand": "Copy the command",
-    "waitingTag": "waiting",
+    "useNow": "Use this version now",
     "revoked": "Revoked."
+  },
+  "waiting": {
+    "title": "Waiting.",
+    "text": "Version {{version}} is available from {{date}}. Using it before then means naming it: you review what it writes first."
   },
   "permissions": {
     "title": "What it runs and what it touches",

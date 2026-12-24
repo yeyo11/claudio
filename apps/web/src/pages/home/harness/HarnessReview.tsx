@@ -9,6 +9,7 @@ import { useOwnPhoneHeader, PhoneHeader } from '../../../components/shell/PhoneH
 import { harnessApi, harnessKeys, useHarnessCatalog, useHarnessLibraries, useHarnessPlan } from '../../../lib/api/harnesses';
 import { telemetry } from '../../../lib/telemetry';
 import '../../../components/changes/changes.css';
+import { WaitingNotice } from '../../harnesses/WaitingNotice';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Empty, ErrorBox, Skeleton, Tag, usePageTitle } from '@claudio/ui/components/ui';
 import { formatNumber } from '@claudio/ui/lib/format';
@@ -131,6 +132,9 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
   const resolve = (resolution: HarnessResolution) => setResolutions((held) => withResolution(held, resolution));
 
   const library = useLibraryOf(review.harness);
+  // The engine only logs that a waiting version was named: the review is where the person has to see it
+  const catalog = useHarnessCatalog();
+  const waiting = catalog.data?.harnesses.find((h) => h.id === review.harness)?.versions.find((v) => v.version === review.version && v.state === 'waiting') ?? null;
   const stepOf = plan?.steps.find((s) => s.harness === review.harness && s.target === review.target) ?? plan?.steps[0];
   const name = harnessName(review.harness);
   const back = harnessTabPath(project.id);
@@ -176,8 +180,9 @@ function HarnessReview({ project, review }: { project: Project; review: ReviewRe
     const stops = plan.steps.filter((s) => s.stop !== null);
     body = (
       <>
-        {(stale || stops.length > 0 || execute.error) && (
+        {(waiting || stale || stops.length > 0 || execute.error) && (
           <div className="h-review-notes">
+            {waiting && <WaitingNotice version={waiting} />}
             {stale && (
               <div className="alert alert-warn" role="status">
                 <div className="alert-body">{t('review.stale')}</div>
