@@ -24,6 +24,7 @@
     "e2e:gate": "pnpm build && node e2e/run.mjs",
     "ci:checks": "node scripts/ci-checks.mjs",
     "media": "node scripts/record-media.mjs",
+    "media:site": "node scripts/site-media/record.mjs",
     "docs:status": "node scripts/docs-status.mjs",
     "desktop:dev": "pnpm --filter @claudio/desktop dev",
     "desktop:dist": "pnpm --filter @claudio/desktop dist:linux"
