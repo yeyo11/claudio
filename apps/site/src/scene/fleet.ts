@@ -258,6 +258,8 @@ const RESULT_WIDE = 1.75;
  * sharper at this size anyway. The recordings play in the tour and on the features page, as video.
  */
 const PLAY_IN_SCENE = false;
+/** The turn each layer of the scene is drawn in, from the floor up */
+const ORDER = { pool: 0, floor: 1, under: 2, deviceEdge: 3, slab: 4, label: 5, contact: 6, glow: 7, body: 8, edge: 9, screen: 10, link: 11 } as const;
 
 interface DeviceSpec {
   w: number;
@@ -369,6 +371,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.06;
+  floor.renderOrder = ORDER.floor;
   root.add(floor);
   // the night is darker under the devices, so they stand out of it instead of melting into it; on a
   // light page it is a shade, not a night, or the page would look stained
@@ -378,6 +381,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   );
   pool.rotation.x = -Math.PI / 2;
   pool.position.y = -0.065;
+  pool.renderOrder = ORDER.pool;
   root.add(pool);
 
   // ── Devices: a slab each, with its name on it ──
@@ -404,6 +408,10 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
     );
     label.rotation.x = -Math.PI / 2;
     label.position.set(-spec.w / 2 + labelWidth / 2 + 0.16, 0.004, spec.d / 2 - 0.2);
+    under.renderOrder = ORDER.under;
+    rim.renderOrder = ORDER.deviceEdge;
+    slab.renderOrder = ORDER.slab;
+    label.renderOrder = ORDER.label;
     group.add(under, rim, slab, label);
     root.add(group);
     return { spec, group, slab, rim, under, label, home: new Vector3() };
@@ -434,7 +442,20 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
     // where it touches its device: a soft dark patch instead of a shadow map
     const contact = new Mesh(new PlaneGeometry(w * 1.25, 0.5), new MeshBasicMaterial({ map: halo, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false }));
     contact.rotation.x = -Math.PI / 2;
-    contact.position.set(0, -h / 2 - 0.1, 0.02);
+    // a hair above the device: lying exactly on its top face, the two fought for each pixel and the
+    // shadow blinked on some GPUs
+    contact.position.set(0, -h / 2 - 0.1 + 0.008, 0.02);
+    (contact.material as MeshBasicMaterial).polygonOffset = true;
+    (contact.material as MeshBasicMaterial).polygonOffsetFactor = -2;
+    (contact.material as MeshBasicMaterial).polygonOffsetUnits = -2;
+    // Everything here blends, and three orders what blends by its distance to the camera: two layers a
+    // hair apart (a window's shadow and the device under it) would swap places as the camera leans,
+    // and the shadow would blink. Each layer has its turn instead
+    contact.renderOrder = ORDER.contact;
+    glow.renderOrder = ORDER.glow;
+    body.renderOrder = ORDER.body;
+    rim.renderOrder = ORDER.edge;
+    screen.renderOrder = ORDER.screen;
     group.add(glow, contact, body, rim, screen);
     root.add(group);
     return { group, body, screen, rim, glow, contact, h, w, picture: name };
@@ -452,6 +473,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
     const group = new Group();
     const dots = [0, 1, 2].map(() => {
       const dot = new Mesh(dotGeometry, new MeshBasicMaterial({ color: LIVE.clone(), transparent: true, toneMapped: false }));
+      dot.renderOrder = ORDER.link;
       group.add(dot);
       return dot;
     });
@@ -488,6 +510,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       const side = new Vector3(b.z - a.z, 0, a.x - b.x).normalize().multiplyScalar(0.5);
       link.curve = new CatmullRomCurve3([a, mid.add(side), b]);
       link.tube = new Mesh(new TubeGeometry(link.curve, 48, 0.012, 6, false), linkMaterial);
+      link.tube.renderOrder = ORDER.link;
       link.group.add(link.tube);
     }
   }
