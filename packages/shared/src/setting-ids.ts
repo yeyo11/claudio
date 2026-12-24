@@ -56,6 +56,9 @@ export const guardRuleSettingId = (rule: GuardSwitchableRuleId): GuardRuleSettin
 
 /** The rows of one store each, named the way settings search names them */
 export const FIXED_SERVER_SETTING_IDS = [
+  // Two rows over one stored level (`telemetry`)
+  'privacy.errors',
+  'privacy.usage',
   'provider.binary',
   'provider.limits',
   'lessons.miner-model',

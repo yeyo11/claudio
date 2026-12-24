@@ -21,6 +21,9 @@ test("the facts hold Claudio's messages, codes, error classes and routes, with a
   ]) {
     assert.ok(facts.templates.includes(template), template.replaceAll(HOLE, '…'));
   }
+  // The report "What we send" makes: without both, the ledger would show a test as a stranger's error
+  assert.ok(facts.templates.includes('Test report asked for from Settings'));
+  assert.ok(facts.errorTypes.includes('TelemetryTestError'));
   assert.ok(facts.codes.includes('forward.version-mismatch'));
   assert.ok(facts.codePrefixes.includes('terminal'));
   for (const type of ['TypeError', 'TerminalError', 'ChatRefusal']) assert.ok(facts.errorTypes.includes(type), type);

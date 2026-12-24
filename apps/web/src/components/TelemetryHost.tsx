@@ -1,13 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import type { TelemetryState } from '@claudio/shared';
-import { HUB_API } from '@claudio/ui/lib/server-scope';
 import { useEffect } from 'react';
-import { requestAt } from '../api';
+import { isTelemetryState, readTelemetry, TELEMETRY_KEY } from '../lib/api/telemetry';
 import { useAuthChallenge, useAuthSettled, useHostRefusal } from '../lib/auth';
 import { telemetry } from '../lib/telemetry';
 
-/** Whatever changes the consent invalidates this, and the page follows without a reload */
-export const TELEMETRY_KEY = ['telemetry'] as const;
+export { TELEMETRY_KEY };
 
 /** Reads this installation's consent once the person is in, and hands it to the page's telemetry */
 export function TelemetryHost() {
@@ -17,15 +14,15 @@ export function TelemetryHost() {
   const { data } = useQuery({
     queryKey: TELEMETRY_KEY,
     // Always this server's, whichever device's pages are on show
-    queryFn: ({ signal }) => requestAt<TelemetryState>(HUB_API, '/telemetry', { signal }),
+    queryFn: ({ signal }) => readTelemetry(signal),
     enabled: settled && !challenge && !refusal,
     retry: false,
     staleTime: 60_000,
     refetchOnWindowFocus: true,
   });
   useEffect(() => {
-    // An answer that is not a state (a proxy's page, an older server) turns nothing on
-    if (data && typeof data.level === 'string') void telemetry.configure(data);
+    // An answer that is not a state turns nothing on
+    if (isTelemetryState(data)) void telemetry.configure(data);
   }, [data]);
   return null;
 }

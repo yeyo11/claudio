@@ -37,6 +37,7 @@ import enSetup from './locales/en/setup.json';
 import enShell from './locales/en/shell.json';
 import enSuggestion from './locales/en/suggestion.json';
 import enTasks from './locales/en/tasks.json';
+import enTelemetry from './locales/en/telemetry.json';
 import enTerminal from './locales/en/terminal.json';
 import enTeam from './locales/en/team.json';
 import enEvals from './locales/en/evals.json';
@@ -80,6 +81,7 @@ import esSetup from './locales/es/setup.json';
 import esShell from './locales/es/shell.json';
 import esSuggestion from './locales/es/suggestion.json';
 import esTasks from './locales/es/tasks.json';
+import esTelemetry from './locales/es/telemetry.json';
 import esTerminal from './locales/es/terminal.json';
 import esTeam from './locales/es/team.json';
 import esEvals from './locales/es/evals.json';
@@ -127,6 +129,7 @@ export const en = {
   setup: enSetup,
   shell: enShell,
   tasks: enTasks,
+  telemetry: enTelemetry,
   terminal: enTerminal,
   team: enTeam,
   evals: enEvals,
@@ -181,6 +184,7 @@ export const es = {
   setup: esSetup,
   shell: esShell,
   tasks: esTasks,
+  telemetry: esTelemetry,
   terminal: esTerminal,
   team: esTeam,
   evals: esEvals,

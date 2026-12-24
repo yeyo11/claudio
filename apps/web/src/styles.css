@@ -53,6 +53,7 @@
 @import './styles/chat-loading.css';
 @import './styles/integrations.css';
 @import './styles/setup.css';
+@import './styles/telemetry.css';
 @import './styles/suggest.css';
 @import './styles/diff.css';
 @import './styles/terminal.css';
