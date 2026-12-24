@@ -3170,7 +3170,7 @@ The page's measures are `--gutter` (`clamp(1.25rem, 4.4vw, 4rem)`), `--nav-heigh
 Taken in the review of the home's prototype on 2026-12-23 ([plans/claudio-site.md](plans/claudio-site.md#design)).
 
 - **The gradient is the Install button and the scene's working windows, nothing else.** `--grad`
-  fills the Install button (the top bar, the hero and the closing block). In the hero's scene a window
+  fills the Install button (the top bar and the hero). In the hero's scene a window
   at work is edged with the brand gradient, `--accent` to `--accent-2`, which is the app's energy
   border. The home's install terminal has a plain `--border-strong` hairline, like every other block.
   Never a page background, never a button that is not Install; `--glow-top` is the one halo.

@@ -57,7 +57,7 @@ export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dic
             const command = INSTALL_COMMANDS[x.id] ?? '';
             const on = x.id === active;
             return (
-              <div key={x.id} className="terminal-panel" id={`${id}-${x.id}-panel`} role="tabpanel" aria-labelledby={`${id}-${x.id}`} data-active={on || undefined}>
+              <div key={x.id} className="terminal-panel" id={`${id}-${x.id}-panel`} role="tabpanel" aria-labelledby={`${id}-${x.id}`} data-active={on || undefined} inert={!on}>
                 <div className="terminal-body">
                   {/* a long command scrolls sideways, so a keyboard reaches it as it reaches a guide's code */}
                   <pre tabIndex={on ? 0 : -1} role="group" aria-label={`${t.commandLabel}: ${x.label}`}>

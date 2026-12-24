@@ -213,3 +213,19 @@ test("every font size of the site's stylesheets is a step of a scale, inherited,
     .map(({ f, value }) => `${f}: font-size: ${value}`);
   assert.deepEqual(problems, []);
 });
+
+test('a stacked label is hidden by opacity, and a hidden install panel cannot be clicked', () => {
+  // `visibility: visible` on a child shows through a hidden ancestor and takes its clicks: that made
+  // the last install panel's Copy button answer for every tab
+  const idle = declared(site, '.copy-stack > span');
+  assert.match(idle, /opacity:\s*0/);
+  assert.doesNotMatch(idle, /visibility/);
+  assert.doesNotMatch(declared(site, '.copy-stack > [data-on]'), /visibility/);
+  for (const locale of LOCALES) {
+    const html = readOut(locale === 'en' ? 'index.html' : `${locale}/index.html`);
+    const panels = [...html.matchAll(/<div class="terminal-panel"[^>]*>/g)].map((m) => m[0]);
+    assert.ok(panels.length >= 2, `${locale}: ${panels.length} install panels`);
+    const open = panels.filter((p) => !/\sinert(=|\s|>)/.test(p));
+    assert.equal(open.length, 1, `${locale}: ${open.length} install panels can be clicked, one is shown`);
+  }
+});

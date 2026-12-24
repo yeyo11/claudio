@@ -144,9 +144,7 @@ export function Histogram({ locale, data }: { locale: Locale; data: Data }) {
                       {week.releases.map((r, i) => (
                         <span key={r.version}>
                           {i > 0 && ', '}
-                          <a className="link cl-mono" href={`#v${r.version}`}>
-                            {r.version}
-                          </a>
+                          <span className="cl-mono">{r.version}</span>
                         </span>
                       ))}
                     </td>

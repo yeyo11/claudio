@@ -22,7 +22,7 @@ export const en = {
     source: 'Read the source',
     copy: 'Copy',
     copied: 'Copied',
-    copyFailed: 'Could not copy',
+    copyFailed: 'Not copied',
     copyLabel: 'Copy the install command',
     requires: 'Linux x86_64 with Claude Code installed and signed in. Docker runs anywhere.',
     sceneLabel: 'Claudio’s windows on three devices and a phone: one task becomes many agents at work, and comes back as one change to review',

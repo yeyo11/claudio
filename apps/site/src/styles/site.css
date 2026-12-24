@@ -195,11 +195,14 @@ pre {
 .copy-stack > span {
   grid-area: 1 / 1;
   text-align: center;
-  visibility: hidden;
+  /* Hidden by opacity, never by visibility: a child that sets `visibility: visible` shows through a
+     hidden ancestor and takes its clicks, which made a hidden panel's button copy its command */
+  opacity: 0;
+  transition: none;
 }
 
 .copy-stack > [data-on] {
-  visibility: visible;
+  opacity: 1;
 }
 
 .copy-status {
@@ -909,6 +912,7 @@ pre {
   display: inline-flex;
   align-items: center;
   min-height: 1.5rem;
+  min-width: 1.5rem;
 }
 
 /* ── Phone menu: a sheet up from the bottom edge, a native popover ── */

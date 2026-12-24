@@ -24,7 +24,7 @@ export const es: Dictionary = {
     source: 'Leer el código',
     copy: 'Copiar',
     copied: 'Copiado',
-    copyFailed: 'No se ha podido copiar',
+    copyFailed: 'No copiado',
     copyLabel: 'Copiar el comando de instalación',
     requires: 'Linux x86_64 con Claude Code instalado y con la sesión iniciada. Docker funciona en cualquier sistema.',
     sceneLabel: 'Las ventanas de Claudio en tres dispositivos y un móvil: una tarea se convierte en muchos agentes trabajando y vuelve como un solo cambio que revisar',
