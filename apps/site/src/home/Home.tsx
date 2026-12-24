@@ -1,5 +1,8 @@
+import './home.css';
+import type { ThemeId } from '@/features/themes.ts';
 import { dictionary, type Locale, REPO_URL } from '@/i18n/index.ts';
 import { readReleases } from '@/lib/changelog.ts';
+import { routePath } from '@/shell/routes.ts';
 import { Hero } from './Hero.tsx';
 import { Install } from './Install.tsx';
 import { Tour } from './Tour.tsx';
@@ -8,33 +11,43 @@ import { Tour } from './Tour.tsx';
 const day = (iso: string, locale: Locale) =>
   new Intl.DateTimeFormat(locale === 'es' ? 'es-ES' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
+/**
+ * The features page's section for each row of what sets Claudio apart, in the rows' order. Lessons
+ * are told with the team on the board, as the features page groups them.
+ */
+const APART_THEMES: readonly ThemeId[] = ['people', 'coordination', 'devices', 'harnesses', 'team', 'team'];
+
 /** The home's sections. The top bar and the footer are the language's layout's (src/shell/Shell.tsx). */
 export function Home({ locale }: { locale: Locale }) {
   const t = dictionary(locale);
   const releases = readReleases()
     .filter((r) => r.features.length > 0)
     .slice(0, 3);
-  const changelogUrl = `${REPO_URL}/blob/main/CHANGELOG.md`;
+  const features = routePath('features', locale);
 
   return (
     <>
-      <Hero t={t.hero} repoUrl={REPO_URL} />
+      <Hero t={t.hero} repoUrl={REPO_URL} locale={locale} />
       <section className="apart" id="apart" aria-labelledby="apart-title">
         <header className="section-head">
           <h2 id="apart-title">{t.apart.title}</h2>
           <p>{t.apart.lead}</p>
         </header>
         <dl className="apart-list">
-          {t.apart.items.map((item) => (
+          {t.apart.items.map((item, i) => (
             <div key={item.title} className="apart-item">
-              <dt>{item.title}</dt>
+              <dt>
+                <a className="apart-link" href={`${features}#${APART_THEMES[i] ?? ''}`}>
+                  {item.title}
+                </a>
+              </dt>
               <dd>{item.text}</dd>
             </div>
           ))}
         </dl>
       </section>
-      <Tour t={t.tour} />
-      <Install t={t.install} hero={t.hero} />
+      <Tour t={t.tour} locale={locale} />
+      <Install t={t.install} hero={t.hero} more={routePath('install', locale)} />
 
       <section className="releases" id="releases" aria-labelledby="releases-title">
         <header className="section-head">
@@ -59,7 +72,7 @@ export function Home({ locale }: { locale: Locale }) {
           ))}
         </ol>
         <p className="install-more">
-          <a href={changelogUrl} className="link">
+          <a href={routePath('changelog', locale)} className="link">
             {t.releases.all}
           </a>
         </p>

@@ -1,7 +1,8 @@
 /**
  * The home page's scene: Claudio's own windows, standing on the devices they run on. One task on one
  * device becomes agents at work on several, a phone is asked for permission, and everything folds
- * into the window where the change is reviewed. What the windows show are pictures of the app, so
+ * into the window where the change is reviewed. What the windows show are the posters of the app's
+ * recordings in the page's language, and the window the camera is close to plays its recording, so
  * the scene is the product and not a symbol of it.
  *
  * Nothing in this file knows React: `createFleet` returns what to add to the scene and one `update`
@@ -29,11 +30,13 @@ import {
   ShapeGeometry,
   SphereGeometry,
   SRGBColorSpace,
-  type Texture,
+  Texture,
   TextureLoader,
   TubeGeometry,
   Vector3,
+  VideoTexture,
 } from 'three';
+import type { Clip, ClipId } from '@/media/manifest.ts';
 
 /** The tokens the scene draws with: no colour is written here */
 export interface FleetPalette {
@@ -47,6 +50,7 @@ export interface FleetPalette {
   raised: string;
   hover: string;
   muted: string;
+  text: string;
   sans: string;
 }
 
@@ -55,12 +59,23 @@ export interface Pointer {
   y: number;
 }
 
+/** Light pages need a lighter night: the pool and the floor are drawn softer there */
+export type FleetTone = 'dark' | 'light';
+
 export interface Fleet {
   root: Group;
-  /** `progress` is the scroll, 0 to 1; `time` is seconds; `still` draws every device at rest */
-  update(progress: number, time: number, camera: PerspectiveCamera, width: number, height: number, still: boolean, pointer: Pointer): void;
+  /**
+   * `progress` is the scroll, 0 to 1; `time` is seconds; `still` draws every device at rest;
+   * `play` lets the window the camera is close to play its recording.
+   */
+  update(progress: number, time: number, camera: PerspectiveCamera, width: number, height: number, still: boolean, pointer: Pointer, play: boolean): void;
+  /** Stop every recording: the hero left the window, or the tab was hidden */
+  pause(): void;
   dispose(): void;
 }
+
+/** A window this close fills enough of the view for its recording to be read, as a share of its width */
+const NEAR = 0.3;
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => x * x * (3 - 2 * x);
@@ -147,7 +162,7 @@ function floorTexture(): CanvasTexture {
   return t;
 }
 
-function labelTexture(text: string, palette: FleetPalette): CanvasTexture {
+function labelTexture(text: string, palette: FleetPalette, tone: FleetTone): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 80;
@@ -158,7 +173,8 @@ function labelTexture(text: string, palette: FleetPalette): CanvasTexture {
     if (!x) return;
     x.clearRect(0, 0, c.width, c.height);
     x.font = `600 46px ${palette.sans}`;
-    x.fillStyle = palette.muted;
+    // on a light page the muted grey sits too close to the slab under it: the label takes the text colour
+    x.fillStyle = tone === 'light' ? palette.text : palette.muted;
     x.textBaseline = 'middle';
     x.fillText(text, 4, 42);
     t.needsUpdate = true;
@@ -170,7 +186,7 @@ function labelTexture(text: string, palette: FleetPalette): CanvasTexture {
 }
 
 interface WindowSpec {
-  picture: string;
+  picture: ClipId;
   device: number;
   /** where it stands on its device, and how it is turned */
   x: number;
@@ -185,17 +201,20 @@ interface WindowSpec {
   tone: 'live' | 'warn';
 }
 
-/* The task on the first device; then an orchestration that places agents on two more; then the phone */
+/*
+ * The task on the first device; then an orchestration that places agents on two more, one of them a
+ * teammate's, at work on the shared board and its channel; then the phone, asked for permission
+ */
 const WINDOWS: readonly WindowSpec[] = [
-  { picture: 'chat', device: 0, x: -0.86, z: 0.34, turn: 0.2, appear: -1, from: -1, to: 0.26, tone: 'live' },
-  { picture: 'orchestration', device: 0, x: 0.96, z: -0.34, turn: -0.08, appear: 0.09, from: 0.15, to: 0.76, tone: 'live' },
-  { picture: 'chat', device: 1, x: -0.98, z: 0.24, turn: 0.12, appear: 0.16, from: 0.27, to: 0.5, tone: 'live' },
-  { picture: 'home', device: 1, x: 0.98, z: -0.3, turn: -0.12, appear: 0.19, from: 0.31, to: 0.57, tone: 'live' },
-  { picture: 'schedules', device: 2, x: -0.96, z: -0.34, turn: 0.08, appear: 0.2, from: 0.3, to: 0.54, tone: 'live' },
-  { picture: 'accounts', device: 2, x: 0.86, z: 0.34, turn: -0.2, appear: 0.23, from: 0.36, to: 0.62, tone: 'live' },
-  { picture: 'chat-mobile', device: 3, x: 0, z: 0, turn: -0.1, tall: true, appear: 0.6, from: 0.66, to: 0.8, tone: 'warn' },
+  { picture: 'chats', device: 0, x: -0.86, z: 0.34, turn: 0.2, appear: -1, from: -1, to: 0.26, tone: 'live' },
+  { picture: 'orchestrations', device: 0, x: 0.96, z: -0.34, turn: -0.08, appear: 0.09, from: 0.15, to: 0.76, tone: 'live' },
+  { picture: 'devices', device: 1, x: -0.98, z: 0.24, turn: 0.12, appear: 0.16, from: 0.27, to: 0.5, tone: 'live' },
+  { picture: 'schedules', device: 1, x: 0.98, z: -0.3, turn: -0.12, appear: 0.19, from: 0.31, to: 0.57, tone: 'live' },
+  { picture: 'projects-board', device: 2, x: -0.96, z: -0.34, turn: 0.08, appear: 0.2, from: 0.3, to: 0.54, tone: 'live' },
+  { picture: 'people', device: 2, x: 0.86, z: 0.34, turn: -0.2, appear: 0.23, from: 0.36, to: 0.62, tone: 'live' },
+  { picture: 'phone', device: 3, x: 0, z: 0, turn: -0.1, tall: true, appear: 0.6, from: 0.66, to: 0.8, tone: 'warn' },
 ];
-const RESULT_PICTURE = 'changes';
+const RESULT_PICTURE: ClipId = 'changes';
 
 interface DeviceSpec {
   w: number;
@@ -223,20 +242,66 @@ const WIN_H = WIN_W * (800 / 1280);
 const PHONE_W = 0.62;
 const PHONE_H = PHONE_W * (844 / 390);
 
-export function createFleet(palette: FleetPalette, labels: readonly string[], anisotropy: number): Fleet {
+/** A window's recording, made the first time the camera comes close to it */
+interface Playing {
+  video: HTMLVideoElement;
+  texture: VideoTexture;
+  /** whether it has a frame to draw yet: until then the window keeps its poster */
+  ready: boolean;
+  wanted: boolean;
+}
+
+/** WebM where the browser plays it, the MP4 otherwise */
+function videoFor(clip: Clip): HTMLVideoElement {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.defaultMuted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = video.canPlayType('video/webm; codecs="vp9"') ? clip.webm : clip.mp4;
+  return video;
+}
+
+export function createFleet(palette: FleetPalette, labels: readonly string[], anisotropy: number, clips: (id: ClipId) => Clip | undefined, tone: FleetTone): Fleet {
   const root = new Group();
   const loader = new TextureLoader();
   const textures = new Map<string, Texture>();
-  const picture = (name: string): Texture => {
-    let t = textures.get(name);
+  // The recording's poster in the page's language: the first frame of what the window plays
+  const picture = (id: ClipId): Texture => {
+    let t = textures.get(id);
     if (!t) {
-      t = loader.load(`/media/${name}.png`);
+      const poster = clips(id)?.poster;
+      t = poster ? loader.load(poster) : new Texture();
       t.colorSpace = SRGBColorSpace;
       t.anisotropy = anisotropy;
       t.minFilter = LinearMipmapLinearFilter;
-      textures.set(name, t);
+      textures.set(id, t);
     }
     return t;
+  };
+  const playing = new Map<ClipId, Playing>();
+  const start = (id: ClipId): Playing | undefined => {
+    const known = playing.get(id);
+    if (known) return known;
+    const clip = clips(id);
+    if (!clip) return undefined;
+    const video = videoFor(clip);
+    const texture = new VideoTexture(video);
+    texture.colorSpace = SRGBColorSpace;
+    const made: Playing = { video, texture, ready: false, wanted: false };
+    video.addEventListener('playing', () => (made.ready = true), { once: true });
+    playing.set(id, made);
+    return made;
+  };
+  const want = (p: Playing, on: boolean) => {
+    if (p.wanted === on) return;
+    p.wanted = on;
+    if (on) {
+      void p.video.play().catch(() => {
+        p.wanted = false;
+      });
+    } else p.video.pause();
   };
 
   const LIVE = new Color(palette.live);
@@ -260,8 +325,12 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.06;
   root.add(floor);
-  // the night is darker under the devices, so they stand out of it instead of melting into it
-  const pool = new Mesh(new PlaneGeometry(34, 26), new MeshBasicMaterial({ map: halo, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
+  // the night is darker under the devices, so they stand out of it instead of melting into it; on a
+  // light page it is a shade, not a night, or the page would look stained
+  const pool = new Mesh(
+    new PlaneGeometry(34, 26),
+    new MeshBasicMaterial({ map: halo, color: 0x000000, transparent: true, opacity: tone === 'light' ? 0.12 : 0.55, depthWrite: false }),
+  );
   pool.rotation.x = -Math.PI / 2;
   pool.position.y = -0.065;
   root.add(pool);
@@ -286,7 +355,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
     const labelWidth = Math.min(1.7, spec.w * 0.8);
     const label = new Mesh(
       new PlaneGeometry(labelWidth, labelWidth * (80 / 512)),
-      new MeshBasicMaterial({ map: labelTexture(labels[i] ?? '', palette), transparent: true, depthWrite: false, toneMapped: false }),
+      new MeshBasicMaterial({ map: labelTexture(labels[i] ?? '', palette, tone), transparent: true, depthWrite: false, toneMapped: false }),
     );
     label.rotation.x = -Math.PI / 2;
     label.position.set(-spec.w / 2 + labelWidth / 2 + 0.16, 0.004, spec.d / 2 - 0.2);
@@ -296,7 +365,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   });
 
   // ── Windows ──
-  function makeWindow(name: string, tall: boolean) {
+  function makeWindow(name: ClipId, tall: boolean) {
     const w = tall ? PHONE_W : WIN_W;
     const h = tall ? PHONE_H : WIN_H;
     const r = tall ? 0.07 : 0.045;
@@ -323,7 +392,7 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
     contact.position.set(0, -h / 2 - 0.1, 0.02);
     group.add(glow, contact, body, rim, screen);
     root.add(group);
-    return { group, body, screen, rim, glow, contact, h };
+    return { group, body, screen, rim, glow, contact, h, w, picture: name };
   }
 
   const windows = WINDOWS.map((spec) => ({ spec, ...makeWindow(spec.picture, spec.tall === true), home: new Vector3() }));
@@ -387,10 +456,25 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
   const lookA = new Vector3();
   const lookW = new Vector3();
   const lookD = new Vector3();
+  const toWindow = new Vector3();
+  const screens = [...windows, result];
+
+  /** How much of the view's width a window fills from where the camera is, 0 when it is hidden */
+  const share = (win: (typeof screens)[number], camera: PerspectiveCamera, aspect: number): number => {
+    if (!win.group.visible) return 0;
+    win.group.getWorldPosition(toWindow);
+    const across = 2 * toWindow.distanceTo(camera.position) * Math.tan((camera.fov * Math.PI) / 360) * aspect;
+    return (win.w * win.group.scale.x) / Math.max(0.001, across);
+  };
+
+  function pauseAll(): void {
+    for (const p of playing.values()) want(p, false);
+  }
 
   return {
     root,
-    update(progress, time, camera, width, height, still, pointer) {
+    pause: pauseAll,
+    update(progress, time, camera, width, height, still, pointer, play) {
       const tall = height > width * 1.05;
       layout(tall);
       const s = still ? 0.79 : clamp(progress);
@@ -502,8 +586,41 @@ export function createFleet(palette: FleetPalette, labels: readonly string[], an
       const py = tall ? lerp(lerp(0.7, 0.5, out), 0.66, into) : lerp(lerp(0.67, 0.56, out), 0.64, into);
       camera.setViewOffset(width, height, (0.5 - px) * width, (0.5 - py) * height, width, height);
       camera.updateProjectionMatrix();
+
+      // The window the camera is close to plays its recording and every other one is paused: at most
+      // one video decodes at a time, and none while the camera takes in the whole fleet
+      let near: (typeof screens)[number] | undefined;
+      if (play && !still && !tall) {
+        let best = NEAR;
+        for (const win of screens) {
+          const filled = share(win, camera, aspect);
+          if (filled > best) {
+            best = filled;
+            near = win;
+          }
+        }
+      }
+      for (const win of screens) {
+        const on = win === near;
+        const p = on ? start(win.picture) : playing.get(win.picture);
+        if (!p) continue;
+        want(p, on);
+        const material = win.screen.material as MeshBasicMaterial;
+        const map = p.ready ? p.texture : picture(win.picture);
+        if (material.map !== map) {
+          material.map = map;
+          material.needsUpdate = true;
+        }
+      }
     },
     dispose() {
+      for (const p of playing.values()) {
+        p.video.pause();
+        p.video.removeAttribute('src');
+        p.video.load();
+        p.texture.dispose();
+      }
+      playing.clear();
       root.traverse((child: Object3D) => {
         if (!(child instanceof Mesh)) return;
         child.geometry.dispose();
