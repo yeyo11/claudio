@@ -340,8 +340,8 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
    is ignored by the drift test because release-please bumps it. (The row "Your devices as one" now
    says a phone opens Claudio as a web app, as the documents do, and the unused `src/shell/stubs/`
    is gone.)
-5. **The posters on `/features/`.** The sticky screen loads the 14 posters (about 600 KB), not just
-   the one in view.
+5. **The posters on `/features/`**, done since: the screen that stays in place fetches the poster of
+   the chapter being read and of the ones next to it, not all of them at once.
 
 ### Documents found out of date
 
