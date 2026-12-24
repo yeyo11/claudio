@@ -122,7 +122,7 @@ export function wrapper(sandbox, { name = 'main', port, extra = {} }) {
   const dirs = { home, config: join(home, 'claude'), workspace: join(sandbox, 'work'), data: join(home, 'data'), bin: join(home, 'bin') };
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
   const gitConfig = join(sandbox, 'gitconfig');
-  if (!existsSync(gitConfig)) writeFileSync(gitConfig, '[user]\n\tname = Maya Lind\n\temail = maya@northwind.dev\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n');
+  if (!existsSync(gitConfig)) writeFileSync(gitConfig, '[user]\n\tname = Maya Lind\n\temail = maya@example.com\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n');
   const scriptsFile = join(home, 'fake-cli-scripts.json');
   // The fake CLI by a link in the sandbox: Settings shows the path of the CLI it runs, and the
   // checkout's path would put this machine's home directory in frame
@@ -146,7 +146,10 @@ export function wrapper(sandbox, { name = 'main', port, extra = {} }) {
     CLAUDIO_FAKE_CLI_LOG: join(home, 'fake-cli.jsonl'),
     CLAUDIO_FAKE_CLI_TURN_COST_USD: '0.18',
     CLAUDIO_FAKE_CLI_VERSION: '2.1.0',
-    CLAUDIO_FAKE_CLI_AUTH: JSON.stringify({ authMethod: 'claude.ai', email: 'maya@northwind.dev', orgName: 'Northwind Labs', subscriptionType: 'team' }),
+    // Who each account is comes from its own fake-account.json (seedAccounts); this says only how it signed in
+    CLAUDIO_FAKE_CLI_AUTH: JSON.stringify({ authMethod: 'claude.ai' }),
+    // A Bash call names its command, as one the model wrote without a description: never the fake's "Run <command>"
+    CLAUDIO_FAKE_CLI_NO_DESCRIPTION: '1',
     GIT_CONFIG_GLOBAL: gitConfig,
     GIT_CONFIG_NOSYSTEM: '1',
     TZ: 'UTC',

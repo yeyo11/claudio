@@ -12,7 +12,12 @@ export const COPY = {
       done: 'The suite passes: the 61st request in a minute gets 429 and a Retry-After of at most 60 seconds.',
     },
     phonePrompt: 'Run the orders tests before the release',
-    phone: { plan: 'The release branch is up to date. I will run the orders suite before tagging.', done: 'Sixteen tests pass. The branch is ready to tag.' },
+    phone: {
+      plan: 'The release branch is up to date. I will run the whole suite before tagging.',
+      done: 'The suite passes, the webhook retries included. The branch is ready to tag.',
+      followUp: 'Tag it v1.8.1',
+      tagged: 'Tagged v1.8.1 on the release branch.',
+    },
     graph: {
       name: 'orders-v2',
       objective: 'Ship version 2 of the orders API: pagination, filters and docs',
@@ -32,6 +37,64 @@ export const COPY = {
     rotationPrompt: 'Summarise the open pull requests of harbor-api',
     rotationReply: 'Three pull requests are open: pagination (ready), filters (one review left) and the API reference (draft).',
     waitPrompt: 'Regenerate the API client from the OpenAPI document',
+    waitReply: 'The client is regenerated from the OpenAPI document.',
+    /** Finished chats of the last days: the history every list and the usage page show */
+    history: {
+      recent: [
+        {
+          repo: 'harbor',
+          prompt: 'Why does the checkout test flake on CI but never locally?',
+          minutes: 95,
+          steps: [
+            { say: 'I will run the suite a few times shuffled to see whether the order matters.' },
+            { bash: 'for i in 1 2 3; do node --test --test-shuffle; done', output: '# pass 14\n# fail 0\n# pass 13\n# fail 1\n# pass 14\n# fail 0' },
+            { say: 'It fails when `refunds.test.js` runs first: it leaves the clock mocked. Restoring it in an `after` hook fixes the flake.' },
+          ],
+        },
+        {
+          repo: 'harbor',
+          prompt: 'Add cursor pagination to GET /orders',
+          minutes: 60 * 5,
+          model: 'claude-opus-5',
+          steps: [
+            { say: 'Reading how the orders route builds its response.' },
+            { bash: 'sed -n 1,40p src/routes/orders.js', output: "const ORDERS = [{ id: 'ord_1', total: 42 }, …]" },
+            { say: 'Added `?cursor=` and `?limit=` with a 100 cap, and two tests for the edges.' },
+          ],
+        },
+        {
+          repo: 'harbor',
+          prompt: 'Draft the release notes for 1.8.0 from the merged pull requests',
+          minutes: 60 * 26,
+          steps: [
+            { bash: 'git log --oneline v1.7.0..HEAD', output: 'a41c2d9 feat: webhook retries\n19be07a fix: totals round half to even\n…' },
+            { say: 'Drafted `CHANGELOG.md` for 1.8.0: two features, three fixes, no breaking change.' },
+          ],
+        },
+        {
+          repo: 'lumen',
+          prompt: 'Move the theme colours into CSS variables and add a dark theme',
+          minutes: 60 * 3,
+          steps: [{ bash: 'grep -rn "#e8743b" src | wc -l', output: '23' }, { say: 'Replaced 23 literal colours with variables; the dark theme overrides eleven of them.' }],
+        },
+        { repo: 'lumen', prompt: 'Upgrade the router to v7 and fix the type errors', minutes: 60 * 30, steps: [{ bash: 'npx tsc --noEmit | tail -3', output: 'Found 0 errors.' }, { say: 'Upgraded; four loaders needed the new `params` type.' }] },
+        { repo: 'atlas', prompt: 'Write a getting-started guide for the orders API', minutes: 60 * 50, steps: [{ say: 'Wrote `guides/orders.md` with an example request for each endpoint.' }] },
+      ],
+      older: [
+        ['harbor', 'Retry the webhook deliveries with backoff', 'claude-sonnet-5'],
+        ['lumen', 'Lazy-load the product gallery', 'claude-sonnet-5'],
+        ['harbor', 'Round totals half to even', 'claude-opus-5'],
+        ['atlas', 'Document the refunds endpoint', 'claude-haiku-5'],
+        ['lumen', 'Fix the focus ring on the cart button', 'claude-sonnet-5'],
+        ['harbor', 'Split the shipments module', 'claude-opus-5'],
+      ],
+      olderSteps: ['Done, with a test for it.', 'All green.'],
+    },
+    schedules: {
+      audit: ['Nightly dependency audit', 'Audit the dependencies for advisories and open a pull request for the safe upgrades'],
+      notes: ['Weekly release notes', "Draft the week's release notes", 'Release notes', 'Draft the release notes from the merged pull requests'],
+      sweep: ['Flaky test sweep', 'Run the suite five times shuffled and report any test that fails only sometimes'],
+    },
     board: {
       items: [
         ['Retry failed webhook deliveries with backoff', 'todo', ['Retries back off exponentially', 'A delivery gives up after five tries']],
@@ -51,7 +114,20 @@ export const COPY = {
       reply: 'Thanks, starting on the checkout now.',
       itemTitles: ['Dark theme for the storefront', 'Checkout styles on the new tokens', 'The cart badge overlaps the menu'],
     },
-    devices: { chatPrompt: 'Profile the image resizer on the GPU box', placed: ['Render the product thumbnails', 'Render the product thumbnails for the spring catalogue.'], name: 'thumbnails' },
+    devices: {
+      chatPrompt: 'Profile the image resizer on the GPU box',
+      profiling: 'I will profile the resizer on a batch of 200 images.',
+      placed: ['Render the product thumbnails', 'Render the product thumbnails for the spring catalogue.'],
+      name: 'thumbnails',
+      rendering: 'Rendering the thumbnails on this machine.',
+      rendered: '412 thumbnails rendered and committed.',
+      commit: 'feat: spring catalogue thumbnails',
+      gpuChats: [
+        { prompt: 'Batch-convert the catalogue images to AVIF', minutes: 140, steps: [{ bash: 'node scripts/avif.js images/', output: '412 images converted' }, { say: 'The 412 images are AVIF now, 38 % smaller.' }] },
+        { prompt: 'Benchmark the thumbnail renderer', minutes: 60 * 20, steps: [{ say: 'The renderer does 140 thumbnails a second on the GPU.' }] },
+      ],
+      deskChat: { prompt: 'Tidy the storefront README', minutes: 75, steps: [{ say: 'The README now opens with how to run the storefront.' }] },
+    },
     assistantPrompt: 'Which cards of harbor-api are waiting on a review?',
     assistant: {
       answer: 'One card waits on a review in harbor-api: **Document the refunds endpoint**, in In review since this morning. QA passed it; it waits for you to move it to Done.',
@@ -59,7 +135,7 @@ export const COPY = {
       bug: 'The checkout test flakes when refunds run first',
     },
     safetyPrompt: 'The tests pass: push the branch',
-    safety: { say: 'All sixteen tests pass. Pushing the branch.', after: 'The push was blocked by a guard: workers never push. The branch is committed and ready for a pull request.' },
+    safety: { say: 'The link checks pass. Pushing the branch.', after: 'The push was blocked by a guard: workers never push. The branch is committed and ready for a pull request.' },
     schedule: { name: 'Morning dependency check', prompt: 'Check the dependencies for advisories and report what needs an upgrade' },
     terminal: ['git log --oneline', 'node --test'],
     settingsSearch: 'concurrent',
@@ -73,7 +149,12 @@ export const COPY = {
       done: 'La suite pasa: la petición 61 de un minuto recibe 429 y un Retry-After de 60 segundos como mucho.',
     },
     phonePrompt: 'Ejecuta los tests de pedidos antes de la release',
-    phone: { plan: 'La rama de release está al día. Ejecuto la suite de pedidos antes de etiquetar.', done: 'Pasan dieciséis tests. La rama está lista para etiquetar.' },
+    phone: {
+      plan: 'La rama de release está al día. Ejecuto la suite completa antes de etiquetar.',
+      done: 'La suite pasa, reintentos de webhooks incluidos. La rama está lista para etiquetar.',
+      followUp: 'Etiquétala como v1.8.1',
+      tagged: 'Etiquetada como v1.8.1 en la rama de release.',
+    },
     graph: {
       name: 'pedidos-v2',
       objective: 'Publicar la versión 2 de la API de pedidos: paginación, filtros y documentación',
@@ -93,6 +174,63 @@ export const COPY = {
     rotationPrompt: 'Resume las pull requests abiertas de harbor-api',
     rotationReply: 'Hay tres pull requests abiertas: paginación (lista), filtros (falta una revisión) y la referencia de la API (borrador).',
     waitPrompt: 'Regenera el cliente de la API a partir del documento OpenAPI',
+    waitReply: 'El cliente está regenerado a partir del documento OpenAPI.',
+    history: {
+      recent: [
+        {
+          repo: 'harbor',
+          prompt: '¿Por qué falla a veces el test del checkout en CI y nunca en local?',
+          minutes: 95,
+          steps: [
+            { say: 'Ejecuto la suite varias veces en orden aleatorio para ver si importa el orden.' },
+            { bash: 'for i in 1 2 3; do node --test --test-shuffle; done', output: '# pass 14\n# fail 0\n# pass 13\n# fail 1\n# pass 14\n# fail 0' },
+            { say: 'Falla cuando `refunds.test.js` va primero: deja el reloj simulado. Restaurarlo en un hook `after` arregla el fallo intermitente.' },
+          ],
+        },
+        {
+          repo: 'harbor',
+          prompt: 'Añade paginación por cursor a GET /orders',
+          minutes: 60 * 5,
+          model: 'claude-opus-5',
+          steps: [
+            { say: 'Leo cómo construye su respuesta la ruta de pedidos.' },
+            { bash: 'sed -n 1,40p src/routes/orders.js', output: "const ORDERS = [{ id: 'ord_1', total: 42 }, …]" },
+            { say: 'He añadido `?cursor=` y `?limit=` con un máximo de 100, y dos tests para los extremos.' },
+          ],
+        },
+        {
+          repo: 'harbor',
+          prompt: 'Redacta las notas de la versión 1.8.0 a partir de las pull requests fusionadas',
+          minutes: 60 * 26,
+          steps: [
+            { bash: 'git log --oneline v1.7.0..HEAD', output: 'a41c2d9 feat: reintentos de webhooks\n19be07a fix: los totales redondean al par más cercano\n…' },
+            { say: 'He redactado `CHANGELOG.md` para la 1.8.0: dos funcionalidades, tres correcciones y ningún cambio incompatible.' },
+          ],
+        },
+        {
+          repo: 'lumen',
+          prompt: 'Pasa los colores del tema a variables CSS y añade un tema oscuro',
+          minutes: 60 * 3,
+          steps: [{ bash: 'grep -rn "#e8743b" src | wc -l', output: '23' }, { say: 'He cambiado 23 colores literales por variables; el tema oscuro sobrescribe once.' }],
+        },
+        { repo: 'lumen', prompt: 'Actualiza el router a la v7 y corrige los errores de tipos', minutes: 60 * 30, steps: [{ bash: 'npx tsc --noEmit | tail -3', output: 'Found 0 errors.' }, { say: 'Actualizado; cuatro loaders necesitaban el nuevo tipo `params`.' }] },
+        { repo: 'atlas', prompt: 'Escribe una guía de inicio para la API de pedidos', minutes: 60 * 50, steps: [{ say: 'He escrito `guides/orders.md` con una petición de ejemplo para cada endpoint.' }] },
+      ],
+      older: [
+        ['harbor', 'Reintenta las entregas de webhooks con espera creciente', 'claude-sonnet-5'],
+        ['lumen', 'Carga la galería de productos bajo demanda', 'claude-sonnet-5'],
+        ['harbor', 'Redondea los totales al par más cercano', 'claude-opus-5'],
+        ['atlas', 'Documenta el endpoint de reembolsos', 'claude-haiku-5'],
+        ['lumen', 'Corrige el anillo de foco del botón del carrito', 'claude-sonnet-5'],
+        ['harbor', 'Separa el módulo de envíos', 'claude-opus-5'],
+      ],
+      olderSteps: ['Hecho, con su test.', 'Todo en verde.'],
+    },
+    schedules: {
+      audit: ['Auditoría nocturna de dependencias', 'Audita las dependencias en busca de avisos y abre una pull request con las actualizaciones seguras'],
+      notes: ['Notas de versión semanales', 'Redactar las notas de versión de la semana', 'Notas de versión', 'Redacta las notas de versión a partir de las pull requests fusionadas'],
+      sweep: ['Barrido de tests intermitentes', 'Ejecuta la suite cinco veces en orden aleatorio e informa de cualquier test que falle solo a veces'],
+    },
     board: {
       items: [
         ['Reintentar los webhooks fallidos con espera creciente', 'todo', ['Los reintentos esperan cada vez el doble', 'Una entrega se abandona tras cinco intentos']],
@@ -112,7 +250,20 @@ export const COPY = {
       reply: 'Gracias, empiezo ya con el checkout.',
       itemTitles: ['Tema oscuro para la tienda', 'Estilos del checkout con los nuevos tokens', 'La insignia del carrito tapa el menú'],
     },
-    devices: { chatPrompt: 'Perfila el redimensionador de imágenes en la máquina con GPU', placed: ['Renderizar las miniaturas de producto', 'Renderiza las miniaturas de producto del catálogo de primavera.'], name: 'miniaturas' },
+    devices: {
+      chatPrompt: 'Perfila el redimensionador de imágenes en la máquina con GPU',
+      profiling: 'Perfilo el redimensionador con un lote de 200 imágenes.',
+      placed: ['Renderizar las miniaturas de producto', 'Renderiza las miniaturas de producto del catálogo de primavera.'],
+      name: 'miniaturas',
+      rendering: 'Renderizo las miniaturas en esta máquina.',
+      rendered: 'Las 412 miniaturas están renderizadas y confirmadas.',
+      commit: 'feat: miniaturas del catálogo de primavera',
+      gpuChats: [
+        { prompt: 'Convierte por lotes las imágenes del catálogo a AVIF', minutes: 140, steps: [{ bash: 'node scripts/avif.js images/', output: '412 images converted' }, { say: 'Las 412 imágenes ya son AVIF, un 38 % más ligeras.' }] },
+        { prompt: 'Mide el rendimiento del renderizador de miniaturas', minutes: 60 * 20, steps: [{ say: 'El renderizador hace 140 miniaturas por segundo en la GPU.' }] },
+      ],
+      deskChat: { prompt: 'Ordena el README de la tienda', minutes: 75, steps: [{ say: 'El README empieza ahora explicando cómo arrancar la tienda.' }] },
+    },
     assistantPrompt: '¿Qué tarjetas de harbor-api esperan una revisión?',
     assistant: {
       answer: 'Una tarjeta espera revisión en harbor-api: **Documentar el endpoint de reembolsos**, en revisión desde esta mañana. QA la ha aprobado; espera a que la pases a Hecho.',
@@ -120,7 +271,7 @@ export const COPY = {
       bug: 'El test del checkout falla cuando los reembolsos van primero',
     },
     safetyPrompt: 'Los tests pasan: sube la rama',
-    safety: { say: 'Pasan los dieciséis tests. Subo la rama.', after: 'Un guardia ha bloqueado el push: los workers nunca hacen push. La rama está confirmada y lista para una pull request.' },
+    safety: { say: 'Las comprobaciones de enlaces pasan. Subo la rama.', after: 'Un guardia ha bloqueado el push: los workers nunca hacen push. La rama está confirmada y lista para una pull request.' },
     schedule: { name: 'Revisión matinal de dependencias', prompt: 'Revisa las dependencias en busca de avisos e informa de lo que necesita actualizarse' },
     terminal: ['git log --oneline', 'node --test'],
     settingsSearch: 'simultáneas',
