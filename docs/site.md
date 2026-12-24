@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-24T12:00:00Z
-updated_at: 2026-12-24T18:00:00Z
+updated_at: 2026-12-24T23:00:00Z
 tags:
     - site
     - landing
@@ -290,8 +290,9 @@ file. When `out/` is missing or older than its sources, a test run builds it fir
   file Pages holds. `404.html` and `es/404.html` are the page a missing address gets, in its language.
 - **The scene and a machine without a GPU.** A script in the page's head (`HERO_SCRIPT`,
   `src/Document.tsx`) sets `data-hero="scene"` before the first paint when WebGL2 runs on a real GPU,
-  the device has 4 GB or more and Save-Data is off. Without it the hero is flat and shows its poster.
-  That is what Lighthouse measures, and why the layout does not shift after hydration.
+  the device has 4 GB or more and Save-Data is off. Without it the hero is flat and shows its poster,
+  beside the copy on a wide window. That is what Lighthouse measures, and why the layout does not
+  shift after hydration.
 
 ## Rules the site keeps
 
@@ -300,8 +301,11 @@ file. When `out/` is missing or older than its sources, a test run builds it fir
   fails on a hex colour (but `#fff` on the brand gradient), an `rgb()`, a pixel radius or a
   millisecond value anywhere else.
 - Dark first, and every page works in the light theme. Contrast is at least 4.5:1 in both.
-- Every page works at 390 px with touch targets of at least 44 px, shows its keyboard focus, and
-  stops its motion under `prefers-reduced-motion`.
+- Every page works at 320, 390 and 768 px without scrolling sideways, with touch targets of at least
+  44 px (24 px on a desktop), shows its keyboard focus, and stops its motion under
+  `prefers-reduced-motion`. Nothing moves when it is used: the copy button keeps its width and the
+  home's install block its height. `review.test.ts` holds what the UI review of the deployed site
+  found, in the CSS and the built HTML.
 - The text of every page is in the HTML: the hero's scene is decoration with a label, and the page
   reads and indexes without JavaScript.
 - The site advertises only what exists at the version it was built from. When a document and the

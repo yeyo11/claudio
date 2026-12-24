@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-24T23:00:00Z
 tags:
     - design-system
     - web
@@ -3169,27 +3169,45 @@ The page's measures are `--gutter` (`clamp(1.25rem, 4.4vw, 4rem)`), `--nav-heigh
 
 Taken in the review of the home's prototype on 2026-12-23 ([plans/claudio-site.md](plans/claudio-site.md#design)).
 
-- **The gradient is the Install button and what a page is about.** `--grad` fills the Install button
-  (the top bar, the hero and the closing block), and `--grad-border` edges the home's install
-  terminal. In the hero's scene a window at work is edged with the brand gradient, `--accent` to
-  `--accent-2`, which is the app's energy border. Never a page background, never a button that is not
-  Install; `--glow-top` is the one halo. A screen has at most two gradient surfaces.
+- **The gradient is the Install button and the scene's working windows, nothing else.** `--grad`
+  fills the Install button (the top bar, the hero and the closing block). In the hero's scene a window
+  at work is edged with the brand gradient, `--accent` to `--accent-2`, which is the app's energy
+  border. The home's install terminal has a plain `--border-strong` hairline, like every other block.
+  Never a page background, never a button that is not Install; `--glow-top` is the one halo.
+  `apps/site/test/design.test.ts` fails on `--grad` anywhere but `.btn-primary`, and on a gradient
+  button that does not lead to Install.
 - **`--live` is only what travels.** In the scene, the marks that run along the links between devices
-  are cyan, and nothing else is: a window at work is gradient, the Changes window it folds into is
-  edged in `--ok`, and the phone asking for permission is edged in `--warn`. A label, a badge or a
-  decoration is never `--live`, and no page shows a "live" badge for what is not running.
+  are `--live`, and nothing else is: a window at work is gradient, the Changes window it folds into is
+  edged in `--ok`, and the phone asking for permission is edged in `--warn`, as are the marks that
+  travel to it, the colour of something that waits for the person. On the light theme's pale floor a
+  see-through mark blends into slate, so there the marks are drawn opaque, in the token's own colour,
+  and grow in and out instead of fading. A label, a badge or a decoration is never `--live`, and no
+  page shows a "live" badge for what is not running.
 - **No step pieces.** The graphite 3D pieces of the chat's steps ([chat-steps.md](chat-steps.md),
   [decisions/webgl-for-step-pieces.md](decisions/webgl-for-step-pieces.md)) belong to the app and
   are not used on the site: the owner found them toy-like and unclear there. The 3D objects of the
-  site are the app's own windows, drawn with its recordings' posters.
+  site are the app's own windows, drawn with stills of its recordings. They never play a video: a
+  recording drawn as a video texture came out as a green block on the owner's Chrome, so the
+  recordings play in the tour and on the features page, and the scene keeps its stills.
 - **The scene stands out of the page.** Lighter slabs under the devices, a light under each one, and
   a darker pool of night under the fleet, so the windows do not melt into the page. In the light
   theme the pool is a shade and the labels take `--text`, so it reads as a shadow and not as a
   stain. The scene reads its colours from the tokens and is rebuilt when the theme changes.
 - **Still when asked to be.** Under `prefers-reduced-motion` the scene is drawn once at rest and the
-  hero is not pinned; without WebGL2, or with `saveData`, the page shows a poster at a fixed size.
-  The loop stops when the hero leaves the window and in a hidden tab. At most one video plays in
-  the scene.
+  hero is not pinned; on a phone the scene has a box of its own under the copy, its window in the top
+  of the box and only the floor below it fading into the page. The loop stops when the hero leaves
+  the window and in a hidden tab.
+- **Flat where there is no real GPU.** A script in the page's head decides before the first paint
+  whether the scene may run: WebGL2 on a real GPU (not SwiftShader or llvmpipe), 4 GB of memory or
+  more, and no Save-Data. Otherwise the hero is flat, which is also what a reader without JavaScript
+  gets: the copy and the whole story, no line of it marked, and a poster of the fleet at a fixed
+  size, beside the copy on a wide window and under it on a narrow one. The poster has a light picture
+  of its own for the light theme, in a hairline, not the dark bezel the recordings take.
+- **Nothing moves under the reader's hand.** A control that changes what it says keeps its size (the
+  copy button's labels share one cell), and a block with tabs is as tall as its tallest tab. Under
+  40 rem the top bar closes its gaps so the logo, Install and the menu fit 320 px in either
+  language, and under 60 rem a literal in a sentence may break anywhere: no page scrolls sideways at
+  320, 390 or 768 px.
 - **Rows, not cards.** A list of things that differ in name and meaning is rows with hairlines; the
   site has no grid of three cards, no decorative numbering, no emoji and no arrow appended to a link.
 
@@ -3200,12 +3218,13 @@ Taken in the review of the home's prototype on 2026-12-23 ([plans/claudio-site.m
 | `.nav` | the top bar of every page | fixed, `--nav-height` high, `--bg-glass` with a blur and a hairline `--border` under it. The logo (a dark and a light file), the sections in `--fs-section` and `--text-muted` (`--text` on hover and on the current page), the language as plain links (`.lang`), the theme as three pressable buttons (`.switch`), and Install, a `.btn.btn-primary.btn-small`, the one gradient button. Under 60 rem the sections fold into `.sheet`, a native popover, and under 40 rem the language moves into it; every target is 44 px |
 | `.apart-list`, `.apart-item` | what sets Claudio apart | a `dl` of rows: the name (`dt`, `--fs-chapter`, `--fw-strong`, a link to its section) on 4 parts and what it means (`dd`, `--fs-lead`, `--text-muted`, at most 40 rem) on 7, a hairline between rows. No icon, no number, no card. One column under 60 rem |
 | `.tour-body`, `.tour-chapters`, `.chapter`, `.tour-stage`, `.screen` | the home's tour and the features pages | the sticky screen: chapters at least 78 vh tall scroll past one `.screen` that stays at the window's middle and plays the recording of the chapter being read. The one being read has a 2 px `--accent` rail and its text in `--text-muted`; the others sit in `--text-faint`. `.screen` keeps the recording's 1280 × 800 shape, `--radius-xl`, `--shadow-lg` and `--border-strong`, with no gradient. A chapter told without a recording hides the screen (`data-empty`) rather than showing an empty frame. Under 60 rem the screen is hidden and each chapter carries its own (`.chapter-screen`) |
-| `.terminal`, `.terminal-tabs`, `.terminal-body` | the home's install block | the install command by way, in tabs: the selected tab has a 2 px `--accent` underline and `--text`, the others `--text-muted`. The body is mono, because a command is a literal, with a copy button (`.copy`). The border is `--grad-border`: the home is about installing it, so this edge is its section's one gradient surface |
+| `.terminal`, `.terminal-tabs`, `.terminal-panel`, `.terminal-body` | the home's install block | the install command by way, in tabs: the selected tab has a 2 px `--accent` underline and `--text`, the others `--text-muted`. Every way's panel is drawn in one grid cell and only the chosen one is visible, so the block keeps the tallest way's height. The body is mono, because a command is a literal; it scrolls sideways, so it takes the keyboard focus and is named for its way, and it has a copy button (`.copy`). The border is a plain `--border-strong` hairline, no gradient |
+| `.copy`, `.copy-stack` | every command and code block | a quiet button that says "Copy", then "Copied" in `--ok` for a moment. Both labels share one grid cell, so the button is as wide as the longer one in either state and the command beside it never moves; a failure says so in `--bad`. What it copies is in its `aria-label`, and a hidden live region says what happened |
 | `.clip`, `.clip-poster`, `.clip-video`, `.clip-play`, `.clip-alt` | every recording | a poster `<img>` under a muted, looping, inline `<video preload="none">` with a WebM and an MP4 source. It plays only while visible and while the tab is; under reduced motion or `saveData` it stays on the poster, with a 44 px play button labelled for the recording. `.clip-alt` says in words what it shows, for a screen reader only. A phone's recording (`data-shape='tall'`) is contained, not cropped |
-| `.release`, `.cl-*`, `.hist-*` | the home's latest releases and the changelog | a release is a row: its version in mono and its date on the left, its groups with counts and its entries on the right, each entry linking to its pull request. The year's histogram is neutral (`--text-faint` bars, a tick per release): it informs, nothing in it is working now. "Breaking" is the one word in `--warn`. Filters are `.switch` buttons with counts, kept in the URL hash |
-| `.api-op`, `.api-op-line`, `.api-method`, `.api-search` | the API reference | a route is a row, not a card: the method in a hairline label (`.api-method`, `--radius-xs`, `--text-muted`, never a status colour) and the path in mono lead it, then its summary, parameters and a curl example; request and response bodies fold until opened. The search box above the tag list takes "/" and the arrow keys and filters a static index in the page |
-| `.install-choose`, `.install-way`, `.install-row` | the install page | a chooser of five questions that link to a way's section, and each way as a section of copyable blocks and rows of a fact and its value (what it leaves running, how to open, update and remove it). No gradient and nothing that moves |
-| `.prose`, `.code`, `.callout`, `.guide`, `.guide-pager`, `.practice` | guides, best practices | a guide is a `.prose` column at `--measure` with its contents list beside it on wide windows. A code block is coloured at build time in the muted `--sx-*` palette. A callout is a note on `--bg-sunken` with a `--border-strong` edge and no status colour |
+| `.release`, `.cl-*`, `.hist-*` | the home's latest releases and the changelog | a release is a row: its version in mono and its date on the left, its groups with counts and its entries on the right, each entry linking to its pull request. A group is a heading, not a landmark. An entry is capitalised when the site is built, and one that starts with code, a path or an identifier is left as written; no CSS changes a text's case. A scope is a mono tag in a column wide enough for the longest one. The year's histogram is neutral (`--text-faint` bars, a tick per release): it informs, nothing in it is working now. "Breaking" is a neutral tag (`--bg-hover`, a `--line-3` edge, `--text`): a release that changes something is not a warning about the page. Filters are `.switch` buttons with counts, kept in the URL hash |
+| `.api-op`, `.api-op-line`, `.api-method`, `.api-search` | the API reference | a route is a row, not a card: the method in a hairline label (`.api-method`, `--radius-xs`, `--text-muted`, never a status colour) and the path in mono lead it, then its summary, parameters and a curl example; request and response bodies fold until opened. The search box above the tag list takes "/" and the arrow keys and filters a static index in the page. A tag's page lists its routes and the other sections beside them, that list named apart from the top bar's ("API sections"), and leads with the tag's whole description, which the index cuts at two lines |
+| `.install-choose`, `.install-way`, `.install-row` | the install page | a chooser of five questions that link to a way's section, and each way as a section of copyable blocks and rows of a fact and its value (what it leaves running, how to open, update and remove it). A command longer than its block is continued with a trailing backslash where that keeps what tells it apart in view (the script's options start a line of their own). No gradient and nothing that moves |
+| `.prose`, `.code`, `.callout`, `.guide`, `.guide-pager`, `.practice` | guides, best practices | a guide is a `.prose` column at `--measure` with its contents list beside it on wide windows. A code block is coloured at build time in the muted `--sx-*` palette, at `--fs-small` on every page (the API pages included). An inline literal stays on one line on a wide window and may break anywhere under 60 rem. A callout is a note on `--bg-sunken` with a `--border-strong` edge and no status colour. A link is a target of 24 px at least on a desktop and 44 px on a phone |
 
 ## Landed
 
