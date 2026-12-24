@@ -163,6 +163,7 @@ The API's OpenAPI 3.1 document is at `/openapi.json` on the same port.
 | [Known limitations](docs/known-limitations.md) | What it does not do, and why |
 | [Where the project stands](docs/status.md) · [Roadmap](ROADMAP.md) | What is built, what is open, what was refused |
 | [Developing Claudio](docs/development.md) | Local development, the browser suite, the media, the monorepo |
+| [The website](docs/site.md) | The public site at claudio.josegarrido.dev: its pages, how it stays in step with the repository, and how to add a video, a guide or a language |
 
 `docs/` is the project's knowledge base: every feature and decision has a page there
 ([docs/knowledge-base.md](docs/knowledge-base.md)).

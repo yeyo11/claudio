@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-23T23:45:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - design-system
     - web
@@ -21,6 +21,7 @@ brings the app to it is planned in [plans/redesign-night-shift.md](plans/redesig
 | The 18 illustrations as standalone SVG, and Claudio's two marks | [`design-system/illustrations/`](design-system/illustrations) |
 | The diff comparator: its rules, modes, pieces and states (§5) | `DSComparador` and the **Changes** section of the reference |
 | The tokens the app actually uses | `packages/ui/src/styles/tokens.css` |
+| The public website's type scale, rules and components | [The website](#the-website), and [site.md](site.md) |
 | Claudio's brand kit: logo, icons, palette, and the scripts that build them | [`design-system/claudio-brand-kit/`](design-system/claudio-brand-kit/README.md) |
 
 **Claudio's colours** (2026-10-15, [plans/claudio-rebrand.md](plans/claudio-rebrand.md)). Night
@@ -3115,6 +3116,80 @@ tabs or segments) is left out; anything else that should scroll sideways is mark
     numbers formatted through `Intl`. `node scripts/design-lint.mjs` and
     `apps/web/test/design-voice.test.ts` enforce it; both must pass.
 
+## The website
+
+The public website (`apps/site`, described in [site.md](site.md)) is a Night Shift surface: it reads
+the app's `tokens.css`, dark first with a working light theme, Geist, and every rule of the sections
+above. What it adds is a type scale for a page that is read at large sizes and not operated, a few
+rules the owner set when reviewing it, and the components below. The scale is mirrored in
+`design-system/claudio-ds.css` and defined in `apps/site/src/styles/site.css`; the app's `tokens.css`
+does not carry it, because no screen of the app uses it. `apps/site/test/css.test.ts` fails on a hex
+colour (but `#fff` on the gradient), an `rgb()`, a pixel radius or a millisecond value in any of the
+site's stylesheets other than the scale's own definitions.
+
+### The display scale
+
+| Property | Value | Use |
+|---|---|---|
+| `--fs-display` | `clamp(2.5rem, 1.2rem + 4.2vw, 4.75rem)`, 40 to 76 px | the home's headline, once per page, in `--fw-strong`, line height 1.02, tracking `--track-display` |
+| `--fs-heading` | `clamp(1.875rem, 1.3rem + 1.9vw, 2.75rem)`, 30 to 44 px | a section's title and an inner page's H1, tracking `--track-heading` |
+| `--fs-chapter` | `clamp(1.375rem, 1.1rem + 0.9vw, 1.75rem)`, 22 to 28 px | a chapter's title, the name in a row, a release's version, a tag's title on the API reference |
+| `--fs-lead` | `1.125rem`, 18 px | the sentence under a title, the meaning in a row |
+| `--fs-read` | `1rem`, 16 px, line height `--lh-read` (1.6) | long reading: a guide, the install page |
+| `--track-display`, `--track-heading` | `-0.038em`, `-0.028em` | the two largest steps; the bigger the text, the tighter it sits |
+
+Titles at `--fs-chapter` take `-0.02em` and the hero's story lines `-0.015em`, written where they are
+used. The app's own sizes carry everything that is not a title or reading text: navigation, buttons
+and fields at `--fs-section`, small print at `--fs-small`. Two weights still (`--fw-regular`,
+`--fw-strong`), no weight change on hover or on the current page, no uppercase, no eyebrow above a
+heading, and numbers tabular. Geist Mono is for what a machine reads: a command, a path, a version, a
+route and its fields, a model id.
+
+The page's measures are `--gutter` (`clamp(1.25rem, 4.4vw, 4rem)`), `--nav-height` (4 rem), `--page`
+(96 rem) and `--measure` (34 rem, the width of a paragraph).
+
+### The owner's rules
+
+Taken in the review of the home's prototype on 2026-12-23 ([plans/claudio-site.md](plans/claudio-site.md#design)).
+
+- **The gradient is the Install button and what a page is about.** `--grad` fills the Install button
+  (the top bar, the hero and the closing block), and `--grad-border` edges the home's install
+  terminal. In the hero's scene a window at work is edged with the brand gradient, `--accent` to
+  `--accent-2`, which is the app's energy border. Never a page background, never a button that is not
+  Install; `--glow-top` is the one halo. A screen has at most two gradient surfaces.
+- **`--live` is only what travels.** In the scene, the marks that run along the links between devices
+  are cyan, and nothing else is: a window at work is gradient, the Changes window it folds into is
+  edged in `--ok`, and the phone asking for permission is edged in `--warn`. A label, a badge or a
+  decoration is never `--live`, and no page shows a "live" badge for what is not running.
+- **No step pieces.** The graphite 3D pieces of the chat's steps ([chat-steps.md](chat-steps.md),
+  [decisions/webgl-for-step-pieces.md](decisions/webgl-for-step-pieces.md)) belong to the app and
+  are not used on the site: the owner found them toy-like and unclear there. The 3D objects of the
+  site are the app's own windows, drawn with its recordings' posters.
+- **The scene stands out of the page.** Lighter slabs under the devices, a light under each one, and
+  a darker pool of night under the fleet, so the windows do not melt into the page. In the light
+  theme the pool is a shade and the labels take `--text`, so it reads as a shadow and not as a
+  stain. The scene reads its colours from the tokens and is rebuilt when the theme changes.
+- **Still when asked to be.** Under `prefers-reduced-motion` the scene is drawn once at rest and the
+  hero is not pinned; without WebGL2, or with `saveData`, the page shows a poster at a fixed size.
+  The loop stops when the hero leaves the window and in a hidden tab. At most one video plays in
+  the scene.
+- **Rows, not cards.** A list of things that differ in name and meaning is rows with hairlines; the
+  site has no grid of three cards, no decorative numbering, no emoji and no arrow appended to a link.
+
+### Components the site adds
+
+| Class | Where | Rule |
+|---|---|---|
+| `.nav` | the top bar of every page | fixed, `--nav-height` high, `--bg-glass` with a blur and a hairline `--border` under it. The logo (a dark and a light file), the sections in `--fs-section` and `--text-muted` (`--text` on hover and on the current page), the language as plain links (`.lang`), the theme as three pressable buttons (`.switch`), and Install, a `.btn.btn-primary.btn-small`, the one gradient button. Under 60 rem the sections fold into `.sheet`, a native popover, and under 40 rem the language moves into it; every target is 44 px |
+| `.apart-list`, `.apart-item` | what sets Claudio apart | a `dl` of rows: the name (`dt`, `--fs-chapter`, `--fw-strong`, a link to its section) on 4 parts and what it means (`dd`, `--fs-lead`, `--text-muted`, at most 40 rem) on 7, a hairline between rows. No icon, no number, no card. One column under 60 rem |
+| `.tour-body`, `.tour-chapters`, `.chapter`, `.tour-stage`, `.screen` | the home's tour and the features pages | the sticky screen: chapters at least 78 vh tall scroll past one `.screen` that stays at the window's middle and plays the recording of the chapter being read. The one being read has a 2 px `--accent` rail and its text in `--text-muted`; the others sit in `--text-faint`. `.screen` keeps the recording's 1280 × 800 shape, `--radius-xl`, `--shadow-lg` and `--border-strong`, with no gradient. A chapter told without a recording hides the screen (`data-empty`) rather than showing an empty frame. Under 60 rem the screen is hidden and each chapter carries its own (`.chapter-screen`) |
+| `.terminal`, `.terminal-tabs`, `.terminal-body` | the home's install block | the install command by way, in tabs: the selected tab has a 2 px `--accent` underline and `--text`, the others `--text-muted`. The body is mono, because a command is a literal, with a copy button (`.copy`). The border is `--grad-border`: the home is about installing it, so this edge is its section's one gradient surface |
+| `.clip`, `.clip-poster`, `.clip-video`, `.clip-play`, `.clip-alt` | every recording | a poster `<img>` under a muted, looping, inline `<video preload="none">` with a WebM and an MP4 source. It plays only while visible and while the tab is; under reduced motion or `saveData` it stays on the poster, with a 44 px play button labelled for the recording. `.clip-alt` says in words what it shows, for a screen reader only. A phone's recording (`data-shape='tall'`) is contained, not cropped |
+| `.release`, `.cl-*`, `.hist-*` | the home's latest releases and the changelog | a release is a row: its version in mono and its date on the left, its groups with counts and its entries on the right, each entry linking to its pull request. The year's histogram is neutral (`--text-faint` bars, a tick per release): it informs, nothing in it is working now. "Breaking" is the one word in `--warn`. Filters are `.switch` buttons with counts, kept in the URL hash |
+| `.api-op`, `.api-op-line`, `.api-method`, `.api-search` | the API reference | a route is a row, not a card: the method in a hairline label (`.api-method`, `--radius-xs`, `--text-muted`, never a status colour) and the path in mono lead it, then its summary, parameters and a curl example; request and response bodies fold until opened. The search box above the tag list takes "/" and the arrow keys and filters a static index in the page |
+| `.install-choose`, `.install-way`, `.install-row` | the install page | a chooser of five questions that link to a way's section, and each way as a section of copyable blocks and rows of a fact and its value (what it leaves running, how to open, update and remove it). No gradient and nothing that moves |
+| `.prose`, `.code`, `.callout`, `.guide`, `.guide-pager`, `.practice` | guides, best practices | a guide is a `.prose` column at `--measure` with its contents list beside it on wide windows. A code block is coloured at build time in the muted `--sx-*` palette. A callout is a note on `--bg-sunken` with a `--border-strong` edge and no status colour |
+
 ## Landed
 
 > **Landed** with the `claudio-designer` tooling (2026-10-17), the typographic voice of
@@ -3723,4 +3798,4 @@ becomes "Harnesses" with the ones detection says fit.
 
 ## Related
 
-[[plans/redesign-night-shift.md]] · [[plans/chat-3d-steps.md]] · [[plans/changes-review.md]] · [[plans/ui-redesign.md]] · [[plans/mobile.md]] · [[plans/terminal.md]] · [[plans/claudio-designer]] · [[plans/settings-ia.md]] · [[settings.md]] · [[desktop.md]] · [[resource-control.md]]
+[[plans/redesign-night-shift.md]] · [[plans/chat-3d-steps.md]] · [[plans/changes-review.md]] · [[plans/ui-redesign.md]] · [[plans/mobile.md]] · [[plans/terminal.md]] · [[plans/claudio-designer]] · [[plans/settings-ia.md]] · [[settings.md]] · [[desktop.md]] · [[resource-control.md]] · [[site.md]] · [[plans/claudio-site.md]]
