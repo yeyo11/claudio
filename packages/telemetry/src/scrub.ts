@@ -96,7 +96,9 @@ function structure(text: string, roots: readonly string[], words: (word: string)
         out += isSystemName(token) ? token : words(token);
         break;
       case 'other':
-        // A symbol outside ASCII: nothing of ours needs one, and it can spell something
+        // A symbol outside ASCII: nothing of ours needs one, and it can spell something. What it
+        // stood between stays apart, or two harmless words or numbers would read as one that is not
+        if (/[\p{L}\p{N}_]$/u.test(out)) out += ' ';
         break;
       default:
         out += `<${kind ?? 'w'}>`;

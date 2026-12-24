@@ -105,7 +105,9 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: false,
+    // For the error tracker only, with no comment pointing at them: scripts/sentry-sourcemaps.mjs
+    // takes them out before anything ships (docs/plans/telemetry.md)
+    sourcemap: process.env.CLAUDIO_SOURCEMAPS ? 'hidden' : false,
     // CodeMirror lives in its own lazy chunk (~220 kB gzip); it is only fetched by editor screens
     chunkSizeWarningLimit: 700,
   },

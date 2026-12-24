@@ -192,7 +192,9 @@ const PLAIN_VERSION = new RegExp(`^${VERSION}$`);
 const RELEASE = new RegExp(String.raw`^claudio@${VERSION}(?:\+[0-9a-f]{7,40})?$`);
 const HEX_32 = /^[0-9a-f]{32}$/;
 const SPAN_ID = /^[0-9a-f]{16}$/;
-const NODE_CODE = /^ERR_[A-Z][A-Z_]{1,60}$/;
+const NODE_CODE = /^ERR_[A-Z][A-Z0-9_]{1,60}$/;
+/** Node's documented codes that start with neither `E` nor `ERR_`. 0.24.0 failed with the first */
+const NODE_NAMES: ReadonlySet<string> = new Set(['MODULE_NOT_FOUND', 'ABORT_ERR']);
 const CLAUDIO_CODE = /^[a-z][a-z0-9]{0,30}(?:[.-][a-z0-9]{1,30}){0,8}$/;
 const ERROR_TYPE = /^[A-Z][A-Za-z0-9]{0,40}$/;
 /** `new Chats.#start`, `async Object.<anonymous>`, `run [as next]`: names joined by dots, each of which could be a name in a source file */
@@ -221,7 +223,7 @@ export function createRebuilder({ facts, roots = [], identity = {}, installId }:
 
   const errorCode = (value: unknown): string | undefined => {
     if (typeof value !== 'string') return undefined;
-    if (isSystemName(value) || NODE_CODE.test(value)) return value;
+    if (isSystemName(value) || NODE_NAMES.has(value) || NODE_CODE.test(value)) return value;
     if (!CLAUDIO_CODE.test(value)) return undefined;
     if (known === undefined || known.codes.has(value)) return value;
     // `terminal.<reason>`: the code is put together at run time, both halves are in the source

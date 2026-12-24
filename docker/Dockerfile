@@ -41,9 +41,18 @@ RUN pnpm install --frozen-lockfile
 COPY packages packages
 COPY apps apps
 # The check the bundle step runs on what it wrote (docs/decisions/test-the-bundle.md)
-COPY scripts/bundle-guard.mjs scripts/
-RUN pnpm --filter @claudio/web build \
- && pnpm --filter @claudio/api bundle
+COPY scripts/bundle-guard.mjs scripts/sentry-sourcemaps.mjs scripts/
+# What a release says about its error reports (docs/plans/telemetry.md, "Release wiring"); empty in
+# any other build. CLAUDIO_SOURCEMAPS=/sourcemaps keeps the maps, for `--target sourcemaps-export`. The
+# token that uploads them never enters a build.
+ARG CLAUDIO_SOURCEMAPS=
+ARG CLAUDIO_BUILD_TELEMETRY_DSN=
+ARG CLAUDIO_BUILD_TELEMETRY_ENVIRONMENT=
+ARG CLAUDIO_BUILD_TELEMETRY_SHA=
+RUN mkdir -p /sourcemaps \
+ && pnpm --filter @claudio/web build \
+ && pnpm --filter @claudio/api bundle \
+ && node scripts/sentry-sourcemaps.mjs collect apps/web/dist apps/api/dist
 # The daemon beside the bundles, where the core looks for it (/app/mesh in the image, <version>/mesh in an
 # update): after the bundle step, which clears dist/mesh, and part of the server bundle built from here
 COPY --from=mesh /out/mesh /app/apps/api/dist/mesh
@@ -55,6 +64,10 @@ COPY --from=mesh /out/mesh /app/apps/api/dist/mesh
 COPY docker docker
 ARG CLAUDE_CODE_VERSION
 RUN node apps/api/scripts/server-bundle.mjs --image-json /image.json --claude-code "${CLAUDE_CODE_VERSION}"
+
+# Only the maps and the scripts they belong to, for the upload outside the build
+FROM scratch AS sourcemaps-export
+COPY --from=build /sourcemaps /
 
 # The release's server bundle (docs/plans/container-polish.md, D4): the tarball and its manifest, not
 # yet signed. The key never enters a build: .github/workflows/server-bundle.yml signs the manifest

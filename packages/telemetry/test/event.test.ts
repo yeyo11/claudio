@@ -94,7 +94,9 @@ test('a route is one the server or the web has, never a path that was visited', 
 test('a code is a system one, a Node one or one the source names', async () => {
   const rebuild = createRebuilder({ facts: await sourceFacts() });
   const coded = (code: unknown): string | undefined => (rebuild({ exception: { values: [{ type: 'Error', code }] } }) as TelemetryErrorEvent).tags.code;
-  for (const code of ['ENOENT', 'ERR_MODULE_NOT_FOUND', 'forward.version-mismatch']) assert.equal(coded(code), code);
+  for (const code of ['ENOENT', 'ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ABORT_ERR', 'ERR_HTTP2_STREAM_CANCEL', 'forward.version-mismatch']) assert.equal(coded(code), code);
+  // Only the listed names: a code is a property anybody can set
+  for (const code of ['MODULE_NOT_FOUND_ACME', 'ACME_NOT_FOUND', 'NOT_FOUND']) assert.equal(coded(code), undefined);
   for (const code of ['quillberg', 'terminal.quillberg', 'EQUILLBERG', 'quillberg.not-found', 7, null, {}]) assert.equal(coded(code), undefined, String(code));
 });
 

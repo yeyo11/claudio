@@ -17,12 +17,16 @@
 //     then a git repository imported as a project, its harness view, a detected path and a plan;
 //   - the LAN certificate (@peculiar/x509 and reflect-metadata, packages/core/src/lan-tls.ts): the
 //     listener makes one when it starts, and /api/lan says whether it listens;
-//   - run_query's QuickJS sandbox (packages/mcp/src/sandbox.ts): mcp.mjs over stdio, one query.
+//   - run_query's QuickJS sandbox (packages/mcp/src/sandbox.ts): mcp.mjs over stdio, one query;
+//   - the error reports' SDK (@sentry/core, packages/telemetry), against a fake ingest on loopback:
+//     a page's report through the tunnel, a fault of mcp.mjs's own, and a start of the bundle that
+//     fails. Nothing reaches Sentry, and every envelope that arrives is checked for what must not be in it.
 // Any 5xx, any refusal it did not expect, or a body that names a module load error fails the run.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
+import { homedir, hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLibrary, git, HARNESS } from '../e2e/harness-library/library.mjs';
@@ -77,6 +81,59 @@ writeFileSync(join(repo, 'README.md'), '# smoke\n');
 git(repo, 'add', '.');
 git(repo, 'commit', '-q', '-m', 'init');
 
+// ---------- a fake ingest ----------
+const envelopes = [];
+const arrivals = new Set();
+const ingest = createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (chunk) => chunks.push(chunk));
+  req.on('end', () => {
+    envelopes.push(Buffer.concat(chunks).toString('utf8'));
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    for (const look of [...arrivals]) look();
+  });
+});
+await new Promise((done) => ingest.listen(0, '127.0.0.1', done));
+ingest.unref();
+const dsn = `http://smoke@127.0.0.1:${String(ingest.address().port)}/1`;
+const telemetryEnv = { CLAUDIO_TELEMETRY: 'errors', CLAUDIO_TELEMETRY_NOTICE_SEEN: '1', CLAUDIO_TELEMETRY_DSN: dsn };
+
+/** The error events the ingest has received */
+const reports = () =>
+  envelopes.flatMap((body) =>
+    body
+      .split('\n')
+      .slice(1)
+      .flatMap((line) => {
+        try {
+          const item = JSON.parse(line);
+          return item?.exception ? [item] : [];
+        } catch {
+          return [];
+        }
+      }),
+  );
+
+/** The first report `wanted` is true of, or undefined after `ms` */
+const reported = (wanted, ms = 30_000) =>
+  new Promise((done) => {
+    const finishWith = (found) => {
+      clearTimeout(timer);
+      arrivals.delete(look);
+      done(found);
+    };
+    const look = () => {
+      const found = reports().find(wanted);
+      if (found) finishWith(found);
+    };
+    const timer = setTimeout(() => finishWith(undefined), ms);
+    arrivals.add(look);
+    look();
+  });
+
+/** What no report may carry: the canaries planted below, and what says whose machine this is */
+const CANARIES = ['zoraida', 'quillberg'];
+
 const token = randomBytes(24).toString('hex');
 server = spawn(process.execPath, [join(app, entry)], {
   cwd: app,
@@ -103,6 +160,7 @@ server = spawn(process.execPath, [join(app, entry)], {
     CLAUDIO_LAN_BIND: '127.0.0.1',
     // What the desktop sets; server.mjs then skips the login shell it runs to learn the PATH
     CLAUDIO_DESKTOP_TOKEN: randomBytes(24).toString('hex'),
+    ...telemetryEnv,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -229,6 +287,70 @@ await route('a path is detected', 'GET', `/harnesses/detect?path=${encodeURIComp
   } finally {
     mcp.kill();
   }
+}
+
+// ---------- the error reports ----------
+// A page's report, with canaries in what must not survive, through the tunnel and out by the sender
+{
+  const event = {
+    event_id: randomBytes(16).toString('hex'),
+    platform: 'javascript',
+    tags: { component: 'web', area: 'chats' },
+    user: { email: 'zoraida@quillberg.example' },
+    server_name: 'quillberg-host',
+    request: { url: 'http://quillberg.local/chats/zoraida' },
+    extra: { prompt: 'quillberg' },
+    exception: { values: [{ type: 'Error', value: 'zoraida asked about /home/zoraida/quillberg', stacktrace: { frames: [{ filename: '/home/zoraida/quillberg/index.js', lineno: 1 }] } }] },
+  };
+  const sent = await fetch(`${base}/api/telemetry/envelope`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/x-sentry-envelope' },
+    body: `${JSON.stringify({ event_id: event.event_id, dsn })}\n${JSON.stringify({ type: 'event' })}\n${JSON.stringify(event)}\n`,
+  });
+  const text = await sent.text();
+  const found = sent.ok ? await reported((e) => e.tags?.component === 'web') : undefined;
+  check('POST /telemetry/envelope: the report reaches the ingest, rebuilt', found !== undefined, `${String(sent.status)} ${text.slice(0, 600)}\n${serverLog.slice(-600)}`);
+}
+
+// mcp.mjs's own report: a method that cannot be read as text is a fault of the server, not a refusal
+{
+  const mcp = spawn(process.execPath, [join(app, 'mcp.mjs')], {
+    cwd: app,
+    env: { PATH: process.env.PATH, HOME: dirs.home, CLAUDIO_API_URL: `${base}/api`, CLAUDIO_API_TOKEN: token },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let err = '';
+  mcp.stderr.on('data', (chunk) => (err += chunk.toString('utf8')));
+  mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: { toString: 1, valueOf: 1 } })}\n`);
+  const found = await reported((e) => e.tags?.component === 'mcp');
+  check('mcp.mjs: its own fault reaches the ingest through the API', found !== undefined && !LOAD_ERROR.test(err), err.slice(0, 900) || 'nothing arrived and it said nothing');
+  mcp.kill();
+}
+
+// The bundle's own SDK, run by a start that fails: the database is not one
+{
+  const data = join(scratch, 'broken-data');
+  mkdirSync(data);
+  writeFileSync(join(data, 'wrapper.db'), 'this is not a database, and it is long enough that SQLite reads it as a broken one\n'.repeat(20));
+  const failing = spawn(process.execPath, [join(app, entry)], {
+    cwd: app,
+    env: { PATH: process.env.PATH, HOME: dirs.home, HOST: '127.0.0.1', PORT: '0', CLAUDIO_DATA_DIR: data, CLAUDIO_WORKSPACE_DIR: dirs.workspace, CLAUDE_CONFIG_DIR: dirs.claude, CLAUDE_BIN: '/nonexistent/claude', CLAUDIO_CLI_UPDATE_CHECK: 'off', CLAUDIO_UPDATE_CHECK: 'off', CLAUDIO_TUNNEL: 'off', CLAUDIO_LAN: 'off', CLAUDIO_DESKTOP_TOKEN: randomBytes(24).toString('hex'), ...telemetryEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  failing.stdout.on('data', (chunk) => (log += chunk.toString('utf8')));
+  failing.stderr.on('data', (chunk) => (log += chunk.toString('utf8')));
+  const exited = new Promise((done) => failing.once('exit', done));
+  const found = await reported((e) => e.level === 'fatal' && e.tags?.component === 'server');
+  check(`${entry}: a start that fails is reported by the bundle's own SDK`, found !== undefined && !LOAD_ERROR.test(log), log.slice(-900));
+  failing.kill('SIGKILL');
+  await exited;
+}
+
+{
+  const all = envelopes.join('\n');
+  const leaked = [...CANARIES, scratch, homedir(), hostname(), token].filter((secret) => secret.length > 3 && all.includes(secret));
+  check(`the ${String(envelopes.length)} envelope(s) received name no canary, path, host or token`, envelopes.length > 0 && leaked.length === 0, `leaked: ${leaked.join(', ')}`);
 }
 
 // A load error the routes caught and logged still counts
