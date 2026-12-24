@@ -27,6 +27,7 @@ export const AREAS = [
   'harnesses',
   'hosts',
   'launcher',
+  'mcp',
   'mesh',
   'openai',
   'orchestrations',
