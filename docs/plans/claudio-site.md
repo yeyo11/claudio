@@ -12,7 +12,7 @@ tags:
 ---
 # Plan: Claudio's public website
 
-Status: **built and deployed** (2026-12-24), in pull request #352, which waits for the owner's merge.
+Status: **built, deployed and merged** (2026-12-24): pull request #352 is in `main`.
 The owner confirmed the design on a live preview on 2026-12-23, the [task graph](#task-graph) built
 every page, and the site answers at <https://claudio.josegarrido.dev>. What is left is in the
 [Outcome](#outcome). How the site works is [site.md](../site.md).
@@ -230,7 +230,7 @@ Each item needs evidence.
 
 Written on 2026-12-24. The eight tasks' branches were merged into one, a review of the built pages was
 answered by a second graph (`polish` and `rerecord`), `main` (0.25.0) was merged in, and the result is
-pull request #352, deployed to Cloudflare Pages. How the site works and how to change it is
+pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How the site works and how to change it is
 [site.md](../site.md).
 
 ### After the graph
@@ -314,7 +314,7 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
 | API reference cannot drift | Done: `api.test.ts` fails when the committed document differs from a fresh export, as it did when `main` added the telemetry settings |
 | The OpenAI-compatible limit kept | Done, with a test |
 | Changelog updates on a release with no edit | Done: read from `CHANGELOG.md` at build time; a release shows on the next deployment, which `site.yml` makes on the push that changes the file |
-| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end, at 1440 × 900 and at 390 × 844, with a few longer frames at each change of section. The poster, reduced-motion and no-GPU paths were looked at. Not measured on a phone's own GPU |
+| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The poster, reduced-motion and no-GPU paths were looked at. Not measured on a phone's own GPU |
 | Readable without JavaScript | Done, tested for the home |
 | Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
 | Contrast and keyboard | Done: measured by the review in both themes |
@@ -323,14 +323,18 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
 | Sitemap, robots, Open Graph, structured data | Done, the API's tag pages included |
 | `typecheck`, `lint`, unit tests, `ci-checks`, the whole e2e suite | Done through Sluice on the merged tree, and green in CI on the pull request |
 | A document describes the site | [site.md](../site.md) |
-| The pull request, and the site at its address | Pull request #352; <https://claudio.josegarrido.dev> |
+| The pull request, and the site at its address | Pull request #352, merged; <https://claudio.josegarrido.dev> |
 
 ### What is not done
 
-1. **The owner's.** Merging pull request #352. A Cloudflare token with only *Cloudflare Pages: Edit*,
+1. **The owner's.** A Cloudflare token with only *Cloudflare Pages: Edit*,
    stored with the account id as the repository's secrets, for `site.yml` to deploy by itself. The
    `CNAME` record in the infra repository's OpenTofu.
-2. **Not checked.** Playback of the recordings on a real iPhone; the scene's frame rate on a phone.
+2. **Not checked on the device itself.** The recordings were played and sought in WebKit, Safari's
+   engine, as a desktop and with an iPhone 15's profile (Playwright's build, in its container): the
+   clip in view plays, MP4 and WebM both play and seek, with no error. That is WebKit on Linux, not
+   Safari on an iPhone, which nobody has held this site in. Nor was the scene's frame rate measured
+   on a phone's own GPU.
 3. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
    account reached its usage limit" in English.
 4. **Copy and housekeeping the first graph listed** and nobody has gone back to: the row "Your devices

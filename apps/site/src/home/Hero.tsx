@@ -69,12 +69,21 @@ export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: s
     void document.fonts?.ready.then(onScroll);
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
-    const seen = new IntersectionObserver(([entry]) => setPaused(!entry?.isIntersecting));
+    // The scene stops when the hero is off screen, and when the tab is: a browser slows a hidden
+    // tab's frames down but does not always stop them, so the page does it itself
+    let inView = true;
+    const settle = () => setPaused(!inView || document.visibilityState === 'hidden');
+    const seen = new IntersectionObserver(([entry]) => {
+      inView = Boolean(entry?.isIntersecting);
+      settle();
+    });
     seen.observe(el);
+    document.addEventListener('visibilitychange', settle);
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
       seen.disconnect();
+      document.removeEventListener('visibilitychange', settle);
       if (frame) cancelAnimationFrame(frame);
     };
   }, []);
