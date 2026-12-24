@@ -10,6 +10,8 @@ import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { ConfirmProvider } from '@claudio/ui/components/Dialog';
 import { RouteError } from './components/RouteError';
 import { SpendCapProvider } from './components/SpendCapDialog';
+import { TelemetryHost } from './components/TelemetryHost';
+import { telemetry, watchEarlyErrors } from './lib/telemetry';
 import { ToastProvider } from '@claudio/ui/components/Toast';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
@@ -32,6 +34,8 @@ import { meKeys } from './lib/api/me';
 import { deviceGone } from './lib/devices-model';
 import { SERVER_META_KEY } from './lib/server-meta';
 
+// Held in memory until the server says whether it may be sent
+watchEarlyErrors();
 // Before anything lazy is asked for: the first chunk a stale page misses may be the first it loads
 watchChunkErrors();
 // Before the first render, so a guarded wrapper opens on its sign-in screen and not on the shell
@@ -94,10 +98,17 @@ const router = createBrowserRouter(
   { basename: routerBasename(activeServerId()) },
 );
 
+telemetry.watch(router);
+
 /** After the first commit has painted: a payload's trial in the desktop shell counts the page as rendered */
 function PageReady(): null {
   useEffect(() => {
-    const frame = requestAnimationFrame(() => requestAnimationFrame(notifyPageReady));
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        notifyPageReady();
+        telemetry.ready();
+      }),
+    );
     return () => cancelAnimationFrame(frame);
   }, []);
   return null;
@@ -110,6 +121,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <TelemetryHost />
     </QueryClientProvider>
     <PageReady />
   </StrictMode>,

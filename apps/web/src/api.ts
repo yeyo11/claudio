@@ -339,6 +339,7 @@ import type {
 } from '@claudio/shared';
 import i18n from './i18n';
 import { authHeaders, challengeOf, confirmHubSession, hostRefusalOf, setChallenge, setHostRefusal, withToken } from './lib/auth';
+import { telemetry } from './lib/telemetry';
 import { activeBase, HUB_API } from '@claudio/ui/lib/server-scope';
 import { chatKeys, type ChatClient } from '@claudio/chat-ui/lib/context';
 import { useFallbackInterval } from './lib/feed';
@@ -534,6 +535,7 @@ export async function requestResponseAt(base: string, path: string, init: CallIn
     if (Array.isArray(problems)) refusal.problems = problems.filter((p): p is string => typeof p === 'string');
     throw refusal;
   }
+  telemetry.called(init.method ?? 'GET', path, init.body);
   return res;
 }
 
