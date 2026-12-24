@@ -1,0 +1,312 @@
+{
+  "clips": [
+    {
+      "id": "chats",
+      "theme": "chats",
+      "locale": "en",
+      "webm": "/media/en/chats.webm",
+      "mp4": "/media/en/chats.mp4",
+      "poster": "/media/en/chats.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 14
+    },
+    {
+      "id": "chats",
+      "theme": "chats",
+      "locale": "es",
+      "webm": "/media/es/chats.webm",
+      "mp4": "/media/es/chats.mp4",
+      "poster": "/media/es/chats.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 14
+    },
+    {
+      "id": "orchestrations",
+      "theme": "orchestrations",
+      "locale": "en",
+      "webm": "/media/en/orchestrations.webm",
+      "mp4": "/media/en/orchestrations.mp4",
+      "poster": "/media/en/orchestrations.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 14
+    },
+    {
+      "id": "orchestrations",
+      "theme": "orchestrations",
+      "locale": "es",
+      "webm": "/media/es/orchestrations.webm",
+      "mp4": "/media/es/orchestrations.mp4",
+      "poster": "/media/es/orchestrations.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 14
+    },
+    {
+      "id": "changes",
+      "theme": "changes",
+      "locale": "en",
+      "webm": "/media/en/changes.webm",
+      "mp4": "/media/en/changes.mp4",
+      "poster": "/media/en/changes.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 11
+    },
+    {
+      "id": "changes",
+      "theme": "changes",
+      "locale": "es",
+      "webm": "/media/es/changes.webm",
+      "mp4": "/media/es/changes.mp4",
+      "poster": "/media/es/changes.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 11
+    },
+    {
+      "id": "accounts",
+      "theme": "accounts",
+      "locale": "en",
+      "webm": "/media/en/accounts.webm",
+      "mp4": "/media/en/accounts.mp4",
+      "poster": "/media/en/accounts.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 8
+    },
+    {
+      "id": "accounts",
+      "theme": "accounts",
+      "locale": "es",
+      "webm": "/media/es/accounts.webm",
+      "mp4": "/media/es/accounts.mp4",
+      "poster": "/media/es/accounts.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 8
+    },
+    {
+      "id": "projects-board",
+      "theme": "projects-board",
+      "locale": "en",
+      "webm": "/media/en/projects-board.webm",
+      "mp4": "/media/en/projects-board.mp4",
+      "poster": "/media/en/projects-board.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 10
+    },
+    {
+      "id": "projects-board",
+      "theme": "projects-board",
+      "locale": "es",
+      "webm": "/media/es/projects-board.webm",
+      "mp4": "/media/es/projects-board.mp4",
+      "poster": "/media/es/projects-board.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 9
+    },
+    {
+      "id": "people",
+      "theme": "people",
+      "locale": "en",
+      "webm": "/media/en/people.webm",
+      "mp4": "/media/en/people.mp4",
+      "poster": "/media/en/people.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 11
+    },
+    {
+      "id": "people",
+      "theme": "people",
+      "locale": "es",
+      "webm": "/media/es/people.webm",
+      "mp4": "/media/es/people.mp4",
+      "poster": "/media/es/people.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 11
+    },
+    {
+      "id": "devices",
+      "theme": "devices",
+      "locale": "en",
+      "webm": "/media/en/devices.webm",
+      "mp4": "/media/en/devices.mp4",
+      "poster": "/media/en/devices.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 16
+    },
+    {
+      "id": "devices",
+      "theme": "devices",
+      "locale": "es",
+      "webm": "/media/es/devices.webm",
+      "mp4": "/media/es/devices.mp4",
+      "poster": "/media/es/devices.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 18
+    },
+    {
+      "id": "harnesses",
+      "theme": "harnesses",
+      "locale": "en",
+      "webm": "/media/en/harnesses.webm",
+      "mp4": "/media/en/harnesses.mp4",
+      "poster": "/media/en/harnesses.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    },
+    {
+      "id": "harnesses",
+      "theme": "harnesses",
+      "locale": "es",
+      "webm": "/media/es/harnesses.webm",
+      "mp4": "/media/es/harnesses.mp4",
+      "poster": "/media/es/harnesses.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    },
+    {
+      "id": "assistant",
+      "theme": "assistant",
+      "locale": "en",
+      "webm": "/media/en/assistant.webm",
+      "mp4": "/media/en/assistant.mp4",
+      "poster": "/media/en/assistant.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 10
+    },
+    {
+      "id": "assistant",
+      "theme": "assistant",
+      "locale": "es",
+      "webm": "/media/es/assistant.webm",
+      "mp4": "/media/es/assistant.mp4",
+      "poster": "/media/es/assistant.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 9
+    },
+    {
+      "id": "schedules",
+      "theme": "schedules",
+      "locale": "en",
+      "webm": "/media/en/schedules.webm",
+      "mp4": "/media/en/schedules.mp4",
+      "poster": "/media/en/schedules.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    },
+    {
+      "id": "schedules",
+      "theme": "schedules",
+      "locale": "es",
+      "webm": "/media/es/schedules.webm",
+      "mp4": "/media/es/schedules.mp4",
+      "poster": "/media/es/schedules.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 14
+    },
+    {
+      "id": "usage-spend",
+      "theme": "usage-spend",
+      "locale": "en",
+      "webm": "/media/en/usage-spend.webm",
+      "mp4": "/media/en/usage-spend.mp4",
+      "poster": "/media/en/usage-spend.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 10
+    },
+    {
+      "id": "usage-spend",
+      "theme": "usage-spend",
+      "locale": "es",
+      "webm": "/media/es/usage-spend.webm",
+      "mp4": "/media/es/usage-spend.mp4",
+      "poster": "/media/es/usage-spend.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 10
+    },
+    {
+      "id": "safety",
+      "theme": "safety",
+      "locale": "en",
+      "webm": "/media/en/safety.webm",
+      "mp4": "/media/en/safety.mp4",
+      "poster": "/media/en/safety.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 10
+    },
+    {
+      "id": "safety",
+      "theme": "safety",
+      "locale": "es",
+      "webm": "/media/es/safety.webm",
+      "mp4": "/media/es/safety.mp4",
+      "poster": "/media/es/safety.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 10
+    },
+    {
+      "id": "phone",
+      "theme": "phone",
+      "locale": "en",
+      "webm": "/media/en/phone.webm",
+      "mp4": "/media/en/phone.mp4",
+      "poster": "/media/en/phone.webp",
+      "width": 780,
+      "height": 1688,
+      "seconds": 8
+    },
+    {
+      "id": "phone",
+      "theme": "phone",
+      "locale": "es",
+      "webm": "/media/es/phone.webm",
+      "mp4": "/media/es/phone.mp4",
+      "poster": "/media/es/phone.webp",
+      "width": 780,
+      "height": 1688,
+      "seconds": 8
+    },
+    {
+      "id": "settings",
+      "theme": "settings",
+      "locale": "en",
+      "webm": "/media/en/settings.webm",
+      "mp4": "/media/en/settings.mp4",
+      "poster": "/media/en/settings.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    },
+    {
+      "id": "settings",
+      "theme": "settings",
+      "locale": "es",
+      "webm": "/media/es/settings.webm",
+      "mp4": "/media/es/settings.mp4",
+      "poster": "/media/es/settings.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    }
+  ]
+}

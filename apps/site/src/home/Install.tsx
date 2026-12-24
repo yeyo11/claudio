@@ -2,10 +2,11 @@
 
 import { useId, useState } from 'react';
 import type { Dictionary } from '@/i18n/index.ts';
-import { APT_PAGE, DEPLOY_DOC, INSTALL_COMMANDS } from '@/lib/install.ts';
-import { CopyButton } from './CopyButton.tsx';
+import { APT_PAGE, INSTALL_COMMANDS } from '@/lib/install.ts';
+import { CopyButton } from '@/lib/CopyButton.tsx';
 
-export function Install({ t, hero }: { t: Dictionary['install']; hero: Dictionary['hero'] }) {
+/** The install block: a tab per way, and `more`, the install page with every other way */
+export function Install({ t, hero, more }: { t: Dictionary['install']; hero: Dictionary['hero']; more: string }) {
   const [active, setActive] = useState(t.tabs[0]?.id ?? 'script');
   const id = useId();
   const tab = t.tabs.find((x) => x.id === active) ?? t.tabs[0];
@@ -64,7 +65,7 @@ export function Install({ t, hero }: { t: Dictionary['install']; hero: Dictionar
       </div>
 
       <p className="install-more">
-        <a href={DEPLOY_DOC} className="link">
+        <a href={more} className="link">
           {t.more}
         </a>
       </p>
