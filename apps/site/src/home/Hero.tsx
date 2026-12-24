@@ -2,10 +2,10 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
-import type { Dictionary } from '@/i18n/index.ts';
+import type { Dictionary, Locale } from '@/i18n/index.ts';
 import { INSTALL_COMMANDS } from '@/lib/install.ts';
 import { HeroPoster } from '@/shell/HeroPoster.tsx';
-import { CopyButton } from './CopyButton.tsx';
+import { CopyButton } from '@/lib/CopyButton.tsx';
 
 // The 3D code is its own chunk and never part of the first paint: the headline is HTML
 const HeroScene = dynamic(() => import('@/scene/HeroScene.tsx'), { ssr: false });
@@ -24,7 +24,7 @@ function canDraw(): boolean {
   }
 }
 
-export function Hero({ t, repoUrl }: { t: Dictionary['hero']; repoUrl: string }) {
+export function Hero({ t, repoUrl, locale }: { t: Dictionary['hero']; repoUrl: string; locale: Locale }) {
   const section = useRef<HTMLElement>(null);
   const progress = useRef(0);
   const [stage, setStage] = useState(0);
@@ -79,7 +79,7 @@ export function Hero({ t, repoUrl }: { t: Dictionary['hero']; repoUrl: string })
     <section ref={section} className="hero" data-scene={scene} data-still={still || undefined} data-away={(away && !still && scene !== 'none') || undefined} aria-labelledby="hero-title">
       <div className="hero-pin">
         <div className="hero-canvas" role="img" aria-label={t.sceneLabel}>
-          {scene !== 'none' && <HeroScene progress={progress} still={still} paused={paused} labels={t.devices} onReady={() => setScene('ready')} />}
+          {scene !== 'none' && <HeroScene progress={progress} still={still} paused={paused} labels={t.devices} locale={locale} onReady={() => setScene('ready')} />}
         </div>
 
         <div className="hero-copy">

@@ -1,0 +1,21 @@
+/*
+ * What the home adds to site.css now that it links into the features page. Tokens only.
+ */
+
+/* A row's name leads to its section of the features page; it reads as the name it was */
+.apart-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.apart-link:hover {
+  text-decoration-color: var(--line-3);
+}
+
+.tour .install-more {
+  margin-top: 0;
+}
