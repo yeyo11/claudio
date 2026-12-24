@@ -51,6 +51,7 @@ const PARTS = {
 const DOC_TESTS = {
   'apps/api': ['test/rest-api-doc.test.ts'],
   'apps/desktop': ['test/pages.test.ts', 'test/splash.test.ts'],
+  'packages/telemetry': ['test/docs.test.ts'],
 };
 
 // Local only (CI runs these inside `rest`). `others` is what the root script tests besides PARTS and

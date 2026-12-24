@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.25.0](https://github.com/yeyo11/claudio/compare/v0.24.1...v0.25.0) (2026-12-24)
+
+
+### Features
+
+* error, log and performance telemetry to Sentry, with opt-in usage counts ([#350](https://github.com/yeyo11/claudio/issues/350)) ([8adc62a](https://github.com/yeyo11/claudio/commit/8adc62afc4448d458f351a7aaa0e7feb3d7c419d))
+
+## [0.24.1](https://github.com/yeyo11/claudio/compare/v0.24.0...v0.24.1) (2026-12-23)
+
+
+### Bug fixes
+
+* the bundled server loads the harness engine, and CI runs the bundle it ships ([#348](https://github.com/yeyo11/claudio/issues/348)) ([b968b2d](https://github.com/yeyo11/claudio/commit/b968b2dc3b7dbd1584f693457216a46e1a819df1))
+
 ## [0.24.0](https://github.com/yeyo11/claudio/compare/v0.23.1...v0.24.0) (2026-12-23)
 
 

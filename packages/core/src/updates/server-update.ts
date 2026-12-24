@@ -92,6 +92,8 @@ export interface ServerUpdatesOptions {
   /** What the server did by itself, as an audit row */
   audit: (row: { method: string; path: string; summary: string }) => void;
   events?: EventBus;
+  /** A payload did not start and the launcher went back from it; told once for each */
+  onRollback?: (from: string) => void;
   /** Where `image.json` is: the image's `/app`, whichever bundle runs */
   imageDir?: string;
   idleCheckMs?: number;
@@ -536,6 +538,7 @@ export class ServerUpdates {
     const rollback = state.lastRollback;
     if (!rollback || state.rollbackAudited === rollback.at) return;
     this.o.audit({ method: 'POST', path: '/api/system/server-update/rollback', summary: `Claudio ${rollback.from} did not start; the launcher went back to ${rollback.to}` });
+    this.o.onRollback?.(rollback.from);
     state.rollbackAudited = rollback.at;
     writeState(this.stateFile, state);
   }

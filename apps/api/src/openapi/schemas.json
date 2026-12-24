@@ -14031,6 +14031,14 @@
         "type": "number",
         "description": "How long the OpenAI-compatible surface holds a client's tool call, in minutes, from the end of the turn that handed it over until the client's next request brings the result. A call still owed then is answered to the CLI with an error result, and the chat is stopped. A whole number from 1 to 1440, 10 by default; a `PUT` with `null` resets it to the default."
       },
+      "telemetry": {
+        "$ref": "#/components/schemas/TelemetryLevel",
+        "description": "What may be sent to the project's error tracker (docs/plans/telemetry.md). `errors` by default"
+      },
+      "telemetryNoticeSeen": {
+        "type": "boolean",
+        "description": "The first-run notice about telemetry was shown, so no other browser shows it again"
+      },
       "sources": {
         "type": "object",
         "properties": {
@@ -14054,6 +14062,12 @@
           },
           "openaiToolCallTimeoutMinutes": {
             "$ref": "#/components/schemas/AppSettingSource"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/AppSettingSource"
+          },
+          "telemetryNoticeSeen": {
+            "$ref": "#/components/schemas/AppSettingSource"
           }
         },
         "required": [
@@ -14063,7 +14077,9 @@
           "setupSeen",
           "dailySpendCapUsd",
           "evalsPhase2",
-          "openaiToolCallTimeoutMinutes"
+          "openaiToolCallTimeoutMinutes",
+          "telemetry",
+          "telemetryNoticeSeen"
         ],
         "description": "For `allowedHosts`, the highest layer that names any host (`env`, then `file`, then `default`); it does not make the list read-only, `allowedHostLayers` does that per host."
       },
@@ -14080,9 +14096,19 @@
       "maxConcurrentRuns",
       "openaiToolCallTimeoutMinutes",
       "setupSeen",
-      "sources"
+      "sources",
+      "telemetry",
+      "telemetryNoticeSeen"
     ],
     "description": "`GET /settings/app`: every layered setting, and where each one's value comes from."
+  },
+  "TelemetryLevel": {
+    "type": "string",
+    "enum": [
+      "off",
+      "errors",
+      "all"
+    ]
   },
   "AppSettingSource": {
     "type": "string",
@@ -20091,6 +20117,215 @@
       "spend"
     ],
     "description": "The 409 body of a person's request refused at the cap."
+  },
+  "TelemetryState": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "$ref": "#/components/schemas/TelemetryLevel",
+        "description": "The level in force, which `DO_NOT_TRACK`, CI or a build without a DSN can hold at `off`"
+      },
+      "source": {
+        "$ref": "#/components/schemas/AppSettingSource"
+      },
+      "forcedBy": {
+        "$ref": "#/components/schemas/TelemetryForce",
+        "description": "Absent when the person's choice, or the default, decided"
+      },
+      "variable": {
+        "type": "string",
+        "description": "The environment variable that decided, for the UI to name"
+      },
+      "noticeSeen": {
+        "type": "boolean"
+      },
+      "installId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Null until reports have been on once; never carried by usage counts"
+      },
+      "dsn": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Null while the level is `off`, so a page never starts an SDK it may not use"
+      },
+      "release": {
+        "type": "string"
+      },
+      "environment": {
+        "$ref": "#/components/schemas/TelemetryEnvironment"
+      },
+      "tracesSampleRate": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "level",
+      "source",
+      "noticeSeen",
+      "installId",
+      "dsn",
+      "release",
+      "environment",
+      "tracesSampleRate"
+    ],
+    "description": "`GET /telemetry`: what this installation sends, and what a page needs to report to it"
+  },
+  "TelemetryForce": {
+    "type": "string",
+    "enum": [
+      "do-not-track",
+      "ci",
+      "env",
+      "no-dsn"
+    ],
+    "description": "Why a level cannot be changed from the UI"
+  },
+  "TelemetryEnvironment": {
+    "type": "string",
+    "enum": [
+      "production",
+      "edge",
+      "development"
+    ]
+  },
+  "UpdateTelemetryRequest": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "$ref": "#/components/schemas/TelemetryLevel"
+      },
+      "noticeSeen": {
+        "type": "boolean"
+      }
+    },
+    "description": "`PUT /telemetry`: only what it names changes"
+  },
+  "TelemetryLedgerEntry": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/TelemetryKind"
+      },
+      "state": {
+        "$ref": "#/components/schemas/TelemetryOutboxState"
+      },
+      "sentAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "event": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null when the stored text cannot be read back"
+      }
+    },
+    "required": [
+      "id",
+      "createdAt",
+      "kind",
+      "state",
+      "sentAt",
+      "event"
+    ],
+    "description": "One row of `GET /telemetry/sent`: an event exactly as it left, or as it waits to"
+  },
+  "TelemetryKind": {
+    "type": "string",
+    "enum": [
+      "error",
+      "transaction",
+      "usage"
+    ]
+  },
+  "TelemetryOutboxState": {
+    "type": "string",
+    "enum": [
+      "queued",
+      "sending",
+      "sent",
+      "dropped"
+    ],
+    "description": "`sending`: claimed by one of the processes sharing the data directory"
+  },
+  "CountUsageRequest": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "$ref": "#/components/schemas/UsageCounter"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "description": "`POST /telemetry/usage`"
+  },
+  "UsageCounter": {
+    "type": "string",
+    "enum": [
+      "screen.home",
+      "screen.assistant",
+      "screen.chats",
+      "screen.chat",
+      "screen.new-chat",
+      "screen.changes",
+      "screen.projects",
+      "screen.new-project",
+      "screen.terminals",
+      "screen.tasks",
+      "screen.milestones",
+      "screen.for-you",
+      "screen.work-item",
+      "screen.orchestrations",
+      "screen.orchestration",
+      "screen.accounts",
+      "screen.schedules",
+      "screen.harnesses",
+      "screen.usage",
+      "screen.me",
+      "screen.settings",
+      "screen.device-copy",
+      "feature.chat-start",
+      "feature.chat-resume",
+      "feature.chat-fork",
+      "feature.orchestration-start",
+      "feature.schedule-create",
+      "feature.project-create",
+      "feature.terminal-open",
+      "feature.work-item-create",
+      "feature.harness-apply"
+    ]
+  },
+  "CountUsageResponse": {
+    "type": "object",
+    "properties": {
+      "counted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "counted"
+    ],
+    "description": "Whether the name was added to today's count: only at level `all`"
   },
   "ModelFallback": {
     "type": "object",
@@ -36555,6 +36790,14 @@
       "openaiToolCallTimeoutMinutes": {
         "type": "number",
         "description": "How long the OpenAI-compatible surface holds a client's tool call, in minutes, from the end of the turn that handed it over until the client's next request brings the result. A call still owed then is answered to the CLI with an error result, and the chat is stopped. A whole number from 1 to 1440, 10 by default; a `PUT` with `null` resets it to the default."
+      },
+      "telemetry": {
+        "$ref": "#/components/schemas/TelemetryLevel",
+        "description": "What may be sent to the project's error tracker (docs/plans/telemetry.md). `errors` by default"
+      },
+      "telemetryNoticeSeen": {
+        "type": "boolean",
+        "description": "The first-run notice about telemetry was shown, so no other browser shows it again"
       }
     },
     "description": "`PUT /settings/app`: the settings to change, and only those. A setting the environment set is refused rather than written to the file, where it would do nothing until the variable goes away and then change behaviour by surprise. `allowedHosts` is the exception: it replaces the UI's hosts, which add to the environment's, so it is accepted whatever the environment says."

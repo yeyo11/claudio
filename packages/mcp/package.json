@@ -1,6 +1,6 @@
 {
   "name": "@claudio/mcp",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -19,6 +19,7 @@
     "tsx": "^4.23.15"
   },
   "dependencies": {
+    "@claudio/telemetry": "workspace:*",
     "quickjs-wasi": "3.7.1"
   }
 }

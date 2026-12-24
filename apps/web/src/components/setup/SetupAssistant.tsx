@@ -14,6 +14,7 @@ import { useToast } from '@claudio/ui/components/Toast';
 import { Empty, ErrorBox, Segmented, Skeleton, Tag } from '@claudio/ui/components/ui';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { getToken } from '../../lib/auth';
+import { setupAsks, useTelemetry, useUpdateTelemetry } from '../../lib/api/telemetry';
 import { useEventFeed } from '../../lib/events';
 import { nothingFound } from '../../lib/first-run';
 import { CLAUDE_CODE_ID, providerLink } from '../../lib/provider-state';
@@ -39,6 +40,7 @@ import { YoutrackAccess } from '../../pages/config/YoutrackAccess';
 import { useProviderSignIn } from './provider-sign-in';
 import { SecretsCallout } from './SecretsCard';
 import { SignInPanel, SignInSheet } from './SignInPanel';
+import { SetupTelemetry } from '../telemetry/SetupTelemetry';
 import { TailscaleRow } from './TailscaleRow';
 import { settingsHref } from '../../pages/config/settingsGroups';
 
@@ -56,8 +58,18 @@ const WHERE: Record<SummaryRow['where'], string> = {
  * skipped, and every step is the same panel Settings shows, so what it sets up stays editable there.
  * It ends with Start (or Skip setup), which records it as seen: it never comes back.
  */
-export function SetupAssistant({ onFinish }: { onFinish: () => void }) {
+export function SetupAssistant({ onFinish: finishSetup }: { onFinish: () => void }) {
   const { t } = useTranslation('setup');
+  const telemetry = useTelemetry().data;
+  const updateTelemetry = useUpdateTelemetry();
+  // Held once shown, so the card stays while its own switches change the level
+  const [asked, setAsked] = useState(false);
+  if (!asked && telemetry && setupAsks(telemetry)) setAsked(true);
+  // Finishing or skipping is the answer to the card on the first step
+  const onFinish = () => {
+    if (asked) updateTelemetry.mutate({ noticeSeen: true });
+    finishSetup();
+  };
   const phone = useMediaQuery(NARROW);
   // The shell is not mounted yet, and the sign-ins move through the event feed
   useEventFeed();
@@ -97,7 +109,10 @@ export function SetupAssistant({ onFinish }: { onFinish: () => void }) {
           {!setup.data ? (
             setup.error ? <ErrorBox error={setup.error} /> : <Skeleton rows={4} />
           ) : wizard.step === 'access' ? (
-            <AccessStep setup={setup.data} phone={phone} />
+            <>
+              <AccessStep setup={setup.data} phone={phone} />
+              {asked && telemetry && <SetupTelemetry state={telemetry} />}
+            </>
           ) : wizard.step === 'agents' ? (
             <AgentsStep phone={phone} />
           ) : wizard.step === 'code' ? (

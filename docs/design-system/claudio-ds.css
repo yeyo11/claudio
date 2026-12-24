@@ -3839,3 +3839,11 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
   align-self: flex-start;
   margin-top: 4px;
 }
+
+/* ---------- Telemetry: consent and what is sent (docs/design-system.md) ---------- */
+.telemetry-switch .check { display: flex; align-items: flex-start; gap: 10px; }
+.telemetry-switch-text { display: flex; flex-direction: column; min-width: 0; }
+.telemetry-report { min-width: 0; border-top: 1px solid var(--line); }
+.telemetry-report-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding-block: 6px; text-align: left; }
+.telemetry-report-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* ---------- end of Telemetry ---------- */

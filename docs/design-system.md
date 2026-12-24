@@ -784,6 +784,23 @@ Claude card.
 The setup assistant replaces this first run (see [Setup](#setup-the-assistant-the-sign-in-panel-and-the-secrets-line));
 its checking and nothing-found states still draw the Agents step before any sign-in.
 
+### Telemetry: consent and what is sent
+
+Styles in `apps/web/src/styles/telemetry.css` ([plans/telemetry.md](plans/telemetry.md)). Nothing
+here is live.
+
+- **A switch with what it sends (`.telemetry-switch`).** The control stays on the first line; its name
+  and a muted sentence stack beside it. A switch that cannot be turned on says why in that sentence.
+  While a save is on its way a change is ignored, never disabled, so the keyboard keeps its place.
+- **The one-time notice on Home (`.telemetry-notice`).** An `.alert-info` with a title, the sentence,
+  the usage switch and three answers: quiet, quiet and the plain one that keeps things as they are.
+  On a phone they stack, that one first. No gradient.
+- **The setup assistant's card (`.telemetry-ask`).** Both switches, and a link button that opens what
+  is sent in a dialog, which opens on its heading.
+- **Sent reports (`.telemetry-report`).** One row per report under a hairline: when, its kind and
+  subject (the subject in mono, wrapped, never cut), and a state badge; only **Sent** is `ok`. It
+  opens to the JSON. Narrow rows put the subject under the time.
+
 ### Claude Code on the chat page, and its limit block
 
 Claudio drives one agent, so no chat says which agent it runs on: the badge, the provider chip and

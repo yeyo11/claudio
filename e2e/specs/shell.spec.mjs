@@ -146,7 +146,7 @@ export default async ({ page, api, check, dirs }) => {
     const appearance = await page.text('#appearance');
     for (const heading of ['Theme', 'Language', 'Motion']) check(appearance.includes(heading), `Appearance has ${heading}`);
     const sections = await page.eval(`return [...document.querySelectorAll('[role=tabpanel] .settings-section')].map((s) => s.id)`);
-    check(JSON.stringify(sections) === JSON.stringify(['appearance', 'notifications', 'updates', 'install']), `General holds Appearance, Notifications, Updates and Install (${JSON.stringify(sections)})`);
+    check(JSON.stringify(sections) === JSON.stringify(['appearance', 'notifications', 'updates', 'privacy', 'install']), `General holds Appearance, Notifications, Updates, Diagnostics and usage, and Install (${JSON.stringify(sections)})`);
 
     await page.click('#appearance [role=radio]', 'Light');
     await page.waitFor(`return document.documentElement.dataset.theme === 'light'`, { label: 'Light applies the light theme' });

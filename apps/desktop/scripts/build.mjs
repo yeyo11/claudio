@@ -20,6 +20,7 @@ await build({
   target: 'node24',
   external: ['electron'],
   define: { __CLAUDIO_DESKTOP_VERSION__: JSON.stringify(version) },
-  sourcemap: true,
+  // A release takes them out for the error tracker (scripts/sentry-sourcemaps.mjs)
+  sourcemap: process.env.CLAUDIO_SOURCEMAPS ? 'external' : true,
   logLevel: 'info',
 });

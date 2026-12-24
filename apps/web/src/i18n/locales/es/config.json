@@ -624,6 +624,7 @@
       "appearance": "Apariencia",
       "notifications": "Notificaciones",
       "updates": "Actualizaciones",
+      "privacy": "Diagnósticos y uso",
       "install": "Instalar",
       "sign-in": "Inicio de sesión",
       "provider": "Proveedor",
@@ -678,7 +679,8 @@
       "harnesses": "Arneses",
       "history": "Todas las decisiones",
       "audit": "Registro de auditoría",
-      "machine": "Máquina"
+      "machine": "Máquina",
+      "telemetry": "Qué enviamos"
     },
     "rows": {
       "appearance": {
@@ -694,6 +696,12 @@
       "updates": {
         "claudio": "Actualizaciones de Claudio",
         "cli": "Versión del CLI de Claude Code"
+      },
+      "privacy": {
+        "errors": "Informes de errores",
+        "usage": "Recuentos de uso",
+        "install-id": "Id de instalación",
+        "sent": "Qué enviamos"
       },
       "install": {
         "app": "Instalar la app en este dispositivo"
@@ -863,6 +871,13 @@
         "section": "versión actualizar nueva",
         "claudio": "versión actualizar",
         "cli": "cli binario versión ruta comprobar"
+      },
+      "privacy": {
+        "section": "telemetría privacidad sentry fallos datos",
+        "errors": "telemetría fallos sentry diagnóstico registro tiempos",
+        "usage": "analítica estadísticas anónimo pantallas",
+        "install-id": "uuid identificador regenerar",
+        "sent": "informe privacidad telemetría envíos"
       },
       "install": {
         "section": "app pwa escritorio pantalla de inicio",

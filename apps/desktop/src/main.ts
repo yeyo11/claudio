@@ -25,6 +25,7 @@ import { resolveUserPath } from '@claudio/core/providers/path';
 import { DPKG_RECORD, appImagePaths, downloadTo, fuseUsable, installAppImage, sandboxRootless, switchState, type SwitchState } from './switch.ts';
 import { isTerminalWindowUrl, navigationFor } from './terminal-window.ts';
 import { SPLASH_TITLE_BAR, parseTitleBarTheme, titleBarOptions, type TitleBarTheme } from './title-bar.ts';
+import { DesktopServerError, DesktopTelemetry, processGone, type DesktopReportContext } from './telemetry.ts';
 import { LiveTray } from './tray.ts';
 import {
   aptManaged,
@@ -113,6 +114,40 @@ const quitAnswers = new Map<string, (raw: unknown) => void>();
 
 // Opened once the single-instance lock is ours, so a rejected second launch never rotates the running one's logs
 let desktopLog: LogFile;
+
+/** The shell's own error reports; they leave the machine only through its server (docs/plans/telemetry.md) */
+const telemetry = new DesktopTelemetry({
+  dataDir,
+  version: app.getVersion(),
+  component: 'desktop-shell',
+  roots: [__dirname],
+  env: () => process.env,
+  log: (line) => desktopLog?.line(line),
+});
+
+/** Hands the reports that wait to the server, when one serves this window */
+function flushReports(): void {
+  if (serverOrigin) void telemetry.flush({ origin: serverOrigin, headers: monitorHeaders(desktopSecret(), process.env) });
+}
+
+function reportFault(error: unknown, context: DesktopReportContext = {}): void {
+  void telemetry.report(error, context).then(flushReports);
+}
+
+/** What fails in the shell itself and in the processes Electron runs for it */
+function watchFaults(): void {
+  // The monitor and, where Electron only warns about rejections, a listener: neither changes what happens next
+  process.on('uncaughtExceptionMonitor', (error) => reportFault(error, { level: 'fatal' }));
+  process.on('unhandledRejection', (reason) => reportFault(reason));
+  app.on('render-process-gone', (_event, _contents, details) => {
+    const error = processGone('renderer', details.reason, details.exitCode);
+    if (error && !quitting) reportFault(error);
+  });
+  app.on('child-process-gone', (_event, details) => {
+    const error = processGone(details.type, details.reason, details.exitCode);
+    if (error && !quitting) reportFault(error);
+  });
+}
 
 /** The window controls' colours; also the window background, seen while a page loads */
 function paintTitleBar(theme: TitleBarTheme): void {
@@ -222,6 +257,7 @@ async function connectDaemon(): Promise<void> {
   const res = resolveResources();
   const missing = missingResources(res);
   if (missing.length) {
+    reportFault(new DesktopServerError('desktop.missing-files', 'the desktop app is missing files of its own'), { area: 'launcher', level: 'fatal' });
     showError('Claudio is missing files', `Not found:\n${missing.join('\n')}`);
     return;
   }
@@ -229,6 +265,7 @@ async function connectDaemon(): Promise<void> {
   try {
     facts = await launchFacts();
   } catch (err) {
+    reportFault(new DesktopServerError('desktop.server-prepare', 'the desktop app could not prepare its server', err), { area: 'launcher', level: 'fatal' });
     showError('Claudio could not start its server', errorMessage(err));
     return;
   }
@@ -254,6 +291,7 @@ async function connectDaemon(): Promise<void> {
     client = await awaitDaemon();
   }
   if (!client) {
+    reportFault(new DesktopServerError('desktop.daemon-silent', 'the process that supervises the server did not answer'), { area: 'launcher', level: 'fatal' });
     showError('Claudio could not start its server', `The process that supervises the server did not answer. See ${join(logsDir, 'daemon.log')}.`);
     return;
   }
@@ -279,6 +317,7 @@ function daemonGone(): void {
   }
   reconnects += 1;
   if (reconnects > 3) {
+    reportFault(new DesktopServerError('desktop.daemon-gone', `the process that supervises the server went away ${String(reconnects)} times`), { area: 'launcher', level: 'fatal' });
     showError('The Claudio server stopped unexpectedly', `The process that supervises it went away. See ${join(logsDir, 'daemon.log')}.`);
     return;
   }
@@ -365,6 +404,7 @@ async function showServer(url: string, boot: DaemonBoot | null): Promise<void> {
   rememberPort(userData, Number(new URL(url).port));
   desktopLog.line(`server ready at ${url}: Claudio ${boot?.version ?? '?'}${boot && !boot.bundled ? ' from the data dir' : ''}${boot?.trial ? ', on trial' : ''}`);
   startMonitor(origin);
+  flushReports();
   void refreshPayloadFacts();
   if (!win) return;
   await handOffSplash();
@@ -1193,6 +1233,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     desktopLog = new LogFile(logsDir, 'desktop.log');
+    watchFaults();
     updater = createUpdater();
     if (!shellAtStart && app.isPackaged) desktopLog.line('no shell.json for this version: only the bundled Claudio boots');
     setMenu(null);

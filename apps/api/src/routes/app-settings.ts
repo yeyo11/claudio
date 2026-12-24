@@ -12,6 +12,7 @@ export const appSettingsRoutes: FastifyPluginAsync<{ core: Core }> = async (app,
     const body = req.body;
     if (fromChat(req) && typeof body === 'object' && body !== null) {
       if ('dailySpendCapUsd' in body) throw Object.assign(new Error("a chat's token cannot change the daily spend cap"), { statusCode: 403 });
+      if ('telemetry' in body || 'telemetryNoticeSeen' in body) throw Object.assign(new Error("a chat's token cannot change what this installation sends"), { statusCode: 403 });
       if ('evalsPhase2' in body) throw Object.assign(new Error("a chat's token cannot switch the instruction evals' Phase 2 on or off"), { statusCode: 403 });
     }
     return core.appSettings.update(body);

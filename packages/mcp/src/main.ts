@@ -4,12 +4,24 @@ import { createInterface } from 'node:readline';
 import { apiUrlFrom, createClient } from './client.ts';
 import { CLAUDIO_MCP_TOOLSETS_ENV, toolsetsFrom } from './names.ts';
 import { createServer, internalError, toolsFor } from './server.ts';
+import { createMcpTelemetry } from './telemetry.ts';
+
+/** Longest the process waits for its last report at the end; a report is one request to the local API */
+const DRAIN_MS = 3_000;
 
 const baseUrl = apiUrlFrom(process.env.CLAUDIO_API_URL);
 if (!baseUrl) {
   process.stderr.write('claudio-mcp: CLAUDIO_API_URL is not set; this server only talks to the Claudio that started the chat\n');
   process.exit(1);
 }
+
+// Reports go through the API's tunnel, so they leave under the installation's consent and nowhere else
+const telemetry = createMcpTelemetry({
+  baseUrl,
+  token: process.env.CLAUDIO_API_TOKEN,
+  env: process.env,
+  stderr: (line) => process.stderr.write(`${line}\n`),
+});
 
 const server = createServer({
   api: createClient({ baseUrl, token: process.env.CLAUDIO_API_TOKEN, chatId: process.env.CLAUDIO_CHAT_ID }),
@@ -33,10 +45,12 @@ lines.on('line', (line) => {
       out = await server.handleLine(line);
     } catch (err) {
       process.stderr.write(`claudio-mcp: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
+      telemetry.report(err);
       out = internalError(line);
     }
     if (out !== undefined) process.stdout.write(`${out}\n`);
   });
 });
 // stdin closing is how the CLI ends the server; let the queue drain first
-lines.on('close', () => void queue.then(() => process.exit(0)));
+// A report still on its way is given a moment to leave: the process would otherwise end under it
+lines.on('close', () => void queue.then(() => telemetry.drain(DRAIN_MS)).then(() => process.exit(0)));

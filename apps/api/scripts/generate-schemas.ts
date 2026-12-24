@@ -28,6 +28,7 @@ const ROOT_TYPES = [
   'Chat', 'ChatSummary', 'ChatDetail', 'ChatBackgroundTaskEntry', 'ChatSubagentEntry', 'ChatWorkflowEntry', 'NewChatRequest', 'ResumeChatRequest', 'ForkChatRequest', 'ChatMessageRequest', 'ChatMessageResponse', 'ChatInterruptRequest', 'ChatSettingsUpdate', 'ChatMcpServers', 'ChatMcpToggle', 'ChatClaudioMcpToggle',
   'ChatContextUsage', 'CompactChatRequest', 'SwitchChatAccountRequest', 'SwitchChatAccountResponse', 'ChatCompaction', 'ChatSessionNote', 'CreateChatNoteRequest',
   'UsageReport', 'SpendState', 'SpendCapRefusal',
+  'TelemetryState', 'UpdateTelemetryRequest', 'TelemetryLedgerEntry', 'CountUsageRequest', 'CountUsageResponse',
   // Models per account
   'ModelFallback', 'ModelFallbacksRequest', 'ModelFallbackSuggestRequest', 'ModelFallbackSuggestion',
   'TaskHintRequest', 'Project', 'ProjectCandidate', 'CandidateKeyRequest', 'ProjectPathInspection', 'ImportProjectRequest', 'UpdateProjectRequest',

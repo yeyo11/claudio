@@ -233,6 +233,11 @@ const DEVICE_READS: ReadonlySet<string> = new Set(['/api/me', '/api/me/profile',
 const MESH_MANAGEMENT = /^\/api\/(?:me|devices|presence)(?:\/|$)/;
 /** Every method: the credentials and their exposure */
 const DEVICE_DENIED_ANY: readonly RegExp[] = [/^\/api\/security\/(?:token|allowed-hosts)(?:\/|$)/];
+/**
+ * Each device decides for itself what it sends: a browser on one must neither report through
+ * another's connection to the error tracker nor read or change its consent.
+ */
+const TELEMETRY_ROUTES = /^\/api\/telemetry(?:\/|$)/;
 /** Every write; reads stay open */
 const DEVICE_DENIED_WRITES: readonly RegExp[] = [
   // The auth mode, read-only, the owner token and the allowed hosts
@@ -264,6 +269,7 @@ export function deviceForbidden(method: string, path: string): ForwardRefusal | 
   if (ONE_HOP.test(bare)) return { status: 403, code: 'forward.one-hop', error: "a forwarded request cannot reach this device's own forwarding or servers" };
   const read = method === 'GET' || method === 'HEAD';
   if (DEVICE_DENIED_ANY.some((re) => re.test(bare))) return DEVICE_REFUSAL('a credential');
+  if (TELEMETRY_ROUTES.test(bare)) return DEVICE_REFUSAL("this device's telemetry: its consent and what it sends");
   if (!read && DEVICE_DENIED_WRITES.some((re) => re.test(bare))) return DEVICE_REFUSAL('access to this device');
   if (method === 'POST' && DEVICE_DENIED_SHARE.test(bare)) return DEVICE_REFUSAL('access to this device');
   if (!MESH_MANAGEMENT.test(bare)) return null;

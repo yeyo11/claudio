@@ -1,0 +1,95 @@
+{
+  "errors": {
+    "title": "Informes de errores",
+    "hint": "Errores, su registro y una muestra de tiempos"
+  },
+  "usage": {
+    "title": "Recuentos de uso",
+    "hint": "Pantallas y funciones usadas, por día y sin tu id",
+    "needsErrors": "Activa los informes de errores para contar el uso"
+  },
+  "installId": {
+    "title": "Id de instalación",
+    "none": "Se crea con el primer informe",
+    "regenerate": "Regenerar",
+    "confirmTitle": "¿Regenerar el id de instalación?",
+    "confirmBody": "Los informes nuevos no se relacionarán con los anteriores, y los que estén pendientes no se enviarán.",
+    "done": "Se ha regenerado el id de instalación",
+    "failed": "No se ha podido regenerar el id de instalación"
+  },
+  "locked": {
+    "env": "Fijado por <mono>{{variable}}</mono> donde se ejecuta Claudio.",
+    "doNotTrack": "Desactivado: <mono>{{variable}}</mono> está definida donde se ejecuta Claudio.",
+    "ci": "Desactivado en CI: <mono>{{variable}}</mono> está definida donde se ejecuta Claudio.",
+    "noDsn": "Desactivado: esta compilación no tiene ninguna dirección a la que enviar informes."
+  },
+  "saveFailed": "No se ha podido guardar la elección",
+  "whatWeSend": "Qué enviamos",
+  "ask": {
+    "title": "Diagnósticos y uso",
+    "body": "Cuando algo falla, Claudio envía un informe para poder arreglarlo: el error, las líneas del registro que lo rodean y una muestra de tiempos. Nunca prompts, código, rutas ni nombres.",
+    "where": "Se pueden cambiar en Ajustes → General."
+  },
+  "notice": {
+    "title": "Claudio envía informes de errores",
+    "gotIt": "Entendido",
+    "turnOff": "Desactivar los informes",
+    "offDone": "Los informes de errores están desactivados. Puedes activarlos en Ajustes."
+  },
+  "explain": {
+    "sentTitle": "Qué se puede enviar",
+    "sent": {
+      "error": "El tipo de error y en qué punto del código de Claudio ha ocurrido. Del mensaje solo se conserva el texto propio de Claudio.",
+      "logs": "Las líneas de aviso y de error del registro anteriores a él, limpiadas igual.",
+      "timings": "Cuánto tarda una muestra de peticiones y pantallas.",
+      "build": "La versión de Claudio, cómo está instalado, y el sistema operativo y el entorno de ejecución.",
+      "id": "Un id de instalación aleatorio, solo en los informes de errores.",
+      "usage": "Solo si activas los recuentos de uso: cuántas veces se usa cada pantalla y función en un día, sin el id."
+    },
+    "neverTitle": "Qué no se envía nunca",
+    "never": {
+      "content": "Prompts, transcripciones, contenido de archivos y diffs.",
+      "names": "Nombres de repositorios, proyectos, ramas y chats.",
+      "identity": "Rutas fuera de la carpeta de Claudio, tokens, correos, nombres de equipos y direcciones IP."
+    },
+    "way": "Los informes salen solo a través de tu propio servidor de Claudio: este navegador nunca habla de ellos con nadie más.",
+    "full": "Leer el aviso de privacidad completo",
+    "newTab": "Se abre en una pestaña nueva"
+  },
+  "status": {
+    "title": "Qué envía esta instalación",
+    "level": {
+      "off": "Nada",
+      "errors": "Informes de errores",
+      "all": "Informes de errores y recuentos de uso"
+    },
+    "source": {
+      "default": "Valor predeterminado",
+      "file": "Tu elección",
+      "env": "Fijado donde se ejecuta Claudio"
+    }
+  },
+  "ledger": {
+    "title": "Informes recientes",
+    "intro": "Los últimos 7 días, cada informe exactamente como salió o como espera para salir.",
+    "test": "Enviar un informe de prueba",
+    "testHint": "El mismo informe se conserva como mucho una vez por hora.",
+    "testOff": "Activa los informes de errores para enviar una prueba.",
+    "testDone": "Informe de prueba pedido. Aparece en la lista cuando el servidor lo guarda.",
+    "empty": "Todavía no hay nada",
+    "emptyHint": "Los informes aparecen aquí cuando hay algo que enviar.",
+    "kind": {
+      "error": "Error",
+      "transaction": "Tiempo",
+      "usage": "Recuentos de uso"
+    },
+    "state": {
+      "queued": "En espera",
+      "sending": "Enviando",
+      "sent": "Enviado",
+      "dropped": "No enviado"
+    },
+    "unreadable": "Este informe ya no se puede leer.",
+    "more": "Mostrar {{n}} más"
+  }
+}

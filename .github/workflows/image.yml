@@ -18,8 +18,16 @@ on:
         required: false
         default: ''
         type: string
+      environment:
+        description: What the image's error reports are filed under, `production` for a release or `edge`
+        required: false
+        default: edge
+        type: string
 
+# Where error reports go (docs/plans/telemetry.md): the repository variable, else Claudio's own project
+# here and nothing in a fork, which then has no telemetry. A DSN is public by design: it only takes events.
 env:
+  CLAUDIO_BUILD_TELEMETRY_DSN: ${{ vars.CLAUDIO_TELEMETRY_DSN || (github.repository == 'yeyo11/claudio' && 'https://858b967b4860f14beb4e11d26170e702@o4512653159956480.ingest.de.sentry.io/4512653216120912' || '') }}
   REGISTRY: ghcr.io
   IMAGE: ${{ github.repository }}
 
@@ -41,6 +49,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
+
+      # The build args of the three builds below, which must be the same so they share the `build` stage
+      # and the maps exported are those of the images' own bytes. Only a release keeps maps: the token
+      # that uploads them is the release environment's, which an edge build does not enter.
+      - id: telemetry
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          sha=""
+          if [ "$ENVIRONMENT" = edge ]; then sha=$(git rev-parse --short=7 HEAD); fi
+          maps=""
+          if [ "$ENVIRONMENT" = production ]; then maps=/sourcemaps; fi
+          {
+            echo 'args<<EOF'
+            echo "CLAUDIO_BUILD_TELEMETRY_DSN=${CLAUDIO_BUILD_TELEMETRY_DSN}"
+            echo "CLAUDIO_BUILD_TELEMETRY_ENVIRONMENT=${ENVIRONMENT}"
+            echo "CLAUDIO_BUILD_TELEMETRY_SHA=${sha}"
+            echo "CLAUDIO_SOURCEMAPS=${maps}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -67,6 +95,7 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64
           push: true
+          build-args: ${{ steps.telemetry.outputs.args }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
@@ -115,6 +144,7 @@ jobs:
           target: headless
           platforms: linux/amd64
           push: true
+          build-args: ${{ steps.telemetry.outputs.args }}
           tags: ${{ steps.tags-headless.outputs.tags }}
           labels: ${{ steps.meta-headless.outputs.labels }}
           cache-from: |
@@ -127,3 +157,51 @@ jobs:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE }}
           subject-digest: ${{ steps.build-headless.outputs.digest }}
           push-to-registry: true
+
+      # An older tag rebuilt by hand has no such stage: the image is what matters
+      - id: sourcemaps
+        if: inputs.environment == 'production'
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: sourcemaps-export
+          platforms: linux/amd64
+          build-args: ${{ steps.telemetry.outputs.args }}
+          outputs: type=local,dest=sourcemaps
+          cache-from: type=gha
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.environment == 'production' && steps.sourcemaps.outcome == 'success'
+        with:
+          name: claudio-sourcemaps-image
+          path: sourcemaps
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Its own job, so the token is never beside a build; it never holds a release back
+  sourcemaps:
+    needs: build
+    if: inputs.environment == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: claudio-sourcemaps-image
+          path: sourcemaps
+      - name: Upload the source maps
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: node scripts/sentry-sourcemaps.mjs upload sourcemaps "claudio@$(node -p "require('./package.json').version")"

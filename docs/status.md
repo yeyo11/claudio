@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-22T15:00:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - status
     - project-state
@@ -19,18 +19,19 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 
 | | |
 | --- | --- |
-| Version | The root `package.json`'s; release-please keeps it the same across all ten `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
+| Version | The root `package.json`'s; release-please keeps it the same across all eleven `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 2,327 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 13,939 lines of `packages/shared/src/types.ts` |
-| REST | 57 route files, documented as OpenAPI 3.1 at `/openapi.json` |
-| Tests | 835 unit and integration test files, plus 121 browser specs under `e2e/specs/` |
+| Source | 2,384 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 14,052 lines of `packages/shared/src/types.ts` |
+| REST | 58 route files, documented as OpenAPI 3.1 at `/openapi.json` |
+| Tests | 853 unit and integration test files, plus 121 browser specs under `e2e/specs/` |
 | Website | `apps/site`, the public website in English and Spanish: home, features with recordings of the real app, install, the API reference, guides, best practices and the changelog, a static export meant for Cloudflare Pages at `claudio.josegarrido.dev`. Built, not yet deployed; see [site.md](site.md) and [plans/claudio-site.md](plans/claudio-site.md#outcome) |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; `site`, which builds the website and tests its pages; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
 `packages/core` drives the agent CLIs and owns the store, `packages/mcp` is Claudio's own MCP
-server, `apps/api` serves Fastify over the core, `packages/ui` and `packages/chat-ui` hold the web's
+server, `packages/telemetry` decides what an error report may carry, `apps/api` serves Fastify over
+the core, `packages/ui` and `packages/chat-ui` hold the web's
 primitives and the conversation, `apps/web` is the React UI, and `apps/desktop` wraps it in Electron
 for Linux. See
 [Monorepo layout](development.md#monorepo-layout).
@@ -164,6 +165,11 @@ From 2026-11-07 to 2026-11-11:
   text's contrast (#113), Claude Code's markers in a message (#114) and the transcript rows' overflow
   (#116).
 
+**Telemetry** (built, not yet released): a release build reports its errors, the log lines around them
+and a sample of timings to Sentry, rebuilt from an allow-list and sent by the person's own server
+alone; usage counts are opt-in ([telemetry.md](telemetry.md),
+[plan and Outcome](plans/telemetry.md#outcome)).
+
 ## What is open
 
 - **Collaborators, waiting on iroh.** The owner ran it between real machines on 2026-10-17 (three
@@ -243,6 +249,7 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/resource-control.md`](plans/resource-control.md) | Merged in #38 (2026-10-18): the Machine widget on the overview and its page, less `/proc` per request, async `git` on request paths, figures history, and the fair queue; see its [Outcome](plans/resource-control.md#outcome). Feature: [resource-control.md](resource-control.md) |
 | [`plans/spanish-copy.md`](plans/spanish-copy.md) | Landed (#94) — see [Outcome](plans/spanish-copy.md#outcome) |
 | [`plans/app-updates.md`](plans/app-updates.md) | Landed (#95) — see [Outcome](plans/app-updates.md#outcome) |
+| [`plans/telemetry.md`](plans/telemetry.md) | Built on its branch, not yet released; the Sentry-side setup and one spike are open — see [Outcome](plans/telemetry.md#outcome) |
 | [`plans/redesign-night-shift.md`](plans/redesign-night-shift.md) | Landed (#101) — see [Outcome](plans/redesign-night-shift.md#outcome) |
 | [`plans/tunnel.md`](plans/tunnel.md) | Landed (#110) through localhost.run; moved to Tailscale (`tailscale serve`, tailnet-only) on 2026-10-06 — see [The move to Tailscale](plans/tunnel.md#the-move-to-tailscale-2026-10-06) and [tunnel.md](tunnel.md) |
 | [`plans/changes-review.md`](plans/changes-review.md) | Landed (#115) — see [Outcome](plans/changes-review.md#outcome) |

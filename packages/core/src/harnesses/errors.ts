@@ -35,8 +35,8 @@ export class HarnessError extends Error {
   /** The message was written for a person, so a 5xx shows it too */
   readonly expose = true;
 
-  constructor(code: HarnessErrorCode, message: string) {
-    super(message);
+  constructor(code: HarnessErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'HarnessError';
     this.reason = code;
     this.statusCode = STATUS[code];

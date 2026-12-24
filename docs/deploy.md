@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-21T07:35:14Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - deploy
     - docker
@@ -584,6 +584,44 @@ config dir, with its `0600` secret for a token or API-key account, so back it up
 like the rest of the volume. A `login` account is signed in from the Accounts page, which runs
 `claude auth login` in the container.
 
+## Error reports from a deployment
+
+An image built by the release sends **error reports** to the project by default: the error, the log
+lines around it and a sample of timings, never prompts, code, paths or names.
+[telemetry.md](telemetry.md) says exactly what. A headless server has no screen for the notice, so it
+writes it to its log at every start. Usage counts are not sent unless `CLAUDIO_TELEMETRY=all`.
+
+| Variable | Effect |
+|---|---|
+| `CLAUDIO_TELEMETRY=off` | Nothing is sent. `errors` and `all` are the other levels |
+| `DO_NOT_TRACK=1` | The same as `off`, and wins over it |
+| `CLAUDIO_TELEMETRY_NOTICE_SEEN=on` | The full image's web UI does not show the first-run notice |
+| `CLAUDIO_TELEMETRY_DSN` | Send to a Sentry of your own instead |
+| `CLAUDIO_TELEMETRY_DEBUG=1` | Write each report to the log, and send none |
+
+```yaml
+services:
+  claudio:
+    environment:
+      CLAUDIO_TELEMETRY: "off"
+```
+
+**Building the image yourself** sends nothing: the destination is compiled in at build time, and
+`docker compose up --build` passes none. A release passes these build arguments to
+`docker/Dockerfile`, all empty by default:
+
+| Build argument | Meaning |
+|---|---|
+| `CLAUDIO_BUILD_TELEMETRY_DSN` | The DSN compiled into the server, which the web page gets from it |
+| `CLAUDIO_BUILD_TELEMETRY_ENVIRONMENT` | `production` or `edge`; anything else is `development` |
+| `CLAUDIO_BUILD_TELEMETRY_SHA` | The commit of an `edge` build, added to its release name |
+| `CLAUDIO_SOURCEMAPS` | A directory, to keep the source maps for `--target sourcemaps-export` |
+
+In this repository's workflows the DSN is the repository variable `CLAUDIO_TELEMETRY_DSN`, else the
+project's own in `yeyo11/claudio` and none in a fork. Uploading the maps and creating the Sentry
+release need the secret `SENTRY_AUTH_TOKEN` in the `release` environment; without it those steps
+print a notice and succeed.
+
 ## The daily spend cap
 
 Set `CLAUDIO_DAILY_SPEND_CAP_USD` in `.env` (or `dailySpendCapUsd` in Settings → Runs & spend) to stop an
@@ -851,4 +889,4 @@ Both orchestrators allow 30 s between `SIGTERM` and `SIGKILL` (`stop_grace_perio
 
 ## Related
 
-[[workspaces.md]] · [[plans/headless-image.md]] · [[guards.md]] · [[desktop.md]] · [[status.md]] · [[plans/mobile.md]] · [[plans/app-updates.md]] · [[tunnel.md]] · [[plans/tunnel.md]] · [[code-hosts.md]] · [[container-state.md]] · [[setup.md]] · [[updates.md]] · [[decisions/container-owner-token.md]] · [[decisions/container-in-app-updates.md]] · [[security-model.md]] · [[securing.md]] · [[configuration.md]] · [[rest-api.md]]
+[[workspaces.md]] · [[plans/headless-image.md]] · [[guards.md]] · [[desktop.md]] · [[status.md]] · [[plans/mobile.md]] · [[plans/app-updates.md]] · [[tunnel.md]] · [[plans/tunnel.md]] · [[code-hosts.md]] · [[container-state.md]] · [[setup.md]] · [[updates.md]] · [[decisions/container-owner-token.md]] · [[decisions/container-in-app-updates.md]] · [[security-model.md]] · [[securing.md]] · [[telemetry.md]] · [[configuration.md]] · [[rest-api.md]]

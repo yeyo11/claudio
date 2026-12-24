@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DECISION_POINT_IDS, DEFAULT_GUARD_SETTINGS, guardRuleSettingId, isRecord, isServerSettingId, pointSettingId, SERVER_SETTING_IDS, type AccountsSettings, type AppSettingValues, type FixedServerSettingId, type GuardSwitchableRuleId, type ProjectSettings, type ServerSettingId, type SettingDefault, type SettingOverrides, type SettingSource, type SettingsState, type SettingState, type TerminalSettings, type TerminalStatus } from '@claudio/shared';
+import { DECISION_POINT_IDS, DEFAULT_GUARD_SETTINGS, guardRuleSettingId, isRecord, isServerSettingId, pointSettingId, SERVER_SETTING_IDS, type AccountsSettings, type AppSettingValues, type FixedServerSettingId, type GuardSwitchableRuleId, type ProjectSettings, type ServerSettingId, type SettingDefault, type SettingOverrides, type SettingSource, type SettingsState, type SettingState, type TelemetryLevel, type TerminalSettings, type TerminalStatus } from '@claudio/shared';
 import { DEFAULT_SETTINGS as DEFAULT_ACCOUNTS_SETTINGS, type AccountStore } from '@claudio/accounts';
 import type { AppSettingsStore } from './app-settings.ts';
 import { storedAt, valueAt, type SettingPath } from './config/setting-paths.ts';
@@ -192,6 +192,21 @@ export function createSettingsRegistry(deps: SettingsRegistryDeps): SettingsRegi
       },
     };
   }
+
+  // The two switches of Diagnostics and usage are one stored level, so each Reset removes that level
+  // and both follow the default; the service drops what a level no longer allows on `settings.changed`
+  const telemetryRow = (on: (level: TelemetryLevel) => boolean): SettingEntry => ({
+    read: () => {
+      const settings = deps.appSettings.get();
+      const source = settings.sources.telemetry;
+      return { stored: source === 'file', value: on(settings.telemetry), default: on(DEFAULT_APP_SETTINGS.telemetry), source: sourceOf(source === 'env', source === 'file') };
+    },
+    reset: async () => {
+      await deps.appSettings.resetKeys([['telemetry']]);
+    },
+  });
+  fixed['privacy.errors'] = telemetryRow((level) => level !== 'off');
+  fixed['privacy.usage'] = telemetryRow((level) => level === 'all');
 
   const resetProviders = async (paths: readonly SettingPath[]) => {
     await deps.providers.resetKeys(paths);

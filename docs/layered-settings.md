@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T18:00:00Z
-updated_at: 2026-12-05T12:00:00Z
+updated_at: 2026-12-23T23:59:00Z
 tags:
     - settings
     - configuration
@@ -21,6 +21,8 @@ the concurrent runs, the daily spend cap and the evals in **Runs & spend**:
 | `setupSeen` | `CLAUDIO_SETUP_SEEN` (`on` or `off`; the older `CLAUDIO_PROVIDERS_STEP_SEEN` still counts) | `off` | the next start: the setup assistant is shown only while it is off. A `providersStepSeen` stored before the rename counts as `setupSeen` |
 | `dailySpendCapUsd` | `CLAUDIO_DAILY_SPEND_CAP_USD` (an amount above 0, up to 100000, rounded to cents) | none: no cap until one is set | the next start of a unit of work. Over it new automated work waits and a person is asked first; nothing running stops. See the [design system](design-system.md#the-daily-spend-cap) |
 | `evalsPhase2` | `CLAUDIO_EVALS_PHASE2` (`on` or `off`) | `off` | the next request: pressure levels, judged expectations, the promotion gate and case drafting of the [instruction evals](plans/instruction-evals.md); while off those routes answer 409 `evals-phase2-off` |
+| `telemetry` | `CLAUDIO_TELEMETRY` (`off`, `errors` or `all`) | `errors` | the next report. `DO_NOT_TRACK` and CI force `off` on top of every layer |
+| `telemetryNoticeSeen` | `CLAUDIO_TELEMETRY_NOTICE_SEEN` (`on` or `off`) | `off` | the next page load |
 
 ## Which value wins
 

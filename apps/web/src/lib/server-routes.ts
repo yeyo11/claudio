@@ -37,6 +37,8 @@ const HUB_ONLY_SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
   'remote',
   // The sign-in cards (access mode, owner token, read-only): this device's credential, which the gateway never forwards
   'access',
+  // What this installation sends to the error tracker: each device decides for itself
+  'privacy',
 ]);
 
 /**
