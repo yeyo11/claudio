@@ -13679,7 +13679,11 @@ export interface HarnessParam {
   values: string[];
 }
 
-/** `GET /harnesses/:library/:name`: one harness at one version (the newest offered unless `version` names one) */
+/**
+ * `GET /harnesses/:library/:name`: one harness at one version. Unless `version` names one it is the
+ * newest offered, or the newest still waiting while none is offered; its `state` and `offeredAt`
+ * are in `versions`.
+ */
 export interface HarnessDetail extends HarnessSummary {
   /** The version this detail was read at */
   version: string;

@@ -13,6 +13,7 @@ import { harnessName } from '../home/harness/model';
 import { Item } from '../home/harness/ReviewRuns';
 import { TrustMark } from '../harnesses/Library';
 import { HARNESSES_PATH } from '../harnesses/model';
+import { WaitingNotice } from '../harnesses/WaitingNotice';
 import { harnessParts, paramValue, startsFromNothing, withParam, type StarterChoice } from './starter';
 import type { Starter } from './use-starter';
 import type { Draft, Wizard } from './wizard';
@@ -121,6 +122,8 @@ export function HarnessBody({ draft, set, starter }: { draft: Draft; set: (patch
     setChanging(false);
   };
   const data = detail.data;
+  // Only a version named by the library's own link can be one that waits: the picker lists offered ones
+  const waiting = data?.versions.find((v) => v.version === data.version && v.state === 'waiting') ?? null;
   const taken = starter.error instanceof ApiRequestError && starter.error.code === 'refused';
 
   return (
@@ -143,6 +146,7 @@ export function HarnessBody({ draft, set, starter }: { draft: Draft; set: (patch
           </button>
         </div>
       )}
+      {waiting && <WaitingNotice version={waiting} />}
       {picking && <Picker options={options} loading={loading} current={choice?.id ?? null} onPick={pick} />}
       {choice && detail.isError && <ErrorBox error={detail.error} title={t('wizard.harness.loadFailed')} />}
       {choice && data && !data.starter && <p className="field-error" role="alert">{t('wizard.harness.notStarter', { name: harnessName(choice.id) })}</p>}

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T12:00:00Z
-updated_at: 2026-12-23T23:30:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - harnesses
     - harnessed
@@ -182,6 +182,21 @@ measuredAt, version, metrics: [{ id, with, without, of?, noise? }] }` with `id` 
 one arm differ by: a difference within it is "no measurable difference", and a metric with no
 `noise` claims nothing either way. A report with no metric it can draw reads as "attached, but
 cannot be drawn yet". The measuring ([evals.md](evals.md)) writes the report in this shape.
+
+### While a version waits
+
+A library offers a new version only after its wait (7 days by default). The wait delays **applying**
+a version by itself; it never hides a harness. While no version of a harness is offered:
+
+- the catalogue lists it with `latest: null` and its versions as `waiting`, and the card says so;
+- `GET /harnesses/:library/:name` and the tab's recommendations read the newest waiting version
+  (naming it is how the engine allows it), so the page shows what it runs like any other;
+- the page, the review, the wizard and the recommendation say from when it is available, and the
+  action is **Use this version now**, never the primary one: it opens the review with the version
+  named, and nothing is written without the same per-item consent. A plan that names no version is
+  still refused by the engine;
+- the wizard's picker lists offered harnesses only, so a new project takes a waiting starter only
+  through the library page's "Create a project", which names the version.
 
 ## A new project from a harness, and the checks it offers
 

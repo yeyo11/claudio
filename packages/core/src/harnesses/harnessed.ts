@@ -124,6 +124,16 @@ const compareVersions = (a: string, b: string): number => {
   return a.length - b.length;
 };
 
+/**
+ * The version a person is shown before any is offered: the newest still waiting. The wait delays
+ * applying a new version, not reading about it, and naming it is how the engine lets it be reached.
+ * Undefined when one is offered (the engine picks it) or none waits (the engine words why).
+ */
+function waitingOnly(infos: HVersionInfo[]): string | undefined {
+  if (infos.some((v) => v.state === 'offered')) return undefined;
+  return infos.filter((v) => v.state === 'waiting').map((v) => v.version).sort((a, b) => compareVersions(b, a))[0];
+}
+
 function summary(entry: HIndexHarness, infos: HVersionInfo[], url: string, namespace: string): HarnessSummary {
   const versions = infos.map(version).sort((a, b) => compareVersions(b.version, a.version));
   const latest = versions.find((v) => v.state === 'offered') ?? null;
@@ -218,6 +228,8 @@ export interface HarnessedEngineOptions {
 /** Claudio's port over the real engine */
 export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOptions): HarnessEngine {
   const libraryOptions: HLibraryOptions = { cacheDir: options.cacheDir, mode: 'online', ...(options.warn ? { warn: options.warn } : {}) };
+  // Reading a waiting version applies nothing, so the engine's "using it because you named it" stays out of the log
+  const { warn: _said, ...readingOptions } = libraryOptions;
   const provider = (libraries: readonly EngineLibrary[]): HProvider => mod.librariesProvider(libraries.map((l) => ({ ...l })), libraryOptions);
   const exec: HExec = (request) => mod.spawnExec({ ...request, timeoutMs: Math.min(request.timeoutMs, options.scriptTimeoutMs ?? request.timeoutMs) });
 
@@ -263,7 +275,7 @@ export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOp
   const libraryOf = async (libraries: readonly EngineLibrary[], id: string): Promise<H.LibraryProvider | null> => {
     const namespace = id.slice(0, id.indexOf('/'));
     const settings = libraries.find((l) => l.namespace === namespace);
-    return settings ? mod.openLibrary({ ...settings }, libraryOptions) : null;
+    return settings ? mod.openLibrary({ ...settings }, readingOptions) : null;
   };
 
   return {
@@ -296,7 +308,7 @@ export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOp
       if (!entry) return null;
       const infos = await library.versionInfos(id);
       if (wanted !== undefined && !infos.some((v) => v.version === wanted)) return null;
-      const loaded = await guarded(() => library.resolve(id, wanted));
+      const loaded = await guarded(() => library.resolve(id, wanted ?? waitingOnly(infos)));
       const { manifest, source } = loaded;
       const base = summary(entry, infos, library.settings.url, library.settings.namespace);
       const report = parse(source.get('evals/report.json')?.bytes);
@@ -346,16 +358,17 @@ export function harnessedEngine(mod: HarnessedModule, options: HarnessedEngineOp
           }
         }
       }
-      // Recommendations read each harness's newest offered manifest: its scope and files say which parts apply and what they would meet
+      // Recommendations read each harness's newest offered manifest, or the newest waiting one when none is offered:
+      // its scope and files say which parts apply and what they would meet
       const detectable: HManifest[] = [];
       for (const settings of libraries) {
         try {
-          const library = mod.openLibrary({ ...settings }, libraryOptions);
+          const library = mod.openLibrary({ ...settings }, readingOptions);
           for (const entry of (await library.index()).harnesses) {
             try {
-              detectable.push((await library.resolve(entry.id)).manifest);
+              detectable.push((await library.resolve(entry.id, waitingOnly(await library.versionInfos(entry.id)))).manifest);
             } catch {
-              /* no version offered yet: nothing to recommend */
+              /* every version revoked: nothing to recommend */
             }
           }
         } catch (err) {

@@ -30,6 +30,7 @@ import { useProjects } from '../../api';
 import { BackButton } from '../../components/shell/BackButton';
 import { PhoneHeader, useOwnPhoneHeader } from '../../components/shell/PhoneHeader';
 import { useHarnessDetail, useHarnessLibraries } from '../../lib/api/harness-library';
+import { reviewPath, ROOT_TARGET } from '../home/harness/model';
 import { newProjectWithHarness } from '../projects/starter';
 import { TrustMark } from './Library';
 import {
@@ -48,6 +49,7 @@ import {
   type ReportMetric,
   type ReportView,
 } from './model';
+import { WaitingNotice } from './WaitingNotice';
 
 const PERMISSION_ICON: Record<PermissionKind, LucideIcon> = {
   hooks: Zap,
@@ -503,8 +505,12 @@ function Aside({ detail, library, base }: { detail: HarnessDetail; library: Harn
   );
 }
 
-/** "Apply to a project": the repositories Claudio knows, each leading to its Harness tab where the apply is reviewed */
-function ApplyMenu() {
+/**
+ * "Apply to a project": the repositories Claudio knows, each leading to its Harness tab where the
+ * apply is reviewed. A version that waits is never applied by default, so then the choice says
+ * "use this version now" and opens the review with that version named.
+ */
+function ApplyMenu({ waiting }: { waiting: { harness: string; version: string } | null }) {
   const { t } = useTranslation('harnessLibrary');
   const navigate = useNavigate();
   const projects = useProjects();
@@ -512,16 +518,23 @@ function ApplyMenu() {
   const entries: MenuEntry[] =
     repositories.length === 0
       ? [{ id: 'none', label: t('detail.noRepositories'), disabled: true, disabledReason: t('detail.noRepositoriesWhy') }]
-      : repositories.map((project) => ({ id: project.id, label: project.name, text: project.name, onSelect: () => navigate(projectHarnessHref(project.id)) }));
+      : repositories.map((project) => ({
+          id: project.id,
+          label: project.name,
+          text: project.name,
+          onSelect: () => navigate(waiting ? reviewPath(project.id, { op: 'apply', harness: waiting.harness, version: waiting.version, target: ROOT_TARGET }) : projectHarnessHref(project.id)),
+        }));
+  const label = t(waiting ? 'detail.useNow' : 'detail.apply');
   return (
     <Menu
-      label={t('detail.apply')}
+      label={label}
       entries={entries}
       align="start"
       trigger={
-        <button type="button" className="btn btn-primary">
+        // Taking a version before its wait is over is the person's choice, not the screen's primary action
+        <button type="button" className={waiting ? 'btn' : 'btn btn-primary'}>
           <Layers {...ICON} />
-          {t('detail.apply')}
+          {label}
           <ChevronDown {...ICON_SM} />
         </button>
       }
@@ -604,7 +617,8 @@ export function HarnessDetailPage() {
   const hasReport = data.evalReport !== null;
   const current = data.versions.find((entry) => entry.version === data.version);
   const revoked = current?.state === 'revoked' ? current : null;
-  const stateTag = current?.state === 'waiting' ? <Tag tone="idle">{t('detail.waitingTag')}</Tag> : null;
+  const waiting = current?.state === 'waiting' ? current : null;
+  const sooner = waiting ? { harness: data.id, version: waiting.version } : null;
 
   const head = (
     <div className="harness-head">
@@ -615,12 +629,11 @@ export function HarnessDetailPage() {
           {!ownHead && <h1 className="mono">{data.name}</h1>}
           <TrustMark isPublicLibrary={isPublic(data.namespace, library ? [library] : [])} />
           {hasReport && <Tag>{t('card.measured')}</Tag>}
-          {stateTag}
         </div>
         <p className="harness-summary">{data.description || data.summary}</p>
         {!narrow && (
           <div className="harness-actions">
-            <ApplyMenu />
+            <ApplyMenu waiting={sooner} />
             <CreateProjectLink detail={data} />
           </div>
         )}
@@ -634,6 +647,7 @@ export function HarnessDetailPage() {
       <div className="harness-grid-detail">
         <div className="harness-main">
           {head}
+          {waiting && <WaitingNotice version={waiting} />}
           {revoked && (
             <div className="alert alert-bad" role="alert">
               <CircleAlert {...ICON_SM} className="alert-icon" />
@@ -669,7 +683,7 @@ export function HarnessDetailPage() {
       </div>
       {narrow && (
         <div className="harness-apply-bar">
-          <ApplyMenu />
+          <ApplyMenu waiting={sooner} />
           <CreateProjectLink detail={data} />
         </div>
       )}
