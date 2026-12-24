@@ -4,7 +4,7 @@
 # hook that misses the cache exits 3 (fail-fast): verify these gates, then push again.
 # `node scripts/unit-tests.mjs --check` fails when this list and the pre-push gates differ.
 command -v sluice >/dev/null 2>&1 || exit 0
-gates="test-core-1 test-core-2 test-api test-accounts test-mcp test-web test-others e2e-runner ci-checks"
+gates="test-core-1 test-core-2 test-api test-accounts test-mcp test-web test-others test-site e2e-runner ci-checks"
 
 pids=""
 for gate in $gates; do

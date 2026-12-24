@@ -23,6 +23,21 @@ const argv = process.argv.slice(2);
 const env = process.env;
 // A recording of the UI wants a footer that reads like an account, not like the test double it is
 const VERSION = env.CLAUDIO_FAKE_CLI_VERSION || '2.1.1-fake';
+/**
+ * The account of this config dir, when a recording gives each of several accounts its own
+ * (`$CLAUDE_CONFIG_DIR/fake-account.json`): `email`, `organization`, `subscriptionType` and the
+ * percentages its usage reads (`fiveHour`, `sevenDay`, `sevenDayScoped`). Null without the file.
+ */
+function accountProfile() {
+  if (!env.CLAUDE_CONFIG_DIR) return null;
+  try {
+    const profile = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR, 'fake-account.json'), 'utf8'));
+    return profile && typeof profile === 'object' ? profile : null;
+  } catch {
+    return null;
+  }
+}
+const PROFILE = accountProfile();
 function authStatus() {
   let extra = {};
   try {
@@ -30,8 +45,15 @@ function authStatus() {
   } catch {
     // an unreadable override leaves the fake's own answer
   }
-  return { loggedIn: true, authMethod: 'fake', apiProvider: 'firstParty', ...extra };
+  const own = PROFILE ? { email: PROFILE.email, orgName: PROFILE.organization ?? null, subscriptionType: PROFILE.subscriptionType } : {};
+  return { loggedIn: true, authMethod: 'fake', apiProvider: 'firstParty', ...extra, ...own };
 }
+/**
+ * A Bash call's input. The CLI's `description` is optional, and `CLAUDIO_FAKE_CLI_NO_DESCRIPTION=1`
+ * leaves it out, as a call the model writes without one: a page then names the command itself, where
+ * the fake's own `Run <command>` would read as a sentence nobody wrote.
+ */
+const bashInput = (command) => (env.CLAUDIO_FAKE_CLI_NO_DESCRIPTION === '1' ? { command } : { command, description: `Run ${command}` });
 function numberEnv(name, fallback) {
   const raw = env[name];
   return raw !== undefined && raw !== '' && Number(raw) >= 0 ? Number(raw) : fallback;
@@ -414,7 +436,7 @@ if (settingsFile && env.CLAUDIO_FAKE_CLI_NO_ARM !== '1') runHook('SessionStart',
  */
 function bashBlock(id, command) {
   if (env.CLAUDIO_FAKE_CLI_NO_HOOKS === '1') return null;
-  const verdict = runHook('PreToolUse', 'PreToolUse:Bash', { tool_name: 'Bash', tool_input: { command, description: `Run ${command}` }, tool_use_id: id });
+  const verdict = runHook('PreToolUse', 'PreToolUse:Bash', { tool_name: 'Bash', tool_input: bashInput(command), tool_use_id: id });
   return verdict?.code === 2 ? `PreToolUse:Bash hook error: [${verdict.command}]: ${verdict.stderr}` : null;
 }
 
@@ -720,7 +742,7 @@ function nextStep() {
     const id = newToolId();
     const mcp = /^(mcp__\S+|AskUserQuestion)\s*(.*)$/.exec(step.text);
     const toolName = mcp ? mcp[1] : 'Bash';
-    let input = { command: step.text, description: `Run ${step.text}` };
+    let input = bashInput(step.text);
     if (mcp) {
       try {
         input = JSON.parse(mcp[2] || '{}');
@@ -752,7 +774,7 @@ function nextStep() {
   // With hooks the call is announced first and the hook answers after it, as the CLI streams them
   const hooked = settingsFile !== undefined && hookCommands.PreToolUse !== undefined;
   if (hooked) {
-    assistant([{ type: 'tool_use', id, name: 'Bash', input: { command, description: `Run ${command}` } }]);
+    assistant([{ type: 'tool_use', id, name: 'Bash', input: bashInput(command) }]);
     const blocked = bashBlock(id, command);
     if (blocked !== null) {
       log('command-blocked', { toolUseId: id, command });
@@ -766,7 +788,7 @@ function nextStep() {
   // logged before the call is announced, so whoever reads the call can already find its pid in the log
   const child = spawn('sh', ['-c', command], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
   log('command', { toolUseId: id, command, commandPid: child.pid });
-  if (!hooked) assistant([{ type: 'tool_use', id, name: 'Bash', input: { command, description: `Run ${command}` } }]);
+  if (!hooked) assistant([{ type: 'tool_use', id, name: 'Bash', input: bashInput(command) }]);
   const started = Date.now();
   let stdout = '';
   let stderr = '';
@@ -979,7 +1001,7 @@ function playSidechain(branch, steps, done) {
     } else if (step.kind === 'run') {
       const child = spawn('sh', ['-c', step.text], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
       branch.children.add(child);
-      assistant([{ type: 'tool_use', id, name: 'Bash', input: { command: step.text, description: `Run ${step.text}` } }], branch);
+      assistant([{ type: 'tool_use', id, name: 'Bash', input: bashInput(step.text) }], branch);
       let stdout = '';
       let stderr = '';
       child.stdout.on('data', (d) => (stdout += d));
@@ -1582,7 +1604,8 @@ function control(message) {
   log('control', { subtype: request.subtype });
   if (request.subtype === 'initialize') {
     // The account's model list, which is all Claudio offers in its pickers: no turn, no tokens
-    reply({ commands: [], models: initializeModels(), account: { email: 'fake@example.com', organization: 'Fake', subscriptionType: 'Claude Max', apiProvider: 'firstParty' } });
+    const account = PROFILE ? { email: PROFILE.email, organization: PROFILE.organization ?? null, subscriptionType: PROFILE.subscriptionType } : { email: 'fake@example.com', organization: 'Fake', subscriptionType: 'Claude Max' };
+    reply({ commands: [], models: initializeModels(), account: { ...account, apiProvider: 'firstParty' } });
     return;
   }
   if (request.subtype === 'interrupt') {
@@ -1676,19 +1699,26 @@ function control(message) {
     const credits = (env.CLAUDE_CODE_OAUTH_TOKEN ?? '').startsWith('fake-credits');
     // `fake-held` is limited like `fake-limited`, and its reading says so too (five hours spent, reset in 4 h), so a wait on it is held
     const held = (env.CLAUDE_CODE_OAUTH_TOKEN ?? '').startsWith('fake-held');
+    // An account of a recording reads its own figures (accountProfile)
+    const read = (key, fallback) => (PROFILE && typeof PROFILE[key] === 'number' ? PROFILE[key] : fallback);
+    const fiveHour = credits || held ? 100 : read('fiveHour', 5);
+    const sevenDay = read('sevenDay', 27);
+    const sevenDayScoped = read('sevenDayScoped', 5);
+    const fiveHourResets = credits || held ? 4 : read('fiveHourResetsInHours', 4);
+    const weekResets = read('sevenDayResetsInHours', 96);
     reply({
-      subscription_type: 'max',
+      subscription_type: PROFILE?.subscriptionType ?? 'max',
       rate_limits_available: true,
       rate_limits: {
-        five_hour: { utilization: credits || held ? 100 : 5, resets_at: reset(4) },
-        seven_day: { utilization: 27, resets_at: reset(96) },
+        five_hour: { utilization: fiveHour, resets_at: reset(fiveHourResets) },
+        seven_day: { utilization: sevenDay, resets_at: reset(weekResets) },
         extra_usage: credits
           ? { is_enabled: true, monthly_limit: 4000, used_credits: 320, currency: 'USD', decimal_places: 2, disabled_reason: null, spend_limit_reached: false, credits_ever_enabled: true }
           : { is_enabled: false, monthly_limit: null, used_credits: null, currency: null, decimal_places: null, disabled_reason: null, spend_limit_reached: false, credits_ever_enabled: false },
         limits: [
-          { kind: 'session', group: 'session', percent: credits || held ? 100 : 5, resets_at: reset(4), scope: null },
-          { kind: 'weekly_all', group: 'weekly', percent: 27, resets_at: reset(96), scope: null },
-          { kind: 'weekly_scoped', group: 'weekly', percent: 5, resets_at: reset(96), scope: { model: { id: null, display_name: 'Fable' }, surface: null } },
+          { kind: 'session', group: 'session', percent: fiveHour, resets_at: reset(fiveHourResets), scope: null },
+          { kind: 'weekly_all', group: 'weekly', percent: sevenDay, resets_at: reset(weekResets), scope: null },
+          { kind: 'weekly_scoped', group: 'weekly', percent: sevenDayScoped, resets_at: reset(weekResets), scope: { model: { id: null, display_name: 'Fable' }, surface: null } },
         ],
       },
     });

@@ -43,7 +43,8 @@ env:
 # `static`, since each job pays about half a minute of checkout and install. A full run starts 10
 # jobs plus the `test` gate; with the 6 e2e shards a full run starts 12, the plan's cap. The mesh
 # daemon's two jobs (`mesh`, `mesh-build`) make it 14: they are short, and a run that did not touch the
-# crate spends about half a minute in each. A documentation-only pull request starts 2 plus the gate
+# crate spends about half a minute in each. The public website's job (`site`) makes it 15: it builds
+# the static export once and tests the pages it wrote. A documentation-only pull request starts 2 plus the gate
 # (docs/decisions/ci-docs-path-and-drafts.md).
 jobs:
   # What a change needs, as two outputs the other jobs skip on:
@@ -112,7 +113,7 @@ jobs:
             else
               echo "| \`static\` | lint, typecheck, the fast checks, the audit, the image, the e2e runner's tests |"
             fi
-            for job in 'unit-core (1/2), (2/2)' unit-api unit-rest mesh mesh-build; do
+            for job in 'unit-core (1/2), (2/2)' unit-api unit-rest site mesh mesh-build; do
               if [ "$mode" = full ]; then echo "| \`$job\` | yes |"; else echo "| \`$job\` | skipped: no code changed |"; fi
             done
             if [ "$e2e" = true ]; then echo "| \`e2e\` (6 shards) | yes |"; else echo "| \`e2e\` (6 shards) | skipped |"; fi
@@ -436,6 +437,40 @@ jobs:
       - name: The other packages' tests and the fake CLI's
         run: node scripts/unit-tests.mjs rest
 
+  # The public website (apps/site): build the static export, run its tests over the built pages
+  # (links, hreflang, i18n key parity, the CSS token rule), and keep out/ as an artifact, the files
+  # Cloudflare Pages serves. Not part of `rest`: its tests need the build, and nothing else does.
+  site:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the site
+        run: pnpm --filter @claudio/site build
+
+      - name: The site's tests
+        env:
+          CI: '1'
+        run: node scripts/unit-tests.mjs site
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-out
+          path: apps/site/out
+          retention-days: 7
+
   # The e2e suite, on 6 shards side by side, from e2e.yml.
   e2e:
     needs: changes
@@ -456,7 +491,7 @@ jobs:
   # and marking it ready starts a full run on the same commit that cancels any draft run still going;
   # the required `test` the merge button then reads is that run's.
   test:
-    needs: [changes, static, image, unit-core, unit-api, unit-rest, mesh, mesh-build, e2e]
+    needs: [changes, static, image, unit-core, unit-api, unit-rest, site, mesh, mesh-build, e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -469,6 +504,7 @@ jobs:
           UNIT_CORE: ${{ needs.unit-core.result }}
           UNIT_API: ${{ needs.unit-api.result }}
           UNIT_REST: ${{ needs.unit-rest.result }}
+          SITE: ${{ needs.site.result }}
           MESH: ${{ needs.mesh.result }}
           MESH_BUILD: ${{ needs.mesh-build.result }}
           E2E: ${{ needs.e2e.result }}
@@ -476,7 +512,7 @@ jobs:
           WANTED: ${{ needs.changes.outputs.e2e }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
-          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, image: $IMAGE, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, mesh: $MESH, mesh-build: $MESH_BUILD, e2e: $E2E"
+          echo "changes: $CHANGES (mode: $MODE, e2e: $WANTED), static: $STATIC, image: $IMAGE, unit-core: $UNIT_CORE, unit-api: $UNIT_API, unit-rest: $UNIT_REST, site: $SITE, mesh: $MESH, mesh-build: $MESH_BUILD, e2e: $E2E"
           test "$CHANGES" = success
           test "$STATIC" = success
           case "$MODE" in
@@ -487,6 +523,7 @@ jobs:
           test "$UNIT_CORE" = "$units"
           test "$UNIT_API" = "$units"
           test "$UNIT_REST" = "$units"
+          test "$SITE" = "$units"
           test "$MESH" = "$units"
           test "$MESH_BUILD" = "$units"
           # The release-please pull request builds no image (its run changes only versions)

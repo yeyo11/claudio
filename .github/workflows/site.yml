@@ -1,0 +1,80 @@
+name: Site
+
+# The public website (apps/site, docs/site.md) is published by this workflow: a push to main that
+# changes the site, or what its pages are generated from, builds the static export and uploads it to
+# Cloudflare Pages (project `claudio-site`, served at claudio.josegarrido.dev). ci.yml builds and
+# tests the site on every pull request; this one only deploys what main already holds.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/site/**'
+      - 'packages/ui/src/styles/**'
+      - 'CHANGELOG.md'
+      - 'README.md'
+      - 'docs/openai-compatible-api.md'
+      - 'docs/deploy.md'
+      - 'scripts/install.sh'
+      - '.github/workflows/site.yml'
+  # A deploy by hand, of the branch picked
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # The best-practices page lists the repository's latest discussions, read once at build time
+  discussions: read
+
+# One deploy at a time, and a newer push replaces one still waiting
+concurrency:
+  group: site-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Secrets cannot be read in `if:`; their presence can. Until the owner adds them (a token with
+      # Cloudflare Pages: Edit and nothing else), the job says so and uploads nothing
+      HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - name: Skip without Cloudflare credentials
+        if: env.HAS_CLOUDFLARE != 'true'
+        run: echo "::notice title=Site not deployed::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set in this repository, so nothing was uploaded to Cloudflare Pages."
+
+      - uses: actions/checkout@v7
+        if: env.HAS_CLOUDFLARE == 'true'
+
+      - uses: pnpm/action-setup@v6
+        if: env.HAS_CLOUDFLARE == 'true'
+
+      - uses: actions/setup-node@v7
+        if: env.HAS_CLOUDFLARE == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - if: env.HAS_CLOUDFLARE == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the site
+        if: env.HAS_CLOUDFLARE == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm --filter @claudio/site build
+
+      # Pages refuses a file over 25 MiB: say which one instead of failing inside the upload
+      - name: No file over the Pages limit
+        if: env.HAS_CLOUDFLARE == 'true'
+        run: |
+          big=$(find apps/site/out -type f -size +25M)
+          if [ -n "$big" ]; then echo "::error title=File over 25 MiB::$big"; exit 1; fi
+
+      - name: Deploy to Cloudflare Pages
+        if: env.HAS_CLOUDFLARE == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.152.0'
+          command: pages deploy apps/site/out --project-name=claudio-site --branch=main

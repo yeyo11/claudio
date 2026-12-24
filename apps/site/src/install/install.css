@@ -1,0 +1,152 @@
+/*
+ * The install page. It sits in the site's `.guide` layout (contents beside a `.prose` column), and
+ * adds only what that does not have: the chooser, and the rows a way's facts are set in. Tokens
+ * only; the page has no gradient and nothing that moves.
+ */
+
+/* The chooser is the way in on a phone, so the contents beside it are for wide windows only */
+@media (max-width: 60rem) {
+  .install-aside {
+    display: none;
+  }
+}
+
+.install-body {
+  max-width: 46rem;
+}
+
+/* The chooser: a plain list of questions, each one a link to its way */
+.install-choose {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.install-body .install-choose h2 {
+  margin-top: 0;
+}
+
+.install-body .install-choose ul {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.install-choose li {
+  border-bottom: 1px solid var(--border);
+}
+
+.install-choose a {
+  display: grid;
+  gap: 0.125rem;
+  align-content: center;
+  min-height: 2.75rem;
+  padding: 0.875rem 0;
+}
+
+.choose-label {
+  color: var(--text);
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+.choose-text {
+  color: var(--text-muted);
+}
+
+.install-choose a:hover .choose-label {
+  color: var(--accent);
+}
+
+/* A way: its heading, a line about it, its blocks and the four facts about living with it */
+.install-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.install-body .install-way h2 {
+  margin-top: 0;
+}
+
+.install-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+
+.install-rows {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+.install-row {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  gap: 0.5rem 1.5rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.install-row dt {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+}
+
+.install-row dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .install-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A literal inside a link or a sentence: mono, without the box the prose gives a bare snippet */
+.install-body .path {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.install-docs {
+  font-size: var(--fs-body);
+}
+
+.install-after {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.install-body .install-after h3 {
+  margin-top: 1rem;
+}
+
+.install-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+}
+
+.install-next a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+/* A command is what the reader copies: it keeps its lines and scrolls sideways, never breaking inside a flag */
+.install-body .code pre {
+  white-space: pre;
+  overflow-x: auto;
+}

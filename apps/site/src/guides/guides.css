@@ -1,0 +1,173 @@
+/*
+ * The guides' index, a guide's foot (edit, previous and next) and the best-practices page. Built on
+ * the shell's classes (.page, .guide, .guide-list, .prose, .toc, .link); only what those lack is
+ * here, from the tokens.
+ */
+
+/* ── The index: a section per thing the reader is doing ── */
+
+.guides-index {
+  display: grid;
+  gap: clamp(3rem, 7vh, 4.5rem);
+  max-width: 48rem;
+}
+
+.guides-group-head {
+  display: grid;
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+}
+
+.guides-group-head h2 {
+  font-size: var(--fs-chapter);
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.guides-group-head p {
+  color: var(--text-muted);
+}
+
+.guides-index .guide-list {
+  margin-bottom: 0;
+}
+
+/* A whole line to tap on a phone, not only the words */
+.guides-index .guide-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+/* ── A guide: its body, then where to correct it and where to go next ── */
+
+.guide-main {
+  display: grid;
+  gap: 3rem;
+  min-width: 0;
+}
+
+.guide-foot {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 46rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--border);
+}
+
+.guide-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 2.75rem;
+  font-size: var(--fs-body);
+}
+
+.guide-pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.guide-pager a {
+  display: grid;
+  gap: 0.25rem;
+  align-content: center;
+  min-height: 2.75rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.guide-pager a:hover {
+  border-color: var(--border-strong);
+}
+
+.guide-pager a[data-dir='next'] {
+  grid-column: 2;
+  text-align: right;
+}
+
+.guide-pager-dir {
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.guide-pager-title {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+  text-wrap: balance;
+}
+
+/* ── Best practices: one section each, then the community ── */
+
+.practice {
+  display: grid;
+  gap: 1rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--border);
+}
+
+.practice:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.prose .practice h2 {
+  margin-top: 0;
+}
+
+.practice-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
+  font-size: var(--fs-body);
+}
+
+.practice-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.prose .discussions {
+  display: grid;
+  gap: 0;
+  padding-left: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.discussions li {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.5rem 0 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.discussions a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: var(--fw-strong);
+}
+
+.discussion-meta {
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+@media (max-width: 40rem) {
+  .guide-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guide-pager a[data-dir='next'] {
+    grid-column: auto;
+    text-align: left;
+  }
+}

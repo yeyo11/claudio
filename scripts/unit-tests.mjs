@@ -5,7 +5,7 @@
 // there is tested by CI without touching this file or the workflow:
 //
 //   node scripts/unit-tests.mjs core 1/2 [--timings <file>]   part 1 of the core's files, by recorded time
-//   node scripts/unit-tests.mjs api                           one package on its own
+//   node scripts/unit-tests.mjs api                           one package on its own (also `site`, after its build)
 //   node scripts/unit-tests.mjs rest                          every other package, then the root's tail
 //   node scripts/unit-tests.mjs docs                          only the test files that read docs/ (DOC_TESTS)
 //   node scripts/unit-tests.mjs --check                       the parts cover `pnpm test`, the table every file,
@@ -38,6 +38,9 @@ const REPORTER = join(ROOT, 'scripts/test-timings-reporter.mjs');
 const PARTS = {
   core: { pkg: '@claudio/core', dir: 'packages/core', split: true },
   api: { pkg: '@claudio/api', dir: 'apps/api', split: false },
+  // The public website: its tests read the built site (out/), so CI's `site` job and the `test-site`
+  // gate build it first, and it stays out of `rest`, whose job builds nothing
+  site: { pkg: '@claudio/site', dir: 'apps/site', split: false },
 };
 
 // The test files that read the repository's documentation, by package: all a pull request that
