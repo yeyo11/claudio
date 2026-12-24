@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-24T00:20:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - configuration
     - environment
@@ -34,7 +34,7 @@ README's.
 | `CLAUDIO_PUSH_SUBJECT` | `https://github.com/yeyo11/claudio` | The VAPID `sub` claim of every Web Push this server signs: a `mailto:` or `https:` a push service can complain to, naming a real domain — Apple refuses the whole JWT with `403 BadJwtToken` for something like `mailto:claudio@localhost`. Changing it takes effect on the next start, keypair and registered installs untouched |
 | `CLAUDIO_AUTH_MODE` | `none` (in the image: unset makes a first-run token, see below) | `none`, `token` or `oidc`. **Seeds** an install that has no `auth.json` yet; after that the setting saved from the UI wins. In the image, `none` set here is always respected and logs one line saying the terminal and in-app updates need a token. See [securing.md](securing.md) |
 | `CLAUDIO_AUTH_TOKEN` | – | The bearer token to seed with when the mode is `token`. Only its SHA-256 is stored |
-| `CLAUDIO_TELEMETRY` | `errors` | `off`, `errors` (error and crash reports, the log lines around them, sampled timings) or `all` (adds usage counts). Set, it is read-only in the UI; a value it does not know means `off`. `DO_NOT_TRACK` (anything but `0` or `false`) and CI variables force `off` whatever it says. A build without a DSN, such as a source run, sends nothing. See [plans/telemetry.md](plans/telemetry.md) |
+| `CLAUDIO_TELEMETRY` | `errors` | `off`, `errors` (error and crash reports, the log lines around them, sampled timings) or `all` (adds usage counts). Set, it is read-only in the UI; a value it does not know means `off`. `DO_NOT_TRACK` (anything but `0` or `false`) and CI variables force `off` whatever it says. A build without a DSN, such as a source run, sends nothing. See [telemetry.md](telemetry.md) |
 | `CLAUDIO_TELEMETRY_NOTICE_SEEN` | off | `on` records that the telemetry notice was shown, for images that start acknowledged |
 | `CLAUDIO_TELEMETRY_DSN` | the build's | Send to a Sentry of your own instead. One that does not parse sends nowhere |
 | `CLAUDIO_TELEMETRY_DEBUG` | off | `1` writes each report to the log as it would leave, and sends none |

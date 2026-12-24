@@ -9,16 +9,15 @@ tags:
     - sentry
     - release
     - architecture
-    - draft
 ---
-# Plan (draft): telemetry for Claudio
+# Plan: telemetry for Claudio
 
-**State: design settled, being built.** The owner answered the open questions on 2026-12-23
+**State: built (t0 to t10), not yet released.** The owner answered the open questions on 2026-12-23
 ([answers](#owners-answers-2026-12-23)). Spikes S1, S2 and S4 are done; the owner approved the four
 changes they proposed (C1 to C4) the same day, and the sections below state them as settled
-([results](#results-of-s1-s2-and-s4-2026-12-23)). S3 is open. t1 to t3 are built: the package,
-the contract with its storage, and the server ([what t3 settled](#what-the-server-task-settled-t3)). This
-plan is not in the knowledge base yet.
+([results](#results-of-s1-s2-and-s4-2026-12-23)). What each task did, and what is still open, is in
+the [Outcome](#outcome). The public notice is [telemetry.md](../telemetry.md). This plan is not in the
+knowledge base yet.
 
 **Why.** Release 0.24.0 shipped a harness engine that failed to load only in the bundled server
 ([[decisions/test-the-bundle.md]]). The owner learned of it from his own screen. Claudio is public,
@@ -125,7 +124,7 @@ identity" and changes only who flips the switch (Q1).
 
 Other obligations, whatever Q1's answer:
 
-- A privacy notice (`docs/telemetry.md`, linked from the app) naming the controller (the project
+- A privacy notice ([telemetry.md](../telemetry.md), linked from the app) naming the controller (the project
   owner), the processor (Sentry, Functional Software Inc., under its DPA), the purposes, the data,
   retention (Sentry's default 30/90 days per plan) and how to object.
 - Sentry's org in the **EU data region** (`de.sentry.io`) if possible, and "Prevent storing IP
@@ -619,17 +618,17 @@ three digits. A template needs two literal words, so no single common word becom
 
 | # | Task | Depends on | Model |
 |---|---|---|---|
-| t0 | Spikes S1–S4, results appended to this plan | — | opus |
+| t0 | Spikes S1–S4, results appended to this plan. **Built** | — | opus |
 | t1 | `packages/telemetry`: consent resolver (layers, `DO_NOT_TRACK`, CI, no DSN), install id, `toTelemetryEvent`, `rebuildEnvelope`, the scrubber, the template generator in the bundle step, canary and property tests. **Built** | t0 | opus |
-| t2 | Contract and storage: shared types, `AppSettingValues` and `APP_SETTING_ENV`, routes with OpenAPI summaries and tags, `docs/rest-api.md` rows, schema regeneration, migration for `telemetry_outbox` and `usage_counts`, forward gateway refusal | t1 | sonnet |
+| t2 | Contract and storage: shared types, `AppSettingValues` and `APP_SETTING_ENV`, routes with OpenAPI summaries and tags, `docs/rest-api.md` rows, schema regeneration, migration for `telemetry_outbox` and `usage_counts`, forward gateway refusal. **Built** | t1 | sonnet |
 | t3 | Server: lazy init, `installProcessGuards` hook, Fastify `onError` and route spans, log ring buffer, the tunnel, the outbox sender with claims, caps and backoff, held-until-notice, abnormal-exit reports from terminal-host, launcher and mesh supervisor, headless log banner. **Built**, without held-until-notice (Q3) | t2 | opus |
-| t4 | Web: `@sentry/react` from `GET /telemetry`, root `ErrorBoundary` and `WidgetBoundary`, route-named navigation spans, usage counter calls | t2 | sonnet |
-| t5 | Desktop shell and daemon: `@sentry/core`, process-gone and failed-start reports, spool through the server | t3 | sonnet |
-| t6 | MCP server through the tunnel | t3 | haiku |
+| t4 | Web: `@sentry/react` from `GET /telemetry`, root `ErrorBoundary` and `WidgetBoundary`, route-named navigation spans, usage counter calls. **Built** | t2 | sonnet |
+| t5 | Desktop shell and daemon: `@sentry/core`, process-gone and failed-start reports, spool through the server. **Built** | t3 | sonnet |
+| t6 | MCP server through the tunnel. **Built** | t3 | haiku |
 | t7 | Mesh daemon panic hook (Rust) and the supervisor's report. **Built** | t3 | sonnet |
-| t8 | Release wiring: DSN variables and `define`, inject, upload and delete maps in `desktop.yml`, `image.yml` and `server-bundle.yml`, release new and finalize in `release.yml`, the bundle smoke's fake-ingest check | t3, t4 | sonnet |
-| t9 | UI: first-run step, Home notice, Settings section, *What we send* detail, i18n `en`/`es`, `/ui-review` | t2, t4 | sonnet |
-| t10 | `docs/telemetry.md` (privacy notice and example events), `docs/deploy.md` variables, README line, and the decision record of the chosen defaults | t3, t9 | sonnet |
+| t8 | Release wiring: DSN variables and `define`, inject, upload and delete maps in `desktop.yml`, `image.yml` and `server-bundle.yml`, release new and finalize in `release.yml`, the bundle smoke's fake-ingest check. **Built** | t3, t4 | sonnet |
+| t9 | UI: first-run step, Home notice, Settings section, *What we send* detail, i18n `en`/`es`, `/ui-review`. **Built** | t2, t4 | sonnet |
+| t10 | `docs/telemetry.md` (privacy notice and example events), `docs/deploy.md` variables, README line, and the decision record of the chosen defaults. **Built** | t3, t9 | sonnet |
 | t11 | Sentry setup with the Sentry CLI: projects, inbound filters, spike protection, server-side scrubbing with the `$user.geo.**` rule, IP storage off, the release token in the `release` environment | S3, owner | haiku |
 
 ### What the server task settled (t3)
@@ -743,6 +742,46 @@ every process, and the process is a tag on each event. S3's org facts (region, p
 answered above and in the owner's answers. What S3 still has to check is whether a metric count
 and a log record can each be summed per day.
 
+## Outcome
+
+Built on 2026-12-23 and 2026-12-24 by one orchestration, a branch per task. Nothing is released, and
+nothing was sent to Sentry: every test posts to a fake ingest on loopback.
+
+| Task | What it did |
+|---|---|
+| t0 | Spikes S1, S2 and S4 ([results](#results-of-s1-s2-and-s4-2026-12-23)) and the changes C1 to C4. S3's counting question is open |
+| t1 | `@claudio/telemetry`: consent resolver, installation id, the allow-list rebuild and envelope guard, the template scrubber and its generator in the bundle step, canary and property tests |
+| t2 | The contract, the `/api/telemetry` routes, the layered settings `telemetry` and `telemetryNoticeSeen`, the `telemetry_outbox` and `usage_counts` tables, and the forward gateway's refusal |
+| t3 | The server's reports, the tunnel, the one sender with claims, caps and backoff, abnormal exits and failed starts, the headless log line ([detail](#what-the-server-task-settled-t3)) |
+| t4 | The page: `@sentry/react` loaded only when reports are on, everything posted to the server's own `/api`, error boundaries, navigations named by route pattern, usage counts at level `all` |
+| t5 | The desktop shell and daemon, through a spool and the server ([detail](#what-the-desktop-task-settled-t5)) |
+| t6 | The MCP server: it asks `GET /telemetry` before each report, rebuilds it and posts it to the tunnel with `component` and `area` `mcp` (a new area). No outbox: what cannot be sent is lost. At most 10 a minute, and only internal faults, not uncaught exceptions |
+| t7 | The mesh daemon's panic line and the supervisor's report ([detail](#what-the-mesh-task-settled-t7)) |
+| t8 | Build values, source maps, the Sentry release and the bundle smoke ([detail](#what-the-release-task-settled-t8)) |
+| t9 | The first-run step, the Home notice, Settings → General → Diagnostics and usage, and *What we send*, in `en` and `es`; `/ui-review` ended shippable. The Home notice also has the usage switch, the first-run *What we send* opens a dialog, the section is hidden while viewing another device, and *Send a test report* uses the page's SDK with no new route |
+| t10 | [telemetry.md](../telemetry.md) with an example of each kind of report, held to the rebuild by `packages/telemetry/test/docs.test.ts`; the variables and build arguments in [deploy.md](../deploy.md); the README; [decisions/telemetry-defaults.md](../decisions/telemetry-defaults.md) |
+
+**Where the build departs from the design above**
+
+- No `held` state: reports are sent from the first start (Q3).
+- One Sentry project, `claudio`, with the process as a tag, not one per process.
+- The web and the server build their timings by hand; neither runs the SDK's tracing.
+- The launcher keeps a dead server's version and exit code, not the end of its stderr.
+- The Sentry release is created and finalized by a job of its own in `release.yml`, not in `publish`.
+- `edge` images report but upload no source maps.
+- Deletion requests go through a private report on GitHub, the project's one private channel.
+
+**Open**
+
+- **t11, at Sentry:** the `$user.geo.**` scrubbing rule, inbound filters and spike protection, then
+  update the sentence about location in [telemetry.md](../telemetry.md). The owner adds the secret
+  `SENTRY_AUTH_TOKEN` to the `release` environment.
+- **S3:** whether daily usage counts add up in Sentry.
+- **Not run:** the workflows, the Docker image build with its `sourcemaps-export` stage, a packaged
+  desktop app, and a panic of the shipped mesh binary.
+- **Small:** the Home notice moves the page if `/telemetry` answers late; a settings row grows with
+  "Changed · Reset" on narrow screens; the privacy rows are 60 to 64 px high, over the 56 px target.
+
 ## Sources
 
 - Audacity: [The Register, 2021-05-14](https://www.theregister.com/2021/05/14/audacity_telemetry/), [Hackaday, 2021-05-17](https://hackaday.com/2021/05/17/telemetry-debate-rocks-audacity-community-in-open-source-dustup), [It's FOSS on the fork](https://itsfoss.com/news/audacity-fiasco-fork/), [Habr 566316](https://habr.com/ru/post/566316), [Habr 567608](https://habr.com/ru/post/567608)
@@ -763,4 +802,5 @@ is on by default for new orgs, and the current region of the `jose-garrido-dev` 
 
 [[decisions/test-the-bundle.md]] · [[desktop.md]] · [[deploy.md]] · [[design-system.md]] ·
 [[plans/settings-ia.md]] · [[plans/headless-image.md]] · [[plans/survive-restarts.md]] ·
-[[mesh-daemon.md]] · [[rest-api.md]] · [[knowledge-base.md]]
+[[mesh-daemon.md]] · [[rest-api.md]] · [[knowledge-base.md]] · [[telemetry.md]] ·
+[[decisions/telemetry-defaults.md]]
