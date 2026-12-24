@@ -1,0 +1,389 @@
+/*
+ * The changelog page. Everything is a token of the app or the site's own scale: neutral colours
+ * for the chart (it informs, nothing in it is working now), warn for the one word that needs
+ * attention, and no motion at all.
+ */
+
+.cl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.5rem;
+  margin: -2rem 0 clamp(2rem, 5vh, 3rem);
+  color: var(--text-muted);
+  font-size: var(--fs-body);
+}
+
+.cl-meta .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.cl-mono {
+  font-family: var(--mono);
+}
+
+.cl-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── The year as a histogram ── */
+
+.hist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+  gap: 1.5rem clamp(2rem, 4vw, 4rem);
+  align-items: start;
+  margin-bottom: 2.5rem;
+  padding-bottom: 2.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.hist-title {
+  margin-bottom: 0.75rem;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+/* A narrow screen scrolls the drawing rather than shrinking its text below what can be read */
+.hist-scroll {
+  max-width: 64rem;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  /* Starts scrolled to the end, where the newest releases are; the drawing itself stays left to right */
+  direction: rtl;
+}
+
+.hist-svg {
+  display: block;
+  direction: ltr;
+  width: 100%;
+  min-width: 45rem;
+  height: auto;
+}
+
+.hist-bar {
+  fill: var(--text-faint);
+}
+
+.hist-base {
+  stroke: var(--text-faint);
+  stroke-width: 1;
+}
+
+.hist-tick {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+
+.hist-count,
+.hist-y,
+.hist-date {
+  fill: var(--text-muted);
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+}
+
+.hist-version {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+
+.hist-side {
+  display: grid;
+  gap: 0.75rem;
+  color: var(--text-muted);
+  font-size: var(--fs-body);
+}
+
+.hist-side p:first-child {
+  color: var(--text);
+  font-size: var(--fs-section);
+  text-wrap: pretty;
+}
+
+.hist-basis {
+  font-size: var(--fs-small);
+}
+
+.hist-table summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.hist-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.hist-table th,
+.hist-table td {
+  padding: 0.5rem 0.5rem 0.5rem 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  font-weight: var(--fw-regular);
+  vertical-align: top;
+}
+
+.hist-table thead th {
+  border-top: 0;
+  color: var(--text-faint);
+}
+
+.hist-table td:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-table td .link {
+  display: inline-block;
+}
+
+/* ── Filters ── */
+
+.cl-filters {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.cl-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.switch.cl-switch {
+  flex-wrap: wrap;
+}
+
+.switch.cl-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-size: var(--fs-body);
+}
+
+.cl-count {
+  color: var(--text-faint);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+}
+
+.switch button[aria-pressed='true'] .cl-count {
+  color: var(--text-muted);
+}
+
+.cl-search {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-input);
+}
+
+.cl-search::placeholder {
+  color: var(--text-faint);
+}
+
+.cl-status {
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.cl-none {
+  color: var(--text);
+}
+
+.cl-clear {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ── One entry per release ── */
+
+.cl-release {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr);
+  gap: 1rem 3rem;
+  padding: 1.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.cl-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: start;
+  gap: 0 0.75rem;
+}
+
+.cl-version {
+  flex-basis: 100%;
+  font-size: var(--fs-chapter);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.02em;
+}
+
+.cl-version a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.cl-version a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cl-when time {
+  color: var(--text-muted);
+  font-size: var(--fs-body);
+}
+
+.cl-total {
+  color: var(--text-faint);
+  font-size: var(--fs-small);
+}
+
+.cl-breaking {
+  flex-basis: 100%;
+  color: var(--warn);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+}
+
+.cl-body {
+  display: grid;
+  gap: 1.75rem;
+  min-width: 0;
+}
+
+.cl-group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+.cl-entry {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.cl-scope {
+  grid-column: 1;
+  justify-self: start;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.cl-text {
+  grid-column: 2;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.cl-text::first-letter {
+  text-transform: uppercase;
+}
+
+.cl-text code {
+  padding: 0.0625rem 0.3125rem;
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  font-size: 0.92em;
+}
+
+.cl-ref {
+  grid-column: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: -0.5rem 0;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.cl-ref:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cl-entry[hidden],
+.cl-group[hidden],
+.cl-release[hidden] {
+  display: none;
+}
+
+@media (max-width: 60rem) {
+  .hist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cl-release {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+}
+
+/* The scope sits above its entry instead of taking a column from a narrow screen */
+@media (max-width: 40rem) {
+  .cl-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.25rem;
+  }
+
+  .cl-scope {
+    grid-column: 1 / -1;
+  }
+
+  .cl-text {
+    grid-column: 1;
+  }
+
+  .cl-ref {
+    grid-column: 2;
+  }
+
+  .cl-search {
+    max-width: none;
+  }
+}
