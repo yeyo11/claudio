@@ -27,6 +27,7 @@ describes what a provider is.
   prompts, chat hooks; it reaches the server only through a client the app hands it
 - `apps/web` — React + Vite UI; depends on both packages (`apps/web` → `chat-ui` → `ui` → `shared`)
 - `apps/desktop` — Electron shell for the Linux desktop app
+- `apps/site` — the public website (static Next.js export, English and Spanish); [docs/site.md](docs/site.md)
 - `e2e/` — headless Chrome over CDP, against an isolated wrapper
 
 ## Checks

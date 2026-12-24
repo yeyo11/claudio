@@ -22,10 +22,11 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all ten `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 2,179 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 13,939 lines of `packages/shared/src/types.ts` |
+| Source | 2,325 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 13,939 lines of `packages/shared/src/types.ts` |
 | REST | 57 route files, documented as OpenAPI 3.1 at `/openapi.json` |
-| Tests | 821 unit and integration test files, plus 121 browser specs under `e2e/specs/` |
-| CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
+| Tests | 833 unit and integration test files, plus 121 browser specs under `e2e/specs/` |
+| Website | `apps/site`, the public website in English and Spanish: home, features with recordings of the real app, install, the API reference, guides, best practices and the changelog, a static export meant for Cloudflare Pages at `claudio.josegarrido.dev`. Built, not yet deployed; see [site.md](site.md) and [plans/claudio-site.md](plans/claudio-site.md#outcome) |
+| CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; `site`, which builds the website and tests its pages; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
 The shape: `packages/shared` holds the types every other package imports,
 `packages/core` drives the agent CLIs and owns the store, `packages/mcp` is Claudio's own MCP
@@ -292,6 +293,7 @@ From 2026-11-07 to 2026-11-11:
 | [`plans/claudio-servers.md`](plans/claudio-servers.md) | Landed (#99, the engine; #105, the UI and the gaps) and removed on 2026-12-20, replaced by the devices over the mesh: [decisions/remove-servers.md](decisions/remove-servers.md) |
 | [`plans/ci-flaky-tests-2026-11-09.md`](plans/ci-flaky-tests-2026-11-09.md) | Landed with #105: the CI's flaky tests fixed at their causes, two real orchestrator races among them |
 | [`plans/agent-messages.md`](plans/agent-messages.md) | Landed (#106), with the follow-ups #108, #110, #111, #113, #114 and #116: messages between agents, a composer for subagents and Claudio's own messages as notes. See [Outcome](plans/agent-messages.md#outcome) |
+| [`plans/claudio-site.md`](plans/claudio-site.md) | Built (2026-12-24), not deployed: the public website in `apps/site`, every page in English and Spanish, with a recording of the real app per feature, the API reference generated from the OpenAPI export, the changelog read from `CHANGELOG.md` and install commands checked against the repository. Two of its tests fail on the merge, and the Cloudflare Pages project and its DNS record wait for the owner. See [site.md](site.md) and the plan's [Outcome](plans/claudio-site.md#outcome) |
 
 A plan is the source of truth for the orchestration that executes it: where a task prompt and the
 plan disagree, the plan wins.
