@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/yeyo11/claudio/compare/v0.24.1...v0.25.0) (2026-12-24)
+
+
+### Features
+
+* error, log and performance telemetry to Sentry, with opt-in usage counts ([#350](https://github.com/yeyo11/claudio/issues/350)) ([8adc62a](https://github.com/yeyo11/claudio/commit/8adc62afc4448d458f351a7aaa0e7feb3d7c419d))
+
 ## [0.24.1](https://github.com/yeyo11/claudio/compare/v0.24.0...v0.24.1) (2026-12-23)
 
 
