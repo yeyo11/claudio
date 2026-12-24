@@ -1,0 +1,639 @@
+/*
+ * The API reference and the OpenAI-compatible page. Rows and folds rather than cards: a reference is
+ * scanned by path, so the method and the path lead every route and every search result, in mono.
+ */
+
+.api-page code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.api-muted {
+  color: var(--text-muted);
+}
+
+.api-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.api-section {
+  display: grid;
+  gap: 1rem;
+  margin-top: clamp(2.5rem, 6vh, 4rem);
+}
+
+.api-section h2,
+.api-schemas h2 {
+  font-size: var(--fs-chapter);
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.api-section h3 {
+  margin-top: 0.5rem;
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+}
+
+/* Prose that is read: one measure, the muted colour, literals boxed as in a guide */
+.api-read {
+  max-width: 46rem;
+}
+
+.api-read p,
+.api-read li,
+.api-read dd,
+.api-prose {
+  color: var(--text-muted);
+}
+
+.api-read :not(pre) > code:not(.api-op-line),
+.api-prose code,
+.api-lead code {
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+
+.api-prose {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 46rem;
+}
+
+.api-lead {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.api-notes {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.api-notes li::marker {
+  color: var(--text-faint);
+}
+
+.api-modes {
+  display: grid;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.api-modes > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.875rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.api-modes dd {
+  margin: 0;
+}
+
+.api-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.api-values code {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+
+/* ── A method and a path ── */
+
+.api-op-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.625rem;
+  color: var(--text);
+}
+
+.api-method {
+  flex: none;
+  min-width: 4.25rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+/* ── Search ── */
+
+.api-search {
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+  max-width: 48rem;
+  margin-bottom: 2.5rem;
+}
+
+.api-search-field {
+  position: relative;
+  display: block;
+}
+
+.api-search input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 3rem 0 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-section);
+}
+
+.api-search input::placeholder {
+  color: var(--text-faint);
+}
+
+.api-search input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.api-search kbd {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  translate: 0 -50%;
+  min-width: 1.5rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  text-align: center;
+  pointer-events: none;
+}
+
+.api-search-status {
+  min-height: 1lh;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.api-search-status:empty {
+  min-height: 0;
+}
+
+.api-search-results {
+  display: grid;
+  max-height: min(28rem, 60vh);
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elev);
+}
+
+.api-search-results li + li {
+  border-top: 1px solid var(--border);
+}
+
+.api-search-results a {
+  display: grid;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  color: var(--text-muted);
+  font-size: var(--fs-body);
+}
+
+.api-search-results a:hover,
+.api-search-results a:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.api-search-results a:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ── The index of tags ── */
+
+.api-tag-list {
+  display: grid;
+  max-width: 56rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.api-tag-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.api-tag-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+}
+
+.api-tag-name:hover {
+  color: var(--accent);
+}
+
+.api-count {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.api-tag-text {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-body);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.api-tag-text p {
+  display: inline;
+}
+
+/* ── A tag's page: its routes beside their list ── */
+
+.api-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 54rem);
+  gap: clamp(2rem, 4vw, 4rem);
+  align-items: start;
+}
+
+.api-aside {
+  position: sticky;
+  top: calc(var(--nav-height) + 1.5rem);
+  display: grid;
+  gap: 1.5rem;
+  max-height: calc(100svh - var(--nav-height) - 3rem);
+  overflow-y: auto;
+  font-size: var(--fs-small);
+}
+
+.api-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: var(--fs-body);
+}
+
+.api-toc,
+.api-tags-nav ol {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.api-toc a,
+.api-tags-nav a {
+  display: block;
+  padding: 0.25rem 0;
+  color: var(--text-muted);
+}
+
+.api-toc a:hover,
+.api-tags-nav a:hover,
+.api-tags-nav a[aria-current] {
+  color: var(--text);
+}
+
+.api-tags-nav a[aria-current] {
+  font-weight: var(--fw-strong);
+}
+
+.api-toc .api-op-line {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: baseline;
+  color: inherit;
+  font-size: var(--fs-small);
+}
+
+.api-toc .api-method {
+  min-width: 0;
+}
+
+.api-tags-nav {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.api-ops {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.api-op {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  padding: 2.25rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.api-op:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.api-op-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+.api-op-title {
+  font-size: var(--fs-section);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-section);
+}
+
+.api-op-title code {
+  font-size: inherit;
+}
+
+.api-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-title);
+}
+
+.api-op h3 {
+  margin-top: 0.5rem;
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+}
+
+/* ── Fields and parameters ── */
+
+/*
+ * Drawn as HTML text with as few classes as it can (html.ts): a field is a head line (its name,
+ * its type, a mark such as "required") and its description, which is in English.
+ */
+.api-fields {
+  display: grid;
+  border-bottom: 1px solid var(--border);
+}
+
+.api-fields > li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-body);
+}
+
+.api-fields .api-fields {
+  margin: 0.5rem 0 0 1rem;
+  padding-left: 0.75rem;
+  border-bottom: 0;
+  border-left: 1px solid var(--border);
+}
+
+.api-fields > li > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.api-fields > li > p:first-child > code:first-child {
+  color: var(--text);
+}
+
+.api-fields > li > p:first-child > code + code,
+.api-variants > li > p:first-child > code,
+.api-type code {
+  color: var(--sx-type);
+}
+
+.api-page code a,
+.api-fold-link a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+.api-page small {
+  color: var(--text-faint);
+  font-size: var(--fs-small);
+}
+
+.api-fields [lang='en'],
+.api-op-body > [lang='en'] {
+  max-width: 46rem;
+  color: var(--text-muted);
+}
+
+.api-fields div[lang='en'],
+.api-op-body > div[lang='en'] {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.api-fields [lang='en'] code,
+.api-op-body > [lang='en'] code {
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+
+.api-schema {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+/* ── Folds: a body or a schema, closed until asked for ── */
+
+.api-folds {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.api-fold {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-sunken);
+  font-size: var(--fs-body);
+}
+
+.api-fold > summary,
+.api-fold-plain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+}
+
+.api-fold > summary {
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-lg);
+}
+
+.api-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.api-fold > summary::before {
+  content: '';
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  rotate: -45deg;
+  transition: rotate var(--dur-fast) var(--ease-out);
+}
+
+.api-fold[open] > summary::before {
+  rotate: 45deg;
+}
+
+.api-fold > summary:hover {
+  background: var(--bg-hover);
+}
+
+.api-fold > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.api-fold > .api-schema {
+  padding: 0.25rem 1rem 1rem;
+}
+
+.api-fold code {
+  color: var(--text);
+}
+
+.api-fold-plain code.api-muted,
+.api-fold > summary code.api-muted {
+  color: var(--text-muted);
+}
+
+.api-status {
+  font-weight: var(--fw-strong);
+}
+
+.api-schemas {
+  display: grid;
+  gap: 1rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.api-schemas .api-fold:target {
+  border-color: var(--border-strong);
+}
+
+/* ── The OpenAI-compatible page ── */
+
+.api-limit {
+  max-width: 46rem;
+}
+
+.api-route-list {
+  display: grid;
+  border-bottom: 1px solid var(--border);
+}
+
+.api-route-list li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.api-route-list a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+}
+
+.api-route-list a:hover .api-op-line {
+  color: var(--accent);
+}
+
+.api-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+
+@media (max-width: 60rem) {
+  .api-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .api-aside {
+    position: static;
+    max-height: none;
+  }
+
+  .api-toc,
+  .api-tags-nav {
+    display: none;
+  }
+
+  .api-search input {
+    font-size: var(--fs-input);
+  }
+}
+
+@media (max-width: 40rem) {
+  .api-modes > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .api-tag-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.api-fold > .api-fold-link {
+  padding: 0 1rem 1rem;
+}
