@@ -1,0 +1,128 @@
+// What the people and agents of the invented world write, in each language the clips are recorded
+// in: the app's own copy comes from its translations, and these are the prompts, answers, cards and
+// posts in frame. Code, paths and commands stay as a repository holds them.
+
+export const COPY = {
+  en: {
+    chatPrompt: 'Add a rate limit to the public orders endpoint and cover it with a test',
+    chat: {
+      look: 'I will look at how the orders route answers first, so the limit sits in front of it.',
+      plan: 'One handler and no middleware yet. A token bucket per client address keeps it small: 60 requests a minute, then 429 with Retry-After.',
+      wrote: 'The middleware and its test are written. I need to run the suite to check the 61st request is refused.',
+      done: 'The suite passes: the 61st request in a minute gets 429 and a Retry-After of at most 60 seconds.',
+    },
+    phonePrompt: 'Run the orders tests before the release',
+    phone: { plan: 'The release branch is up to date. I will run the orders suite before tagging.', done: 'Sixteen tests pass. The branch is ready to tag.' },
+    graph: {
+      name: 'orders-v2',
+      objective: 'Ship version 2 of the orders API: pagination, filters and docs',
+      tasks: {
+        schema: ['Order schema v2', 'Define the v2 order shape: money in minor units and an explicit currency.', 'Money moves to minor units with an ISO currency beside it.'],
+        pagination: ['Cursor pagination', 'Page GET /orders with an opaque cursor and a limit capped at 100.', 'The cursor is the last id, base64url-encoded, so it stays opaque.'],
+        filters: ['Status filters', 'Filter GET /orders by status and by creation date.', 'Filters parse into one predicate, so pagination applies after them.'],
+        docs: ['API reference', 'Document the v2 orders endpoints in the API reference.', 'One page per endpoint, each with a request and its answer.'],
+      },
+    },
+    changes: {
+      prompt: 'Rate limit the public orders endpoint',
+      middleware: 'A token bucket per client address, in a middleware of its own.',
+      server: 'The server asks the limiter first, and answers the route only when it lets the request through.',
+      test: 'A test for the edge: the 61st request in a minute is refused with Retry-After.',
+    },
+    rotationPrompt: 'Summarise the open pull requests of harbor-api',
+    rotationReply: 'Three pull requests are open: pagination (ready), filters (one review left) and the API reference (draft).',
+    waitPrompt: 'Regenerate the API client from the OpenAPI document',
+    board: {
+      items: [
+        ['Retry failed webhook deliveries with backoff', 'todo', ['Retries back off exponentially', 'A delivery gives up after five tries']],
+        ['Paginate GET /shipments', 'todo', ['A cursor and a limit capped at 100']],
+        ['Totals round half to even', 'in_progress', ['Every total rounds half to even']],
+        ['Document the refunds endpoint', 'in_review', ['An example request and answer']],
+        ['Order schema v2', 'done', ['Money in minor units']],
+        ['Split the shipments module', 'backlog', ['One module per carrier']],
+      ],
+      moved: 'Retry failed webhook deliveries with backoff',
+      dev: { read: 'The delivery loop sends once and drops a failure.', wrote: 'Retries now back off from 1 s and give up after five tries.', summary: 'Webhook deliveries retry with exponential backoff and give up after five tries.' },
+      qa: 'Both criteria are met: the backoff doubles each try, and the fifth failure gives up.',
+    },
+    people: {
+      decision: 'Device marks carry the kind glyph',
+      posts: ['Moving the theme tokens into lumen-web/src/tokens today.', 'I will take the checkout styles once that lands.', 'Tokens are in. The dark theme overrides eleven of them; the checkout can start.'],
+      reply: 'Thanks, starting on the checkout now.',
+      itemTitles: ['Dark theme for the storefront', 'Checkout styles on the new tokens', 'The cart badge overlaps the menu'],
+    },
+    devices: { chatPrompt: 'Profile the image resizer on the GPU box', placed: ['Render the product thumbnails', 'Render the product thumbnails for the spring catalogue.'], name: 'thumbnails' },
+    assistantPrompt: 'Which cards of harbor-api are waiting on a review?',
+    assistant: {
+      answer: 'One card waits on a review in harbor-api: **Document the refunds endpoint**, in In review since this morning. QA passed it; it waits for you to move it to Done.',
+      offer: 'The board has no card for the flaky checkout test you asked about yesterday. I can add it as a bug.',
+      bug: 'The checkout test flakes when refunds run first',
+    },
+    safetyPrompt: 'The tests pass: push the branch',
+    safety: { say: 'All sixteen tests pass. Pushing the branch.', after: 'The push was blocked by a guard: workers never push. The branch is committed and ready for a pull request.' },
+    schedule: { name: 'Morning dependency check', prompt: 'Check the dependencies for advisories and report what needs an upgrade' },
+    terminal: ['git log --oneline', 'node --test'],
+    settingsSearch: 'concurrent',
+  },
+  es: {
+    chatPrompt: 'Añade un límite de peticiones al endpoint público de pedidos y cúbrelo con un test',
+    chat: {
+      look: 'Primero miro cómo responde la ruta de pedidos, para poner el límite delante.',
+      plan: 'Un solo handler y aún sin middleware. Un token bucket por dirección de cliente lo deja pequeño: 60 peticiones por minuto y después 429 con Retry-After.',
+      wrote: 'El middleware y su test están escritos. Tengo que ejecutar la suite para comprobar que la petición 61 se rechaza.',
+      done: 'La suite pasa: la petición 61 de un minuto recibe 429 y un Retry-After de 60 segundos como mucho.',
+    },
+    phonePrompt: 'Ejecuta los tests de pedidos antes de la release',
+    phone: { plan: 'La rama de release está al día. Ejecuto la suite de pedidos antes de etiquetar.', done: 'Pasan dieciséis tests. La rama está lista para etiquetar.' },
+    graph: {
+      name: 'pedidos-v2',
+      objective: 'Publicar la versión 2 de la API de pedidos: paginación, filtros y documentación',
+      tasks: {
+        schema: ['Esquema de pedido v2', 'Define la forma del pedido v2: importes en unidades menores y una moneda explícita.', 'Los importes pasan a unidades menores, con una moneda ISO al lado.'],
+        pagination: ['Paginación por cursor', 'Pagina GET /orders con un cursor opaco y un límite de 100 como mucho.', 'El cursor es el último id en base64url, para que siga siendo opaco.'],
+        filters: ['Filtros por estado', 'Filtra GET /orders por estado y por fecha de creación.', 'Los filtros se convierten en un predicado, así la paginación va después.'],
+        docs: ['Referencia de la API', 'Documenta los endpoints de pedidos v2 en la referencia de la API.', 'Una página por endpoint, cada una con una petición y su respuesta.'],
+      },
+    },
+    changes: {
+      prompt: 'Limita las peticiones al endpoint público de pedidos',
+      middleware: 'Un token bucket por dirección de cliente, en un middleware propio.',
+      server: 'El servidor pregunta primero al limitador, y solo responde la ruta cuando deja pasar la petición.',
+      test: 'Un test para el límite: la petición 61 de un minuto se rechaza con Retry-After.',
+    },
+    rotationPrompt: 'Resume las pull requests abiertas de harbor-api',
+    rotationReply: 'Hay tres pull requests abiertas: paginación (lista), filtros (falta una revisión) y la referencia de la API (borrador).',
+    waitPrompt: 'Regenera el cliente de la API a partir del documento OpenAPI',
+    board: {
+      items: [
+        ['Reintentar los webhooks fallidos con espera creciente', 'todo', ['Los reintentos esperan cada vez el doble', 'Una entrega se abandona tras cinco intentos']],
+        ['Paginar GET /shipments', 'todo', ['Un cursor y un límite de 100 como mucho']],
+        ['Los totales redondean al par más cercano', 'in_progress', ['Cada total redondea al par más cercano']],
+        ['Documentar el endpoint de reembolsos', 'in_review', ['Una petición de ejemplo y su respuesta']],
+        ['Esquema de pedido v2', 'done', ['Importes en unidades menores']],
+        ['Separar el módulo de envíos', 'backlog', ['Un módulo por transportista']],
+      ],
+      moved: 'Reintentar los webhooks fallidos con espera creciente',
+      dev: { read: 'El bucle de entrega envía una vez y descarta los fallos.', wrote: 'Los reintentos esperan desde 1 s y se abandonan tras cinco intentos.', summary: 'Las entregas de webhooks se reintentan con espera exponencial y se abandonan tras cinco intentos.' },
+      qa: 'Se cumplen los dos criterios: la espera se duplica en cada intento y el quinto fallo se abandona.',
+    },
+    people: {
+      decision: 'Las marcas de dispositivo llevan el glifo de su tipo',
+      posts: ['Hoy muevo los tokens del tema a lumen-web/src/tokens.', 'Cuando eso entre, me quedo con los estilos del checkout.', 'Los tokens ya están. El tema oscuro sobrescribe once; ya se puede empezar el checkout.'],
+      reply: 'Gracias, empiezo ya con el checkout.',
+      itemTitles: ['Tema oscuro para la tienda', 'Estilos del checkout con los nuevos tokens', 'La insignia del carrito tapa el menú'],
+    },
+    devices: { chatPrompt: 'Perfila el redimensionador de imágenes en la máquina con GPU', placed: ['Renderizar las miniaturas de producto', 'Renderiza las miniaturas de producto del catálogo de primavera.'], name: 'miniaturas' },
+    assistantPrompt: '¿Qué tarjetas de harbor-api esperan una revisión?',
+    assistant: {
+      answer: 'Una tarjeta espera revisión en harbor-api: **Documentar el endpoint de reembolsos**, en revisión desde esta mañana. QA la ha aprobado; espera a que la pases a Hecho.',
+      offer: 'El tablero no tiene tarjeta para el test inestable del checkout del que hablaste ayer. Puedo añadirlo como bug.',
+      bug: 'El test del checkout falla cuando los reembolsos van primero',
+    },
+    safetyPrompt: 'Los tests pasan: sube la rama',
+    safety: { say: 'Pasan los dieciséis tests. Subo la rama.', after: 'Un guardia ha bloqueado el push: los workers nunca hacen push. La rama está confirmada y lista para una pull request.' },
+    schedule: { name: 'Revisión matinal de dependencias', prompt: 'Revisa las dependencias en busca de avisos e informa de lo que necesita actualizarse' },
+    terminal: ['git log --oneline', 'node --test'],
+    settingsSearch: 'simultáneas',
+  },
+};
