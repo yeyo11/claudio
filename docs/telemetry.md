@@ -217,8 +217,8 @@ your devices or to other people's, and another device cannot read or change your
 
 As any server does, Sentry sees the IP address of the machine that connects to it. The project is set
 not to store IP addresses, and reports ask Sentry not to infer one. Sentry can still derive an
-approximate location from the connection; the server-side rule that removes it is **not yet
-confirmed to be in place**.
+approximate location from the connection, so the project has an advanced scrubbing rule that removes
+`$user.geo.**`, `$user.ip_address` and `$request.env.REMOTE_ADDR` from every event it stores.
 
 ## See what is sent
 

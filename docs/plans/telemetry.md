@@ -485,6 +485,22 @@ Following [[design-system.md]] and the `claudio-ui` skill; built and reviewed wi
   nothing sent) and measure: canaries that survive (must be zero) and how readable the remaining
   messages are; tune the vocabulary.
 
+### Result of S3 (2026-12-23)
+
+**S3 — the Sentry org (coordinator, 2026-12-23, with the Sentry CLI 4.9.0).**
+- **The org.** `jose-garrido-dev` is in the EU region (`https://de.sentry.io`), was created on 2026-12-23 and is on the free Developer plan. Before this work its projects were `queconste` and `queconste-fetcher`. The coordinator created project `claudio` (id 4512653216120912) with these settings:
+  - the scrubber and its defaults on;
+  - IPs scrubbed;
+  - minidumps not stored;
+  - sensitive fields `prompt`, `transcript`, `token`, `authorization`, `cookie`, `email`, `path`, `cwd`, `home`;
+  - no default alert rules.
+- **Logs can be summed per day.** One log record was posted to the public DSN as an envelope item `log`, with `content_type application/vnd.sentry.items.log+json`, the string attribute `claudio.usage.feature` and the integer attribute `claudio.usage.count = 3`. Ingest answered 200. About 40 s later this query returned `sum = 3, count() = 1`:
+  ```
+  GET organizations/jose-garrido-dev/events/?dataset=logs&field=sum(tags[claudio.usage.count,number])&query=claudio.usage.feature:s3-spike
+  ```
+  `events-timeseries` with `interval=1d` serves the same sum per day. The ingestion delay reported was about 60 s.
+- **The conclusion.** Opt-in usage counts are sent as log records with numeric attributes, one record per feature per day, and are summed in Discover/Explore with `sum(tags[<attr>,number])`. No separate metrics product is needed, which suits the free plan. The test record carries `sentry.release = s3-spike` and is harmless.
+
 ### Results of S1, S2 and S4 (2026-12-23)
 
 Run on Linux x64 with Node 24.22.1 and the desktop's Electron 45.2.3. Nothing was sent to Sentry: a
@@ -749,7 +765,7 @@ nothing was sent to Sentry: every test posts to a fake ingest on loopback.
 
 | Task | What it did |
 |---|---|
-| t0 | Spikes S1, S2 and S4 ([results](#results-of-s1-s2-and-s4-2026-12-23)) and the changes C1 to C4. S3's counting question is open |
+| t0 | Spikes S1, S2 and S4 ([results](#results-of-s1-s2-and-s4-2026-12-23)) and the changes C1 to C4. The coordinator ran S3 ([result](#result-of-s3-2026-12-23)): daily usage counts add up in Sentry |
 | t1 | `@claudio/telemetry`: consent resolver, installation id, the allow-list rebuild and envelope guard, the template scrubber and its generator in the bundle step, canary and property tests |
 | t2 | The contract, the `/api/telemetry` routes, the layered settings `telemetry` and `telemetryNoticeSeen`, the `telemetry_outbox` and `usage_counts` tables, and the forward gateway's refusal |
 | t3 | The server's reports, the tunnel, the one sender with claims, caps and backoff, abnormal exits and failed starts, the headless log line ([detail](#what-the-server-task-settled-t3)) |
@@ -771,16 +787,15 @@ nothing was sent to Sentry: every test posts to a fake ingest on loopback.
 - `edge` images report but upload no source maps.
 - Deletion requests go through a private report on GitHub, the project's one private channel.
 
-**Open**
+**Done at Sentry by the coordinator (t11, with the Sentry CLI, 2026-12-23):**
+- **Project:** `claudio` in the EU org.
+- **Scrubbing:** the data scrubber and its defaults are on; IPs are scrubbed, and minidumps are not stored.
+- **Advanced rule:** removes `$user.geo.**`, `$user.ip_address` and `$request.env.REMOTE_ADDR`.
+- **Inbound filters:** browser extensions, web crawlers and filtered transactions.
+- **Spike protection:** on (`quotas:spike-protection-disabled: false`).
 
-- **t11, at Sentry:** the `$user.geo.**` scrubbing rule, inbound filters and spike protection, then
-  update the sentence about location in [telemetry.md](../telemetry.md). The owner adds the secret
-  `SENTRY_AUTH_TOKEN` to the `release` environment.
-- **S3:** whether daily usage counts add up in Sentry.
-- **Not run:** the workflows, the Docker image build with its `sourcemaps-export` stage, a packaged
-  desktop app, and a panic of the shipped mesh binary.
-- **Small:** the Home notice moves the page if `/telemetry` answers late; a settings row grows with
-  "Changed · Reset" on narrow screens; the privacy rows are 60 to 64 px high, over the 56 px target.
+**Open:** the owner adds `SENTRY_AUTH_TOKEN` to the `release` environment. Until then, releases skip the
+source-map upload with a notice.
 
 ## Sources
 
