@@ -32,6 +32,7 @@ It calls no model and no network. Its own test: `node --test e2e/fake-cli/claude
 | `CLAUDIO_FAKE_CLI_TRANSCRIPT` | none | `1` writes a transcript (see below); so does `"@transcript": true` in the scripts file, for a spec, which cannot set the server's environment |
 | `CLAUDIO_FAKE_CLI_NO_HOOKS` | none | `1` never runs the `PreToolUse` hook of `--settings`: a guard that is not there, which Claudio's liveness check must notice |
 | `CLAUDIO_FAKE_CLI_NO_ARM` | none | `1` never runs the `SessionStart` hook: a guard that cannot arm |
+| `CLAUDIO_FAKE_CLI_NO_DESCRIPTION` | none | `1` leaves `description` out of every `Bash` call (`run:`, `ask:`, a sidechain's `run:`), as a call the model writes without one: a page names the command itself, not the fake's `Run <command>` |
 | `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` | none | `1` with `--resume`: a turn starts by itself on `CLAUDE_CODE_RESUME_PROMPT` (else the CLI's default line), with nothing written to stdin, as the CLI continues a turn a restart cut. The fake keeps no record of cut turns, so it always continues one |
 
 ## Subcommands
@@ -47,6 +48,13 @@ It calls no model and no network. Its own test: `node --test e2e/fake-cli/claude
 | anything else without `-p` | exit 1, `fake claude: … is not part of the fake` on stderr |
 
 `get_usage` (a control request of a chat) answers the recorded refusal (a success with `rate_limits_available: false`, as the real CLI 2.1.302 does for a bad credential) when `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is `invalid`, or the token starts with `fake-expired`. A token starting with `fake-held` is `fake-limited` whose `get_usage` also reads its five hours spent (reset in 4 h), so a wait on it is not resumed by a probe. A token starting with `fake-credits` answers its five hours spent and its usage credits on (3.20 of 40.00 USD this month): the `overage` state, with no turn.
+
+**One account per config dir.** A file `fake-account.json` in `$CLAUDE_CONFIG_DIR` (`email`,
+`organization`, `subscriptionType`, `fiveHour`, `sevenDay`, `sevenDayScoped`, `fiveHourResetsInHours`,
+`sevenDayResetsInHours`, each optional) is the account of that dir: `auth status` (over
+`CLAUDIO_FAKE_CLI_AUTH`), the `account` of `initialize`, and the plan and percentages of `get_usage`
+answer it, so a recording with several accounts shows each as itself. A `fake-held` or
+`fake-credits` token still reads its five hours spent.
 
 ## A chat: `-p --input-format stream-json --output-format stream-json`
 

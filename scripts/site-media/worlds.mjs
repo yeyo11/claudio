@@ -14,7 +14,7 @@
 // while the server is down, then read by the core when it starts again. Nothing is signed for anyone.
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { phantom, VAULT_KEY } from '../../e2e/specs/mesh-shared.mjs';
 import { freePort } from '../../e2e/processes.mjs';
 import { appendOps, createProject, ensureShared, inviteToProject, joinProject, launcherOf } from '../../packages/core/test/fixtures/fake-mesh-shared.mjs';
@@ -30,15 +30,21 @@ import {
   releaseSandbox,
   repository,
   root,
+  nameTokenAccount,
   seedAccounts,
   seedChats,
+  shellQuote,
   seedSchedules,
   seedUsageHistory,
   transcript,
   until,
   uuid,
   wrapper,
+  writeFileCommand,
 } from './world.mjs';
+
+/** A title as the subject of a commit message: its first letter small, unless it starts an acronym */
+const subject = (title) => (/^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(title) ? title[0].toLowerCase() + title.slice(1) : title);
 
 export async function bootWorld(kind, locale) {
   return kind === 'devices' ? bootDevices(locale) : bootMain(locale);
@@ -183,24 +189,34 @@ async function bootMain(locale) {
   const lumenBare = join(store.dir, 'repos', 'lumen-web.git');
   remoteFor(lumen, w.env, lumenBare, lumenBare);
   const atlas = repository(join(w.dirs.workspace, 'atlas-docs'), w.env, ATLAS);
-  seedChats(w, { harbor, lumen, atlas });
+  seedChats(w, { harbor, lumen, atlas }, C);
   const changesChat = seedChangesChat(w, harbor, C);
 
   // ---------- what the fake CLI plays ----------
   w.script(C.chatPrompt, [`type: ${C.chat.look}`, 'read: src/routes/orders.js', `type: ${C.chat.plan}`, 'write: src/middleware/rate-limit.js export const LIMIT = 60;', `say: ${C.chat.wrote}`, 'ask: node --test test/rate-limit.test.js', `type: ${C.chat.done}`]);
-  w.script(C.phonePrompt, [`say: ${C.phone.plan}`, 'ask: node --test test/orders.test.js', `say: ${C.phone.done}`]);
+  // No permission prompt on the phone: a chat waiting for one reads as "Slow" in its header
+  w.script(C.phonePrompt, [`say: ${C.phone.plan}`, 'run: git status --short', 'run: node --test', `say: ${C.phone.done}`]);
+  w.script(C.phone.followUp, ['run: git tag v1.8.1', `say: ${C.phone.tagged}`]);
   // Workers and the flow's runs are guarded, and the fake CLI runs the guard's hook on `run:` steps
   // only: a Read or a Write there is a tool call the guard never saw, which Claudio's liveness check
   // takes for a guard that is not running, and stops the run. Their scripts use commands alone.
-  for (const [id, [, prompt, say]] of Object.entries(C.graph.tasks)) {
-    const file = { schema: 'src/schema/order.js', pagination: 'src/routes/page.js', filters: 'src/routes/filters.js', docs: 'docs/orders-v2.md' }[id];
-    const pause = { schema: 1, pagination: 4, filters: 5, docs: 1 }[id];
-    w.script(prompt, [`say: ${say}`, `run: mkdir -p ${dirname(file)} && echo "export const ${id} = true;" > ${file}`, `run: sleep ${pause}`, `run: git add -A && git commit -qm "feat: ${id}"`, `say: ${say}`]);
+  // Each task writes its file, checks it the way such a change is checked, and commits: the suite
+  // takes a few seconds (test/track.test.js runs on the real clock), so the stages overlap as work does
+  const TASK_WORK = {
+    schema: ['src/schema/order.js', "export const orderV2 = (o) => ({ id: o.id, amount: Math.round(o.total * 100), currency: o.currency ?? 'EUR' });", ['node --check src/schema/order.js']],
+    pagination: ['src/routes/page.js', 'export const page = (items, after, limit = 20) => items.slice(after ? items.findIndex((o) => o.id === after) + 1 : 0).slice(0, Math.min(limit, 100));', ['node --test']],
+    filters: ['src/routes/filters.js', 'export const matches = ({ status, since }) => (o) => (!status || o.status === status) && (!since || o.createdAt >= since);', ['node --test', 'git status --short']],
+    docs: ['docs/orders-v2.md', '# GET /orders (v2)\n\nGET /orders?cursor=&limit=&status=', ['git status --short']],
+  };
+  for (const [id, [name, prompt, say]] of Object.entries(C.graph.tasks)) {
+    const [file, content, checks] = TASK_WORK[id];
+    w.script(prompt, [`say: ${say}`, `run: ${writeFileCommand(file, content)}`, ...checks.map((c) => `run: ${c}`), `run: git add -A && git commit -qm ${shellQuote(`feat: ${subject(name)}`)}`]);
   }
   w.script(C.rotationPrompt, ['FAKE-LIMIT-ACCOUNT', `say: ${C.rotationReply}`]);
   w.script('it now runs on another account', [`say: ${C.rotationReply}`]);
-  w.script(C.waitPrompt, ['FAKE-LIMIT-ACCOUNT', 'say: The client is regenerated.']);
-  w.script(C.safetyPrompt, ['run: sleep 2', `say: ${C.safety.say}`, 'run: node --test', 'run: git push origin main', `say: ${C.safety.after}`]);
+  w.script(C.waitPrompt, ['FAKE-LIMIT-ACCOUNT', `say: ${C.waitReply}`]);
+  // Commands only: the chat is guarded, and a Read the guard's hook never saw stops it (as the workers above)
+  w.script(C.safetyPrompt, ['run: git status --short', 'run: git log --oneline -3', 'run: node --test', `say: ${C.safety.say}`, 'run: git push origin main', `say: ${C.safety.after}`]);
 
   await w.start();
   seedUsageHistory(w);
@@ -209,7 +225,7 @@ async function bootMain(locale) {
   for (const [name, path] of [['harbor-api', harbor], ['lumen-web', lumen], ['atlas-docs', atlas]]) {
     projects[name] = (await api.post('/projects/import', { path, name, template: 'software' })).id;
   }
-  await seedSchedules(w, harbor);
+  await seedSchedules(w, harbor, C);
   await api.post('/hosts/refresh').catch(() => null);
 
   // ---------- the team on harbor-api's board ----------
@@ -225,9 +241,9 @@ async function bootMain(locale) {
   w.script(`because ${moved.key} entered in_progress`, [
     `say: ${dev.read}`,
     'run: sed -n 1,4p src/webhooks/deliver.js',
-    'run: echo "export const backoff = (attempt) => 1000 * 2 ** attempt;" > src/webhooks/retry.js',
+    `run: ${writeFileCommand('src/webhooks/retry.js', 'export const backoff = (attempt) => 1000 * 2 ** attempt;')}`,
     'run: node --test',
-    'run: git add -A && git commit -qm "feat: retry webhook deliveries with backoff"',
+    `run: git add -A && git commit -qm ${shellQuote(`feat: ${subject(moved.title)}`)}`,
     `say: ${dev.wrote}`,
     `json: ${JSON.stringify({ summary: dev.summary, memoryProposals: [], documents: [] })}`,
   ]);
@@ -247,17 +263,18 @@ async function bootMain(locale) {
   const A = C.assistant;
   w.script(C.assistantPrompt, [
     `mcp: claudio get_board ${JSON.stringify({ projectId: board })}`,
-    `type: ${A.answer}`,
-    `type: ${A.offer}`,
+    // One streamed block of two paragraphs: two `type:` steps in a row drew the first one twice mid-stream
+    `type: ${A.answer}\\n\\n${A.offer}`,
     `ask: mcp__claudio__create_work_item ${JSON.stringify({ projectId: board, title: A.bug, type: 'bug', priority: 'high' })}`,
   ]);
-  const library = createLibrary(join(sandbox, 'harness-library'));
+  const library = createLibrary(join(sandbox, 'harness-library'), locale);
   await api.put('/harness-libraries', { libraries: [{ url: library, waitDays: 0 }] });
   await until(async () => (await api.get('/harnesses'))?.harnesses?.length > 0, 'the harness catalogue', 60_000);
   await api.put('/settings/guards', { mode: 'enforce', automated: true, rules: { 'no-verify': true, push: true, destructive: true, secrets: true } });
   const accountsSettings = await api.get('/accounts/settings').catch(() => null);
   if (accountsSettings) await api.put('/accounts/settings', { ...accountsSettings, rotateOnLimit: true });
   const ciBot = await api.post('/accounts/token', { kind: 'token', alias: 'ci-bot', secret: 'fake-limited-ci-bot' });
+  await nameTokenAccount(w, ciBot, 'ci-bot');
 
   // ---------- Maya, her teammates and the shared project ----------
   const maya = await createPersonOn(w, 'Maya', 'maya-desk');
@@ -360,12 +377,13 @@ async function bootDevices(locale) {
   remoteFor(deskRepo, desk.env, bare, bare);
   git(gpu.dirs.workspace, gpu.env, 'clone', '-q', bare, join(gpu.dirs.workspace, 'lumen-web'));
   const gpuRepo = join(gpu.dirs.workspace, 'lumen-web');
-  transcript(gpu, gpuRepo, { prompt: 'Batch-convert the catalogue images to AVIF', startedMinutesAgo: 140, steps: [{ bash: 'node scripts/avif.js images/', output: '412 images converted' }, { say: '412 images are AVIF now, 38 % smaller.' }] });
-  transcript(gpu, gpuRepo, { prompt: 'Benchmark the thumbnail renderer', startedMinutesAgo: 60 * 20, steps: [{ say: 'The renderer does 140 thumbnails a second on the GPU.' }] });
-  transcript(desk, deskRepo, { prompt: 'Tidy the storefront README', startedMinutesAgo: 75, steps: [{ say: 'The README now opens with how to run the storefront.' }] });
+  for (const chat of C.devices.gpuChats) transcript(gpu, gpuRepo, { prompt: chat.prompt, startedMinutesAgo: chat.minutes, steps: chat.steps });
+  const { deskChat } = C.devices;
+  transcript(desk, deskRepo, { prompt: deskChat.prompt, startedMinutesAgo: deskChat.minutes, steps: deskChat.steps });
   const [placedName, placedPrompt] = C.devices.placed;
-  gpu.script(C.devices.chatPrompt, ['say: I will profile the resizer on a batch of 200 images.', 'run: sleep 600']);
-  gpu.script(placedPrompt, ['say: Rendering the thumbnails on this machine.', 'run: ls', 'run: sleep 6', 'run: echo "412 thumbnails" > thumbnails.txt', 'run: git add -A && git commit -qm "feat: spring catalogue thumbnails"', 'say: 412 thumbnails rendered.']);
+  // A profiler that samples until the world stops: the chat is at work whenever gpu-box is opened
+  gpu.script(C.devices.chatPrompt, [`say: ${C.devices.profiling}`, 'run: node scripts/profile-resize.mjs --seconds 600']);
+  gpu.script(placedPrompt, [`say: ${C.devices.rendering}`, 'run: node scripts/thumbnails.mjs', `run: git add -A && git commit -qm ${shellQuote(C.devices.commit)}`, `say: ${C.devices.rendered}`]);
   await desk.start();
   await gpu.start();
   for (const w of [desk, gpu]) {

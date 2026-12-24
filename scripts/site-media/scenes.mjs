@@ -3,6 +3,7 @@
 // scene films only the app's own pages, driven the way a person would or through its REST API;
 // nothing is drawn into a page.
 import { setTimeout as sleep } from 'node:timers/promises';
+import { nameTokenAccount } from './world.mjs';
 
 const js = (value) => JSON.stringify(value);
 
@@ -140,6 +141,7 @@ async function accounts({ page, take, world }) {
   await take.watch(2200);
   // Every other account off, and one at its limit: the work waits for the reset
   const held = await api.post('/accounts/token', { kind: 'token', alias: 'nightly', secret: 'fake-held-nightly' });
+  await nameTokenAccount(world.w, held, 'nightly', { reread: false });
   const all = await api.get('/accounts');
   const list = Array.isArray(all) ? all : (all.accounts ?? []);
   const others = list.filter((a) => a.id !== held.id && a.enabled !== false);
@@ -369,15 +371,21 @@ async function terminal({ page, take, world }) {
   }
 }
 
-/** The chat on a phone, a permission prompt answered with a thumb. */
+/**
+ * A chat followed on a phone while it runs the suite, then a message written with a thumb. No
+ * permission prompt: a chat waiting for one says "Slow" in its header, which is not what it is.
+ */
 async function phone({ page, take, world }) {
   const C = world.copy;
   const chat = await world.api.post('/chats', { prompt: C.phonePrompt, cwd: world.harbor, permissionPrompts: 'host', permissionMode: 'acceptEdits' });
   await open(page, `/chats/${chat.id}`, 'main .composer');
-  await take.until(() => has(page, '.permission .permission-actions .btn-primary'), 'the permission prompt', 40_000);
-  await take.watch(2200);
-  await tap(page, '.permission .permission-actions .btn-primary', 0);
-  await take.until(() => bodyHas(page, C.phone.done.slice(-25)), 'the answer after the permission', 30_000);
+  await take.until(() => bodyHas(page, C.phone.done.slice(-25)), 'the answer after the suite', 40_000);
+  await take.watch(1400);
+  await page.focus('[data-composer-input]');
+  await typeWords(page, take, C.phone.followUp);
+  await take.watch(400);
+  await tap(page, '.composer-send', 0);
+  await take.until(() => bodyHas(page, C.phone.tagged.slice(-20)), 'the tag', 30_000);
   await take.watch(2000);
 }
 

@@ -122,7 +122,7 @@ export function wrapper(sandbox, { name = 'main', port, extra = {} }) {
   const dirs = { home, config: join(home, 'claude'), workspace: join(sandbox, 'work'), data: join(home, 'data'), bin: join(home, 'bin') };
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
   const gitConfig = join(sandbox, 'gitconfig');
-  if (!existsSync(gitConfig)) writeFileSync(gitConfig, '[user]\n\tname = Maya Lind\n\temail = maya@northwind.dev\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n');
+  if (!existsSync(gitConfig)) writeFileSync(gitConfig, '[user]\n\tname = Maya Lind\n\temail = maya@example.com\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n');
   const scriptsFile = join(home, 'fake-cli-scripts.json');
   // The fake CLI by a link in the sandbox: Settings shows the path of the CLI it runs, and the
   // checkout's path would put this machine's home directory in frame
@@ -146,7 +146,10 @@ export function wrapper(sandbox, { name = 'main', port, extra = {} }) {
     CLAUDIO_FAKE_CLI_LOG: join(home, 'fake-cli.jsonl'),
     CLAUDIO_FAKE_CLI_TURN_COST_USD: '0.18',
     CLAUDIO_FAKE_CLI_VERSION: '2.1.0',
-    CLAUDIO_FAKE_CLI_AUTH: JSON.stringify({ authMethod: 'claude.ai', email: 'maya@northwind.dev', orgName: 'Northwind Labs', subscriptionType: 'team' }),
+    // Who each account is comes from its own fake-account.json (seedAccounts); this says only how it signed in
+    CLAUDIO_FAKE_CLI_AUTH: JSON.stringify({ authMethod: 'claude.ai' }),
+    // A Bash call names its command, as one the model wrote without a description: never the fake's "Run <command>"
+    CLAUDIO_FAKE_CLI_NO_DESCRIPTION: '1',
     GIT_CONFIG_GLOBAL: gitConfig,
     GIT_CONFIG_NOSYSTEM: '1',
     TZ: 'UTC',
@@ -214,6 +217,7 @@ export function repository(dir, env, files) {
   return dir;
 }
 
+
 export const HARBOR = {
   'package.json': `${JSON.stringify({ name: 'harbor-api', version: '1.8.0', type: 'module', scripts: { test: 'node --test' } }, null, 2)}\n`,
   'README.md': '# harbor-api\n\nOrders and shipments for the Harbor storefront.\n',
@@ -221,23 +225,55 @@ export const HARBOR = {
   'src/routes/orders.js':
     "const ORDERS = [{ id: 'ord_1', total: 42 }, { id: 'ord_2', total: 17 }];\n\nexport function list() {\n  return ORDERS;\n}\n\nexport function orders(req, res) {\n  res.setHeader('content-type', 'application/json');\n  res.end(JSON.stringify(list()));\n}\n",
   'test/orders.test.js': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { list } from '../src/routes/orders.js';\n\ntest('lists the orders', () => {\n  assert.equal(list().length, 2);\n});\n",
+  'src/shipments/track.js':
+    "import { setTimeout as wait } from 'node:timers/promises';\n\n/** Asks the carrier every `every` ms until the parcel is delivered, or `tries` run out. */\nexport async function track(status, { every = 1200, tries = 10 } = {}) {\n  for (let asked = 1; asked <= tries; asked++) {\n    if ((await status()) === 'delivered') return asked;\n    await wait(every);\n  }\n  return 0;\n}\n",
+  // On the real clock, as a polling test often is: the suite takes a few seconds, which is what a
+  // clip of an agent running it shows, with no `sleep` standing in for work
+  'test/track.test.js':
+    "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { track } from '../src/shipments/track.js';\n\ntest('a parcel in transit is asked about again until it is delivered', async () => {\n  const answers = ['in_transit', 'in_transit', 'delivered'];\n  const started = Date.now();\n  assert.equal(await track(async () => answers.shift()), 3);\n  assert.ok(Date.now() - started >= 2400);\n});\n",
 };
 export const LUMEN = {
-  'package.json': `${JSON.stringify({ name: 'lumen-web', version: '0.9.2', private: true }, null, 2)}\n`,
+  'package.json': `${JSON.stringify({ name: 'lumen-web', version: '0.9.2', private: true, type: 'module' }, null, 2)}\n`,
   'README.md': '# lumen-web\n\nThe Harbor storefront.\n',
   'src/theme.css': ':root {\n  --accent: #e8743b;\n}\n',
+  // What the devices clip runs on gpu-box: a renderer that takes a few seconds for the catalogue,
+  // and a profiler that samples until it is stopped
+  'scripts/thumbnails.mjs':
+    "import { writeFileSync } from 'node:fs';\nimport { setTimeout as wait } from 'node:timers/promises';\n\nconst images = 412;\nconst batch = 80;\nfor (let done = 0; done < images; done += batch) {\n  await wait(900);\n  console.log(`${Math.min(done + batch, images)} of ${images}`);\n}\nwriteFileSync('thumbnails.txt', `${images} thumbnails\\n`);\n",
+  'scripts/profile-resize.mjs':
+    "import { setTimeout as wait } from 'node:timers/promises';\n\nconst seconds = Number(process.argv[process.argv.indexOf('--seconds') + 1]) || 60;\nconst end = Date.now() + seconds * 1000;\nfor (let sampled = 0; Date.now() < end; sampled += 40) {\n  await wait(5000);\n  console.log(`${sampled + 40} images sampled`);\n}\n",
 };
-export const ATLAS = { 'README.md': '# atlas-docs\n\nGuides and the API reference.\n', 'guides/getting-started.md': '# Getting started\n' };
+export const ATLAS = {
+  'package.json': `${JSON.stringify({ name: 'atlas-docs', version: '0.4.0', private: true, type: 'module', scripts: { test: 'node --test' } }, null, 2)}\n`,
+  'README.md': '# atlas-docs\n\nGuides and the API reference.\n',
+  'guides/getting-started.md': '# Getting started\n',
+  'test/guides.test.js':
+    "import assert from 'node:assert/strict';\nimport { readdirSync, readFileSync } from 'node:fs';\nimport { test } from 'node:test';\n\ntest('every guide opens with a title', () => {\n  for (const file of readdirSync('guides')) assert.match(readFileSync(`guides/${file}`, 'utf8'), /^# /);\n});\n",
+};
 
 /**
- * The three accounts in frame, as one team's logins. `now` is where the five-hour window stands,
- * `week` the seven-day one: one account near its limit, two with room.
+ * The accounts in frame, as one team's: Maya's own login, the team's shared one, her personal Pro
+ * plan, and two tokens (the CI's and the nightly jobs'). `now` is where the five-hour window stands,
+ * `week` the seven-day one, `scoped` the weekly limit of one model: each account reads differently.
+ * Every address is on example.com.
  */
 export const ACCOUNTS = [
-  { id: 'default', alias: null, email: 'maya@northwind.dev', organization: 'Northwind Labs', plan: 'team', now: 82, resetsInHours: 1.3, perHour: 22, week: 46 },
-  { id: 'acc-demo-ops', alias: 'ops', email: 'ops@northwind.dev', organization: 'Northwind Labs', plan: 'team', now: 12, resetsInHours: 3.6, perHour: 8, week: 27 },
-  { id: 'acc-demo-side', alias: null, email: 'maya.side@fastmail.dev', organization: null, plan: 'pro', now: 3, resetsInHours: 4.8, perHour: 3, week: 64 },
+  { id: 'default', alias: null, email: 'maya@example.com', organization: 'Northwind Labs', plan: 'team', now: 82, resetsInHours: 1.3, perHour: 22, week: 46, weekResetsInHours: 76, scoped: 31 },
+  { id: 'acc-3f9a1c2e', alias: 'ops', email: 'ops@example.com', organization: 'Northwind Labs', plan: 'team', now: 12, resetsInHours: 3.6, perHour: 8, week: 27, weekResetsInHours: 120, scoped: 6 },
+  { id: 'acc-7b04d5e1', alias: null, email: 'maya.lind@example.com', organization: null, plan: 'pro', now: 3, resetsInHours: 4.8, perHour: 3, week: 64, weekResetsInHours: 30, scoped: 52 },
 ];
+/** The token accounts, by alias: who the fake CLI says each is once it is added (profileAccount) */
+export const TOKEN_ACCOUNTS = {
+  'ci-bot': { email: 'ci@example.com', organization: 'Northwind Labs', plan: 'max', now: 91, resetsInHours: 2.2, week: 58, weekResetsInHours: 50, scoped: 23 },
+  nightly: { email: 'nightly@example.com', organization: 'Northwind Labs', plan: 'max', now: 100, resetsInHours: 4, week: 71, weekResetsInHours: 90, scoped: 40 },
+};
+
+/** The file the fake CLI reads its account from in a config dir (e2e/fake-cli/README.md, "One account per config dir") */
+export function profileAccount(dir, a) {
+  mkdirSync(dir, { recursive: true });
+  const profile = { email: a.email, organization: a.organization, subscriptionType: a.plan, fiveHour: a.now, fiveHourResetsInHours: a.resetsInHours, sevenDay: a.week, sevenDayResetsInHours: a.weekResetsInHours, sevenDayScoped: a.scoped };
+  writeFileSync(join(dir, 'fake-account.json'), `${JSON.stringify(profile, null, 2)}\n`);
+}
 
 /**
  * accounts.json and each account's usage where the CLI caches it, BEFORE the server starts: it reads
@@ -254,11 +290,27 @@ export function seedAccounts(w, { tokenAccounts = [] } = {}) {
   writeFileSync(join(w.dirs.data, 'accounts.json'), `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 });
   for (const account of ACCOUNTS) {
     const dir = account.id === 'default' ? w.dirs.config : join(w.dirs.data, 'accounts', account.id);
-    mkdirSync(dir, { recursive: true });
+    profileAccount(dir, account);
     const window = (pct, hours) => ({ utilization: pct, resets_at: new Date(Date.now() + hours * 3_600_000).toISOString() });
-    const cache = { cachedUsageUtilization: { fetchedAtMs: Date.now(), utilization: { five_hour: window(account.now, account.resetsInHours), seven_day: window(account.week, 76) } } };
+    const cache = { cachedUsageUtilization: { fetchedAtMs: Date.now(), utilization: { five_hour: window(account.now, account.resetsInHours), seven_day: window(account.week, account.weekResetsInHours) } } };
     writeFileSync(join(dir, '.claude.json'), JSON.stringify({ ...cache, oauthAccount: { emailAddress: account.email, organizationName: account.organization } }));
   }
+}
+
+/**
+ * A token account added through the API, given its invented identity: the fake CLI reads it from
+ * the account's dir. With `reread`, the server is asked to read the account again, so its card shows
+ * it and not what a first check read before the file was there. Without, the account keeps no
+ * reading until it runs: one meant to hit its limit mid-turn would otherwise be passed over at the
+ * start, its five hours already read as spent.
+ */
+export async function nameTokenAccount(w, account, alias, { reread = true } = {}) {
+  const profile = TOKEN_ACCOUNTS[alias];
+  if (!profile) throw new Error(`no invented identity for the token account "${alias}"`);
+  profileAccount(join(w.dirs.data, 'accounts', account.id), profile);
+  if (!reread) return;
+  await w.api.post(`/accounts/${account.id}/refresh`).catch(() => null);
+  await w.api.get(`/accounts/${account.id}/models?refresh=1`).catch(() => null);
 }
 
 /** A day of five-hour readings per account: each window climbs and drops back at its reset. */
@@ -317,66 +369,25 @@ export function transcript(w, cwd, { prompt, startedMinutesAgo, model = 'claude-
   return id;
 }
 
-export function seedChats(w, { harbor, lumen, atlas }) {
-  transcript(w, harbor, {
-    prompt: 'Why does the checkout test flake on CI but never locally?',
-    startedMinutesAgo: 95,
-    steps: [
-      { say: 'I will run the suite a few times with a fixed seed to see whether the order matters.' },
-      { bash: 'for i in 1 2 3; do node --test --test-shuffle; done', output: '# pass 14\n# fail 0\n# pass 13\n# fail 1\n# pass 14\n# fail 0' },
-      { say: 'It fails when `refunds.test.js` runs first: it leaves the clock mocked. Restoring it in an `after` hook fixes the flake.' },
-    ],
-  });
-  transcript(w, harbor, {
-    prompt: 'Add cursor pagination to GET /orders',
-    startedMinutesAgo: 60 * 5,
-    model: 'claude-opus-5',
-    steps: [
-      { say: 'Reading how the orders route builds its response.' },
-      { bash: 'sed -n 1,40p src/routes/orders.js', output: "const ORDERS = [{ id: 'ord_1', total: 42 }, …]" },
-      { say: 'Added `?cursor=` and `?limit=` with a 100 cap, and two tests for the edges.' },
-    ],
-  });
-  transcript(w, harbor, {
-    prompt: 'Draft the release notes for 1.8.0 from the merged pull requests',
-    startedMinutesAgo: 60 * 26,
-    steps: [
-      { bash: 'git log --oneline v1.7.0..HEAD', output: 'a41c2d9 feat: webhook retries\n19be07a fix: totals round half to even\n…' },
-      { say: 'Drafted `CHANGELOG.md` for 1.8.0: two features, three fixes, no breaking change.' },
-    ],
-  });
-  transcript(w, lumen, {
-    prompt: 'Move the theme colours into CSS variables and add a dark theme',
-    startedMinutesAgo: 60 * 3,
-    steps: [
-      { bash: 'grep -rn "#e8743b" src | wc -l', output: '23' },
-      { say: 'Replaced 23 literal colours with variables; the dark theme overrides eleven of them.' },
-    ],
-  });
-  transcript(w, lumen, {
-    prompt: 'Upgrade the router to v7 and fix the type errors',
-    startedMinutesAgo: 60 * 30,
-    steps: [{ bash: 'npx tsc --noEmit | tail -3', output: 'Found 0 errors.' }, { say: 'Upgraded; four loaders needed the new `params` type.' }],
-  });
-  transcript(w, atlas, {
-    prompt: 'Write a getting-started guide for the orders API',
-    startedMinutesAgo: 60 * 50,
-    steps: [{ say: 'Wrote `guides/orders.md` with an example request for each endpoint.' }],
-  });
+/** The finished chats of the last weeks, in the language of the recording (copy.mjs, `history`). */
+export function seedChats(w, repos, C) {
+  const cwdOf = (repo) => {
+    const cwd = repos[repo];
+    if (!cwd) throw new Error(`no repository "${repo}" in this world`);
+    return cwd;
+  };
+  for (const chat of C.history.recent) {
+    transcript(w, cwdOf(chat.repo), { prompt: chat.prompt, startedMinutesAgo: chat.minutes, steps: chat.steps, ...(chat.model ? { model: chat.model } : {}) });
+  }
   // Older work, so the usage page has weeks to draw: a chat every day or two, on each project
-  const older = [
-    [harbor, 'Retry the webhook deliveries with backoff', 'claude-sonnet-5'],
-    [lumen, 'Lazy-load the product gallery', 'claude-sonnet-5'],
-    [harbor, 'Round totals half to even', 'claude-opus-5'],
-    [atlas, 'Document the refunds endpoint', 'claude-haiku-5'],
-    [lumen, 'Fix the focus ring on the cart button', 'claude-sonnet-5'],
-    [harbor, 'Split the shipments module', 'claude-opus-5'],
-  ];
+  const older = C.history.older;
+  const [done, green] = C.history.olderSteps;
   for (let day = 2; day <= 26; day += 2) {
-    const [cwd, prompt, model] = older[day % older.length];
-    transcript(w, cwd, { prompt, startedMinutesAgo: day * 24 * 60 + (day % 5) * 37, model, outputTokens: 900 + (day % 7) * 260, steps: [{ say: 'Done, with a test for it.' }, { bash: 'node --test', output: '# pass 16\n# fail 0' }, { say: 'All green.' }] });
+    const [repo, prompt, model] = older[day % older.length];
+    transcript(w, cwdOf(repo), { prompt, startedMinutesAgo: day * 24 * 60 + (day % 5) * 37, model, outputTokens: 900 + (day % 7) * 260, steps: [{ say: done }, { bash: 'node --test', output: '# pass 16\n# fail 0' }, { say: green }] });
   }
 }
+
 
 /** The cron slot `back` periods before now, at `hour`:00 UTC: a history that agrees with the expression beside it. */
 function slotBefore(hour, back, periodDays = 1) {
@@ -387,31 +398,35 @@ function slotBefore(hour, back, periodDays = 1) {
   return slot;
 }
 
-export async function seedSchedules(w, harbor) {
+
+export async function seedSchedules(w, harbor, C) {
   const { api } = w;
+  const [auditName, auditPrompt] = C.schedules.audit;
+  const [notesName, notesObjective, notesTask, notesPrompt] = C.schedules.notes;
+  const [sweepName, sweepPrompt] = C.schedules.sweep;
   const audit = await api.post('/schedules', {
-    name: 'Nightly dependency audit',
+    name: auditName,
     cron: '0 3 * * *',
     timezone: 'UTC',
     overlap: 'skip',
-    target: { kind: 'chat', chat: { prompt: 'Audit the dependencies for advisories and open a pull request for the safe upgrades', cwd: harbor, permissionMode: 'acceptEdits', permissionPrompts: 'none' } },
+    target: { kind: 'chat', chat: { prompt: auditPrompt, cwd: harbor, permissionMode: 'acceptEdits', permissionPrompts: 'none' } },
   });
   const notes = await api.post('/schedules', {
-    name: 'Weekly release notes',
+    name: notesName,
     cron: '0 9 * * 1',
     timezone: 'UTC',
     overlap: 'queue',
     target: {
       kind: 'orchestration',
-      spec: { name: 'release-notes', objective: "Draft the week's release notes", cwd: harbor, worktree: false, permissionPrompts: 'none', tasks: [{ id: 'notes', name: 'Release notes', prompt: 'Draft the release notes from the merged pull requests' }] },
+      spec: { name: 'release-notes', objective: notesObjective, cwd: harbor, worktree: false, permissionPrompts: 'none', tasks: [{ id: 'notes', name: notesTask, prompt: notesPrompt }] },
     },
   });
   await api.post('/schedules', {
-    name: 'Flaky test sweep',
+    name: sweepName,
     cron: '30 */6 * * *',
     timezone: 'UTC',
     enabled: false,
-    target: { kind: 'chat', chat: { prompt: 'Run the suite five times shuffled and report any test that fails only sometimes', cwd: harbor, permissionPrompts: 'none' } },
+    target: { kind: 'chat', chat: { prompt: sweepPrompt, cwd: harbor, permissionPrompts: 'none' } },
   });
   const db = new DatabaseSync(join(w.dirs.data, 'wrapper.db'));
   db.exec('PRAGMA busy_timeout = 5000');
@@ -419,7 +434,8 @@ export async function seedSchedules(w, harbor) {
   const run = (scheduleId, slot, status, error = null) => insert.run(uuid(), scheduleId, new Date(slot.getTime() + 1000).toISOString(), slot.toISOString(), status, null, null, error);
   run(audit.id, slotBefore(3, 3), 'started');
   run(audit.id, slotBefore(3, 2), 'started');
-  run(audit.id, slotBefore(3, 1), 'overlapped', 'the run of the slot before was still working');
+  // No error text: the app words an overlapped run itself, in the page's language
+  run(audit.id, slotBefore(3, 1), 'overlapped');
   run(audit.id, slotBefore(3, 0), 'started');
   const monday = slotBefore(9, 0);
   while (monday.getUTCDay() !== 1) monday.setUTCDate(monday.getUTCDate() - 1);
