@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.26.0](https://github.com/yeyo11/claudio/compare/v0.25.1...v0.26.0) (2026-12-24)
+
+
+### Features
+
+* **site:** Claudio's public website ([#352](https://github.com/yeyo11/claudio/issues/352)) ([b115d1d](https://github.com/yeyo11/claudio/commit/b115d1d45afa48c4f0cdc42ae168a4f22a8a9246))
+* **site:** the API section plays a recording of a real call ([#358](https://github.com/yeyo11/claudio/issues/358)) ([0830820](https://github.com/yeyo11/claudio/commit/0830820fe4dbeacf5654a83fc284fcd0423d3fb0))
+
+
+### Bug fixes
+
+* **site:** leftovers of the first graph: the devices row, the unused stubs, the posters of the fixed screen ([#360](https://github.com/yeyo11/claudio/issues/360)) ([993c484](https://github.com/yeyo11/claudio/commit/993c484b7da54848df89995cb62c401d8681d40e))
+* **site:** the 3D scene stops in a hidden tab ([#356](https://github.com/yeyo11/claudio/issues/356)) ([fa36861](https://github.com/yeyo11/claudio/commit/fa3686158d3cabcab16cedc68821732649d1a82c))
+
+
+### Performance
+
+* **site:** ask for the hero poster at once where the 3D scene does not run ([#359](https://github.com/yeyo11/claudio/issues/359)) ([2a02ee9](https://github.com/yeyo11/claudio/commit/2a02ee9a018ca9e30ad12dc3ea466fd6d30763cd))
+
 ## [0.25.1](https://github.com/yeyo11/claudio/compare/v0.25.0...v0.25.1) (2026-12-24)
 
 
