@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-24T00:20:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - plan
     - study
@@ -626,7 +626,7 @@ three digits. A template needs two literal words, so no single common word becom
 | t4 | Web: `@sentry/react` from `GET /telemetry`, root `ErrorBoundary` and `WidgetBoundary`, route-named navigation spans, usage counter calls | t2 | sonnet |
 | t5 | Desktop shell and daemon: `@sentry/core`, process-gone and failed-start reports, spool through the server | t3 | sonnet |
 | t6 | MCP server through the tunnel | t3 | haiku |
-| t7 | Mesh daemon panic hook (Rust) and the supervisor's report | t3 | sonnet |
+| t7 | Mesh daemon panic hook (Rust) and the supervisor's report. **Built** | t3 | sonnet |
 | t8 | Release wiring: DSN variables and `define`, inject, upload and delete maps in `desktop.yml`, `image.yml` and `server-bundle.yml`, release new and finalize in `release.yml`, the bundle smoke's fake-ingest check | t3, t4 | sonnet |
 | t9 | UI: first-run step, Home notice, Settings section, *What we send* detail, i18n `en`/`es`, `/ui-review` | t2, t4 | sonnet |
 | t10 | `docs/telemetry.md` (privacy notice and example events), `docs/deploy.md` variables, README line, and the decision record of the chosen defaults | t3, t9 | sonnet |
@@ -653,6 +653,15 @@ three digits. A template needs two literal words, so no single common word becom
   Whether Sentry adds them up per day is S3's question and is not verified.
 - **Location.** `infer_ip: 'never'` keeps the address out of the event, but Sentry may still derive
   `user.geo` from the connection, so the `$user.geo.**` rule of t11 is needed and not only a last net.
+
+### What the mesh task settled (t7)
+
+- **The line** names the file from its crate (`claudio-mesh/src/daemon.rs`, `iroh-1.7.0/src/endpoint.rs`,
+  `core/src/option.rs`), or `<external>` for any other, and keeps the message on one line of 300 characters.
+- **The report** is `mesh.daemon-panic`, only when an abort (or exit code 101) ended the daemon. Its one
+  stack frame is `app:///crates/<crate>/src/…rs`, so Sentry groups panics by their file; the standard
+  library's and unnamed files are `<external>`. The message passes the scrubber as any other: a few of
+  Rust's own panic messages are known to it, the rest keeps punctuation and hides the words.
 
 ## Open questions for the owner
 

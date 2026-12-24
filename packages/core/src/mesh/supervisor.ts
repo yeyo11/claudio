@@ -62,10 +62,32 @@ export interface MeshDeath {
   unresponsive: boolean;
   /** The last lines it wrote to stderr */
   output: readonly string[];
+  /** Where and why it panicked, when that is what ended it */
+  panic?: MeshPanic;
+}
+
+/** The daemon's panic hook (crates/claudio-mesh/src/panic_line.rs) */
+export interface MeshPanic {
+  /** `<crate>/<path>`, or `<external>` for a file the daemon would not name */
+  file: string;
+  line: number;
+  message: string;
 }
 
 /** Enough for a panic and its backtrace's first frames */
 const OUTPUT_LINES = 20;
+
+const PANIC_LINE = /^claudio-mesh panic at (\S+):(\d+): (.*)$/;
+
+/**
+ * The panic that ended the daemon. Only an abort (the shipped build) or Rust's exit code for a panic
+ * counts: a debug build outlives a panicking task, and its line must not explain a later death.
+ */
+function panicOf(code: number | null, signal: string | null, output: readonly string[]): MeshPanic | undefined {
+  if (signal !== 'SIGABRT' && code !== 101) return undefined;
+  const found = output.map((line) => PANIC_LINE.exec(line)).findLast((match) => match !== null);
+  return found ? { file: found[1] ?? '', line: Number(found[2]), message: found[3] ?? '' } : undefined;
+}
 
 export interface MeshSupervisorListener {
   /** A daemon is up and its event stream subscribed; again after every restart or reconnection */
@@ -376,7 +398,12 @@ export class MeshSupervisor {
       const killedFor = this.child === child ? this.killedFor : null;
       const unasked = this.child === child && this.running;
       this.childGone(child, killedFor ?? `the mesh daemon exited (${signal ?? String(code)})`, release);
-      if (unasked) child.once('close', () => this.opts.listener?.died?.({ code, signal, unresponsive: killedFor !== null, output: [...output, tail.trim()].filter((line) => line !== '') }));
+      if (unasked)
+        child.once('close', () => {
+          const lines = [...output, tail.trim()].filter((line) => line !== '');
+          const panic = panicOf(code, signal, lines);
+          this.opts.listener?.died?.({ code, signal, unresponsive: killedFor !== null, output: lines, ...(panic ? { panic } : {}) });
+        });
     });
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
