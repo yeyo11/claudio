@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-24T12:00:00Z
-updated_at: 2026-12-24T23:30:00Z
+updated_at: 2026-12-25T00:30:00Z
 tags:
     - site
     - landing
@@ -292,7 +292,9 @@ file. When `out/` is missing or older than its sources, a test run builds it fir
 - **The scene and a machine without a GPU.** A script in the page's head (`HERO_SCRIPT`,
   `src/Document.tsx`) sets `data-hero="scene"` before the first paint when WebGL2 runs on a real GPU,
   the device has 4 GB or more and Save-Data is off. Without it the hero is flat and shows its poster,
-  beside the copy on a wide window. That is what Lighthouse measures, and why the layout does not
+  beside the copy on a wide window, and the same script asks for that poster at once (a preload, in
+  the reader's theme), because it is the largest thing on that screen. The script runs on the home
+  only: no other page creates a WebGL context to ask. That is what Lighthouse measures, and why the layout does not
   shift after hydration.
 
 ## Rules the site keeps

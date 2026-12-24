@@ -229,3 +229,17 @@ test('a stacked label is hidden by opacity, and a hidden install panel cannot be
     assert.equal(open.length, 1, `${locale}: ${open.length} install panels can be clicked, one is shown`);
   }
 });
+
+test('the head script asks for the hero poster where the scene does not run, on the home only', () => {
+  for (const locale of LOCALES) {
+    const html = readOut(locale === 'en' ? 'index.html' : `${locale}/index.html`);
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '').find((x) => x.includes("dataset.hero='scene'"));
+    assert.ok(script, `${locale}: the home has no script that decides the scene`);
+    // the path test comes before the WebGL probe: an inner page creates no context
+    assert.ok(script.indexOf('location.pathname') < script.indexOf('getContext'), `${locale}: the probe runs before the page is known to be the home`);
+    assert.match(script, /rel='preload'/);
+    assert.match(script, /\/media\/hero-poster-/);
+    assert.match(script, /fetchPriority='high'/);
+    for (const theme of ['dark', 'light']) assert.ok(html.includes(`/media/hero-poster-${theme}.webp`), `${locale}: no ${theme} poster in the page`);
+  }
+});
