@@ -47,7 +47,7 @@ export const en = {
       },
       {
         title: 'Your devices as one',
-        text: 'Link your computers and your phone with a six-digit code. Open one from another, and let an orchestration place its tasks on the others.',
+        text: 'Link your computers with a six-digit code, and open Claudio on your phone as a web app. Open one device from another, and let an orchestration place its tasks on the others.',
       },
       {
         title: 'Harnesses',

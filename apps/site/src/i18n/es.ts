@@ -49,7 +49,7 @@ export const es: Dictionary = {
       },
       {
         title: 'Tus dispositivos como uno solo',
-        text: 'Vincula tus ordenadores y tu móvil con un código de seis cifras. Abre uno desde otro y deja que una orquestación coloque sus tareas en los demás.',
+        text: 'Vincula tus ordenadores con un código de seis cifras y abre Claudio en el móvil como aplicación web. Abre un dispositivo desde otro y deja que una orquestación coloque sus tareas en los demás.',
       },
       {
         title: 'Arneses',
