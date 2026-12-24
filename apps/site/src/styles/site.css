@@ -355,6 +355,12 @@ pre {
     visibility var(--dur-slow);
 }
 
+/* Out of reach at once, not when its fade ends: nothing invisible takes a click */
+.hero[data-away] .hero-copy,
+.hero[data-away] .hero-copy * {
+  pointer-events: none;
+}
+
 .hero[data-away] .hero-copy {
   opacity: 0;
   visibility: hidden;

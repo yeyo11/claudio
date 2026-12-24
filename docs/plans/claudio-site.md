@@ -262,6 +262,8 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
   page's head now decides before the first paint whether the scene may run (a real GPU, enough
   memory, no Save-Data) and the hero shows its poster otherwise. Measured after it, phone profile, on
   the home in both languages: performance 94, accessibility 100, best practices 100, SEO 100, CLS 0.
+- **The shadow under a window** blinked on the owner's GPU: it lay exactly on its device's top face.
+  It sits above it now, and each blended layer of the scene has a fixed draw order.
 - **GitHub Discussions** was switched on in the repository by the owner's decision, and the site
   links to it.
 
@@ -312,12 +314,12 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
 | API reference cannot drift | Done: `api.test.ts` fails when the committed document differs from a fresh export, as it did when `main` added the telemetry settings |
 | The OpenAI-compatible limit kept | Done, with a test |
 | Changelog updates on a release with no edit | Done: read from `CHANGELOG.md` at build time; a release shows on the next deployment, which `site.yml` makes on the push that changes the file |
-| 60 fps, fallbacks, a hidden tab | 60 fps measured in Chrome on an Intel UHD at 1440 × 900; the poster, reduced-motion and no-GPU paths are built and were looked at. Not measured on a phone |
+| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end, at 1440 × 900 and at 390 × 844, with a few longer frames at each change of section. The poster, reduced-motion and no-GPU paths were looked at. Not measured on a phone's own GPU |
 | Readable without JavaScript | Done, tested for the home |
 | Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
 | Contrast and keyboard | Done: measured by the review in both themes |
 | `docs/design-system.md` has the scale and the new variants | Done |
-| A review of every page | Done by an independent reviewer with screenshots, and its findings fixed. The repository's `/ui-review` command, which is written for the app's screens, was not the tool used |
+| `/ui-review` on every page | Done on the deployment, after an independent review: thirteen pages in both languages at 320, 390, 768 and 1440, both themes. Its first pass found seven blocking points (sideways scroll on the install page on a phone, the Spanish top bar at 320, three axe errors, small code in the API examples, the copy button and the install tabs moving the layout), its second a copy button that copied another tab's command, and its third passed: SHIPPABLE, with axe at 0 violations and no target under 44 px on a phone |
 | Sitemap, robots, Open Graph, structured data | Done, the API's tag pages included |
 | `typecheck`, `lint`, unit tests, `ci-checks`, the whole e2e suite | Done through Sluice on the merged tree, and green in CI on the pull request |
 | A document describes the site | [site.md](../site.md) |
@@ -328,7 +330,8 @@ pull request #352, deployed to Cloudflare Pages. How the site works and how to c
 1. **The owner's.** Merging pull request #352. A Cloudflare token with only *Cloudflare Pages: Edit*,
    stored with the account id as the repository's secrets, for `site.yml` to deploy by itself. The
    `CNAME` record in the infra repository's OpenTofu.
-2. **The terminal's recording.** The terminal refuses a browser an agent started. From your own shell:
+2. **The terminal's recording**, which the owner chose on 2026-12-24 to record himself later. The
+   terminal refuses a browser an agent started. From your own shell:
    `pnpm media:site terminal`; the features page plays it once the manifest has it.
 3. **Not checked.** Playback of the recordings on a real iPhone; the scene's frame rate on a phone.
 4. **In the app, found by the recordings.** In Spanish the app prints "The turn stopped because the
