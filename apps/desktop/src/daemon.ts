@@ -83,6 +83,23 @@ export interface IdleWatch {
   stop(): void;
 }
 
+/** A server that went when nobody asked it to */
+export interface ServerEnd {
+  code: number;
+  /** It had listened: a crash, and not a start that failed */
+  ready: boolean;
+  /** How it ended and the end of its stderr, as `ServerProcess` words it */
+  detail: string;
+  /** Unexpected exits inside the crash window, this one included */
+  crashes: number;
+}
+
+/** What the daemon tells the error reports, which hand theirs to the server it starts */
+export interface DaemonReports {
+  serverEnded(end: ServerEnd): void;
+  serverReady(origin: string, token: string): void;
+}
+
 export interface DaemonOptions {
   dataDir: string;
   /** The desktop version this daemon is */
@@ -97,6 +114,7 @@ export interface DaemonOptions {
   health(origin: string): Promise<boolean>;
   watchIdle(origin: string, token: string, onSnapshot: (snapshot: LiveSnapshot) => void): IdleWatch;
   log(line: string): void;
+  reports?: DaemonReports;
   /** Where the server writes, for the window's error page */
   serverLogPath?: string;
   /** Adapts a window's facts to this daemon (`rebaseLaunch` for the AppImage's); as they are otherwise */
@@ -317,6 +335,11 @@ export class Daemon {
       await this.pause(null);
       return;
     }
+    // A taken port or a data directory in use is the person's to fix, not a fault to report
+    if (end.code !== DATA_DIR_LOCKED_EXIT_CODE) {
+      const crashes = this.crashes.filter((at) => this.now() - at < CRASH_WINDOW_MS).length + 1;
+      this.o.reports?.serverEnded({ code: end.code, ready: end.ready, detail: end.detail, crashes });
+    }
     if (!end.ready || end.code === DATA_DIR_LOCKED_EXIT_CODE) {
       // Another server on the data dir, a broken payload: starting it again changes nothing, so a
       // window shows why and offers to try
@@ -406,6 +429,7 @@ export class Daemon {
     this.boot = { version: boot.version, bundled: boot.bundled, trial: boot.trial };
     this.o.log(`server ready at ${url}: Claudio ${boot.version}${boot.bundled ? '' : ' from the data dir'}${boot.trial ? ', on trial' : ''}`);
     this.setPhase('ready', null);
+    this.o.reports?.serverReady(new URL(url).origin, this.token);
     if (this.windows.size === 0) this.startIdleWatch();
   }
 

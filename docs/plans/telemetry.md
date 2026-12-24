@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-24T00:20:00Z
+updated_at: 2026-12-24T12:00:00Z
 tags:
     - plan
     - study
@@ -653,6 +653,23 @@ three digits. A template needs two literal words, so no single common word becom
   Whether Sentry adds them up per day is S3's question and is not verified.
 - **Location.** `infer_ip: 'never'` keeps the address out of the event, but Sentry may still derive
   `user.geo` from the connection, so the `$user.geo.**` rule of t11 is needed and not only a last net.
+
+### What the desktop task settled (t5)
+
+- **One way out.** The shell and the daemon never send. Each rebuilds its report, leaves it in
+  `<dataDir>/telemetry-spool/` (one file per report, at most 50, 7 days) and posts it to the server's
+  tunnel once one answers, with the desktop's own credential: the guard now lets that credential make
+  this one write too, and only under `CLAUDIO_LAUNCHER=desktop`. The DSN is the one `GET /telemetry`
+  names, so the desktop build needs none of its own.
+- **A server that never starts** leaves the daemon's report waiting until one does (an update, the
+  bundled payload). The server's own start-failure report covers the ones that get as far as running.
+- **Consent without a server** is read from `app-settings.json` and the environment (`DO_NOT_TRACK`,
+  CI, `CLAUDIO_TELEMETRY`); an unreadable file means off. A server that says off empties the spool.
+- **What is reported.** The daemon: each unexpected exit (with how many in ten minutes) and each
+  failed start, with the last 20 lines of stderr; not a taken port or a data directory in use. The
+  shell: `render-process-gone` and `child-process-gone` except `clean-exit`, its own uncaught errors
+  and rejections, and a start it could not make.
+- **Wording.** The reports keep their words until the server, which holds the templates, rebuilds them.
 
 ## Open questions for the owner
 

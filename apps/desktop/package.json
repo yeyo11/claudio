@@ -29,6 +29,7 @@
   "dependencies": {
     "@claudio/core": "workspace:*",
     "@claudio/shared": "workspace:*",
+    "@claudio/telemetry": "workspace:*",
     "@claudio/ui": "workspace:*",
     "electron-updater": "^6.8.11"
   }
