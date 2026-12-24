@@ -50,7 +50,9 @@ test("a guarded server takes the desktop's reports with its credential, and only
   await telemetryReports.settled();
   await telemetryReports.flush();
 
-  const events = ingest.received.map((one) => one.payload as unknown as { tags: Record<string, unknown>; release: string; exception: { values: { type: string; code?: string; value: string }[] } });
+  const received = ingest.received.map((one) => one.payload as unknown as { tags: Record<string, unknown>; release: string; exception: { values: { type: string; code?: string; value: string }[] } });
+  // The server reports for itself too (a slow start under a loaded machine): count the desktop's own
+  const events = received.filter((event) => event.tags.component === 'desktop-daemon');
   assert.equal(events.length, 2);
   const death = events.find((event) => event.tags.code === 'desktop.server-exit');
   assert.ok(death);
@@ -58,6 +60,7 @@ test("a guarded server takes the desktop's reports with its credential, and only
   assert.equal(death.tags.component, 'desktop-daemon');
   assert.equal(death.exception.values.at(-1)?.type, 'DesktopServerError');
   assert.equal(death.exception.values.at(-1)?.value, 'the server stopped unexpectedly 1 times in ten minutes, last with code 1');
-  const out = JSON.stringify(events);
+  // Whatever reached the ingest, the server's own included, carries none of them
+  const out = JSON.stringify(received);
   for (const canary of CANARIES) assert.deepEqual(leaked(out, canary), [], canary.kind);
 });

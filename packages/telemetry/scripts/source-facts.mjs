@@ -105,13 +105,17 @@ function systemMessages() {
   return out;
 }
 
+// Built-ins that exist only under the `node:` scheme. Node 22's `builtinModules` leaves them out and
+// Node 24's lists them, so they are named here: the facts must not depend on the Node that bundles
+const SCHEME_ONLY = ['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters'];
+
 /**
  * A module that does not load, by its name: what 0.24.0 failed on, in the bundle alone. The names are
  * written into whole messages rather than allowed on their own, because `react` or `debug` in another
  * message can be somebody's project.
  */
 function moduleMessages(root) {
-  const names = new Set(builtinModules.filter((name) => !name.startsWith('_')));
+  const names = new Set([...builtinModules.filter((name) => !name.startsWith('_')), ...SCHEME_ONLY]);
   for (const parent of ['packages', 'apps']) {
     for (const entry of readdirSync(join(root, parent), { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
