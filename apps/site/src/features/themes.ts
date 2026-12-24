@@ -48,15 +48,14 @@ export const THEME_CLIPS: Partial<Record<ThemeId, ClipId>> = {
   safety: 'safety',
   terminal: 'terminal',
   phone: 'phone',
+  api: 'from-code',
 };
 
 /**
  * The themes told without a recording, and why. Such a section shows its still (THEME_STILLS), or
  * when it has none it is told in words across the width of the page, never beside an empty frame.
  */
-export const THEMES_WITHOUT_CLIP: Partial<Record<ThemeId, string>> = {
-  api: 'An API has no screen of its own: the section shows the site’s own API reference as a still, and links to it and to the OpenAI-compatible page.',
-};
+export const THEMES_WITHOUT_CLIP: Partial<Record<ThemeId, string>> = {};
 
 /** The size of every still: the recordings' own frame, so a still and a clip fill the same screen */
 export const STILL_SIZE = { width: 1280, height: 800 } as const;
@@ -65,9 +64,7 @@ export const STILL_SIZE = { width: 1280, height: 800 } as const;
  * Pictures in place of a recording, by theme: public/stills/<locale>/<name>.webp, taken from the
  * built site in the dark theme at 1280 × 800 with a headless Chrome, and saved as WebP
  */
-export const THEME_STILLS: Partial<Record<ThemeId, 'api'>> = {
-  api: 'api',
-};
+export const THEME_STILLS: Partial<Record<ThemeId, 'api'>> = {};
 
 /** The pages that tell a theme in depth, linked from its section */
 export const THEME_PAGES: Partial<Record<ThemeId, 'people' | 'harnesses' | 'api'>> = {

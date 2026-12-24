@@ -372,6 +372,43 @@ async function terminal({ page, take, world }) {
 }
 
 /**
+ * The API, from the person's own shell: a curl call to this Claudio's REST API starts a chat, and the
+ * chat shows in the list above the terminal. The call is written as the site's reference writes every
+ * example, with `$CLAUDIO_API_URL` and `$CLAUDIO_API_TOKEN`; the shell has both before the film
+ * starts, as a person's shell has them from its profile, so the token itself is never in a frame.
+ */
+async function api({ page, take, world }) {
+  await open(page, `/chats?project=${encodeURIComponent(world.projects['harbor-api'])}`, '.crow');
+  const status = await page.eval(`return fetch('/api/terminal').then((r) => r.json()).catch(() => null)`);
+  if (status?.reason === 'from-agent' || status?.available === false) {
+    throw new Error(`the terminal is not available to this recorder (${status.reason ?? 'unavailable'}): it refuses a browser started from an agent's process. Record this theme from your own shell: \`pnpm media:site from-code\``);
+  }
+  await visible(page, '#terminal-bar-toggle');
+  await tap(page, '#terminal-bar-toggle', 300);
+  const rows = `(document.querySelector('.term .xterm-rows')?.innerText ?? '')`;
+  await page.waitFor(`return ${rows}.trim() ? 'ok' : false`, { label: 'the terminal', timeout: 20_000 });
+  await page.focus('.term .xterm-helper-textarea');
+  // Not filmed: no frame is taken until the screen is clear again
+  const setup = `CLAUDIO_API_URL=${world.url.replace('127.0.0.1', 'localhost')}/api CLAUDIO_API_TOKEN=${world.token}; clear`;
+  for (const ch of setup) await page.type(ch);
+  await page.key('Enter');
+  await page.waitFor(`return !${rows}.includes('CLAUDIO_API') && /\\$\\s*$/.test(${rows}.trim()) ? 'ok' : false`, { label: 'a clear terminal', timeout: 10_000 });
+  await settle(page);
+  await take.watch(1000);
+  // the shell is in the project's folder, so $PWD is the chat's working directory
+  const command = `curl -s -o /dev/null -w '%{http_code}\\n' "$CLAUDIO_API_URL/chats" -H "Authorization: Bearer $CLAUDIO_API_TOKEN" -H 'content-type: application/json' -d '{"prompt":"${world.copy.apiPrompt}","cwd":"'$PWD'"}'`;
+  for (const ch of command) {
+    await page.type(ch);
+    if (ch === ' ') await take.frame();
+  }
+  await take.watch(500);
+  await page.key('Enter');
+  await take.until(() => page.eval(`return /(^|\\n)201\\s*(\\n|$)/.test(${rows})`), 'the API answering 201', 20_000);
+  await take.until(() => page.eval(`return [...document.querySelectorAll('.crow')].some((r) => r.innerText.includes(${js(world.copy.apiPrompt)}))`), 'the chat in the list', 20_000);
+  await take.watch(2600);
+}
+
+/**
  * A chat followed on a phone while it runs the suite, then a message written with a thumb. No
  * permission prompt: a chat waiting for one says "Slow" in its header, which is not what it is.
  */
@@ -425,6 +462,7 @@ export const SCENES = {
   'usage-spend': usageSpend,
   safety,
   terminal,
+  'from-code': api,
   phone,
   settings,
 };

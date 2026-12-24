@@ -138,6 +138,7 @@ export const COPY = {
     safety: { say: 'The link checks pass. Pushing the branch.', after: 'The push was blocked by a guard: workers never push. The branch is committed and ready for a pull request.' },
     schedule: { name: 'Morning dependency check', prompt: 'Check the dependencies for advisories and report what needs an upgrade' },
     terminal: ['git log --oneline', 'node --test'],
+    apiPrompt: 'Summarise the open pull requests',
     settingsSearch: 'concurrent',
   },
   es: {
@@ -274,6 +275,7 @@ export const COPY = {
     safety: { say: 'Las comprobaciones de enlaces pasan. Subo la rama.', after: 'Un guardia ha bloqueado el push: los workers nunca hacen push. La rama está confirmada y lista para una pull request.' },
     schedule: { name: 'Revisión matinal de dependencias', prompt: 'Revisa las dependencias en busca de avisos e informa de lo que necesita actualizarse' },
     terminal: ['git log --oneline', 'node --test'],
+    apiPrompt: 'Resume las pull requests abiertas',
     settingsSearch: 'simultáneas',
   },
 };

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:30:00Z
-updated_at: 2026-12-24T22:00:00Z
+updated_at: 2026-12-24T23:00:00Z
 tags:
     - plan
     - site
@@ -307,7 +307,7 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 | Item | State |
 | --- | --- |
 | Every page in both languages | Done: home, features (and people and harnesses), install, API and its 39 tags, OpenAI, guides, best practices, changelog and a 404 each, answering on the deployment |
-| A section and a real recording per feature theme | 16 of 17 sections play a recording (people and coordination share one), the terminal's among them: the app refuses its terminal to a browser an agent started, so with the owner's leave it was recorded on 2026-12-24 as a systemd user job, outside the agent's process, the way the e2e suite runs. `api` has no screen and shows a still of the reference |
+| A section and a real recording per feature theme | Done: all 17 sections play a recording of the real app, in both languages (people and coordination share one). Two of them use the app's terminal, which refuses a browser an agent started: the terminal's own, and the API's, where a curl call to the instance's REST API answers 201 and the chat it started appears in the list. With the owner's leave both were recorded on 2026-12-24 as a systemd user job, outside the agent's process, the way the e2e suite runs |
 | Nothing removed is advertised | Done, with a test; the changelog's history is exempt |
 | No real address or name in any frame | Done: checked by the recorder before each frame, and by a site test |
 | Install covers every way, each command checked | Done, with `install.test.ts` |

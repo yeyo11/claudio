@@ -287,6 +287,28 @@
       "seconds": 9
     },
     {
+      "id": "from-code",
+      "theme": "from-code",
+      "locale": "en",
+      "webm": "/media/en/from-code.webm",
+      "mp4": "/media/en/from-code.mp4",
+      "poster": "/media/en/from-code.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    },
+    {
+      "id": "from-code",
+      "theme": "from-code",
+      "locale": "es",
+      "webm": "/media/es/from-code.webm",
+      "mp4": "/media/es/from-code.mp4",
+      "poster": "/media/es/from-code.webp",
+      "width": 1280,
+      "height": 800,
+      "seconds": 13
+    },
+    {
       "id": "phone",
       "theme": "phone",
       "locale": "en",

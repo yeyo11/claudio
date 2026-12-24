@@ -59,6 +59,8 @@ export const THEMES = [
   },
   { id: 'safety', world: 'main', viewport: DESKTOP, features: ['Guards on tool calls', 'Safe to expose'], docs: ['docs/guards.md', 'docs/securing.md'] },
   { id: 'terminal', world: 'main', viewport: DESKTOP, features: [], docs: ['docs/terminal.md'] },
+  // The REST API called from a shell. Not named after the in-app API page, which the product removed
+  { id: 'from-code', world: 'main', viewport: DESKTOP, features: [], docs: ['docs/rest-api.md', 'docs/openai-compatible-api.md'] },
   { id: 'phone', world: 'main', viewport: PHONE, features: ['On your phone', 'Reach it from your phone, through your own tailnet'], docs: ['docs/pwa.md'] },
   { id: 'settings', world: 'main', viewport: DESKTOP, features: ['The whole configuration surface', 'Tools and servers per chat', 'claude.ai connectors'], docs: [] },
 ];

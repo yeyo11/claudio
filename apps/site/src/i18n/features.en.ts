@@ -35,9 +35,9 @@ export const features = {
     schedules: 'The schedules of harbor-api with a run history open, then a new schedule written for every weekday.',
     'usage-spend': 'Tokens over the last month by project and model, then the settings for runs and spend.',
     safety: 'A guard stops a push in a chat, then the guards in Settings, then the audit log of every write.',
-    // ready for the recording scripts/site-media/scenes.mjs makes of it, which the manifest does not have yet
     terminal: 'The terminal opened from the status bar in harbor-api, where git log --oneline and node --test are typed and run.',
-    phone: 'A chat on a phone asks for permission to run a command, and it is allowed with a thumb.',
+    'from-code': 'The chats of harbor-api with the terminal open below: a curl call to Claudio’s REST API starts a chat, the API answers 201, and the chat appears in the list.',
+    phone: 'A chat followed on a phone while it runs its suite, then a message written with a thumb and sent.',
   },
   themes: {
     people: {

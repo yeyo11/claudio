@@ -18,6 +18,7 @@ export type ClipId =
   | 'usage-spend'
   | 'safety'
   | 'terminal'
+  | 'from-code'
   | 'phone'
   | 'settings';
 
