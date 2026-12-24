@@ -250,8 +250,8 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
   play as video in the tour and on the features page.
 - **Deployment.** Cloudflare Pages project `claudio-site` (`claudio-site.pages.dev`), with the custom
   domain `claudio.josegarrido.dev` and a proxied `CNAME claudio → claudio-site.pages.dev` in the
-  `josegarrido.dev` zone, both created through the API on 2026-12-24 (the record is not in the infra
-  repository's OpenTofu yet). `.github/workflows/site.yml` deploys on a push to `main` once the
+  `josegarrido.dev` zone, both created through the API on 2026-12-24 (the record is declared in the infra
+  repository's pull request 102, not yet applied). `.github/workflows/site.yml` deploys on a push to `main` once the
   repository has `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit, nothing else) and
   `CLOUDFLARE_ACCOUNT_ID`; until then it uploads nothing, and the first deployment was made by hand.
 - **Byte ranges.** Pages answered a `Range` request with the whole file. A worker bound to `/media/*`
@@ -263,7 +263,10 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
   memory, no Save-Data) and the hero shows its poster otherwise. Measured after it, phone profile, on
   the home in both languages: performance 94, accessibility 100, best practices 100, SEO 100, CLS 0.
 - **The shadow under a window** blinked on the owner's GPU: it lay exactly on its device's top face.
-  It sits above it now, and each blended layer of the scene has a fixed draw order.
+  It sits above it now, and each blended layer of the scene has a fixed draw order. The blink could not
+  be reproduced to prove the fix: in that machine's Chrome with its GPU, run headless, the band under
+  the window is the same in forty frames both on the build before the fix and on the deployment. Only
+  the owner's eye on his own window can confirm it.
 - **GitHub Discussions** was switched on in the repository by the owner's decision, and the site
   links to it.
 
@@ -310,13 +313,13 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 | A section and a real recording per feature theme | Done: all 17 sections play a recording of the real app, in both languages (people and coordination share one). Two of them use the app's terminal, which refuses a browser an agent started: the terminal's own, and the API's, where a curl call to the instance's REST API answers 201 and the chat it started appears in the list. With the owner's leave both were recorded on 2026-12-24 as a systemd user job, outside the agent's process, the way the e2e suite runs |
 | Nothing removed is advertised | Done, with a test; the changelog's history is exempt |
 | No real address or name in any frame | Done: checked by the recorder before each frame, and by a site test |
-| Install covers every way, each command checked | Done, with `install.test.ts` |
+| Install covers every way, each command checked | Done, with `install.test.ts`, and looked at on the deployment: the nine ways are its sections, and each of the page's 27 copy buttons copies its own block, in both languages at 1440 and at 390 wide (108 real clicks), with no sideways scroll |
 | API reference cannot drift | Done: `api.test.ts` fails when the committed document differs from a fresh export, as it did when `main` added the telemetry settings |
 | The OpenAI-compatible limit kept | Done, with a test |
 | Changelog updates on a release with no edit | Done: read from `CHANGELOG.md` at build time; a release shows on the next deployment, which `site.yml` makes on the push that changes the file |
-| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The fallback was measured on the deployment at 390 × 844 with the device reporting 2 GB of memory, with Save-Data on, and with WebGL2 withheld: in each the hero is flat from the first paint, with no canvas and no draw call, its poster loaded, the three lines of the story shown and no sideways scroll, where the same size with nothing withheld runs the scene. The reduced-motion path was looked at. On a real phone, the owner opened the home and the features page on 2026-12-24 and reported the scene fluid and the recordings playing; no frame time was measured on the device |
+| 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. Measured again in that machine's own Google Chrome 159 with its GPU (hardware WebGL, through `e2e/driver.mjs`): 300 frames in each five seconds of the scroll and none over 17 ms, at 1440 × 900 and at 1884 × 958, the size of the owner's window. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The fallback was measured on the deployment at 390 × 844 with the device reporting 2 GB of memory, with Save-Data on, and with WebGL2 withheld: in each the hero is flat from the first paint, with no canvas and no draw call, its poster loaded, the three lines of the story shown and no sideways scroll, where the same size with nothing withheld runs the scene. The reduced-motion path was looked at. On a real phone, the owner opened the home and the features page on 2026-12-24 and reported the scene fluid and the recordings playing; no frame time was measured on the device |
 | Readable without JavaScript | Done, tested for the home |
-| Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
+| Lighthouse on the deployment | Done. Ten runs on the home, phone profile: performance 90 to 93 (a median of 91 in English and 92 in Spanish), accessibility, best practices and SEO 100 in every run, no layout shift. The largest paint is the hero's poster, which the page found late; with it preloaded where the scene does not run, ten runs on a preview gave 90 to 96 (medians 91 and 94) |
 | Contrast and keyboard | Contrast: measured by the review in both themes, no text pair under 4.5:1. Keyboard: on the deployment, every page of the sitemap (130, both languages) was walked with real Tab presses at 1440 × 900, 20,162 stops in all: every stop is reached, shows its focus ring, is in the window and is not under the top bar. The twelve kinds of page were walked again at 390 × 844 in both languages (3,226 stops), with the same result. Operated by keys alone: the skip link, the install tabs (arrows, Home, End) and their Copy, the theme switch, the language link, the API search (`/`, arrows, Enter, Escape), an API fold, the changelog's filters and its table, a recording's pause (Space and Enter), a guide's contents and the install chooser, and the phone menu (Enter opens, Tab stays inside, Escape closes and gives the focus back). One thing to know: on a wide window the features page has one pause control, in the screen that stays in place, and it comes after the chapters' links in the order of the Tab key |
 | `docs/design-system.md` has the scale and the new variants | Done |
 | `/ui-review` on every page | Done on the deployment, after an independent review: thirteen pages in both languages at 320, 390, 768 and 1440, both themes. Its first pass found seven blocking points (sideways scroll on the install page on a phone, the Spanish top bar at 320, three axe errors, small code in the API examples, the copy button and the install tabs moving the layout), its second a copy button that copied another tab's command, and its third passed: SHIPPABLE, with axe at 0 violations and no target under 44 px on a phone |
@@ -328,8 +331,10 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 ### What is not done
 
 1. **The owner's.** A Cloudflare token with only *Cloudflare Pages: Edit*,
-   stored with the account id as the repository's secrets, for `site.yml` to deploy by itself. The
-   `CNAME` record in the infra repository's OpenTofu.
+   stored with the account id as the repository's secrets, for `site.yml` to deploy by itself.
+   Merging and applying the infra repository's pull request 102, which declares the `CNAME` record in
+   OpenTofu with an import block (its plan: 1 to import, nothing to add, change or destroy). And a look
+   at the shadow under the hero's first window in his own browser: see below.
 2. **Measured only in emulation.** On a real phone the site was checked by the owner's eye, on
    2026-12-24: the scene fluid and the recordings playing. The numbers in this document come from
    Chrome with a phone's profile and from WebKit, Safari's engine, with an iPhone 15's profile
