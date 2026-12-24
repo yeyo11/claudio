@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:30:00Z
-updated_at: 2026-12-24T21:00:00Z
+updated_at: 2026-12-24T22:00:00Z
 tags:
     - plan
     - site
@@ -317,7 +317,7 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 | 60 fps, fallbacks, a hidden tab | Measured on the deployment in Chrome on the owner's machine (Intel UHD 630), scrolling the hero by script: a median frame of 16.7 ms at the start, middle and end at 1440 × 900. As a phone (390 × 844 at 3×, touch, the CPU slowed four times): a median of 17.4 ms, 95 % of frames under 18.4 ms. With the hero out of view the scene makes no draw call, and none with the tab hidden (it made them until this was measured: the scene left a hidden tab to the browser, and now stops itself); the recordings pause in a hidden tab too. The fallback was measured on the deployment at 390 × 844 with the device reporting 2 GB of memory, with Save-Data on, and with WebGL2 withheld: in each the hero is flat from the first paint, with no canvas and no draw call, its poster loaded, the three lines of the story shown and no sideways scroll, where the same size with nothing withheld runs the scene. The reduced-motion path was looked at. On a real phone, the owner opened the home and the features page on 2026-12-24 and reported the scene fluid and the recordings playing; no frame time was measured on the device |
 | Readable without JavaScript | Done, tested for the home |
 | Lighthouse on the deployment | Done: 94 / 100 / 100 / 100 on the home, phone profile, both languages |
-| Contrast and keyboard | Done: measured by the review in both themes |
+| Contrast and keyboard | Contrast: measured by the review in both themes, no text pair under 4.5:1. Keyboard: on the deployment, every page of the sitemap (130, both languages) was walked with real Tab presses at 1440 × 900, 20,162 stops in all: every stop is reached, shows its focus ring, is in the window and is not under the top bar. The twelve kinds of page were walked again at 390 × 844 in both languages (3,226 stops), with the same result. Operated by keys alone: the skip link, the install tabs (arrows, Home, End) and their Copy, the theme switch, the language link, the API search (`/`, arrows, Enter, Escape), an API fold, the changelog's filters and its table, a recording's pause (Space and Enter), a guide's contents and the install chooser, and the phone menu (Enter opens, Tab stays inside, Escape closes and gives the focus back). One thing to know: on a wide window the features page has one pause control, in the screen that stays in place, and it comes after the chapters' links in the order of the Tab key |
 | `docs/design-system.md` has the scale and the new variants | Done |
 | `/ui-review` on every page | Done on the deployment, after an independent review: thirteen pages in both languages at 320, 390, 768 and 1440, both themes. Its first pass found seven blocking points (sideways scroll on the install page on a phone, the Spanish top bar at 320, three axe errors, small code in the API examples, the copy button and the install tabs moving the layout), its second a copy button that copied another tab's command, and its third passed: SHIPPABLE, with axe at 0 violations and no target under 44 px on a phone |
 | Sitemap, robots, Open Graph, structured data | Done, the API's tag pages included |
