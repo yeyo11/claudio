@@ -129,6 +129,11 @@ export interface MeshPresence {
   via?: MeshVia | null;
   /** What kind of machine it said it is, now or when it was last on; a kind of a later build is passed as written */
   kind?: string | null;
+  /**
+   * The version of the private space its daemon announced (`Status.mine`); null or absent for a daemon
+   * that does not take part in it, which is sent none of its frames (docs/my-devices-channel.md)
+   */
+  mine?: number | null;
 }
 
 /** How a device is reached: straight, or through a relay, which carries little and is paced */
@@ -575,6 +580,62 @@ export interface MeshProjectAppended {
   entry?: string;
 }
 
+// ---------- My devices: the private space between the person's own devices (docs/my-devices-channel.md) ----------
+
+/**
+ * An op of the space as the daemon hands it to the core: verified (its signature, its author's chain, a
+ * revoked author left out) and opened. The daemon never interprets `payload`: it is one JSON object of the
+ * core's (`{v, kind, …}`), so a new kind is a core change and an older daemon stores and forwards it.
+ */
+export interface MeshMineOp {
+  /** The scope id: a keyed hash of the repository's share key, which names no repository */
+  scope: string;
+  /** The author device */
+  device: string;
+  seq: number;
+  /** The op's hash, hex: its id */
+  op: string;
+  /** The author's hybrid clock when it wrote the op */
+  at: { atMs: number; c: number };
+  /** The chat that wrote it, an agent's; null for the person's own hand */
+  chat: string | null;
+  payload: string;
+}
+
+/** `mine.read`: a page above the cursor, oldest first per author */
+export interface MeshMineRead {
+  ops: MeshMineOp[];
+  /** More ops wait above what this page gave */
+  more: boolean;
+  /** Each author's floor on this device: the lowest seq it still holds, above 1 once ops were cleared or dropped */
+  floors: Record<string, number>;
+}
+
+/** What `mine.configure` hands the daemon: each null, keep everything, unless the person switched it on */
+export interface MeshMineRetention {
+  maxAgeDays: number | null;
+  maxOpsPerScope: number | null;
+  maxScopes: number | null;
+}
+
+export interface MeshMineScopeStatus {
+  scope: string;
+  /** What the scope's log takes on this device's disk */
+  bytes: number;
+  ops: number;
+  /** Each author's floor and head here */
+  authors: Array<{ device: string; low: number; high: number }>;
+  /** Catch-ups running now: what this device holds of what the peer offered */
+  catchingUp: Array<{ device: string; have: number; of: number }>;
+}
+
+export interface MeshMineStatus {
+  /** The version of the space this daemon speaks */
+  version: number;
+  scopes: MeshMineScopeStatus[];
+  retention: MeshMineRetention;
+}
+
 /** Every method: its params and its result, as the daemon takes and answers them */
 export interface MeshMethods {
   'identity.status': { params: Record<string, never>; result: MeshIdentityStatus };
@@ -653,6 +714,23 @@ export interface MeshMethods {
    * relayed. Answers the devices it was queued to; a member who writes only (`forbidden` for a viewer)
    */
   'project.signal': { params: { project: string; payload: string; to?: string }; result: { devices: string[] } };
+  /**
+   * The scope id of each repository share key: BLAKE3 keyed under the space key, which only the daemon
+   * holds. The daemon keeps no key it was given, and no file or frame of the space names one
+   */
+  'mine.scope': { params: { keys: string[] }; result: { scopes: Array<{ key: string; scope: string }> } };
+  /** Seals, signs and appends one op of this device's to the scope's log, and sends it to every admitted device */
+  'mine.append': { params: { scope: string; payload: string; chat?: string }; result: MeshMineOp };
+  /** The ops above `after` (author device → the highest seq the core holds), at most `limit` (512 by default) */
+  'mine.read': { params: { scope: string; after?: Record<string, number>; limit?: number }; result: MeshMineRead };
+  /** An ephemeral message to the person's other devices that announced the space: never logged, never relayed */
+  'mine.signal': { params: { scope: string; payload: string }; result: { devices: string[] } };
+  /** Each scope's size, authors and catch-ups on this device; one scope when given */
+  'mine.status': { params: { scope?: string }; result: MeshMineStatus };
+  /** The retention in force on this device, applied locally; null values keep everything */
+  'mine.configure': { params: { retention: MeshMineRetention }; result: Record<string, never> };
+  /** Drops the scope's ops on this device, and keeps each author's head so nothing is asked again */
+  'mine.clear': { params: { scope: string }; result: { dropped: number } };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -684,6 +762,10 @@ export interface MeshEvents {
   'project.signal': { project: string; person: string; personName: string; device: string; deviceName: string; payload: string };
   /** A live session with a member's device opened (`up`) or closed */
   'project.peer': { device: string; person: string; name: string; up: boolean };
+  /** New ops of these authors were stored in the scope here (written here, arrived live, or caught up) */
+  'mine.changed': { scope: string; devices: string[] };
+  /** Another device of the person sent a `mine.signal`; who sent it is the session's, as its admission proved */
+  'mine.signal': { scope: string; device: string; deviceName: string; payload: string };
 }
 
 export type MeshEventName = keyof MeshEvents;
@@ -875,6 +957,7 @@ const isPresence = shape<MeshPresence>({
   capacity: optional(nullable(isCapacity)),
   via: optional(nullable(oneOf('relay', 'direct'))),
   kind: optional(nullable(isString)),
+  mine: optional(nullable(isNumber)),
 });
 
 const isUnknown: MeshGuard<unknown> = (_value): _value is unknown => true;
@@ -1100,6 +1183,28 @@ const isProjectAppended = shape<MeshProjectAppended>({
   entry: optional(isString),
 });
 
+const isNumberMap: MeshGuard<Record<string, number>> = (value): value is Record<string, number> => isRecord(value) && Object.values(value).every(isNumber);
+
+const isMineOp = shape<MeshMineOp>({
+  scope: isString,
+  device: isString,
+  seq: isNumber,
+  op: isString,
+  at: shape<{ atMs: number; c: number }>({ atMs: isNumber, c: isNumber }),
+  chat: nullable(isString),
+  payload: isString,
+});
+
+const isMineRetention = shape<MeshMineRetention>({ maxAgeDays: nullable(isNumber), maxOpsPerScope: nullable(isNumber), maxScopes: nullable(isNumber) });
+
+const isMineScopeStatus = shape<MeshMineScopeStatus>({
+  scope: isString,
+  bytes: isNumber,
+  ops: isNumber,
+  authors: arrayOf(shape<{ device: string; low: number; high: number }>({ device: isString, low: isNumber, high: isNumber })),
+  catchingUp: arrayOf(shape<{ device: string; have: number; of: number }>({ device: isString, have: isNumber, of: isNumber })),
+});
+
 /** What each method's answer must look like */
 export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['result']> } = {
   'identity.status': isIdentityStatus,
@@ -1157,6 +1262,13 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'project.sync': isProjectSyncReport,
   'project.syncStatus': isProjectSyncStatus,
   'project.signal': shape<{ devices: string[] }>({ devices: arrayOf(isString) }),
+  'mine.scope': shape<MeshMethods['mine.scope']['result']>({ scopes: arrayOf(shape<{ key: string; scope: string }>({ key: isString, scope: isString })) }),
+  'mine.append': isMineOp,
+  'mine.read': shape<MeshMineRead>({ ops: arrayOf(isMineOp), more: isBoolean, floors: isNumberMap }),
+  'mine.signal': shape<{ devices: string[] }>({ devices: arrayOf(isString) }),
+  'mine.status': shape<MeshMineStatus>({ version: isNumber, scopes: arrayOf(isMineScopeStatus), retention: isMineRetention }),
+  'mine.configure': isObject,
+  'mine.clear': shape<{ dropped: number }>({ dropped: isNumber }),
 };
 
 /**
@@ -1198,6 +1310,10 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
         : null;
     case 'project.peer':
       return shape<MeshEvents['project.peer']>({ device: isString, person: isString, name: isString, up: isBoolean })(params) ? { event: name, params } : null;
+    case 'mine.changed':
+      return shape<MeshEvents['mine.changed']>({ scope: isString, devices: arrayOf(isString) })(params) ? { event: name, params } : null;
+    case 'mine.signal':
+      return shape<MeshEvents['mine.signal']>({ scope: isString, device: isString, deviceName: isString, payload: isString })(params) ? { event: name, params } : null;
     case 'events.lagged':
       return shape<MeshEvents['events.lagged']>({ missed: isNumber })(params) ? { event: name, params } : null;
     default:

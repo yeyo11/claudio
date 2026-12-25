@@ -20,6 +20,7 @@ import {
   type MeshSendResult,
   type MeshWakeMode,
   type MeshWakePolicy,
+  type OwnDevicesWakePolicy,
   type MeshPresenceChat,
   type MeshPresenceMember,
   type SharedProjectAuthor,
@@ -63,6 +64,7 @@ import {
   CLAIM_GRACE_MS,
   ClaimKeeper,
   DaemonTransport,
+  DEFAULT_OWN_DEVICES_WAKE_POLICY,
   DEFAULT_WAKE_POLICY,
   hlcIso,
   isoTime,
@@ -148,7 +150,13 @@ const FILTERS: readonly SharedProjectChannelFilter[] = ['all', 'people', 'agents
 interface WakeFile {
   v: 1;
   projects: Record<string, MeshWakePolicy>;
+  /** Messages between the person's own chats on their own devices (docs/my-devices-channel.md); its default when absent */
+  ownDevices?: OwnDevicesWakePolicy;
 }
+
+/** What `mesh_send` answers when the recipient is the sender's own person: the path it took, and what that means */
+export const OWN_CHAT_THROUGH_PROJECT =
+  "This message went to another chat of your own person through the shared project: every member's device receives it and keeps it in clear, in the project log and in the git refs. Use own_send for what only your own devices should see.";
 
 /** What the coordination needs of the chats */
 export interface CoordinationChats {
@@ -271,6 +279,38 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
   return next;
 }
 
+/** The own-devices policy a request makes of `current`: only the fields given change; null switches a budget off */
+export function parseOwnDevicesPolicy(raw: unknown, current: OwnDevicesWakePolicy): OwnDevicesWakePolicy {
+  const b = body(raw);
+  const next = { ...current };
+  for (const [key, value] of Object.entries(b)) {
+    switch (key) {
+      case 'mode':
+        if (value !== 'wake' && value !== 'off') bad('mode must be wake or off');
+        next.mode = value;
+        break;
+      case 'dailyCap':
+        next.dailyCap = value === null ? null : positive(value, 'dailyCap', 100_000);
+        break;
+      case 'minIntervalMs':
+        next.minIntervalMs = value === null ? null : positive(value, 'minIntervalMs', DAY_MS);
+        break;
+      case 'allowBypass':
+        if (typeof value !== 'boolean') bad('allowBypass must be true or false');
+        next.allowBypass = value;
+        break;
+      default:
+        bad(`unknown field '${key}'`);
+    }
+  }
+  return next;
+}
+
+function positive(value: unknown, field: string, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) bad(`${field} must be a whole number from 1 to ${String(max)}, or null for off`);
+  return value;
+}
+
 function holderView(holder: MeshClaimHolder, personName: string | null): MeshClaimHolderView {
   return { ...holder, personName };
 }
@@ -340,6 +380,7 @@ function authorOf(by: MeshProjectAuthor, members: MeshProjectMembers | undefined
 export class MeshCoordination {
   private running: Running | null = null;
   private policies: Record<string, MeshWakePolicy>;
+  private ownDevices: OwnDevicesWakePolicy;
   private revokedDevices = new Set<string>();
   private offs: Array<() => void> = [];
   /** Each shared project's live claims as last told, to tell only a change */
@@ -366,7 +407,9 @@ export class MeshCoordination {
   private readonly chatSends = new Map<string, number[]>();
 
   constructor(private readonly opts: MeshCoordinationOptions) {
-    this.policies = this.read();
+    const file = this.read();
+    this.policies = file.projects;
+    this.ownDevices = file.ownDevices;
   }
 
   start(): void {
@@ -449,6 +492,11 @@ export class MeshCoordination {
   /** The chat finished a turn: a message waiting for it is asked about again */
   chatIdle(chatId: string): void {
     this.running?.wake.idle(chatId);
+  }
+
+  /** A message reached the chat's inbox by another path (the private space between the person's devices): the policy decides now */
+  wakeChat(chatId: string): void {
+    this.running?.wake.evaluate(chatId);
   }
 
   // ---------- Routes ----------
@@ -793,10 +841,12 @@ export class MeshCoordination {
       const answer = await this.opts.mesh.projectService().project('project.append', { project: meshProject, ops: [{ type: 'message', to, text: message, ...(agent ? { agent } : {}) }], chat: chatId });
       const op = answer.ops[0]?.op;
       if (!op) throw new SharedProjectError('the daemon wrote no message', 503, 'mesh-unavailable');
-      return { id: op, acked: true };
+      return { id: op, acked: true, audience: 'project-members' };
     }
     const toChat = text(b.toChat, 'toChat', 256);
-    return running.wake.send({ project: meshProject, to: { person: to, chat: toChat }, from: { chat: chatId, agent }, text: message });
+    // To another chat of this person's own: allowed (the owner's Q6), never rerouted, and the answer says what it meant
+    const sent = await running.wake.send({ project: meshProject, to: { person: to, chat: toChat }, from: { chat: chatId, agent }, text: message });
+    return { ...sent, audience: 'project-members', ...(to === running.self.person ? { notice: OWN_CHAT_THROUGH_PROJECT } : {}) };
   }
 
   /**
@@ -830,10 +880,28 @@ export class MeshCoordination {
   async setWakePolicy(projectId: string, raw: unknown): Promise<MeshWakePolicy> {
     const next = parseWakePolicy(raw, this.wakePolicy(projectId));
     this.policies = { ...this.policies, [projectId]: next };
-    await writeAtomic(join(this.opts.dataDir, MESH_WAKE_FILE), `${JSON.stringify({ v: 1, projects: this.policies } satisfies WakeFile, null, 2)}\n`);
+    await this.writeWake();
     // What waited under the old policy is asked again under the new one
     this.running?.wake.tick();
     return next;
+  }
+
+  /** `GET /me/my-devices/wake`: messages between the person's own devices wake by default, with no budget */
+  ownDevicesPolicy(): OwnDevicesWakePolicy {
+    return { ...this.ownDevices };
+  }
+
+  /** `PUT /me/my-devices/wake`: kept in `mesh-wake.json` beside the per-project policies */
+  async setOwnDevicesPolicy(raw: unknown): Promise<OwnDevicesWakePolicy> {
+    this.ownDevices = parseOwnDevicesPolicy(raw, this.ownDevices);
+    await this.writeWake();
+    this.running?.wake.tick();
+    return this.ownDevicesPolicy();
+  }
+
+  private async writeWake(): Promise<void> {
+    const file: WakeFile = { v: 1, projects: this.policies, ownDevices: this.ownDevices };
+    await writeAtomic(join(this.opts.dataDir, MESH_WAKE_FILE), `${JSON.stringify(file, null, 2)}\n`);
   }
 
   // ---------- Inside ----------
@@ -1182,6 +1250,7 @@ export class MeshCoordination {
         const local = this.opts.shared.localProjectOf(project);
         return (local ? this.policies[local] : undefined) ?? DEFAULT_WAKE_POLICY;
       },
+      ownPolicy: () => this.ownDevices,
       member: (project, who) => this.opts.shared.isMember(project, who),
       revoked: (device) => this.revokedDevices.has(device),
       changed: (chatId) => this.opts.emit?.({ type: 'mesh.inbox', title: 'Messages from other agents changed', chatId }),
@@ -1367,21 +1436,28 @@ export class MeshCoordination {
     return this.opts.shared.lastRead(meshProject)?.members.members.find((m) => m.person === who)?.name ?? null;
   }
 
-  private read(): Record<string, MeshWakePolicy> {
+  private read(): { projects: Record<string, MeshWakePolicy>; ownDevices: OwnDevicesWakePolicy } {
+    const ownDefault = { ...DEFAULT_OWN_DEVICES_WAKE_POLICY };
     try {
       const raw: unknown = JSON.parse(readFileSync(join(this.opts.dataDir, MESH_WAKE_FILE), 'utf8'));
-      if (!isRecord(raw) || !isRecord(raw.projects)) return {};
+      if (!isRecord(raw)) return { projects: {}, ownDevices: ownDefault };
       const out: Record<string, MeshWakePolicy> = {};
-      for (const [projectId, policy] of Object.entries(raw.projects)) {
+      for (const [projectId, policy] of Object.entries(isRecord(raw.projects) ? raw.projects : {})) {
         try {
           out[projectId] = parseWakePolicy(policy, DEFAULT_WAKE_POLICY);
         } catch {
           // A policy a `PUT` would refuse is dropped: the default, off, stands in for it
         }
       }
-      return out;
+      let ownDevices = ownDefault;
+      try {
+        if (raw.ownDevices !== undefined) ownDevices = parseOwnDevicesPolicy(raw.ownDevices, ownDefault);
+      } catch {
+        // One a `PUT` would refuse: the default, wake with no budget, stands in for it
+      }
+      return { projects: out, ownDevices };
     } catch {
-      return {};
+      return { projects: {}, ownDevices: ownDefault };
     }
   }
 }

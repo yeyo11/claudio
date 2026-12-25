@@ -56,6 +56,8 @@ export interface MeshServiceStatus {
 /** An event for the routes: the daemon's (never `identity.keys`), and the service's own status */
 /** The daemon's methods of shared projects */
 export type MeshProjectMethod = Extract<MeshMethod, `project.${string}`>;
+/** The daemon's methods of the private space between the person's own devices (docs/my-devices-channel.md) */
+export type MeshMineMethod = Extract<MeshMethod, `mine.${string}`>;
 
 export type MeshServiceEvent = Exclude<MeshEvent, { event: 'identity.keys' }> | { event: 'status'; params: MeshServiceStatus };
 
@@ -323,6 +325,11 @@ export class MeshService {
    */
   project<M extends MeshProjectMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
     return this.call(method, params, { timeoutMs: SIGNING_CALL_TIMEOUT_MS });
+  }
+
+  /** One of the daemon's `mine.*` methods: the private space between the person's own devices */
+  mine<M extends MeshMineMethod>(method: M, params: MeshMethods[M]['params']): Promise<MeshMethods[M]['result']> {
+    return this.call(method, params);
   }
 
   // ---------- Inside ----------

@@ -13,7 +13,7 @@ export { ClockSkewError, compareHlc, HybridClock, hlcIso, isoTime, MAX_SKEW_MS, 
 export { MeshInbox, MeshOutbox } from './inbox.ts';
 export { COORDINATION_VERSION, type ClaimMessage, type ClaimRefusedMessage, type CoordinationMessage, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
 export { WakeService, type WakeChatView, type WakeDeps, type WakeHost, type WakeOutcome } from './wake.ts';
-export { decideWake, DEFAULT_WAKE_POLICY, type WakeChatState, type WakeDecision, type WakeInput, type WakeQueueReason, type WakeRejectReason } from './wake-policy.ts';
+export { decideWake, DEFAULT_OWN_DEVICES_WAKE_POLICY, DEFAULT_WAKE_POLICY, type WakeChatState, type WakeDecision, type WakeInput, type WakeQueueReason, type WakeRejectReason } from './wake-policy.ts';
 export {
   byOther,
   CHANNEL_MARK,

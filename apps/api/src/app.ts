@@ -48,7 +48,7 @@ import { securityRoutes } from './routes/security.ts';
 import { forwardRoutes } from './routes/forward.ts';
 import { InProcessClaimStore, serveForwardedRequests } from './routes/forwarded.ts';
 import { guardRoutes } from './routes/guards.ts';
-import { myDeviceRoutes } from './routes/my-devices.ts';
+import { myDeviceRoutes, myDevicesChannelRoutes } from './routes/my-devices.ts';
 import { deviceViewRoutes } from './routes/device-views.ts';
 import { placementRoutes } from './routes/placement.ts';
 import { deviceCopyRoutes } from './routes/device-copies.ts';
@@ -289,6 +289,8 @@ export async function buildApp(core: Core, options: AppOptions = {}): Promise<Fa
       await api.register(sharedProjectRoutes, { core });
       // Claims, messages between agents and the wake policy in shared projects (docs/mesh-coordination.md)
       await api.register(meshCoordinationRoutes, { core });
+      // The private space between the person's own devices (docs/my-devices-channel.md)
+      await api.register(myDevicesChannelRoutes, { core });
       await api.register(meshTrackerRoutes, { core });
       // My devices together, and the gateway to them over the mesh (docs/mesh-devices.md); headless runs no mesh routes
       if (!headless) {
