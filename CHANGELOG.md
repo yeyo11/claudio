@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/yeyo11/claudio/compare/v0.26.0...v0.26.1) (2026-12-25)
+
+
+### Documentation
+
+* **site:** record the merged pull requests and the confirmed shadow in the plan ([#361](https://github.com/yeyo11/claudio/issues/361)) ([48e7f8e](https://github.com/yeyo11/claudio/commit/48e7f8eaaa90e17e3aec395312f0fc4d49ed3483))
+
 ## [0.26.0](https://github.com/yeyo11/claudio/compare/v0.25.1...v0.26.0) (2026-12-24)
 
 
