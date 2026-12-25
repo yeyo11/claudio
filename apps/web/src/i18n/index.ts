@@ -45,6 +45,8 @@
  *    - `harness`: the Arneses tab of a project and the apply review (pages/home/harness/*,
  *      docs/harnesses.md)
  *    - `channel`: the Canal tab of a shared project (pages/home/channel/*, docs/mesh-channel.md)
+ *    - `myDevices`: the My devices tab of a project, the private space between the person's own
+ *      devices (pages/home/my-devices/*, docs/my-devices-channel.md)
  *    - `schedules`: the Schedules page and its form (pages/Schedules, pages/schedules/*)
  *    - `usage`: the Usage page (pages/Usage)
  *    - `harnessLibrary`: the harness library page and a harness's page, and Settings → Extensions →

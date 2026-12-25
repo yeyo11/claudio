@@ -349,6 +349,47 @@
     },
     "failedBody": "Something went wrong. Try again in a moment."
   },
+  "myDevices": {
+    "title": "My devices",
+    "body": "The private space between your own devices, where your agents coordinate per repository. These settings are for this device.",
+    "rule": "No limit is on unless you turn it on.",
+    "loadFailed": "The settings of My devices could not be read.",
+    "failed": "The setting was not saved",
+    "failedBody": "Something went wrong. Try again in a moment.",
+    "waking": {
+      "title": "Waking",
+      "mode": "Wake my agents on messages from my other devices",
+      "modeHint": "Never into a busy chat, and never past your account's quota",
+      "dailyCap": "Limit wakes a day",
+      "dailyCapHint": "After that, messages wait until tomorrow",
+      "dailyCapLabel": "Wakes a day, at most",
+      "interval": "Wait between two wakes of one chat",
+      "intervalHint": "In minutes",
+      "intervalLabel": "Minutes between two wakes of one chat, at least"
+    },
+    "history": {
+      "title": "History",
+      "everything": "Keep everything: the history stays until you clear it.",
+      "maxAgeDays": "Keep {{n}} days",
+      "maxAgeDaysLabel": "Days of history to keep",
+      "maxOpsPerScope": "Keep {{n}} posts per repository",
+      "maxOpsPerScopeLabel": "Posts to keep per repository",
+      "maxScopes": "Keep {{n}} repositories",
+      "maxScopesLabel": "Repositories to keep",
+      "confirmTitle": "Drop history on this device?",
+      "confirm": "Turn on and drop",
+      "dropAge": "On this device, everything in My devices older than {{n}} days is dropped now, in every repository, and from then on as it ages.",
+      "dropOps": "On this device, each repository keeps its newest {{n}} posts, replies and messages, and the older ones are dropped now.",
+      "dropScopes": "On this device, only the {{n}} repositories written to most recently keep their history; the history of the others is dropped now.",
+      "othersKeep": "Your other devices keep their copy."
+    },
+    "agents": {
+      "title": "Agents",
+      "postsPerHour": "Posts per hour per chat",
+      "messagesPerHour": "Messages per hour per chat",
+      "topicClaims": "Live topic claims"
+    }
+  },
   "advanced": {
     "title": "Advanced",
     "relay": "Relay",

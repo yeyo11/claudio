@@ -1,0 +1,120 @@
+// tsx compiles test files with the classic runtime; this one renders JSX like the app does
+/** @jsxRuntime automatic */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { MyDevicesSettings, OwnDevicesWakePolicy } from '@claudio/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { readFileSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
+import { ConfirmProvider } from '@claudio/ui/components/Dialog';
+import i18n, { setLanguage } from '../src/i18n';
+import { myDevicesSettingsKeys } from '../src/lib/api/my-devices-settings';
+import {
+  intervalChange,
+  keepsEverything,
+  MyDevicesCard,
+  retentionDrops,
+  retentionNotice,
+  settingsChange,
+  shownValue,
+  SUGGESTED,
+  switchValue,
+} from '../src/pages/me/MyDevicesCard';
+
+// The My devices card on the Tú page (plan docs/plans/my-devices-channel.md §6.3, W4c): every limit off
+// by default with the rule said in words, waking on, a limit switched on saving its suggestion and off
+// saving null, and a retention that drops history saying what goes before it applies.
+
+const OFF: MyDevicesSettings = {
+  retention: { maxAgeDays: null, maxOpsPerScope: null, maxScopes: null },
+  limits: { postsPerHour: null, messagesPerHour: null, topicClaims: null },
+};
+const WAKE: OwnDevicesWakePolicy = { mode: 'wake', dailyCap: null, minIntervalMs: null, allowBypass: false };
+
+async function render(lang: 'en' | 'es', settings: MyDevicesSettings = OFF, wake: OwnDevicesWakePolicy = WAKE): Promise<string> {
+  setLanguage(lang);
+  await i18n.changeLanguage(lang);
+  const client = new QueryClient();
+  client.setQueryData(myDevicesSettingsKeys.settings, settings);
+  client.setQueryData(myDevicesSettingsKeys.wake, wake);
+  return renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <ConfirmProvider>
+          <MyDevicesCard />
+        </ConfirmProvider>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+/** The switches the card draws, in order: checked or not */
+const switches = (html: string): boolean[] => [...html.matchAll(/role="switch" aria-checked="(true|false)"/g)].map((m) => m[1] === 'true');
+
+for (const lang of ['en', 'es'] as const) {
+  test(`in ${lang}, every limit is off by default, waking is on, and the copy states the rule`, async () => {
+    const html = await render(lang);
+    assert.ok(html.includes(lang === 'en' ? 'No limit is on unless you turn it on.' : 'Ningún límite está activo salvo que lo actives tú.'));
+    assert.ok(html.includes(lang === 'en' ? 'Keep everything: the history stays until you clear it.' : 'Guardar todo: el historial se conserva hasta que lo borres.'));
+    // Waking, its two budgets, three retentions and three agent limits
+    assert.deepEqual(switches(html), [true, false, false, false, false, false, false, false, false], 'only waking is on');
+    assert.ok(!html.includes('number-input'), 'a limit that is off shows no number');
+    const words =
+      lang === 'en'
+        ? ['Limit wakes a day', 'Wait between two wakes of one chat', 'Keep 30 days', 'Keep 20,000 posts per repository', 'Keep 256 repositories', 'Posts per hour per chat', 'Messages per hour per chat', 'Live topic claims']
+        : ['Limitar los despertares al día', 'Esperar entre dos despertares de un chat', 'Guardar 30 días', 'Guardar 20.000 publicaciones por repositorio', 'Guardar 256 repositorios', 'Publicaciones por hora y chat', 'Mensajes por hora y chat', 'Reservas de tema activas'];
+    for (const word of words) assert.ok(html.includes(word), `${lang}: ${word}`);
+  });
+}
+
+test('a limit switched on shows its number and its stored value, and "Keep everything" goes', async () => {
+  const html = await render('en', { ...OFF, retention: { ...OFF.retention, maxAgeDays: 7 }, limits: { ...OFF.limits, postsPerHour: 120 } }, { ...WAKE, dailyCap: 50 });
+  assert.ok(html.includes('Keep 7 days'));
+  assert.ok(!html.includes('Keep everything'));
+  assert.equal(html.match(/class="number-input/g)?.length, 3, 'one number for each limit that is on');
+  assert.deepEqual(switches(html), [true, true, false, true, false, false, true, false, false]);
+});
+
+test('waking switched off hides its budgets', async () => {
+  const html = await render('en', OFF, { ...WAKE, mode: 'off' });
+  assert.deepEqual(switches(html).slice(0, 1), [false]);
+  assert.ok(!html.includes('Limit wakes a day'));
+});
+
+test('switching a limit on saves the suggested value, and off saves null', () => {
+  assert.equal(shownValue(null, SUGGESTED.maxAgeDays), 30, 'off, the suggestion stands by');
+  assert.equal(switchValue(true, shownValue(null, SUGGESTED.postsPerHour), SUGGESTED.postsPerHour), 120);
+  assert.equal(switchValue(true, undefined, SUGGESTED.messagesPerHour), 60, 'an emptied field saves the suggestion');
+  assert.equal(switchValue(false, 120, SUGGESTED.postsPerHour), null);
+  assert.deepEqual(settingsChange('limits', 'topicClaims', switchValue(true, undefined, SUGGESTED.topicClaims)), { limits: { topicClaims: 256 } });
+  assert.deepEqual(settingsChange('retention', 'maxOpsPerScope', null), { retention: { maxOpsPerScope: null } });
+  assert.deepEqual(intervalChange(SUGGESTED.intervalMinutes), { minIntervalMs: 120_000 });
+  assert.deepEqual(intervalChange(null), { minIntervalMs: null });
+  assert.equal(SUGGESTED.dailyCap, 50);
+  assert.ok(keepsEverything(OFF));
+});
+
+test('a retention that would drop history says what goes before it applies; loosening one asks nothing', async () => {
+  assert.ok(retentionDrops(null, 30), 'switching it on');
+  assert.ok(retentionDrops(30, 7), 'tightening it');
+  assert.ok(!retentionDrops(7, 30), 'loosening it drops nothing');
+  assert.ok(!retentionDrops(30, null), 'switching it off drops nothing');
+  setLanguage('en');
+  await i18n.changeLanguage('en');
+  const en = i18n.getFixedT('en', 'me');
+  assert.equal(
+    retentionNotice(en, 'maxAgeDays', 30),
+    'On this device, everything in My devices older than 30 days is dropped now, in every repository, and from then on as it ages. Your other devices keep their copy.',
+  );
+  assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000).includes('newest 20,000'));
+  assert.ok(retentionNotice(en, 'maxScopes', 256).includes('only the 256 repositories'));
+  const es = i18n.getFixedT('es', 'me');
+  assert.ok(retentionNotice(es, 'maxAgeDays', 30).includes('con más de 30 días se borra ahora'));
+});
+
+test('the card uses the tokens only, in both themes', () => {
+  const css = readFileSync(new URL('../src/styles/me.css', import.meta.url), 'utf8');
+  const block = css.slice(css.indexOf('/* ---------- My devices'));
+  assert.ok(block.length > 0 && !/#[0-9a-f]{3,8}\b|rgb\(|\d+ms\b|border-radius:\s*\d/i.test(block));
+});

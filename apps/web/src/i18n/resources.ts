@@ -32,6 +32,7 @@ import enDevices from './locales/en/devices.json';
 import enMesh from './locales/en/mesh.json';
 import enSharing from './locales/en/sharing.json';
 import enChannel from './locales/en/channel.json';
+import enMyDevices from './locales/en/myDevices.json';
 import enSharedWork from './locales/en/sharedWork.json';
 import enSetup from './locales/en/setup.json';
 import enShell from './locales/en/shell.json';
@@ -76,6 +77,7 @@ import esDevices from './locales/es/devices.json';
 import esMesh from './locales/es/mesh.json';
 import esSharing from './locales/es/sharing.json';
 import esChannel from './locales/es/channel.json';
+import esMyDevices from './locales/es/myDevices.json';
 import esSharedWork from './locales/es/sharedWork.json';
 import esSetup from './locales/es/setup.json';
 import esShell from './locales/es/shell.json';
@@ -125,6 +127,7 @@ export const en = {
   mesh: enMesh,
   sharing: enSharing,
   channel: enChannel,
+  myDevices: enMyDevices,
   sharedWork: enSharedWork,
   setup: enSetup,
   shell: enShell,
@@ -180,6 +183,7 @@ export const es = {
   mesh: esMesh,
   sharing: esSharing,
   channel: esChannel,
+  myDevices: esMyDevices,
   sharedWork: esSharedWork,
   setup: esSetup,
   shell: esShell,

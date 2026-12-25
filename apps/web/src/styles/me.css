@@ -725,3 +725,48 @@
     align-items: flex-start;
   }
 }
+
+/* ---------- My devices: the private space's settings on this device (docs/my-devices-channel.md) ---------- */
+/* The rule is a plain sentence in --fg: it is what the card is about, not a warning */
+.me-md-rule {
+  margin: 0;
+  color: var(--fg);
+}
+
+.me-md-groups {
+  gap: 16px;
+}
+
+/* Three groups, each a legend and its rows, with the wake card's rows (.me-wake-row) */
+.me-md-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.me-md-group + .me-md-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.me-md-legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--fg);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+}
+
+.me-md-everything {
+  margin: 0 0 4px;
+}
+
+@media (max-width: 900px) {
+  .me-md-group .me-wake-switch {
+    min-height: var(--touch);
+  }
+}

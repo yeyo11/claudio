@@ -3350,6 +3350,40 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .ch-phone .ch-composer-phone textarea { font-size: var(--fs-input); }
 .ch-sheet-item { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 8px; border: 0; border-radius: var(--r); background: none; color: var(--fg); }
 
+/* ---------- My devices: the private space between one person's devices (my-devices-channel.md; plan §6.3, previews mesh-previews/my-devices-*.png) ---------- */
+/* The stream, threads and box are the channel's .ch-* classes; these are what the tab adds */
+.md-toolbar { flex-wrap: wrap; }
+.md-toolbar-gap { flex: 1 1 auto; }
+.md-private { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-2); font-size: var(--fs-small); line-height: var(--lh-small); }
+.md-device { font-size: var(--fs-small); line-height: var(--lh-small); }
+.md-strip { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-1); font-size: var(--fs-small); line-height: var(--lh-small); }
+.md-devices { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
+.md-device-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.md-device-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.md-device-name { color: var(--fg); font-weight: var(--fw-strong); }
+.md-device-row.is-out .md-device-name { color: var(--fg-2); }
+.md-device-why { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding-left: 28px; }
+.md-device-why.is-warn { color: var(--warn); }
+.md-chats { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 0 0 28px; list-style: none; }
+.md-chat { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg); }
+.md-chat.is-closed { color: var(--fg-2); }
+.md-chat-dot { flex: none; width: 6px; height: 6px; margin: 0 4px; border-radius: var(--r-full); background: var(--fg-3); }
+.md-chat-title { min-width: 0; overflow: hidden; color: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.md-chat-where { flex: none; color: var(--fg-3); }
+.md-claims { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.md-claims-label { color: var(--fg-2); }
+.md-claim-list { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
+.md-claim { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); }
+.md-catchup { margin: 0; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.ch-phone .md-devices { flex-direction: column; }
+.ch-phone .md-chat { min-height: var(--touch); }
+/* The settings card on Tú: three groups of the wake card's rows */
+.me-md-rule { margin: 0; color: var(--fg); }
+.me-md-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.me-md-group + .me-md-group { padding-top: 12px; border-top: 1px solid var(--line); }
+.me-md-legend { margin-bottom: 4px; padding: 0; color: var(--fg); font-size: var(--fs-body); font-weight: var(--fw-strong); }
+/* ---------- end of My devices ---------- */
+
 /* ---------- Harnesses: the project's Harness tab and the apply review (docs/plans/harnesses.md §10.3) ----------
    The tab is the repository as a tree (a target per workspace package, its harnesses under it, each with its
    state in a badge: ok up to date, idle an update waits, warn local changes, bad revoked). The review is three
