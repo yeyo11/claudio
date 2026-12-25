@@ -291,6 +291,10 @@ export function meshEventFor(event: MeshServiceEvent): ClaudioEventInput | null 
     case 'project.signal':
     case 'project.peer':
       return null;
+    // The private space says it as `mesh.my-devices`, once the core read the ops into its rows
+    case 'mine.changed':
+    case 'mine.signal':
+      return null;
     case 'enrol.request':
       return enrol({ kind: 'requested', ...event.params }, `${event.params.name} asks to join your devices`);
     case 'enrol.resolved':

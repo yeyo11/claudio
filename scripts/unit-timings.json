@@ -211,6 +211,7 @@
     "test/mesh-wake.test.ts": 3.0,
     "test/model-fallback.test.ts": 0.6,
     "test/models.test.ts": 2,
+    "test/my-devices-space.test.ts": 17,
     "test/no-app-imports.test.ts": 0.4,
     "test/normalize.test.ts": 0.2,
     "test/one-shot.test.ts": 7.3,

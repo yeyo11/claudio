@@ -171,6 +171,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.inbox': true,
   'mesh.message': true,
   'mesh.channel': true,
+  'mesh.my-devices': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -574,6 +575,10 @@ export function targetsFor(event: ClaudioEvent): Target[] {
     case 'mesh.channel':
       // A post, a reply or reactions reached a shared project's channel: its pages, threads and the tab's figure
       return [[sharingKeys.channel(event.projectId), NOW]];
+    case 'mesh.my-devices':
+      // The private space between the person's devices (docs/my-devices-channel.md): the tab that reads it
+      // brings its own keys; until then no cached query depends on it
+      return [];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];
