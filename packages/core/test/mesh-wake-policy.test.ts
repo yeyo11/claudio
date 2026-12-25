@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decideWake, DEFAULT_WAKE_POLICY, type WakeInput } from '../src/coordination/wake-policy.ts';
+import { decideWake, DEFAULT_OWN_DEVICES_WAKE_POLICY, DEFAULT_WAKE_POLICY, type WakeInput } from '../src/coordination/wake-policy.ts';
 
 // The wake policy (docs/mesh-coordination.md): a pure function, asked before any CLI call. Each
 // refusal, the boundaries of the cap, the interval and the quota guard, and the order of the checks.
@@ -25,10 +25,38 @@ test('a member writing to an idle chat wakes it; a chat with no process is respa
   assert.deepEqual(decideWake(input({ chat: { state: 'no-process', permissionMode: 'manual' } })), { action: 'wake', respawn: true });
 });
 
-test('the default policy is off and keeps the message without a turn, even from the person own device', () => {
+test('the default policy for other people is off and keeps the message without a turn', () => {
   assert.equal(DEFAULT_WAKE_POLICY.mode, 'off');
   assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY })), { action: 'queue', reason: 'policy-off' });
-  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true })), { action: 'queue', reason: 'policy-off' });
+});
+
+// docs/my-devices-channel.md: a message from another of the person's own chats goes by `ownDevices`, on by default
+test('a message from my own device wakes an idle chat with no stored policy, whatever the project policy says', () => {
+  assert.deepEqual(DEFAULT_OWN_DEVICES_WAKE_POLICY, { mode: 'wake', dailyCap: null, minIntervalMs: null, allowBypass: false });
+  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true })), { action: 'wake', respawn: false });
+  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, mode: 'off' } })), { action: 'queue', reason: 'policy-off' });
+  const project = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const, dailyCap: 1, minIntervalMs: 600_000 };
+  assert.deepEqual(decideWake(input({ policy: project, ownDevice: true, wokenToday: 5, sinceLastWakeMs: 0 })), { action: 'wake', respawn: false }, "the project's budgets are for other people");
+});
+
+test('between my devices, with both budgets null, 1,000 wakes in a day all go; the always-on checks still hold', () => {
+  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, ...over }));
+  for (let n = 0; n < 1_000; n += 1) assert.equal(own({ wokenToday: n, sinceLastWakeMs: 0 }).action, 'wake');
+  assert.deepEqual(own({ chat: { state: 'busy', permissionMode: 'manual' } }), { action: 'queue', reason: 'busy' });
+  assert.deepEqual(own({ chat: { state: 'idle', permissionMode: 'bypassPermissions' } }), { action: 'queue', reason: 'bypass' });
+  assert.equal(own({ chat: { state: 'idle', permissionMode: 'bypassPermissions' }, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, allowBypass: true } }).action, 'wake');
+  assert.deepEqual(own({ chat: { state: 'no-process', permissionMode: 'manual' }, admission: { room: false } }), { action: 'queue', reason: 'no-slot' });
+  assert.deepEqual(own({ quota: { account: 'a', utilization: 0.9, out: false } }), { action: 'queue', reason: 'quota' });
+  assert.deepEqual(own({ sender: { person: 'ana', member: true, revoked: true } }), { action: 'reject', reason: 'revoked' });
+});
+
+test('each own-device budget switched on queues at its value', () => {
+  const ownDevices = { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, dailyCap: 50, minIntervalMs: 120_000 };
+  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, ownDevices, ...over }));
+  assert.equal(own({ wokenToday: 49 }).action, 'wake');
+  assert.deepEqual(own({ wokenToday: 50 }), { action: 'queue', reason: 'daily-cap' });
+  assert.deepEqual(own({ sinceLastWakeMs: 119_000 }), { action: 'queue', reason: 'interval', retryInMs: 1_000 });
+  assert.equal(own({ sinceLastWakeMs: 120_000 }).action, 'wake');
 });
 
 test('a revoked device, a non-member, an unlisted person and a gone chat are rejected', () => {

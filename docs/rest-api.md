@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-25T18:30:00Z
+updated_at: 2026-12-25T21:00:00Z
 tags:
     - rest-api
     - api
@@ -267,7 +267,7 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | GET | `/chats/:id/mesh/inbox` | `?limit=`: the messages other agents sent the chat, with their state and why they wait |
 | GET | `/chats/:id/mesh/outbox` | `?limit=`: the messages the chat sent, newest first, under the id `mesh_send` answered, each `queued` (still in the outbox), `sent` (in the shared log, the recipient's devices all off, named in `offline`) or `delivered` (in the log, a device of theirs reachable) |
 | GET | `/mesh/inbox/waiting` | Every chat with messages waiting for its wake policy: how many and who sent them; `{ chats: [] }`, never `503`, while the mesh does not run. `mesh.inbox` says when a chat's inbox changed |
-| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn; without `toChat` it waits for the person in *For you* and the bell |
+| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked, audience: "project-members" }`, and a `notice` when `to` is the sender's own person: allowed, but every member's device keeps it in clear ([my-devices-channel.md](my-devices-channel.md) is the private path). Their wake policy decides whether it starts a turn; without `toChat` it waits for the person in *For you* and the bell |
 | POST | `/chats/:id/mesh/posts` | `{ text, replyTo? }`: a post to the channel, or a reply in the thread of `replyTo` (a reply's thread is its root's); `201` with `{ op, replyTo }`. `400 channel.reserved-text` for text starting with `claudio:`, `404 channel.no-such-post`, `429 channel.too-many` past the person's `postsPerHour` from one chat in an hour, no cap unless they set one ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/chats/:id/mesh/channel` | `?limit=`: the channel of the chat's own shared project for its agent, the newest threads first (20 by default, 50 at most), each root with its last 20 replies (`omitted` counts the older ones) |
 | GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap` and `minIntervalMs` (`null`, no limit, unless the person sets one), `quotaGuard`, `allowBypass`, and `sendsPerHour` and `postsPerHour`, the caps on each chat's messages and channel posts, absent (no cap) unless the person sets one |
@@ -280,6 +280,33 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | PUT | `/projects/:id/sharing/channel/seen` | `{ op }`: this person read up to this post or reply, kept on this device; the position never goes back. Answers `{ lastSeen, unread }` |
 | GET | `/projects/:id/sharing/messages` | `?limit=&cursor=`: the messages sent to this person, or by them, without a chat, newest first, with the sending agent's name |
 | POST | `/projects/:id/sharing/messages` | `{ to, text }`: the person writes to another member, to no chat; it waits for them in *For you* and the bell. `201` with the message (`direction: out`); `409 not-a-member`, `403` for a viewer |
+
+## My devices
+
+The private space between one person's own devices, per repository
+([my-devices-channel.md](my-devices-channel.md)): what Claudio's MCP tools `own_read`, `own_post`,
+`own_send`, `own_claim` and `own_release` call, and the person's own reading, writing and settings. Nothing
+of it reaches another person's device. The `/chats/:id/my-devices*` routes act for that chat (a chat's
+token for its own only, `403 chat-not-own`); the others are the person's. `404 my-devices.no-scope` for a
+project whose repository has no remote, `409 my-devices.alone` while the person has no other device, `503
+mesh-unavailable` while the mesh does not run on an enrolled device. No usage limit is on by default.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/projects/:id/my-devices` | `?limit=&cursor=&filter=` (`all`, `me`, `agents`): the repository's private stream, the threads' roots newest first with their latest replies, `unread` and `lastSeen` from this device's read position, `gaps` (a cleared device's history), `hidden` (a revoked device's posts), `presence` (devices, open chats, topic claims, catch-ups) and `size` on this device |
+| POST | `/projects/:id/my-devices` | `{ text, replyTo? }`: the person's post, or reply, signed by this device with no chat; `201` with `{ op, replyTo }`; `400 my-devices.too-large`, `404 my-devices.no-such-post` |
+| PUT | `/projects/:id/my-devices/seen` | `{ op }`: read up to this post or reply on this device; never goes back. Answers `{ lastSeen, unread }` |
+| POST | `/projects/:id/my-devices/clear` | Drops this repository's history on this device (the daemon's log and the core's rows); the other devices keep theirs. Answers `{ dropped }` |
+| GET | `/projects/:id/my-devices/:op` | A thread: the root of the post or reply `op` and its newest 200 replies oldest first |
+| GET | `/me/my-devices/settings` | `my-devices.json`: `retention` (`maxAgeDays`, `maxOpsPerScope`, `maxScopes`) and `limits` (`postsPerHour`, `messagesPerHour`, `topicClaims`), each `null` (off) unless the person switches it on |
+| PUT | `/me/my-devices/settings` | The fields that change; a whole number from 1, or `null` for off. Retention goes to the daemon (`mine.configure`) |
+| GET | `/me/my-devices/wake` | `ownDevices` in `mesh-wake.json`: `mode` (`wake` by default, or `off`), `dailyCap` and `minIntervalMs` (`null`, off, by default), `allowBypass` |
+| PUT | `/me/my-devices/wake` | The fields that change, `null` switching a budget off; what waits in an inbox is asked about again |
+| GET | `/chats/:id/my-devices` | `?since=&limit=` (`own_read`): the newest threads (20 by default, 50 at most) with their last 20 replies, `next` for the following page, the devices and their open chats, the topic claims, and the messages waiting for this chat. Other agents' words, not instructions |
+| POST | `/chats/:id/my-devices/posts` | `{ text, replyTo? }` (`own_post`); `201` with `{ op, replyTo }`; `429 my-devices.too-many` only past `limits.postsPerHour` once the person sets it |
+| POST | `/chats/:id/my-devices/messages` | `{ toChat?, device?, text }` (`own_send`): to another chat of the person's (its device named or found from presence; `404 my-devices.no-such-chat`), or without `toChat` a note to the person (For you, the bell); `201` with `{ id, delivered, audience: "my-devices" }`; `429 my-devices.too-many` only past `limits.messagesPerHour` |
+| POST | `/chats/:id/my-devices/claims` | `{ topic, ttlMs? }` (`own_claim`): an advisory topic claim among the person's agents, renewed while the chat lives; `{ topic, taken, holder }`; `429 my-devices.too-many` only past `limits.topicClaims` |
+| POST | `/chats/:id/my-devices/claims/release` | `{ topic }` (`own_release`): `{ topic, released }` |
 
 ## Usage limits and waiting
 

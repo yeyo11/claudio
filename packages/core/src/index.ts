@@ -134,8 +134,9 @@ import { SharedMemory } from './shared-memory.ts';
 import { IntakeService } from './intake.ts';
 import { forYou, mentionNames, snoozeForYou, unsnoozeForYou } from './for-you.ts';
 import { MeshCoordination } from './mesh-coordination.ts';
+import { MyDevicesSpace } from './mesh/my-devices-space.ts';
 import { chatWakeHost } from './coordination/index.ts';
-import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type ProfileWiring, type RunSlots } from './mesh/index.ts';
+import { claudioDocuments, cliExec, detectDeviceKind, DeviceAutoUpdateRuns, DeviceAutoUpdateStore, linuxHasBattery, profileSecrets, readCapacity, type MeshMethods, type MeshMineMethod, type ProfileWiring, type RunSlots } from './mesh/index.ts';
 import { gatewayTransport, PlacementEntry, PlacementSettingsStore, PlacementTarget } from './placement/index.ts';
 import { DeviceCopies } from './copies/index.ts';
 import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
@@ -663,6 +664,8 @@ export class Core {
   readonly sharedMemory: SharedMemory;
   /** Claims, messages between agents and the wake policy over the shared projects (docs/mesh-coordination.md) */
   readonly meshCoordination: MeshCoordination;
+  /** The private space between the person's own devices (docs/my-devices-channel.md) */
+  readonly myDevices: MyDevicesSpace;
   /** A shared project's trackers: who syncs them, and their issues as fields of the shared items (docs/mesh-trackers.md) */
   get meshTrackers(): MeshTrackerSync {
     if (!this.meshTrackerSync) throw new Error('the tracker sync of shared projects is not built yet');
@@ -2194,6 +2197,55 @@ export class Core {
       if (!this.closed) this.meshCoordination.chatIdle(chatId);
     });
     this.meshCoordination.start();
+    const wakeHost = chatWakeHost(this.runtime);
+    const mesh = this.mesh;
+    this.myDevices = new MyDevicesSpace({
+      dataDir: config.dataDir,
+      db: this.db,
+      mesh: {
+        onEvent: (listener) => this.mesh.onEvent(listener),
+        // Async, so a mesh that does not run answers a rejection rather than a throw
+        mine: async <M extends MeshMineMethod>(method: M, params: MeshMethods[M]['params']) => this.mesh.projectService().mine(method, params),
+        devices: () => this.mesh.devices(),
+        presence: () => this.mesh.presence(),
+        get status() {
+          return mesh.status;
+        },
+      },
+      projectPath: (projectId) => this.projectStore.get(projectId)?.path ?? null,
+      chats: {
+        exists: (id) => this.runtime.get(id) !== null,
+        projectOf: (id) => {
+          const chat = this.runtime.get(id);
+          return chat ? (this.projectOf(resolve(chat.cwd)).project?.id ?? null) : null;
+        },
+        live: (id) => this.runtime.live(id),
+        ids: () => this.runtime.list().map((chat) => chat.id),
+        notice: (id, text, data) => this.runtime.notice(id, text, data),
+        agentOf: (id) => this.runtime.executionExtrasOf(id).agent ?? null,
+        summaryOf: (id) => {
+          const chat = this.runtime.get(id);
+          return chat ? { title: displayTitle({ id: chat.id, title: chat.name, firstPrompt: chat.prompt }), updatedAt: chat.updatedAt } : null;
+        },
+        working: (id) => {
+          const state = wakeHost.view(id)?.state;
+          return state === 'busy' || state === 'starting';
+        },
+        workOf: (id) => {
+          const link = this.workItems.linksOfChat(id).find((l) => l.role === 'work' || l.role === 'refine' || l.role === 'verify');
+          const item = link ? this.workItems.find(link.itemId) : null;
+          return { item: item?.key ?? null, branch: item?.branch ?? null, orchestration: null, task: null };
+        },
+      },
+      wake: (chatId) => this.meshCoordination.wakeChat(chatId),
+      emit: (event) => this.events.emit(event),
+      log: (message) => console.warn(message),
+    });
+    this.runtime.on('chat-process-exited', (chatId: string) => this.myDevices.chatExited(chatId));
+    this.events.observe((event) => {
+      if (event.type === 'run.created' || event.type === 'run.ended' || event.type === 'run.removed' || (event.type === 'run.updated' && event.status !== event.previousStatus)) this.myDevices.chatsChanged();
+    });
+    this.myDevices.start();
     this.deviceAutoUpdate = { settings: new DeviceAutoUpdateStore(config.dataDir), runs: new DeviceAutoUpdateRuns(this.db.connection) };
     const placementSettings = new PlacementSettingsStore(config.dataDir);
     this.placement = {
@@ -3924,7 +3976,7 @@ export class Core {
         person: () => this.mesh.status.identity?.person ?? null,
         names: () => mentionNames(this.mesh.status.identity?.personName),
         approvals: () => this.journal.awaitingApproval(),
-        messages: () => this.meshCoordination.forYouMessages(),
+        messages: () => [...this.meshCoordination.forYouMessages(), ...this.myDevices.notesForYou()],
       },
       query,
     );
@@ -4754,6 +4806,8 @@ export class Core {
     // Closes the daemon's stdin and waits for it to exit; it removes its own socket
     // What the shared projects were sending reaches the daemon before it stops
     // The claims are released first, while the daemon still runs
+    // The topic claims between the person's devices go too, said while the daemon still runs
+    this.myDevices.stop();
     const mesh = this.meshCoordination
       .stop()
       .then(() => this.intake.stop())

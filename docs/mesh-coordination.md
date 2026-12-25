@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-25T18:30:00Z
+updated_at: 2026-12-25T21:00:00Z
 tags:
     - mesh
     - agents
@@ -124,7 +124,8 @@ no process). The checks, in order:
    reject;
 3. the chat is gone → reject;
 4. the mode is `off` (the default) → queue, the message stays for `mesh_inbox`; `listed` and the
-   sender not listed → reject;
+   sender not listed → reject. A message from another of the recipient person's own chats, on any of
+   their devices, goes by the person's `ownDevices` policy instead (below), whichever path it came by;
 5. the chat is in `bypassPermissions` and the person did not allow it → queue;
 6. the chat is busy, starting or leaving → queue: **never written to a busy process**, which would
    absorb it at its next tool result and share the person's result;
@@ -135,6 +136,17 @@ no process). The checks, in order:
    min suggested, one idle timeout, since a wake keeps a slot that long) → queue with `retryInMs`;
 10. a respawn finds no run slot → queue;
 11. the account the turn would run on is out or at the quota guard (0.85 by default) → queue.
+
+**Between the person's own devices** ([my-devices-channel.md](my-devices-channel.md)) the policy is
+`ownDevices` in `mesh-wake.json`, beside the per-project policies, and read by `GET`/`PUT
+/me/my-devices/wake`: `{mode: 'wake' | 'off', dailyCap, minIntervalMs, allowBypass}`, **on by default**
+with both budgets `null`. A device with no `ownDevices` entry reads `{mode: 'wake', dailyCap: null,
+minIntervalMs: null, allowBypass: false}` (`DEFAULT_OWN_DEVICES_WAKE_POLICY`). For such a message
+`decideWake` skips the membership and listed checks, reads `off` and the two budgets from `ownDevices`,
+counts the daily cap over the wakes by the person's own chats only (`MeshInbox.wokenFromOwnSince`), and
+keeps every check that never counts use: a busy chat, a message ahead, `bypassPermissions` without
+`allowBypass`, a free run slot, and the account's quota guard at 0.85. The project's own budgets are for
+other people and never apply to it.
 
 `ChatManager.wakeView(id)` gives the policy its view of the chat without changing anything:
 
@@ -534,6 +546,12 @@ are the person's.
 | `mesh_release` | `POST /chats/:id/mesh/claims/release` |
 | `mesh_send` | `POST /chats/:id/mesh/messages` |
 | `mesh_post` (with `replyTo` it answers in a thread) | `POST /chats/:id/mesh/posts` |
+
+`mesh_send` to another chat of the sender's own person stays allowed (the owner's Q6 of
+[plans/my-devices-channel.md](plans/my-devices-channel.md)): it is neither refused nor rerouted into the
+private space. Every answer of `mesh_send` says `audience: "project-members"`, and one to the sender's own
+person adds a `notice`: every member's device receives the message and keeps it in clear, and `own_send`
+is the path that stays on the person's devices.
 
 The tools act for `CLAUDIO_CHAT_ID`, never a chat named in the arguments, and answer nothing outside
 a chat Claudio started. No write is allowed ahead of time where the person switched Claudio's server
