@@ -34,6 +34,7 @@ export const CLAUDIO_MCP_READ_TOOL_NAMES = [
   'get_schedule_runs',
   'preview_schedule',
   'run_query',
+  'own_read',
   'mesh_claims',
   'mesh_inbox',
   'mesh_channel',
@@ -49,8 +50,11 @@ export const CLAUDIO_MCP_READ_TOOLS: readonly string[] = CLAUDIO_MCP_READ_TOOL_N
  * The tools that change something. Each calls only routes a chat's own token may call (`work`,
  * docs/plans/regression-fixes-2026-10-29.md, C1): no delete, no setting, no account, no security.
  * None is in `--allowedTools` where Claudio's server is the person's (`claudio`): each call reaches the
- * person as a permission prompt in the chat, and a call nobody confirms never reaches the API. The one
- * exception is {@link CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES}, and only for the `mesh` toolset.
+ * person as a permission prompt in the chat, and a call nobody confirms never reaches the API. The
+ * exceptions are {@link CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES}, only for the `mesh` toolset, and
+ * {@link CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES}, only for the `own` toolset.
+ * The `own_*` writes come before the `mesh_*` ones: the private space between the person's own devices
+ * is the default way to coordinate (docs/plans/my-devices-channel.md §6.2), so it is listed first.
  */
 export const CLAUDIO_MCP_WRITE_TOOL_NAMES = [
   'create_work_item',
@@ -86,6 +90,10 @@ export const CLAUDIO_MCP_WRITE_TOOL_NAMES = [
   'update_schedule',
   'run_schedule',
   'delete_schedule',
+  'own_post',
+  'own_send',
+  'own_claim',
+  'own_release',
   'mesh_claim',
   'mesh_release',
   'mesh_send',
@@ -125,19 +133,24 @@ export type ClaudioMcpToolName = ClaudioMcpReadToolName | ClaudioMcpWriteToolNam
 
 /**
  * Which tools a server process offers, from `CLAUDIO_MCP_TOOLSETS` (comma separated): `claudio` is the
- * assistant's reads and writes; the `mesh*` toolsets are only the coordination of a shared project,
- * what an orchestration worker or a flow run is given (docs/mesh-coordination.md#workers-and-flow-runs),
- * at the level the core's table decides (`MESH_TOOLSET_TABLE`, packages/core/src/coordination/toolset.ts):
+ * assistant's reads and writes; the `mesh*` toolsets are only the coordination of a shared project, and
+ * the `own*` toolsets only the private space between the person's own devices
+ * (docs/my-devices-channel.md), what an orchestration worker or a flow run is given
+ * (docs/mesh-coordination.md#workers-and-flow-runs), at the level the core's table decides
+ * (`MESH_TOOLSET_TABLE` and its `own_*` column `OWN_TOOLSET_TABLE`, packages/core/src/coordination/toolset.ts):
  *
  * - `mesh`: the six coordination tools, its two writes allowed ahead of time (a run whose shell already
  *   runs any command unasked, so they widen nothing);
  * - `mesh-ask`: the same six, its writes asking the person as the run's permission mode does;
- * - `mesh-read`: the four reads alone.
+ * - `mesh-read`: the four reads alone;
+ * - `own`, `own-ask`, `own-read`: the same three levels over the five `own_*` tools, where the mesh
+ *   column puts them (`own_read` where the mesh reads go, the four writes, and ahead of time, only where
+ *   the mesh writes are).
  *
  * Unset, it is `claudio`.
  */
 export const CLAUDIO_MCP_TOOLSETS_ENV = 'CLAUDIO_MCP_TOOLSETS';
-export const CLAUDIO_MCP_TOOLSET_NAMES = ['claudio', 'mesh', 'mesh-ask', 'mesh-read'] as const;
+export const CLAUDIO_MCP_TOOLSET_NAMES = ['claudio', 'mesh', 'mesh-ask', 'mesh-read', 'own', 'own-ask', 'own-read'] as const;
 export type ClaudioMcpToolset = (typeof CLAUDIO_MCP_TOOLSET_NAMES)[number];
 
 /**
@@ -166,10 +179,23 @@ export const CLAUDIO_MCP_MESH_TOOL_NAMES = ['mesh_claims', 'mesh_inbox', 'mesh_c
 export const CLAUDIO_MCP_MESH_READ_TOOL_NAMES = ['mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence'] as const;
 
 /**
- * The only writes ever allowed ahead of time, and only by the `mesh` toolset: a test holds every
- * pre-allowed list to the reads plus these two
+ * The private space between the person's own devices (docs/my-devices-channel.md), in the catalogue's
+ * order: one read and four writes. They act for the person, not for a project, so a project role does
+ * not apply; each acts only for the chat the server runs in (`CLAUDIO_CHAT_ID`).
+ */
+export const CLAUDIO_MCP_OWN_TOOL_NAMES = ['own_read', 'own_post', 'own_send', 'own_claim', 'own_release'] as const;
+
+/** The private space's only read: what `own-read` offers */
+export const CLAUDIO_MCP_OWN_READ_TOOL_NAMES = ['own_read'] as const;
+
+/**
+ * The only writes ever allowed ahead of time: `mesh_send` and `mesh_post` by the `mesh` toolset, and the
+ * four `own_*` writes by the `own` toolset. A test holds every pre-allowed list to the reads plus these.
  */
 export const CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES = ['mesh_send', 'mesh_post'] as const;
+
+/** The `own_*` writes the `own` toolset allows ahead of time, where the table gives the mesh writes too */
+export const CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES = ['own_post', 'own_send', 'own_claim', 'own_release'] as const;
 
 const cli = (name: string): string => `mcp__${CLAUDIO_MCP_SERVER}__${name}`;
 
@@ -179,27 +205,40 @@ export const CLAUDIO_MCP_MESH_TOOLS: readonly string[] = CLAUDIO_MCP_MESH_TOOL_N
 /** The four coordination reads as the CLI names them */
 export const CLAUDIO_MCP_MESH_READ_TOOLS: readonly string[] = CLAUDIO_MCP_MESH_READ_TOOL_NAMES.map(cli);
 
+/** The five `own_*` tools as the CLI names them */
+export const CLAUDIO_MCP_OWN_TOOLS: readonly string[] = CLAUDIO_MCP_OWN_TOOL_NAMES.map(cli);
+
 /** The tool names a toolset offers */
 export function toolNamesOf(toolset: ClaudioMcpToolset): readonly string[] {
   if (toolset === 'mesh' || toolset === 'mesh-ask') return CLAUDIO_MCP_MESH_TOOL_NAMES;
   if (toolset === 'mesh-read') return CLAUDIO_MCP_MESH_READ_TOOL_NAMES;
+  if (toolset === 'own' || toolset === 'own-ask') return CLAUDIO_MCP_OWN_TOOL_NAMES;
+  if (toolset === 'own-read') return CLAUDIO_MCP_OWN_READ_TOOL_NAMES;
   return [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES];
+}
+
+/** The writes a toolset allows ahead of time: only `mesh` and `own` allow any */
+function preAllowedWritesOf(toolset: ClaudioMcpToolset): readonly string[] {
+  if (toolset === 'mesh') return CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES;
+  if (toolset === 'own') return CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES;
+  return [];
 }
 
 /**
  * The tools allowed ahead of time (`--allowedTools`) for a process with these toolsets: every read it
- * offers, and the two coordination writes only under `mesh`. Every other write asks.
+ * offers, the two coordination writes only under `mesh`, and the four `own_*` writes only under `own`.
+ * Every other write asks.
  */
 export function allowedToolsFor(toolsets: readonly ClaudioMcpToolset[]): string[] {
   const reads: readonly string[] = CLAUDIO_MCP_READ_TOOL_NAMES;
-  const writes: readonly string[] = CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES;
-  const allowed = toolsets.flatMap((toolset) => toolNamesOf(toolset).filter((name) => reads.includes(name) || (toolset === 'mesh' && writes.includes(name))));
+  const allowed = toolsets.flatMap((toolset) => toolNamesOf(toolset).filter((name) => reads.includes(name) || preAllowedWritesOf(toolset).includes(name)));
   return [...new Set(allowed)].map(cli);
 }
 
 /**
  * Every write as the CLI names it, the owner's orchestration writes included: none is ever "always
- * allowed", and none is pre-allowed but {@link CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES} under `mesh`
+ * allowed", and none is pre-allowed but {@link CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES} under `mesh` and
+ * {@link CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES} under `own`
  */
 export const CLAUDIO_MCP_WRITE_TOOLS: readonly string[] = [...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].map(cli);
 
