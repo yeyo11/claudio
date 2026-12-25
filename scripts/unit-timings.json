@@ -349,6 +349,7 @@
     "test/work-item-rank.test.ts": 0.2,
     "test/work-items.test.ts": 5.3,
     "test/work-links.test.ts": 2.7,
+    "test/worker-mesh-tools.test.ts": 3.9,
     "test/workflow-engine.test.ts": 12.2,
     "test/workflow-journal.test.ts": 0.5,
     "test/workflow-limits.test.ts": 15.8,
