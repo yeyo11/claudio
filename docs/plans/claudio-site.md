@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:30:00Z
-updated_at: 2026-12-25T00:30:00Z
+updated_at: 2026-12-25T09:00:00Z
 tags:
     - plan
     - site
@@ -12,7 +12,7 @@ tags:
 ---
 # Plan: Claudio's public website
 
-Status: **built, deployed and merged** (2026-12-24): pull requests #352 and #356 are in `main`.
+Status: **built, deployed and merged** (2026-12-24): pull requests #352, #356, #358, #359, #360 and #362 are in `main`.
 The owner confirmed the design on a live preview on 2026-12-23, the [task graph](#task-graph) built
 every page, and the site answers at <https://claudio.josegarrido.dev>. What is left is in the
 [Outcome](#outcome). How the site works is [site.md](../site.md).
@@ -253,7 +253,7 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
   `josegarrido.dev` zone, both created through the API on 2026-12-24 (the record is declared in the infra
   repository's pull request 102, not yet applied). `.github/workflows/site.yml` deploys on a push to `main` once the
   repository has `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit, nothing else) and
-  `CLOUDFLARE_ACCOUNT_ID`; until then it uploads nothing, and the first deployment was made by hand.
+  `CLOUDFLARE_ACCOUNT_ID`; until then it uploaded nothing, and the deployments up to #360 were made by hand.
 - **Byte ranges.** Pages answered a `Range` request with the whole file. A worker bound to `/media/*`
   (`apps/site/public/_worker.js`, `_routes.json`) answers 206, checked on the deployment. Playback on
   a real iPhone was not checked.
@@ -265,8 +265,8 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 - **The shadow under a window** blinked on the owner's GPU: it lay exactly on its device's top face.
   It sits above it now, and each blended layer of the scene has a fixed draw order. The blink could not
   be reproduced to prove the fix: in that machine's Chrome with its GPU, run headless, the band under
-  the window is the same in forty frames both on the build before the fix and on the deployment. Only
-  the owner's eye on his own window can confirm it.
+  the window is the same in forty frames both on the build before the fix and on the deployment. The
+  owner looked at it in his own browser on 2026-12-24 and reported that it no longer blinks.
 - **GitHub Discussions** was switched on in the repository by the owner's decision, and the site
   links to it.
 
@@ -326,15 +326,17 @@ pull request #352, merged on 2026-12-24 and deployed to Cloudflare Pages. How th
 | Sitemap, robots, Open Graph, structured data | Done, the API's tag pages included |
 | `typecheck`, `lint`, unit tests, `ci-checks`, the whole e2e suite | Done through Sluice on the merged tree, and green in CI on the pull request |
 | A document describes the site | [site.md](../site.md) |
-| The pull request, and the site at its address | Pull request #352, merged; <https://claudio.josegarrido.dev> |
+| The pull request, and the site at its address | Pull request #352, merged, and #356, #358, #359 and #360 after it; <https://claudio.josegarrido.dev> |
 
 ### What is not done
 
-1. **The owner's.** A Cloudflare token with only *Cloudflare Pages: Edit*,
-   stored with the account id as the repository's secrets, for `site.yml` to deploy by itself.
-   Merging and applying the infra repository's pull request 102, which declares the `CNAME` record in
-   OpenTofu with an import block (its plan: 1 to import, nothing to add, change or destroy). And a look
-   at the shadow under the hero's first window in his own browser: see below.
+1. **The owner's.** Applying the infra repository's pull request 102, which declares the `CNAME`
+   record in OpenTofu with an import block and which he merged on 2026-12-24. The automatic
+   deployment is in place since 2026-12-25: with the owner's leave a Cloudflare token limited to
+   *Pages Write* on the account was created through the API and stored with the account id as the
+   repository's secrets. The first real run of `site.yml` then failed, because
+   `cloudflare/wrangler-action` installs wrangler with `pnpm add` at the root of the workspace, which
+   pnpm refuses; the step runs `pnpm dlx wrangler` now (#362), and the push that merged it deployed.
 2. **Measured only in emulation.** On a real phone the site was checked by the owner's eye, on
    2026-12-24: the scene fluid and the recordings playing. The numbers in this document come from
    Chrome with a phone's profile and from WebKit, Safari's engine, with an iPhone 15's profile
