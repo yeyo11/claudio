@@ -1,5 +1,5 @@
 import type { Project } from '@claudio/shared';
-import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, Hash, LayoutDashboard, Layers, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
+import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, Hash, LayoutDashboard, Layers, LockKeyhole, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
 import { ALL_PROJECTS_LAYOUT } from '@claudio/shared';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +9,8 @@ import { TelemetryNotice } from '../components/telemetry/TelemetryNotice';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Skeleton, TabPanel, Tabs, usePageTitle, useTabGroup } from '@claudio/ui/components/ui';
 import { useProjectHarnesses } from '../lib/api/harnesses';
-import { isEnrolled, useMeshStatus } from '../lib/api/me';
+import { isEnrolled, useMeshDevices, useMeshStatus } from '../lib/api/me';
+import { useMyDevicesUnread } from '../lib/api/my-devices';
 import { useChannelUnread, useSharedProject } from '../lib/api/sharing';
 import { DirtyProvider, useDirtyKeys, useLeaveGuard } from '../lib/dirty';
 import { formatNumber } from '@claudio/ui/lib/format';
@@ -38,6 +39,7 @@ const ProjectBoard = lazy(() => import('./tasks/Board').then((m) => ({ default: 
 const ProjectTeam = lazy(() => import('./team/Team').then((m) => ({ default: m.ProjectTeam })));
 const ProjectPeople = lazy(() => import('./home/people/People').then((m) => ({ default: m.ProjectPeople })));
 const ProjectChannel = lazy(() => import('./home/channel/Channel').then((m) => ({ default: m.ProjectChannel })));
+const ProjectMyDevices = lazy(() => import('./home/my-devices/MyDevices').then((m) => ({ default: m.ProjectMyDevices })));
 
 type TabId = 'summary' | ProjectViewId;
 
@@ -46,6 +48,7 @@ const TAB_ICON: Record<TabId, LucideIcon> = {
   board: SquareKanban,
   people: Contact,
   channel: Hash,
+  'my-devices': LockKeyhole,
   team: Users,
   documents: FileText,
   memory: BookText,
@@ -74,9 +77,10 @@ function MissingAlert({ project }: { project: Project }) {
  * the worktrees. Memory's is the proposals waiting for the person, which `IDLE_COUNT` draws in idle.
  * A zero is left out, as the reference does: an empty tab says so once opened.
  */
-function useTabCounts(project: Project, shared: boolean): Partial<Record<TabId, number>> {
+function useTabCounts(project: Project, shared: boolean, mine: boolean): Partial<Record<TabId, number>> {
   const open = useOpenTaskCount(project, true);
   const unread = useChannelUnread(project.id, shared).data;
+  const mineUnread = useMyDevicesUnread(project.id, mine).data;
   const team = useTeam(project.modules.includes('team') ? project.id : null).data;
   const documents = useDocuments(project.modules.includes('documents') ? project.id : null).data?.fileCount;
   const proposals = usePendingProposalCount(project.id, project.modules.includes('memory'));
@@ -86,6 +90,7 @@ function useTabCounts(project: Project, shared: boolean): Partial<Record<TabId, 
   return {
     board: open || undefined,
     channel: unread || undefined,
+    'my-devices': mineUnread || undefined,
     team: team?.members.length || undefined,
     documents: documents || undefined,
     memory: proposals || undefined,
@@ -99,17 +104,19 @@ function useTabCounts(project: Project, shared: boolean): Partial<Record<TabId, 
 const FORM_TABS: ReadonlySet<TabId> = new Set(['settings', 'resources', 'harness']);
 
 /** Tabs whose figure waits for the person: drawn in idle, and said in words to a screen reader. */
-const IDLE_COUNT: ReadonlySet<TabId> = new Set(['memory', 'channel', 'harness']);
+const IDLE_COUNT: ReadonlySet<TabId> = new Set(['memory', 'channel', 'my-devices', 'harness']);
 
 function TabCount({ id, count }: { id: TabId; count: number }) {
-  const { t } = useTranslation(['home', 'channel', 'harness']);
+  const { t } = useTranslation(['home', 'channel', 'myDevices', 'harness']);
   if (!IDLE_COUNT.has(id)) return <span className="count">{formatNumber(count)}</span>;
   const label =
     id === 'channel'
       ? t('channel:unreadTab', { count, n: formatNumber(count) })
-      : id === 'harness'
-        ? t('harness:tab.updates', { count, n: formatNumber(count) })
-        : t('memoryTab.proposals.waiting', { count, n: formatNumber(count) });
+      : id === 'my-devices'
+        ? t('myDevices:unreadTab', { count, n: formatNumber(count) })
+        : id === 'harness'
+          ? t('harness:tab.updates', { count, n: formatNumber(count) })
+          : t('memoryTab.proposals.waiting', { count, n: formatNumber(count) });
   return (
     <span className="count count-idle" title={label} aria-label={label}>
       {formatNumber(count)}
@@ -180,6 +187,7 @@ function TabBody({ project, tab }: { project: Project; tab: ProjectViewId }) {
       {tab === 'team' && <ProjectTeam project={project} />}
       {tab === 'people' && <ProjectPeople project={project} />}
       {tab === 'channel' && <ProjectChannel project={project} />}
+      {tab === 'my-devices' && <ProjectMyDevices project={project} />}
       {tab === 'settings' && <ProjectSettings project={project} />}
       {tab === 'memory' && <ProjectMemory project={project} />}
       {tab === 'documents' && <ProjectDocuments project={project} />}
@@ -206,9 +214,12 @@ function ProjectPage({ project }: { project: Project }) {
   const mesh = useMeshStatus();
   const enrolled = isEnrolled(mesh.data);
   const shared = useSharedProject(project.id, enrolled);
-  const counts = useTabCounts(project, Boolean(shared));
+  // The private space needs another device of the person's, not revoked: alone there is no one to write to
+  const devices = useMeshDevices(enrolled).data?.devices;
+  const mine = enrolled && project.repo !== null && (devices?.some((d) => !d.self && d.revoked === null) ?? false);
+  const counts = useTabCounts(project, Boolean(shared), mine);
   const [editing, setEditing] = useState(false);
-  const views = projectViews(project.modules, Boolean(shared), project.repo !== null);
+  const views = projectViews(project.modules, Boolean(shared), project.repo !== null, mine);
   const asked = asProjectView(params.get('view'));
   const view = asked && views.includes(asked) ? asked : null;
   // Whether the project is shared is known once the mesh answered and, enrolled, once its list did
@@ -219,8 +230,10 @@ function ProjectPage({ project }: { project: Project }) {
     if (tab !== 'summary') setEditing(false);
   }, [tab]);
 
-  // An address that names Canal waits for the answer rather than leaving for Resumen
+  // An address that names Canal or Mis dispositivos waits for the answer rather than leaving for Resumen
+  const devicesKnown = !mesh.isPending && (!enrolled || devices !== undefined);
   if (asked === 'channel' && !view && !sharingKnown) return <Skeleton rows={4} height={18} />;
+  if (asked === 'my-devices' && !view && !devicesKnown) return <Skeleton rows={4} height={18} />;
   if (asked && !view) {
     const next = new URLSearchParams(params);
     next.delete('view');
@@ -244,7 +257,7 @@ function ProjectPage({ project }: { project: Project }) {
     return view ? (
       <>
         {/* Team heads its own screens, and so do a document and a channel's thread open on a phone, with their way back */}
-        {view !== 'team' && !(view === 'documents' && params.has('doc')) && !(view === 'channel' && params.has('thread')) && (
+        {view !== 'team' && !(view === 'documents' && params.has('doc')) && !((view === 'channel' || view === 'my-devices') && params.has('thread')) && (
           <PhoneViewHead project={project} view={view} />
         )}
         <MissingAlert project={project} />

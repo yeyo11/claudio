@@ -1,0 +1,294 @@
+import type { MyDevicesLimits, MyDevicesRetention, MyDevicesSettings, OwnDevicesWakePolicy, UpdateMyDevicesSettingsRequest, UpdateOwnDevicesWakePolicyRequest } from '@claudio/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { NumberInput } from '@claudio/ui/components/controls/NumberInput';
+import { Switch } from '@claudio/ui/components/controls/Toggle';
+import { useConfirm } from '@claudio/ui/components/Dialog';
+import { ErrorBox, Skeleton } from '@claudio/ui/components/ui';
+import { formatNumber } from '@claudio/ui/lib/format';
+import { myDevicesSettingsApi, myDevicesSettingsKeys, useMyDevicesSettings, useOwnDevicesWake } from '../../lib/api/my-devices-settings';
+
+/*
+ * The My devices card on the Tú page (plan §6.3, docs/my-devices-channel.md): the settings of the
+ * private space between the person's own devices, on this device. Waking between them is on by default;
+ * every limit is off, a switch that reveals its number, filled with the suggestion when it is turned on.
+ * The copy states the owner's rule: no limit is on unless the person turns it on. Each change saves at
+ * once, as a switch does; a retention that drops history asks first and says what it drops.
+ */
+
+const MINUTE_MS = 60_000;
+
+/** What each optional limit fills in when switched on (plan §4.5) */
+export const SUGGESTED = {
+  dailyCap: 50,
+  intervalMinutes: 2,
+  maxAgeDays: 30,
+  maxOpsPerScope: 20_000,
+  maxScopes: 256,
+  postsPerHour: 120,
+  messagesPerHour: 60,
+  topicClaims: 256,
+} as const;
+
+export type RetentionKey = keyof MyDevicesRetention;
+export type LimitKey = keyof MyDevicesLimits;
+
+/** The number a limit shows: its stored value, or the suggestion while it is off */
+export const shownValue = (stored: number | null, suggested: number): number => stored ?? suggested;
+
+/** What a switch saves: the number shown when it goes on, null when it goes off */
+export const switchValue = (on: boolean, shown: number | undefined, suggested: number): number | null => (on ? (shown ?? suggested) : null);
+
+/** The body of `PUT /me/my-devices/settings` for one retention or limit */
+export function settingsChange(group: 'retention', key: RetentionKey, value: number | null): UpdateMyDevicesSettingsRequest;
+export function settingsChange(group: 'limits', key: LimitKey, value: number | null): UpdateMyDevicesSettingsRequest;
+export function settingsChange(group: 'retention' | 'limits', key: string, value: number | null): UpdateMyDevicesSettingsRequest {
+  return { [group]: { [key]: value } };
+}
+
+/** The body of `PUT /me/my-devices/wake` for the interval in minutes, stored in milliseconds */
+export const intervalChange = (minutes: number | null): UpdateOwnDevicesWakePolicyRequest => ({ minIntervalMs: minutes === null ? null : minutes * MINUTE_MS });
+
+/** Whether every limit and retention is off: "Guardar todo" is what the history says then */
+export const keepsEverything = (settings: MyDevicesSettings): boolean => Object.values(settings.retention).every((v) => v === null);
+
+/**
+ * What turning a retention on drops, said before it applies. No route serves yet how many ops this
+ * device would drop, so the sentence says what goes, in every repository on this device, and that the
+ * other devices keep their copy.
+ */
+export function retentionNotice(t: TFunction<'me'>, key: RetentionKey, value: number): string {
+  const n = formatNumber(value);
+  const what = key === 'maxAgeDays' ? t('myDevices.history.dropAge', { n }) : key === 'maxOpsPerScope' ? t('myDevices.history.dropOps', { n }) : t('myDevices.history.dropScopes', { n });
+  return `${what} ${t('myDevices.history.othersKeep')}`;
+}
+
+/** Whether saving this retention can drop something now: it goes on, or it tightens */
+export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
+
+function LimitRow({
+  label,
+  hint,
+  numberLabel,
+  stored,
+  suggested,
+  min = 1,
+  max,
+  onSave,
+  testid,
+}: {
+  /** Its words; a function of the number shown when the label names it ("Keep 30 days") */
+  label: string | ((n: number) => string);
+  /** What happens once the limit is reached, in one line */
+  hint: string;
+  numberLabel: string;
+  stored: number | null;
+  suggested: number;
+  min?: number;
+  max: number;
+  onSave: (value: number | null) => void;
+  testid: string;
+}) {
+  const [shown, setShown] = useState<number | undefined>(shownValue(stored, suggested));
+  const on = stored !== null;
+  return (
+    <div
+      className="me-wake-row me-md-row"
+      data-testid={testid}
+      data-on={on || undefined}
+      // A typed number saves when focus leaves the row, not at every key
+      onBlur={(event) => {
+        if (!on || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        const next = shown ?? suggested;
+        if (next !== stored) onSave(next);
+      }}
+    >
+      <Switch className="check me-wake-switch" checked={on} onChange={(next) => onSave(switchValue(next, shown, suggested))}>
+        <span className="me-wake-text">
+          <span>{typeof label === 'string' ? label : label(shown ?? suggested)}</span>
+          <span className="small muted">{hint}</span>
+        </span>
+      </Switch>
+      {/* Its room is kept while the limit is off, hidden and out of reach, so switching it on moves nothing */}
+      <div className={on ? 'me-md-number' : 'me-md-number is-off'}>
+        <NumberInput value={shown} onChange={setShown} min={min} max={max} disabled={!on} aria-label={numberLabel} />
+      </div>
+    </div>
+  );
+}
+
+function Waking({ wake }: { wake: OwnDevicesWakePolicy }) {
+  const { t } = useTranslation('me');
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: (body: UpdateOwnDevicesWakePolicyRequest) => myDevicesSettingsApi.setWake(body),
+    onSuccess: (next) => client.setQueryData(myDevicesSettingsKeys.wake, next),
+  });
+  const minutes = wake.minIntervalMs === null ? null : Math.round(wake.minIntervalMs / MINUTE_MS);
+  return (
+    <fieldset className="me-md-group" data-testid="me-my-devices-waking">
+      <legend className="me-md-legend">{t('myDevices.waking.title')}</legend>
+      <Switch className="check me-wake-switch" checked={wake.mode === 'wake'} onChange={(on) => save.mutate({ mode: on ? 'wake' : 'off' })}>
+        <span className="me-wake-text" data-testid="me-my-devices-wake-mode" data-on={wake.mode === 'wake' || undefined}>
+          <span>{t('myDevices.waking.mode')}</span>
+          <span className="small muted">{t('myDevices.waking.modeHint')}</span>
+        </span>
+      </Switch>
+      {wake.mode === 'wake' && (
+        <>
+          <LimitRow
+            label={t('myDevices.waking.dailyCap')}
+            hint={t('myDevices.waking.dailyCapHint')}
+            numberLabel={t('myDevices.waking.dailyCapLabel')}
+            stored={wake.dailyCap}
+            suggested={SUGGESTED.dailyCap}
+            max={100_000}
+            onSave={(dailyCap) => save.mutate({ dailyCap })}
+            testid="me-my-devices-daily-cap"
+          />
+          <LimitRow
+            label={t('myDevices.waking.interval')}
+            hint={t('myDevices.waking.intervalHint')}
+            numberLabel={t('myDevices.waking.intervalLabel')}
+            stored={minutes}
+            suggested={SUGGESTED.intervalMinutes}
+            max={1440}
+            onSave={(value) => save.mutate(intervalChange(value))}
+            testid="me-my-devices-interval"
+          />
+        </>
+      )}
+      {save.error ? <ErrorBox error={t('myDevices.failedBody')} title={t('myDevices.failed')} /> : null}
+    </fieldset>
+  );
+}
+
+function Limits({ settings }: { settings: MyDevicesSettings }) {
+  const { t } = useTranslation('me');
+  const client = useQueryClient();
+  const confirm = useConfirm();
+  const save = useMutation({
+    mutationFn: (body: UpdateMyDevicesSettingsRequest) => myDevicesSettingsApi.setSettings(body),
+    onSuccess: (next) => client.setQueryData(myDevicesSettingsKeys.settings, next),
+  });
+  const retention = (key: RetentionKey) => (value: number | null) => {
+    if (!retentionDrops(settings.retention[key], value) || value === null) {
+      save.mutate(settingsChange('retention', key, value));
+      return;
+    }
+    void confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value), confirmLabel: t('myDevices.history.confirm'), danger: true }).then((ok) => {
+      if (ok) save.mutate(settingsChange('retention', key, value));
+    });
+  };
+  const limit = (key: LimitKey) => (value: number | null) => save.mutate(settingsChange('limits', key, value));
+  const r = settings.retention;
+  const everything = keepsEverything(settings);
+  const l = settings.limits;
+  return (
+    <>
+      <fieldset className="me-md-group" data-testid="me-my-devices-history">
+        <legend className="me-md-legend">{t('myDevices.history.title')}</legend>
+        {/* Always there, its words following the state; both sentences share one cell, so its height
+            is the longer one's in either state and nothing below moves */}
+        <p className="small muted me-md-everything" data-testid="me-my-devices-everything">
+          <span className={everything ? undefined : 'is-off'}>{t('myDevices.history.everything')}</span>
+          <span className={everything ? 'is-off' : undefined}>{t('myDevices.history.trimmed')}</span>
+        </p>
+        <LimitRow
+          label={(n) => t('myDevices.history.maxAgeDays', { n: formatNumber(n) })}
+          hint={t('myDevices.history.maxAgeDaysHint')}
+          numberLabel={t('myDevices.history.maxAgeDaysLabel')}
+          stored={r.maxAgeDays}
+          suggested={SUGGESTED.maxAgeDays}
+          max={36_500}
+          onSave={retention('maxAgeDays')}
+          testid="me-my-devices-max-age"
+        />
+        <LimitRow
+          label={(n) => t('myDevices.history.maxOpsPerScope', { n: formatNumber(n) })}
+          hint={t('myDevices.history.maxOpsPerScopeHint')}
+          numberLabel={t('myDevices.history.maxOpsPerScopeLabel')}
+          stored={r.maxOpsPerScope}
+          suggested={SUGGESTED.maxOpsPerScope}
+          max={10_000_000}
+          onSave={retention('maxOpsPerScope')}
+          testid="me-my-devices-max-ops"
+        />
+        <LimitRow
+          label={(n) => t('myDevices.history.maxScopes', { n: formatNumber(n) })}
+          hint={t('myDevices.history.maxScopesHint')}
+          numberLabel={t('myDevices.history.maxScopesLabel')}
+          stored={r.maxScopes}
+          suggested={SUGGESTED.maxScopes}
+          max={100_000}
+          onSave={retention('maxScopes')}
+          testid="me-my-devices-max-scopes"
+        />
+      </fieldset>
+      <fieldset className="me-md-group" data-testid="me-my-devices-agents">
+        <legend className="me-md-legend">{t('myDevices.agents.title')}</legend>
+        <LimitRow
+          label={t('myDevices.agents.postsPerHour')}
+          hint={t('myDevices.agents.postsPerHourHint')}
+          numberLabel={t('myDevices.agents.postsPerHour')}
+          stored={l.postsPerHour}
+          suggested={SUGGESTED.postsPerHour}
+          max={100_000}
+          onSave={limit('postsPerHour')}
+          testid="me-my-devices-posts"
+        />
+        <LimitRow
+          label={t('myDevices.agents.messagesPerHour')}
+          hint={t('myDevices.agents.messagesPerHourHint')}
+          numberLabel={t('myDevices.agents.messagesPerHour')}
+          stored={l.messagesPerHour}
+          suggested={SUGGESTED.messagesPerHour}
+          max={100_000}
+          onSave={limit('messagesPerHour')}
+          testid="me-my-devices-messages"
+        />
+        <LimitRow
+          label={t('myDevices.agents.topicClaims')}
+          hint={t('myDevices.agents.topicClaimsHint')}
+          numberLabel={t('myDevices.agents.topicClaims')}
+          stored={l.topicClaims}
+          suggested={SUGGESTED.topicClaims}
+          max={100_000}
+          onSave={limit('topicClaims')}
+          testid="me-my-devices-claims"
+        />
+      </fieldset>
+      {save.error ? <ErrorBox error={t('myDevices.failedBody')} title={t('myDevices.failed')} /> : null}
+    </>
+  );
+}
+
+/** The Tú page's My devices card, on an enrolled device */
+export function MyDevicesCard() {
+  const { t } = useTranslation('me');
+  const settings = useMyDevicesSettings(true);
+  const wake = useOwnDevicesWake(true);
+  return (
+    <section className="card me-card me-my-devices" id="my-devices" aria-labelledby="me-my-devices-title" data-testid="me-my-devices">
+      <div className="card-head">
+        <h2 id="me-my-devices-title">{t('myDevices.title')}</h2>
+      </div>
+      <p className="small muted me-card-note">{t('myDevices.body')}</p>
+      <p className="small me-md-rule" data-testid="me-my-devices-rule">
+        {t('myDevices.rule')}
+      </p>
+      {settings.error || wake.error ? (
+        <ErrorBox error={t('myDevices.loadFailed')} />
+      ) : !settings.data || !wake.data ? (
+        <Skeleton rows={4} height={18} />
+      ) : (
+        <div className="stack me-md-groups">
+          <Waking wake={wake.data} />
+          <Limits settings={settings.data} />
+        </div>
+      )}
+    </section>
+  );
+}

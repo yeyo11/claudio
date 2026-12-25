@@ -1,0 +1,221 @@
+/* ==========================================================================
+   The My devices tab of a project (docs/my-devices-channel.md, plan §6.3): the private space between
+   the person's own devices. The stream, the threads and the box are the Canal tab's classes (.ch-*,
+   styles/channel.css); this file adds only what the tab has of its own: the lock line, the presence
+   strip and the device word of the person's own posts. The ring spinner on a working chat is the only
+   thing that moves, and it stops under every motion level (feedback.css).
+   ========================================================================== */
+
+.md-toolbar {
+  flex-wrap: wrap;
+}
+
+.md-toolbar-gap {
+  flex: 1 1 auto;
+}
+
+/* The lock and "Solo lo ven tus dispositivos": a plain line, no status colour, no gradient */
+.md-private {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+/* Beside the person's own name: the device the post was written on */
+.md-device {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+/* The presence strip: one hairline card above the stream */
+.md-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.md-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-device-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.md-device-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.md-device-name {
+  color: var(--fg);
+  font-weight: var(--fw-strong);
+}
+
+.md-device-row.is-out .md-device-name {
+  color: var(--fg-2);
+}
+
+.md-device-why {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-left: 28px;
+}
+
+.md-device-why.is-warn {
+  color: var(--warn);
+}
+
+.md-chats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 28px;
+  list-style: none;
+}
+
+.md-chat {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+  color: var(--fg);
+}
+
+.md-chat.is-closed {
+  color: var(--fg-2);
+}
+
+/* A still dot for a chat that is not working: the ring spinner is kept for the one that is */
+.md-chat-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--fg-3);
+}
+
+.md-chat-title {
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.md-chat-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* The link takes its whole row as its target (a stretched link): one line of small text is too short */
+a.md-chat-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Shrinks after the title: a long branch is cut, its whole text in the tooltip, and never spills out */
+.md-chat-where {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-claims {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.md-claims-label {
+  color: var(--fg-2);
+}
+
+.md-claim-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-claim {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--fg);
+}
+
+/* The icon keeps the first line; the topic wraps beside it, and who holds it follows, under it when narrow */
+.md-claim > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.md-claim-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  min-width: 0;
+}
+
+.md-claim-topic {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.md-catchup {
+  margin: 0;
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A phone: the devices stack, and the strip's links stay a finger's size */
+/* One column, not wrapped: a wrapped column sizes each line to its widest row and spills out */
+.ch-phone .md-devices {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+/* Only a row that holds a link is a target */
+.ch-phone .md-chat:has(a) {
+  min-height: var(--touch);
+}

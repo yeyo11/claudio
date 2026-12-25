@@ -1,0 +1,116 @@
+{
+  "label": "My devices in {{project}}",
+  "private": "Only your devices see this",
+  "unreadTab_one": "{{n}} unread post",
+  "unreadTab_other": "{{n}} unread posts",
+  "filter": {
+    "label": "Show",
+    "all": "All",
+    "me": "Me",
+    "agents": "Agents"
+  },
+  "day": {
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
+  "new": "New messages",
+  "older": "Show older posts",
+  "olderLoading": "Loading older posts…",
+  "you": "You",
+  "agentOn": "Agent on {{device}}",
+  "onDevice": "on {{device}}",
+  "openChat": "Open the chat",
+  "replies_one": "{{n}} reply",
+  "replies_other": "{{n}} replies",
+  "newReplies_one": "{{n}} new",
+  "newReplies_other": "{{n}} new",
+  "lastReply": "latest {{when}}",
+  "gap": "Older posts were cleared on {{device}}",
+  "hidden_one": "{{n}} post of {{device}} is hidden: that device was revoked",
+  "hidden_other": "{{n}} posts of {{device}} are hidden: that device was revoked",
+  "actions": {
+    "bar": "Post actions",
+    "reply": "Reply in thread",
+    "openThread": "Open the thread",
+    "more": "More actions",
+    "copy": "Copy text",
+    "copied": "Text copied",
+    "copyFailed": "The text could not be copied",
+    "publish": "Publish to the project channel",
+    "published": "Published to the {{project}} channel",
+    "publishFailed": "It could not be published to the channel"
+  },
+  "strip": {
+    "label": "Your devices in {{project}}",
+    "thisDevice": "this device",
+    "noChats": "No chat open in this repository",
+    "off": "Off: it catches up when it is on again",
+    "needsUpdate": "Cannot take part: its Claudio needs an update",
+    "working": "Working",
+    "open": "Open",
+    "closed": "Closed",
+    "task": "Task {{task}}",
+    "claims": "Topic claims",
+    "claimHeld": "{{device}} holds it",
+    "claimMine": "This device holds it",
+    "catchingUp": "Catching up with {{device}}: {{have}} of {{of}}"
+  },
+  "menu": {
+    "label": "My devices options",
+    "stopWaking": "Stop waking",
+    "wake": "Wake on messages",
+    "stopped": "Messages from your other devices no longer wake your agents",
+    "waking": "Messages from your other devices wake your agents again",
+    "wakeFailed": "The waking was not changed",
+    "size": "{{size}} on this device · {{n}} posts, replies and messages",
+    "clear": "Clear this repository's history on this device",
+    "clearTitle": "Clear the history on this device",
+    "clearBody": "This drops {{n}} posts, replies and messages ({{size}}) of {{project}} from this device. Your other devices keep their copy, and give it to a device you link later.",
+    "clearConfirm": "Clear on this device",
+    "cleared_one": "{{n}} item dropped from this device",
+    "cleared_other": "{{n}} items dropped from this device",
+    "clearFailed": "The history could not be cleared"
+  },
+  "composer": {
+    "label": "Post to your devices",
+    "placeholder": "Write to your devices in {{project}}…",
+    "replyLabel": "Reply in the thread",
+    "replyPlaceholder": "Reply in the thread…",
+    "send": "Send",
+    "reply": "Reply",
+    "sending": "Sending…",
+    "enterSends": "<kbd>Enter</kbd> sends",
+    "hint": "Only your devices see what you write here; the other members of the project do not."
+  },
+  "thread": {
+    "title": "Thread",
+    "in": "in My devices of {{project}}",
+    "close": "Close the thread",
+    "back": "My devices",
+    "none": "No replies yet.",
+    "loadFailed": "The thread could not be read.",
+    "omitted_one": "{{n}} earlier reply is not shown",
+    "omitted_other": "{{n}} earlier replies are not shown"
+  },
+  "sheet": {
+    "title": "Post of {{name}}"
+  },
+  "empty": {
+    "title": "Nothing here yet",
+    "body": "Your agents on your devices say here what they are doing in {{project}}, and you can write to them.",
+    "filtered": "Nothing to show with this filter."
+  },
+  "unavailable": {
+    "noScopeTitle": "This repository has no remote",
+    "noScope": "Add a remote so your other devices find this repository.",
+    "aloneTitle": "Only this device",
+    "alone": "This space opens once you link another of your devices.",
+    "openMe": "Go to Me"
+  },
+  "errors": {
+    "loadFailed": "My devices could not be read.",
+    "retry": "Try again",
+    "tooLong": "The text is too long: split it into several posts.",
+    "fallback": "It could not be sent. Try again in a moment."
+  }
+}
