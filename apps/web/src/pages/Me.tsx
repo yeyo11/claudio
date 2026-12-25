@@ -13,6 +13,7 @@ import { LinkDialog } from './me/LinkDialog';
 import { PersonCard, RecoveryCard, RecoveryDialog } from './me/Person';
 import { ProfileCard } from './me/ProfileCard';
 import { WakeCard } from './me/WakeCard';
+import { MyDevicesCard } from './me/MyDevicesCard';
 import { CopiesCard } from './me/CopiesCard';
 import { EnrollingView, LostView, MeshOffNote, StartView } from './me/Start';
 import { UpdateResults } from '../components/devices/UpdateAll';
@@ -161,6 +162,7 @@ function EnrolledView({ identity, recoveryAsked, onRecoveryDone }: { identity: M
           <CopiesCard />
           <ProfileCard profile={profile.data} error={profile.error} noKey={!identity.holdsProfileKey} thisDevice={thisDevice} />
           <WakeCard />
+          <MyDevicesCard />
         </div>
         <div className="me-column me-column-side">
           <PersonCard identity={identity} holders={keyHolders(list ?? [])} />

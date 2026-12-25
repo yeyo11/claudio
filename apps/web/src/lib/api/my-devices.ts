@@ -1,0 +1,89 @@
+/**
+ * The private space between the person's own devices, per repository (docs/my-devices-channel.md): the
+ * My devices tab's stream, a thread, the person's post or reply, the read position and Clear. The
+ * routes are this Claudio's own, so every call goes to the hub (`HUB_API`) whatever the page's scope.
+ * `mesh.my-devices` refreshes what is cached under a project (lib/events.ts).
+ */
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import type { MyDevicesCleared, MyDevicesFilter, MyDevicesPage, MyDevicesPosted, MyDevicesPostRequest, MyDevicesSeen, MyDevicesThread } from '@claudio/shared';
+import { HUB_API } from '@claudio/ui/lib/server-scope';
+import { ApiRequestError, enc, requestAt, type ReadOptions } from '../../api';
+
+const hub = <T>(path: string, init: Parameters<typeof requestAt>[2] = {}) => requestAt<T>(HUB_API, path, init);
+const space = (id: string) => `/projects/${enc(id)}/my-devices`;
+
+export const myDevicesApi = {
+  page: (id: string, query: { filter?: MyDevicesFilter; cursor?: string; limit?: number } = {}, o: ReadOptions = {}) => {
+    const params = new URLSearchParams();
+    if (query.filter && query.filter !== 'all') params.set('filter', query.filter);
+    if (query.cursor) params.set('cursor', query.cursor);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    const search = params.toString();
+    return hub<MyDevicesPage>(`${space(id)}${search ? `?${search}` : ''}`, o);
+  },
+  thread: (id: string, op: string, o: ReadOptions = {}) => hub<MyDevicesThread>(`${space(id)}/${enc(op)}`, o),
+  post: (id: string, body: MyDevicesPostRequest) => hub<MyDevicesPosted>(space(id), { method: 'POST', body }),
+  seen: (id: string, op: string) => hub<MyDevicesSeen>(`${space(id)}/seen`, { method: 'PUT', body: { op } }),
+  clear: (id: string) => hub<MyDevicesCleared>(`${space(id)}/clear`, { method: 'POST' }),
+};
+
+export const myDevicesKeys = {
+  all: ['my-devices'] as const,
+  /** Everything the tab reads of one project: `mesh.my-devices` refreshes it whole */
+  project: (id: string) => ['my-devices', 'project', id] as const,
+  pages: (id: string, filter: MyDevicesFilter) => ['my-devices', 'project', id, 'pages', filter] as const,
+  unread: (id: string) => ['my-devices', 'project', id, 'unread'] as const,
+  thread: (id: string, op: string) => ['my-devices', 'project', id, 'thread', op] as const,
+};
+
+/** How many threads a page of the stream holds */
+export const MY_DEVICES_PAGE = 30;
+
+/** Why the space cannot open for this project: no remote to find it by, or no other device of the person's yet */
+export type MyDevicesUnavailable = 'no-scope' | 'alone';
+
+export function myDevicesUnavailable(error: unknown): MyDevicesUnavailable | null {
+  if (!(error instanceof ApiRequestError)) return null;
+  if (error.code === 'my-devices.no-scope') return 'no-scope';
+  if (error.code === 'my-devices.alone') return 'alone';
+  return null;
+}
+
+/**
+ * The stream, newest threads first, a page at a time: `fetchNextPage` loads older ones. A visit always
+ * asks again, however recent the cache: where it opens depends on what is unread now.
+ */
+export function useMyDevicesPages(projectId: string, filter: MyDevicesFilter, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: myDevicesKeys.pages(projectId, filter),
+    queryFn: ({ signal, pageParam }) => myDevicesApi.page(projectId, { filter, limit: MY_DEVICES_PAGE, ...(pageParam ? { cursor: pageParam } : {}) }, { signal }),
+    initialPageParam: '',
+    getNextPageParam: (last: MyDevicesPage) => last.nextCursor ?? undefined,
+    enabled,
+    refetchOnMount: 'always',
+    retry: false,
+  });
+}
+
+/** The figure on the tab: the posts and replies of the person's agents after this device's read position */
+export function useMyDevicesUnread(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: myDevicesKeys.unread(projectId),
+    queryFn: ({ signal }) => myDevicesApi.page(projectId, { limit: 1 }, { signal }),
+    select: (page) => page.unread,
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
+/** A thread: its root and its replies, oldest first */
+export function useMyDevicesThread(projectId: string, op: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: myDevicesKeys.thread(projectId, op ?? ''),
+    queryFn: ({ signal }) => myDevicesApi.thread(projectId, op ?? '', { signal }),
+    enabled: enabled && op !== null,
+    retry: false,
+    refetchOnMount: 'always',
+  });
+}

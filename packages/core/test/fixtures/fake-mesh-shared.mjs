@@ -55,14 +55,17 @@ export function ensureShared(dir) {
 /**
  * The daemon binary a Claudio of this store runs (CLAUDIO_MESH_BIN): the core hands its daemon
  * nothing of its environment but PATH and HOME, so the store's directory travels in the launcher,
- * which sets FAKE_MESH_SHARED and runs the fake.
+ * which sets FAKE_MESH_SHARED and runs the fake. With `person`, a label, the launcher also sets
+ * FAKE_MESH_PERSON: every Claudio given that launcher is a device of one person (fake-mesh-mine.mjs).
  */
-export function launcherOf(dir) {
+export function launcherOf(dir, { person = null } = {}) {
   ensureShared(dir);
-  const file = join(dir, 'bin', 'claudio-mesh');
+  if (person !== null && !/^[a-z0-9-]+$/.test(person)) throw new Error(`a person label is lower-case letters, digits and dashes, got ${JSON.stringify(person)}`);
+  const file = join(dir, 'bin', person === null ? 'claudio-mesh' : `claudio-mesh-${person}`);
   if (!existsSync(file)) {
     const daemon = fileURLToPath(new URL('./fake-mesh-daemon.mjs', import.meta.url));
-    writeFileSync(file, `#!/usr/bin/env node\nprocess.env.FAKE_MESH_SHARED = ${JSON.stringify(dir)};\nawait import(${JSON.stringify(daemon)});\n`);
+    const label = person === null ? '' : `process.env.FAKE_MESH_PERSON = ${JSON.stringify(person)};\n`;
+    writeFileSync(file, `#!/usr/bin/env node\nprocess.env.FAKE_MESH_SHARED = ${JSON.stringify(dir)};\n${label}await import(${JSON.stringify(daemon)});\n`);
     chmodSync(file, 0o755);
   }
   return file;

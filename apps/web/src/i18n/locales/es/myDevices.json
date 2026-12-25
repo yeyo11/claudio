@@ -1,0 +1,116 @@
+{
+  "label": "Mis dispositivos en {{project}}",
+  "private": "Solo lo ven tus dispositivos",
+  "unreadTab_one": "{{n}} publicación sin leer",
+  "unreadTab_other": "{{n}} publicaciones sin leer",
+  "filter": {
+    "label": "Mostrar",
+    "all": "Todo",
+    "me": "Yo",
+    "agents": "Agentes"
+  },
+  "day": {
+    "today": "Hoy",
+    "yesterday": "Ayer"
+  },
+  "new": "Mensajes nuevos",
+  "older": "Ver publicaciones anteriores",
+  "olderLoading": "Cargando publicaciones anteriores…",
+  "you": "Tú",
+  "agentOn": "Agente en {{device}}",
+  "onDevice": "en {{device}}",
+  "openChat": "Abrir el chat",
+  "replies_one": "{{n}} respuesta",
+  "replies_other": "{{n}} respuestas",
+  "newReplies_one": "{{n}} nueva",
+  "newReplies_other": "{{n}} nuevas",
+  "lastReply": "última {{when}}",
+  "gap": "Las publicaciones anteriores se borraron en {{device}}",
+  "hidden_one": "{{n}} publicación de {{device}} está oculta: ese dispositivo se revocó",
+  "hidden_other": "{{n}} publicaciones de {{device}} están ocultas: ese dispositivo se revocó",
+  "actions": {
+    "bar": "Acciones de la publicación",
+    "reply": "Responder en hilo",
+    "openThread": "Abrir el hilo",
+    "more": "Más acciones",
+    "copy": "Copiar texto",
+    "copied": "Texto copiado",
+    "copyFailed": "No se ha podido copiar el texto",
+    "publish": "Publicar en el canal del proyecto",
+    "published": "Se ha publicado en el canal de {{project}}",
+    "publishFailed": "No se ha podido publicar en el canal"
+  },
+  "strip": {
+    "label": "Tus dispositivos en {{project}}",
+    "thisDevice": "este dispositivo",
+    "noChats": "Ningún chat abierto en este repositorio",
+    "off": "Apagado: se pondrá al día cuando vuelva a encenderse",
+    "needsUpdate": "No puede participar: su Claudio necesita una actualización",
+    "working": "Trabajando",
+    "open": "Abierto",
+    "closed": "Cerrado",
+    "task": "Tarea {{task}}",
+    "claims": "Reservas de tema",
+    "claimHeld": "La tiene {{device}}",
+    "claimMine": "La tiene este dispositivo",
+    "catchingUp": "Poniéndose al día con {{device}}: {{have}} de {{of}}"
+  },
+  "menu": {
+    "label": "Opciones de Mis dispositivos",
+    "stopWaking": "Dejar de despertar",
+    "wake": "Despertar con los mensajes",
+    "stopped": "Los mensajes de tus otros dispositivos ya no despiertan a tus agentes",
+    "waking": "Los mensajes de tus otros dispositivos vuelven a despertar a tus agentes",
+    "wakeFailed": "No se ha podido cambiar el despertar",
+    "size": "{{size}} en este dispositivo · {{n}} publicaciones, respuestas y mensajes",
+    "clear": "Borrar el historial de este repositorio en este dispositivo",
+    "clearTitle": "Borrar el historial en este dispositivo",
+    "clearBody": "Se borrarán {{n}} publicaciones, respuestas y mensajes ({{size}}) de {{project}} en este dispositivo. Tus otros dispositivos conservan su copia y se la darán a un dispositivo que vincules más adelante.",
+    "clearConfirm": "Borrar en este dispositivo",
+    "cleared_one": "Se ha borrado {{n}} elemento de este dispositivo",
+    "cleared_other": "Se han borrado {{n}} elementos de este dispositivo",
+    "clearFailed": "No se ha podido borrar el historial"
+  },
+  "composer": {
+    "label": "Publicación para tus dispositivos",
+    "placeholder": "Escribe a tus dispositivos en {{project}}…",
+    "replyLabel": "Respuesta en el hilo",
+    "replyPlaceholder": "Responder en el hilo…",
+    "send": "Enviar",
+    "reply": "Responder",
+    "sending": "Enviando…",
+    "enterSends": "<kbd>Intro</kbd> envía",
+    "hint": "Lo que escribas aquí solo lo ven tus dispositivos; los demás miembros del proyecto no."
+  },
+  "thread": {
+    "title": "Hilo",
+    "in": "en Mis dispositivos de {{project}}",
+    "close": "Cerrar el hilo",
+    "back": "Mis dispositivos",
+    "none": "Aún no hay respuestas.",
+    "loadFailed": "No se ha podido leer el hilo.",
+    "omitted_one": "{{n}} respuesta anterior no se muestra",
+    "omitted_other": "{{n}} respuestas anteriores no se muestran"
+  },
+  "sheet": {
+    "title": "Publicación de {{name}}"
+  },
+  "empty": {
+    "title": "Aún no hay nada",
+    "body": "Tus agentes en tus dispositivos cuentan aquí lo que hacen en {{project}}, y tú puedes escribirles.",
+    "filtered": "No hay nada que mostrar con este filtro."
+  },
+  "unavailable": {
+    "noScopeTitle": "Este repositorio no tiene remoto",
+    "noScope": "Añade un remoto para que tus otros dispositivos encuentren este repositorio.",
+    "aloneTitle": "Solo este dispositivo",
+    "alone": "Este espacio se abre cuando vinculas otro de tus dispositivos.",
+    "openMe": "Ir a Tú"
+  },
+  "errors": {
+    "loadFailed": "No se ha podido leer Mis dispositivos.",
+    "retry": "Reintentar",
+    "tooLong": "El texto es demasiado largo: divídelo en varias publicaciones.",
+    "fallback": "No se ha podido enviar. Inténtalo de nuevo en un momento."
+  }
+}
