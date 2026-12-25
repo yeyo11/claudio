@@ -378,7 +378,7 @@
       "maxOpsPerScopeHint": "Después, lo más antiguo se borra primero, solo aquí",
       "maxOpsPerScopeLabel": "Publicaciones que guardar por repositorio",
       "maxScopes": "Guardar {{n}} repositorios",
-      "maxScopesHint": "Después, el repositorio menos reciente pierde aquí su historial",
+      "maxScopesHint": "Después, el menos reciente pierde aquí su historial",
       "maxScopesLabel": "Repositorios que guardar",
       "confirmTitle": "¿Borrar historial en este dispositivo?",
       "confirm": "Activar y borrar",
