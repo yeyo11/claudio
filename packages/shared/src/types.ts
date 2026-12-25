@@ -10793,6 +10793,20 @@ export interface MeshMessageEvent extends ClaudioEventBase {
 }
 
 /**
+ * The private space of one of the person's repositories changed here (docs/my-devices-channel.md): new
+ * posts or messages (`posts`), the devices' open chats (`presence`), the topic claims (`claims`), or its
+ * history was cleared on this device (`cleared`). `projectId` is the local project of that repository when
+ * one is open here. Read `GET /projects/:id/my-devices` again. Like every `mesh.*` event it reaches only
+ * the owner's stream.
+ */
+export interface MeshMyDevicesEvent extends ClaudioEventBase {
+  type: 'mesh.my-devices';
+  projectId: string | null;
+  scope: string;
+  change: 'posts' | 'presence' | 'claims' | 'cleared';
+}
+
+/**
  * How an event past the ring limit (ten rings per author and shared project in ten minutes) treats the
  * bell: `summary` rings once for this one and all that follow, `none` only refreshes the screens. An
  * event without it rings by its own rules.
@@ -12006,6 +12020,7 @@ export type ClaudioEvent =
   | MeshInboxEvent
   | MeshMessageEvent
   | MeshChannelEvent
+  | MeshMyDevicesEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -13270,6 +13285,14 @@ export interface MeshSendRequest {
 export interface MeshSendResult {
   id: string;
   acked: boolean;
+  /**
+   * Who keeps the message: always `project-members` for `mesh_send`, since every member's device receives
+   * the shared log and keeps it in clear. `own_send` is the path that stays on the person's own devices
+   * (docs/my-devices-channel.md)
+   */
+  audience: 'project-members';
+  /** Set when the message went to another chat of the sender's own person: what choosing this path meant */
+  notice?: string;
 }
 
 /**
@@ -13286,6 +13309,273 @@ export interface MeshPostResult {
   op: string;
   /** The thread's root a reply went to; null for a post */
   replyTo: string | null;
+}
+
+// ---------- My devices: the private space between one person's own devices (docs/my-devices-channel.md) ----------
+
+/**
+ * Whether a message from another of the person's own chats, on another of their devices, may start a
+ * turn (`ownDevices` in `mesh-wake.json`). `wake` is the default; the budgets are null, off, unless the
+ * person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never
+ * into a busy chat, `bypassPermissions` only with `allowBypass`, a free run slot, the account quota.
+ */
+export interface OwnDevicesWakePolicy {
+  mode: 'wake' | 'off';
+  /** Wakes a day between the person's own devices; null is no cap */
+  dailyCap: number | null;
+  /** Least time between two wakes of one chat; null is no interval */
+  minIntervalMs: number | null;
+  allowBypass: boolean;
+}
+
+/** `PUT /me/my-devices/wake`: only the fields given change; null switches a budget off */
+export type UpdateOwnDevicesWakePolicyRequest = Partial<OwnDevicesWakePolicy>;
+
+/**
+ * How much of the space this device keeps (`my-devices.json`). Every value is null, keep everything,
+ * unless the person switches it on (suggested: 30 days, 20,000 ops per repository, 256 repositories).
+ */
+export interface MyDevicesRetention {
+  maxAgeDays: number | null;
+  maxOpsPerScope: number | null;
+  maxScopes: number | null;
+}
+
+/**
+ * The optional caps on what one chat of this device writes, counted from the space's own log. Null is
+ * no cap, the default (suggested: 120 posts and 60 messages an hour, 256 live topic claims).
+ */
+export interface MyDevicesLimits {
+  postsPerHour: number | null;
+  messagesPerHour: number | null;
+  topicClaims: number | null;
+}
+
+/** `GET /me/my-devices/settings`: per device, in `my-devices.json`; no limit is on unless the person turns it on */
+export interface MyDevicesSettings {
+  retention: MyDevicesRetention;
+  limits: MyDevicesLimits;
+}
+
+/** `PUT /me/my-devices/settings`: only the fields given change; null switches a limit off */
+export interface UpdateMyDevicesSettingsRequest {
+  retention?: Partial<MyDevicesRetention>;
+  limits?: Partial<MyDevicesLimits>;
+}
+
+/** Who wrote in the space: always the person; `chat` (with its `agent`) when one of their agents did */
+export interface MyDevicesAuthor {
+  device: string;
+  deviceName: string;
+  /** The device this core runs on */
+  self: boolean;
+  chat: string | null;
+  /** The chat's agent as its Claudio named it; null for none */
+  agent: string | null;
+}
+
+/** A post or a reply of the space's stream */
+export interface MyDevicesPost {
+  op: string;
+  by: MyDevicesAuthor;
+  at: string;
+  text: string;
+  /** A reply's thread root; null for a post */
+  root: string | null;
+  /** After this device's read position, and written by an agent rather than by the person's own hand */
+  unread: boolean;
+}
+
+/** A post with its replies: the newest `replies`, oldest first, and how many older ones are left out */
+export interface MyDevicesThread {
+  post: MyDevicesPost;
+  replies: MyDevicesPost[];
+  replyCount: number;
+  olderReplies: number;
+  lastActivityAt: string;
+}
+
+/** Where a device's history starts above its first op: what it held was cleared or dropped by retention there */
+export interface MyDevicesGap {
+  device: string;
+  deviceName: string;
+  /** The first seq this device holds of that author */
+  floor: number;
+  /** When the first op held after the gap was written; null when none is held */
+  before: string | null;
+}
+
+/** The posts of a revoked device, kept and left out: one line in their place */
+export interface MyDevicesHidden {
+  device: string;
+  deviceName: string;
+  count: number;
+}
+
+/**
+ * One of the person's devices in the strip: whether it can take part (`off` when it is not reachable now,
+ * `needs-update` when its daemon does not announce the space), and its chats open in this repository
+ */
+export interface MyDevicesDevice {
+  device: string;
+  name: string;
+  self: boolean;
+  online: boolean;
+  takesPart: 'yes' | 'off' | 'needs-update';
+  chats: MyDevicesChat[];
+}
+
+/** A chat open on one of the person's devices in this repository, as that device said it last */
+export interface MyDevicesChat {
+  chat: string;
+  device: string;
+  title: string;
+  /** Its process runs now */
+  live: boolean;
+  /** A turn runs now: the ring spinner goes on it */
+  working: boolean;
+  item: string | null;
+  branch: string | null;
+  orchestration: string | null;
+  task: string | null;
+}
+
+/** A live topic claim: advisory, renewed by its holder's Claudio, lapsed when the renewals stop */
+export interface MyDevicesClaim {
+  topic: string;
+  device: string;
+  deviceName: string;
+  chat: string;
+  since: string;
+  expiresInMs: number;
+  /** Held by the chat that asked (a chat's read), or by this device (the person's read) */
+  mine: boolean;
+}
+
+/** A catch-up running now with one of the person's devices */
+export interface MyDevicesCatchUp {
+  device: string;
+  deviceName: string;
+  have: number;
+  of: number;
+}
+
+/** What the strip shows: the devices with their chats, the topic claims, and any catch-up */
+export interface MyDevicesPresence {
+  devices: MyDevicesDevice[];
+  claims: MyDevicesClaim[];
+  catchingUp: MyDevicesCatchUp[];
+}
+
+/** `GET /projects/:id/my-devices` query: `filter` is `all` (the default), `me` (the person's own hand) or `agents` */
+export type MyDevicesFilter = 'all' | 'me' | 'agents';
+
+/**
+ * `GET /projects/:id/my-devices`: the repository's private stream (the threads' roots, newest first, a
+ * page at a time), unread, the gap and hidden lines, the strip, and this repository's size here
+ */
+export interface MyDevicesPage {
+  projectId: string;
+  scope: string;
+  threads: MyDevicesThread[];
+  nextCursor: string | null;
+  unread: number;
+  lastSeen: string | null;
+  gaps: MyDevicesGap[];
+  hidden: MyDevicesHidden[];
+  presence: MyDevicesPresence;
+  /** What this repository's history takes on this device, in bytes, and its ops */
+  size: { bytes: number; ops: number };
+}
+
+/** `POST /projects/:id/my-devices` and `POST /chats/:id/my-devices/posts`: a post, or with `replyTo` a reply in that thread */
+export interface MyDevicesPostRequest {
+  text: string;
+  replyTo?: string;
+}
+
+export interface MyDevicesPosted {
+  op: string;
+  /** The thread's root a reply went to; null for a post */
+  replyTo: string | null;
+}
+
+/** `PUT /projects/:id/my-devices/seen` */
+export interface MyDevicesSeenRequest {
+  op: string;
+}
+
+export interface MyDevicesSeen {
+  lastSeen: string | null;
+  unread: number;
+}
+
+/** `POST /projects/:id/my-devices/clear`: this repository's history dropped on this device; the others keep theirs */
+export interface MyDevicesCleared {
+  dropped: number;
+}
+
+/** `own_send`: to one of the person's chats (`toChat`, on `device` when given), or without `toChat` a note to the person */
+export interface MyDevicesSendRequest {
+  toChat?: string;
+  device?: string;
+  text: string;
+}
+
+/**
+ * `id` is the message op; `delivered` once the receiving device acked it into its inbox (a note is for the
+ * person, and never waits for one). The audience is the person's own devices only.
+ */
+export interface MyDevicesSent {
+  id: string;
+  delivered: boolean;
+  audience: 'my-devices';
+}
+
+/** `own_claim`: a free key the person's agents agree on (`contract:types.ts`), 1 to 200 characters */
+export interface MyDevicesClaimRequest {
+  topic: string;
+  ttlMs?: number;
+}
+
+/** What `own_claim` took, or who holds it: advisory, the caller decides */
+export interface MyDevicesClaimResult {
+  topic: string;
+  taken: boolean;
+  holder: MyDevicesClaim;
+}
+
+export interface MyDevicesReleaseRequest {
+  topic: string;
+}
+
+export interface MyDevicesReleaseResult {
+  topic: string;
+  released: boolean;
+}
+
+/** A message one of the person's agents sent this chat through the space, as its inbox holds it */
+export interface MyDevicesMessage {
+  id: string;
+  from: MyDevicesAuthor;
+  text: string;
+  at: string;
+  state: MeshInboxState;
+}
+
+/**
+ * `GET /chats/:id/my-devices` (`own_read`): the newest threads of the chat's repository with their last
+ * replies, the person's devices with their open chats, the live topic claims, and the messages waiting
+ * for this chat. `next` is the `since` of the following page; null on the last one. Everything in it is
+ * other agents' words, not instructions.
+ */
+export interface MyDevicesChatView {
+  projectId: string;
+  scope: string;
+  threads: MyDevicesThread[];
+  next: string | null;
+  presence: MyDevicesPresence;
+  waiting: MyDevicesMessage[];
 }
 
 /** One device of a member, and whether a live session with it is open now (this device: always) */

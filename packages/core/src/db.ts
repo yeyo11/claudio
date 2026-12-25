@@ -2143,6 +2143,44 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      fingerprint TEXT NOT NULL
    );
    CREATE INDEX telemetry_admitted_at ON telemetry_admitted (at);`,
+  // The private space between one person's own devices (docs/my-devices-channel.md). The daemon keeps the
+  // log, sealed; the core keeps the ops it read as rows, folded from a cursor per author so it never
+  // loads a whole log. `ref` is what an op points at: a reply's root, an ack's message, a claim's topic.
+  // `my_devices_authors` is each author's cursor (the highest seq read, kept when the rows are cleared so
+  // nothing is read twice) and floor (the lowest seq the daemon still holds); `my_devices_reads` is where
+  // the person read each scope up to, on this device, as the channel's read position. A message that
+  // came through the space carries its scope in the inbox.
+  `CREATE TABLE my_devices_ops (
+     scope   TEXT NOT NULL,
+     device  TEXT NOT NULL,
+     seq     INTEGER NOT NULL,
+     op      TEXT NOT NULL,
+     at_ms   REAL NOT NULL,
+     counter INTEGER NOT NULL,
+     chat    TEXT,
+     kind    TEXT NOT NULL,
+     ref     TEXT,
+     body    TEXT NOT NULL,
+     PRIMARY KEY (scope, device, seq)
+   );
+   CREATE UNIQUE INDEX my_devices_ops_op ON my_devices_ops (scope, op);
+   CREATE INDEX my_devices_ops_kind ON my_devices_ops (scope, kind, at_ms);
+   CREATE INDEX my_devices_ops_ref ON my_devices_ops (scope, ref) WHERE ref IS NOT NULL;
+   CREATE INDEX my_devices_ops_chat ON my_devices_ops (chat, at_ms) WHERE chat IS NOT NULL;
+   CREATE TABLE my_devices_authors (
+     scope  TEXT NOT NULL,
+     device TEXT NOT NULL,
+     seq    INTEGER NOT NULL,
+     floor  INTEGER NOT NULL DEFAULT 1,
+     PRIMARY KEY (scope, device)
+   );
+   CREATE TABLE my_devices_reads (
+     scope   TEXT PRIMARY KEY,
+     op      TEXT,
+     at_ms   REAL NOT NULL,
+     seen_at TEXT NOT NULL
+   );
+   ALTER TABLE mesh_inbox ADD COLUMN scope TEXT;`,
 ];
 
 /**

@@ -824,3 +824,38 @@ test("a chat's messages are not capped by default; `sendsPerHour` caps each chat
     await r.close();
   }
 });
+
+// docs/my-devices-channel.md, the owner's Q6: an agent may still write to another chat of its own person
+// through the shared project. Not refused, not rerouted into the private space, and the answer says what
+// that path means: every member's device keeps the text in clear
+test('mesh_send to this person own chat is accepted and says its audience is the project members', async () => {
+  const r = rig();
+  try {
+    r.read();
+    const own = await r.coordination.send('c-in', { to: JOSE, toChat: 'c-mine-elsewhere', text: 'for my other chat' });
+    assert.equal(own.audience, 'project-members');
+    assert.match(own.notice ?? '', /every member's device receives it and keeps it in clear/);
+    assert.match(own.notice ?? '', /own_send/);
+    assert.ok(r.calls.some((c) => c.method === 'project.append'), 'it went through the shared log');
+    const other = await r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'for Ana' });
+    assert.equal(other.audience, 'project-members');
+    assert.equal(other.notice, undefined, 'only a message to the sender own person carries the notice');
+    assert.equal((await r.coordination.send('c-in', { to: ANA, text: 'to Ana herself' })).audience, 'project-members');
+  } finally {
+    await r.close();
+  }
+});
+
+test('the own-devices wake policy is on with no budget by default, round-trips, and takes null for off', async () => {
+  const r = rig();
+  try {
+    assert.deepEqual(r.coordination.ownDevicesPolicy(), { mode: 'wake', dailyCap: null, minIntervalMs: null, allowBypass: false });
+    assert.deepEqual(await r.coordination.setOwnDevicesPolicy({ dailyCap: 50, minIntervalMs: 120_000 }), { mode: 'wake', dailyCap: 50, minIntervalMs: 120_000, allowBypass: false });
+    assert.deepEqual(await r.coordination.setOwnDevicesPolicy({ mode: 'off', dailyCap: null }), { mode: 'off', dailyCap: null, minIntervalMs: 120_000, allowBypass: false });
+    for (const raw of [{ mode: 'members' }, { dailyCap: 0 }, { minIntervalMs: -1 }, { allowBypass: 'yes' }, { other: 1 }]) {
+      await assert.rejects(r.coordination.setOwnDevicesPolicy(raw), { statusCode: 400 }, JSON.stringify(raw));
+    }
+  } finally {
+    await r.close();
+  }
+});

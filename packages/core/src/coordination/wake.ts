@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { MeshInboxMessage, MeshWakePolicy, PermissionMode } from '@claudio/shared';
+import type { MeshInboxMessage, MeshWakePolicy, OwnDevicesWakePolicy, PermissionMode } from '@claudio/shared';
 import { ClockSkewError, type HybridClock } from './hlc.ts';
 import type { MeshInbox, MeshOutbox } from './inbox.ts';
 import { meshEnvelope } from './envelope.ts';
@@ -42,6 +42,8 @@ export interface WakeDeps {
   host: WakeHost;
   /** The recipient's wake policy for this chat of a shared project */
   policy: (chatId: string, project: string) => MeshWakePolicy;
+  /** The person's policy for messages from their own chats on their other devices (`ownDevices`); its default when absent */
+  ownPolicy?: () => OwnDevicesWakePolicy;
   /** Whether `person` is a member of `project`, by its membership chain */
   member: (project: string, person: string) => boolean;
   /** Whether the device was revoked */
@@ -191,14 +193,18 @@ export class WakeService {
     const now = this.now();
     const last = this.deps.inbox.lastWake(message.chatId);
     const sender = message.from;
+    const ownDevice = sender.person.id === this.self.person;
+    const ownPolicy = ownDevice ? this.deps.ownPolicy?.() : undefined;
     return decideWake({
       policy: this.deps.policy(message.chatId, sender.project),
       sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id) },
-      ownDevice: sender.person.id === this.self.person,
+      ownDevice,
+      ...(ownPolicy ? { ownDevices: ownPolicy } : {}),
       chat: view ? { state: view.state, permissionMode: view.permissionMode } : { state: 'gone', permissionMode: 'manual' },
       // The head is asked first, so nothing waits ahead of it
       queuedAhead: 0,
-      wokenToday: this.deps.inbox.wokenSince(this.self.person, iso(dayStart(now))),
+      // The person's own devices have a budget of their own, which counts only their wakes
+      wokenToday: ownDevice ? this.deps.inbox.wokenFromOwnSince(this.self.person, iso(dayStart(now))) : this.deps.inbox.wokenSince(this.self.person, iso(dayStart(now))),
       sinceLastWakeMs: last === null ? null : Math.max(0, now - Date.parse(last)),
       admission: view?.admission ?? { room: false },
       quota: view?.quota ?? { account: null, utilization: null, out: false },

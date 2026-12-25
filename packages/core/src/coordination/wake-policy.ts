@@ -1,4 +1,4 @@
-import type { MeshWakePolicy, PermissionMode } from '@claudio/shared';
+import type { MeshWakePolicy, OwnDevicesWakePolicy, PermissionMode } from '@claudio/shared';
 
 /*
  * Whether a message from another agent may start a turn in one of the person's chats
@@ -21,6 +21,18 @@ export const DEFAULT_WAKE_POLICY: MeshWakePolicy = {
 };
 
 /**
+ * Messages between the person's own chats on their own devices (docs/my-devices-channel.md): on by
+ * default, with no budget until the person switches one on (suggested: 50 a day, 2 minutes). What stays
+ * on is what never counts use: a busy chat, `bypassPermissions`, a free run slot, the account quota.
+ */
+export const DEFAULT_OWN_DEVICES_WAKE_POLICY: OwnDevicesWakePolicy = {
+  mode: 'wake',
+  dailyCap: null,
+  minIntervalMs: null,
+  allowBypass: false,
+};
+
+/**
  * Where the chat is. `idle`: a live process between turns, which takes a stdin line; `no-process`:
  * none, a wake respawns it with `--resume`; `busy` and `starting`: a turn runs or is about to, and a
  * message written now would be absorbed into it; `leaving`: its process is on its way out; `gone`:
@@ -39,6 +51,11 @@ export interface WakeInput {
   };
   /** The sender is the recipient person, on another of their devices: a member, and listed, by definition */
   ownDevice: boolean;
+  /**
+   * The person's policy for their own devices, which decides an `ownDevice` message instead of `policy`;
+   * {@link DEFAULT_OWN_DEVICES_WAKE_POLICY} when not given. `wokenToday` then counts own-device wakes only
+   */
+  ownDevices?: OwnDevicesWakePolicy;
   chat: { state: WakeChatState; permissionMode: PermissionMode };
   /** Messages already waiting for this chat ahead of this one: they go first */
   queuedAhead: number;
@@ -78,14 +95,16 @@ export type WakeQueueReason = 'policy-off' | 'bypass' | 'busy' | 'queued-ahead' 
  * whether the chat can take a turn now, then the budgets.
  */
 export function decideWake(input: WakeInput): WakeDecision {
-  const { policy, sender, chat } = input;
+  const { sender, chat } = input;
   if (sender.revoked) return { action: 'reject', reason: 'revoked' };
   if (!sender.member && !input.ownDevice) return { action: 'reject', reason: 'not-member' };
   if (chat.state === 'gone') return { action: 'reject', reason: 'chat-gone' };
-  // `off` keeps the message for the agent to read with `mesh_inbox`, and never starts a turn for it,
-  // even from another of the person's own devices
-  if (policy.mode === 'off') return { action: 'queue', reason: 'policy-off' };
-  if (policy.mode === 'listed' && !input.ownDevice && !policy.people.includes(sender.person)) return { action: 'reject', reason: 'not-listed' };
+  // The person's own devices go by their own policy, never by what they let other people do
+  const own = input.ownDevice ? (input.ownDevices ?? DEFAULT_OWN_DEVICES_WAKE_POLICY) : null;
+  const policy: Pick<MeshWakePolicy, 'dailyCap' | 'minIntervalMs' | 'quotaGuard' | 'allowBypass'> = own ? { ...own, quotaGuard: DEFAULT_WAKE_POLICY.quotaGuard } : input.policy;
+  // `off` keeps the message for the agent to read (`mesh_inbox`, `own_read`), and never starts a turn for it
+  if (own ? own.mode === 'off' : input.policy.mode === 'off') return { action: 'queue', reason: 'policy-off' };
+  if (!own && input.policy.mode === 'listed' && !input.policy.people.includes(sender.person)) return { action: 'reject', reason: 'not-listed' };
   // Third-party text never reaches a chat that runs every tool unasked, unless the person said so
   if (chat.permissionMode === 'bypassPermissions' && !policy.allowBypass) return { action: 'queue', reason: 'bypass' };
   // Never written into a running turn, which would absorb it at its next tool result
