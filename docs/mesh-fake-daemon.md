@@ -1,11 +1,12 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-21T18:00:00Z
+updated_at: 2026-12-25T20:00:00Z
 tags:
     - mesh
     - e2e
     - testing
     - shared-projects
+    - my-devices
     - dev
 ---
 # The fake mesh daemon's shared projects
@@ -57,13 +58,51 @@ messages a person or one of their chats as an agent, posts, says they sync a tra
 approves decisions, written straight into the store. `addPhantom` invites them and joins their device.
 
 Specs on it: `mesh-fake-shared` (the fake itself through two cores), `mesh-shared-board`,
-`mesh-members`, `mesh-agent-messages` and `mesh-channel` ([mesh-shared-board.md](mesh-shared-board.md),
+`mesh-members`, `mesh-agent-messages`, `mesh-channel` and `my-devices-channel` ([mesh-shared-board.md](mesh-shared-board.md),
 [mesh-members-screen.md](mesh-members-screen.md), [mesh-agent-card.md](mesh-agent-card.md),
 [mesh-channel.md](mesh-channel.md)). The channel needs nothing of the fake beyond `project.append`: a
 reply and a reaction are `post` ops whose text carries the envelope, so the fake stores them as it stores
 any post, and the channel's fold reads them back. The spec reads and writes the channel through each
 person's own API, uses `phantom.claim` for a system event, and makes Ana a viewer by `PATCH
 /projects/:id/sharing/members/:person` with the signature confirmed (`confirmSignatures`).
+
+## My devices
+
+The private space between one person's own devices ([my-devices-channel.md](my-devices-channel.md))
+is `fake-mesh-mine.mjs`, beside the fake: it answers `mine.scope`, `append`, `read`, `signal`,
+`status`, `configure` and `clear` in the shapes `packages/core/src/mesh/protocol.ts` validates, and
+tells the core `mine.changed`, `mine.signal`, `devices.changed` and `presence.online` / `offline`.
+
+- **Two Claudios of one person.** A launcher made with a person label (`launcherOf(dir, { person })`,
+  `meshPeerEnv(store, { person })`) sets `FAKE_MESH_PERSON`. The first of those fakes to create the
+  person makes it (`persons/<label>.json` in the store); the others take the same person when their
+  Claudio creates it with the same name. Each lists the others, by their heartbeat in the store, in
+  `devices.list` and in `presence.list`, with `mine: 1`, which is how the core knows they take part. A
+  store device written with `mine: null` plays one with an older daemon.
+- **Another device no Claudio runs.** `ownPhantomDevice(store, { person, personName }, name)` writes
+  one, online, so a person alone on their Claudio still has a space (the spec gives Ana one).
+- **The log.** `mine/<scope>/<device>.jsonl`, one op per line, `{scope, device, seq, op, at, chat,
+  payload}`. A scope is a hash of the person and the share key, so two persons with clones of one
+  repository have two spaces, and a fake refuses a scope one of its person's devices did not write in
+  (`no-such-scope`). A read is every author's ops above the cursor, in clock order, with `more` and
+  each author's floor.
+- **Signals** go through the store's `signals/`, marked `mine:<scope>` and addressed to the person;
+  only the fakes of that person read them.
+- **What it approximates.** No sealing, signatures or anchor rule; no catch-up between devices, since
+  they share the files (`catchingUp` is always empty); retention is kept but not applied; a clear is
+  this device's floors, in its own state file.
+
+`mineHolds(dir, text)` says whether any op of the store holds a text. The spec
+`my-devices-channel` uses it to check that the fake carried the post, and then that nothing on the
+other person's Claudio holds it.
+
+**What the fake does not prove.** The fake speaks the core's protocol, so a green spec does not show
+that the real daemon (`crates/claudio-mesh`, [mesh-daemon.md](mesh-daemon.md)) answers the same
+shapes. On 2026-12-25 it did not: the core asks `mine.scope`, which the daemon lacks (it takes a
+`shareKey` on each call instead), and the daemon's `mine.append`, `mine.read` and `mine.status`
+answers differ from what `protocol.ts` validates (flat `atMs`/`c` instead of `at`, no `floors`,
+other `status` fields), and its `presence.list` does not say `mine`. See the plan's
+[status](plans/my-devices-channel.md).
 
 ## A pair for UI work
 
@@ -79,4 +118,4 @@ process an agent started, so the seed writes the shared project into the store a
 
 ## Related
 
-[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[me-page.md]] · [[mesh-shared-board.md]] · [[mesh-members-screen.md]] · [[mesh-agent-card.md]] · [[mesh-channel.md]] · [[decisions/e2e-through-sluice.md]]
+[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[me-page.md]] · [[mesh-shared-board.md]] · [[mesh-members-screen.md]] · [[mesh-agent-card.md]] · [[mesh-channel.md]] · [[my-devices-channel.md]] · [[plans/my-devices-channel.md]] · [[decisions/e2e-through-sluice.md]]
