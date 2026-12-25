@@ -124,7 +124,8 @@ import type { DecisionOutcome } from './decisions/engine.ts';
 import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisions/points.ts';
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
 import { escapeMentions } from './prompt-data.ts';
-import { DELEGATION, designSources, frontend, MESH_COORDINATION, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
+import { meshAccess, meshPrompt, shellOf, type MeshAccess, type MeshRunRole } from './coordination/toolset.ts';
+import { DELEGATION, designSources, frontend, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
 import { MAX_CONTINUATIONS, type DecisionBaseline, type LimitWait, type ProviderMove, type RunEvent } from '@claudio/shared';
 import { rulesFor } from './tool-policy.ts';
 import { GuardEventStore } from './guards/events.ts';
@@ -745,9 +746,16 @@ export class Orchestrator {
 
   /**
    * Whether the project a working directory belongs to is shared (docs/mesh-shared-projects.md), which
-   * is when a graph's workers get the coordination tools (`meshToolsFor`). Set by Core; none shares nothing.
+   * is when a graph's workers get the coordination tools (`meshAccessFor`). Set by Core; none shares nothing.
    */
   sharedProject: ((cwd: string) => boolean) | null = null;
+
+  /**
+   * The person's say over a project's graphs: whether they write in its shared project (a viewer reads
+   * at most), and whether the project's `orchestrations.meshTools` lets its workers have the tools at
+   * all. Set by Core; none is a member who said nothing.
+   */
+  meshStance: ((cwd: string) => { writes: boolean; orchestrations: boolean }) | null = null;
 
   /** Guards the runs that can run commands or write files (docs/plans/guards.md). Set by Core; none leaves every run unguarded. */
   guards: GuardLauncher | null = null;
@@ -1593,25 +1601,42 @@ export class Orchestrator {
             : ''),
       );
     }
-    if (this.meshToolsFor(orch.id, task.id)) parts.push(MESH_COORDINATION);
+    // The same answer that gives the process its toolset: a worker is never told of tools it lacks
+    const mesh = meshPrompt(this.meshAccessFor(orch.id, task.id));
+    if (mesh) parts.push(mesh);
     parts.push(this.workerTask(orch, task));
     return parts.join('\n\n');
   }
 
   /**
-   * Whether the worker of a task gets the coordination tools of a shared project (the `mesh` toolset
-   * of Claudio's MCP server, docs/mesh-coordination.md#workers-and-flow-runs): the task's own choice,
-   * else the graph's, else yes, and only for a task of the graph engine whose project is shared now.
-   * The graph's other runs never do: the review gate judges the change on its own, and the integrator,
-   * the fixers and the synthesis run once the workers are done. Core asks it at every process of a
-   * worker's chat, so a project that stops being shared takes the tools away at the next one.
+   * What the worker of a task gets of the coordination tools of a shared project, by the one table
+   * (`MESH_TOOLSET_TABLE`, docs/mesh-coordination.md#workers-and-flow-runs): a worker of the graph
+   * engine by what its shell may already do; the review gate, the workflow engine and whatever runs
+   * after the workers (integrator, fixers, synthesis) nothing. The person says no with the project's
+   * `orchestrations.meshTools: false`, over everything a graph sends, or with the task's own choice,
+   * else the graph's. Core asks it at every process of a worker's chat, so a project that stops being
+   * shared takes the tools away at the next one; the prompt reads the same answer.
    */
-  meshToolsFor(orchestrationId: string, taskId: string): boolean {
+  meshAccessFor(orchestrationId: string, taskId: string, provider = 'claude-code'): MeshAccess {
     const orch = this.items.get(orchestrationId);
-    if (!orch || (orch.engine ?? 'graph') !== 'graph' || taskId === REVIEW_CHAT_ROLE || taskId === WORKFLOW_LEAD) return false;
+    if (!orch) return 'none';
     const task = orch.tasks.find((t) => t.id === taskId);
-    if (!task || !(task.meshTools ?? orch.meshTools ?? true)) return false;
-    return this.sharedProject?.(orch.cwd) ?? false;
+    const role: MeshRunRole =
+      (orch.engine ?? 'graph') !== 'graph' || taskId === WORKFLOW_LEAD ? 'workflow' : taskId === REVIEW_CHAT_ROLE ? 'review' : task ? 'worker' : 'after-workers';
+    const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
+    return meshAccess({
+      role,
+      shell: shellOf({ permissionMode: orch.permissionMode, allowedTools: orch.allowedTools, prompts: orch.permissionPrompts }),
+      shared: this.sharedProject?.(orch.cwd) ?? false,
+      personSaysNo: !stance.orchestrations || !(task?.meshTools ?? orch.meshTools ?? true),
+      provider,
+      writes: stance.writes,
+    });
+  }
+
+  /** Whether the worker of a task gets any coordination tool ({@link meshAccessFor}) */
+  meshToolsFor(orchestrationId: string, taskId: string): boolean {
+    return this.meshAccessFor(orchestrationId, taskId) !== 'none';
   }
 
   private schedule(orch: Orchestration): void {
@@ -1896,6 +1921,8 @@ export class Orchestrator {
           ...(task.model ? { model: task.model } : {}),
           ...(task.effort ? { effort: task.effort } : {}),
           ...(limits ? { limits } : {}),
+          // The person's choice as this device resolved it (task, else graph); the device's own project no still holds there
+          ...((task.meshTools ?? orch.meshTools) !== undefined ? { meshTools: task.meshTools ?? orch.meshTools } : {}),
         },
       });
       placement.baseCommit = baseCommit;

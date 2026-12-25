@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import type { OrchestrationTaskSpec } from '@claudio/shared';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { TaskEditor } from '../src/components/TaskEditor';
-import { meshToolsOfGraph, meshToolsOfTask } from '../src/lib/orchestration-v2';
+import { meshToolsApply, meshToolsOfGraph, meshToolsOfTask } from '../src/lib/orchestration-v2';
 import i18n from '../src/i18n';
 
 // The workers' coordination tools of a shared project (docs/mesh-coordination.md#workers-and-flow-runs):
@@ -54,4 +54,17 @@ test("the task's switch shows only where it applies, and reads the task's choice
   assert.match(editor({ meshTools: true }, false), /role="switch" aria-checked="true"/);
   await i18n.changeLanguage('es');
   assert.match(editor({}, true), /Herramientas de coordinación/);
+});
+
+// The review found the launch form's own condition untested: the switch test above passes
+// `meshDefault` by hand, so removing the condition would have kept it green. This is that condition,
+// the one the form calls, row by row
+test('the launch form offers the switch only for the graph engine, in a project shared here, whose settings did not say no for every graph', () => {
+  const shared = { projectId: 'p1' };
+  assert.equal(meshToolsApply('graph', shared, undefined), true);
+  assert.equal(meshToolsApply('graph', shared, { meshTools: true }), true);
+  assert.equal(meshToolsApply('workflow', shared, undefined), false, 'a workflow runs its tasks inside one session');
+  assert.equal(meshToolsApply('graph', null, undefined), false, 'a project that is not shared');
+  assert.equal(meshToolsApply('graph', undefined, undefined), false, 'not known yet');
+  assert.equal(meshToolsApply('graph', shared, { meshTools: false }), false, "the project's no holds for every graph, so there is nothing to switch");
 });

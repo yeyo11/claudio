@@ -645,6 +645,18 @@ test('flow.meshTools is true or false, and absent stays absent (on in a shared p
   assert.throws(() => parse('no'), /flow\.meshTools must be true or false/);
 });
 
+// M3 of the review of the owner-devices and worker-mesh changes: the person's one no for every graph of the project
+test('orchestrations.meshTools is true or false, and absent stays absent (each graph decides)', () => {
+  const base = defaultProjectSettings('AGN');
+  const parse = (orchestrations: unknown) => parseProjectSettings({ ...base, orchestrations }).orchestrations;
+  assert.deepEqual(parse({ meshTools: false }), { meshTools: false });
+  assert.deepEqual(parse({ meshTools: true }), { meshTools: true });
+  assert.equal(parse({}), undefined);
+  assert.equal(parse(undefined), undefined);
+  assert.throws(() => parse({ meshTools: 'no' }), /orchestrations\.meshTools must be true or false/);
+  assert.throws(() => parse('no'), /orchestrations must be an object/);
+});
+
 test("a document an older version wrote with Collaborators' sharing part still loads, and an update keeps that part on disk", async () => {
   const config = tempConfig();
   const store = new ProjectSettingsStore(config);

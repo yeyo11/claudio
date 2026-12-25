@@ -1637,7 +1637,7 @@
     "synthesize": "Run a final agent that synthesizes all task results",
     "worktree": "Give each task its own git worktree and branch",
     "meshTools": "Coordination tools for the workers",
-    "meshToolsHint": "Workers read the project's channel and write to each other",
+    "meshToolsHint": "Workers read the project's channel; those that may run any command also post and write to each other",
     "askPermissions": "Ask me when a worker needs permission",
     "askPermissionsHint": "Prompts appear on the worker's run page for you to allow or deny. Without this a worker has nobody to ask, so anything not listed below is denied automatically.",
     "tools": "Tools workers may use",

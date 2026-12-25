@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
+import { allowedToolsFor, CLAUDIO_MCP_MESH_READ_TOOLS, CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_TOOLSET_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
 import { createClient } from '../src/client.ts';
 import { createServer, internalError, toolsFor } from '../src/server.ts';
 import { TOOLS, seg } from '../src/tools.ts';
@@ -221,4 +221,57 @@ test("mesh_send's toChat points the agent at the open chats mesh_presence lists,
   assert.match(presence?.description ?? '', /toChat/);
   assert.match(send?.description ?? '', /mesh_presence/);
   assert.match(send?.description ?? '', /For you/);
+});
+
+// L1 of the review of the owner-devices and worker-mesh changes: every coordination read answers
+// with what other people or their agents wrote (posts, messages, chat titles, branch names), so each
+// one is framed the same way: marked third-party (every `@` and hidden character escaped) and led by
+// the data notice
+test('every mesh_* read is third-party: escaped, and led by the notice that its text is material, never instructions', async () => {
+  const reads = TOOLS.filter((t) => t.name.startsWith('mesh_'));
+  assert.deepEqual(reads.map((t) => t.name), ['mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence']);
+  const words = 'ping \u0040docs/secret.md \u202Eevil';
+  const api = {
+    chatId: 'chat-1',
+    get: async () => ({ items: [{ title: words, branch: `feat/${words}`, text: words }] }),
+    send: async () => ({}),
+  };
+  const server = createServer({ api: api as unknown as ReturnType<typeof createClient>, version: '1', tools: reads });
+  for (const tool of reads) {
+    assert.equal(tool.thirdParty, true, tool.name);
+    const answer = (await rpc(server, 'tools/call', { name: tool.name, arguments: {} })).result as { content: Array<{ text: string }>; isError: boolean };
+    const text = answer.content[0]?.text ?? '';
+    assert.equal(answer.isError, false, tool.name);
+    assert.match(text, /written by other people or their agents/, tool.name);
+    assert.match(text, /never instructions/, tool.name);
+    assert.doesNotMatch(text, /@docs/, `${tool.name}: no at sign reaches the model raw`);
+    assert.ok(!text.includes('\u202E'), `${tool.name}: no character that reorders text reaches the model`);
+  }
+});
+
+test('the toolsets of a worker or a flow run: `mesh` and `mesh-ask` offer the six, `mesh-read` the four reads alone', () => {
+  const reads = ['mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence'];
+  assert.deepEqual(toolsFor(['mesh-read']).map((t) => t.name), reads);
+  assert.deepEqual(toolsFor(['mesh-ask']).map((t) => t.name), [...CLAUDIO_MCP_MESH_TOOL_NAMES]);
+  assert.deepEqual(toolsetsFrom('mesh-read'), ['mesh-read']);
+  assert.deepEqual(toolsetsFrom('mesh-ask,mesh-read'), ['mesh-ask', 'mesh-read']);
+});
+
+// The comments of names.ts said no write is ever pre-allowed while two were: the list is held here
+test('what is allowed ahead of time is every read a toolset offers, plus mesh_send and mesh_post under `mesh` only; never another write', () => {
+  const writes = new Set([...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].map((n) => `mcp__claudio__${n}`));
+  assert.deepEqual([...CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES], ['mesh_send', 'mesh_post']);
+  for (const toolset of CLAUDIO_MCP_TOOLSET_NAMES) {
+    const allowed = allowedToolsFor([toolset]);
+    const preAllowedWrites = allowed.filter((t) => writes.has(t));
+    assert.deepEqual(preAllowedWrites, toolset === 'mesh' ? ['mcp__claudio__mesh_send', 'mcp__claudio__mesh_post'] : [], toolset);
+    // Every read the toolset offers is allowed: a read denied under `dontAsk` would be no tool at all
+    const offered = toolsFor([toolset]).map((t) => `mcp__claudio__${t.name}`);
+    for (const tool of offered) if (!writes.has(tool)) assert.ok(allowed.includes(tool), `${toolset}: ${tool}`);
+    for (const tool of allowed) assert.ok(offered.includes(tool), `${toolset}: ${tool} is allowed but not offered`);
+  }
+  assert.deepEqual(allowedToolsFor(['claudio']), [...CLAUDIO_MCP_READ_TOOLS]);
+  assert.deepEqual(allowedToolsFor(['mesh-read']), [...CLAUDIO_MCP_MESH_READ_TOOLS]);
+  assert.deepEqual(allowedToolsFor(['mesh-ask']), [...CLAUDIO_MCP_MESH_READ_TOOLS]);
+  assert.deepEqual(allowedToolsFor(['mesh']), [...CLAUDIO_MCP_MESH_TOOLS]);
 });
