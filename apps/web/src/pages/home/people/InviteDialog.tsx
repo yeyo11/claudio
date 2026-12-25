@@ -1,6 +1,6 @@
 import type { Project, SharedProjectGivenRole, SharedProjectInvite } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Share2 } from 'lucide-react';
+import { Share2, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Select } from '@claudio/ui/components/controls';
@@ -206,6 +206,14 @@ export function OwnDevicesForm({ project, person, onInvited }: { project: Projec
   return (
     <form id={FORM_ID} className="people-invite" onSubmit={submit} noValidate data-testid="invite-own">
       <p className="small muted">{t('invite.own.body')}</p>
+      <p className="small muted" data-testid="invite-own-older">
+        {t('invite.own.older')}
+      </p>
+      {/* The limit the owner accepts by handing it out (docs/mesh-projects.md, Limits) */}
+      <div className="alert alert-warn" data-testid="invite-own-revoked">
+        <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="alert-icon" />
+        <div className="alert-body">{t('invite.own.revoked')}</div>
+      </div>
       {make.isPending && <p className="small muted">{t('invite.signing')}</p>}
       {refusal && (
         <p className="people-problem tone-bad" role="alert" data-testid="invite-problem">

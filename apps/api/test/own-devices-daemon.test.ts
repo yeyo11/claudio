@@ -19,7 +19,8 @@ import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.
  * shared-projects-daemon.test.ts). A creates the person and enrols B by code; each has a checkout of
  * the same repository, a local bare one, with the same board. A shares the project and asks for a
  * ticket for its own person; B joins with it as the owner, sends none of its items, takes A's as
- * they arrive instead of writing them twice, and the two exchange new items (docs/mesh-projects.md).
+ * they arrive instead of writing them twice, and the two exchange new items; then B leaves on its own,
+ * while A, which holds the person key, does not (docs/mesh-projects.md).
  */
 
 const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', import.meta.url)));
@@ -187,4 +188,16 @@ test("the owner's second device joins the owner's shared project with the owner'
   });
   assert.equal(view.members[0]?.role, 'owner');
   assert.deepEqual((await a.get<{ invites: unknown[] }>(`/api/projects/${onA.id}/sharing/invites`)).invites, []);
+
+  // ---- Leaving: A holds the person key and keeps today's refusal; B, joined with the owner's
+  // ticket, leaves on its own, and the membership and A's board are untouched
+  const fromA = await a.send('DELETE', `/api/projects/${onA.id}/sharing`);
+  assert.equal(fromA.status, 409, fromA.text);
+  assert.equal(code(fromA.body), 'owner');
+  const fromB = await b.send('DELETE', `/api/projects/${onB.id}/sharing`);
+  assert.equal(fromB.status, 200, fromB.text);
+  assert.equal((fromB.body as SharedProjectView).shared, null);
+  assert.deepEqual(titles(await b.get<WorkItem[]>(`/api/projects/${onB.id}/work-items`)), ['From A', 'From B', 'Only on B', 'Ship it', 'Write the docs'], "B's rows stay, its own");
+  const still = (await a.get<SharedProjectView>(`/api/projects/${onA.id}/sharing`)).shared as SharedProject | null;
+  assert.deepEqual(still?.members.map((m) => [m.person, m.role]), [[person, 'owner']], 'the membership is untouched');
 });

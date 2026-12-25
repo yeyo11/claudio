@@ -262,3 +262,30 @@ test("the owner's ticket asks for no person, name or role, and says it serves th
   assert.match(es, /otros dispositivos entran como propietario/);
   await i18n.changeLanguage('en');
 });
+
+test("an owner's device without the person key joined with the owner's ticket and may leave; the one with the key may not", async () => {
+  const keyless = await tab(status({ identity: { ...status().identity!, holdsPersonKey: false } }), [shared()]);
+  assert.match(keyless, /data-testid="people-leave"/);
+  assert.ok(!(await tab(status(), [shared()])).includes('people-leave'), 'the device that holds the key keeps the refusal');
+  await i18n.changeLanguage('en');
+  const refusal = sharingRefusal(i18n.getFixedT('en', 'sharing'), new ApiRequestError('raw server words', 409, undefined, 'owner'));
+  assert.match(refusal, /holds your personal key, or it is your last device/);
+});
+
+test("the owner's ticket says an older Claudio cannot read it, and that other members do not shut out a revoked device of the owner", async () => {
+  const wrap = (node: ReactNode) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{node}</TooltipProvider></QueryClientProvider>);
+  for (const [lang, older, revoked] of [
+    ['en', /needs this version of Claudio or a newer one/, /not yet by the other members(&#x27;|') devices/],
+    ['es', /necesita esta versión de Claudio o una más reciente/, /todavía no para los de los demás miembros/],
+  ] as const) {
+    await i18n.changeLanguage(lang);
+    const form = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
+    assert.match(form, /data-testid="invite-own-older"/);
+    assert.match(form, older);
+    assert.match(form, /data-testid="invite-own-revoked"/);
+    assert.match(form, revoked);
+  }
+  await i18n.changeLanguage('en');
+  const words = sharingRefusal(i18n.getFixedT('en', 'sharing'), new ApiRequestError('raw server words', 409, undefined, 'update-needed'));
+  assert.match(words, /update Claudio on this device/);
+});

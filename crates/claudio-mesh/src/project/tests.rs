@@ -1055,6 +1055,63 @@ fn the_owners_other_devices_join_with_an_owner_ticket_and_exchange_ops() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An owner's device that joined with the owner's ticket leaves on its own, as a member's device does:
+/// the membership is untouched. The owner's last device in the project, and a device that holds the
+/// person key, still do not leave: the project would be left with no device that can change it.
+#[test]
+fn an_owners_joined_device_leaves_and_the_last_one_does_not() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-own-leave-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let jose = SecretKey::generate();
+    let peer = |m: &Me| TicketPeer { device: H::new(m.device.clone()), addrs: Vec::new(), relay: None };
+    let (mut a, mut b, mut c) = (me(&jose, "Jose", true), me(&jose, "Jose", false), me(&jose, "Jose", false));
+    // What each device's person list says is live: C has heard that A was revoked
+    a.peers = vec![peer(&a), peer(&b), peer(&c)];
+    b.peers = vec![peer(&b), peer(&a), peer(&c)];
+    c.peers = vec![peer(&c), peer(&b)];
+    let (mut pa, mut pb, mut pc) =
+        (Projects::open(&dir.join("a")), Projects::open(&dir.join("b")), Projects::open(&dir.join("c")));
+    let (v, _) =
+        pa.call("project.create", json!({"name": "Board", "remote": "/tmp/x.git"}), Ok(&a), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    // The only device in the project, which also holds the person key: today's refusal
+    let err = pa.leave(&a, &project).err().expect("refused");
+    assert_eq!(err.reason, Some("forbidden"));
+    let (inv, _) = pa
+        .call("project.invite", json!({"project": project, "person": a.person, "name": "Jose"}), Ok(&a), 2_000)
+        .unwrap();
+    let ticket = inv["ticket"].as_str().unwrap().to_string();
+    pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 3_000).unwrap();
+    let entries = pa.get(&project).unwrap().entries().len();
+    // B joined onto the wrong clone: it leaves before A's ops ever reached it, since the ticket names
+    // A, the device that issued it, and B's person list says A is live
+    let (left, _) = pb.leave(&b, &project).expect("an owner's joined device leaves");
+    assert_eq!(left["project"], json!(project));
+    assert!(pb.get(&project).is_none(), "the replica is gone from B");
+    assert_eq!(pa.get(&project).unwrap().entries().len(), entries, "the membership is untouched");
+    // A, which holds the person key, still does not leave, even with B back in the project
+    pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 4_000).unwrap();
+    {
+        let sb = pb.get(&project).unwrap().clone();
+        sync(&sb, pa.get_mut(&project).unwrap());
+    }
+    let err = pa.leave(&a, &project).err().expect("refused");
+    assert_eq!(err.reason, Some("forbidden"));
+    assert!(err.message.contains("person key"), "{}", err.message);
+    // C knows A as revoked and has no other device of the owner in the project: it is the last one
+    pc.call("project.join", json!({"ticket": ticket}), Ok(&c), 5_000).unwrap();
+    let err = pc.leave(&c, &project).err().expect("refused");
+    assert_eq!(err.reason, Some("forbidden"));
+    assert!(err.message.contains("last"), "{}", err.message);
+    // Once B's ops reach C, B is a live device of the owner there: C leaves
+    {
+        let sb = pb.get(&project).unwrap().clone();
+        sync(&sb, pc.get_mut(&project).unwrap());
+    }
+    pc.leave(&c, &project).expect("another live device of the owner holds the project");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_run_of_ten_thousand_ops_checks_by_its_head() {
     let mut rng = Rng(1);

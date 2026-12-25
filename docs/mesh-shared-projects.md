@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -222,7 +222,12 @@ Claudio is left out.
   answered `400 mesh-bad-params` ("person: the owner is already in"), and a person's second and third
   device, each with its own clone, could never join the project shared from the first. The People
   tab's own row has **Join my other devices**, which signs it and shows the ticket as text or QR; the
-  other device opens it from Projects → Join a shared project.
+  other device opens it from Projects → Join a shared project. The dialog says two things before it
+  signs: the other device needs this version of Claudio or a newer one (0.26.1 cannot read the
+  ticket, and a newer core answers `409 update-needed` for a ticket it cannot read), and **a lost or
+  revoked device of the owner is shut out by the owner's own devices, not by other members'**: there
+  it keeps writing as the owner, approving decisions and creating items, and nothing removes it
+  ([mesh-projects.md](mesh-projects.md#limits)). Handing the ticket out accepts that limit.
 - **Join** (`POST /shared-projects/join`). The core reads the ticket first (`project.ticket`), so it
   can refuse before anything is stored:
   - the ticket is someone else's (`not-invitee`) or expired (`ticket-expired`);
@@ -241,11 +246,35 @@ Claudio is left out.
   **Joining with the owner's own ticket sends nothing** (`itemsShared: 0`). The owner's board went out
   from the device that shared it, and the new replica holds none of it yet, so sending this
   checkout's board would double every item the two devices have alike (a test showed three items
-  sent again). Instead each read lets a row this device had before it joined, that no shared item
-  names yet, **take the first shared item new here with the same type, title and description**, one
-  for one, with its comments of the same text, and a milestone by its name (`adopt`); the row then
-  holds the shared values. A row that matches nothing stays on this device until the person changes
-  it, which shares it as a new item. A row made after joining is never taken. `POST /shared-projects/inspect` answers the same reading without joining,
+  sent again). What happens instead, in three steps (`SharedProjects.pair`):
+
+  1. **Until the owner's board has arrived, writes that could double it wait.** The board has arrived
+     when the replica holds ops of another device of the owner's and none waits for an op it follows.
+     Until then a write of a row or a milestone this device had before it joined, or of an item that
+     names one (its epic, what it blocks, its milestone), is taken on this device and not sent; the
+     link in `shared-projects.json` keeps the ids (`pairing.held`, `pairing.milestones`), so a
+     restart loses none. Sent as a new item, such a write would be a second copy on every member's
+     board once the original arrived. The person sees the board as they left it: every write is
+     taken, the rows that wait have no `sharedId`, and the join page said it would be so. An item
+     made after joining that names nothing old goes out at once. The device that shared the project
+     may be off for days; the writes wait that long.
+  2. **Once, on the first read that holds the board, rows are paired.** Only shared items the owner's
+     person created before this device joined are candidates, and only rows and milestones this
+     device had before it joined: another member's item never takes a row, now or later. A row is
+     paired with the one shared item of the same type, title and description, with its comments of
+     the same text, and a milestone with the one of the same name. When several rows or items have
+     the same type, title and description, only those whose status, priority, labels and criteria
+     tell them apart are paired; the others stay apart, rather than let two rows swap the chats and
+     orchestrations they name. The pairing never runs again, and a member's device never pairs.
+  3. **Where a paired row and its shared item differ, the copy changed last wins**, as the log's own
+     last-writer-wins does, and nothing is overwritten silently. A row changed after the shared
+     item sends its priority, labels, assignees, criteria and status to the shared item; an older
+     row takes the shared values, and the item's history keeps what it had. Epic, milestone and what
+     an item blocks follow the shared item. The row's comments the shared item lacks are sent. Then
+     every write held back is sent, each once.
+
+  A row that is paired with nothing stays on this device until the person changes it, which shares
+  it as a new item. `POST /shared-projects/inspect` answers the same reading without joining,
   with the checkouts found.
 - **Pending invites** (`GET /projects/:id/sharing/invites`). Inviting adds the person to the
   membership chain at once; the ticket is what lets their device join. The owner's core keeps one row
@@ -290,15 +319,19 @@ Claudio is left out.
 - **Leave** (`DELETE /projects/:id/sharing`). This device forgets the shared project: the daemon
   drops its replica and its refs' repository (`project.leave`), the mapping rows go, and the local
   project keeps its items as they are, its own again. The membership chain is the owner's to sign,
-  so the person stays a member until the owner removes them, and their ticket could join again. The
-  owner does not leave (`409 owner`).
+  so the person stays a member until the owner removes them, and their ticket could join again. An
+  owner's device that joined with the owner's own ticket leaves the same way, say after joining the
+  wrong clone. The owner's device that holds the person key does not leave, nor does the owner's last
+  device in the project that the daemon does not hold as revoked (`409 owner`): the project must keep
+  a device that changes its membership. The People tab offers **Leave** to an owner's device without
+  the person key; the daemon has the last word.
 
 ## The daemon's two new methods
 
 | Method | Params | Result |
 | --- | --- | --- |
 | `project.ticket` | `ticket` | `{project, name, owner, ownerName, invitee, inviteeName, role, remote, issuedMs, expiresMs, expired, forMe, joined}`: the ticket checked as `project.join` checks it (signature, chain, role), nothing stored. Answers while the device is locked, with `forMe` null |
-| `project.leave` | `project` | `{project}`: removes the replica and its files after any refs round of it, forgets its sync state and re-checks every live session. `forbidden` for the owner |
+| `project.leave` | `project` | `{project}`: removes the replica and its files after any refs round of it, forgets its sync state and re-checks every live session. `forbidden` for an owner's device that holds the person key, or that is the owner's last live device in the project |
 
 Both are in `crates/claudio-mesh/src/project/mod.rs` and `src/daemon.rs`, with
 `an_invite_is_read_before_joining_and_a_member_leaves_on_this_device` in `tests/projects.rs`.
@@ -339,13 +372,22 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
 - **A write while the daemon is restarting** that the daemon never took stays local until the rows
   are read again, which undoes it.
 - **Leaving is per device**: each of a person's devices leaves on its own, as each joins on its own
-  (the owner's other devices with the owner's own ticket).
+  (the owner's other devices with the owner's own ticket). An owner's device that holds the person
+  key does not leave, even with another device of the owner that also holds it: the daemon cannot
+  tell.
 - **A member's second device still doubles a board it shares with the first**: it joins with the
   member's ticket, and nothing at that moment tells it that another device of the person already
   sent the same items, so its own are sent too. Only the owner's own ticket holds them back.
 - **The owner's other device keeps its unmatched items local** until they are changed: an item only
-  that device had is not on the shared board until then. Two items with the same type, title and
-  description are matched in board order, so two such rows may swap which shared item they hold.
+  that device had is not on the shared board until then. Rows that cannot be told apart from each
+  other are not paired, so their shared twins arrive beside them, and the person deletes the copies.
+- **Pairing trusts what has arrived.** It runs on the first read that holds ops of another of the
+  owner's devices with none waiting. If only part of the board has arrived then, a row whose twin
+  arrives later is not paired with it. "Created before joining" compares the shared item's hybrid
+  clock with this device's clock when it joined, and "changed last" the row's time with the shared
+  item's: clocks far apart decide them wrongly.
+- **A lost or revoked device of the owner keeps acting as the owner on other members' devices**
+  ([mesh-projects.md](mesh-projects.md#limits)); the owner's own devices shut it out.
 - **Removal reaches the removed person** only if their daemon hears the owner's entry; until then
   their own board still lets them write, and their ops are kept and excluded everywhere else.
 - **Team roles among the assignees** are not shared: a role is a device's own team.
@@ -373,7 +415,12 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   events, recorded as theirs, and are not sent back; one read that brings several members' writes of
   one item records each field as its own writer's, not as the item's newest writer; a viewer, a removed person and a stopped mesh
   cannot write; joining maps onto the checkout of the same repository or says why not, and leaving
-  keeps the items; the owner does not leave.
+  keeps the items; the owner does not leave. The owner's other devices: writes of old rows wait
+  until the owner's board arrives and are sent once after pairing, with nothing doubled; pairing
+  takes only the owner's items from before joining, once, keeps identical rows apart, and lets the
+  newer copy win; a member's device pairs nothing, even after a first send that failed partway; an
+  owner's device that joined leaves, and the one with the person key or the last one does not; a
+  ticket this version cannot read asks for an update.
 - `packages/core/test/shared-projects-daemon.test.ts`, over the real daemon (built by cargo, or
   `CLAUDIO_MESH_TEST_BIN`; skipped without either): a project shared with a local bare repository as
   its remote, the projection equal to the rows, edits and a move sent, Done refused to an agent by

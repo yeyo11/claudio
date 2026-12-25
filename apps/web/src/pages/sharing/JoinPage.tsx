@@ -157,7 +157,7 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
   // Once joined the ticket reads as used: behind the intake dialog that would look like a refusal
   const problem = joined ? null : ticketProblem(info);
   // Joining shares every item the checkout's project holds (docs/mesh-shared-projects.md): listed first.
-  // The owner's own ticket shares none: the owner's board is shared already, and this one's rows take it
+  // The owner's own ticket shares none: the owner's board is shared already, and this one's rows are paired with it once it arrived
   const own = info.role === 'owner';
   const items = useWorkItemList(checkout || null, {}, problem === null && checkout !== '' && !own);
   const mine = items.data ?? [];
