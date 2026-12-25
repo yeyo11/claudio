@@ -79,8 +79,10 @@ function LimitRow({
   onSave,
   testid,
 }: {
-  label: string;
-  hint?: string;
+  /** Its words; a function of the number shown when the label names it ("Keep 30 days") */
+  label: string | ((n: number) => string);
+  /** What happens once the limit is reached, in one line */
+  hint: string;
   numberLabel: string;
   stored: number | null;
   suggested: number;
@@ -105,8 +107,8 @@ function LimitRow({
     >
       <Switch className="check me-wake-switch" checked={on} onChange={(next) => onSave(switchValue(next, shown, suggested))}>
         <span className="me-wake-text">
-          <span>{label}</span>
-          {hint && <span className="small muted">{hint}</span>}
+          <span>{typeof label === 'string' ? label : label(shown ?? suggested)}</span>
+          <span className="small muted">{hint}</span>
         </span>
       </Switch>
       {on && <NumberInput value={shown} onChange={setShown} min={min} max={max} aria-label={numberLabel} />}
@@ -190,7 +192,8 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
           </p>
         )}
         <LimitRow
-          label={t('myDevices.history.maxAgeDays', { n: formatNumber(shownValue(r.maxAgeDays, SUGGESTED.maxAgeDays)) })}
+          label={(n) => t('myDevices.history.maxAgeDays', { n: formatNumber(n) })}
+          hint={t('myDevices.history.maxAgeDaysHint')}
           numberLabel={t('myDevices.history.maxAgeDaysLabel')}
           stored={r.maxAgeDays}
           suggested={SUGGESTED.maxAgeDays}
@@ -199,7 +202,8 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
           testid="me-my-devices-max-age"
         />
         <LimitRow
-          label={t('myDevices.history.maxOpsPerScope', { n: formatNumber(shownValue(r.maxOpsPerScope, SUGGESTED.maxOpsPerScope)) })}
+          label={(n) => t('myDevices.history.maxOpsPerScope', { n: formatNumber(n) })}
+          hint={t('myDevices.history.maxOpsPerScopeHint')}
           numberLabel={t('myDevices.history.maxOpsPerScopeLabel')}
           stored={r.maxOpsPerScope}
           suggested={SUGGESTED.maxOpsPerScope}
@@ -208,7 +212,8 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
           testid="me-my-devices-max-ops"
         />
         <LimitRow
-          label={t('myDevices.history.maxScopes', { n: formatNumber(shownValue(r.maxScopes, SUGGESTED.maxScopes)) })}
+          label={(n) => t('myDevices.history.maxScopes', { n: formatNumber(n) })}
+          hint={t('myDevices.history.maxScopesHint')}
           numberLabel={t('myDevices.history.maxScopesLabel')}
           stored={r.maxScopes}
           suggested={SUGGESTED.maxScopes}
@@ -221,6 +226,7 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
         <legend className="me-md-legend">{t('myDevices.agents.title')}</legend>
         <LimitRow
           label={t('myDevices.agents.postsPerHour')}
+          hint={t('myDevices.agents.postsPerHourHint')}
           numberLabel={t('myDevices.agents.postsPerHour')}
           stored={l.postsPerHour}
           suggested={SUGGESTED.postsPerHour}
@@ -230,6 +236,7 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
         />
         <LimitRow
           label={t('myDevices.agents.messagesPerHour')}
+          hint={t('myDevices.agents.messagesPerHourHint')}
           numberLabel={t('myDevices.agents.messagesPerHour')}
           stored={l.messagesPerHour}
           suggested={SUGGESTED.messagesPerHour}
@@ -239,6 +246,7 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
         />
         <LimitRow
           label={t('myDevices.agents.topicClaims')}
+          hint={t('myDevices.agents.topicClaimsHint')}
           numberLabel={t('myDevices.agents.topicClaims')}
           stored={l.topicClaims}
           suggested={SUGGESTED.topicClaims}

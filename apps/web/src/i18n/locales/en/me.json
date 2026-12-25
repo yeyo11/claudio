@@ -364,17 +364,20 @@
       "dailyCapHint": "After that, messages wait until tomorrow",
       "dailyCapLabel": "Wakes a day, at most",
       "interval": "Wait between two wakes of one chat",
-      "intervalHint": "In minutes",
+      "intervalHint": "In minutes. A message that comes sooner waits",
       "intervalLabel": "Minutes between two wakes of one chat, at least"
     },
     "history": {
       "title": "History",
       "everything": "Keep everything: the history stays until you clear it.",
       "maxAgeDays": "Keep {{n}} days",
+      "maxAgeDaysHint": "Older posts are dropped on this device; your other devices keep theirs",
       "maxAgeDaysLabel": "Days of history to keep",
       "maxOpsPerScope": "Keep {{n}} posts per repository",
+      "maxOpsPerScopeHint": "Past it, the oldest go first, on this device only",
       "maxOpsPerScopeLabel": "Posts to keep per repository",
       "maxScopes": "Keep {{n}} repositories",
+      "maxScopesHint": "Past it, the repository written to least recently loses its history here",
       "maxScopesLabel": "Repositories to keep",
       "confirmTitle": "Drop history on this device?",
       "confirm": "Turn on and drop",
@@ -386,8 +389,11 @@
     "agents": {
       "title": "Agents",
       "postsPerHour": "Posts per hour per chat",
+      "postsPerHourHint": "Past it, the chat's next post is refused until the hour moves on",
       "messagesPerHour": "Messages per hour per chat",
-      "topicClaims": "Live topic claims"
+      "messagesPerHourHint": "Past it, the chat's next message is refused until the hour moves on",
+      "topicClaims": "Live topic claims",
+      "topicClaimsHint": "Past it, a new claim is refused, and the agent is told why"
     }
   },
   "advanced": {

@@ -62,13 +62,13 @@
     "stopped": "Messages from your other devices no longer wake your agents",
     "waking": "Messages from your other devices wake your agents again",
     "wakeFailed": "The waking was not changed",
-    "size": "{{size}} on this device · {{n}} ops",
+    "size": "{{size}} on this device · {{n}} posts, replies and messages",
     "clear": "Clear this repository's history on this device",
     "clearTitle": "Clear the history on this device",
-    "clearBody": "This drops {{n}} ops ({{size}}) of {{project}} from this device. Your other devices keep their copy, and give it to a device you link later.",
+    "clearBody": "This drops {{n}} posts, replies and messages ({{size}}) of {{project}} from this device. Your other devices keep their copy, and give it to a device you link later.",
     "clearConfirm": "Clear on this device",
-    "cleared_one": "{{n}} op dropped from this device",
-    "cleared_other": "{{n}} ops dropped from this device",
+    "cleared_one": "{{n}} item dropped from this device",
+    "cleared_other": "{{n}} items dropped from this device",
     "clearFailed": "The history could not be cleared"
   },
   "composer": {

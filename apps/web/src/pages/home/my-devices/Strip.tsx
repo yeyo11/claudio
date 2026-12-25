@@ -2,6 +2,7 @@ import type { MyDevicesChat, MyDevicesDevice, MyDevicesPresence } from '@claudio
 import { CircleAlert, Tag } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { Tooltip } from '@claudio/ui/components/controls';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { DeviceMark } from '@claudio/ui/components/marks';
 import { Spinner } from '@claudio/ui/components/Spinner';
@@ -18,21 +19,33 @@ import { chatWhere, orderDevices } from './model';
 function ChatLine({ chat, self }: { chat: MyDevicesChat; self: boolean }) {
   const { t } = useTranslation('myDevices');
   const where = chatWhere(chat);
-  const mono = where?.kind === 'branch';
+  // A branch and an item's key are literals the machine reads; a task is named in words
+  const mono = where !== null && where.kind !== 'task';
+  const whereText = where ? (where.kind === 'task' ? t('strip.task', { task: where.value }) : where.value) : null;
   const state = chat.working ? t('strip.working') : chat.live ? t('strip.open') : t('strip.closed');
+  // A title is the chat's first prompt, often cut: the whole of it is in the tooltip. The link stretches
+  // over its row, so the target is the row's height and not one line of small text
   const title = self ? (
-    <Link to={`/chats/${encodeURIComponent(chat.chat)}`} className="md-chat-title">
-      {chat.title}
-    </Link>
+    <Tooltip content={chat.title}>
+      <Link to={`/chats/${encodeURIComponent(chat.chat)}`} className="md-chat-title">
+        {chat.title}
+      </Link>
+    </Tooltip>
   ) : (
-    <span className="md-chat-title">{chat.title}</span>
+    <span className="md-chat-title" title={chat.title}>
+      {chat.title}
+    </span>
   );
   return (
     <li className={['md-chat', chat.working ? 'is-working' : '', !chat.live ? 'is-closed' : ''].filter(Boolean).join(' ')} data-testid="my-devices-chat">
       {chat.working ? <Spinner variant="ring" className="md-chat-ring" /> : <span className="md-chat-dot" aria-hidden />}
       {title}
       <span className="sr-only">{state}</span>
-      {where && <span className={mono ? 'md-chat-where mono' : 'md-chat-where'}>{where.kind === 'task' ? t('strip.task', { task: where.value }) : where.value}</span>}
+      {whereText && (
+        <span className={mono ? 'md-chat-where mono' : 'md-chat-where'} title={whereText}>
+          {whereText}
+        </span>
+      )}
     </li>
   );
 }
@@ -84,7 +97,7 @@ export function Strip({ presence, projectName }: { presence: MyDevicesPresence; 
             {presence.claims.map((claim) => (
               <li key={claim.topic} className="md-claim">
                 <Tag {...ICON_SM} aria-hidden />
-                <span className="mono">{claim.topic}</span>
+                <span className="mono md-claim-topic">{claim.topic}</span>
                 <span className="muted">· {claim.mine ? t('strip.claimMine') : t('strip.claimHeld', { device: claim.deviceName })}</span>
               </li>
             ))}

@@ -58,6 +58,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .md-device-head {
@@ -98,10 +99,12 @@
 }
 
 .md-chat {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  min-height: 24px;
   color: var(--fg);
 }
 
@@ -132,9 +135,21 @@ a.md-chat-title:hover {
   text-decoration: underline;
 }
 
+/* The link takes its whole row as its target (a stretched link): one line of small text is too short */
+a.md-chat-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Shrinks after the title: a long branch is cut, its whole text in the tooltip, and never spills out */
 .md-chat-where {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .md-claims {
@@ -161,9 +176,17 @@ a.md-chat-title:hover {
 
 .md-claim {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   color: var(--fg);
+}
+
+.md-claim-topic {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .md-catchup {
@@ -173,8 +196,10 @@ a.md-chat-title:hover {
 }
 
 /* A phone: the devices stack, and the strip's links stay a finger's size */
+/* One column, not wrapped: a wrapped column sizes each line to its widest row and spills out */
 .ch-phone .md-devices {
   flex-direction: column;
+  flex-wrap: nowrap;
 }
 
 .ch-phone .md-chat {

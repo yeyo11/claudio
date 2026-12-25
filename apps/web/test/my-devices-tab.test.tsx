@@ -189,7 +189,9 @@ for (const lang of ['en', 'es'] as const) {
   await i18n.changeLanguage(lang);
     const html = renderToStaticMarkup(
       <MemoryRouter>
-        <Strip presence={presence} projectName="scratch" />
+        <TooltipProvider>
+          <Strip presence={presence} projectName="scratch" />
+        </TooltipProvider>
       </MemoryRouter>,
     );
     assert.equal(html.match(/spinner-ring/g)?.length, 1, 'one chat works now: one ring, never on the others');
@@ -229,10 +231,10 @@ for (const lang of ['en', 'es'] as const) {
   await i18n.changeLanguage(lang);
     const body = clearBody(i18n.getFixedT(lang, 'myDevices'), 'scratch', { bytes: 2_400_000, ops: 18_000 });
     if (lang === 'en') {
-      assert.match(body, /drops 18,000 ops \(2\.3 MB|drops 18,000 ops \(2\.4 MB/);
+      assert.match(body, /drops 18,000 posts, replies and messages \(2\.[34] MB/);
       assert.ok(body.includes('Your other devices keep their copy'));
     } else {
-      assert.match(body, /Se borrarán 18\.000 operaciones/);
+      assert.match(body, /Se borrarán 18\.000 publicaciones, respuestas y mensajes/);
       assert.ok(body.includes('Tus otros dispositivos conservan su copia'));
     }
   });

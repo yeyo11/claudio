@@ -62,13 +62,13 @@
     "stopped": "Los mensajes de tus otros dispositivos ya no despiertan a tus agentes",
     "waking": "Los mensajes de tus otros dispositivos vuelven a despertar a tus agentes",
     "wakeFailed": "No se ha podido cambiar el despertar",
-    "size": "{{size}} en este dispositivo · {{n}} operaciones",
+    "size": "{{size}} en este dispositivo · {{n}} publicaciones, respuestas y mensajes",
     "clear": "Borrar el historial de este repositorio en este dispositivo",
     "clearTitle": "Borrar el historial en este dispositivo",
-    "clearBody": "Se borrarán {{n}} operaciones ({{size}}) de {{project}} en este dispositivo. Tus otros dispositivos conservan su copia y se la darán a un dispositivo que vincules más adelante.",
+    "clearBody": "Se borrarán {{n}} publicaciones, respuestas y mensajes ({{size}}) de {{project}} en este dispositivo. Tus otros dispositivos conservan su copia y se la darán a un dispositivo que vincules más adelante.",
     "clearConfirm": "Borrar en este dispositivo",
-    "cleared_one": "Se ha borrado {{n}} operación de este dispositivo",
-    "cleared_other": "Se han borrado {{n}} operaciones de este dispositivo",
+    "cleared_one": "Se ha borrado {{n}} elemento de este dispositivo",
+    "cleared_other": "Se han borrado {{n}} elementos de este dispositivo",
     "clearFailed": "No se ha podido borrar el historial"
   },
   "composer": {
