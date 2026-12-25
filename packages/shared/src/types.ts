@@ -13109,10 +13109,16 @@ export interface MeshWakePolicy {
   mode: MeshWakeMode;
   /** Person ids allowed under `listed` */
   people: string[];
-  /** Woken turns per recipient person per local day */
-  dailyCap: number;
-  /** Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout */
-  minIntervalMs: number;
+  /**
+   * Woken turns per recipient person per local day. Null is no cap, the default: a limit is the
+   * person's to switch on (20 is the value the screen suggests)
+   */
+  dailyCap: number | null;
+  /**
+   * Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout.
+   * Null is no interval, the default (10 minutes is the value the screen suggests)
+   */
+  minIntervalMs: number | null;
   /** Use (0..1) of the account the turn would run on at which wakes wait */
   quotaGuard: number;
   /** A chat in `bypassPermissions` is woken only when the person allowed it here */
@@ -13123,6 +13129,11 @@ export interface MeshWakePolicy {
    * person's to switch on.
    */
   sendsPerHour?: number | null;
+  /**
+   * The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour,
+   * past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default.
+   */
+  postsPerHour?: number | null;
 }
 
 /**

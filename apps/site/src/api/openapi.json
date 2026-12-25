@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Claudio API",
-    "version": "0.25.1",
+    "version": "0.26.1",
     "description": "REST + SSE API over the Claude Code CLI: runs, sessions, orchestration, plugins, memory and every piece of user or project configuration.\n\nErrors are `{ \"error\": \"…\" }` with a 4xx status.\n\nAuthentication is off by default (`mode: none`), which is what a local install wants. With `token` or `oidc` (see the Security tag) every route needs `Authorization: Bearer …` except `GET /api/health`; Claudio never terminates TLS itself, so put a reverse proxy in front before exposing the port.\n\nWith a daily spend cap set (`dailySpendCapUsd`), the routes that start work on a person's say-so answer `409 { error, code: \"spend-cap\", spend }` once the day's spend reaches it. A request carrying `X-Claudio-Spend-Override: 1` goes on, and on a route that starts or resumes a graph it gives that graph today's pass. A request authenticated by a chat's token cannot override: the header is ignored and the 409 stands."
   },
   "components": {
@@ -4671,6 +4671,10 @@
             "$ref": "#/components/schemas/GuardOverride",
             "description": "The graph's guard override, from the spec it was launched with; absent inherits the global settings"
           },
+          "meshTools": {
+            "type": "boolean",
+            "description": "As launched ( {@link  OrchestrationSpec.meshTools } ); absent is the default, on in a shared project"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -4964,6 +4968,10 @@
           "device": {
             "type": "string",
             "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
+          },
+          "meshTools": {
+            "type": "boolean",
+            "description": "This worker's coordination tools, over the graph's  {@link  OrchestrationSpec.meshTools } ; absent takes the graph's"
           },
           "status": {
             "$ref": "#/components/schemas/OrchestrationTaskStatus"
@@ -6862,6 +6870,10 @@
             "$ref": "#/components/schemas/GuardOverride",
             "description": "The graph's guard override, from the spec it was launched with; absent inherits the global settings"
           },
+          "meshTools": {
+            "type": "boolean",
+            "description": "As launched ( {@link  OrchestrationSpec.meshTools } ); absent is the default, on in a shared project"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -7241,7 +7253,8 @@
           "effort": {},
           "limits": {},
           "workItemId": {},
-          "device": {}
+          "device": {},
+          "meshTools": {}
         },
         "required": [
           "status",
@@ -7260,7 +7273,8 @@
           "effort",
           "limits",
           "workItemId",
-          "device"
+          "device",
+          "meshTools"
         ],
         "description": "A task as a list shows it: its prompt and its result are left out, and the graph's own page has them."
       },
@@ -7464,6 +7478,10 @@
             "$ref": "#/components/schemas/OrchestrationPlacementMode",
             "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
           },
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs): the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's channel, message each other and see presence and claims. Absent or `true` gives them to every worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`. A project that is not shared, the workflow engine and the graph's other runs (review, integrator, fixers, synthesis) never get them. A chat's token may send `false` only."
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -7515,6 +7533,10 @@
           "device": {
             "type": "string",
             "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
+          },
+          "meshTools": {
+            "type": "boolean",
+            "description": "This worker's coordination tools, over the graph's  {@link  OrchestrationSpec.meshTools } ; absent takes the graph's"
           }
         },
         "required": [
@@ -22193,6 +22215,10 @@
                 "$ref": "#/components/schemas/OrchestrationPlacementMode",
                 "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
               },
+              "meshTools": {
+                "type": "boolean",
+                "description": "The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs): the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's channel, message each other and see presence and claims. Absent or `true` gives them to every worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`. A project that is not shared, the workflow engine and the graph's other runs (review, integrator, fixers, synthesis) never get them. A chat's token may send `false` only."
+              },
               "tasks": {
                 "type": "array",
                 "items": {
@@ -23603,11 +23629,11 @@
           },
           "name": {
             "type": "string",
-            "description": "How they are shown to the members"
+            "description": "How they are shown to the members; required unless `person` is the owner's own"
           },
           "role": {
             "$ref": "#/components/schemas/SharedProjectGivenRole",
-            "description": "`member` by default"
+            "description": "`member` by default; refused with the owner's own person id"
           },
           "ttlMs": {
             "type": "number",
@@ -23615,10 +23641,9 @@
           }
         },
         "required": [
-          "person",
-          "name"
+          "person"
         ],
-        "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them"
+        "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them. With the owner's own person id, the ticket is for the owner's other devices, which join as the owner: no name or role is asked, and nobody is added"
       },
       "SharedProjectGivenRole": {
         "type": "string",
@@ -23641,7 +23666,7 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/SharedProjectGivenRole"
+            "$ref": "#/components/schemas/SharedProjectRole"
           },
           "expiresAt": {
             "type": "string"
@@ -23654,7 +23679,7 @@
           "role",
           "expiresAt"
         ],
-        "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in"
+        "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in. `owner` when it is the owner's own, for their other devices"
       },
       "UpdateSharedProjectMemberRequest": {
         "type": "object",
@@ -23717,7 +23742,8 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/SharedProjectGivenRole"
+            "$ref": "#/components/schemas/SharedProjectRole",
+            "description": "`owner` for the owner's own ticket, which the owner's other devices join with"
           },
           "remote": {
             "type": [
@@ -26074,12 +26100,18 @@
             "description": "Person ids allowed under `listed`"
           },
           "dailyCap": {
-            "type": "number",
-            "description": "Woken turns per recipient person per local day"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Woken turns per recipient person per local day. Null is no cap, the default: a limit is the person's to switch on (20 is the value the screen suggests)"
           },
           "minIntervalMs": {
-            "type": "number",
-            "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. Null is no interval, the default (10 minutes is the value the screen suggests)"
           },
           "quotaGuard": {
             "type": "number",
@@ -26088,6 +26120,20 @@
           "allowBypass": {
             "type": "boolean",
             "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+          },
+          "sendsPerHour": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
+          },
+          "postsPerHour": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
           }
         },
         "required": [
@@ -26122,12 +26168,18 @@
             "description": "Person ids allowed under `listed`"
           },
           "dailyCap": {
-            "type": "number",
-            "description": "Woken turns per recipient person per local day"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Woken turns per recipient person per local day. Null is no cap, the default: a limit is the person's to switch on (20 is the value the screen suggests)"
           },
           "minIntervalMs": {
-            "type": "number",
-            "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. Null is no interval, the default (10 minutes is the value the screen suggests)"
           },
           "quotaGuard": {
             "type": "number",
@@ -26136,6 +26188,20 @@
           "allowBypass": {
             "type": "boolean",
             "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+          },
+          "sendsPerHour": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
+          },
+          "postsPerHour": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
           }
         },
         "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
@@ -27891,6 +27957,10 @@
               },
               "limits": {
                 "$ref": "#/components/schemas/TaskLimits"
+              },
+              "meshTools": {
+                "type": "boolean",
+                "description": "The coordination tools as the entry device resolved the person's choice (the task's, else the graph's); absent takes this device's default. This device's own project no still holds."
               }
             },
             "required": [
@@ -30352,6 +30422,10 @@
           "lessons": {
             "$ref": "#/components/schemas/ProjectLessonsSettings",
             "description": "What lessons this project's runs are handed; a missing field takes the default"
+          },
+          "orchestrations": {
+            "$ref": "#/components/schemas/ProjectOrchestrationSettings",
+            "description": "What the project says of every orchestration launched in it, whoever launches it"
           }
         },
         "required": [
@@ -30527,6 +30601,10 @@
               }
             },
             "description": "Per-stage guard overrides for this project's flow runs; a stage absent here inherits the global settings. A chat token may not weaken what is stored (403)."
+          },
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools of a shared project for the flow's runs (the `mesh` toolset of Claudio's MCP server, docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` gives them to every run of a project that is shared; `false` to none. A project that is not shared never gets them."
           }
         },
         "required": [
@@ -31082,6 +31160,16 @@
           "useGlobal"
         ],
         "description": "In the project's settings document (`ProjectSettings.lessons`)"
+      },
+      "ProjectOrchestrationSettings": {
+        "type": "object",
+        "properties": {
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools of a shared project for the workers of this project's graphs (docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` leaves each graph and task to decide (on by default); `false` keeps them from every worker, a graph or task that says `true` included, so the person says no once. Only the person sets it (`PUT /projects/:id/settings`)."
+          }
+        },
+        "description": "A project's say over its orchestrations, over what each graph's spec sends"
       },
       "ProjectTemplate": {
         "type": "object",
@@ -60927,7 +61015,7 @@
         "tags": [
           "Orchestration"
         ],
-        "description": "Independent tasks run in parallel up to `concurrency`; results of dependencies are passed to dependent tasks; `synthesize` adds a final report worker. Task ids must be unique and the graph acyclic. `limits` (on the graph, as the default, and on each task) cap what a worker may spend: `maxCostUsd` is passed to the CLI as `--max-budget-usd`, and `maxMinutes` is enforced by Claudio, which tells the worker to wrap up at 80% and stops the task at the limit, failing it with the reason. A task that names a `workItemId` (as a draft from `POST /projects/:id/work-items/orchestrate` does) is linked to that item, which then follows it: `in_progress` when it starts running, `in_review` when it completes; the item must be of a project whose Board module is on and in which the task runs (its `cwd`, or else that of the graph), and only one task may name it. As `POST /work-items/{itemId}/work`, an epic is refused with 400, and an item in `done` or one a chat or a node is working on now with 409.\n\nOver the daily spend cap it answers `409` with `code: 'spend-cap'` and the day's `spend`; send `X-Claudio-Spend-Override: 1` (see the introduction) to go on.",
+        "description": "Independent tasks run in parallel up to `concurrency`; results of dependencies are passed to dependent tasks; `synthesize` adds a final report worker. Task ids must be unique and the graph acyclic. `limits` (on the graph, as the default, and on each task) cap what a worker may spend: `maxCostUsd` is passed to the CLI as `--max-budget-usd`, and `maxMinutes` is enforced by Claudio, which tells the worker to wrap up at 80% and stops the task at the limit, failing it with the reason. A task that names a `workItemId` (as a draft from `POST /projects/:id/work-items/orchestrate` does) is linked to that item, which then follows it: `in_progress` when it starts running, `in_review` when it completes; the item must be of a project whose Board module is on and in which the task runs (its `cwd`, or else that of the graph), and only one task may name it. As `POST /work-items/{itemId}/work`, an epic is refused with 400, and an item in `done` or one a chat or a node is working on now with 409. In a shared project every worker gets the coordination tools of Claudio's MCP server (the channel, its inbox, messages to other agents, presence and claims) unless `meshTools` is `false` on the graph or on its task; a chat's token may send `false` only, and `true` from it is refused with 403 `chat-forbidden-field`, here, in a relaunch's tasks and in a schedule's graph.\n\nOver the daily spend cap it answers `409` with `code: 'spend-cap'` and the day's `spend`; send `X-Claudio-Spend-Override: 1` (see the introduction) to go on.",
         "requestBody": {
           "required": true,
           "content": {
@@ -66672,7 +66760,7 @@
         "tags": [
           "Shared projects"
         ],
-        "description": "`ticket` is the invite someone handed over. Checked as joining checks it (the owner's signature and chain), and nothing is joined: the shared project, its owner, the invitee and the role it gives, the `remote`, when it expires, whether it is `forMe`, the local project it is joined to already (`joinedAs`), and the local projects that are `checkouts` of its repository (the same host and path, or the same local path). `400 mesh-bad-ticket`. `503 mesh-unavailable` while the mesh is not running.",
+        "description": "`ticket` is the invite someone handed over. Checked as joining checks it (the owner's signature and chain), and nothing is joined: the shared project, its owner, the invitee and the role it gives, the `remote`, when it expires, whether it is `forMe`, the local project it is joined to already (`joinedAs`), and the local projects that are `checkouts` of its repository (the same host and path, or the same local path). `role` is `owner` for the owner's own ticket, which only the owner's other devices redeem. `400 mesh-bad-ticket`; `409 update-needed` for an invite made by a newer Claudio that this one cannot read. `503 mesh-unavailable` while the mesh is not running.",
         "requestBody": {
           "required": true,
           "content": {
@@ -66713,7 +66801,7 @@
         "tags": [
           "Shared projects"
         ],
-        "description": "Maps the shared project onto the local project that is a checkout of the invite's repository (`projectId` picks one when several are), joins it through the daemon with that checkout's URL of the remote, sends the local project's own items to the shared board (`itemsShared`), and writes the shared items into its board. Refused with a `code`: `409 no-checkout` (no project here is a checkout of the remote: add your clone first), `ambiguous-checkout`, `not-a-checkout` (the `projectId` named is not one), `already-shared`, `already-joined`, `not-invitee` (the invite is someone else's), `ticket-expired`, `no-remote`; `400 mesh-bad-ticket`. Emits `mesh.project` (`joined`). `503 mesh-unavailable` while the mesh is not running.",
+        "description": "Maps the shared project onto the local project that is a checkout of the invite's repository (`projectId` picks one when several are), joins it through the daemon with that checkout's URL of the remote, and writes the shared items into its board. With a member's or a viewer's ticket it sends the local project's own items to the shared board too (`itemsShared`). With the owner's own ticket it sends none (`itemsShared: 0`): the owner's board is on its way from the device that shared it, so this device holds back writes of the rows it had until that board has arrived, then pairs each row with the owner's item of the same type, title and description, once, and sends what it held (docs/mesh-shared-projects.md). Refused with a `code`: `409 no-checkout` (no project here is a checkout of the remote: add your clone first), `ambiguous-checkout`, `not-a-checkout` (the `projectId` named is not one), `already-shared`, `already-joined`, `not-invitee` (the invite is someone else's), `ticket-expired`, `no-remote`, `update-needed` (an invite made by a newer Claudio); `400 mesh-bad-ticket`. Emits `mesh.project` (`joined`). `503 mesh-unavailable` while the mesh is not running.",
         "requestBody": {
           "required": true,
           "content": {
@@ -66864,7 +66952,7 @@
         "tags": [
           "Shared projects"
         ],
-        "description": "This device forgets the shared project (the daemon drops its replica and its refs' repository) and the local project keeps its items as they are, its own again. The membership chain is the owner's, so the person stays a member until the owner removes them. The owner does not leave: `409 owner`. `404 not-shared`. Emits `mesh.project` (`left`). Answers the project unshared.",
+        "description": "This device forgets the shared project (the daemon drops its replica and its refs' repository) and the local project keeps its items as they are, its own again. The membership chain is the owner's, so the person stays a member until the owner removes them. An owner's device leaves only when it does not hold the person key and another live (not revoked) device of the owner holds the project, as one that joined with the owner's own ticket does; otherwise `409 owner`, since the project must keep a device that changes it. `404 not-shared`. Emits `mesh.project` (`left`). Answers the project unshared.",
         "parameters": [
           {
             "schema": {
@@ -66916,7 +67004,7 @@
         "tags": [
           "Shared projects"
         ],
-        "description": "The owner adds `person` (their person id, which their own `GET /me` shows) as `name`, with `role` `member` (default) or `viewer`, and gets a `ticket` for that person only, valid `ttlMs` (7 days by default, 30 at most). Inviting someone already in with another role changes it. The ticket carries the remote without the credentials of a URL. `403 mesh-not-owner`; `404 not-shared`. `503 mesh-unavailable` while the mesh is not running.",
+        "description": "The owner adds `person` (their person id, which their own `GET /me` shows) as `name`, with `role` `member` (default) or `viewer`, and gets a `ticket` for that person only, valid `ttlMs` (7 days by default, 30 at most). Inviting someone already in with another role changes it. `person` set to the owner's own person id, with no `name` or `role` asked (`400` for a `role`), answers a ticket for the owner's other devices (`role: owner`): it adds nobody, is no pending invite, cannot be taken back before it expires, and is read only by Claudio from this version on. A revoked device of the owner is shut out by the owner's own devices but not by other members' (docs/mesh-projects.md, Limits). The ticket carries the remote without the credentials of a URL. `403 mesh-not-owner`; `404 not-shared`. `503 mesh-unavailable` while the mesh is not running.",
         "requestBody": {
           "required": true,
           "content": {
@@ -68108,7 +68196,7 @@
         "tags": [
           "Mesh coordination"
         ],
-        "description": "`text`, at most 32 KiB: an operation of the shared log, tagged with this chat, which every member reads; with `replyTo` (a post or a reply of the channel: a reply's thread is its root's) a reply in that thread (docs/mesh-channel.md). Wakes no agent. Answers the op's id and the root a reply went to. `400 channel.reserved-text` for text starting with `claudio:`; `404 channel.no-such-post` for a `replyTo` the channel does not show; `429 channel.too-many` past 30 posts in an hour from one chat.",
+        "description": "`text`, at most 32 KiB: an operation of the shared log, tagged with this chat, which every member reads; with `replyTo` (a post or a reply of the channel: a reply's thread is its root's) a reply in that thread (docs/mesh-channel.md). Wakes no agent. Answers the op's id and the root a reply went to. `400 channel.reserved-text` for text starting with `claudio:`; `404 channel.no-such-post` for a `replyTo` the channel does not show; `429 channel.too-many` past the person's `postsPerHour` (in the wake policy) from one chat in an hour; no cap unless the person sets one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -68232,7 +68320,7 @@
         "tags": [
           "Mesh coordination"
         ],
-        "description": "Whose messages may start a turn in the person's chats of this project: `mode` `off` (the default: messages wait in the inbox), `members` or `listed` (`people`), with a `dailyCap` of woken turns, the `minIntervalMs` between two wakes of one chat, the `quotaGuard` of the account the turn would run on, and `allowBypass` for chats in bypassPermissions. `404 not-shared`.",
+        "description": "Whose messages may start a turn in the person's chats of this project: `mode` `off` (the default: messages wait in the inbox), `members` or `listed` (`people`), with a `dailyCap` of woken turns and the `minIntervalMs` between two wakes of one chat (each null, no limit, unless the person sets one), the `quotaGuard` of the account the turn would run on, `allowBypass` for chats in bypassPermissions, and the hourly caps on each chat's messages (`sendsPerHour`) and channel posts (`postsPerHour`), absent unless the person sets them. `404 not-shared`.",
         "parameters": [
           {
             "schema": {
@@ -68282,7 +68370,7 @@
         "tags": [
           "Mesh coordination"
         ],
-        "description": "Only the fields given change. Kept in `mesh-wake.json` in the data directory. What waits in an inbox is asked about again under the new policy. `400` for a field out of range; `404 not-shared`.",
+        "description": "Only the fields given change; `null` switches `dailyCap`, `minIntervalMs`, `sendsPerHour` or `postsPerHour` off. Kept in `mesh-wake.json` in the data directory. What waits in an inbox is asked about again under the new policy. `400` for a field out of range; `404 not-shared`.",
         "requestBody": {
           "required": true,
           "content": {

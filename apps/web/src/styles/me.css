@@ -656,6 +656,17 @@
   gap: 12px;
 }
 
+/* A budget's switch carries its words and takes the row; the number appears beside it once it is on */
+.me-wake-row .me-wake-switch {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.me-wake-limits {
+  margin: 0;
+}
+
 /* The value keeps its four digits whatever its label needs */
 .me-wake-row .number-input {
   flex: none;
@@ -691,7 +702,8 @@
 
 @media (pointer: coarse) {
   .select-trigger.me-wake-trigger,
-  .me-wake-person .check {
+  .me-wake-person .check,
+  .me-wake-row .me-wake-switch {
     min-height: 44px;
   }
 }

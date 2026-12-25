@@ -633,7 +633,11 @@ export interface MeshMethods {
   'project.join': { params: { ticket: string; remote?: string }; result: MeshProjectSummary };
   /** Reads an invite without joining: the core finds the local checkout of its repository first */
   'project.ticket': { params: { ticket: string }; result: MeshProjectTicket };
-  /** This device forgets a project it is a member of (never the owner's): its replica and its refs' repository */
+  /**
+   * This device forgets a project it is a member of: its replica and its refs' repository. An owner's
+   * device leaves only when it does not hold the person key and another live device of the owner holds
+   * the project (`forbidden` otherwise)
+   */
   'project.leave': { params: { project: string }; result: { project: string } };
   /** `chat` tags every op as an agent's: it never sets Done or writes membership */
   'project.append': { params: { project: string; ops: MeshProjectAppend[]; chat?: string }; result: { ops: MeshProjectAppended[]; hash: string } };

@@ -151,7 +151,13 @@ test("a chat's token is refused the board's live view, the channel and the messa
 test('the wake policy takes only the fields it knows, in range, and keeps the rest', () => {
   const next = parseWakePolicy({ mode: 'listed', people: ['A'.repeat(64), 'a'.repeat(64)], dailyCap: 5 }, DEFAULT_WAKE_POLICY);
   assert.deepEqual(next, { ...DEFAULT_WAKE_POLICY, mode: 'listed', people: ['a'.repeat(64)], dailyCap: 5 });
-  for (const bad of [{ mode: 'always' }, { people: ['jose'] }, { dailyCap: -1 }, { quotaGuard: 2 }, { allowBypass: 'yes' }, { minIntervalMs: 1.5 }, { other: 1 }, []]) {
+  // No budget is on by default; a number switches one on, null switches it off again
+  assert.equal(DEFAULT_WAKE_POLICY.dailyCap, null);
+  assert.equal(DEFAULT_WAKE_POLICY.minIntervalMs, null);
+  const on = parseWakePolicy({ dailyCap: 20, minIntervalMs: 600_000, postsPerHour: 30 }, DEFAULT_WAKE_POLICY);
+  assert.deepEqual(on, { ...DEFAULT_WAKE_POLICY, dailyCap: 20, minIntervalMs: 600_000, postsPerHour: 30 });
+  assert.deepEqual(parseWakePolicy({ dailyCap: null, minIntervalMs: null, postsPerHour: null }, on), DEFAULT_WAKE_POLICY);
+  for (const bad of [{ mode: 'always' }, { people: ['jose'] }, { dailyCap: -1 }, { dailyCap: 'many' }, { quotaGuard: 2 }, { quotaGuard: null }, { allowBypass: 'yes' }, { minIntervalMs: 1.5 }, { postsPerHour: 0 }, { other: 1 }, []]) {
     assert.throws(() => parseWakePolicy(bad, DEFAULT_WAKE_POLICY), { statusCode: 400 }, JSON.stringify(bad));
   }
 });

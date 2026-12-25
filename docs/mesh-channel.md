@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T12:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:30:00Z
 tags:
     - mesh
     - shared-projects
@@ -83,8 +83,11 @@ tagged with its chat. Both:
 - refuse a reply whose envelope would pass 64 KiB (`400`), which a 32 KiB text of three-byte
   characters can.
 
-A chat posts at most **30 times an hour** (`429 channel.too-many`): every post is an op for ever. The
-count is the chat's posts in the last read of the projection (by this device and chat, within the
+A chat's posts are **not capped unless the person sets a cap**: `postsPerHour` in the project's
+coordination policy (`PUT /projects/:id/sharing/wake`; 30 suggested, null switches it off), past
+which a post is answered `429 channel.too-many`. Every post is an op for ever, so the cap is one switch
+away, but the owner's rule is that no usage limit is on by default. Every post is counted, capped or
+not, so a cap set now holds against what the chat just posted. The count is the chat's posts in the last read of the projection (by this device and chat, within the
 hour by their clock) plus those it wrote since that read; a place is taken before the daemon is
 asked, so two posts at once cannot both take the last one. Posting wakes no agent.
 

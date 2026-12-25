@@ -328,6 +328,7 @@
     },
     "people": "People who may wake them",
     "noMembers": "Nobody else is a member yet.",
+    "limitsNote": "No limit is on unless you turn it on.",
     "dailyCap": "Wakes a day",
     "dailyCapHint": "After that, they wait until tomorrow",
     "interval": "Between two wakes, at least",

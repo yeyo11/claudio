@@ -26092,12 +26092,18 @@
         "description": "Person ids allowed under `listed`"
       },
       "dailyCap": {
-        "type": "number",
-        "description": "Woken turns per recipient person per local day"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Woken turns per recipient person per local day. Null is no cap, the default: a limit is the person's to switch on (20 is the value the screen suggests)"
       },
       "minIntervalMs": {
-        "type": "number",
-        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. Null is no interval, the default (10 minutes is the value the screen suggests)"
       },
       "quotaGuard": {
         "type": "number",
@@ -26113,6 +26119,13 @@
           "null"
         ],
         "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
+      },
+      "postsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
       }
     },
     "required": [
@@ -26147,12 +26160,18 @@
         "description": "Person ids allowed under `listed`"
       },
       "dailyCap": {
-        "type": "number",
-        "description": "Woken turns per recipient person per local day"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Woken turns per recipient person per local day. Null is no cap, the default: a limit is the person's to switch on (20 is the value the screen suggests)"
       },
       "minIntervalMs": {
-        "type": "number",
-        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. Null is no interval, the default (10 minutes is the value the screen suggests)"
       },
       "quotaGuard": {
         "type": "number",
@@ -26168,6 +26187,13 @@
           "null"
         ],
         "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
+      },
+      "postsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
