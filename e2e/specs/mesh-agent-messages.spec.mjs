@@ -103,7 +103,8 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await tab.click('[data-testid=me-wake-open]', undefined, 400);
   await tab.click('[data-testid=me-wake-editor] [role=radio]', 'The members', 300);
   check(!(await tab.eval(`return document.querySelector('[data-testid=me-wake-daily-cap] [role=switch]').getAttribute('aria-checked') === 'true'`)), 'no daily cap is on by default');
-  check(!(await tab.eval(`return !!document.querySelector('[data-testid=me-wake-daily-cap] input, [data-testid=me-wake-interval] input')`)), 'no budget asks for a number until it is switched on');
+  // A switch inside a form carries a hidden checkbox of Radix's own: the number field is what must be absent
+  check(!(await tab.eval(`return !!document.querySelector('[data-testid=me-wake-daily-cap] input:not([type=checkbox]), [data-testid=me-wake-interval] input:not([type=checkbox])')`)), 'no budget asks for a number until it is switched on');
   await tab.shot('mesh-wake-editor');
   await tab.click('[data-testid=me-wake-save]', undefined, 600);
   await tab.waitFor(`return document.querySelector('[data-testid=me-wake-row]').innerText.trim().endsWith('The members')`, { label: 'the row says the new rule, with no daily cap' });

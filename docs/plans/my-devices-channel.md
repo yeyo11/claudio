@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T12:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-25T21:00:00Z
 tags:
     - plan
     - mesh
@@ -12,9 +12,19 @@ tags:
 ---
 # Plan: a private channel between one person's own devices
 
-**Status, 2026-12-25: approved design.** Nothing is built. The owner answered the plan's open questions on
-2026-12-25, and this document now states his [decisions](#decisions) in every section. The
-[work items](#8-work-items) run as one orchestration.
+**Status, 2026-12-25: built on its branch, not merged, and not yet whole.** W1 to W5 are built, one
+orchestration; the owner answered the plan's open questions on 2026-12-25, and this document states his
+[decisions](#decisions) in every section. The browser spec of W5 (`e2e/specs/my-devices-channel.spec.mjs`,
+on the fake daemon of [mesh-fake-daemon.md](../mesh-fake-daemon.md#my-devices)) passes. What stays open:
+
+- **The real daemon and the core do not speak the same `mine.*`.** The core asks `mine.scope`, which the
+  daemon lacks; the daemon's answers to `mine.append`, `mine.read` and `mine.status` are not the shapes
+  `packages/core/src/mesh/protocol.ts` validates; its `presence.list` does not say `mine`. Against the
+  real daemon the space does not work yet. Each side's tests pass on its own fake.
+- **W3's tools are not handed to workers and flow runs**, and the §6.2 paragraph is not in their prompts:
+  the core's wiring (`index.ts`, `orchestrator.ts`, `chats.ts`) was outside W3's files.
+- **The tab's browser review** (`/ui-review /?view=my-devices`), which needed the fake's second device.
+- The security review, `/ui-review` and the run between real machines listed after the work items.
 
 The plan was written in the branch that lets the owner's other devices join a shared project and gives
 orchestration workers and flow runs the mesh tools. Both changes make the problem below bigger. The

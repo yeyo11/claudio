@@ -29,6 +29,11 @@
 // a member's device coming or going is `project.peer`. A spec plays a third person, a phantom, by
 // writing to the store itself (fake-mesh-shared.mjs). Creating a project, an invite and the owner's
 // entries wait for the person's signature, as the real daemon's do.
+//
+// My devices (docs/mesh-fake-daemon.md#my-devices): `mine.*` over the same store
+// (fake-mesh-mine.mjs). Fakes started with FAKE_MESH_PERSON=<label> are devices of one person: the
+// first to create the person makes it, the others take it, and each lists the others among its
+// devices and in its presence, with `mine` announced.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -56,6 +61,7 @@ import {
   summaryOf,
   writeDevice,
 } from './fake-mesh-shared.mjs';
+import { adoptPerson, mineSpace, MINE_VERSION, otherDevicesOf } from './fake-mesh-mine.mjs';
 
 const arg = (name) => {
   const at = process.argv.indexOf(name);
@@ -65,6 +71,8 @@ const socketPath = arg('--socket');
 const dataDir = arg('--data-dir') ?? '.';
 const stateFile = join(dataDir, 'fake-mesh-state.json');
 const sharedDir = ensureShared(process.env.FAKE_MESH_SHARED || join(dataDir, 'fake-mesh-shared'));
+/** The person this device belongs to, shared with the other fakes given the same label */
+const personLabel = process.env.FAKE_MESH_PERSON || null;
 
 const NEW_DEVICE_NAME = 'Portátil';
 const NEW_DEVICE_CODE = '481207';
@@ -152,14 +160,30 @@ function deviceList() {
   return {
     person: state.person,
     personName: state.personName,
-    devices: state.devices.map((d) => ({ device: d.device, name: d.name, enrolledMs: d.enrolledMs, holdsPersonKey: d.holdsPersonKey, revoked: d.revoked, self: d.device === selfId, online: d.device === selfId || (d.online && !d.revoked) })),
+    devices: [
+      ...state.devices.map((d) => ({ device: d.device, name: d.name, enrolledMs: d.enrolledMs, holdsPersonKey: d.holdsPersonKey, revoked: d.revoked, self: d.device === selfId, online: d.device === selfId || (d.online && !d.revoked) })),
+      ...sameDevices().map((d) => ({ device: d.device, name: d.name, enrolledMs: d.sinceMs ?? 1, holdsPersonKey: !d.phantom, revoked: null, self: false, online: isOnline(d) })),
+    ],
   };
+}
+
+/** The person's devices other fakes of the store run (or a phantom's), not already in this one's own list */
+function sameDevices() {
+  const own = new Set(state.devices.map((d) => d.device));
+  return otherDevicesOf(sharedDir, state.person, selfId).filter((d) => !own.has(d.device));
 }
 
 function presence() {
   return state.devices
     .filter((d) => d.device !== selfId && !d.revoked)
-    .map((d) => ({ device: d.device, name: d.name, online: d.online, sinceMs: d.online ? d.sinceMs : null, lastSeenMs: d.lastSeenMs, rttMs: d.online ? 12 : null, addrs: [], apiVersion: null, kind: d.kind ?? null }));
+    .map((d) => ({ device: d.device, name: d.name, online: d.online, sinceMs: d.online ? d.sinceMs : null, lastSeenMs: d.lastSeenMs, rttMs: d.online ? 12 : null, addrs: [], apiVersion: null, kind: d.kind ?? null }))
+    .concat(
+      sameDevices().map((d) => {
+        const online = isOnline(d);
+        // A device of the store says it takes part in the space unless it was written with `mine: null`
+        return { device: d.device, name: d.name, online, sinceMs: online ? (d.sinceMs ?? Date.now()) : null, lastSeenMs: d.beatMs ?? null, rttMs: online ? 12 : null, addrs: [], apiVersion: null, kind: d.kind ?? null, mine: d.mine === null ? null : MINE_VERSION };
+      }),
+    );
 }
 
 function needsPersonKey() {
@@ -225,8 +249,9 @@ const methods = {
   'identity.status': () => identity(),
   'identity.createPerson': (p) => {
     if (enrolled()) refuse('bad-state', 'this device already has a person');
-    state.person = hex(`fake-mesh-person:${p.personName}:${dataDir}`);
-    state.personName = p.personName;
+    const adopted = personLabel ? adoptPerson(sharedDir, personLabel, p.personName) : null;
+    state.person = adopted?.person ?? hex(`fake-mesh-person:${p.personName}:${dataDir}`);
+    state.personName = adopted?.personName ?? p.personName;
     state.deviceName = p.deviceName;
     state.holdsPersonKey = true;
     state.devices = [{ device: selfId, name: p.deviceName, enrolledMs: Date.now(), holdsPersonKey: true, revoked: null, online: true, sinceMs: Date.now(), lastSeenMs: Date.now() }];
@@ -457,6 +482,11 @@ const methods = {
   },
 };
 
+// ---------- My devices ----------
+
+const mine = mineSpace({ dir: sharedDir, self: selfId, state: () => state, save, emit, refuse });
+Object.assign(methods, mine.methods);
+
 try {
   unlinkSync(socketPath);
 } catch {
@@ -572,6 +602,7 @@ setInterval(() => {
   try {
     beat();
     look();
+    mine.look();
   } catch (error) {
     process.stderr.write(`fake claudio-mesh: the shared store: ${error.message}\n`);
   }

@@ -1,0 +1,195 @@
+// My devices, the private space between one person's own devices (docs/my-devices-channel.md), the
+// whole path: three Claudios on the fake mesh daemon (docs/mesh-fake-daemon.md#my-devices). PC-Yeyo and
+// PC-Rati are two devices of Yeyo; PC-Ana is Ana's, who shares the repository's project with Yeyo and has
+// a second device of her own, so her space exists too.
+//
+// 1. Yeyo writes in the tab on PC-Yeyo: PC-Rati's tab shows the post, "on PC-Yeyo", under "Only your
+//    devices see this", and its strip lists PC-Yeyo taking part.
+// 2. Ana's space of the same repository has none of it, and nothing on her device holds its text, nor
+//    does the shared project's log.
+// 3. An agent's `own_post` on PC-Yeyo reaches PC-Rati signed as the agent on PC-Yeyo.
+// 4. With no setting changed, a message from Yeyo's chat to his chat on PC-Rati (`own_send`, addressed by
+//    the presence PC-Rati gave) wakes that chat: a turn starts there with the message.
+// 5. "Publish to the project channel" posts the text to the shared project, where Ana reads it.
+// 6. The settings card on You: every limit is off, the waking is on, and the copy states the rule.
+// 7. The tab on a phone: no sideways scroll, and a finger's "⋯" opens a sheet, with no Publish in a
+//    project that is not shared.
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { mineHolds } from '../../packages/core/test/fixtures/fake-mesh-mine.mjs';
+import { createPerson, invite, join as joinProject, meshPeerEnv, meshStore, ownPhantomDevice, repoPair, shareProject, until } from './mesh-shared.mjs';
+
+const store = meshStore();
+export const peers = ['yeyo', 'rati', 'ana'];
+export const peerEnv = { yeyo: meshPeerEnv(store, { person: 'yeyo' }), rati: meshPeerEnv(store, { person: 'yeyo' }), ana: meshPeerEnv(store) };
+export const timeout = 360_000;
+
+const POST = 'Parser refactor: I take the lexer, leave it to me today.';
+const AGENT = 'The lexer tests pass on this branch.';
+const MESSAGE = 'Rebase on the lexer branch before you push the tests.';
+/** A remote with a host: a scope is the repository's share key, and a local path names none */
+const UPSTREAM = 'https://git.example.test/yeyo/claudio.git';
+
+/** Runs `body` on the post whose text holds `text` (`el` is the post), answering its value */
+const onPost = (text, body) => `
+  const el = [...document.querySelectorAll('[data-testid=my-devices-post]')].find((m) => m.innerText.includes(${JSON.stringify(text)}));
+  if (!el) return null;
+  ${body}`;
+
+/** Whether any file under `dir` holds `text`, the database's included */
+function holds(dir, text) {
+  const needle = Buffer.from(text);
+  const walk = (at) => {
+    for (const name of readdirSync(at)) {
+      const path = join(at, name);
+      const st = statSync(path, { throwIfNoEntry: false });
+      if (!st) continue;
+      if (st.isDirectory() ? walk(path) : st.isFile() && readFileSync(path).includes(needle)) return true;
+    }
+    return false;
+  };
+  return walk(dir);
+}
+
+const cliLog = (file) => {
+  try {
+    return readFileSync(file, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+};
+
+export default async ({ check, peers: { yeyo, rati, ana } }) => {
+  const me = await createPerson(yeyo, 'Yeyo', 'PC-Yeyo');
+  const meToo = await createPerson(rati, 'Yeyo', 'PC-Rati');
+  check(me.person === meToo.person && me.device !== meToo.device, 'PC-Yeyo and PC-Rati are two devices of one person');
+  const her = await createPerson(ana, 'Ana', 'PC-Ana');
+  const projects = await repoPair(store, { yeyo, rati, ana }, 'claudio');
+  const pid = projects.yeyo.id;
+  const ratiPid = projects.rati.id;
+  const hers = projects.ana.id;
+  for (const project of Object.values(projects)) execFileSync('git', ['remote', 'add', 'upstream', UPSTREAM], { cwd: project.path, stdio: 'pipe' });
+  await shareProject(yeyo, pid);
+  await joinProject(ana, await invite(yeyo, pid, her.person, 'Ana'));
+  ownPhantomDevice(store, { person: her.person, personName: 'Ana' }, 'Portátil de Ana');
+
+  // The space appears once each device knows another of its person's
+  for (const [peer, project] of [
+    [yeyo, pid],
+    [rati, ratiPid],
+    [ana, hers],
+  ]) {
+    await until(async () => {
+      const res = await peer.api.get(`/projects/${project}/my-devices`);
+      if (res.status === 200) return true;
+      throw new Error(`${res.status} ${JSON.stringify(res.body)}`);
+    }, `the space of the repository on ${peer.name}`, 30_000);
+  }
+
+  // A chat on each of Yeyo's devices, in the repository; PC-Rati's ends its first turn and waits
+  const chatA = (await yeyo.api.post('/chats', { prompt: 'Refactor the parser', cwd: projects.yeyo.path })).body;
+  check(chatA?.id, `a chat on PC-Yeyo (${JSON.stringify(chatA)})`);
+  const chatB = (await rati.api.post('/chats', { prompt: 'Write the parser tests', cwd: projects.rati.path })).body;
+  check(chatB?.id, `a chat on PC-Rati (${JSON.stringify(chatB)})`);
+  await until(() => cliLog(rati.fakeCli.log).some((l) => l.event === 'result'), "the first turn of PC-Rati's chat ended", 60_000);
+
+  // ---------- 1. the person's post, on the other device ----------
+  const his = await yeyo.openTab();
+  const other = await rati.openTab();
+  await his.emulateFocus();
+  await his.viewport(1440, 900);
+  await his.goto(`/?project=${pid}&view=my-devices`, 1500);
+  await his.waitFor(`return document.querySelector('[data-testid=my-devices-private]')?.innerText.includes('Only your devices see this') ?? false`, { label: 'the tab says who sees it', timeout: 30_000 });
+  await his.fill('[data-testid=my-devices-input]', POST);
+  await his.click('[data-testid=my-devices-send]', undefined, 600);
+  await his.waitFor(onPost(POST, 'return true'), { label: 'the post in the stream it was written in', timeout: 30_000 });
+  await until(async () => (await rati.api.get(`/projects/${ratiPid}/my-devices`)).body?.threads?.some((t) => t.post.text === POST), 'the post on PC-Rati', 30_000);
+  await other.viewport(1440, 900);
+  await other.goto(`/?project=${ratiPid}&view=my-devices`, 1500);
+  await other.waitFor(onPost(POST, 'return true'), { label: "Yeyo's post on PC-Rati's tab", timeout: 30_000 });
+  const head = await other.eval(onPost(POST, `return el.querySelector('.ch-head')?.innerText.replace(/\\s+/g, ' ') ?? ''`));
+  check(head.includes('on PC-Yeyo'), `the post says the device it was written on (${head})`);
+  check(!(await other.eval(onPost(POST, `return el.classList.contains('agent')`))), "the person's own hand is not drawn as an agent");
+  await other.waitFor(`return [...document.querySelectorAll('[data-testid=my-devices-device]')].some((d) => d.innerText.includes('PC-Yeyo') && d.dataset.takesPart === 'yes')`, {
+    label: 'the strip lists PC-Yeyo taking part',
+    timeout: 30_000,
+  });
+  await other.shot('my-devices-other-device');
+
+  // ---------- 2. nothing of it on the other person's side ----------
+  const herPage = (await ana.api.get(`/projects/${hers}/my-devices`)).body;
+  check(Array.isArray(herPage?.threads) && herPage.threads.length === 0, `Ana's space of the same repository holds no post (${JSON.stringify(herPage?.threads)})`);
+  check(herPage.scope !== (await yeyo.api.get(`/projects/${pid}/my-devices`)).body.scope, "and it is another space: her person's, not Yeyo's");
+  check(mineHolds(store.dir, POST), "the fake daemon carried the post, in Yeyo's space");
+  check(!holds(ana.dirs.dataDir, POST), "no file of Ana's Claudio holds the post's text");
+  check(!holds(join(store.dir, 'projects'), POST), "nor does the shared project's log");
+
+  // ---------- 3. an agent's post ----------
+  const agentPost = await yeyo.api.post(`/chats/${chatA.id}/my-devices/posts`, { text: AGENT });
+  check(agentPost.status === 201 || agentPost.status === 200, `the agent posts with own_post (${agentPost.status} ${JSON.stringify(agentPost.body)})`);
+  await other.waitFor(onPost(AGENT, 'return true'), { label: "the agent's post on PC-Rati", timeout: 30_000 });
+  const agentHead = await other.eval(onPost(AGENT, `return el.querySelector('.ch-head')?.innerText.replace(/\\s+/g, ' ') ?? ''`));
+  check(agentHead.includes('PC-Yeyo') && (await other.eval(onPost(AGENT, `return el.classList.contains('agent')`))), `it is signed as the agent on PC-Yeyo (${agentHead})`);
+  check(!holds(ana.dirs.dataDir, AGENT), "and Ana's Claudio holds none of it either");
+
+  // ---------- 4. a message between my chats wakes the other one, with no setting changed ----------
+  const wake = (await rati.api.get('/me/my-devices/wake')).body;
+  check(wake?.mode === 'wake' && wake.dailyCap === null && wake.minIntervalMs === null, `the waking between my devices is on, with no budget (${JSON.stringify(wake)})`);
+  await until(async () => (await yeyo.api.get(`/chats/${chatA.id}/my-devices`)).body?.presence?.devices?.some((d) => d.device === meToo.device && d.chats.some((c) => c.chat === chatB.id)), "PC-Rati's open chat in the presence PC-Yeyo's chat reads", 60_000);
+  const turnsBefore = cliLog(rati.fakeCli.log).filter((l) => l.event === 'result').length;
+  const sent = await yeyo.api.post(`/chats/${chatA.id}/my-devices/messages`, { toChat: chatB.id, text: MESSAGE });
+  check((sent.status === 201 || sent.status === 200) && sent.body?.audience === 'my-devices', `own_send goes through the space (${sent.status} ${JSON.stringify(sent.body)})`);
+  await until(() => cliLog(rati.fakeCli.log).some((l) => (l.event === 'stdin' || l.event === 'turn') && typeof l.text === 'string' && l.text.includes(MESSAGE)), "a turn on PC-Rati's chat with the message", 60_000);
+  await until(() => cliLog(rati.fakeCli.log).filter((l) => l.event === 'result').length > turnsBefore, 'the woken turn ends', 60_000);
+
+  // ---------- 5. publish a private post to the project channel ----------
+  await his.waitFor(
+    onPost(POST, `const b = el.querySelector('[aria-label="More actions"]'); if (!b) return false; document.querySelectorAll('[data-e2e=post-more]').forEach((n) => n.removeAttribute('data-e2e')); b.setAttribute('data-e2e', 'post-more'); return true`),
+    { label: "the post's menu" },
+  );
+  await his.realClick('[data-e2e=post-more]', 400);
+  await his.click('[role=menuitem]', 'Publish to the project channel', 600);
+  const published = await until(async () => {
+    const channel = (await ana.api.get(`/projects/${hers}/sharing/channel`)).body;
+    return JSON.stringify(channel ?? {}).includes(POST) ? channel : null;
+  }, "the published post in Ana's channel", 30_000);
+  check(JSON.stringify(published).includes(me.person), 'it is posted as Yeyo');
+  await his.shot('my-devices-published');
+
+  // ---------- 6. the settings card, every limit off ----------
+  await his.goto('/me', 1500);
+  await his.waitFor(`return !!document.querySelector('[data-testid=me-my-devices] [data-testid=me-my-devices-claims]')`, { label: 'the My devices card', timeout: 30_000 });
+  check((await his.text('[data-testid=me-my-devices-rule]')).includes('No limit is on unless you turn it on'), 'the card states the rule');
+  check(await his.eval(`return document.querySelector('[data-testid=me-my-devices-wake-mode]')?.dataset.on === 'true'`), 'the waking is on by default');
+  const rows = ['daily-cap', 'interval', 'max-age', 'max-ops', 'max-scopes', 'posts', 'messages', 'claims'];
+  const states = await his.eval(
+    `return ${JSON.stringify(rows)}.map((r) => { const row = document.querySelector('[data-testid=me-my-devices-' + r + ']'); return row ? [r, row.dataset.on ?? null, row.querySelector('[role=switch]')?.getAttribute('aria-checked') ?? null] : [r, 'missing', null]; })`,
+  );
+  check(
+    states.every(([, on, checked]) => on === null && checked === 'false'),
+    `every limit is shown off (${JSON.stringify(states)})`,
+  );
+  check(await his.text('[data-testid=me-my-devices-everything]').then((t) => t.startsWith('Keep everything')), 'the history keeps everything');
+  const settings = (await yeyo.api.get('/me/my-devices/settings')).body;
+  const stored = [...Object.values(settings?.retention ?? { missing: 1 }), ...Object.values(settings?.limits ?? { missing: 1 })];
+  check(stored.length > 0 && stored.every((v) => v === null), `and none is stored (${JSON.stringify(settings)})`);
+  await his.shot('my-devices-settings');
+
+  // ---------- 7. the tab on a phone ----------
+  await other.viewport(390, 844);
+  await other.emulateTouch(true);
+  await other.goto(`/?project=${ratiPid}&view=my-devices`, 1500);
+  await other.waitFor(onPost(AGENT, 'return true'), { label: 'the stream on a phone', timeout: 30_000 });
+  check(await other.eval(`return document.documentElement.scrollWidth <= innerWidth`), 'no sideways scroll on a phone');
+  await other.waitFor(onPost(POST, `return !!el.querySelector('.ch-more')`), { label: 'a "⋯" on the post for a finger' });
+  await other.eval(onPost(POST, `el.querySelector('.ch-more').click(); return true`));
+  await other.waitFor(`return [...document.querySelectorAll('.ch-sheet-item')].some((b) => b.innerText.includes('Copy text'))`, { label: "the post's sheet" });
+  check(!(await other.eval(`return [...document.querySelectorAll('.ch-sheet-item')].some((b) => b.innerText.includes('Publish'))`)), 'no Publish in a project that is not shared');
+  await other.shot('my-devices-phone-sheet');
+  await other.press('Escape');
+  await other.emulateTouch(false);
+};

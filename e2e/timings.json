@@ -64,6 +64,7 @@
   "mobile.spec.mjs": 5.8,
   "models.spec.mjs": 2.4,
   "motion.spec.mjs": 140.8,
+  "my-devices-channel.spec.mjs": 23.2,
   "notifications.spec.mjs": 11.3,
   "observability.spec.mjs": 7.3,
   "orchestration-v2.spec.mjs": 32.8,
