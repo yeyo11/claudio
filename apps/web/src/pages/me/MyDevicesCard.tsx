@@ -111,7 +111,10 @@ function LimitRow({
           <span className="small muted">{hint}</span>
         </span>
       </Switch>
-      {on && <NumberInput value={shown} onChange={setShown} min={min} max={max} aria-label={numberLabel} />}
+      {/* Its room is kept while the limit is off, hidden and out of reach, so switching it on moves nothing */}
+      <div className={on ? 'me-md-number' : 'me-md-number is-off'}>
+        <NumberInput value={shown} onChange={setShown} min={min} max={max} disabled={!on} aria-label={numberLabel} />
+      </div>
     </div>
   );
 }
@@ -181,16 +184,18 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
   };
   const limit = (key: LimitKey) => (value: number | null) => save.mutate(settingsChange('limits', key, value));
   const r = settings.retention;
+  const everything = keepsEverything(settings);
   const l = settings.limits;
   return (
     <>
       <fieldset className="me-md-group" data-testid="me-my-devices-history">
         <legend className="me-md-legend">{t('myDevices.history.title')}</legend>
-        {keepsEverything(settings) && (
-          <p className="small muted me-md-everything" data-testid="me-my-devices-everything">
-            {t('myDevices.history.everything')}
-          </p>
-        )}
+        {/* Always there, its words following the state; both sentences share one cell, so its height
+            is the longer one's in either state and nothing below moves */}
+        <p className="small muted me-md-everything" data-testid="me-my-devices-everything">
+          <span className={everything ? undefined : 'is-off'}>{t('myDevices.history.everything')}</span>
+          <span className={everything ? 'is-off' : undefined}>{t('myDevices.history.trimmed')}</span>
+        </p>
         <LimitRow
           label={(n) => t('myDevices.history.maxAgeDays', { n: formatNumber(n) })}
           hint={t('myDevices.history.maxAgeDaysHint')}

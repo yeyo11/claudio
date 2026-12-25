@@ -370,6 +370,7 @@
     "history": {
       "title": "Historial",
       "everything": "Guardar todo: el historial se conserva hasta que lo borres.",
+      "trimmed": "Se recorta en este dispositivo según lo de abajo; tus otros dispositivos conservan el suyo.",
       "maxAgeDays": "Guardar {{n}} días",
       "maxAgeDaysHint": "Lo anterior se borra aquí; tus otros dispositivos lo conservan",
       "maxAgeDaysLabel": "Días de historial que guardar",

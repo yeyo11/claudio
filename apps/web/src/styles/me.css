@@ -735,6 +735,7 @@
 
 .me-md-groups {
   gap: 16px;
+  container-type: inline-size;
 }
 
 /* Three groups, each a legend and its rows, with the wake card's rows (.me-wake-row) */
@@ -749,8 +750,7 @@
 }
 
 .me-md-group + .me-md-group {
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  margin-top: 8px;
 }
 
 .me-md-legend {
@@ -768,22 +768,39 @@
   grid-template-columns: minmax(0, 1fr) 168px;
 }
 
-.me-md-row .number-input {
+.me-md-number .number-input {
   width: 100%;
 }
 
-@media (max-width: 900px) {
+/* Off, the field keeps its room and leaves the page: not seen, not focusable, not read */
+.me-md-number.is-off {
+  visibility: hidden;
+}
+
+/* A narrow card (a phone): the number takes a line of its own under the words, at the same width, on or off */
+@container (max-width: 480px) {
   .me-md-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
   }
 
-  .me-md-row .number-input {
-    width: auto;
+  .me-md-number {
+    justify-self: end;
+    width: 168px;
   }
 }
 
 .me-md-everything {
+  display: grid;
   margin: 0 0 4px;
+}
+
+.me-md-everything > span {
+  grid-area: 1 / 1;
+}
+
+.me-md-everything > .is-off {
+  visibility: hidden;
 }
 
 @media (max-width: 900px) {

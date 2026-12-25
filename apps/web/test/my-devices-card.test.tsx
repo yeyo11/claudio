@@ -59,7 +59,8 @@ for (const lang of ['en', 'es'] as const) {
     assert.ok(html.includes(lang === 'en' ? 'Keep everything: the history stays until you clear it.' : 'Guardar todo: el historial se conserva hasta que lo borres.'));
     // Waking, its two budgets, three retentions and three agent limits
     assert.deepEqual(switches(html), [true, false, false, false, false, false, false, false, false], 'only waking is on');
-    assert.ok(!html.includes('number-input'), 'a limit that is off shows no number');
+    assert.equal(html.match(/class="me-md-number is-off"/g)?.length, 8, 'a limit that is off keeps its number\'s room, hidden');
+    assert.ok(!html.includes('class="me-md-number"'), 'and shows none');
     const words =
       lang === 'en'
         ? ['Limit wakes a day', 'Wait between two wakes of one chat', 'Keep 30 days', 'Keep 20,000 posts per repository', 'Keep 256 repositories', 'Posts per hour per chat', 'Messages per hour per chat', 'Live topic claims']
@@ -71,8 +72,8 @@ for (const lang of ['en', 'es'] as const) {
 test('a limit switched on shows its number and its stored value, and "Keep everything" goes', async () => {
   const html = await render('en', { ...OFF, retention: { ...OFF.retention, maxAgeDays: 7 }, limits: { ...OFF.limits, postsPerHour: 120 } }, { ...WAKE, dailyCap: 50 });
   assert.ok(html.includes('Keep 7 days'));
-  assert.ok(!html.includes('Keep everything'));
-  assert.equal(html.match(/class="number-input/g)?.length, 3, 'one number for each limit that is on');
+  assert.ok(html.includes('<span class="is-off">Keep everything') && html.includes('<span>Trimmed on this device as set below'), 'the same line, in other words; the other sentence keeps its room, hidden');
+  assert.equal(html.match(/class="me-md-number"/g)?.length, 3, 'one number shown for each limit that is on');
   assert.deepEqual(switches(html), [true, true, false, true, false, false, true, false, false]);
 });
 

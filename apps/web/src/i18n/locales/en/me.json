@@ -370,6 +370,7 @@
     "history": {
       "title": "History",
       "everything": "Keep everything: the history stays until you clear it.",
+      "trimmed": "Trimmed on this device as set below; your other devices keep their own.",
       "maxAgeDays": "Keep {{n}} days",
       "maxAgeDaysHint": "Older posts go from this device; your others keep theirs",
       "maxAgeDaysLabel": "Days of history to keep",

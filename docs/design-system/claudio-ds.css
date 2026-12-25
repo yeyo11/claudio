@@ -3384,10 +3384,16 @@ a.md-chat-title::after { content: ''; position: absolute; inset: 0; }
 /* The settings card on Tú: three groups of the wake card's rows */
 .me-md-rule { margin: 0; color: var(--fg); }
 .me-md-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.me-md-group + .me-md-group { padding-top: 12px; border-top: 1px solid var(--line); }
+.me-md-group + .me-md-group { margin-top: 8px; }
 .me-md-legend { margin-bottom: 4px; padding: 0; color: var(--fg-2); font-size: var(--fs-small); font-weight: var(--fw-strong); }
 .me-md-row { display: grid; grid-template-columns: minmax(0, 1fr) 168px; }
-.me-md-row .number-input { width: 100%; }
+.me-md-number .number-input { width: 100%; }
+.me-md-number.is-off { visibility: hidden; }
+.me-md-groups { container-type: inline-size; }
+@container (max-width: 480px) { .me-md-row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; } .me-md-number { justify-self: end; width: 168px; } }
+.me-md-everything { display: grid; margin: 0 0 4px; }
+.me-md-everything > span { grid-area: 1 / 1; }
+.me-md-everything > .is-off { visibility: hidden; }
 /* ---------- end of My devices ---------- */
 
 /* ---------- Harnesses: the project's Harness tab and the apply review (docs/plans/harnesses.md §10.3) ----------
