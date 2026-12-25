@@ -42,6 +42,7 @@ import { activeBase } from '@claudio/ui/lib/server-scope';
 import { keys } from '../api';
 import { meKeys } from './api/me';
 import { meshProjectKeys } from './api/mesh-projects';
+import { myDevicesKeys } from './api/my-devices';
 import { sharingKeys } from './api/sharing';
 import { withToken } from './auth';
 import { reachability } from './reachability';
@@ -576,9 +577,9 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // A post, a reply or reactions reached a shared project's channel: its pages, threads and the tab's figure
       return [[sharingKeys.channel(event.projectId), NOW]];
     case 'mesh.my-devices':
-      // The private space between the person's devices (docs/my-devices-channel.md): the tab that reads it
-      // brings its own keys; until then no cached query depends on it
-      return [];
+      // The private space between the person's devices (docs/my-devices-channel.md): the My devices tab of
+      // that repository's project, its stream, threads and figure; every project's when none is open here
+      return [[event.projectId ? myDevicesKeys.project(event.projectId) : myDevicesKeys.all, NOW]];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];
