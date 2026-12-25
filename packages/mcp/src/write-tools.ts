@@ -4,6 +4,7 @@ import type { Property } from './schema.ts';
 import { KEY, PAGE_MAX, bool, int, need, num, projectOf, schema, seg, str, text, type Tool } from './tools.ts';
 import { DEFAULT_GUARD_SETTINGS, PERMISSION_MODES, isRecord } from '@claudio/shared';
 import { MESH_WRITE_TOOLS } from './mesh-tools.ts';
+import { OWN_WRITE_TOOLS } from './own-tools.ts';
 
 /**
  * The tools that change something. Each calls routes that already exist, with the chat's own token.
@@ -657,6 +658,7 @@ export const WRITE_TOOLS: readonly Tool[] = [
       return { deleted: true, scheduleId: id };
     },
   },
+  ...OWN_WRITE_TOOLS,
   ...MESH_WRITE_TOOLS,
 ];
 

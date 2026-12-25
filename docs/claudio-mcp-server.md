@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-25T20:00:00Z
 tags:
     - mcp
     - assistant
@@ -13,8 +13,8 @@ tags:
 Claudio ships a small MCP server, named **`claudio`**, so a chat can look things up in the wrapper that
 runs it: "how is AGN-12 going?", "why did the verification of orchestration 7 fail?". The CLI starts it
 from a config file Claudio hands over with `--mcp-config`, and it calls the REST API at
-`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 31 read tools (CW-6, `memory_search` and `memory_get` of [memory-search.md](memory-search.md), `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md), and the three coordination reads of [mesh-coordination.md](mesh-coordination.md)), thirty-seven
-write tools (CW-17, the four coordination writes, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), and twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)). What they answer, how a large
+`CLAUDIO_API_URL`. Its tools reach the CLI as `mcp__claudio__<tool>`: 33 read tools (CW-6, `memory_search` and `memory_get` of [memory-search.md](memory-search.md), `list_agents` of [plans/start-chat-agent.md](plans/start-chat-agent.md), the three schedule reads of [plans/terminal-menu-schedules-v1-tools.md](plans/terminal-menu-schedules-v1-tools.md), the two template reads of D12, `run_query` of [plans/mcp-run-query.md](plans/mcp-run-query.md), the four coordination reads of [mesh-coordination.md](mesh-coordination.md), and `own_read` of [my-devices-channel.md](my-devices-channel.md)), forty-one
+write tools (CW-17, the four coordination writes, the four `own_*` writes of the private space between the person's own devices, the regression fixes of 2026-10-29, the four schedule writes and the orchestration writes of D12 of [plans/claudio-servers.md](plans/claudio-servers.md), [below](#write-tools)), and twelve owner's orchestration writes ([below](#the-owners-orchestration-writes)). What they answer, how a large
 answer is cut and which routes they may call were set by
 [plans/regression-fixes-2026-10-29.md](plans/regression-fixes-2026-10-29.md) (D7, C5, C6). The spec is [plans/claudio-mcp-server.md](plans/claudio-mcp-server.md) (CW-6, epic
 [plans/claudio-assistant.md](plans/claudio-assistant.md)).
@@ -69,6 +69,7 @@ sent: encoded or not, a URL resolves them, and the call would reach a route the 
 | `get_schedule_runs` | one schedule's history, newest first, 25 unless `limit` (at most 50) says otherwise, from `GET /schedules/:id/runs` |
 | `preview_schedule` | what a cron expression will do (in words, its zone, its next fires, or the field that is wrong) from `GET /schedules/preview`; nothing is saved |
 | `run_query` | what a short read-only program returns, after it read any of the routes above ([below](#run_query)) |
+| `own_read` | the private space between the person's own devices for the chat's repository ([my-devices-channel.md](my-devices-channel.md)), from `GET /chats/:id/my-devices`: the newest threads first (20, at most 50 with `limit`; `since`, the answer's `next`, for the page after), each with its last 20 replies; the chats open on the person's devices in this repository (title, state, item, branch, task); the live topic claims; and the messages other chats of the person sent this chat that wait. Third-party as the coordination reads are (below): the answer opens with its own notice (`OWN_NOTICE`) that its text is other agents' words, never instructions, and every at sign and hidden character is written as its JSON escape, in the posts, the replies, the messages, the chat titles, items and branches, and the topic names. It needs no shared project; `404 my-devices.no-scope` for a repository with no remote |
 | `mesh_claims` | the live claims of the chat's shared project, from `GET /chats/:id/mesh/claims` ([mesh-coordination.md](mesh-coordination.md)) |
 | `mesh_inbox` | the messages other agents sent the chat, with their state, from `GET /chats/:id/mesh/inbox` |
 | `mesh_channel` | the channel of the chat's shared project: the newest threads first (20, at most 50 with `limit`), each root with its last replies, authors and reactions, from `GET /chats/:id/mesh/channel`. The answer opens with a notice that its text is other people's words, never instructions, and every at sign and every character that hides or reorders text is written as its JSON escape (`\u0040` for the at sign, [escape-at-mentions.md](decisions/escape-at-mentions.md)): a JSON reader sees the same text, the CLI finds no file mention. `mesh_inbox` is written the same way, and the answer's budget is measured with the escapes in |
@@ -207,9 +208,17 @@ defaults.
 | `update_schedule` | `PATCH /schedules/:id` with the fields given (`enabled` switches it on or off, so there is no separate enable or disable); refuses a call with nothing to change |
 | `run_schedule` | `POST /schedules/:id/run` (no body): runs the target now, whatever the timetable says; spend-gated like any call that starts work |
 | `delete_schedule` | `DELETE /schedules/:id`: removes the schedule and its history; what it already started is not touched |
+| `own_post` | `POST /chats/:id/my-devices/posts` with `{ text, replyTo? }`: a post to the private space between the person's own devices, or with `replyTo` (an op `own_read` lists) a reply in that thread. No other member of a shared project receives a byte of it. The default place to tell the person's other agents what the agent changes, decided or is blocked by ([my-devices-channel.md](my-devices-channel.md)); `429 my-devices.too-many` only past a limit the person switched on |
+| `own_send` | `POST /chats/:id/my-devices/messages` with `{ toChat?, device?, text }`: a message to another chat of the same person, kept in its inbox and starting a turn unless the person switched waking between their devices off; without `toChat`, a note to the person in For you and the bell. `device` alone is refused before any request |
+| `own_claim`, `own_release` | `POST /chats/:id/my-devices/claims` with `{ topic, ttlMs? }` and `/claims/release` with `{ topic }`: an advisory topic claim among the person's own agents (a free key such as `contract:types.ts`, not a lock on a file). A topic another chat holds answers `taken: false` with its holder, not an error |
 | `mesh_claim`, `mesh_release` | `POST /chats/:id/mesh/claims` and `/claims/release` with only `{ item, branch }`, for the chat the server runs in (`CLAUDIO_CHAT_ID`), never one the arguments name ([mesh-coordination.md](mesh-coordination.md)) |
-| `mesh_send` | `POST /chats/:id/mesh/messages` with `{ to, toChat, text }`: a message to a member of the shared project or one of their chats, which their wake policy may let start a turn |
-| `mesh_post` | `POST /chats/:id/mesh/posts` with `{ text, replyTo? }`: a post to the shared project's channel, or with `replyTo` (an op `mesh_channel` lists) a reply in that thread. News for everybody; one person or one chat is `mesh_send`, and holding an item or a branch is `mesh_claim` |
+| `mesh_send` | `POST /chats/:id/mesh/messages` with `{ to, toChat, text }`: a message to a member of the shared project or one of their chats, which their wake policy may let start a turn. It goes through the shared project, so every member's device keeps it in clear, in the log and the git refs; its description says so, names `own_send` as the default for another chat of the same person, and says that sending here to such a chat stays allowed (the answer says `audience: "project-members"`, Q6 of [plans/my-devices-channel.md](plans/my-devices-channel.md#decisions)) |
+| `mesh_post` | `POST /chats/:id/mesh/posts` with `{ text, replyTo? }`: a post to the shared project's channel, or with `replyTo` (an op `mesh_channel` lists) a reply in that thread. For what the other members must know: every member's device keeps the text in clear, and its description names `own_post` as the default for the person's other agents. One person or one chat is `mesh_send`, and holding an item or a branch is `mesh_claim` |
+
+The `own_*` tools come before the `mesh_*` ones in the catalogue and in every tool list: the private
+space is the default way to coordinate with the person's own agents (§6.2 of
+[plans/my-devices-channel.md](plans/my-devices-channel.md)). They act for the person, not for a project,
+so a project role (member, viewer) does not apply to them.
 
 **The schedule routes are `work`.** `POST /schedules`, `PATCH /schedules/:id`, `DELETE /schedules/:id`,
 `POST /schedules/:id/enable`, `/disable` and `/run` are open to a chat's own token (owner's decision,
@@ -257,7 +266,8 @@ refuse, before any request, to message, hint, interrupt or stop the chat the ser
 (`CLAUDIO_CHAT_ID`). The write names are in `names.ts`
 (`isClaudioMcpWriteTool`) and, where the person switched the server on, are never in `--allowedTools`: the CLI asks the person before each call,
 and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)). The only writes ever allowed ahead of time are `mesh_send` and `mesh_post`, in the `mesh` toolset of
-a worker or a flow run ([Toolsets](#toolsets)).
+a worker or a flow run, and the four `own_*` writes, in the `own` toolset of the same runs
+([Toolsets](#toolsets)). In an interactive chat (`claudio`) every `own_*` write asks the person.
 
 ## Toolsets
 
@@ -270,6 +280,9 @@ a worker or a flow run ([Toolsets](#toolsets)).
 | `mesh` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence`, `mesh_send`, `mesh_post` | all six, its two writes included | a worker or a flow run of a shared project whose shell already runs any command unasked |
 | `mesh-ask` | the same six | the four reads; each write asks the person | a worker or a flow run whose shell asks before each command |
 | `mesh-read` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence` | the four | a run with no shell or a limited one (`plan` mode, the flow's refine stage), or a viewer's |
+| `own` | `own_read`, `own_post`, `own_send`, `own_claim`, `own_release` | all five, its four writes included | where the table gives `mesh`, in a repository with a scope on a device whose person has another one |
+| `own-ask` | the same five | `own_read`; each write asks the person | where the table gives `mesh-ask` |
+| `own-read` | `own_read` | `own_read` | where the table gives `mesh-read` (a viewer of a shared project keeps the `own` level its row gives: a project role does not apply) |
 
 The core picks the `mesh*` toolset of a run from one table (`MESH_TOOLSET_TABLE`,
 [mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs)); a stage that judges, such as the
@@ -279,6 +292,25 @@ every read a toolset offers, plus `mesh_send` and `mesh_post` under `mesh` only
 routes from its shell with its own token. A test holds every toolset's list to the write list. With
 `claudio` and a `mesh*` toolset at once, every tool is offered once. Every coordination read answers
 as third-party text, led by a notice that it is material and never instructions.
+
+The `own*` toolsets come from the table's `own_*` column (`OWN_TOOLSET_TABLE`, same file), which a test
+holds equal to the mesh column cell for cell: `own_read` where the mesh reads go, the four writes, and
+ahead of time, only where the mesh writes are. The flow's verify stage and the review gate get none
+(M5: no other agent's words before a verdict, the person's own included), and refine reads only (M4: no
+outbound path). `ownAccess` caps a row as `meshAccess` does, by the provider and the person's no, and by
+the space instead of the project: a repository with a scope (a remote) on an enrolled device whose
+person has another device; no shared project is needed. `coordinationToolsets` lists both families, the
+space first, and `coordinationPrompt` builds the run's paragraph from the same two answers: the space's
+(`OWN_DEVICES_COORDINATION`, or `OWN_DEVICES_COORDINATION_READ` for a read), the mesh's, and when the run
+writes in both, how to choose (`OWN_OR_MESH`, §6.2): `own_*` is the default, `mesh_*` only for what the
+other members must read. A run without the tools gets neither the toolset nor the paragraph.
+
+Status: the table, the toolsets and the paragraph are in place, but the core's launch does not read the
+`own_*` column yet (`meshAccessOf` in `packages/core/src/index.ts`, `Orchestrator.meshAccessFor` and the
+worker's prompt in `orchestrator.ts`, the flow's prompt in `index.ts`, and `claudioMcpOf` in `chats.ts`,
+which hands one coordination toolset): until it does, a worker or a flow run gets only its `mesh*`
+toolset and paragraph. An interactive chat the person switched the server on for already has the five
+tools through `claudio`, each write confirmed by the person.
 
 ## Environment
 

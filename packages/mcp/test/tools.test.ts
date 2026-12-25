@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { allowedToolsFor, CLAUDIO_MCP_MESH_READ_TOOLS, CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_TOOLSET_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
+import { allowedToolsFor, CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_OWN_TOOLS, CLAUDIO_MCP_MESH_READ_TOOLS, CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_TOOLSET_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
 import { createClient } from '../src/client.ts';
 import { createServer, internalError, toolsFor } from '../src/server.ts';
 import { TOOLS, seg } from '../src/tools.ts';
@@ -108,12 +108,12 @@ test('every tool is called once and answers with the seeded data', async () => {
   assert.equal(template.isError, true);
   assert.match(template.text, /^get_orchestration_template failed: 404/);
   // The coordination reads act for the chat the server runs in; this client runs in none, and says so
-  for (const name of ['mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence']) {
+  for (const name of ['own_read', 'mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence']) {
     const mesh = await s.call(name, {});
     assert.equal(mesh.isError, true, name);
     assert.match(mesh.text, /CLAUDIO_CHAT_ID/, name);
   }
-  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template', 'memory_get', 'mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence']);
+  const covered = new Set([...calls.map(([n]) => n), 'get_chat', 'get_orchestration_plan', 'get_schedule_runs', 'get_orchestration_template', 'memory_get', 'own_read', 'mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence']);
   assert.deepEqual([...covered].sort(), [...CLAUDIO_MCP_READ_TOOL_NAMES].sort());
 });
 
@@ -258,13 +258,18 @@ test('the toolsets of a worker or a flow run: `mesh` and `mesh-ask` offer the si
 });
 
 // The comments of names.ts said no write is ever pre-allowed while two were: the list is held here
-test('what is allowed ahead of time is every read a toolset offers, plus mesh_send and mesh_post under `mesh` only; never another write', () => {
+test('what is allowed ahead of time is every read a toolset offers, plus mesh_send and mesh_post under `mesh` only and the four own_* writes under `own` only; never another write', () => {
   const writes = new Set([...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].map((n) => `mcp__claudio__${n}`));
   assert.deepEqual([...CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES], ['mesh_send', 'mesh_post']);
+  assert.deepEqual([...CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES], ['own_post', 'own_send', 'own_claim', 'own_release']);
+  const preAllowed: Record<string, string[]> = {
+    mesh: ['mcp__claudio__mesh_send', 'mcp__claudio__mesh_post'],
+    own: ['mcp__claudio__own_post', 'mcp__claudio__own_send', 'mcp__claudio__own_claim', 'mcp__claudio__own_release'],
+  };
   for (const toolset of CLAUDIO_MCP_TOOLSET_NAMES) {
     const allowed = allowedToolsFor([toolset]);
     const preAllowedWrites = allowed.filter((t) => writes.has(t));
-    assert.deepEqual(preAllowedWrites, toolset === 'mesh' ? ['mcp__claudio__mesh_send', 'mcp__claudio__mesh_post'] : [], toolset);
+    assert.deepEqual(preAllowedWrites, preAllowed[toolset] ?? [], toolset);
     // Every read the toolset offers is allowed: a read denied under `dontAsk` would be no tool at all
     const offered = toolsFor([toolset]).map((t) => `mcp__claudio__${t.name}`);
     for (const tool of offered) if (!writes.has(tool)) assert.ok(allowed.includes(tool), `${toolset}: ${tool}`);
@@ -274,4 +279,10 @@ test('what is allowed ahead of time is every read a toolset offers, plus mesh_se
   assert.deepEqual(allowedToolsFor(['mesh-read']), [...CLAUDIO_MCP_MESH_READ_TOOLS]);
   assert.deepEqual(allowedToolsFor(['mesh-ask']), [...CLAUDIO_MCP_MESH_READ_TOOLS]);
   assert.deepEqual(allowedToolsFor(['mesh']), [...CLAUDIO_MCP_MESH_TOOLS]);
+  assert.deepEqual(allowedToolsFor(['own-read']), ['mcp__claudio__own_read']);
+  assert.deepEqual(allowedToolsFor(['own-ask']), ['mcp__claudio__own_read']);
+  assert.deepEqual(allowedToolsFor(['own']), [...CLAUDIO_MCP_OWN_TOOLS]);
+  // Under `claudio` (an interactive chat the person switched it on for) no own_* write is ever pre-allowed
+  for (const name of CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES) assert.ok(!allowedToolsFor(['claudio']).includes(`mcp__claudio__${name}`), name);
+  assert.ok(allowedToolsFor(['claudio', 'own-ask', 'mesh-ask']).every((t) => !writes.has(t)));
 });

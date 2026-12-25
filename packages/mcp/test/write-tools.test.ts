@@ -38,9 +38,9 @@ function stub(routes: Record<string, { status?: number; body: unknown }>, chatId
 const item = { id: 'item_one', key: 'AGN-7', title: 'Cart', status: 'todo', description: 'long text that is not echoed', history: [1, 2, 3] };
 
 test('the write tools are named and never pre-allowed', () => {
-  assert.equal(CLAUDIO_MCP_WRITE_TOOL_NAMES.length, 37);
+  assert.equal(CLAUDIO_MCP_WRITE_TOOL_NAMES.length, 41);
   assert.equal(CLAUDIO_MCP_OWNER_TOOL_NAMES.length, 12);
-  assert.equal(CLAUDIO_MCP_WRITE_TOOLS.length, 49);
+  assert.equal(CLAUDIO_MCP_WRITE_TOOLS.length, 53);
   for (const tool of CLAUDIO_MCP_WRITE_TOOLS) {
     assert.ok(isClaudioMcpWriteTool(tool));
     assert.ok(!CLAUDIO_MCP_READ_TOOLS.includes(tool));
@@ -104,6 +104,10 @@ test('each tool sends its routes, its body and the token, and nothing that widen
     'PATCH /schedules/sch-1': { body: { id: 'sch-1', name: 'nightly', cron: '0 4 * * *', enabled: false, nextRunAt: null } },
     'DELETE /schedules/sch-1': { body: { ok: true } },
     'POST /schedules/sch-1/run': { status: 201, body: { id: 'run-7', scheduleId: 'sch-1', at: 'a', status: 'started', chatId: 'chat-3' } },
+    'POST /chats/c1/my-devices/posts': { status: 201, body: { op: 'op-own', replyTo: null } },
+    'POST /chats/c1/my-devices/messages': { status: 201, body: { id: 'm-own', delivered: false, audience: 'my-devices' } },
+    'POST /chats/c1/my-devices/claims': { body: { topic: 'area:auth', taken: true, holder: { topic: 'area:auth', device: 'd1', deviceName: 'PC', chat: 'c1', since: 's', expiresInMs: 180000, mine: true } } },
+    'POST /chats/c1/my-devices/claims/release': { body: { topic: 'area:auth', released: true } },
     'POST /chats/c1/mesh/claims': { body: { taken: [{ kind: 'branch', name: 'task/AGN-7' }], refused: [] } },
     'POST /chats/c1/mesh/claims/release': { body: { released: [] } },
     'POST /chats/c1/mesh/messages': { status: 201, body: { id: 'm-1', acked: true } },
@@ -156,6 +160,11 @@ test('each tool sends its routes, its body and the token, and nothing that widen
     ['update_schedule', { scheduleId: 'sch-1', cron: '0 4 * * *', enabled: false }, 'PATCH', '/schedules/sch-1', { cron: '0 4 * * *', enabled: false }],
     ['run_schedule', { scheduleId: 'sch-1' }, 'POST', '/schedules/sch-1/run', {}],
     ['delete_schedule', { scheduleId: 'sch-1' }, 'DELETE', '/schedules/sch-1', undefined],
+    // The private space's writes act for the chat the server runs in (c1), never one named in the arguments
+    ['own_post', { text: 'I take types.ts' }, 'POST', '/chats/c1/my-devices/posts', { text: 'I take types.ts' }],
+    ['own_send', { toChat: 'chat-rati', device: 'dev-rati', text: 'rebase on mine' }, 'POST', '/chats/c1/my-devices/messages', { toChat: 'chat-rati', device: 'dev-rati', text: 'rebase on mine' }],
+    ['own_claim', { topic: 'area:auth' }, 'POST', '/chats/c1/my-devices/claims', { topic: 'area:auth' }],
+    ['own_release', { topic: 'area:auth' }, 'POST', '/chats/c1/my-devices/claims/release', { topic: 'area:auth' }],
     // The coordination tools act for the chat the server runs in (c1), never one named in the arguments
     ['mesh_claim', { item: 'AGN-7', branch: 'task/AGN-7' }, 'POST', '/chats/c1/mesh/claims', { item: 'AGN-7', branch: 'task/AGN-7' }],
     ['mesh_release', {}, 'POST', '/chats/c1/mesh/claims/release', {}],
