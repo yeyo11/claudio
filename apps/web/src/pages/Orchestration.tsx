@@ -43,7 +43,9 @@ import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { ALL_PROJECTS, inProject, useProjectScope } from '../lib/project-scope';
 import { layerTasks, liveTask, orchestrationProgress } from '../lib/orchestration-steps';
 import { canResume } from '../lib/orchestration-board';
-import { cleanTask, commandsText, draftOfVerification, EMPTY_VERIFICATION, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { cleanTask, commandsText, draftOfVerification, EMPTY_VERIFICATION, meshToolsOfGraph, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { isEnrolled, useMeshStatus } from '../lib/api/me';
+import { useSharedProject } from '../lib/api/sharing';
 import { checksFromAddress } from './home/harness/checks';
 import { AllDevicesOrchestrations, DevicesChoice } from '../components/devices/DevicesLists';
 import { useDevicesChoice } from '../lib/devices-choice';
@@ -75,6 +77,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const projects = useProjects(false);
+  const enrolled = isEnrolled(useMeshStatus().data);
   const narrow = useMediaQuery(NARROW);
   // Checks a harness offers arrive in the address and are shown in the manual form, where the verification is, not on the planner's
   const offered = checksFromAddress(useSearchParams()[0]);
@@ -91,6 +94,8 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const [worktree, setWorktree] = useState(seed?.worktree ?? true);
   // Null follows this device's setting; the switch sets it for this graph only (5.1 C)
   const [placement, setPlacement] = useState<OrchestrationPlacementMode | null>(seed?.placement ?? null);
+  // On unless the graph said no; offered only where it applies, a graph of a shared project
+  const [meshTools, setMeshTools] = useState(seed?.meshTools !== false);
   const [engine, setEngine] = useState<OrchestrationEngine>(seed?.engine ?? 'graph');
   const [engineReason, setEngineReason] = useState<string | null>(seed?.engineReason ?? null);
   const [allowedTools, setAllowedTools] = useState(seed?.allowedTools?.join(',') ?? 'Bash,Read,Write,Edit,Glob,Grep');
@@ -109,6 +114,11 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   // open for the couple of minutes it takes is what used to lose the plan on a dropped connection.
   const [plannerRunId, setPlannerRunId] = useState<string | null>(null);
   const [appliedRunId, setAppliedRunId] = useState<string | null>(null);
+
+  const cwdPath = cwd.trim().replace(/\/+$/, '');
+  const cwdProject = (projects.data ?? []).find((p) => cwdPath === p.path || cwdPath.startsWith(`${p.path}/`)) ?? null;
+  const sharedProject = useSharedProject(cwdProject?.id ?? null, enrolled);
+  const meshApplies = engine === 'graph' && !!sharedProject;
 
   const applyDraft = (draft: OrchestrationSpec) => {
     setTasks(draft.tasks.map((t) => ({ ...t, dependsOn: t.dependsOn ?? [] })));
@@ -209,6 +219,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
     ...(verificationOf(verification) ? { verification: verificationOf(verification) } : {}),
     ...(guards ? { guards } : {}),
     ...(placement && engine === 'graph' && worktree ? { placement } : {}),
+    ...meshToolsOfGraph(meshTools),
     tasks: tasks.map(cleanTask),
   });
 
@@ -393,6 +404,14 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
                     {t('config:orchestration.worktree')}
                   </Switch>
                 )}
+                {meshApplies && (
+                  <>
+                    <Switch checked={meshTools} onChange={setMeshTools}>
+                      {t('config:orchestration.meshTools')}
+                    </Switch>
+                    <p className="muted small">{t('config:orchestration.meshToolsHint')}</p>
+                  </>
+                )}
                 <GuardRow value={guards} onChange={setGuards} workflow={engine === 'workflow'} />
                 <Switch checked={askPermissions} onChange={setAskPermissions}>
                   {t('config:orchestration.askPermissions')}
@@ -435,6 +454,7 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
                   engine={engine}
                   orchestrationModel={model}
                   pinnable={engine === 'graph' && worktree}
+                  {...(meshApplies ? { meshDefault: meshTools } : {})}
                 />
               ))}
             </div>

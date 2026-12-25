@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
+import { CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
 import { createClient } from '../src/client.ts';
 import { createServer, internalError, toolsFor } from '../src/server.ts';
 import { TOOLS, seg } from '../src/tools.ts';
@@ -47,6 +47,17 @@ test('the toolsets: `claudio` is every tool, the default when unset, and an unkn
   assert.deepEqual(toolsetsFrom('claudio, claudio'), ['claudio']);
   assert.deepEqual(toolsetsFrom('everything'), []);
   assert.deepEqual(toolsFor([]), []);
+});
+
+test("the `mesh` toolset is only the coordination a worker needs: the four reads, mesh_send and mesh_post, never a claim nor any other write", () => {
+  const coordination = ['mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence', 'mesh_send', 'mesh_post'];
+  assert.deepEqual(toolsFor(['mesh']).map((t) => t.name), coordination);
+  assert.deepEqual([...CLAUDIO_MCP_MESH_TOOL_NAMES], coordination);
+  assert.deepEqual(CLAUDIO_MCP_MESH_TOOLS, coordination.map((n) => `mcp__claudio__${n}`));
+  assert.deepEqual(toolsetsFrom('mesh'), ['mesh']);
+  // Both at once is every tool once, in the catalogue's order
+  assert.deepEqual(toolsFor(['claudio', 'mesh']).map((t) => t.name), toolsFor(['claudio']).map((t) => t.name));
+  assert.deepEqual(toolsFor(['mesh', 'claudio']).map((t) => t.name), toolsFor(['claudio']).map((t) => t.name));
 });
 
 test('every tool is called once and answers with the seeded data', async () => {

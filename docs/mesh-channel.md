@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T12:00:00Z
-updated_at: 2026-12-21T21:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -169,6 +169,10 @@ when none is).
 the chat's own shared project: the newest threads first, each root with its last 20 replies, authors
 and reactions. It moves no read position. The text is other members' words; the MCP tool frames it
 as such ([claudio-mcp-server.md](claudio-mcp-server.md)).
+
+Orchestration workers and flow runs of a shared project are given `mesh_channel` and `mesh_post`
+too, with the rest of the coordination tools, and told to read the channel before they start and
+before they commit ([mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs)).
 
 ## Size
 

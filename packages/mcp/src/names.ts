@@ -124,10 +124,12 @@ export type ClaudioMcpToolName = ClaudioMcpReadToolName | ClaudioMcpWriteToolNam
 
 /**
  * Which tools a server process offers, from `CLAUDIO_MCP_TOOLSETS` (comma separated): `claudio` is the
- * assistant's reads and writes, and the only toolset today. Unset, it is `claudio`.
+ * assistant's reads and writes; `mesh` is only the coordination of a shared project
+ * ({@link CLAUDIO_MCP_MESH_TOOL_NAMES}), what an orchestration worker or a flow run is given
+ * (docs/mesh-coordination.md#workers-and-flow-runs). Unset, it is `claudio`.
  */
 export const CLAUDIO_MCP_TOOLSETS_ENV = 'CLAUDIO_MCP_TOOLSETS';
-export const CLAUDIO_MCP_TOOLSET_NAMES = ['claudio'] as const;
+export const CLAUDIO_MCP_TOOLSET_NAMES = ['claudio', 'mesh'] as const;
 export type ClaudioMcpToolset = (typeof CLAUDIO_MCP_TOOLSET_NAMES)[number];
 
 /**
@@ -142,6 +144,18 @@ export function toolsetsFrom(value: string | undefined): ClaudioMcpToolset[] {
     .filter((part): part is ClaudioMcpToolset => (CLAUDIO_MCP_TOOLSET_NAMES as readonly string[]).includes(part));
   return [...new Set(named)];
 }
+
+/**
+ * The `mesh` toolset, in the catalogue's order: what an agent working beside others in a shared
+ * project needs to talk to them (the channel, its inbox, a message) and to see who is there and who
+ * works on what. Not `mesh_claim` nor `mesh_release`: Claudio takes and releases a worker's claims
+ * itself, so an agent can neither forget one nor hoard one. Every one of them acts only for the chat
+ * the server runs in (`CLAUDIO_CHAT_ID`), through routes its own token may already call.
+ */
+export const CLAUDIO_MCP_MESH_TOOL_NAMES = ['mesh_claims', 'mesh_inbox', 'mesh_channel', 'mesh_presence', 'mesh_send', 'mesh_post'] as const;
+
+/** The `mesh` toolset as the CLI names it, which is what `--allowedTools` takes */
+export const CLAUDIO_MCP_MESH_TOOLS: readonly string[] = CLAUDIO_MCP_MESH_TOOL_NAMES.map((name) => `mcp__${CLAUDIO_MCP_SERVER}__${name}`);
 
 /** Every write as the CLI names it, the owner's orchestration writes included: none is ever pre-allowed nor "always allowed" */
 export const CLAUDIO_MCP_WRITE_TOOLS: readonly string[] = [...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].map((name) => `mcp__${CLAUDIO_MCP_SERVER}__${name}`);

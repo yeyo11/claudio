@@ -1007,6 +1007,10 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     };
     const field = Object.keys(body).find((name) => !fields.includes(name));
     if (field !== undefined) return refuse(field, fields, '');
+    // The workers' coordination tools are on by default in a shared project: an agent may take them
+    // away, never give them where the person said no (docs/mesh-coordination.md#workers-and-flow-runs)
+    const given = route ? meshToolsGiven(route, body) : null;
+    if (given !== null) return refuseMeshTools(reply, given);
     // A schedule's target is what a chat or an orchestration is started from later, so it is held to
     // the fields the same agent could send to start one now: never a permission mode or a tool list
     const target: unknown = route && ROUTE_DOCS[route]?.workTarget ? (body as { target?: unknown }).target : undefined;
@@ -1027,6 +1031,8 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
         const bad = Object.keys(part).find((name) => !allowed.includes(name));
         if (bad !== undefined) return refuse(bad, allowed, where);
       }
+      const scheduled = ownsSpec ? null : meshToolsIn(spec, 'target.spec.');
+      if (scheduled !== null) return refuseMeshTools(reply, scheduled);
     }
   });
 
@@ -1058,6 +1064,36 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
   });
 
   return { backoff, backoffKey: (req) => backoffKey(req, runtimeHosts) };
+}
+
+/**
+ * Where a graph a chat's token sends gives its workers the coordination tools (`meshTools: true`, on
+ * the graph or on a task), or null. They are on by default in a shared project, so `false` only takes
+ * them away and is the agent's to send; `true` could undo the person's no, and is the person's.
+ */
+function meshToolsIn(spec: unknown, where: string): string | null {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return null;
+  const { meshTools, tasks } = spec as { meshTools?: unknown; tasks?: unknown };
+  if (meshTools === true) return `${where}meshTools`;
+  if (!Array.isArray(tasks)) return null;
+  const index = tasks.findIndex((task: unknown) => task !== null && typeof task === 'object' && (task as { meshTools?: unknown }).meshTools === true);
+  return index === -1 ? null : `${where}tasks[${index}].meshTools`;
+}
+
+/** The graph a route's body launches, for `meshToolsIn`: a launch's body, a relaunch's tasks */
+function meshToolsGiven(route: string, body: object): string | null {
+  if (route === 'POST /orchestrations') return meshToolsIn(body, '');
+  if (route === 'POST /orchestrations/:id/relaunch') return meshToolsIn({ tasks: (body as { tasks?: unknown }).tasks }, '');
+  return null;
+}
+
+function refuseMeshTools(reply: FastifyReply, field: string): FastifyReply {
+  void reply.status(403).send({
+    error: `a chat's token cannot set \`${field}\` to true: giving the workers the coordination tools where the person said no is the person's. An agent may send \`false\`, or leave it out for the default`,
+    code: 'chat-forbidden-field',
+    field,
+  });
+  return reply;
 }
 
 /**

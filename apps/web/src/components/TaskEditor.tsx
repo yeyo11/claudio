@@ -2,8 +2,8 @@ import type { OrchestrationEngine, OrchestrationTaskSpec } from '@claudio/shared
 import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-import { limitsOf } from '../lib/orchestration-v2';
-import { NumberInput } from '@claudio/ui/components/controls';
+import { limitsOf, meshToolsOfTask } from '../lib/orchestration-v2';
+import { NumberInput, Switch } from '@claudio/ui/components/controls';
 import { Field } from '@claudio/ui/components/ui';
 import { EffortField } from './EffortPicker';
 import { ModelCombobox } from './ui';
@@ -22,7 +22,13 @@ export function TaskEditor({
   engine,
   orchestrationModel,
   pinnable = false,
+  meshDefault,
 }: {
+  /**
+   * The graph's choice of coordination tools, when they apply: a graph-engine task of a shared
+   * project. Absent, the task has no switch for them
+   */
+  meshDefault?: boolean;
   engine?: OrchestrationEngine;
   /** The graph engine with a worktree per task: the only graph whose tasks can be pinned to a device */
   pinnable?: boolean;
@@ -96,6 +102,11 @@ export function TaskEditor({
           />
         </Field>
       </div>
+      {meshDefault !== undefined && (
+        <Switch checked={task.meshTools ?? meshDefault} onChange={(on) => onChange({ meshTools: meshToolsOfTask(on, meshDefault) })}>
+          {t('taskEditor.meshTools')}
+        </Switch>
+      )}
       {(pinnable || task.device) && <RunOnField value={task.device} onChange={(device) => onChange({ device })} taskLabel={task.id || t('taskEditor.noId')} />}
       <div className="task-editor-foot">
         <div className="chips" role="group" aria-label={t('config:orchestration.dependsOn')}>

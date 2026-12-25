@@ -596,7 +596,7 @@
   "orchestration-board [TaskDecisions, attemptLabel, blockedBy, canResume, costSplit, decisionsOn, waitShownOnGraph, waitingSummary, workflowEnded, workflowWait]",
   "orchestration-steps [GraphShape, OrchestrationStep, followedStep, graphShape, layerTasks, liveTask, orchestrationProgress, orchestrationSteps, reviewProgress, stageState, stepLabel, taskStage, workflowPhaseSteps]",
   "orchestration-timings [PHASE_CELLS, WAIT_TONE, phaseCellCounts, phaseCells, phaseTone, timingsPhaseKey]",
-  "orchestration-v2 [EMPTY_REVIEW, EMPTY_VERIFICATION, InstallMode, ReviewDraft, VerificationDraft, canRelaunch, canRerun, checksShown, cleanTask, commandsText, dependantsOf, draftOfReview, draftOfVerification, isErrorLine, limitsOf, orchestrationFix, parseCommands, pullRequestHeld, rerunBlockedByPullRequest, reviewHolds, reviewOf, specOfOrchestration, specOfTask, verificationOf]",
+  "orchestration-v2 [EMPTY_REVIEW, EMPTY_VERIFICATION, InstallMode, ReviewDraft, VerificationDraft, canRelaunch, canRerun, checksShown, cleanTask, commandsText, dependantsOf, draftOfReview, draftOfVerification, isErrorLine, limitsOf, meshToolsOfGraph, meshToolsOfTask, orchestrationFix, parseCommands, pullRequestHeld, rerunBlockedByPullRequest, reviewHolds, reviewOf, specOfOrchestration, specOfTask, verificationOf]",
   "orchestrations [Orchestrations]",
   "other [paintOther]",
   "page-cache [onBackForwardCache]",

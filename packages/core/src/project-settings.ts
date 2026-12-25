@@ -294,6 +294,12 @@ function parseFlow(value: unknown): ProjectFlowSettings {
     }
     if (Object.keys(guards).length > 0) flow.guards = guards;
   }
+  // The coordination tools of a shared project for the runs; absent stays absent and reads as on
+  const { meshTools } = value;
+  if (meshTools !== undefined && meshTools !== null) {
+    if (typeof meshTools !== 'boolean') throw new Error('flow.meshTools must be true or false');
+    flow.meshTools = meshTools;
+  }
   return flow;
 }
 

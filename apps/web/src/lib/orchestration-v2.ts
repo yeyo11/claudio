@@ -4,6 +4,19 @@ import type { Effort, Orchestration, OrchestrationPullRequest, OrchestrationTask
 // live in @claudio/shared so a schedule filled here starts what a relaunch there would.
 export { canRelaunch, canRerun, cleanTask, limitsOf, rerunBlockedByPullRequest, specOfOrchestration, specOfTask } from '@claudio/shared';
 
+/**
+ * The workers' coordination tools of a shared project are on unless the graph says no
+ * (docs/mesh-coordination.md#workers-and-flow-runs), so the form sends only a no.
+ */
+export function meshToolsOfGraph(on: boolean): { meshTools?: false } {
+  return on ? {} : { meshTools: false };
+}
+
+/** A task's own choice, kept only where it differs from the graph's: absent follows the graph */
+export function meshToolsOfTask(on: boolean, graph: boolean): boolean | undefined {
+  return on === graph ? undefined : on;
+}
+
 /** The tasks that start over with `taskId`: itself and everything that depends on it, directly or not. */
 export function dependantsOf(tasks: OrchestrationTaskState[], taskId: string): string[] {
   const affected = new Set([taskId]);
