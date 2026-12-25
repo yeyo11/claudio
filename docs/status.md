@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - status
     - project-state
@@ -301,6 +301,7 @@ alone; usage counts are opt-in ([telemetry.md](telemetry.md),
 | [`plans/ci-flaky-tests-2026-11-09.md`](plans/ci-flaky-tests-2026-11-09.md) | Landed with #105: the CI's flaky tests fixed at their causes, two real orchestrator races among them |
 | [`plans/agent-messages.md`](plans/agent-messages.md) | Landed (#106), with the follow-ups #108, #110, #111, #113, #114 and #116: messages between agents, a composer for subagents and Claudio's own messages as notes. See [Outcome](plans/agent-messages.md#outcome) |
 | [`plans/claudio-site.md`](plans/claudio-site.md) | Built (2026-12-24), not deployed: the public website in `apps/site`, every page in English and Spanish, with a recording of the real app per feature, the API reference generated from the OpenAPI export, the changelog read from `CHANGELOG.md` and install commands checked against the repository. Two of its tests fail on the merge, and the Cloudflare Pages project and its DNS record wait for the owner. See [site.md](site.md) and the plan's [Outcome](plans/claudio-site.md#outcome) |
+| [`plans/my-devices-channel.md`](plans/my-devices-channel.md) | Proposed (2026-12-25), waiting on the owner's open questions: a private space between one person's own devices, keyed by repository and carried only on the device ALPN, so their agents coordinate without the project channel every member reads |
 
 A plan is the source of truth for the orchestration that executes it: where a task prompt and the
 plan disagree, the plan wins.
