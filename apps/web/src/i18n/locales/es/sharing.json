@@ -53,7 +53,8 @@
     "noPersonTitle": "Crea primero tu persona",
     "noPersonBody": "Un proyecto se comparte de persona a persona. Crea la tuya, o vincula este dispositivo, en tu página Tú.",
     "goToMe": "Ir a Tú",
-    "invitedExpired": "Invitación como {{role}} · ha caducado"
+    "invitedExpired": "Invitación como {{role}} · ha caducado",
+    "ownDevices": "Unir mis otros dispositivos"
   },
   "rule": {
     "title": "Aprobación de decisiones",
@@ -123,7 +124,17 @@
     "copy": "Copiar",
     "share": "Compartir…",
     "shareTitle": "Invitación a {{project}}",
-    "done": "Cerrar"
+    "done": "Cerrar",
+    "own": {
+      "title": "Unir tus otros dispositivos a {{name}}",
+      "readyTitle": "Invitación para tus dispositivos",
+      "body": "Tus otros dispositivos entran como propietario, con tu tablero y tu rol: no se añade a nadie. Abre la invitación en cada dispositivo con su propio clon del repositorio.",
+      "create": "Crear la invitación",
+      "onlyFor_one": "Solo sirve a tus propios dispositivos. Caduca en {{n}} día.",
+      "onlyFor_other": "Solo sirve a tus propios dispositivos. Caduca en {{n}} días.",
+      "qrLabel": "La invitación para tus dispositivos como código QR",
+      "qrHint": "Léela con la cámara de tu otro dispositivo y pega el texto en Proyectos → Unirse a un proyecto compartido."
+    }
   },
   "join": {
     "entry": "Unirse a un proyecto compartido",
@@ -170,7 +181,8 @@
       "no-checkout": "Ningún proyecto de aquí es una copia de su repositorio ({{remote}}). Añade primero tu clon en Proyectos y vuelve a abrir la invitación.",
       "not-enrolled": "Crea primero tu persona en Tú."
     },
-    "fromExpired": "De {{owner}} · entrarías como {{role}}"
+    "fromExpired": "De {{owner}} · entrarías como {{role}}",
+    "ownDevices": "Es tu propio proyecto: no se envía nada de esta copia. Sus tareas se emparejan con las que ya están en el tablero compartido según llegan; el resto se comparte cuando lo cambies."
   },
   "palette": {
     "join": "Unirse a {{name}}",

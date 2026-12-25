@@ -53,7 +53,8 @@
     "noPersonTitle": "Create your person first",
     "noPersonBody": "A project is shared from person to person. Create yours, or link this device, on your Tú page.",
     "goToMe": "Go to Tú",
-    "invitedExpired": "Invited as {{role}} · expired"
+    "invitedExpired": "Invited as {{role}} · expired",
+    "ownDevices": "Join my other devices"
   },
   "rule": {
     "title": "Decision approval",
@@ -123,7 +124,17 @@
     "copy": "Copy",
     "share": "Share…",
     "shareTitle": "Invite to {{project}}",
-    "done": "Close"
+    "done": "Close",
+    "own": {
+      "title": "Join your other devices to {{name}}",
+      "readyTitle": "Invite for your devices",
+      "body": "Your other devices join as the owner, with your board and your role: nobody is added. Open the invite on each device with its own clone of the repository.",
+      "create": "Create the invite",
+      "onlyFor_one": "Only your own devices can use it. It expires in {{n}} day.",
+      "onlyFor_other": "Only your own devices can use it. It expires in {{n}} days.",
+      "qrLabel": "The invite for your devices as a QR code",
+      "qrHint": "Read it with your other device's camera and paste the text in Projects → Join a shared project."
+    }
   },
   "join": {
     "entry": "Join a shared project",
@@ -170,7 +181,8 @@
       "no-checkout": "No project here is a copy of its repository ({{remote}}). Add your clone in Projects first, then open the invite again.",
       "not-enrolled": "Create your person on Tú first."
     },
-    "fromExpired": "From {{owner}} · you would join as {{role}}"
+    "fromExpired": "From {{owner}} · you would join as {{role}}",
+    "ownDevices": "It is your own project: nothing of this copy is sent. Its items take the ones already on the shared board as they arrive; the rest is shared when you change it."
   },
   "palette": {
     "join": "Join {{name}}",

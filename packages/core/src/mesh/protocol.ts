@@ -553,7 +553,8 @@ export interface MeshProjectTicket {
   ownerName: string;
   invitee: string;
   inviteeName: string;
-  role: MeshProjectGivenRole;
+  /** `owner` for the owner's own ticket, for the owner's other devices */
+  role: MeshProjectRole;
   /** The owner's remote, without the user info of a URL */
   remote: string | null;
   issuedMs: number;
@@ -620,7 +621,10 @@ export interface MeshMethods {
   'project.list': { params: Record<string, never>; result: { projects: MeshProjectSummary[] } };
   /** Needs the person key: the owner signs the membership chain */
   'project.create': { params: { name: string; remote?: string }; result: MeshProjectSummary };
-  /** The owner adds the person to the chain and signs a ticket for them only */
+  /**
+   * The owner adds the person to the chain and signs a ticket for them only. The owner's own person,
+   * with no role: a ticket for the owner's other devices, which adds nothing to the chain
+   */
   'project.invite': {
     params: { project: string; person: string; name: string; role?: MeshProjectGivenRole; ttlMs?: number };
     result: { ticket: string; expiresMs: number; entry: string | null };
@@ -1133,7 +1137,7 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
     ownerName: isString,
     invitee: isString,
     inviteeName: isString,
-    role: oneOf<MeshProjectGivenRole>('member', 'viewer'),
+    role: oneOf<MeshProjectRole>('owner', 'member', 'viewer'),
     remote: nullable(isString),
     issuedMs: isNumber,
     expiresMs: isNumber,

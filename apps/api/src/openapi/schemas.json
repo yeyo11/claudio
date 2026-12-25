@@ -23595,11 +23595,11 @@
       },
       "name": {
         "type": "string",
-        "description": "How they are shown to the members"
+        "description": "How they are shown to the members; required unless `person` is the owner's own"
       },
       "role": {
         "$ref": "#/components/schemas/SharedProjectGivenRole",
-        "description": "`member` by default"
+        "description": "`member` by default; refused with the owner's own person id"
       },
       "ttlMs": {
         "type": "number",
@@ -23607,10 +23607,9 @@
       }
     },
     "required": [
-      "person",
-      "name"
+      "person"
     ],
-    "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them"
+    "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them. With the owner's own person id, the ticket is for the owner's other devices, which join as the owner: no name or role is asked, and nobody is added"
   },
   "SharedProjectGivenRole": {
     "type": "string",
@@ -23633,7 +23632,7 @@
         "type": "string"
       },
       "role": {
-        "$ref": "#/components/schemas/SharedProjectGivenRole"
+        "$ref": "#/components/schemas/SharedProjectRole"
       },
       "expiresAt": {
         "type": "string"
@@ -23646,7 +23645,7 @@
       "role",
       "expiresAt"
     ],
-    "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in"
+    "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in. `owner` when it is the owner's own, for their other devices"
   },
   "UpdateSharedProjectMemberRequest": {
     "type": "object",
@@ -23709,7 +23708,8 @@
         "type": "string"
       },
       "role": {
-        "$ref": "#/components/schemas/SharedProjectGivenRole"
+        "$ref": "#/components/schemas/SharedProjectRole",
+        "description": "`owner` for the owner's own ticket, which the owner's other devices join with"
       },
       "remote": {
         "type": [

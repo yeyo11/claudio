@@ -567,9 +567,14 @@ export class SharedProjects {
     this.linking.add(projectId);
     try {
       await this.link(projectId, summary.project);
-      await this.queue(projectId, async () => {
-        sent = await this.sendAll(projectId);
-      });
+      // The owner's other device: the owner's board went out from the device that shared it, and this
+      // replica holds none of it yet, so sending this board would double every item the two share. Its
+      // rows take the shared items as they arrive instead (`adopt`)
+      if (read.role !== 'owner') {
+        await this.queue(projectId, async () => {
+          sent = await this.sendAll(projectId);
+        });
+      }
       await this.readNow(projectId);
     } finally {
       this.linking.delete(projectId);
@@ -606,22 +611,29 @@ export class SharedProjects {
     return { projectId, shared: null };
   }
 
-  /** The owner adds a person and gets the ticket to hand them */
+  /**
+   * The owner adds a person and gets the ticket to hand them. Named with their own person id, the
+   * owner gets a ticket for their other devices instead: it asks no name or role, adds no member, and
+   * is no pending invite, since only a device of the owner's person redeems it.
+   */
   async invite(projectId: string, raw: unknown): Promise<SharedProjectInvite> {
     const link = this.mustLink(projectId);
     const request = obj(raw) as Partial<Record<keyof InviteToSharedProjectRequest, unknown>>;
     for (const key of Object.keys(request)) if (!['person', 'name', 'role', 'ttlMs'].includes(key)) bad(`unknown field '${key}'`);
     const person = personId(request.person, 'person');
-    const name = oneLine(request.name, 'name', MAX_NAME);
-    const role = request.role === undefined ? 'member' : givenRole(request.role);
+    const own = person === this.me();
+    if (own && request.role !== undefined) bad("role is not asked for your own devices: they join as the owner");
+    const name = own ? ((await this.knownOf(projectId)).members.members.find((m) => m.role === 'owner')?.name ?? '').slice(0, MAX_NAME) || 'Owner' : oneLine(request.name, 'name', MAX_NAME);
+    const role = own ? undefined : request.role === undefined ? 'member' : givenRole(request.role);
     const ttl = request.ttlMs;
     if (ttl !== undefined && (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 60_000 || ttl > 30 * DAY_MS)) {
       bad(`ttlMs must be a whole number of milliseconds from 60000 to ${String(30 * DAY_MS)}`);
     }
     const answer = await this.opts.mesh
       .projectService()
-      .project('project.invite', { project: link.meshProject, person, name, role, ...(typeof ttl === 'number' ? { ttlMs: ttl } : {}) });
+      .project('project.invite', { project: link.meshProject, person, name, ...(role ? { role } : {}), ...(typeof ttl === 'number' ? { ttlMs: ttl } : {}) });
     const expiresAt = isoTime(answer.expiresMs);
+    if (!role) return { ticket: answer.ticket, person, name, role: 'owner', expiresAt };
     // The owner's record of it: the ticket itself is the invitee's, and is not kept. Invited again,
     // the person keeps one row with the latest dates; a revoked one starts afresh
     this.sql
@@ -984,8 +996,9 @@ export class SharedProjects {
         r.item_id,
       ]),
     );
+    this.adopt(projectId, link, state.items, byMesh);
     // Epics first, so the items they group find them
-    const ordered = [...state.items.filter((i) => i.fields.type === 'epic'), ...state.items.filter((i) => i.fields.type !== 'epic')];
+    const ordered =[...state.items.filter((i) => i.fields.type === 'epic'), ...state.items.filter((i) => i.fields.type !== 'epic')];
     const writers = new Map<string, ItemWriters>();
     for (const item of ordered) {
       const local = byMesh.get(item.id);
@@ -1116,10 +1129,51 @@ export class SharedProjects {
   }
 
   /** Every shared milestone into the local milestones, created once and kept equal */
+  /**
+   * The rows this device had before it joined that no shared item names yet (an owner's other device
+   * sends none of them, `join`): each is taken by the first shared item new here with the same type,
+   * title and description, one for one, with the comments of the same text, rather than written again
+   * beside it. Rows made after joining are never taken: they are sent as items of their own.
+   */
+  private adopt(projectId: string, link: SharedLink, shared: readonly MeshProjectItem[], byMesh: Map<string, string>): void {
+    const mapped = new Set(byMesh.values());
+    const held = this.opts.items.list({ projectId }).filter((i) => !mapped.has(i.id) && i.createdAt < link.since);
+    if (!held.length) return;
+    const key = (type: unknown, title: unknown, description: unknown): string => JSON.stringify([type, title, description ?? '']);
+    for (const item of shared) {
+      if (byMesh.has(item.id)) continue;
+      const at = held.findIndex((h) => key(h.type, h.title, h.description) === key(item.fields.type ?? 'task', item.fields.title, item.fields.description));
+      const row = held[at];
+      if (!row) continue;
+      held.splice(at, 1);
+      this.mapItem(link.meshProject, item.id, row.id);
+      byMesh.set(item.id, row.id);
+      const local = this.opts.items.comments(row.id);
+      for (const comment of item.comments) {
+        const same = local.findIndex((c) => c.body === comment.text);
+        const taken = local[same];
+        if (!taken) continue;
+        local.splice(same, 1);
+        this.sql.prepare('INSERT OR IGNORE INTO shared_comments (mesh_project, op, comment_id) VALUES (?, ?, ?)').run(link.meshProject, comment.op, taken.id);
+      }
+    }
+  }
+
   private applyMilestones(projectId: string, meshProject: string, milestones: readonly MeshProjectMilestone[]): void {
+    // As `adopt` takes items: a milestone this device had before joining, by its name
+    const since = this.links[projectId]?.since ?? '';
+    const held = this.opts.items.milestones(projectId).filter((m) => !this.meshMilestoneOf(meshProject, m.id) && m.createdAt < since);
     this.applying += 1;
     try {
       for (const m of milestones) {
+        if (!this.localMilestoneOf(meshProject, m.id)) {
+          const at = held.findIndex((h) => h.name === milestoneSnapshot(m).name);
+          const row = held[at];
+          if (row) {
+            held.splice(at, 1);
+            this.mapMilestone(meshProject, m.id, row.id);
+          }
+        }
         const snap = milestoneSnapshot(m);
         let local = this.localMilestoneOf(meshProject, m.id);
         if (local) {

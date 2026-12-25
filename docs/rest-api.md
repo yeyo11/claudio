@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-24T00:20:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - rest-api
     - api
@@ -218,11 +218,11 @@ core's own a plain `code`.
 | --- | --- | --- |
 | GET | `/shared-projects` | The projects shared from or joined on this device: project, mesh id, name, owner, `role`, `remote`, `hash`, item count and members |
 | POST | `/shared-projects/inspect` | `{ ticket }`: what an invite holds, without joining: the shared project, the invitee and role, the remote, expiry, `forMe`, `joinedAs` and the local `checkouts` of its repository |
-| POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too; `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
+| POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too (none with the owner's own ticket); `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
 | GET | `/projects/:id/sharing` | `{ projectId, shared }`: null for a project that is not shared |
 | POST | `/projects/:id/sharing` | `{ remote? }`: shares the project through a git remote of its repository and sends its items as the first ops; `201` with the shared project. `409 no-remote`, `already-shared`, `mesh-no-person-key` |
 | DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. `409 owner` for the owner |
-| POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only |
+| POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only. `person` the owner's own, with no `name` or `role`: a ticket for the owner's other devices (`role: owner`), which adds nobody |
 | GET | `/projects/:id/sharing/invites` | The owner's invites issued on this device that nobody redeemed and that have not expired, one per person, soonest to expire first |
 | DELETE | `/projects/:id/sharing/invites/:person` | The owner revokes a pending invite: the invitee is removed from the membership chain, since a signed ticket cannot be voided; `409 invite-redeemed` once they joined |
 | PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |

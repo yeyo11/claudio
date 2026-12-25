@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-22T12:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -172,7 +172,8 @@ recovery file, and a shared project's owner entries (`project.create`, `project.
 1. The method checks its request, then queues it as **pending** and emits `signing.pending {id,
    kind, summary, data, atMs, expiresMs}`: what would be signed in English words and as data (by
    kind: `enrol`, `revoke`, `rename`, `recovery-export`, `project-create`, `project-invite`,
-   `project-owner`). `signing.list` lists what waits. The method's call does not answer yet.
+   `project-owner`; a `project-invite` for the owner's own person reads "Let your other devices join
+   …, as its owner", with `role: owner`). `signing.list` lists what waits. The method's call does not answer yet.
 2. The core confirms with `signing.confirm {id, decision: approve, proof, wrapKey}`, or refuses
    with `decision: deny`. Only then is the key opened, used for that one request and dropped
    (zeroized); the method then answers as before. `signing.resolved {id, kind, outcome}` says

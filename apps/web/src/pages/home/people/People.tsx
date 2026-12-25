@@ -1,6 +1,6 @@
 import type { Project, SharedProject, SharedProjectGivenRole, SharedProjectMember, SharedProjectPendingInvite } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Link2, Lock, LogOut, UserPlus } from 'lucide-react';
+import { ChevronDown, Laptop, Link2, Lock, LogOut, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -131,6 +131,7 @@ function SharedPeople({ project, shared, holdsKey }: { project: Project; shared:
   const members = listedMembers(shared.members);
   const invites = useSharingInvites(project.id, owner);
   const [inviting, setInviting] = useState(false);
+  const [ownDevices, setOwnDevices] = useState(false);
   return (
     <div className="people-page" data-testid="people-shared">
       <section className="people-section" aria-labelledby="people-title">
@@ -151,7 +152,7 @@ function SharedPeople({ project, shared, holdsKey }: { project: Project; shared:
         <RoleNote shared={shared} />
         <ul className="card people-list" aria-label={t('people.listLabel')}>
           {members.map((member) => (
-            <MemberRow key={member.person} project={project} shared={shared} member={member} canEdit={owner && holdsKey} />
+            <MemberRow key={member.person} project={project} shared={shared} member={member} canEdit={owner && holdsKey} holdsKey={holdsKey} onOwnDevices={() => setOwnDevices(true)} />
           ))}
           {owner && (invites.data?.invites ?? []).filter((i) => !members.some((m) => m.person === i.person && m.devices.length > 0)).map((invite) => (
             <InviteRow key={invite.person} project={project} invite={invite} canEdit={holdsKey} />
@@ -171,6 +172,7 @@ function SharedPeople({ project, shared, holdsKey }: { project: Project; shared:
       </section>
       <ApprovalRuleCard project={project} shared={shared} holdsKey={holdsKey} />
       {inviting && <InviteDialog project={project} onClose={() => setInviting(false)} />}
+      {ownDevices && <InviteDialog project={project} ownPerson={shared.owner} onClose={() => setOwnDevices(false)} />}
     </div>
   );
 }
@@ -183,7 +185,7 @@ function RoleNote({ shared }: { shared: SharedProject }) {
   return null;
 }
 
-function MemberRow({ project, shared, member, canEdit }: { project: Project; shared: SharedProject; member: SharedProjectMember; canEdit: boolean }) {
+function MemberRow({ project, shared, member, canEdit, holdsKey, onOwnDevices }: { project: Project; shared: SharedProject; member: SharedProjectMember; canEdit: boolean; holdsKey: boolean; onOwnDevices: () => void }) {
   const { t } = useTranslation('sharing');
   const devices = t('people.devices', { count: member.devices.length, n: formatNumber(member.devices.length) });
   const facts = `${t('people.since', { date: formatDate(member.addedAt) })} · ${devices}`;
@@ -197,6 +199,15 @@ function MemberRow({ project, shared, member, canEdit }: { project: Project; sha
         </span>
         <span className="small muted people-facts">{facts}</span>
       </span>
+      {/* The owner's other devices join with a ticket of the owner's own; a member's reuse the member's */}
+      {member.me && member.role === 'owner' && (
+        <Tooltip content={holdsKey ? undefined : t('people.needsKey')}>
+          <button type="button" className="btn btn-small btn-quiet" aria-disabled={!holdsKey || undefined} onClick={() => holdsKey && onOwnDevices()} data-testid="people-own-devices">
+            <Laptop {...ICON_SM} />
+            {t('people.ownDevices')}
+          </button>
+        </Tooltip>
+      )}
       {member.role === 'owner' || !canEdit || member.me ? (
         <span className="small people-role">{roleWord(member.role, t)}</span>
       ) : (

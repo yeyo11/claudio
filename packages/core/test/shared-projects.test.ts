@@ -275,7 +275,8 @@ class FakeDaemon {
         if (!ticket) throw new MeshError('bad-ticket', 'not an invite');
         const p = this.projects.get(ticket.project);
         if (!p) throw new Error('the test seeds the project a ticket joins');
-        p.members.push({ person: ME, name: 'Jose', role: ticket.role, addedMs: 2, removedMs: null, devices: [] });
+        // The owner's own ticket adds no member: the owner is in from the start
+        if (!p.members.some((m) => m.person === ME)) p.members.push({ person: ME, name: 'Jose', role: ticket.role, addedMs: 2, removedMs: null, devices: [] });
         p.remote = (params.remote as string | undefined) ?? ticket.remote;
         return answer(this.summary(p));
       }
@@ -352,6 +353,11 @@ class FakeDaemon {
         const p = this.must(String(params.project));
         if (p.owner !== ME) throw new MeshError('not-owner', 'only the owner invites');
         const person = String(params.person);
+        // The owner's own person: a ticket for the owner's other devices, no entry, and no other role
+        if (person === p.owner) {
+          if (params.role !== undefined) throw new MeshError('bad-params', "role: the owner's own devices join as the owner");
+          return answer({ ticket: `ticket-secret-${this.nextId()}`, expiresMs: Date.now() + Number(params.ttlMs ?? 7 * 86_400_000), entry: null });
+        }
         const role = params.role === 'viewer' ? 'viewer' : 'member';
         const member = p.members.find((m) => m.person === person);
         if (member) member.role = role;
@@ -707,6 +713,87 @@ test('joining maps the shared project onto the checkout of the same repository, 
   await settle();
   assert.equal(daemon.appends.length, sent);
   await assert.rejects(shared.leave('mine'), sharedRefusal('not-shared'));
+});
+
+test("the owner's own person gets a ticket for their other devices: no name or role asked, no invite row, no membership change", async () => {
+  const { db, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const project = daemon.projects.get(shared.meshProjectOf('p1') ?? '');
+  assert.ok(project);
+  const head = project.head;
+  await assert.rejects(shared.invite('p1', { person: ME, role: 'member' }), sharedRefusal('bad-request'), 'the owner\'s devices join as the owner');
+  const invite = await shared.invite('p1', { person: ME.toUpperCase() });
+  assert.match(invite.ticket, /^ticket-secret-/);
+  assert.deepEqual([invite.person, invite.name, invite.role], [ME, 'Jose', 'owner']);
+  assert.equal(project.head, head, 'the membership chain is untouched');
+  assert.deepEqual(project.members.map((m) => [m.person, m.role]), [[ME, 'owner']]);
+  assert.equal(db.connection.prepare('SELECT * FROM mesh_invites').all().length, 0, 'no pending invite to list or take back');
+  assert.deepEqual((await shared.invites('p1')).invites, []);
+  // A member's invite still needs a name
+  await assert.rejects(shared.invite('p1', { person: ANA }), sharedRefusal('bad-request'));
+});
+
+test("the owner's other device joins with the owner's ticket and takes its own items as the shared ones arrive, instead of doubling the board", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  const FIRST_DEVICE = 'f'.repeat(64);
+  const first = { person: ME, device: FIRST_DEVICE, chat: null };
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  // This device's board: the same items as the first device's, and one of its own
+  const ship = items.create('mine', { title: 'Ship it', description: 'Before Friday', status: 'todo' });
+  const docs = items.create('mine', { title: 'Write the docs', status: 'backlog' });
+  items.comment(docs.id, { body: 'Start with the API' });
+  const own = items.create('mine', { title: 'Only on this device', status: 'todo' });
+  // The owner's project, as this device's daemon holds it right after joining: the chain, no op yet
+  const meshProject = daemon.nextId();
+  daemon.projects.set(meshProject, {
+    id: meshProject,
+    name: 'Board',
+    owner: ME,
+    remote: 'https://github.com/acme/board.git',
+    members: [{ person: ME, name: 'Jose', role: 'owner', addedMs: 1, removedMs: null, devices: [{ device: FIRST_DEVICE, name: 'A', seq: 3 }] }],
+    head: meshProject,
+    items: [],
+    seq: 0,
+  });
+  const ticket = 'claudio-invite:1:own';
+  daemon.tickets.set(ticket, { project: meshProject, name: 'Board', owner: ME, ownerName: 'Jose', invitee: ME, inviteeName: 'Jose', role: 'owner', remote: 'https://github.com/acme/board.git', issuedMs: 1, expiresMs: Date.now() + 60_000, expired: false, forMe: true, joined: false });
+
+  const read = await shared.inspect({ ticket });
+  assert.equal(read.role, 'owner');
+  const joined = await shared.join({ ticket });
+  await settle();
+  assert.equal(joined.shared.role, 'owner');
+  assert.equal(joined.itemsShared, 0, "the owner's board is shared already, from the device that shared it");
+  assert.deepEqual(opTypes(daemon), [], 'nothing of this board is sent when it joins');
+  assert.deepEqual(daemon.projects.get(meshProject)?.members.map((m) => m.person), [ME], 'no second membership');
+
+  // The first device's ops arrive: the same items are taken by this device's rows, not written twice
+  const shipped = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Ship it', description: 'Before Friday', status: 'in_progress' } }, first);
+  const written = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Write the docs', description: '', status: 'backlog' } }, first);
+  assert.ok(shipped && written);
+  daemon.remote(meshProject, { type: 'item.comment', item: written, text: 'Start with the API' }, first);
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'From the first device', status: 'todo' } }, first);
+  await settle();
+  const board = items.list({ projectId: 'mine' });
+  assert.deepEqual(board.map((i) => i.title).sort(), ['From the first device', 'Only on this device', 'Ship it', 'Write the docs']);
+  assert.equal(items.find(ship.id)?.sharedId, shipped, 'the row this device had is the shared item now');
+  assert.equal(items.find(ship.id)?.status, 'in_progress', 'with the shared values');
+  assert.equal(items.find(docs.id)?.sharedId, written);
+  assert.equal(items.comments(docs.id).length, 1, 'its comment is not doubled');
+  assert.equal(daemon.projects.get(meshProject)?.items.length, 3, 'the shared board holds each item once');
+  assert.deepEqual(opTypes(daemon), [], 'and this device sent nothing back');
+
+  // The item only this device had is shared once the person works on it
+  items.update(own.id, { title: 'Only on this device, now shared' });
+  await settle();
+  assert.deepEqual(opTypes(daemon), ['item.create']);
+  assert.equal(daemon.projects.get(meshProject)?.items.length, 4);
+  // An item made after joining is never taken by another: it is sent as its own
+  items.create('mine', { title: 'From the first device', status: 'todo' });
+  await settle();
+  assert.equal(daemon.projects.get(meshProject)?.items.length, 5);
 });
 
 test('the owner does not leave, and only the owner changes membership', async () => {

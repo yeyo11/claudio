@@ -162,7 +162,7 @@
   "Intake [AgentsSwitch, IntakeDraft, IntakePolicySection, MyIntakeDialog, MyIntakeFields, MyIntakeSection, SharedSection, draftOf, draftReady, intakeRequest, nameable, policyReady, policySentence]",
   "IntegrationsTab [IntegrationsTab]",
   "Intent [Intent]",
-  "InviteDialog [InviteDialog]",
+  "InviteDialog [InviteDialog, OwnDevicesForm, TicketView]",
   "Issues [IssueChips, Issues, SharedSyncMark, SyncMark, useSyncOwner]",
   "JoinPage [JoinPage]",
   "Journal [Journal]",

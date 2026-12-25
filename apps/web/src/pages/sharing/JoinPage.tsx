@@ -156,8 +156,10 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
   const [joined, setJoined] = useState<JoinSharedProjectResult | null>(null);
   // Once joined the ticket reads as used: behind the intake dialog that would look like a refusal
   const problem = joined ? null : ticketProblem(info);
-  // Joining shares every item the checkout's project holds (docs/mesh-shared-projects.md): listed first
-  const items = useWorkItemList(checkout || null, {}, problem === null && checkout !== '');
+  // Joining shares every item the checkout's project holds (docs/mesh-shared-projects.md): listed first.
+  // The owner's own ticket shares none: the owner's board is shared already, and this one's rows take it
+  const own = info.role === 'owner';
+  const items = useWorkItemList(checkout || null, {}, problem === null && checkout !== '' && !own);
   const mine = items.data ?? [];
   const join = useMutation({
     mutationFn: () => sharingApi.join({ ticket, ...(free.length > 1 ? { projectId: checkout } : {}) }),
@@ -206,16 +208,22 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
               )}
             </div>
             <dl className="join-figures">
-              <div className="join-figure">
-                <dt className="small muted">{t('join.figureMine', { count: mine.length })}</dt>
-                <dd className="join-figure-value">{formatNumber(mine.length)}</dd>
-              </div>
+              {!own && (
+                <div className="join-figure">
+                  <dt className="small muted">{t('join.figureMine', { count: mine.length })}</dt>
+                  <dd className="join-figure-value">{formatNumber(mine.length)}</dd>
+                </div>
+              )}
               <div className="join-figure">
                 <dt className="small muted">{t('join.figureDays', { count: days })}</dt>
                 <dd className="join-figure-value">{formatNumber(days)}</dd>
               </div>
             </dl>
-            {mine.length > 0 ? (
+            {own ? (
+              <p className="small muted" data-testid="join-own">
+                {t('join.ownDevices')}
+              </p>
+            ) : mine.length > 0 ? (
               <>
                 <div className="alert alert-warn join-shares" data-testid="join-shares">
                   <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="alert-icon" />

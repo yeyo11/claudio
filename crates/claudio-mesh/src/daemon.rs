@@ -1125,6 +1125,17 @@ impl Daemon {
                     json!({"name": name, "remote": p["remote"]}),
                 )
             }
+            // The owner's own person: a ticket for the owner's other devices, no one else's
+            "project.invite"
+                if self.id.lock().unwrap().list.as_ref().map(|l| l.person().to_string())
+                    == Some(text(&p["person"]).trim().to_ascii_lowercase()) =>
+            {
+                (
+                    "project-invite",
+                    format!("Let your other devices join \u{201c}{project_name}\u{201d}, as its owner"),
+                    json!({"project": project, "projectName": project_name, "person": p["person"], "role": "owner"}),
+                )
+            }
             "project.invite" => {
                 let name = text(&p["name"]);
                 let role = p["role"].as_str().unwrap_or("member").to_string();
@@ -3665,6 +3676,55 @@ mod tests {
         let (_, words, data) = t.d.project_signature("project.invite", &invite);
         assert!(words.contains("Invite Bob (person a1a1a1a1)"), "{words}");
         assert_eq!(data["person"], json!(ana));
+        // The owner's own person: a ticket for the owner's other devices, said as such
+        let mine = t.d.id.lock().unwrap().list.as_ref().unwrap().person().to_string();
+        let own = json!({"project": "p", "person": mine.to_ascii_uppercase(), "name": "Jose"});
+        let (kind, words, data) = t.d.project_signature("project.invite", &own);
+        assert_eq!(kind, "project-invite");
+        assert!(words.starts_with("Let your other devices join"), "{words}");
+        assert_eq!(data["role"], json!("owner"));
+    }
+
+    /// A device of the owner's that the person revoked joins nothing with the owner's own ticket:
+    /// `project.join` needs this device enrolled and in good standing before it reads the ticket.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_revoked_device_of_the_owner_does_not_join_with_the_owners_ticket() {
+        let t = signer("own-ticket-revoked", Duration::from_secs(5));
+        let device = pk_hex(&t.d.id.lock().unwrap().device_sk.clone().unwrap().public());
+        let sealed = t.d.id.lock().unwrap().sealed.clone().unwrap();
+        let person = sealed.open(&device, &t.wrap).unwrap();
+        // The owner's ticket for this same person, issued by another device of theirs
+        let first = SecretKey::generate();
+        let issuer = crate::project::Me {
+            device: pk_hex(&first.public()),
+            cert: DeviceCert::issue(&person, &first.public(), "First"),
+            device_sk: first,
+            person: pk_hex(&person.public()),
+            person_name: Some("Jose".into()),
+            holds_person_key: true,
+            person_sk: Some(person.clone()),
+            peers: Vec::new(),
+        };
+        let mut owners = crate::project::Projects::open(&t.dir.join("first"));
+        let (v, _) = owners.call("project.create", json!({"name": "Board"}), Ok(&issuer), now_ms()).unwrap();
+        let invite = json!({"project": v["project"], "person": issuer.person, "name": "Jose"});
+        let (inv, _) = owners.call("project.invite", invite, Ok(&issuer), now_ms()).unwrap();
+        let ticket = inv["ticket"].as_str().unwrap().to_string();
+        let read = t.d.call_as("project.ticket", json!({"ticket": ticket}), &CORE).await.unwrap();
+        assert_eq!(read["forMe"], json!(true), "the ticket is this device's person's");
+        // This device revoked by its person: it joins nothing, whatever the ticket says
+        let entry =
+            t.d.id
+                .lock()
+                .unwrap()
+                .list
+                .as_mut()
+                .unwrap()
+                .append(&person, Change::Revoke { device: device.clone(), reason: "lost".into() });
+        t.d.after_new_entries(vec![entry.unwrap()], None);
+        let err = t.d.call_as("project.join", json!({"ticket": ticket}), &CORE).await.unwrap_err();
+        assert_eq!(err.reason, Some("not-enrolled"));
+        assert!(t.d.with_projects(|ps| ps.ids()).is_empty());
     }
 
     /// Security review, finding 3: a device revoked between its admission and the registration of

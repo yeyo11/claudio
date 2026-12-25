@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MeshStatus, Project, SharedProject, SharedProjectApproval, SharedProjectMember, SharedProjectTicket } from '@claudio/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfirmProvider } from '@claudio/ui/components/Dialog';
@@ -14,6 +15,7 @@ import { invitePasted } from '../src/components/palette-invite';
 import i18n from '../src/i18n';
 import { meKeys } from '../src/lib/api/me';
 import { sharingKeys } from '../src/lib/api/sharing';
+import { OwnDevicesForm, TicketView } from '../src/pages/home/people/InviteDialog';
 import { ProjectPeople } from '../src/pages/home/people/People';
 import { approversOf, daysUntil, decodeRequest, encodeRequest, isPersonId, listedMembers, REQUEST_PREFIX, sharingErrorWords, sharingRefusal, ticketIn, ticketProblem } from '../src/pages/sharing/codes';
 import { requiredCap, ruleReady, ruleSavable, ruleSentence } from '../src/pages/home/people/ApprovalRule';
@@ -233,4 +235,30 @@ test('an invite past its date has no days left: 0, never "1 day" above "expired"
   assert.equal(daysUntil('2026-12-12T09:00:00Z', now), 0);
   assert.equal(daysUntil('2026-12-12T11:00:00Z', now), 1);
   assert.equal(daysUntil('2026-12-15T10:00:00Z', now), 3);
+});
+
+test("the owner's own row offers a ticket for their other devices; nobody else's row, and not without the key", async () => {
+  const html = await tab(status(), [shared()]);
+  const row = (person: string) => html.slice(html.indexOf(`data-person="${person}"`), html.indexOf('</li>', html.indexOf(`data-person="${person}"`)));
+  assert.match(row(ME), /data-testid="people-own-devices"/);
+  assert.equal(html.match(/data-testid="people-own-devices"/g)?.length, 1, 'on the owner\'s own row only');
+  const theirs = members.map((m) => ({ ...m, me: m.person === ANA }));
+  assert.ok(!(await tab(status(), [shared({ role: 'member', members: theirs })])).includes('people-own-devices'), 'a member reuses their own ticket');
+  const keyless = await tab(status({ identity: { ...status().identity!, holdsPersonKey: false } }), [shared()]);
+  assert.match(keyless, /aria-disabled="true"[^>]*data-testid="people-own-devices"/);
+});
+
+test("the owner's ticket asks for no person, name or role, and says it serves the owner's devices alone", async () => {
+  await i18n.changeLanguage('en');
+  const wrap = (node: ReactNode) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{node}</TooltipProvider></QueryClientProvider>);
+  const form = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
+  assert.match(form, /data-testid="invite-own"/);
+  assert.ok(!/invite-person|invite-request|invite-name|aria-label="Role"/.test(form), form);
+  const ticket = wrap(<TicketView project={project} invite={{ ticket: 'claudio-invite:1:00', person: ME, name: 'Yeyo', role: 'owner', expiresAt: new Date(Date.now() + 2 * 86_400_000).toISOString() }} />);
+  assert.match(ticket, /Only your own devices can use it/);
+  assert.ok(!ticket.includes('Only Yeyo'));
+  await i18n.changeLanguage('es');
+  const es = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
+  assert.match(es, /otros dispositivos entran como propietario/);
+  await i18n.changeLanguage('en');
 });
