@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - orchestration
     - planner
@@ -118,6 +118,17 @@ differs from the global settings; `integrity` cannot be switched. A worker's gua
 worktree. If a guard cannot run, the task fails before any CLI starts with
 `guard-unavailable (<problem>): could not start the worker: …`. A task that was blocked shows an
 "N blocked" chip that opens its chat at the first notice.
+
+## Coordination in a shared project
+
+In a shared project every worker of the graph engine gets the coordination tools of Claudio's MCP
+server (the `mesh` toolset: the channel, its inbox, messages to other agents, presence and claims),
+allowed ahead of time, and its first prompt says when to use them. `meshTools: false` on the graph,
+or on a task, keeps them from it; a task's `true` gives them back under a graph's `false`. The
+review gate, the integrator, the fixers, the synthesis and the workflow engine never get them, and a
+chat's token may send `false` only. The launch form shows the switch, and one per task, only for a
+graph of a shared project. The whole rule is in
+[mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs).
 
 ## The review gate
 

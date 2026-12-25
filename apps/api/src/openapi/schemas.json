@@ -4663,6 +4663,10 @@
         "$ref": "#/components/schemas/GuardOverride",
         "description": "The graph's guard override, from the spec it was launched with; absent inherits the global settings"
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "As launched ( {@link  OrchestrationSpec.meshTools } ); absent is the default, on in a shared project"
+      },
       "createdAt": {
         "type": "string"
       },
@@ -4956,6 +4960,10 @@
       "device": {
         "type": "string",
         "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
+      },
+      "meshTools": {
+        "type": "boolean",
+        "description": "This worker's coordination tools, over the graph's  {@link  OrchestrationSpec.meshTools } ; absent takes the graph's"
       },
       "status": {
         "$ref": "#/components/schemas/OrchestrationTaskStatus"
@@ -6854,6 +6862,10 @@
         "$ref": "#/components/schemas/GuardOverride",
         "description": "The graph's guard override, from the spec it was launched with; absent inherits the global settings"
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "As launched ( {@link  OrchestrationSpec.meshTools } ); absent is the default, on in a shared project"
+      },
       "createdAt": {
         "type": "string"
       },
@@ -7233,7 +7245,8 @@
       "effort": {},
       "limits": {},
       "workItemId": {},
-      "device": {}
+      "device": {},
+      "meshTools": {}
     },
     "required": [
       "status",
@@ -7252,7 +7265,8 @@
       "effort",
       "limits",
       "workItemId",
-      "device"
+      "device",
+      "meshTools"
     ],
     "description": "A task as a list shows it: its prompt and its result are left out, and the graph's own page has them."
   },
@@ -7456,6 +7470,10 @@
         "$ref": "#/components/schemas/OrchestrationPlacementMode",
         "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs): the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's channel, message each other and see presence and claims. Absent or `true` gives them to every worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`. A project that is not shared, the workflow engine and the graph's other runs (review, integrator, fixers, synthesis) never get them. A chat's token may send `false` only."
+      },
       "tasks": {
         "type": "array",
         "items": {
@@ -7507,6 +7525,10 @@
       "device": {
         "type": "string",
         "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
+      },
+      "meshTools": {
+        "type": "boolean",
+        "description": "This worker's coordination tools, over the graph's  {@link  OrchestrationSpec.meshTools } ; absent takes the graph's"
       }
     },
     "required": [
@@ -22185,6 +22207,10 @@
             "$ref": "#/components/schemas/OrchestrationPlacementMode",
             "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
           },
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs): the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's channel, message each other and see presence and claims. Absent or `true` gives them to every worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`. A project that is not shared, the workflow engine and the graph's other runs (review, integrator, fixers, synthesis) never get them. A chat's token may send `false` only."
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -30519,6 +30545,10 @@
           }
         },
         "description": "Per-stage guard overrides for this project's flow runs; a stage absent here inherits the global settings. A chat token may not weaken what is stored (403)."
+      },
+      "meshTools": {
+        "type": "boolean",
+        "description": "The coordination tools of a shared project for the flow's runs (the `mesh` toolset of Claudio's MCP server, docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` gives them to every run of a project that is shared; `false` to none. A project that is not shared never gets them."
       }
     },
     "required": [

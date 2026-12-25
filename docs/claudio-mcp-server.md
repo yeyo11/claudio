@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-21T20:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mcp
     - assistant
@@ -257,6 +257,20 @@ refuse, before any request, to message, hint, interrupt or stop the chat the ser
 (`CLAUDIO_CHAT_ID`). The write names are in `names.ts`
 (`isClaudioMcpWriteTool`) and are never in `--allowedTools`: the CLI asks the person before each call,
 and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)).
+
+## Toolsets
+
+`CLAUDIO_MCP_TOOLSETS` (comma separated) says what a server process offers (`toolsFor` in
+`packages/mcp/src/server.ts`); the config file names it only when it is not the default.
+
+| Toolset | Tools | Allowed ahead of time | Who gets it |
+|---|---|---|---|
+| `claudio` (the default) | every tool above | the reads | the assistant, and a chat the person switched the server on for |
+| `mesh` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence`, `mesh_send`, `mesh_post` | all six, its two writes included | an orchestration worker or a flow run of a shared project ([mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs)) |
+
+Both at once is every tool once, with the reads and `mesh_send` and `mesh_post` allowed. The `mesh`
+writes are allowed ahead of time because an unattended worker has nobody to confirm them, and they
+act only as the chat itself through routes its own token already reaches.
 
 ## Environment
 

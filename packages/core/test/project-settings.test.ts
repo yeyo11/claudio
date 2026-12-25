@@ -635,6 +635,16 @@ test('flow.plateau is observe, stop or off, and absent stays absent', () => {
   assert.throws(() => parse(true), /flow\.plateau/);
 });
 
+test('flow.meshTools is true or false, and absent stays absent (on in a shared project)', () => {
+  const base = defaultProjectSettings('AGN');
+  const flow = { enabled: true, columns: {}, maxBounces: 3 };
+  const parse = (meshTools: unknown) => parseProjectSettings({ ...base, flow: { ...flow, meshTools } }).flow?.meshTools;
+  assert.equal(parse(false), false);
+  assert.equal(parse(true), true);
+  assert.equal(parse(undefined), undefined);
+  assert.throws(() => parse('no'), /flow\.meshTools must be true or false/);
+});
+
 test("a document an older version wrote with Collaborators' sharing part still loads, and an update keeps that part on disk", async () => {
   const config = tempConfig();
   const store = new ProjectSettingsStore(config);

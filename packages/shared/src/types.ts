@@ -2415,6 +2415,12 @@ export interface ProjectFlowSettings {
    * settings. A chat token may not weaken what is stored (403).
    */
   guards?: Partial<Record<FlowStage, GuardOverride>>;
+  /**
+   * The coordination tools of a shared project for the flow's runs (the `mesh` toolset of Claudio's
+   * MCP server, docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` gives them to every
+   * run of a project that is shared; `false` to none. A project that is not shared never gets them.
+   */
+  meshTools?: boolean;
 }
 
 /** What the flow does about a plateau of verify rounds; see {@link ProjectFlowSettings.plateau}. */
@@ -4664,6 +4670,8 @@ export interface OrchestrationTaskSpec {
    * with the reason. Absent, placement chooses when it is on, and the task runs here when it is off.
    */
   device?: string;
+  /** This worker's coordination tools, over the graph's {@link OrchestrationSpec.meshTools}; absent takes the graph's */
+  meshTools?: boolean;
 }
 
 /**
@@ -4721,6 +4729,15 @@ export interface OrchestrationSpec {
    * setting (`GET /me/placement`). A pinned task goes to its device either way.
    */
   placement?: OrchestrationPlacementMode;
+  /**
+   * The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs):
+   * the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's
+   * channel, message each other and see presence and claims. Absent or `true` gives them to every
+   * worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`.
+   * A project that is not shared, the workflow engine and the graph's other runs (review, integrator,
+   * fixers, synthesis) never get them. A chat's token may send `false` only.
+   */
+  meshTools?: boolean;
   tasks: OrchestrationTaskSpec[];
 }
 
@@ -4843,6 +4860,8 @@ export interface Orchestration {
   permissionPrompts: 'host' | 'none';
   /** The graph's guard override, from the spec it was launched with; absent inherits the global settings */
   guards?: GuardOverride;
+  /** As launched ({@link OrchestrationSpec.meshTools}); absent is the default, on in a shared project */
+  meshTools?: boolean;
   createdAt: string;
   endedAt: string | null;
   tasks: OrchestrationTaskState[];

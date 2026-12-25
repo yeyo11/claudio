@@ -1636,6 +1636,8 @@
     "workflowHint": "Every task runs as a subagent of one Claude Code session, through a workflow script generated from these tasks: cheaper, and a resume replays what had finished from Claude Code's cache. All of them work in the project directory, with no worktrees: for tasks that read, analyse or review.",
     "synthesize": "Run a final agent that synthesizes all task results",
     "worktree": "Give each task its own git worktree and branch",
+    "meshTools": "Coordination tools for the workers",
+    "meshToolsHint": "Workers read the project's channel and write to each other",
     "askPermissions": "Ask me when a worker needs permission",
     "askPermissionsHint": "Prompts appear on the worker's run page for you to allow or deny. Without this a worker has nobody to ask, so anything not listed below is denied automatically.",
     "tools": "Tools workers may use",

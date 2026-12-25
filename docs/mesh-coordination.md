@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-21T20:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mesh
     - agents
@@ -383,6 +383,80 @@ Two more reads serve the chat screens (decisions 10.3, 10.4 and 10.7 of the mesh
   which carries it live. Whether it woke their agent is the recipient's to know and is shown as
   delivered (decision 10.4 B); the sender cannot see their inbox.
 
+## Workers and flow runs
+
+An orchestration worker and a flow run of a shared project get the coordination tools without anyone
+asking for them each time, so agents working in parallel can talk: they read and post in the
+project's channel, message each other and see presence and claims. A project that is not shared
+gets nothing, and nothing changes for it.
+
+**What they get: the `mesh` toolset of Claudio's MCP server** ([claudio-mcp-server.md](claudio-mcp-server.md#toolsets)),
+never the server's other tools. `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence`,
+`mesh_send` and `mesh_post` (`CLAUDIO_MCP_MESH_TOOL_NAMES` in `packages/mcp/src/names.ts`); not
+`mesh_claim` nor `mesh_release`, since Claudio claims and releases the worker's item and branch
+itself. The server runs with `CLAUDIO_MCP_TOOLSETS=mesh` and lists only those six.
+
+**Who gets them.** `ChatManager.meshToolsOf`, set by `Core`, is asked at every process of a chat,
+from the settings as they are then, so a project that stops being shared takes the tools away at
+the next process and nothing a request body sends decides it:
+
+| Run | Tools | Why |
+| --- | --- | --- |
+| A worker of the graph engine (`purpose: orchestration` and a task of the graph) | yes, unless its task says `meshTools: false`, or the graph does and the task does not say `true` (`Orchestrator.meshToolsFor`) | the agents that work in parallel are the ones that must coordinate |
+| The built-in `e2e-specs` task | as any task | it is a task of the graph |
+| A flow run, every stage | yes, unless the project's `flow.meshTools` is `false` | each stage works on its item and holds its claim |
+| The review gate's reviewers and fixer | no | they judge the merged change on its own, and run once the workers are done; channel text is other people's words and has no place in a verdict |
+| The integrator, the verification fixer, `checks.fix`, the synthesis | no | they run once the workers are done, on what Claudio hands them |
+| The workflow engine's lead and its subagents | no | every task is a subagent of one session: there is no other chat to talk to |
+| A task placed on another device | that device's own default | the placement payload does not carry the choice yet ([known gaps](#known-gaps)) |
+
+**The option.** `meshTools?: boolean` on `OrchestrationSpec` (the graph) and on each
+`OrchestrationTaskSpec`, kept on the graph and its tasks, so a relaunch, a template and a schedule
+carry it (`specOfOrchestration`); `meshTools?: boolean` on `ProjectFlowSettings` for the flow.
+Absent is on: the owner wants the workers of a shared project to communicate without asking each
+time, and a project that is not shared ignores the field. A non-boolean is refused (400).
+
+**Allowed ahead of time, in every permission mode.** The six tools are in the worker's
+`--allowedTools`, the two writes included: a worker has nobody to answer a prompt (with
+`permissionPrompts: none` an unlisted tool is denied, under `dontAsk` too, and with `host` it would
+wait on the panel). The rule that keeps `claudio`'s writes out of `--allowedTools` stays for the
+person's own switch, where a person is there to confirm; with both toolsets only `mesh_send` and
+`mesh_post` are added to the reads. Under `bypassPermissions` everything runs anyway, and `plan`
+mode runs nothing that writes.
+
+**What a chat's token may set.** The tools widen nothing a worker's token could not already do: the
+`/chats/:id/mesh/*` routes are `work`, act for the token's own chat only, and every worker already
+holds its token. Still, a chat's token, a planner's included, may send `meshTools: false` (on the
+graph or on a task) and never `true`: it could undo the person's no on a relaunch's tasks or a
+schedule. `apps/api/src/security.ts` refuses `true` with 403 `chat-forbidden-field` on
+`POST /orchestrations` (graph and tasks), a relaunch's `tasks` and a schedule's `target.spec`; a
+chat with Claudio's server switched on is the owner there and may send either. A planner's draft
+cannot carry the field at all (`PLAN_SCHEMA` holds a task to its own fields), and
+`PUT /projects/:id/settings`, where the flow's switch lives, is the person's.
+
+**What the agent is told.** `MESH_COORDINATION` (`packages/core/src/prompt-rules.ts`) is added to a
+worker's first prompt and to a flow run's first prompt in a new chat: read the channel before
+starting and again before committing; post to it any change to something another task or agent
+depends on; check the inbox between steps; message one agent with `mesh_send`, found with
+`mesh_presence`; `mesh_claims` says who holds what, and Claudio claims the worker's own item and
+branch. It also says a post or a message through these tools is part of the work, not one of the
+messages the unattended instruction keeps for the person.
+
+**The screens.** The launch form shows "Coordination tools for the workers" among its options only
+when the graph's directory is a project shared on this device and the engine is the graph; each
+task of that form has the same switch, which stores the task's own choice only where it differs
+from the graph's. The flow's switch has no screen yet: it is set in the project's settings document.
+
+**Claims of one person on several devices.** A worker's item is claimed by Claudio as any node's
+([In the core](#in-the-core)), keyed by the item and the person, so the claim of a chat on one of
+the person's devices refuses a second launch on another of their devices (`assertCanStart`, 409
+`item-claimed-by-you`) once its signal has reached that device. Two launches before either signal
+arrives both start: the earlier `since` wins on every device, and the loser's chat gets a
+`claim-lost` notice with `why: 'race'`; nothing stops it, as claims are advisory. A flow run is not
+checked before it starts: its claim is refused with a notice when another chat of the person holds
+the item. Messages between the person's own workers wait in the recipient's inbox under the default
+wake policy (`off`), which is why a worker is told to read its inbox between steps.
+
 ## Routes and MCP tools
 
 [rest-api.md](rest-api.md#mesh-coordination) lists the routes. The `/chats/:id/mesh/*` routes act
@@ -442,6 +516,13 @@ a chat Claudio started. Like every write, the four writes are never allowed ahea
   when the policy lists nobody (`not-listed`), and the next one wakes her chat once members may;
   Jose's chat stopped, its claims are gone on Ana's device at once.
 - `crates/claudio-mesh/tests/signals.rs` (above).
+- Workers and flow runs: `packages/mcp/test/tools.test.ts` (the `mesh` toolset's six tools),
+  `packages/core/test/claudio-mcp-launch.test.ts` (its env and allow list), `orchestrator.test.ts`
+  (`meshToolsFor` by task, graph, shared project, engine and role; the choice kept for a relaunch;
+  the worker's prompt), `worker-mesh-tools.test.ts` (a worker's and a flow run's process through the
+  real core and the fake CLI, with and without the tools), `project-settings.test.ts`
+  (`flow.meshTools`), `apps/api/test/orchestration-mesh-tools.test.ts` (a chat's token sends `false`
+  only) and `apps/web/test/mesh-tools-switch.test.tsx` (the switches).
 
 ## Decisions taken in this round
 
@@ -458,6 +539,13 @@ a chat Claudio started. Like every write, the four writes are never allowed ahea
 - **The wake policy per shared project**, in a JSON file of the core's, not in the daemon.
 
 ## Known gaps
+
+- **A placed task** follows the receiving device's default for the coordination tools: the
+  placement payload does not carry the graph's `meshTools`.
+- **A flow run's start** is not refused when another chat of the same person holds its item, as
+  Work on it and a graph's launch are; its claim is refused with a notice instead.
+- **The live switch** (`PUT /chats/:id/claudio-mcp`) pushes the `claudio` toolset alone: switched
+  on or off in a running worker, the `mesh` toolset comes back at its next process.
 
 - **An older daemon cannot read an agent's message.** A message that names its agent is a body
   added after the others (`AgentMessage`); a daemon from before it cannot decode that op, so every

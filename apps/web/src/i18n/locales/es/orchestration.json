@@ -4,7 +4,8 @@
     "noId": "(sin id)",
     "id": "Id",
     "name": "Nombre",
-    "model": "Modelo"
+    "model": "Modelo",
+    "meshTools": "Herramientas de coordinación"
   },
   "defaultPlaceholder": "predeterminado",
   "attemptsPerTask": "Intentos por tarea",

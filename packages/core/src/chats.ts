@@ -383,7 +383,15 @@ export class ChatManager extends EventEmitter {
    * none: all of Claudio's tools when the person switched them on for the chat (`claudioMcp`). Core
    * sets it. `mcpConfig` is the file of the servers the chat chose.
    */
-  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }) => ChatMcpLaunch | null) | null = null;
+  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; meshTools: boolean }) => ChatMcpLaunch | null) | null = null;
+  /**
+   * Whether a process gets the coordination tools of a shared project (the `mesh` toolset of
+   * Claudio's server): an orchestration worker or a flow run whose project is shared and whose graph
+   * or flow did not say no (docs/mesh-coordination.md#workers-and-flow-runs). Asked at every process,
+   * from the settings as they are then; nothing a request sends decides it. Core sets it; none gives
+   * them to nobody.
+   */
+  meshToolsOf: ((chat: { cwd: string; purpose: SpendPurpose | null; orchestrationId: string | null; orchestrationTaskId: string | null }) => boolean) | null = null;
   /**
    * The `claudio` server a live process is handed with `mcp_set_servers`: all of Claudio's tools when
    * `claudio`, else null.
@@ -2569,14 +2577,17 @@ export class ChatManager extends EventEmitter {
 
   /**
    * Claudio's own server for this process, or null: all of its tools when the person switched it on
-   * for the chat. The assistant has its own launch, and housekeeping and confined chats get none.
+   * for the chat, and the coordination of a shared project for a worker or a flow run that gets it
+   * (`meshToolsOf`). The assistant has its own launch, and housekeeping and confined chats get none.
    */
   private claudioMcpOf(chat: LiveChat): ChatMcpLaunch | null {
     const { opts } = chat;
-    if (!this.chatMcpLaunch || opts.claudioAssistant || opts.confine || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
+    if (!this.chatMcpLaunch || opts.claudioAssistant || opts.confine || opts.apiPolicy || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
     const claudioMcp = opts.toolConfig?.claudioMcp === true;
     try {
-      return this.chatMcpLaunch({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, mcpConfig: opts.mcp?.config ?? null, claudioMcp });
+      const meshTools =
+        this.meshToolsOf?.({ cwd: chat.cwd, purpose: opts.purpose ?? null, orchestrationId: chat.meta.orchestrationId ?? null, orchestrationTaskId: chat.meta.orchestrationTaskId ?? null }) ?? false;
+      return this.chatMcpLaunch({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, mcpConfig: opts.mcp?.config ?? null, claudioMcp, meshTools });
     } catch (err) {
       // The chat runs without them rather than not at all
       const why = errorMessage(err);

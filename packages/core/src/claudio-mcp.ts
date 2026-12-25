@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, CLAUDIO_MCP_TOOLSETS_ENV, type ClaudioMcpToolset } from '@claudio/mcp';
+import { CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, CLAUDIO_MCP_TOOLSETS_ENV, type ClaudioMcpToolset } from '@claudio/mcp';
 import type { ChatToolConfig, McpSelection, PermissionMode } from '@claudio/shared';
 import { writeMcpConfigSync } from './chat-tools.ts';
 import type { ChatConfinement } from './live-chat.ts';
@@ -36,8 +36,8 @@ export interface ClaudioMcpOptions {
   /** The binary that runs the server: Node, or the Electron binary acting as Node */
   execPath?: string;
   /**
-   * What the server offers: `claudio` (the assistant's reads and writes), the default and the only
-   * toolset today
+   * What the server offers: `claudio` (the assistant's reads and writes), the default, and `mesh`
+   * (a shared project's coordination only, a worker's)
    */
   toolsets?: readonly ClaudioMcpToolset[];
 }
@@ -126,13 +126,17 @@ function serverEntry(opts: ClaudioMcpOptions, toolsets: readonly ClaudioMcpTools
 }
 
 /**
- * The tools allowed ahead of time wherever the server runs: every read of each toolset it offers,
- * never a write, which the person confirms one by one. The same rule for the assistant's file, a
- * chat's joined file and a live push (docs/plans/regression-fixes-2026-10-29.md, C6): without it a
- * read in a chat whose prompts go nowhere, or under `dontAsk`, is denied.
+ * The tools allowed ahead of time wherever the server runs: every read of `claudio`, never one of its
+ * writes, which the person confirms one by one. The same rule for the assistant's file, a chat's
+ * joined file and a live push (docs/plans/regression-fixes-2026-10-29.md, C6): without it a read in a
+ * chat whose prompts go nowhere, or under `dontAsk`, is denied. The `mesh` toolset is allowed whole,
+ * its `mesh_send` and `mesh_post` included: it is handed to unattended workers, which have nobody to
+ * ask, and its writes act only as the chat itself, through routes its own token already reaches
+ * (docs/mesh-coordination.md#workers-and-flow-runs).
  */
 export function allowedFor(toolsets: readonly ClaudioMcpToolset[]): string[] {
-  return toolsets.includes('claudio') ? [...CLAUDIO_MCP_READ_TOOLS] : [];
+  const allowed = [...(toolsets.includes('claudio') ? CLAUDIO_MCP_READ_TOOLS : []), ...(toolsets.includes('mesh') ? CLAUDIO_MCP_MESH_TOOLS : [])];
+  return [...new Set(allowed)];
 }
 
 /** What a chat that is not the assistant gets Claudio's server with, once the person switched it on for the chat */
