@@ -7,7 +7,7 @@
 //! snapshot is taken under it and handed to the writer thread ([`crate::writer`]), so a slow disk
 //! never holds up a lock, and through it the runtime's workers and every RPC.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,10 +26,12 @@ use crate::devlist::{Change, DeviceList, Entry, View};
 use crate::enrol::{EnrolLimits, QrPayload, RateLimiter, Source, code_matches, enrol_code};
 use crate::forward::{self, FORWARD_ALPN, Forwarding};
 use crate::keys::{DeviceCert, check_name, now_ms, pk_from_hex, pk_hex, sk_from_hex, sk_hex};
+use crate::mine::{self, MINE_VERSION, Space, SpaceKey};
 use crate::personkey::{self, SealedPersonKey, WrapKey};
 use crate::profile::{
     self, InitialSwitches, Op, PROFILE_FILE, Profile, ProfileFile, ProfileKey, WriteReq, check_item,
 };
+use crate::project::live::{MAX_SIGNAL, SignalBudget};
 use crate::project::{self, Projects, live::PROJECT_ALPN, members::TicketPeer, op::H, sync::Sync};
 use crate::recovery::{self, Kdf};
 use crate::relay::RelayToken;
@@ -39,8 +41,8 @@ use crate::writer::{Mark, WriteHook, Writer, Written};
 use zeroize::Zeroizing;
 
 use crate::wire::{
-    Ctl, DEVICE_ALPN, DeviceKind, ENROL_ALPN, Enrol, Id, MAX_UNADMITTED_FRAME, close, read_frame,
-    read_frame_max, write_frame,
+    Ctl, DEVICE_ALPN, DeviceKind, ENROL_ALPN, Enrol, Id, MAX_UNADMITTED_FRAME, ScopeSummary, close,
+    read_frame, read_frame_max, write_frame,
 };
 
 /// Connections that have not proved anything yet (in the handshake, before their hello or their
@@ -139,6 +141,11 @@ pub struct Config {
     pub signature_ttl: Duration,
     /// Runs on the writer thread before each write: the tests' slow disk. `None` in the daemon
     pub write_hook: Option<WriteHook>,
+    /// Whether this daemon has the "My devices" space and announces it. Off only to stand in for a
+    /// daemon of before the space in version-skew tests (`CLAUDIO_MESH_NO_SPACE`)
+    pub mine: bool,
+    /// How often a retention the person switched on is applied again (it is applied at once when set)
+    pub mine_retention_every: Duration,
 }
 
 impl Config {
@@ -182,6 +189,8 @@ impl Config {
             capability: None,
             signature_ttl: Duration::from_secs(90),
             write_hook: None,
+            mine: std::env::var_os("CLAUDIO_MESH_NO_SPACE").is_none(),
+            mine_retention_every: Duration::from_secs(600),
         }
     }
 }
@@ -414,6 +423,47 @@ pub struct Daemon {
     pub(crate) sync: Sync,
     /// Signatures with the person key waiting for the person's confirmation. A leaf lock
     signing: Mutex<Signing>,
+    /// The "My devices" space, on a thread of its own
+    mine: mine::Handle,
+    /// Per device of mine: whether it announced the space, and its catch-up. A leaf lock
+    mine_peers: Mutex<HashMap<String, PeerMine>>,
+    /// `Mine*` frames received: a daemon that has no space, or another person's, counts them here
+    mine_frames: AtomicU64,
+}
+
+/// Wants of one peer's space sent at once; the rest wait, so a catch-up of many scopes neither
+/// floods the peer's queue nor this one's
+const MINE_WANTS: usize = 8;
+
+/// One of my devices, as the space sees it.
+#[derive(Default)]
+struct PeerMine {
+    /// It announced the space (`Ctl::Status.mine`): only then does it get `Mine*` frames
+    on: bool,
+    /// Its signals, through the project signal's token bucket
+    budget: Option<SignalBudget>,
+    /// `(scope, author)` to what is asked of it
+    wants: HashMap<(String, String), Want>,
+    /// Wants not sent yet, in order
+    queue: VecDeque<(String, String)>,
+}
+
+impl PeerMine {
+    fn in_flight(&self) -> usize {
+        self.wants.values().filter(|w| w.sent).count()
+    }
+}
+
+/// A catch-up of one author in one scope from one peer.
+struct Want {
+    /// The peer's head when it was asked: what "of" counts to
+    target: u64,
+    /// This device's head when the next page was asked for
+    after: u64,
+    /// This device holds nothing of the author below the peer's floor: the first op it is served
+    /// is taken as an anchor
+    anchor: bool,
+    sent: bool,
 }
 
 impl Daemon {
@@ -428,6 +478,7 @@ impl Daemon {
         let profile = Profile::from_file(store.load_json::<ProfileFile>(PROFILE_FILE)?);
         let sealed = store.load_opt::<SealedPersonKey>(personkey::FILE)?;
         let projects = Projects::open_with(&cfg.data_dir, writer.clone());
+        let space = Space::open(&cfg.data_dir.join(mine::MINE_DIR))?;
         let (events, _) = broadcast::channel(1024);
         let id = Identity {
             device_sk: None,
@@ -464,6 +515,9 @@ impl Daemon {
             profile: Mutex::new(profile),
             projects: Mutex::new(projects),
             signing: Mutex::new(Signing::default()),
+            mine: mine::Handle::spawn(space),
+            mine_peers: Mutex::new(HashMap::new()),
+            mine_frames: AtomicU64::new(0),
         }))
     }
 
@@ -638,6 +692,12 @@ impl Daemon {
             "project.syncStatus" => self.project_sync_status(params(p)?),
             "project.signal" => self.project_signal(params(p)?),
             "project.leave" => self.project_leave(params(p)?).await,
+            "mine.append" => self.mine_append(params(p)?).await,
+            "mine.read" => self.mine_read(params(p)?).await,
+            "mine.signal" => self.mine_signal(params(p)?),
+            "mine.status" => self.mine_status(params(p)?).await,
+            "mine.configure" => self.mine_configure(params(p)?).await,
+            "mine.clear" => self.mine_clear(params(p)?).await,
             m if m.starts_with("project.") => self.project_call(m, p, caller).await,
             "forward.open" | "forward.accept" => Err(RpcError::app(
                 "bad-params",
@@ -1353,6 +1413,9 @@ impl Daemon {
             }
         }
         self.emit("devices.changed", json!({}));
+        if !revoked.is_empty() {
+            self.mine_revoked(revoked.clone());
+        }
         // A revoked device's profile ops are left out from now on: the items it wrote may change
         if !revoked.is_empty() {
             let items = self.profile.lock().unwrap().items_by(&revoked);
@@ -1988,6 +2051,7 @@ impl Daemon {
         tokio::spawn(self.clone().redial_loop());
         tokio::spawn(project::live::dial_loop(self.clone()));
         tokio::spawn(Sync::git_loop(self.clone()));
+        tokio::spawn(self.clone().mine_retention_loop());
         Ok(())
     }
 
@@ -2362,6 +2426,8 @@ impl Daemon {
             },
         );
         drop(peers);
+        // A new session starts the space over: it is sent once this one announces it
+        self.mine_peers.lock().unwrap().remove(device);
         if !was_online {
             self.emit("presence.online", json!({"device": device, "name": name}));
         }
@@ -2389,7 +2455,7 @@ impl Daemon {
         // This device's status (capacity, API range) rides the heartbeat: sent now, then on each
         // tick after it changed
         let mut status_sent = self.fwd.seq();
-        let _ = tx.try_send(Out::Frame(self.fwd.status_frame()));
+        let _ = tx.try_send(Out::Frame(self.status_frame()));
         let wconn = conn.clone();
         let files = self.store.writer().clone();
         let writer = tokio::spawn(async move {
@@ -2449,7 +2515,7 @@ impl Daemon {
                     let seq = self.fwd.seq();
                     if seq != status_sent {
                         status_sent = seq;
-                        p.send(Out::Frame(self.fwd.status_frame()));
+                        p.send(Out::Frame(self.status_frame()));
                     }
                 }
                 f = frx.recv() => match f {
@@ -2475,6 +2541,7 @@ impl Daemon {
             }
         };
         if let Some(p) = removed {
+            self.mine_peers.lock().unwrap().remove(&device);
             self.went_offline(&device, &p.name, &reason);
             let id = self.id.lock().unwrap();
             self.persist(&id);
@@ -2542,14 +2609,37 @@ impl Daemon {
             Ctl::ProfileSummary { authors, has_key } => self.on_profile_summary(device, authors, has_key),
             Ctl::ProfileOps { ops } => self.on_profile_ops(device, ops),
             Ctl::ProfileKey { key } => self.on_profile_key(device, key),
-            Ctl::Status { api, capacity, kind } => {
+            Ctl::Status { api, capacity, kind, mine } => {
                 self.fwd.set_peer_status(device, forward::PeerStatus { api, capacity, kind });
+                if mine.is_some_and(|v| v >= 1) {
+                    self.mine_announced(device);
+                }
                 if let Some(k) = kind {
                     let mut id = self.id.lock().unwrap();
                     if id.kinds.get(device) != Some(&k) {
                         id.kinds.insert(device.to_string(), k);
                         self.persist(&id);
                     }
+                }
+            }
+            Ctl::MineSummary { scopes } => {
+                if self.mine_frame(device) {
+                    self.on_mine_summary(device, scopes);
+                }
+            }
+            Ctl::MineWant { scope, device: author, after } => {
+                if self.mine_frame(device) {
+                    self.on_mine_want(device, scope.0, author.0, after);
+                }
+            }
+            Ctl::MineOps { scope, device: author, ops, more } => {
+                if self.mine_frame(device) {
+                    self.on_mine_ops(device, scope.0, author.0, ops, more);
+                }
+            }
+            Ctl::MineSignal { scope, payload } => {
+                if self.mine_frame(device) {
+                    self.on_mine_signal(device, scope.0, payload);
                 }
             }
             Ctl::Hello { .. } => {}
@@ -2813,6 +2903,553 @@ impl Daemon {
         Some(rep)
     }
 
+    // ---- the "My devices" space -----------------------------------------------------------
+
+    /// What the space's methods need of the identity, taken apart from the space's thread.
+    fn mine_ctx(&self) -> Result<MineCtx, RpcError> {
+        if !self.cfg.mine {
+            return Err(RpcError::app("no-space", "this daemon has no My devices space"));
+        }
+        let id = self.id.lock().unwrap();
+        let sk = id.device_sk.clone().ok_or_else(|| RpcError::app("not-enrolled", "no device key loaded"))?;
+        let list =
+            id.list.as_ref().ok_or_else(|| RpcError::app("not-enrolled", "this device is not enrolled"))?;
+        if id.revoked() {
+            return Err(RpcError::app("revoked", "this device was revoked"));
+        }
+        let view = list.view();
+        Ok(MineCtx {
+            key: id.profile_key.as_ref().map(mine::space_key),
+            me: pk_hex(&sk.public()),
+            sk,
+            revoked: view.revoked.iter().cloned().collect(),
+        })
+    }
+
+    /// The person's devices (revoked ones included: their ops are kept), the revoked ones, and the
+    /// space key when the profile key is here.
+    fn mine_view(&self) -> (HashSet<String>, HashSet<String>, Option<SpaceKey>) {
+        let id = self.id.lock().unwrap();
+        let key = id.profile_key.as_ref().map(mine::space_key);
+        match &id.list {
+            Some(l) => {
+                let v = l.view();
+                (v.devices.keys().cloned().collect(), v.revoked.iter().cloned().collect(), key)
+            }
+            None => (HashSet::new(), HashSet::new(), key),
+        }
+    }
+
+    /// The status this device sends its other devices, with the space announced.
+    fn status_frame(&self) -> Ctl {
+        let mut f = self.fwd.status_frame();
+        if let Ctl::Status { mine, .. } = &mut f {
+            *mine = self.cfg.mine.then_some(MINE_VERSION);
+        }
+        f
+    }
+
+    /// Counts a `Mine*` frame; whether this daemon takes it (it has the space).
+    fn mine_frame(&self, device: &str) -> bool {
+        let n = self.mine_frames.fetch_add(1, Ordering::Relaxed);
+        if !self.cfg.mine && n == 0 {
+            log!("a space frame from {} ignored: this daemon has no space", &device[..8.min(device.len())]);
+        }
+        self.cfg.mine
+    }
+
+    async fn mine_append(self: &Arc<Self>, p: MineAppendParams) -> RpcResult {
+        let ctx = self.mine_ctx()?;
+        let key = ctx.key()?;
+        let scope = ctx.scope(&p.scope, &p.share_key)?;
+        let (sk, sc) = (ctx.sk.clone(), scope.clone());
+        let op = self
+            .mine
+            .run(move |s| s.append(&key, &sk, &sc, p.chat, &p.payload, now_ms()))
+            .await
+            .map_err(bad_state)?
+            .map_err(|(reason, msg)| match reason {
+                "bad-params" => RpcError::params(msg),
+                r => RpcError::app(r, msg),
+            })?;
+        let out = json!({
+            "scope": scope,
+            "op": op.hash(),
+            "device": op.device,
+            "seq": op.seq,
+            "atMs": op.at_ms,
+            "c": op.c,
+        });
+        // On disk (synced) before it leaves the device: a crash after it left would sign its seq again
+        self.mine_send(&scope, &ctx.me, vec![op], None);
+        self.emit("mine.changed", json!({"scope": scope, "devices": [ctx.me], "from": ctx.me}));
+        Ok(out)
+    }
+
+    async fn mine_read(&self, p: MineReadParams) -> RpcResult {
+        let ctx = self.mine_ctx()?;
+        let key = ctx.key()?;
+        let scope = ctx.scope(&p.scope, &p.share_key)?;
+        let revoked = ctx.revoked;
+        let limit = p.limit.unwrap_or(500);
+        let sc = scope.clone();
+        let mut v = self
+            .mine
+            .run(move |s| s.read(&key, &sc, &p.after, limit, &|d| revoked.contains(d)))
+            .await
+            .map_err(bad_state)?
+            .map_err(bad_state)?;
+        v["scope"] = json!(scope);
+        Ok(v)
+    }
+
+    fn mine_signal(&self, p: MineSignalParams) -> RpcResult {
+        let ctx = self.mine_ctx()?;
+        let scope = ctx.scope(&p.scope, &p.share_key)?;
+        if p.payload.len() > MAX_SIGNAL {
+            return Err(RpcError::app("too-large", format!("a signal carries at most {MAX_SIGNAL} bytes")));
+        }
+        let to: Vec<String> = self
+            .mine_peers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(d, m)| m.on && p.to.as_ref().is_none_or(|t| t == *d))
+            .map(|(d, _)| d.clone())
+            .collect();
+        let peers = self.peers.lock().unwrap();
+        let mut sent = Vec::new();
+        for d in to {
+            if let Some(peer) = peers.get(&d) {
+                peer.send(Out::Frame(Ctl::MineSignal {
+                    scope: Id(scope.clone()),
+                    payload: p.payload.clone(),
+                }));
+                sent.push(d);
+            }
+        }
+        Ok(json!({"scope": scope, "devices": sent}))
+    }
+
+    async fn mine_status(&self, p: MineStatusParams) -> RpcResult {
+        let frames = self.mine_frames.load(Ordering::Relaxed);
+        if !self.cfg.mine {
+            return Ok(json!({"enabled": false, "framesReceived": frames}));
+        }
+        let (devices, me, key) = {
+            let id = self.id.lock().unwrap();
+            let devices: Vec<(String, String)> = id
+                .list
+                .as_ref()
+                .map(|l| {
+                    l.view()
+                        .devices
+                        .into_values()
+                        .filter(|d| d.revoked.is_none())
+                        .map(|d| (d.device, d.name))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (devices, id.me(), id.profile_key.as_ref().map(mine::space_key))
+        };
+        let online: HashSet<String> = self.peers.lock().unwrap().keys().cloned().collect();
+        let (announced, wants) = {
+            let mp = self.mine_peers.lock().unwrap();
+            let announced: HashSet<String> =
+                mp.iter().filter(|(_, m)| m.on).map(|(d, _)| d.clone()).collect();
+            let wants: Vec<(String, String, String, u64)> = mp
+                .iter()
+                .flat_map(|(peer, m)| {
+                    m.wants.iter().map(move |((sc, au), w)| (peer.clone(), sc.clone(), au.clone(), w.target))
+                })
+                .collect();
+            (announced, wants)
+        };
+        let (mut v, catch_up) = self
+            .mine
+            .run(move |s| {
+                let catch_up: Vec<Value> = wants
+                    .into_iter()
+                    .map(|(peer, sc, au, target)| {
+                        json!({"peer": peer, "scope": sc, "device": au, "have": s.head(&sc, &au), "target": target})
+                    })
+                    .collect();
+                (s.status(), catch_up)
+            })
+            .await
+            .map_err(bad_state)?;
+        let peers: Vec<Value> = devices
+            .into_iter()
+            .filter(|(d, _)| Some(d) != me.as_ref())
+            .map(|(d, name)| {
+                json!({"device": d, "name": name, "online": online.contains(&d), "space": announced.contains(&d)})
+            })
+            .collect();
+        v["enabled"] = json!(true);
+        v["holdsKey"] = json!(key.is_some());
+        v["framesReceived"] = json!(frames);
+        v["peers"] = json!(peers);
+        v["catchUp"] = json!(catch_up);
+        if let (Some(k), Some(share)) = (&key, &p.share_key) {
+            v["scope"] = json!(mine::scope_id(k, share));
+        }
+        Ok(v)
+    }
+
+    async fn mine_configure(&self, p: MineConfigureParams) -> RpcResult {
+        let me = self.mine_ctx()?.me;
+        p.retention.check().map_err(|e| RpcError::params(e.to_string()))?;
+        let r = p.retention;
+        if p.dry_run {
+            let n = self
+                .mine
+                .run(move |s| s.preview(&r, now_ms()))
+                .await
+                .map_err(bad_state)?
+                .map_err(bad_state)?;
+            return Ok(json!({"wouldDrop": n, "retention": r}));
+        }
+        let (dropped, changed) = self
+            .mine
+            .run(move |s| {
+                let before = s.scope_counts();
+                let dropped = s.configure(r, now_ms());
+                (dropped, changed_scopes(&before, &s.scope_counts()))
+            })
+            .await
+            .map_err(bad_state)?;
+        let dropped = dropped.map_err(bad_state)?;
+        for sc in changed {
+            self.emit("mine.changed", json!({"scope": sc, "devices": [], "from": me}));
+        }
+        Ok(json!({"dropped": dropped, "retention": r}))
+    }
+
+    async fn mine_clear(&self, p: MineClearParams) -> RpcResult {
+        let ctx = self.mine_ctx()?;
+        let scope = ctx.scope(&p.scope, &p.share_key)?;
+        let sc = scope.clone();
+        let dropped = self.mine.run(move |s| s.clear(&sc)).await.map_err(bad_state)?.map_err(bad_state)?;
+        self.emit("mine.changed", json!({"scope": scope, "devices": [], "from": ctx.me}));
+        Ok(json!({"scope": scope, "dropped": dropped}))
+    }
+
+    /// Applies a retention the person switched on, now and then; nothing while it is off.
+    async fn mine_retention_loop(self: Arc<Self>) {
+        if !self.cfg.mine {
+            return;
+        }
+        let mut tick = tokio::time::interval(self.cfg.mine_retention_every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let r = self
+                .mine
+                .run(|s| {
+                    if s.retention().is_off() {
+                        return Ok(Vec::new());
+                    }
+                    let before = s.scope_counts();
+                    s.apply_retention(now_ms()).map(|_| changed_scopes(&before, &s.scope_counts()))
+                })
+                .await;
+            match r {
+                Ok(Ok(changed)) => {
+                    let me = self.me();
+                    for sc in changed {
+                        self.emit("mine.changed", json!({"scope": sc, "devices": [], "from": me}));
+                    }
+                }
+                Ok(Err(e)) => log!("the space's retention failed: {e:#}"),
+                Err(_) => return,
+            }
+        }
+    }
+
+    /// Ops to every device of mine that announced the space but `except`, as new ops (`more` none).
+    fn mine_send(&self, scope: &str, author: &str, ops: Vec<mine::Op>, except: Option<&str>) {
+        if ops.is_empty() {
+            return;
+        }
+        let to: Vec<String> = self
+            .mine_peers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(d, m)| m.on && Some(d.as_str()) != except)
+            .map(|(d, _)| d.clone())
+            .collect();
+        let peers = self.peers.lock().unwrap();
+        for d in to {
+            if let Some(p) = peers.get(&d) {
+                p.send(Out::Frame(Ctl::MineOps {
+                    scope: Id(scope.to_string()),
+                    device: Id(author.to_string()),
+                    ops: ops.clone(),
+                    more: None,
+                }));
+            }
+        }
+    }
+
+    /// A device of mine announced the space on this session: it gets the summary, and from now on
+    /// the space's frames.
+    fn mine_announced(self: &Arc<Self>, device: &str) {
+        if !self.cfg.mine {
+            return;
+        }
+        {
+            let mut mp = self.mine_peers.lock().unwrap();
+            let m = mp.entry(device.to_string()).or_default();
+            if m.on {
+                return;
+            }
+            m.on = true;
+        }
+        let d = self.clone();
+        let device = device.to_string();
+        tokio::spawn(async move {
+            let Ok(frames) = d.mine.run(|s| s.summary()).await else { return };
+            let peers = d.peers.lock().unwrap();
+            let Some(p) = peers.get(&device) else { return };
+            for f in frames {
+                let scopes = f
+                    .into_iter()
+                    .map(|(sc, authors)| {
+                        (Id(sc), authors.into_iter().map(|(a, lo, hi)| (Id(a), lo, hi)).collect())
+                    })
+                    .collect();
+                p.send(Out::Frame(Ctl::MineSummary { scopes }));
+            }
+        });
+    }
+
+    /// A peer's summary: ask, a page at a time, for each author's ops above this device's head.
+    fn on_mine_summary(self: &Arc<Self>, device: &str, scopes: Vec<ScopeSummary>) {
+        // A revoked author's ops are asked for too: kept and left out, as on every device
+        let (known, _, _) = self.mine_view();
+        let entries: Vec<(String, String, u64, u64)> = scopes
+            .into_iter()
+            .filter(|(sc, _)| mine::is_id(&sc.0))
+            .flat_map(|(sc, authors)| authors.into_iter().map(move |(a, lo, hi)| (sc.0.clone(), a.0, lo, hi)))
+            .filter(|(_, a, lo, hi)| known.contains(a) && lo <= hi)
+            .collect();
+        if entries.is_empty() {
+            return;
+        }
+        let d = self.clone();
+        let device = device.to_string();
+        tokio::spawn(async move {
+            let Ok(heads) = d
+                .mine
+                .run(move |s| {
+                    entries
+                        .into_iter()
+                        .map(|(sc, a, lo, hi)| (s.head(&sc, &a), sc, a, lo, hi))
+                        .collect::<Vec<_>>()
+                })
+                .await
+            else {
+                return;
+            };
+            {
+                let mut mp = d.mine_peers.lock().unwrap();
+                let Some(m) = mp.get_mut(&device).filter(|m| m.on) else { return };
+                for (head, sc, a, lo, hi) in heads {
+                    let k = (sc, a);
+                    if hi <= head || m.wants.contains_key(&k) {
+                        continue;
+                    }
+                    // Below the peer's floor this device takes the first op it is served as an anchor
+                    m.wants.insert(
+                        k.clone(),
+                        Want { target: hi, after: head, anchor: head + 1 < lo, sent: false },
+                    );
+                    m.queue.push_back(k);
+                }
+            }
+            d.mine_pump(&device);
+        });
+    }
+
+    /// Sends the wants that fit in flight.
+    fn mine_pump(&self, device: &str) {
+        let frames: Vec<Ctl> = {
+            let mut mp = self.mine_peers.lock().unwrap();
+            let Some(m) = mp.get_mut(device) else { return };
+            let mut out = Vec::new();
+            while m.in_flight() < MINE_WANTS {
+                let Some(k) = m.queue.pop_front() else { break };
+                let Some(w) = m.wants.get_mut(&k).filter(|w| !w.sent) else { continue };
+                w.sent = true;
+                out.push(Ctl::MineWant { scope: Id(k.0.clone()), device: Id(k.1.clone()), after: w.after });
+            }
+            out
+        };
+        if frames.is_empty() {
+            return;
+        }
+        if let Some(p) = self.peers.lock().unwrap().get(device) {
+            for f in frames {
+                p.send(Out::Frame(f));
+            }
+        }
+    }
+
+    /// A peer asks for a page of one author's ops.
+    fn on_mine_want(self: &Arc<Self>, device: &str, scope: String, author: String, after: u64) {
+        if !mine::is_id(&scope) {
+            return;
+        }
+        let d = self.clone();
+        let device = device.to_string();
+        tokio::spawn(async move {
+            let (sc, au) = (scope.clone(), author.clone());
+            let page = d.mine.run(move |s| s.serve(&sc, &au, after)).await.unwrap_or_else(Err);
+            let (ops, more) = page.unwrap_or_else(|e| {
+                log!("could not serve the space to {}: {e:#}", &device[..8]);
+                (Vec::new(), false)
+            });
+            if let Some(p) = d.peers.lock().unwrap().get(&device) {
+                p.send(Out::Frame(Ctl::MineOps {
+                    scope: Id(scope),
+                    device: Id(author),
+                    ops,
+                    more: Some(more),
+                }));
+            }
+        });
+    }
+
+    /// A page this device asked for (`more` some), or new ops a device wrote or relayed. What is new
+    /// here goes on to my other devices; the core hears of it unless its author was revoked.
+    fn on_mine_ops(
+        self: &Arc<Self>,
+        device: &str,
+        scope: String,
+        author: String,
+        ops: Vec<mine::Op>,
+        more: Option<bool>,
+    ) {
+        if !mine::is_id(&scope) || pk_from_hex(&author).is_err() || ops.len() > mine::PAGE_OPS {
+            return;
+        }
+        let (known, revoked, key) = self.mine_view();
+        let k = (scope.clone(), author.clone());
+        let anchor = more.is_some()
+            && self
+                .mine_peers
+                .lock()
+                .unwrap()
+                .get(device)
+                .and_then(|m| m.wants.get(&k))
+                .is_some_and(|w| w.anchor);
+        let top = ops.last().map_or(0, |o| o.seq);
+        let d = self.clone();
+        let device = device.to_string();
+        tokio::spawn(async move {
+            let (sc, au) = (scope.clone(), author.clone());
+            let Ok((merged, head)) = d
+                .mine
+                .run(move |s| {
+                    let m = s.merge(&sc, &au, ops, key.as_ref(), &|x| known.contains(x), anchor);
+                    (m, s.head(&sc, &au))
+                })
+                .await
+            else {
+                return;
+            };
+            for r in &merged.refused {
+                log!("a space op from {} refused: {r}", &device[..8]);
+            }
+            {
+                let mut mp = d.mine_peers.lock().unwrap();
+                if let Some(m) = mp.get_mut(&device) {
+                    match more {
+                        Some(more) => {
+                            if let Some(w) = m.wants.get_mut(&k) {
+                                let clean = merged.refused.is_empty();
+                                if more && clean && head > w.after {
+                                    w.after = head;
+                                    w.anchor = false;
+                                    w.sent = false;
+                                    m.queue.push_front(k.clone());
+                                } else if merged.behind && clean && !w.anchor {
+                                    // The peer's floor rose since its summary: start above it
+                                    w.after = head;
+                                    w.anchor = true;
+                                    w.sent = false;
+                                    m.queue.push_front(k.clone());
+                                } else {
+                                    m.wants.remove(&k);
+                                }
+                            }
+                        }
+                        // A new op that does not follow the head: what lies between is asked for
+                        None if merged.behind && m.on && !m.wants.contains_key(&k) => {
+                            m.wants.insert(
+                                k.clone(),
+                                Want { target: top, after: head, anchor: false, sent: false },
+                            );
+                            m.queue.push_back(k.clone());
+                        }
+                        None => {}
+                    }
+                }
+            }
+            d.mine_pump(&device);
+            if merged.added.is_empty() {
+                return;
+            }
+            if !revoked.contains(&author) {
+                d.emit("mine.changed", json!({"scope": scope, "devices": [author], "from": device}));
+            }
+            d.mine_send(&scope, &author, merged.added, Some(&device));
+        });
+    }
+
+    /// A signal of one of my devices for one scope: to the core, never logged and never relayed.
+    fn on_mine_signal(&self, device: &str, scope: String, payload: String) {
+        if !mine::is_id(&scope) || payload.len() > MAX_SIGNAL {
+            return;
+        }
+        {
+            let mut mp = self.mine_peers.lock().unwrap();
+            let m = mp.entry(device.to_string()).or_default();
+            let now = Instant::now();
+            if !m.budget.get_or_insert_with(|| SignalBudget::new(now)).take(now) {
+                return;
+            }
+        }
+        let name = self.peers.lock().unwrap().get(device).map(|p| p.name.clone()).unwrap_or_default();
+        self.emit(
+            "mine.signal",
+            json!({"scope": scope, "device": device, "deviceName": name, "payload": payload}),
+        );
+    }
+
+    /// Devices revoked: their catch-ups end, and the scopes holding their ops change for the core.
+    fn mine_revoked(self: &Arc<Self>, revoked: Vec<String>) {
+        {
+            let mut mp = self.mine_peers.lock().unwrap();
+            for d in &revoked {
+                mp.remove(d);
+            }
+        }
+        if !self.cfg.mine {
+            return;
+        }
+        let d = self.clone();
+        let me = self.me();
+        tokio::spawn(async move {
+            let authors = revoked.clone();
+            let Ok(scopes) = d.mine.run(move |s| s.scopes_of(&authors)).await else { return };
+            for sc in scopes {
+                d.emit("mine.changed", json!({"scope": sc, "devices": revoked, "from": me}));
+            }
+        });
+    }
+
     // ---- profile --------------------------------------------------------------------------
 
     fn save_profile(&self, p: &Profile) {
@@ -3019,6 +3656,9 @@ impl Daemon {
             self.enrolments.lock().unwrap().requests.values_mut().filter_map(|p| p.decide.take()).collect();
         drop(pending);
         self.sync.live.close_all();
+        if let Ok(Err(e)) = self.mine.run(|s| s.save()).await {
+            log!("could not save the space's state: {e:#}");
+        }
         if let Some(ep) = self.endpoint.get() {
             let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
         }
@@ -3041,6 +3681,105 @@ pub(crate) fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr 
         addr = addr.with_relay_url(r);
     }
     addr
+}
+
+fn bad_state(e: impl std::fmt::Display) -> RpcError {
+    RpcError::app("bad-state", format!("{e:#}"))
+}
+
+/// The scopes whose count of ops moved.
+fn changed_scopes(before: &BTreeMap<String, u64>, after: &BTreeMap<String, u64>) -> Vec<String> {
+    before.iter().filter(|(sc, n)| after.get(*sc) != Some(n)).map(|(sc, _)| sc.clone()).collect()
+}
+
+/// What the space's methods take of the identity.
+struct MineCtx {
+    key: Option<SpaceKey>,
+    sk: SecretKey,
+    me: String,
+    revoked: HashSet<String>,
+}
+
+impl MineCtx {
+    fn key(&self) -> Result<SpaceKey, RpcError> {
+        self.key.clone().ok_or_else(|| {
+            RpcError::app("no-profile-key", "this device has not received the person's profile key yet")
+        })
+    }
+
+    /// The scope a call names: its id, or the core's share key, hashed here and never kept.
+    fn scope(&self, scope: &Option<String>, share_key: &Option<String>) -> Result<String, RpcError> {
+        match (scope, share_key) {
+            (Some(s), None) if mine::is_id(s) => Ok(s.clone()),
+            (Some(_), None) => Err(RpcError::params("a scope is 64 lower-case hex digits")),
+            (None, Some(k)) if !k.is_empty() && k.len() <= 2048 => Ok(mine::scope_id(&self.key()?, k)),
+            _ => Err(RpcError::params("give either a scope or a shareKey")),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MineAppendParams {
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    share_key: Option<String>,
+    #[serde(default)]
+    chat: Option<String>,
+    payload: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MineReadParams {
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    share_key: Option<String>,
+    /// Per author, the highest seq the core already folded
+    #[serde(default)]
+    after: BTreeMap<String, u64>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MineSignalParams {
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    share_key: Option<String>,
+    payload: String,
+    /// One device of mine; every one that has the space when absent
+    #[serde(default)]
+    to: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MineStatusParams {
+    #[serde(default)]
+    share_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MineConfigureParams {
+    retention: mine::Retention,
+    /// Say how many ops the retention would drop now, and change nothing
+    #[serde(default)]
+    dry_run: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MineClearParams {
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    share_key: Option<String>,
 }
 
 #[derive(Deserialize)]
