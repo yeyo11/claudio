@@ -27,6 +27,6 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "espree": "^11.2.0",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   }
 }
