@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T20:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -504,6 +504,87 @@ how the core collects and applies it; this is the daemon's part (`src/profile.rs
 - **Switches** are this device's and never travel: one per kind that travels (on by default) and one
   per secret item (off by default), plus the guard values the person confirmed here.
 
+## The "My devices" space
+
+A log of the person's own, beside the profile, keyed by repository and carried only between the
+person's own devices: the space behind the "My devices" tab and the `own_*` tools
+([plans/my-devices-channel.md](plans/my-devices-channel.md), work item W1). Other people's devices
+never receive a byte of it: no op, no ciphertext, no metadata. This is the daemon's part
+(`src/mine.rs`, the frames in `src/wire.rs`, the wiring in `src/daemon.rs`); the core gives the
+payloads their meaning.
+
+- **Who takes part.** Its frames go only on the device ALPN, after admission: a certificate of the
+  same person, for the key the handshake proved, not revoked. A member of a shared project is never
+  admitted there, and the project ALPN carries none of it.
+- **A scope** is one repository: the BLAKE3 keyed hash, under the space key, of the share key the
+  core computes for it (its normalised remote, `shareKeyFor`). Every clone and worktree of the
+  repository on the person's devices is the same scope, and neither a file name nor a frame names a
+  repository. Each method takes either `scope` (64 hex digits) or `shareKey`, which the daemon hashes
+  and never keeps; `mine.status {shareKey}` answers the scope id.
+- **The space key** is `blake3::derive_key("claudio-mesh 2027 mine key v1", profile key)`: every
+  device that holds the profile key has it, with no new handover. It is never written.
+- **An op** is `{v, scope, device, seq, prev, atMs, c, chat, sealed, sig}`. `device` wrote it and
+  signed it over `claudio-mesh/mine-op`; `seq` and `prev` (the hash of the author's op of seq − 1 in
+  that scope) make one chain per author and scope; `atMs` and `c` are a hybrid logical clock; `chat`
+  tags an op an agent made. `sealed` is XChaCha20-Poly1305 under the space key, with the author,
+  scope and seq as associated data, and opens to **one JSON object the core interprets**
+  (`{kind, …}`: `post`, `reply`, `message`, `note`, `ack`, `claim`, `release` in the first version).
+  The daemon never reads it, so a new kind is a core change and an older daemon stores and forwards
+  what it does not understand.
+- **On disk** (`<data dir>/mine/`, 0700; files 0600): per scope, one `<device>.log` per author
+  (frames of `[length u32 LE][postcard]`, appended and synced before the call returns, so an op of
+  this device is on disk before it leaves it) and its `<device>.idx` (the author's head, floor and
+  gaps, and the offset of every 1,024th op, so "from seq N" is a seek). `state.json` keeps the clock,
+  each author's head and floor per scope, and the retention in force. No key and no plaintext. The
+  space runs on a thread of its own, so no lock is held and no runtime worker waits while a file is
+  read or written. On start each log is checked again: each frame must follow the chain, and the
+  signature of the last op of each run (before a gap, and at the end) must verify, which through the
+  chain vouches for every op before it. What does not check out is cut off at the first op that
+  fails; a missing or unreadable `.idx` is rebuilt from the log; a temporary file a crash left
+  mid-rewrite is removed, its log whole.
+- **Head and floor.** For each author the head is the highest seq held or ever held (and its hash),
+  the floor the lowest still held. Clearing or retention drops ops and keeps the head, so a summary
+  never asks again for what was dropped and the author's next op chains to that head.
+- **The run check and the anchor.** An op is taken when it is well formed, its signature verifies,
+  its author is a device of the person's list, its payload opens (when the key is here), and it
+  follows the author's head (`seq = head + 1`, `prev` = the head's hash). An op further on is not
+  taken, and what lies between is asked for. A device whose head is below a peer's floor
+  (`head < floor − 1`) takes the first op that peer serves as an anchor, on its signature, and checks
+  the chain from there; the read reports the gap ("older posts were cleared").
+- **A revoked device's ops** are kept, summarised, served and relayed like any other, and left out of
+  `mine.read` (`hidden: [{device, ops}]`) and of `mine.changed`, whatever order the revocation and the
+  op arrived in, as the profile does. Every device thus ends with the same ops and shows the same
+  stream. A revoked device is refused at admission, and a device that learns of a revocation closes
+  its session at once.
+- **Sync.** A daemon announces the space with `Ctl::Status.mine` (a trailing field, read as
+  `trailing`), and the four frames go only to a peer that announced it: a daemon of before would end
+  the session on a variant it cannot decode. Once a peer announced it:
+  - each side sends `MineSummary {scopes: [(scope, [(device, floor, head)])]}`, at most 256 scopes a
+    frame;
+  - for each author whose head there is above its own, a device asks `MineWant {scope, device,
+    after}` (eight at a time per peer); the peer answers `MineOps {scope, device, ops, more: Some(_)}`
+    with at most 512 ops and about 3 MiB, and the asker asks again from its new head while `more`. A
+    slow device is never flooded, and a dropped session resumes from the asker's own head;
+  - a new op goes at once to every peer that announced the space as `MineOps {more: None}`, and what
+    is new on a device goes on to its other peers, so a device reaches a third one it has no session
+    with. A new op that does not follow the head is dropped and fetched by a want;
+  - `MineSignal {scope, payload}` carries the core's ephemeral messages (presence, topic claims): at
+    most 16 KiB, through the project signal's token bucket (a burst of 256, 16 a second per session),
+    never logged and never relayed.
+- **Bounds, always on** (they bound one item or one frame, never use): a sealed payload of 64 KiB, a
+  chat id of 256 bytes, 512 ops and about 3 MiB per `MineOps`, 256 scopes per `MineSummary`, the
+  signal's 16 KiB and bucket. The text bound (32 KiB) and the topic's shape are the core's, which
+  reads the payload.
+- **Retention, off by default.** Nothing is dropped unless the core sets it with `mine.configure`:
+  `retention: {maxAgeDays, maxOpsPerScope, maxScopes}`, each a positive integer or null for off. When
+  on: ops older than N days go; past N ops per scope (all authors together) the oldest go; past N
+  scopes the least recently written goes whole. It is applied when set and every 10 minutes after,
+  per device, and `dryRun: true` says how many ops it would drop now. A rewrite goes to a temporary
+  file renamed over the log, so a crash leaves one or the other.
+- **Version skew.** A daemon started with `CLAUDIO_MESH_NO_SPACE` set stands in for one of before the
+  space in tests: it neither announces nor reads it, and counts the space frames it receives
+  (`mine.status` → `framesReceived`).
+
 ## The JSON-RPC API
 
 One JSON object per line on the socket. Only the daemon's user reaches it: the daemon binds it only
@@ -539,6 +620,12 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `profile.switches` | — | `{plugins, mcpServers, userFiles, settings, claudioSettings, secrets: {item: bool}, confirmed: {item: op}}` |
 | `profile.setSwitches` | any of the five kinds, `secrets` (merged; secret items only) | the switches |
 | `profile.confirm` | `item`, `op` (null withdraws) | the switches |
+| `mine.append` | `scope` or `shareKey`, `chat?`, `payload` (one JSON object, at most 64 KiB) | `{scope, op, device, seq, atMs, c}`, once it is on disk and sent to the devices that have the space |
+| `mine.read` | `scope` or `shareKey`, `after?` (`{device: seq}`, the core's cursor), `limit?` (500 by default, 2,048 at most) | `{scope, ops: [{device, seq, op, atMs, c, chat, payload}], cursor, more, gaps: [{device, from, to}], hidden: [{device, ops}], unreadable}`: ops in clock order; `cursor` is the next call's `after`; `gaps` are seqs this device no longer or never held that the cursor passed |
+| `mine.signal` | `scope` or `shareKey`, `payload` (at most 16 KiB), `to?` (one device) | `{scope, devices}`: the devices it was sent to |
+| `mine.status` | `shareKey?` | `{enabled, holdsKey, scope?, scopes: [{scope, ops, bytes, lastWriteMs, authors: [{device, floor, head, ops}]}], retention, peers: [{device, name, online, space}], catchUp: [{peer, scope, device, have, target}], framesReceived}`; `{enabled: false, framesReceived}` on a daemon without the space |
+| `mine.configure` | `retention: {maxAgeDays?, maxOpsPerScope?, maxScopes?}` (null for off), `dryRun?` | `{dropped, retention}`, or `{wouldDrop, retention}` with `dryRun` |
+| `mine.clear` | `scope` or `shareKey` | `{scope, dropped}`: this device's copy goes, each author's head stays |
 | `capacity.report` | `cpus`, `load1`, `memTotalBytes`, `memAvailableBytes`, `runSlots`, `runsActive` | `{}` |
 | `forward.serve` | `apiVersion: {current, min}` | `{}`, then a `forward.incoming {id}` notification on that connection for each forwarded request; the core serves until the connection closes, and a newer call replaces an older one |
 | `forward.accept` | `id` | the first request of a connection of its own: `{from: {person, device, deviceName}, kind, method, path, headers}`, then tunnel frames (the request's body or messages in, the answer out). A request not taken within 5 s is refused `not-serving` |
@@ -548,7 +635,8 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrolled`,
 `no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
 `wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`,
-`no-profile-key` (the profile's methods before another device handed the profile key over).
+`no-profile-key` (the profile's and the space's methods before another device handed the profile key
+over). The space adds `no-space` (a daemon without it), `revoked` and `too-large`.
 Signatures add `not-the-core` (a request to sign from another process than the core's),
 `no-capability` (a confirmation or a key read without the capability's proof, or from another
 process), `no-such-signature`, `wrong-wrap-key`, `signature-denied`, `signature-expired`,
@@ -561,7 +649,9 @@ requests already wait for it), `too-large`, `refused`, `bad-frame`, `forward-fai
 Events (notifications whose method is the event's name): `identity.keys {}` (the keys changed: read
 them with `identity.readKeys`), `signing.pending {id, kind, summary, data, atMs, expiresMs}`,
 `signing.resolved {id, kind, outcome}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
-items here),
+items here), `mine.changed {scope, devices, from}` (ops of these authors are new in the scope, or a
+clear, a retention or a revocation changed it: read from the cursor again), `mine.signal {scope,
+device, deviceName, payload}`,
 `identity.revoked`, `devices.changed`, `enrol.request {device, name, address, expiresMs}`,
 `enrol.resolved {device, name, outcome}`, `enrol.completed {person, personName, device,
 holdsPersonKey}`, `enrol.failed {reason}`, `presence.online {device, name}`,
@@ -812,6 +902,28 @@ test turns that off.
 
 The daemon's unit tests check that any data counts as a sign of life and that a relay path's
 window is 15 s (`Liveness`).
+
+`tests/mine.rs` adds four integration tests for the "My devices" space, with real daemons on
+loopback:
+
+- Jose on two devices and Ana on one, sharing a project with a live session: a post reaches Jose's
+  other device (about 5 ms on loopback), a reply comes back and a signal arrives; Ana's daemon
+  receives no space frame, and no file under her data directory (her project log included) holds the
+  text, the scope id, a slice of the sealed op or its hash; Jose's own disks hold no plaintext;
+- a device off while 1,500 ops are written catches up from a third device, with the writer off, in
+  pages, and finishes after that third device's session is dropped mid catch-up (in the run recorded
+  here it held 812 of 1,800 when the session was killed; the drop's moment depends on timing);
+- a revoked device is refused and gets nothing new; a device unaware of the revocation takes its op
+  and relays it, and the device that knows keeps it and leaves it out; once the revocation reaches the
+  relay, it closes the session and leaves the op out too;
+- a daemon without the space (`CLAUDIO_MESH_NO_SPACE`) gets no frame of it and keeps its session.
+
+`mine.rs`'s unit tests check sealing and opening, a tampered or foreign op, a revoked author left
+out in either order, the run check, the anchor above a floor, a clear that keeps the head, retention
+by age, by count and by scope each off by default (10,000 ops older than 30 days stay with no
+`mine.configure`), an atomic rewrite, the `.idx` rebuilt when missing or bad, a forged op cut on
+load, 300 scopes in two summary frames and a catch-up in pages of 512. `wire.rs` checks that a
+`Status` with the space and one without it are read both ways.
 
 `forward.rs` and `capacity.rs` have unit tests of their own. The timings are in
 [reports/mesh-forwarding.md](reports/mesh-forwarding.md).

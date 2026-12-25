@@ -9,6 +9,7 @@ pub mod devlist;
 pub mod enrol;
 pub mod forward;
 pub mod keys;
+pub mod mine;
 pub mod panic_line;
 pub mod personkey;
 pub mod profile;

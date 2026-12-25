@@ -9,6 +9,7 @@ use crate::capacity::Capacity;
 use crate::devlist::Entry;
 use crate::forward::ApiRange;
 use crate::keys::{DeviceCert, hexb};
+use crate::mine;
 use crate::profile::{InitialSwitches, Op};
 use crate::state::KnownAddrs;
 
@@ -83,8 +84,43 @@ pub enum Ctl {
         /// value), and a frame of before reads here as `None` ([`trailing`]).
         #[serde(default, deserialize_with = "trailing")]
         kind: Option<DeviceKind>,
+        /// The version of the "My devices" space's frames the sender speaks ([`mine::MINE_VERSION`]),
+        /// none for a daemon that has no space. The four `Mine*` frames go only to a peer that
+        /// announced it: a daemon of before ends the session on a variant it cannot decode. Read
+        /// as [`trailing`], after `kind`.
+        #[serde(default, deserialize_with = "trailing")]
+        mine: Option<u8>,
+    },
+    /// The space held, per scope and author: `(device, floor, head)`. Sent once the peer announced
+    /// the space, at most [`mine::SUMMARY_SCOPES`] scopes a frame; the peer asks for what lies
+    /// above its own head with [`Ctl::MineWant`].
+    MineSummary {
+        scopes: Vec<ScopeSummary>,
+    },
+    /// One author's ops in one scope above `after`, asked for a page at a time.
+    MineWant {
+        scope: Id,
+        device: Id,
+        after: u64,
+    },
+    /// One author's ops in one scope, in seq order: the answer to a [`Ctl::MineWant`] (`more` says
+    /// whether another page follows), or a new op or a relay (`more` is none).
+    MineOps {
+        scope: Id,
+        device: Id,
+        ops: Vec<mine::Op>,
+        more: Option<bool>,
+    },
+    /// An ephemeral message of the core's for one scope (presence, topic claims), never logged and
+    /// never relayed; its sender is the session's device.
+    MineSignal {
+        scope: Id,
+        payload: String,
     },
 }
+
+/// One scope of a [`Ctl::MineSummary`]: its id and, per author, `(device, floor, head)`.
+pub type ScopeSummary = (Id, Vec<(Id, u64, u64)>);
 
 /// What kind of machine a device is: what its mark draws on the person's other devices. Its core
 /// detects it (`CLAUDIO_DEVICE_KIND`, the headless profile, a battery, the desktop app) and says it
@@ -210,8 +246,13 @@ mod tests {
     #[test]
     fn a_status_carries_the_kind_and_old_and_new_daemons_read_each_others() {
         let api = Some(ApiRange { current: 3, min: 2 });
-        let new = postcard::to_allocvec(&Ctl::Status { api, capacity: None, kind: Some(DeviceKind::Laptop) })
-            .unwrap();
+        let new = postcard::to_allocvec(&Ctl::Status {
+            api,
+            capacity: None,
+            kind: Some(DeviceKind::Laptop),
+            mine: None,
+        })
+        .unwrap();
         match postcard::from_bytes::<Ctl>(&new).unwrap() {
             Ctl::Status { kind, api: a, .. } => assert_eq!((kind, a), (Some(DeviceKind::Laptop), api)),
             f => panic!("{f:?}"),
@@ -232,6 +273,86 @@ mod tests {
         later.extend_from_slice(&[1, 9]);
         assert!(matches!(postcard::from_bytes::<Ctl>(&later).unwrap(), Ctl::Status { kind: None, .. }));
         assert_eq!(serde_json::to_value(DeviceKind::Server).unwrap(), serde_json::json!("server"));
+    }
+
+    /// The frames as the release before the space wrote them: `Status` with its kind
+    #[derive(Serialize, Deserialize, Debug)]
+    enum KindCtl {
+        Hello {
+            cert: DeviceCert,
+        },
+        Entries {
+            entries: Vec<Entry>,
+        },
+        Addrs {
+            mine: KnownAddrs,
+            book: Vec<(Id, KnownAddrs)>,
+        },
+        Ping {
+            n: u64,
+        },
+        Pong {
+            n: u64,
+        },
+        ProfileSummary {
+            authors: Vec<(Id, u64, Id)>,
+            has_key: bool,
+        },
+        ProfileOps {
+            ops: Vec<Op>,
+        },
+        ProfileKey {
+            key: Id,
+        },
+        Status {
+            api: Option<ApiRange>,
+            capacity: Option<Capacity>,
+            #[serde(default, deserialize_with = "trailing")]
+            kind: Option<DeviceKind>,
+        },
+    }
+
+    #[test]
+    fn a_status_announces_the_space_and_is_read_both_ways() {
+        let api = Some(ApiRange { current: 3, min: 2 });
+        for kind in [None, Some(DeviceKind::Server)] {
+            let new = postcard::to_allocvec(&Ctl::Status {
+                api,
+                capacity: None,
+                kind,
+                mine: Some(mine::MINE_VERSION),
+            })
+            .unwrap();
+            match postcard::from_bytes::<Ctl>(&new).unwrap() {
+                Ctl::Status { kind: k, mine: m, .. } => assert_eq!((k, m), (kind, Some(1))),
+                f => panic!("{f:?}"),
+            }
+            // A daemon of before the space reads the new frame, kind and all, and leaves the rest
+            match postcard::from_bytes::<KindCtl>(&new).unwrap() {
+                KindCtl::Status { kind: k, api: a, .. } => assert_eq!((k, a), (kind, api)),
+                f => panic!("{f:?}"),
+            }
+            // A frame of before the space reads here as a peer without it
+            let old = postcard::to_allocvec(&KindCtl::Status { api, capacity: None, kind }).unwrap();
+            match postcard::from_bytes::<Ctl>(&old).unwrap() {
+                Ctl::Status { kind: k, mine: m, .. } => assert_eq!((k, m), (kind, None)),
+                f => panic!("{f:?}"),
+            }
+        }
+        // And one of before the kind, too
+        let oldest = postcard::to_allocvec(&OldCtl::Status { api, capacity: None }).unwrap();
+        assert!(matches!(
+            postcard::from_bytes::<Ctl>(&oldest).unwrap(),
+            Ctl::Status { kind: None, mine: None, .. }
+        ));
+        // The new frames keep the old ones' numbers: a frame of before reads the same
+        let ping = postcard::to_allocvec(&KindCtl::Ping { n: 3 }).unwrap();
+        assert!(matches!(postcard::from_bytes::<Ctl>(&ping).unwrap(), Ctl::Ping { n: 3 }));
+        let want = Ctl::MineWant { scope: Id("ab".repeat(32)), device: Id("cd".repeat(32)), after: 7 };
+        let b = postcard::to_allocvec(&want).unwrap();
+        assert!(matches!(postcard::from_bytes::<Ctl>(&b).unwrap(), Ctl::MineWant { after: 7, .. }));
+        // A daemon of before cannot read it: why it goes only to a peer that announced the space
+        assert!(postcard::from_bytes::<KindCtl>(&b).is_err());
     }
 
     #[test]

@@ -492,7 +492,8 @@ impl Forwarding {
         let api = self.serving.lock().unwrap().as_ref().map(|s| s.api);
         let capacity = self.capacity.lock().unwrap().clone();
         let kind = *self.kind.lock().unwrap();
-        Ctl::Status { api, capacity, kind }
+        // The space's announcement is the daemon's to fill in (`Daemon::status_frame`)
+        Ctl::Status { api, capacity, kind, mine: None }
     }
 
     /// This device's kind, sent to my other devices with the next heartbeat when it changed.
