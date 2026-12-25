@@ -175,6 +175,7 @@
   "POST /me": "Crear la persona en este dispositivo",
   "POST /me/device-copies/:device/chats/:id/continue": "Continuar aquí un chat de otro de mis dispositivos",
   "POST /me/devices/update": "Actualizar todos mis dispositivos",
+  "POST /me/my-devices/settings/preview": "Ver qué borrarían en este dispositivo los nuevos ajustes del espacio privado",
   "POST /me/profile/apply": "Aplicar el perfil en este dispositivo ahora",
   "POST /me/recover": "Recuperar la persona desde un archivo de recuperación",
   "POST /me/recovery-file": "Descargar el archivo de recuperación",
