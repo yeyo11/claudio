@@ -55,6 +55,7 @@ import type {
   WorktreeCreator,
   RunWorkflowRequest,
   SetupState,
+  SpendPurpose,
   SetupTool,
   ReadyStatus,
   ServerProfile,
@@ -93,6 +94,7 @@ import type {
   WorkOnWorkItemResult,
   FileDiff,
 } from '@claudio/shared';
+import type { ClaudioMcpToolset } from '@claudio/mcp';
 import { ChatRetention, type RetainedChat } from './chat-retention.ts';
 import { runsIn, type Subsystem } from './subsystems.ts';
 import { CLAUDIO_LANGUAGES, claudioLanguage, DEFAULT_ASSISTANT_MODEL, displayTitle, errorMessage, isEffort, NotFoundError, workItemKey, type ClaudioAssistantMarker, type DecisionRecord, type Effort, type GuardStatus, type LessonList, type LessonSettings, type LessonStatus, type LimitWait, type ProjectCodeHost, type ProviderId, type RunGuardEvent, type ToolPolicy } from '@claudio/shared';
@@ -204,7 +206,7 @@ import { JournalService } from './journal.ts';
 import { listParam, MemoryIndex, MemorySearchError, type MemorySearchQuery } from './memory-search/index.ts';
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
 import { escapeMentions } from './prompt-data.ts';
-import { PASTED_NOTE } from './prompt-rules.ts';
+import { MESH_COORDINATION, PASTED_NOTE } from './prompt-rules.ts';
 import { LessonService } from './lessons/service.ts';
 import { LessonStore } from './lessons/store.ts';
 import { MemoryProposalService } from './memory-proposals.ts';
@@ -1084,6 +1086,7 @@ export class Core {
     this.runtime.permissions = this.permissions;
     this.runtime.assistantLaunch = (marker) => this.assistantChatLaunch(marker);
     this.runtime.chatMcpLaunch = (chat) => this.chatMcpLaunch(chat);
+    this.runtime.meshToolsOf = (chat) => this.meshToolsOf(chat);
     this.runtime.claudioServer = (chat) => this.claudioServer(chat);
     this.workspaces = new Workspaces({
       sql: this.db.connection,
@@ -1311,6 +1314,10 @@ export class Core {
     });
     this.orchestrator.decisions = this.decisions;
     this.orchestrator.projectOf = (cwd) => this.projectOf(resolve(cwd)).project?.id ?? null;
+    this.orchestrator.sharedProject = (cwd) => {
+      const id = this.projectOf(resolve(cwd)).project?.id;
+      return id !== undefined && this.sharedProjects.meshProjectOf(id) !== null;
+    };
     this.push.decisions = this.decisions;
     this.push.recentRisk = (runId) => {
       const calls = this.runtime.trace(runId)?.calls;
@@ -2801,11 +2808,32 @@ export class Core {
 
   /**
    * Claudio's own server for a process of a chat that is not the assistant: all of Claudio's tools
-   * when the person switched them on for the chat, which then obey the chat's permission mode.
+   * when the person switched them on for the chat, which then obey the chat's permission mode, and the
+   * `mesh` toolset for a worker or a flow run of a shared project (`meshToolsOf`).
    */
-  private chatMcpLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }): ChatMcpLaunch | null {
-    if (!chat.claudioMcp) return null;
-    return chatMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION }, chat.mcpConfig);
+  private chatMcpLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; meshTools: boolean }): ChatMcpLaunch | null {
+    const toolsets: ClaudioMcpToolset[] = [...(chat.claudioMcp ? (['claudio'] as const) : []), ...(chat.meshTools ? (['mesh'] as const) : [])];
+    if (!toolsets.length) return null;
+    return chatMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, chat.mcpConfig);
+  }
+
+  /**
+   * Whether a process gets the coordination tools of a shared project (docs/mesh-coordination.md#workers-and-flow-runs):
+   * an orchestration worker as its graph decides (`Orchestrator.meshToolsFor`), a flow run unless its
+   * project's flow says no, and only while the project is shared. Every other chat, the graph's other
+   * runs included, gets none.
+   */
+  private meshToolsOf(chat: { cwd: string; purpose: SpendPurpose | null; orchestrationId: string | null; orchestrationTaskId: string | null }): boolean {
+    if (chat.purpose === 'orchestration') return chat.orchestrationId !== null && chat.orchestrationTaskId !== null && this.orchestrator.meshToolsFor(chat.orchestrationId, chat.orchestrationTaskId);
+    if (chat.purpose !== 'flow') return false;
+    const project = this.projectOf(resolve(chat.cwd)).project;
+    return project !== null && this.flowMeshTools(project.id);
+  }
+
+  /** Whether the flow's runs of a project get the coordination tools: the project is shared now, and its flow did not say no */
+  private flowMeshTools(projectId: string): boolean {
+    if (this.sharedProjects.meshProjectOf(projectId) === null) return false;
+    return this.projectSettingsStore.stored(projectId, this.projectStore.get(projectId)?.name)?.flow?.meshTools !== false;
   }
 
   /** The same server for a live process, handed over with `mcp_set_servers`; null when it gets none. */
@@ -3653,6 +3681,8 @@ export class Core {
       // The short "carry on" prompt of a restart keeps to itself: the chat was already told
       if (line && !launch.continuing) prompt = withDocumentsLine(prompt, line);
     }
+    // A new chat is told the coordination tools it gets and when to use them; one the run continues was told when it began
+    if (!launch.resumeChatId && this.flowMeshTools(item.projectId)) prompt = `${prompt}\n\n${MESH_COORDINATION}`;
     // Guarded or not by the stage's override, the project and the global settings; a guard that cannot run fails the run before a chat exists
     const guards = await this.guardLauncher.prepare({
       kind: 'flow',

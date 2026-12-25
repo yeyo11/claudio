@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_WRITE_TOOLS } from '@claudio/mcp';
+import { CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_WRITE_TOOLS } from '@claudio/mcp';
 import { chatMcpSync, claudioMcpSync, dynamicClaudioServer, MCP_ENTRY_ENV } from '../src/claudio-mcp.ts';
 import { buildArgs } from '../src/providers/claude-code/args.ts';
 import { tempConfig } from './helpers.ts';
@@ -73,4 +73,16 @@ test('the server pushed to a live chat carries its id and token written out, sin
   const tokenless = dynamicClaudioServer(base(dataDir), { chatId: 'chat-1', token: null }) as { env: Record<string, string> };
   assert.equal('CLAUDIO_API_TOKEN' in tokenless.env, false);
   assert.throws(() => dynamicClaudioServer({ ...base(dataDir), apiUrl: null }, { chatId: 'c', token: null }), /API's address/);
+});
+
+test("a worker's `mesh` toolset is named in the server env and allowed whole ahead of time, its two writes included, so an unattended worker never waits on a prompt", () => {
+  const { dataDir } = tempConfig();
+  const mesh = chatMcpSync({ ...base(dataDir), toolsets: ['mesh'] }, null);
+  assert.equal(serversOf(mesh.mcpConfig).claudio?.env.CLAUDIO_MCP_TOOLSETS, 'mesh');
+  assert.deepEqual(mesh.allowedTools, [...CLAUDIO_MCP_MESH_TOOLS]);
+  // The person's own switch on top keeps its rule for every other write: those still ask
+  const both = chatMcpSync({ ...base(dataDir), toolsets: ['claudio', 'mesh'] }, null);
+  assert.equal(serversOf(both.mcpConfig).claudio?.env.CLAUDIO_MCP_TOOLSETS, 'claudio,mesh');
+  assert.deepEqual(both.allowedTools, [...new Set([...CLAUDIO_MCP_READ_TOOLS, ...CLAUDIO_MCP_MESH_TOOLS])]);
+  assert.deepEqual(both.allowedTools.filter((tool) => CLAUDIO_MCP_WRITE_TOOLS.includes(tool)).sort(), ['mcp__claudio__mesh_post', 'mcp__claudio__mesh_send']);
 });

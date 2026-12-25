@@ -2055,3 +2055,76 @@ test('an incomplete gate is accepted only after a retry also ended incomplete', 
   assert.equal(g.orchestrator.get(started.id)?.verification?.review?.status, 'accepted');
   g.db.close();
 });
+
+// ---------- the mesh tools of a shared project (docs/mesh-coordination.md#workers-and-flow-runs) ----------
+
+test('meshTools is a boolean on the graph and on each task, or absent', () => {
+  assert.doesNotThrow(() => validateSpecSettings({ meshTools: false, tasks: [{ ...task('a'), meshTools: true }] }));
+  assert.throws(() => validateSpecSettings({ meshTools: 'yes' as unknown as boolean, tasks: [task('a')] }), /meshTools must be true or false/);
+  assert.throws(() => validateSpecSettings({ tasks: [{ ...task('a'), meshTools: 1 as unknown as boolean }] }), /task 'a' meshTools must be true or false/);
+});
+
+test("a worker of a shared project gets the mesh tools unless its task or graph says no, and a graph whose project is not shared, a workflow or a reviewer never does", () => {
+  const config = offlineConfig();
+  const db = new Db(config);
+  const shared = repoWithCommit();
+  const alone = repoWithCommit();
+  const orchestrator = new Orchestrator(config, new ChatManager(config, db), db);
+  orchestrator.sharedProject = (cwd) => cwd === shared;
+  const graph = (id: string, cwd: string, extra: Partial<Orchestration> = {}): Orchestration => ({ ...stoppedGraph(cwd), id, ...extra });
+  const off = graph('off', shared, { meshTools: false });
+  (off.tasks[0] as OrchestrationTaskState).meshTools = true;
+  const on = graph('on', shared);
+  (on.tasks[1] as OrchestrationTaskState).meshTools = false;
+  db.saveOrchestrations([on, off, graph('alone', alone), graph('flow', shared, { engine: 'workflow' })]);
+  const reloaded = new Orchestrator(config, new ChatManager(config, db), db);
+  reloaded.sharedProject = orchestrator.sharedProject;
+  const [first, second] = on.tasks.map((t) => t.id) as [string, string];
+  assert.equal(reloaded.meshToolsFor('on', first), true, 'on by default in a shared project');
+  assert.equal(reloaded.meshToolsFor('on', second), false, "the task's own no");
+  assert.equal(reloaded.meshToolsFor('off', first), true, "the task's own yes over the graph's no");
+  assert.equal(reloaded.meshToolsFor('off', second), false, "the graph's no");
+  assert.equal(reloaded.meshToolsFor('alone', first), false, 'nothing changes for a project that is not shared');
+  assert.equal(reloaded.meshToolsFor('flow', first), false, 'a workflow runs its tasks inside one session');
+  assert.equal(reloaded.meshToolsFor('on', '__review__'), false, 'a reviewer judges the change on its own');
+  assert.equal(reloaded.meshToolsFor('on', 'ghost'), false);
+  assert.equal(reloaded.meshToolsFor('nope', first), false);
+  reloaded.sharedProject = null;
+  assert.equal(reloaded.meshToolsFor('on', first), false, 'without a way to tell, nothing is shared');
+  db.close();
+});
+
+test('the choice is kept on the graph and its tasks, so a relaunch and a template carry it', () => {
+  const config = offlineConfig();
+  const db = new Db(config);
+  const repo = repoWithCommit();
+  const graph = stoppedGraph(repo, { meshTools: false });
+  (graph.tasks[0] as OrchestrationTaskState).meshTools = true;
+  db.saveOrchestrations([graph]);
+  const orchestrator = new Orchestrator(config, new ChatManager(config, db), db);
+  const spec = orchestrator.specOf('graph-1');
+  assert.equal(spec.meshTools, false);
+  assert.equal(spec.tasks[0]?.meshTools, true);
+  assert.equal(spec.tasks[1]?.meshTools, undefined, 'absent stays absent: the default');
+  db.close();
+});
+
+test('a worker of a shared project is told the coordination tools exist and when to use them; one of a project that is not shared is not', async () => {
+  const { db, repo, runs, orchestrator } = retryGraph();
+  orchestrator.sharedProject = (cwd) => cwd === repo;
+  const started = orchestrator.create(graphOf(repo, [{ id: 'api', prompt: 'FAKE-WRITE api.txt server' }, { id: 'docs', prompt: 'FAKE-WRITE docs.txt words' }], { synthesize: false, tasks: [
+    { id: 'api', name: 'api', prompt: 'FAKE-WRITE api.txt server' },
+    { id: 'docs', name: 'docs', prompt: 'FAKE-WRITE docs.txt words', meshTools: false },
+  ] }));
+  assert.equal(started.meshTools, undefined, 'absent is the default, not stored as a choice');
+  const orch = await settle(orchestrator, started.id);
+  const promptOf = (id: string) => runs.get(orch.tasks.find((t) => t.id === id)?.runId ?? '')?.prompt ?? '';
+  const api = promptOf('api');
+  for (const tool of ['mcp__claudio__mesh_channel', 'mcp__claudio__mesh_post', 'mcp__claudio__mesh_inbox', 'mcp__claudio__mesh_send', 'mcp__claudio__mesh_presence', 'mcp__claudio__mesh_claims']) assert.ok(api.includes(tool), tool);
+  assert.match(api, /before you start and again before you commit/);
+  assert.doesNotMatch(promptOf('docs'), /mesh_channel/);
+  orchestrator.sharedProject = () => false;
+  const plain = await settle(orchestrator, orchestrator.create(graphOf(repo, [{ id: 'solo', prompt: 'FAKE-WRITE solo.txt x' }], { synthesize: false })).id);
+  assert.doesNotMatch(runs.get(plain.tasks[0]?.runId ?? '')?.prompt ?? '', /mesh_channel/);
+  db.close();
+});

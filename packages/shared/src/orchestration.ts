@@ -23,6 +23,7 @@ export function cleanTask(task: OrchestrationTaskSpec): OrchestrationTaskSpec {
     ...(limits ? { limits } : {}),
     ...(task.workItemId ? { workItemId: task.workItemId } : {}),
     ...(task.device ? { device: task.device } : {}),
+    ...(task.meshTools !== undefined ? { meshTools: task.meshTools } : {}),
   };
 }
 
@@ -49,6 +50,7 @@ export function specOfTask(task: OrchestrationTaskState): OrchestrationTaskSpec 
     // A relaunch is the same work on the same items, so each node keeps its link
     ...(task.workItemId ? { workItemId: task.workItemId } : {}),
     ...(task.device ? { device: task.device } : {}),
+    ...(task.meshTools !== undefined ? { meshTools: task.meshTools } : {}),
   };
 }
 
@@ -79,6 +81,7 @@ export function specOfOrchestration(orch: Orchestration): OrchestrationSpec {
     ...(orch.limits ? { limits: orch.limits } : {}),
     ...(orch.verificationSpec ? { verification: orch.verificationSpec } : {}),
     ...(orch.placement ? { placement: orch.placement } : {}),
+    ...(orch.meshTools !== undefined ? { meshTools: orch.meshTools } : {}),
     // A task Claudio added is added again by the launch, from the verification it is part of
     tasks: orch.tasks.filter((task) => !task.builtIn).map((task) => {
       const { dependsOn, ...spec } = specOfTask(task);

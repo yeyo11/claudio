@@ -124,7 +124,7 @@ import type { DecisionOutcome } from './decisions/engine.ts';
 import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisions/points.ts';
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
 import { escapeMentions } from './prompt-data.ts';
-import { DELEGATION, designSources, frontend, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
+import { DELEGATION, designSources, frontend, MESH_COORDINATION, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
 import { MAX_CONTINUATIONS, type DecisionBaseline, type LimitWait, type ProviderMove, type RunEvent } from '@claudio/shared';
 import { rulesFor } from './tool-policy.ts';
 import { GuardEventStore } from './guards/events.ts';
@@ -581,14 +581,21 @@ export function validatePermissionMode(mode: PermissionMode | undefined): void {
 }
 
 /** The settings of a whole spec, the per-task models included: every one of them becomes a flag. */
-export function validateSpecSettings(spec: Pick<OrchestrationSpec, 'model' | 'effort' | 'permissionMode' | 'tasks'>): void {
+export function validateSpecSettings(spec: Pick<OrchestrationSpec, 'model' | 'effort' | 'permissionMode' | 'meshTools' | 'tasks'>): void {
   validateModel(spec.model);
   validateEffort(spec.effort);
   validatePermissionMode(spec.permissionMode);
+  validateMeshTools(spec.meshTools);
   for (const task of spec.tasks ?? []) {
     validateModel(task.model, `task '${task.id}' model`);
     validateEffort(task.effort, `task '${task.id}' effort`);
+    validateMeshTools(task.meshTools, `task '${task.id}' meshTools`);
   }
+}
+
+/** The coordination tools are a switch: anything else in the field is refused rather than read as one */
+function validateMeshTools(value: unknown, what = 'meshTools'): void {
+  if (value !== undefined && typeof value !== 'boolean') throw new Error(`${what} must be true or false`);
 }
 
 /**
@@ -735,6 +742,12 @@ export class Orchestrator {
    * flight (retries, integration, verification and its fixer, synthesis) never does. Set by Core.
    */
   spendOpen: ((orchestrationId: string) => boolean) | null = null;
+
+  /**
+   * Whether the project a working directory belongs to is shared (docs/mesh-shared-projects.md), which
+   * is when a graph's workers get the coordination tools (`meshToolsFor`). Set by Core; none shares nothing.
+   */
+  sharedProject: ((cwd: string) => boolean) | null = null;
 
   /** Guards the runs that can run commands or write files (docs/plans/guards.md). Set by Core; none leaves every run unguarded. */
   guards: GuardLauncher | null = null;
@@ -1208,6 +1221,7 @@ export class Orchestrator {
       allowedTools: (spec.allowedTools ?? []).map(String).filter(Boolean),
       permissionPrompts: spec.permissionPrompts === 'host' ? 'host' : 'none',
       ...(spec.guards !== undefined ? { guards: parseGuardOverride(spec.guards) } : {}),
+      ...(spec.meshTools !== undefined ? { meshTools: spec.meshTools } : {}),
       createdAt: now(),
       endedAt: null,
       finalResult: null,
@@ -1243,6 +1257,7 @@ export class Orchestrator {
         // Kept on the node so a relaunch carries it: the link to the item is made from it
         ...(t.workItemId ? { workItemId: t.workItemId } : {}),
         ...(t.device?.trim() ? { device: t.device.trim() } : {}),
+        ...(t.meshTools !== undefined ? { meshTools: t.meshTools } : {}),
         status: 'pending',
         attempts: 0,
         runId: null,
@@ -1578,8 +1593,25 @@ export class Orchestrator {
             : ''),
       );
     }
+    if (this.meshToolsFor(orch.id, task.id)) parts.push(MESH_COORDINATION);
     parts.push(this.workerTask(orch, task));
     return parts.join('\n\n');
+  }
+
+  /**
+   * Whether the worker of a task gets the coordination tools of a shared project (the `mesh` toolset
+   * of Claudio's MCP server, docs/mesh-coordination.md#workers-and-flow-runs): the task's own choice,
+   * else the graph's, else yes, and only for a task of the graph engine whose project is shared now.
+   * The graph's other runs never do: the review gate judges the change on its own, and the integrator,
+   * the fixers and the synthesis run once the workers are done. Core asks it at every process of a
+   * worker's chat, so a project that stops being shared takes the tools away at the next one.
+   */
+  meshToolsFor(orchestrationId: string, taskId: string): boolean {
+    const orch = this.items.get(orchestrationId);
+    if (!orch || (orch.engine ?? 'graph') !== 'graph' || taskId === REVIEW_CHAT_ROLE || taskId === WORKFLOW_LEAD) return false;
+    const task = orch.tasks.find((t) => t.id === taskId);
+    if (!task || !(task.meshTools ?? orch.meshTools ?? true)) return false;
+    return this.sharedProject?.(orch.cwd) ?? false;
   }
 
   private schedule(orch: Orchestration): void {
