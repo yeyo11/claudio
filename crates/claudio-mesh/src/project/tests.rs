@@ -1078,7 +1078,12 @@ fn an_owners_joined_device_leaves_and_the_last_one_does_not() {
     let err = pa.leave(&a, &project).err().expect("refused");
     assert_eq!(err.reason, Some("forbidden"));
     let (inv, _) = pa
-        .call("project.invite", json!({"project": project, "person": a.person, "name": "Jose"}), Ok(&a), 2_000)
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose"}),
+            Ok(&a),
+            2_000,
+        )
         .unwrap();
     let ticket = inv["ticket"].as_str().unwrap().to_string();
     pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 3_000).unwrap();

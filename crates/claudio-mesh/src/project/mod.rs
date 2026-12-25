@@ -1818,8 +1818,8 @@ impl Projects {
             }
             let live = |d: &str| d != me.device && me.peers.iter().any(|p| p.device.0 == d);
             let issuer = proj.meta.peers.first().map(|p| p.device.0.as_str());
-            let other = issuer.is_some_and(live)
-                || proj.logs.iter().any(|(d, l)| l.person == me.person && live(d));
+            let other =
+                issuer.is_some_and(live) || proj.logs.iter().any(|(d, l)| l.person == me.person && live(d));
             if !other {
                 return Err(RpcError::app(
                     "forbidden",
