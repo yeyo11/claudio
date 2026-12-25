@@ -30,6 +30,7 @@
     "leave": "Salir del proyecto",
     "leaveTitle": "¿Salir de este proyecto en este dispositivo?",
     "leaveBody": "Sus tareas se quedan aquí como del proyecto. En tus otros dispositivos sigues siendo miembro hasta que {{owner}} te quite.",
+    "leaveOwnBody": "Tus otros dispositivos lo conservan, con su tablero. Las tareas de este dispositivo se quedan aquí como del proyecto.",
     "leaveConfirm": "Salir",
     "left": "Has salido de {{name}} en este dispositivo",
     "localTitle": "Solo tú en este proyecto",
@@ -129,6 +130,8 @@
       "title": "Unir tus otros dispositivos a {{name}}",
       "readyTitle": "Invitación para tus dispositivos",
       "body": "Tus otros dispositivos entran como propietario, con tu tablero y tu rol: no se añade a nadie. Abre la invitación en cada dispositivo con su propio clon del repositorio.",
+      "older": "Tu otro dispositivo necesita esta versión de Claudio o una más reciente: una anterior no puede leer esta invitación y dice que algo inesperado ha fallado.",
+      "revoked": "Un dispositivo tuyo que pierdas o revoques queda fuera para tus propios dispositivos, pero todavía no para los de los demás miembros: allí aún puede escribir como tú, aprobar decisiones y crear tareas, y nada lo quita. Da esta invitación solo a tus propios dispositivos.",
       "create": "Crear la invitación",
       "onlyFor_one": "Solo sirve a tus propios dispositivos. Caduca en {{n}} día.",
       "onlyFor_other": "Solo sirve a tus propios dispositivos. Caduca en {{n}} días.",
@@ -182,7 +185,7 @@
       "not-enrolled": "Crea primero tu persona en Tú."
     },
     "fromExpired": "De {{owner}} · entrarías como {{role}}",
-    "ownDevices": "Es tu propio proyecto: no se envía nada de esta copia. Sus tareas se emparejan con las que ya están en el tablero compartido según llegan; el resto se comparte cuando lo cambies."
+    "ownDevices": "Es tu propio proyecto: ahora no se envía nada de esta copia. Cuando llegue el tablero desde tu otro dispositivo, cada tarea de aquí se empareja una vez con la misma de allí (mismo tipo, título y descripción). Donde las dos copias difieran, gana la que se cambió la última y los valores de la otra quedan en el historial de la tarea; se conservan los comentarios de ambas. Hasta que llegue el tablero, tus cambios en estas tareas se quedan en este dispositivo y se envían entonces."
   },
   "palette": {
     "join": "Unirse a {{name}}",
@@ -194,7 +197,7 @@
   "errors": {
     "no-remote": "El repositorio de este proyecto no tiene remoto que lleve el tablero compartido: añade uno (upstream u origin) y vuelve a compartirlo.",
     "already-shared": "Este proyecto ya está compartido.",
-    "owner": "Este proyecto es tuyo: el propietario no puede salir de él.",
+    "owner": "Este dispositivo no puede salir: tiene tu clave personal o es tu último dispositivo en este proyecto.",
     "not-invitee": "Esta invitación es para otra persona.",
     "ticket-expired": "Esta invitación ha caducado: pide otra al propietario.",
     "already-joined": "Ya te has unido a este proyecto.",
@@ -213,6 +216,7 @@
     "not-shared": "Este proyecto no está compartido.",
     "unread": "Este dispositivo todavía no ha leído el proyecto compartido: vuelve a intentarlo en un momento.",
     "mesh-bad-ticket": "Esta invitación no se puede leer: pide al propietario que te la vuelva a enviar.",
+    "update-needed": "Esta invitación la creó una versión más reciente de Claudio: actualiza Claudio en este dispositivo y vuelve a abrir la invitación.",
     "mesh-bad-answer": "Tus dispositivos han respondido algo inesperado: no ha cambiado nada. Vuelve a intentarlo en un momento.",
     "mesh-bad-remote": "Ese remoto no puede llevar el tablero compartido: compártelo a través de otro.",
     "mesh-forbidden": "Tu rol en este proyecto compartido no te permite hacerlo.",

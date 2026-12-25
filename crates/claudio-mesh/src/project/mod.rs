@@ -1795,18 +1795,37 @@ impl Projects {
 
     /// `project.leave`: this device forgets a project it is a member of: its replica, its log and
     /// the daemon's repository of its refs. The membership chain is the owner's to sign, so the
-    /// person stays listed until the owner removes them, and the owner does not leave. The caller
-    /// holds the project's round lock, so no refs round writes into the directory meanwhile.
+    /// person stays listed until the owner removes them. The caller holds the project's round lock,
+    /// so no refs round writes into the directory meanwhile.
+    ///
+    /// An owner's device leaves only when another device of the owner holds the project and is not
+    /// revoked (`me.peers` lists the person's live devices), and when it does not hold the person
+    /// key: the project must keep a device that changes its membership. Another device "holds the
+    /// project" when its ops are in this replica, or when it issued the ticket this device joined
+    /// with (the ticket's first peer), which an owner's device that joined has before any op arrives.
     ///
     /// The files go through the writer, after what it holds for them; the caller waits for
     /// [`Written`] once the lock is released.
     pub fn leave(&mut self, me: &Me, project: &str) -> Result<(Value, Written), RpcError> {
         let id = id_param(project, "project")?;
-        if self.project(&id)?.chain.owner() == me.person {
-            return Err(RpcError::app(
-                "forbidden",
-                "the owner does not leave the project: there is one owner",
-            ));
+        let proj = self.project(&id)?;
+        if proj.chain.owner() == me.person {
+            if me.holds_person_key {
+                return Err(RpcError::app(
+                    "forbidden",
+                    "this device holds the owner's person key: the project would be left with no device that changes its members",
+                ));
+            }
+            let live = |d: &str| d != me.device && me.peers.iter().any(|p| p.device.0 == d);
+            let issuer = proj.meta.peers.first().map(|p| p.device.0.as_str());
+            let other = issuer.is_some_and(live)
+                || proj.logs.iter().any(|(d, l)| l.person == me.person && live(d));
+            if !other {
+                return Err(RpcError::app(
+                    "forbidden",
+                    "this is the owner's last device in the project: the owner does not leave it",
+                ));
+            }
         }
         self.map.remove(&id);
         let dir = self.data_dir.join(store::PROJECTS_DIR).join(&id);

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - plan
     - people
@@ -1265,6 +1265,118 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
   the owner's certified devices redeem, and they hold their board back and take the shared items
   instead of doubling them ([mesh-projects.md](../mesh-projects.md#invites),
   [mesh-shared-projects.md](../mesh-shared-projects.md#sharing-inviting-joining-leaving)).
+- **2026-12-25, review of the owner's devices.** An independent review found that the owner's other
+  devices could not leave, that writes to old rows before the owner's board arrived doubled them, that
+  pairing had no author or time limit and overwrote local work, and that the docs claimed a revoked
+  owner's device was shut out for everyone. Fixed: writes wait until the board arrives and pairing
+  runs once, on the owner's items from before joining, with the newer copy winning; an owner's device
+  without the person key leaves while another of the owner's holds the project. The revocation gap is
+  stated where the owner hands out the ticket, and its fix is designed below, not built.
+
+## Replicated device revocations
+
+**Status, 2026-12-25: proposed, not built. The owner decides whether to build it, or to keep the
+limit as accepted.** Until then the limit is written where the owner creates the owner's own ticket
+and in [mesh-projects.md, Limits](../mesh-projects.md#limits).
+
+### The gap
+
+A person revokes a device in their own device list (`Change::Revoke`, signed by the person key). Only
+that person's devices hold the list, so only they enforce it:
+
+- `shared()` in `crates/claudio-mesh/src/project/live.rs` checks revocation only for a peer of the
+  daemon's own person. Ana's daemon admits a revoked device of Jose's live.
+- The projection's `verdict()` (`project/projection.rs`) and `project_ingest_from` (`daemon.rs`)
+  never look at revocations, so the device's ops count on Ana's device, and on Jose's own devices
+  when Ana relays them.
+- `Sync::audience` (`project/sync.rs`) drops only the daemon's own person's revoked devices, so Ana
+  keeps sealing git batches to the revoked one.
+- For a member the remedy is removing the person. The owner cannot be removed, so a lost owner's
+  device keeps the owner's role on every other member's board: it writes and creates items (under an
+  owner-only policy too) and approves decisions and memory entries. It cannot sign membership, the
+  policy or the approval rule, which need the person key.
+
+This is older than the owner's own ticket, but that ticket makes several owner devices the normal case.
+
+### What the fix must do
+
+Every member's daemon learns a person's revocation, verifies it against that person's key alone, and
+enforces it: refuses the device's live sessions, stops counting its ops written after the revocation,
+and leaves it out of the audience it seals to.
+
+### Format
+
+1. **The proof is the person's own list entry.** A revocation is already a `Revoke` entry of the
+   person's device list, chained and signed by the person key, and the person id is that key. A
+   member verifies the entries from the list's genesis to the revocation with the person id alone;
+   nothing new is signed by the person key. A list holds a handful of entries (one per enrolment,
+   rename and revocation), so the whole list travels.
+2. **The cut is per project, by heads, as a removal's.** The device that publishes the revocation
+   into a project adds the revoked device's last seq it held there, signed with its own device key
+   (its certificate is in the project, so members know it is the person's). An op of the revoked
+   device past that head is kept and excluded, as a removed member's is (plan §7.6b); one at or
+   below it still counts. A device the publisher never saw in the project gets the removal's
+   window: at most 1,024 ops with a clock before the revocation's.
+3. **It travels beside the log, not in it.** A new op type would be an op that 0.26.1 daemons cannot
+   decode: they would refuse it, and every later op of the device that wrote it waits for it on their
+   side for ever. Instead:
+   - in the refs, one sealed blob per revoked person under a namespace older daemons never fetch
+     (`refs/claudio/v1r/<project>/<person>`, opaque ids as the device refs), sealed to the audience
+     without the revoked devices;
+   - live, a new control frame, sent only to a peer that announced it reads it in the session's
+     hello. An older daemon closes the session on a control frame it cannot decode
+     (`daemon.rs`, the reader ends on the first decode error), so it is never sent one.
+4. **Stored per project**, beside the replica's meta, and read again at start; a later list (more
+   revocations) replaces an earlier one when it extends it.
+
+### Compatibility with 0.26.1
+
+- A 0.26.1 daemon reads the log and the device refs as today and never sees the new namespace or the
+  new frame: nothing it holds stops decoding.
+- It keeps today's behaviour: it admits the revoked device and counts its ops. The fix protects the
+  members whose daemon has it, so the owner's screen should say which members still run an older
+  version (the session hello already carries the version).
+- A newer daemon's projection differs from an older one's once a revocation excludes ops: the board
+  `hash` is equal only between daemons that enforce the same revocations. Mixed versions are a
+  transition, and the docs say so.
+
+### Work items
+
+1. Daemon: the revocation record (the person's list, the per-project head, the publisher's
+   signature), its verification, and its storage per project.
+2. Daemon: publish on every new revocation (`daemon.rs`, where new list entries reach the person's
+   other devices) into each project where the person is a member, through the refs and the live
+   frame, and fetch the new namespace in each refs round.
+3. Daemon: the hello capability for the frame; never send it to a peer without it.
+4. Projection: exclude a revoked device's ops past its head, and rebuild when a revocation arrives
+   late, as a late removal does.
+5. Live and audience: `shared()` and `Sync::audience` refuse every member's revoked devices, not only
+   the daemon's own person's.
+6. Core and screens: the People tab marks a member's revoked devices; the invite dialog's caveat and
+   the docs' Limits change to what still holds (members on older versions).
+7. Docs: [mesh-projects.md](../mesh-projects.md), [mesh-shared-projects.md](../mesh-shared-projects.md)
+   and [mesh-devices.md](../mesh-devices.md).
+
+### Tests
+
+- The review's check: owner devices A and B and member Ana; revoke B on A; Ana's daemon refuses B's
+  live session, excludes B's ops past the head, and seals no batch to B. It fails today.
+- The same for a member's device (Carl's), and for a relayed op of the revoked device that reaches
+  the owner's own devices through Ana.
+- A revocation whose list is not signed by the person's key, or names a device of another person, is
+  ignored.
+- A revocation that arrives after the device's ops rebuilds the projection, equal on every daemon
+  that holds it.
+- A daemon that does not announce the capability gets no new frame and keeps syncing; a 0.26.1 refs
+  round over a remote that holds the new namespace succeeds.
+- The revoked device's own daemon sees itself revoked and writes nothing more.
+
+### What the owner decides
+
+- Build this, with the work items above, or keep the limit as accepted (it is stated today where
+  the owner's own ticket is created).
+- Whether a member's daemon that cannot enforce revocations (an older version) is shown on the
+  owner's screen, and whether the owner may require a minimum version per project.
 
 ## Related
 

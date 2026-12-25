@@ -168,7 +168,9 @@ function SharedPeople({ project, shared, holdsKey }: { project: Project; shared:
             <span>{t('people.liveOnly')}</span>
           )}
         </p>
-        {!owner && shared.role !== null && <LeaveButton project={project} shared={shared} />}
+        {/* An owner's device without the person key joined with the owner's ticket: it may leave, while
+            another device of the owner holds the project (the daemon checks that) */}
+        {shared.role !== null && (!owner || !holdsKey) && <LeaveButton project={project} shared={shared} own={owner} />}
       </section>
       <ApprovalRuleCard project={project} shared={shared} holdsKey={holdsKey} />
       {inviting && <InviteDialog project={project} onClose={() => setInviting(false)} />}
@@ -295,7 +297,7 @@ function InviteRow({ project, invite, canEdit }: { project: Project; invite: Sha
 }
 
 /** Leaving is per device: the items stay as the project's own here, and the owner may still list them */
-function LeaveButton({ project, shared }: { project: Project; shared: SharedProject }) {
+function LeaveButton({ project, shared, own }: { project: Project; shared: SharedProject; own: boolean }) {
   const { t } = useTranslation('sharing');
   const client = useQueryClient();
   const confirm = useConfirm();
@@ -309,7 +311,7 @@ function LeaveButton({ project, shared }: { project: Project; shared: SharedProj
     },
   });
   const ask = async () => {
-    const ok = await confirm({ title: t('people.leaveTitle', { name: shared.name }), body: t('people.leaveBody', { owner: shared.ownerName }), confirmLabel: t('people.leaveConfirm'), danger: true });
+    const ok = await confirm({ title: t('people.leaveTitle', { name: shared.name }), body: own ? t('people.leaveOwnBody') : t('people.leaveBody', { owner: shared.ownerName }), confirmLabel: t('people.leaveConfirm'), danger: true });
     if (ok) leave.mutate();
   };
   return (

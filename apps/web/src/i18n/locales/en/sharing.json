@@ -30,6 +30,7 @@
     "leave": "Leave the project",
     "leaveTitle": "Leave this project on this device?",
     "leaveBody": "Its items stay here as this project's own. You stay a member on your other devices until {{owner}} removes you.",
+    "leaveOwnBody": "Your other devices keep it, with its board. This device's items stay here as this project's own.",
     "leaveConfirm": "Leave",
     "left": "You left {{name}} on this device",
     "localTitle": "Only you in this project",
@@ -129,6 +130,8 @@
       "title": "Join your other devices to {{name}}",
       "readyTitle": "Invite for your devices",
       "body": "Your other devices join as the owner, with your board and your role: nobody is added. Open the invite on each device with its own clone of the repository.",
+      "older": "Your other device needs this version of Claudio or a newer one: an older one cannot read this invite and says something unexpected went wrong.",
+      "revoked": "A device of yours that you lose or revoke is shut out by your own devices, but not yet by the other members' devices: there it can still write as you, approve decisions and create items, and nothing removes it. Hand this invite only to your own devices.",
       "create": "Create the invite",
       "onlyFor_one": "Only your own devices can use it. It expires in {{n}} day.",
       "onlyFor_other": "Only your own devices can use it. It expires in {{n}} days.",
@@ -182,7 +185,7 @@
       "not-enrolled": "Create your person on Tú first."
     },
     "fromExpired": "From {{owner}} · you would join as {{role}}",
-    "ownDevices": "It is your own project: nothing of this copy is sent. Its items take the ones already on the shared board as they arrive; the rest is shared when you change it."
+    "ownDevices": "It is your own project: nothing of this copy is sent now. Once the board arrives from your other device, each item here is paired once with the same one there (same type, title and description). Where the two copies differ, the one changed last wins and the other's values stay in the item's history; the comments of both are kept. Until the board arrives, your changes to these items stay on this device, and are sent then."
   },
   "palette": {
     "join": "Join {{name}}",
@@ -194,7 +197,7 @@
   "errors": {
     "no-remote": "This project's repository has no remote to carry the shared board: add one (upstream or origin) and share again.",
     "already-shared": "This project is already shared.",
-    "owner": "You own this project: the owner cannot leave it.",
+    "owner": "This device cannot leave: it holds your personal key, or it is your last device in this project.",
     "not-invitee": "This invite is for another person.",
     "ticket-expired": "This invite expired: ask the owner for a new one.",
     "already-joined": "You already joined this project.",
@@ -213,6 +216,7 @@
     "not-shared": "This project is not shared.",
     "unread": "The shared project has not been read on this device yet: try again in a moment.",
     "mesh-bad-ticket": "This invite cannot be read: ask the owner to send it again.",
+    "update-needed": "This invite was made by a newer version of Claudio: update Claudio on this device, then open the invite again.",
     "mesh-bad-answer": "Your devices answered something unexpected: nothing changed. Try again in a moment.",
     "mesh-bad-remote": "That remote cannot carry the shared board: share through another one.",
     "mesh-forbidden": "Your role in this shared project does not let you do this.",
