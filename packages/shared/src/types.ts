@@ -10397,24 +10397,31 @@ export interface ShareProjectRequest {
   remote?: string;
 }
 
-/** `POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them */
+/**
+ * `POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them. With
+ * the owner's own person id, the ticket is for the owner's other devices, which join as the owner:
+ * no name or role is asked, and nobody is added
+ */
 export interface InviteToSharedProjectRequest {
   /** Their person id, as their own Claudio shows it (`GET /me`) */
   person: string;
-  /** How they are shown to the members */
-  name: string;
-  /** `member` by default */
+  /** How they are shown to the members; required unless `person` is the owner's own */
+  name?: string;
+  /** `member` by default; refused with the owner's own person id */
   role?: SharedProjectGivenRole;
   /** How long the ticket can be redeemed: 7 days by default, 30 at most */
   ttlMs?: number;
 }
 
-/** A ticket for one person only: it admits no one else, so a leaked one lets no one in */
+/**
+ * A ticket for one person only: it admits no one else, so a leaked one lets no one in. `owner` when it
+ * is the owner's own, for their other devices
+ */
 export interface SharedProjectInvite {
   ticket: string;
   person: string;
   name: string;
-  role: SharedProjectGivenRole;
+  role: SharedProjectRole;
   expiresAt: string;
 }
 
@@ -10471,7 +10478,8 @@ export interface SharedProjectTicket {
   ownerName: string;
   invitee: string;
   inviteeName: string;
-  role: SharedProjectGivenRole;
+  /** `owner` for the owner's own ticket, which the owner's other devices join with */
+  role: SharedProjectRole;
   remote: string | null;
   expiresAt: string;
   expired: boolean;

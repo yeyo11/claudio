@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-22T12:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -325,6 +325,14 @@ replicas once every pair has met.
    - the owner's devices with their last addresses, for the sync layer to dial;
    - when it was issued, and when it expires: 7 days by default, 30 at most.
 
+**The owner's own ticket.** `person` set to the owner's own person id, with no `role`, answers a ticket
+for the owner's other devices: its invitee is the owner and its role `owner`. It appends no entry and
+changes no role (the owner is in from the genesis, so `entry` is null), and a `role` with it is
+`bad-params`. It is signed, expires and is checked on joining exactly as a member's ticket, and it
+carries the owner's devices to dial, so a device of the owner with its own clone joins with it as a
+member's second device joins with the member's ticket. Until 0.26.1 `project.invite` refused the
+owner's own person (`person: the owner is already in`), so the owner's other devices had no way in.
+
 `project.join {ticket, remote?}` on any device of the invitee checks:
 
 - the owner's signature;
@@ -337,7 +345,11 @@ It then stores the project and writes the device's certificate (its `device` op)
 members see the device joined before it writes anything else, and the device can write at once: the
 owner's devices take its ops, since they hold the invitee's `add` they wrote. Another device of a
 person already in writes its certificate the same way when it joins. **A ticket admits only its invitee**, so a
-leaked ticket lets no one else in. The invitee's person id reaches the owner out of band (the core
+leaked ticket lets no one else in: for the owner's own ticket, only a device whose certificate the
+owner's person key signed, since `project.join` compares the invitee with this device's person and
+the device's first op, its certificate, is refused everywhere if another key signed it. A device the
+person revoked joins nothing (`not-enrolled`: the daemon gives the project methods no identity for a
+revoked device), whatever ticket it holds, and its ops are refused live and left out of the audience. The invitee's person id reaches the owner out of band (the core
 shows it); how is the next round's.
 
 ## The JSON-RPC API
@@ -349,7 +361,7 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 | --- | --- | --- |
 | `project.list` | — | `{projects: [summary]}`, a summary being `{project, name, owner, ownerName, role, remote, ops, hash}` |
 | `project.create` | `name`, `remote?` | summary; needs the person key (`no-person-key`) |
-| `project.invite` | `project`, `person`, `name`, `role?` (`member`, `viewer`), `ttlMs?` | `{ticket, expiresMs, entry}`; the owner only (`not-owner`) |
+| `project.invite` | `project`, `person`, `name`, `role?` (`member`, `viewer`), `ttlMs?` | `{ticket, expiresMs, entry}`; the owner only (`not-owner`). `person` the owner's own, with no `role`: a ticket for the owner's other devices, `entry` null |
 | `project.join` | `ticket`, `remote?` | summary; `bad-ticket`, `not-invitee`, `ticket-expired` |
 | `project.ticket` | `ticket` | `{project, name, owner, ownerName, invitee, inviteeName, role, remote, issuedMs, expiresMs, expired, forMe, joined}`: checked as `project.join` checks it, nothing stored; `bad-ticket` |
 | `project.leave` | `project` | `{project}`: this device forgets the project (its files, its refs' repository, its sync state) after any round of it, and every live session is checked again; `forbidden` for the owner |
@@ -705,7 +717,9 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
 - **A sealed blob is read whole into memory**, up to 256 MiB, so a member with push rights can make
   every reader do that.
 - **Roster addresses are hints** that a member gives. The handshake checks the key, not the address.
-- **Each of a person's devices joins** a project with its own `project.join`.
+- **Each of a person's devices joins** a project with its own `project.join`: a member's devices
+  with the member's ticket, the owner's other devices with the owner's own ticket. Nothing finds the
+  project for a device by itself: the person hands each device a ticket.
 
 ## Tests of the data layer
 
@@ -825,6 +839,9 @@ a test that fails without its fix: checked by putting each fix back as it was an
 - **A full waiting room** still turns away ops that really wait, such as one delivered before the
   op it follows. They are offered again: by the next catch-up live, and by the refs, which read
   their ref again.
+- **The owner's own ticket cannot be taken back** before it expires: no member entry stands behind
+  it to remove. It admits only devices the owner's person key certified, and revoking a device is
+  what shuts one out.
 - **A ticket in clear** shows its chain (members' names and person ids), the remote and the owner's
   devices with their addresses. It is meant to be sent privately, like a link. Its expiry only
   gates `project.join`; the membership it grants is withdrawn with `member.remove`.

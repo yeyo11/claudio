@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-20T20:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mesh
     - remote-access
@@ -412,6 +412,9 @@ another device through the gateway.
 - **The screens** are built: the device switcher, another device's pages under `/d/<id>/…` through
   the gateway, the lists across devices, the bell's other devices and Update all with its automatic
   runs ([devices-ui.md](devices-ui.md)).
+- **Shared projects** are joined by each device on its own: the owner's other devices with a ticket
+  of the owner's own ([mesh-projects.md](mesh-projects.md#invites)); no device finds a project
+  shared from another of the person's devices by itself.
 - **Placement** of graph tasks on these devices is built on this gateway:
   [mesh-placement.md](mesh-placement.md).
 - **Tuning**: the gateway is measured only on loopback through the fake and the real daemons'

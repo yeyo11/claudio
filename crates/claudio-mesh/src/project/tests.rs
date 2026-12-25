@@ -915,6 +915,146 @@ fn an_invite_is_joined_by_its_person_only_and_both_sides_converge() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The owner's other devices: an invite for the owner's own person is a ticket that adds no entry and
+/// changes no role, which only a device certified by the owner's person key redeems, as a member's
+/// second device redeems the member's ticket.
+#[test]
+fn the_owners_other_devices_join_with_an_owner_ticket_and_exchange_ops() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-own-devices-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (jose, eve) = (SecretKey::generate(), SecretKey::generate());
+    let (a, b, c) = (me(&jose, "Jose", true), me(&jose, "Jose", false), me(&jose, "Jose", false));
+    let e = me(&eve, "Eve", false);
+    let (mut pa, mut pb, mut pc, mut pe) = (
+        Projects::open(&dir.join("a")),
+        Projects::open(&dir.join("b")),
+        Projects::open(&dir.join("c")),
+        Projects::open(&dir.join("e")),
+    );
+    let (v, _) =
+        pa.call("project.create", json!({"name": "Board", "remote": "/tmp/x.git"}), Ok(&a), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    pa.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "From A", "status": "todo"}}]}),
+        Ok(&a),
+        1_500,
+    )
+    .unwrap();
+    let entries = pa.get(&project).unwrap().entries().len();
+    // The owner's devices join as the owner: another role is refused before anything is signed
+    let err = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose", "role": "member"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap_err();
+    assert_eq!(err.reason, Some("bad-params"));
+    let (inv, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose", "ttlMs": 60_000}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    assert_eq!(inv["entry"], json!(null), "no entry: the owner is in already");
+    assert_eq!(pa.get(&project).unwrap().entries().len(), entries, "the chain is untouched");
+    let ticket = inv["ticket"].as_str().unwrap().to_string();
+    // Read as joining reads it
+    let (read, _) = pb.call("project.ticket", json!({"ticket": ticket}), Ok(&b), 2_500).unwrap();
+    assert_eq!(read["role"], json!("owner"));
+    assert_eq!(read["invitee"], json!(a.person));
+    assert_eq!(read["forMe"], json!(true));
+    // Another person's device is refused, and so is the owner's device once the ticket expired
+    let err = pe.call("project.join", json!({"ticket": ticket}), Ok(&e), 3_000).unwrap_err();
+    assert_eq!(err.reason, Some("not-invitee"));
+    let err = pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 62_001).unwrap_err();
+    assert_eq!(err.reason, Some("ticket-expired"));
+    assert!(pb.get(&project).is_none() && pe.get(&project).is_none());
+    // A device that says it is the owner's but whose certificate another key signed gets nothing in
+    let forged = Me { person: a.person.clone(), person_name: Some("Jose".into()), ..me(&eve, "Jose", false) };
+    let mut pf = Projects::open(&dir.join("f"));
+    assert!(pf.call("project.join", json!({"ticket": ticket}), Ok(&forged), 3_000).is_err());
+    // The second and third devices join, as the owner
+    let (joined, _) = pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 3_000).unwrap();
+    assert_eq!(joined["role"], json!("owner"));
+    assert_eq!(joined["remote"], json!("/tmp/x.git"));
+    let (joined, _) = pc.call("project.join", json!({"ticket": ticket}), Ok(&c), 3_100).unwrap();
+    assert_eq!(joined["role"], json!("owner"));
+    // They exchange ops with the first device and with each other
+    let (out, _) = pb
+        .call(
+            "project.append",
+            json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "From B", "status": "todo"}}]}),
+            Ok(&b),
+            4_000,
+        )
+        .unwrap();
+    let from_b = out["ops"][0]["item"].as_str().unwrap().to_string();
+    pc.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "post", "text": "from C"}]}),
+        Ok(&c),
+        4_100,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let (sa, sb, sc) = (
+            pa.get(&project).unwrap().clone(),
+            pb.get(&project).unwrap().clone(),
+            pc.get(&project).unwrap().clone(),
+        );
+        let (ra, rb, rc) =
+            (pa.get_mut(&project).unwrap(), pb.get_mut(&project).unwrap(), pc.get_mut(&project).unwrap());
+        sync(&sb, ra);
+        sync(&sc, ra);
+        sync(&sa, rb);
+        sync(&sc, rb);
+        sync(&sa, rc);
+        sync(&sb, rc);
+    }
+    let hash = pa.get(&project).unwrap().hash();
+    assert_eq!(pb.get(&project).unwrap().hash(), hash);
+    assert_eq!(pc.get(&project).unwrap().hash(), hash);
+    let (state, _) = pc.call("project.state", json!({"project": project}), Ok(&c), 5_000).unwrap();
+    // Two items at the end of one column: their order is the ranks', whichever device wrote first
+    let items = state["items"].as_array().unwrap();
+    let mut titles: Vec<&str> = items.iter().map(|i| i["fields"]["title"].as_str().unwrap()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, vec!["From A", "From B"]);
+    let item_b = items.iter().find(|i| i["id"] == json!(from_b)).unwrap();
+    assert_eq!(item_b["createdBy"]["device"], json!(b.device));
+    assert_eq!(state["channel"][0]["text"], json!("from C"));
+    let (counts, _) = pa.call("project.state", json!({"project": project}), Ok(&a), 5_000).unwrap();
+    assert_eq!(counts["counts"]["excluded"], json!(0), "every op of the owner's devices counts");
+    // One member, the owner, with three devices; no second membership entry
+    let (members, _) = pa.call("project.members", json!({"project": project}), Ok(&a), 5_000).unwrap();
+    let rows = members["members"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["role"], json!("owner"));
+    let mut devices: Vec<&str> =
+        rows[0]["devices"].as_array().unwrap().iter().map(|d| d["device"].as_str().unwrap()).collect();
+    devices.sort_unstable();
+    let mut want = vec![a.device.as_str(), b.device.as_str(), c.device.as_str()];
+    want.sort_unstable();
+    assert_eq!(devices, want);
+    assert_eq!(pa.get(&project).unwrap().entries().len(), entries);
+    // A device of the owner's that is not the creator does not invite: it holds no person key here
+    let err = pb
+        .call(
+            "project.invite",
+            json!({"project": project, "person": b.person, "name": "Jose"}),
+            Ok(&b),
+            6_000,
+        )
+        .unwrap_err();
+    assert_eq!(err.reason, Some("not-owner"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_run_of_ten_thousand_ops_checks_by_its_head() {
     let mut rng = Rng(1);

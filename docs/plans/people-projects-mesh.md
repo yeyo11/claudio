@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-22T08:00:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - plan
     - people
@@ -1259,6 +1259,12 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
     channel removed on both machines, the new documents in the knowledge base. Later, and outside §13:
     the relay's deployment, the search inside every chat, and deleting the private
     `claudio-mesh-scratch` repositories.
+- **2026-12-25.** A run with one person's three devices, each with its own clone, found that only the
+  device that shared a project could ever hold it: `project.invite` refused the owner's own person.
+  The owner's other devices now join with a ticket of the owner's own, which adds no entry and only
+  the owner's certified devices redeem, and they hold their board back and take the shared items
+  instead of doubling them ([mesh-projects.md](../mesh-projects.md#invites),
+  [mesh-shared-projects.md](../mesh-shared-projects.md#sharing-inviting-joining-leaving)).
 
 ## Related
 

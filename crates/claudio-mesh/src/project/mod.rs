@@ -1717,12 +1717,19 @@ impl Projects {
         }
         let person = id_param(&p.person, "person")?;
         pk_from_hex(&person).map_err(|e| RpcError::params(format!("person: {e}")))?;
-        if person == me.person {
-            return Err(RpcError::params("person: the owner is already in"));
-        }
         let name = check_name(&p.name).map_err(|e| RpcError::params(format!("name: {e}")))?;
-        let role = Role::parse_given(p.role.as_deref().unwrap_or("member"))
-            .map_err(|e| RpcError::params(format!("role: {e}")))?;
+        // The owner's own person: a ticket for the owner's other devices, which join as the owner.
+        // The owner is in from the genesis, so it signs no entry and changes no role; only a device
+        // certified by the owner's person key is that person, so only such a device redeems it
+        let own = person == me.person;
+        let role = match (own, p.role.as_deref()) {
+            (true, None) => Role::Owner,
+            (true, Some(_)) => {
+                return Err(RpcError::params("role: the owner's own devices join as the owner"));
+            }
+            (false, given) => Role::parse_given(given.unwrap_or("member"))
+                .map_err(|e| RpcError::params(format!("role: {e}")))?,
+        };
         let ttl = p.ttl_ms.unwrap_or(DEFAULT_INVITE_TTL_MS);
         if ttl == 0 || ttl > MAX_INVITE_TTL_MS {
             return Err(RpcError::params("ttlMs: 1 ms to 30 days"));
@@ -1732,6 +1739,7 @@ impl Projects {
         // An owner's device of a project made before `create` announced it heals here too
         proj.announce_device(me, now, &mut rep)?;
         // Invited again with the same role: the same membership, a new ticket
+        // The owner's role is `owner` from the genesis on, so the owner's own ticket signs no entry
         let body = match proj.chain.role_now(&person) {
             Some(r) if r == role => None,
             Some(_) => Some(MemberBody::Role { person: H::new(person.clone()), role }),

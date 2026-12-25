@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-22T17:30:00Z
+updated_at: 2026-12-25T12:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -215,6 +215,14 @@ Claudio is left out.
 - **Invite** (`POST /projects/:id/sharing/invites`). The owner names the person by their person id,
   which their own `GET /me` shows, and a name and role. The answer is the daemon's ticket, for that
   person only, which the owner hands over out of band.
+- **The owner's other devices** (`POST /projects/:id/sharing/invites` with `{ person }` set to the
+  owner's own person id). The answer is a ticket for the owner's other devices (`role: owner`, `name`
+  the owner's): no name or role is asked (`400 bad-request` for a `role`), nobody is added, and no
+  `mesh_invites` row is written, so it is no pending invite to list or revoke. Until 0.26.1 this call
+  answered `400 mesh-bad-params` ("person: the owner is already in"), and a person's second and third
+  device, each with its own clone, could never join the project shared from the first. The People
+  tab's own row has **Join my other devices**, which signs it and shows the ticket as text or QR; the
+  other device opens it from Projects → Join a shared project.
 - **Join** (`POST /shared-projects/join`). The core reads the ticket first (`project.ticket`), so it
   can refuse before anything is stored:
   - the ticket is someone else's (`not-invitee`) or expired (`ticket-expired`);
@@ -228,7 +236,16 @@ Claudio is left out.
   same local path for a remote on this machine. The daemon then joins with the checkout's own URL of
   the remote, so its refs are pushed with the credentials the person's clone uses. The local
   project's own items are sent to the shared board as well (`itemsShared`), and the shared items are
-  written into its rows. `POST /shared-projects/inspect` answers the same reading without joining,
+  written into its rows.
+
+  **Joining with the owner's own ticket sends nothing** (`itemsShared: 0`). The owner's board went out
+  from the device that shared it, and the new replica holds none of it yet, so sending this
+  checkout's board would double every item the two devices have alike (a test showed three items
+  sent again). Instead each read lets a row this device had before it joined, that no shared item
+  names yet, **take the first shared item new here with the same type, title and description**, one
+  for one, with its comments of the same text, and a milestone by its name (`adopt`); the row then
+  holds the shared values. A row that matches nothing stays on this device until the person changes
+  it, which shares it as a new item. A row made after joining is never taken. `POST /shared-projects/inspect` answers the same reading without joining,
   with the checkouts found.
 - **Pending invites** (`GET /projects/:id/sharing/invites`). Inviting adds the person to the
   membership chain at once; the ticket is what lets their device join. The owner's core keeps one row
@@ -321,7 +338,14 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   logged, and the rows read back from the projection: the local edit is undone.
 - **A write while the daemon is restarting** that the daemon never took stays local until the rows
   are read again, which undoes it.
-- **Leaving is per device**: each of a person's devices leaves on its own, as each joins on its own.
+- **Leaving is per device**: each of a person's devices leaves on its own, as each joins on its own
+  (the owner's other devices with the owner's own ticket).
+- **A member's second device still doubles a board it shares with the first**: it joins with the
+  member's ticket, and nothing at that moment tells it that another device of the person already
+  sent the same items, so its own are sent too. Only the owner's own ticket holds them back.
+- **The owner's other device keeps its unmatched items local** until they are changed: an item only
+  that device had is not on the shared board until then. Two items with the same type, title and
+  description are matched in board order, so two such rows may swap which shared item they hold.
 - **Removal reaches the removed person** only if their daemon hears the owner's entry; until then
   their own board still lets them write, and their ops are kept and excluded everywhere else.
 - **Team roles among the assignees** are not shared: a role is a device's own team.
