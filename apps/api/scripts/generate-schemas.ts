@@ -61,7 +61,7 @@ const ROOT_TYPES = [
   'MeshPostRequest', 'MeshPostResult', 'MeshWakePolicy', 'UpdateMeshWakePolicyRequest',
   'SharedProjectLive', 'SharedProjectMessagesPage', 'SharedProjectMessage', 'SendSharedProjectMessageRequest', 'MeshInboxWaiting', 'MeshOutboxMessage',
   // The private space between the person's own devices (docs/my-devices-channel.md)
-  'MyDevicesPage', 'MyDevicesThread', 'MyDevicesPostRequest', 'MyDevicesPosted', 'MyDevicesSeenRequest', 'MyDevicesSeen', 'MyDevicesCleared', 'MyDevicesSettings', 'UpdateMyDevicesSettingsRequest',
+  'MyDevicesPage', 'MyDevicesThread', 'MyDevicesPostRequest', 'MyDevicesPosted', 'MyDevicesSeenRequest', 'MyDevicesSeen', 'MyDevicesCleared', 'MyDevicesSettings', 'UpdateMyDevicesSettingsRequest', 'MyDevicesSettingsPreview',
   'OwnDevicesWakePolicy', 'UpdateOwnDevicesWakePolicyRequest', 'MyDevicesChatView', 'MyDevicesSendRequest', 'MyDevicesSent', 'MyDevicesClaimRequest', 'MyDevicesClaimResult', 'MyDevicesReleaseRequest', 'MyDevicesReleaseResult',
   // The channel of a shared project (docs/mesh-channel.md)
   'SharedProjectChannelPage', 'SharedProjectChannelThread', 'PostSharedProjectChannelRequest', 'SharedProjectChannelPosted', 'SetSharedProjectChannelReactionRequest',

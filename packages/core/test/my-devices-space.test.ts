@@ -59,8 +59,8 @@ class FakeSpace {
     }
     const ops = byAuthor.get(device) ?? [];
     const seq = ops.length + 1;
-    const json = typeof payload === 'string' ? payload : JSON.stringify(payload);
-    const op: MeshMineOp = { scope, device, seq, op: createHash('sha256').update(`${device}\0${scope}\0${String(seq)}\0${json}`).digest('hex'), at: { atMs: Date.now(), c: 0 }, chat, payload: json };
+    const json = JSON.stringify(payload);
+    const op: MeshMineOp = { scope, device, seq, op: createHash('sha256').update(`${device}\0${scope}\0${String(seq)}\0${json}`).digest('hex'), at: { atMs: Date.now(), c: 0 }, chat, payload: payload as Record<string, unknown> };
     ops.push(op);
     byAuthor.set(device, ops);
     this.changed(scope, device);
@@ -78,7 +78,7 @@ class FakeSpace {
 
   private changed(scope: string, device: string): void {
     setImmediate(() => {
-      for (const node of this.nodes.values()) for (const l of node.listeners) l({ event: 'mine.changed', params: { scope, devices: [device] } });
+      for (const node of this.nodes.values()) for (const l of node.listeners) l({ event: 'mine.changed', params: { scope, devices: [device], from: device } });
     });
   }
 
@@ -87,10 +87,8 @@ class FakeSpace {
     const node = this.nodes.get(self);
     if (!node) throw new Error('no such node');
     switch (method) {
-      case 'mine.scope':
-        return { scopes: (p.keys as string[]).map((key) => ({ key, scope: this.scopeOf(key) })) };
       case 'mine.append':
-        return this.raw(self, p.scope as string, p.payload as string, (p.chat as string | undefined) ?? null);
+        return this.raw(self, p.scope as string, p.payload, (p.chat as string | undefined) ?? null);
       case 'mine.read': {
         const after = (p.after as Record<string, number> | undefined) ?? {};
         const limit = (p.limit as number | undefined) ?? 512;
@@ -102,7 +100,10 @@ class FakeSpace {
           floors[author] = floor;
           all.push(...ops.filter((o) => o.seq > (after[author] ?? 0) && o.seq >= floor));
         }
-        return { ops: all.slice(0, limit), more: all.length > limit, floors };
+        const page = all.slice(0, limit);
+        const cursor: Record<string, number> = {};
+        for (const o of page) cursor[o.device] = Math.max(cursor[o.device] ?? 0, o.seq);
+        return { scope: p.scope as string, ops: page, cursor, floors, more: all.length > limit, gaps: [], hidden: [], unreadable: 0 };
       }
       case 'mine.signal': {
         const deliver = () => {
@@ -113,17 +114,24 @@ class FakeSpace {
         };
         if (this.holdSignals) this.queued.push(deliver);
         else deliver();
-        return { devices: [...this.nodes.keys()].filter((d) => d !== self) };
+        return { scope: p.scope as string, devices: [...this.nodes.keys()].filter((d) => d !== self) };
       }
-      case 'mine.status':
+      case 'mine.status': {
+        const named = typeof p.shareKey === 'string' ? this.scopeOf(p.shareKey) : (p.scope as string | undefined);
         return {
+          enabled: true,
           version: 1,
+          holdsKey: true,
+          ...(named ? { scope: named } : {}),
           retention: { maxAgeDays: null, maxOpsPerScope: null, maxScopes: null },
-          scopes: [...this.logs.keys()].map((scope) => ({ scope, bytes: 100, ops: [...(this.logs.get(scope)?.values() ?? [])].flat().length, authors: [], catchingUp: [] })),
+          scopes: [...this.logs.keys()].filter((scope) => !named || scope === named).map((scope) => ({ scope, bytes: 100, ops: [...(this.logs.get(scope)?.values() ?? [])].flat().length, lastWriteMs: 0, authors: [], catchingUp: [] })),
+          peers: [],
+          framesReceived: 0,
         };
+      }
       case 'mine.configure':
         this.configured.push(p.retention);
-        return {};
+        return p.dryRun ? { retention: p.retention, wouldDrop: 0 } : { retention: p.retention, dropped: 0 };
       case 'mine.clear': {
         let dropped = 0;
         for (const [author, ops] of this.logs.get(p.scope as string) ?? []) {
@@ -131,7 +139,7 @@ class FakeSpace {
           node.floors.set(`${p.scope as string}\0${author}`, top + 1);
           dropped += ops.length;
         }
-        return { dropped };
+        return { scope: p.scope as string, dropped };
       }
       default:
         throw new Error(`the fake daemon does not know ${method}`);
@@ -434,7 +442,7 @@ test("a message from my chat on another device reaches the named chat's inbox on
     await yeyo.my.fold(space.scopeOf(SCOPE_KEY));
     await (yeyo.my as unknown as { foldNow(scope: string): Promise<void> }).foldNow(space.scopeOf(SCOPE_KEY));
     assert.equal(new MeshInbox(yeyo.db.connection).ofScope('c-y', space.scopeOf(SCOPE_KEY)).length, 1);
-    const acks = [...(space.logs.get(space.scopeOf(SCOPE_KEY))?.get('dy') ?? [])].filter((o) => JSON.parse(o.payload).kind === 'ack');
+    const acks = [...(space.logs.get(space.scopeOf(SCOPE_KEY))?.get('dy') ?? [])].filter((o) => o.payload.kind === 'ack');
     assert.equal(acks.length, 1, 'acked once');
     assert.equal(yeyo.woken.length, 1);
     // Once Yeyo said its open chats, a message needs no device: the chat's is found

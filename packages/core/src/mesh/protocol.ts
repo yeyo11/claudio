@@ -586,6 +586,8 @@ export interface MeshProjectAppended {
  * An op of the space as the daemon hands it to the core: verified (its signature, its author's chain, a
  * revoked author left out) and opened. The daemon never interprets `payload`: it is one JSON object of the
  * core's (`{v, kind, …}`), so a new kind is a core change and an older daemon stores and forwards it.
+ * Every `mine.*` shape here is the contract of docs/plans/my-devices-channel.md §4.6, which the daemon
+ * and the fake daemon (test/fixtures/fake-mesh-mine.mjs) answer too.
  */
 export interface MeshMineOp {
   /** The scope id: a keyed hash of the repository's share key, which names no repository */
@@ -599,16 +601,29 @@ export interface MeshMineOp {
   at: { atMs: number; c: number };
   /** The chat that wrote it, an agent's; null for the person's own hand */
   chat: string | null;
-  payload: string;
+  /** One JSON object, the core's, as it was sealed */
+  payload: Record<string, unknown>;
 }
 
-/** `mine.read`: a page above the cursor, oldest first per author */
+/** `mine.read`: a page above the cursor, in clock order across authors */
 export interface MeshMineRead {
+  scope: string;
   ops: MeshMineOp[];
-  /** More ops wait above what this page gave */
-  more: boolean;
+  /**
+   * Each author's position after this page, to send back as `after`: it passes what this device does not
+   * hold (a gap, an op that did not open, a revoked author's ops are not in it)
+   */
+  cursor: Record<string, number>;
   /** Each author's floor on this device: the lowest seq it still holds, above 1 once ops were cleared or dropped */
   floors: Record<string, number>;
+  /** More ops wait above what this page gave */
+  more: boolean;
+  /** The seqs the cursor passed that this device does not hold */
+  gaps: Array<{ device: string; from: number; to: number }>;
+  /** A revoked author's ops, kept and left out */
+  hidden: Array<{ device: string; ops: number }>;
+  /** Ops that did not open (not sealed under this space key) */
+  unreadable: number;
 }
 
 /** What `mine.configure` hands the daemon: each null, keep everything, unless the person switched it on */
@@ -623,17 +638,36 @@ export interface MeshMineScopeStatus {
   /** What the scope's log takes on this device's disk */
   bytes: number;
   ops: number;
-  /** Each author's floor and head here */
-  authors: Array<{ device: string; low: number; high: number }>;
-  /** Catch-ups running now: what this device holds of what the peer offered */
-  catchingUp: Array<{ device: string; have: number; of: number }>;
+  /** When an op of the scope was last stored here; 0 for none */
+  lastWriteMs: number;
+  /** Each author's floor (the lowest seq held; head + 1 when none is) and head (the highest ever held) here */
+  authors: Array<{ device: string; floor: number; head: number; ops: number }>;
+  /** Catch-ups running now: from which device, whose ops, and what this device holds of what it offered */
+  catchingUp: Array<{ device: string; author: string; have: number; of: number }>;
 }
 
 export interface MeshMineStatus {
-  /** The version of the space this daemon speaks */
-  version: number;
+  /** False for a daemon without the space, which answers this same shape, empty */
+  enabled: boolean;
+  /** The version of the space this daemon speaks; null without the space */
+  version: number | null;
+  /** The space key is here (it comes with the person's profile key) */
+  holdsKey: boolean;
+  /** The scope the call named, by id or by share key */
+  scope?: string;
   scopes: MeshMineScopeStatus[];
   retention: MeshMineRetention;
+  /** The person's other devices: whether each is on, and whether it announced the space */
+  peers: Array<{ device: string; name: string; online: boolean; space: boolean }>;
+  /** `Mine*` frames received: a daemon without the space, or another person's, counts them here */
+  framesReceived: number;
+}
+
+/** `mine.configure`: what the retention dropped, or with `dryRun` what it would drop now, changing nothing */
+export interface MeshMineConfigured {
+  retention: MeshMineRetention;
+  dropped?: number;
+  wouldDrop?: number;
 }
 
 /** Every method: its params and its result, as the daemon takes and answers them */
@@ -714,23 +748,22 @@ export interface MeshMethods {
    * relayed. Answers the devices it was queued to; a member who writes only (`forbidden` for a viewer)
    */
   'project.signal': { params: { project: string; payload: string; to?: string }; result: { devices: string[] } };
-  /**
-   * The scope id of each repository share key: BLAKE3 keyed under the space key, which only the daemon
-   * holds. The daemon keeps no key it was given, and no file or frame of the space names one
-   */
-  'mine.scope': { params: { keys: string[] }; result: { scopes: Array<{ key: string; scope: string }> } };
   /** Seals, signs and appends one op of this device's to the scope's log, and sends it to every admitted device */
-  'mine.append': { params: { scope: string; payload: string; chat?: string }; result: MeshMineOp };
-  /** The ops above `after` (author device → the highest seq the core holds), at most `limit` (512 by default) */
+  'mine.append': { params: { scope: string; payload: Record<string, unknown>; chat?: string }; result: MeshMineOp };
+  /** The ops above `after` (author device → the cursor the last page gave), at most `limit` (500 by default, 1 to 2,048) */
   'mine.read': { params: { scope: string; after?: Record<string, number>; limit?: number }; result: MeshMineRead };
   /** An ephemeral message to the person's other devices that announced the space: never logged, never relayed */
-  'mine.signal': { params: { scope: string; payload: string }; result: { devices: string[] } };
-  /** Each scope's size, authors and catch-ups on this device; one scope when given */
-  'mine.status': { params: { scope?: string }; result: MeshMineStatus };
-  /** The retention in force on this device, applied locally; null values keep everything */
-  'mine.configure': { params: { retention: MeshMineRetention }; result: Record<string, never> };
+  'mine.signal': { params: { scope: string; payload: string; to?: string }; result: { scope: string; devices: string[] } };
+  /**
+   * Each scope's size, authors and catch-ups on this device; one scope when named. A `shareKey` is hashed
+   * under the space key, which only the daemon holds, into the `scope` it answers: how the core learns a
+   * repository's scope, and the daemon keeps no key it was given
+   */
+  'mine.status': { params: { scope?: string; shareKey?: string }; result: MeshMineStatus };
+  /** The retention in force on this device, applied locally; null values keep everything. `dryRun` changes nothing */
+  'mine.configure': { params: { retention: MeshMineRetention; dryRun?: boolean }; result: MeshMineConfigured };
   /** Drops the scope's ops on this device, and keeps each author's head so nothing is asked again */
-  'mine.clear': { params: { scope: string }; result: { dropped: number } };
+  'mine.clear': { params: { scope: string }; result: { scope: string; dropped: number } };
 }
 
 export type MeshMethod = keyof MeshMethods;
@@ -762,8 +795,8 @@ export interface MeshEvents {
   'project.signal': { project: string; person: string; personName: string; device: string; deviceName: string; payload: string };
   /** A live session with a member's device opened (`up`) or closed */
   'project.peer': { device: string; person: string; name: string; up: boolean };
-  /** New ops of these authors were stored in the scope here (written here, arrived live, or caught up) */
-  'mine.changed': { scope: string; devices: string[] };
+  /** New ops of these authors were stored in the scope here (written here, arrived live, or caught up); `from` sent them */
+  'mine.changed': { scope: string; devices: string[]; from: string };
   /** Another device of the person sent a `mine.signal`; who sent it is the session's, as its admission proved */
   'mine.signal': { scope: string; device: string; deviceName: string; payload: string };
 }
@@ -1192,7 +1225,7 @@ const isMineOp = shape<MeshMineOp>({
   op: isString,
   at: shape<{ atMs: number; c: number }>({ atMs: isNumber, c: isNumber }),
   chat: nullable(isString),
-  payload: isString,
+  payload: (value): value is Record<string, unknown> => isRecord(value),
 });
 
 const isMineRetention = shape<MeshMineRetention>({ maxAgeDays: nullable(isNumber), maxOpsPerScope: nullable(isNumber), maxScopes: nullable(isNumber) });
@@ -1201,8 +1234,9 @@ const isMineScopeStatus = shape<MeshMineScopeStatus>({
   scope: isString,
   bytes: isNumber,
   ops: isNumber,
-  authors: arrayOf(shape<{ device: string; low: number; high: number }>({ device: isString, low: isNumber, high: isNumber })),
-  catchingUp: arrayOf(shape<{ device: string; have: number; of: number }>({ device: isString, have: isNumber, of: isNumber })),
+  lastWriteMs: isNumber,
+  authors: arrayOf(shape<MeshMineScopeStatus['authors'][number]>({ device: isString, floor: isNumber, head: isNumber, ops: isNumber })),
+  catchingUp: arrayOf(shape<MeshMineScopeStatus['catchingUp'][number]>({ device: isString, author: isString, have: isNumber, of: isNumber })),
 });
 
 /** What each method's answer must look like */
@@ -1262,13 +1296,30 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'project.sync': isProjectSyncReport,
   'project.syncStatus': isProjectSyncStatus,
   'project.signal': shape<{ devices: string[] }>({ devices: arrayOf(isString) }),
-  'mine.scope': shape<MeshMethods['mine.scope']['result']>({ scopes: arrayOf(shape<{ key: string; scope: string }>({ key: isString, scope: isString })) }),
   'mine.append': isMineOp,
-  'mine.read': shape<MeshMineRead>({ ops: arrayOf(isMineOp), more: isBoolean, floors: isNumberMap }),
-  'mine.signal': shape<{ devices: string[] }>({ devices: arrayOf(isString) }),
-  'mine.status': shape<MeshMineStatus>({ version: isNumber, scopes: arrayOf(isMineScopeStatus), retention: isMineRetention }),
-  'mine.configure': isObject,
-  'mine.clear': shape<{ dropped: number }>({ dropped: isNumber }),
+  'mine.read': shape<MeshMineRead>({
+    scope: isString,
+    ops: arrayOf(isMineOp),
+    cursor: isNumberMap,
+    floors: isNumberMap,
+    more: isBoolean,
+    gaps: arrayOf(shape<MeshMineRead['gaps'][number]>({ device: isString, from: isNumber, to: isNumber })),
+    hidden: arrayOf(shape<MeshMineRead['hidden'][number]>({ device: isString, ops: isNumber })),
+    unreadable: isNumber,
+  }),
+  'mine.signal': shape<{ scope: string; devices: string[] }>({ scope: isString, devices: arrayOf(isString) }),
+  'mine.status': shape<MeshMineStatus>({
+    enabled: isBoolean,
+    version: nullable(isNumber),
+    holdsKey: isBoolean,
+    scope: optional(isString),
+    scopes: arrayOf(isMineScopeStatus),
+    retention: isMineRetention,
+    peers: arrayOf(shape<MeshMineStatus['peers'][number]>({ device: isString, name: isString, online: isBoolean, space: isBoolean })),
+    framesReceived: isNumber,
+  }),
+  'mine.configure': shape<MeshMineConfigured>({ retention: isMineRetention, dropped: optional(isNumber), wouldDrop: optional(isNumber) }),
+  'mine.clear': shape<{ scope: string; dropped: number }>({ scope: isString, dropped: isNumber }),
 };
 
 /**
@@ -1311,7 +1362,7 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
     case 'project.peer':
       return shape<MeshEvents['project.peer']>({ device: isString, person: isString, name: isString, up: isBoolean })(params) ? { event: name, params } : null;
     case 'mine.changed':
-      return shape<MeshEvents['mine.changed']>({ scope: isString, devices: arrayOf(isString) })(params) ? { event: name, params } : null;
+      return shape<MeshEvents['mine.changed']>({ scope: isString, devices: arrayOf(isString), from: isString })(params) ? { event: name, params } : null;
     case 'mine.signal':
       return shape<MeshEvents['mine.signal']>({ scope: isString, device: isString, deviceName: isString, payload: isString })(params) ? { event: name, params } : null;
     case 'events.lagged':

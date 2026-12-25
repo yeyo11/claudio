@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T12:00:00Z
-updated_at: 2026-12-25T21:00:00Z
+updated_at: 2026-12-26T12:00:00Z
 tags:
     - plan
     - mesh
@@ -17,10 +17,10 @@ orchestration; the owner answered the plan's open questions on 2026-12-25, and t
 [decisions](#decisions) in every section. The browser spec of W5 (`e2e/specs/my-devices-channel.spec.mjs`,
 on the fake daemon of [mesh-fake-daemon.md](../mesh-fake-daemon.md#my-devices)) passes. What stays open:
 
-- **The real daemon and the core do not speak the same `mine.*`.** The core asks `mine.scope`, which the
-  daemon lacks; the daemon's answers to `mine.append`, `mine.read` and `mine.status` are not the shapes
-  `packages/core/src/mesh/protocol.ts` validates; its `presence.list` does not say `mine`. Against the
-  real daemon the space does not work yet. Each side's tests pass on its own fake.
+- ~~The real daemon and the core do not speak the same `mine.*`.~~ Fixed on 2026-12-26.
+  [§4.6](#46-the-socket-protocol-between-the-core-and-the-daemon) is now the contract.
+  `apps/api/test/my-devices-daemon.test.ts` proves it with real daemons and real cores, and checks that the
+  fake answers the same shapes.
 - **W3's tools are not handed to workers and flow runs**, and the §6.2 paragraph is not in their prompts:
   the core's wiring (`index.ts`, `orchestrator.ts`, `chats.ts`) was outside W3's files.
 - **The tab's browser review** (`/ui-review /?view=my-devices`), which needed the fake's second device.
@@ -448,6 +448,77 @@ W1 is still buildable. These are the changes from the original design:
   ever used.
 - **The revoked device's ops stay on disk**, hidden, until the person clears the scope.
 - **Disk on other members' devices does not change: it is zero.** Option B never sends them a byte.
+
+### 4.6 The socket protocol between the core and the daemon
+
+This table is the contract of `mine.*` on the daemon's socket. The daemon (`crates/claudio-mesh/src/daemon.rs`,
+`src/mine.rs`), the core's guards (`packages/core/src/mesh/protocol.ts`, `MESH_RESULT_GUARDS`) and the fake
+daemon (`packages/core/test/fixtures/fake-mesh-mine.mjs`) all follow it. `apps/api/test/my-devices-daemon.test.ts`
+runs the same calls against the real daemon and the fake and fails when one answers a field, or a type,
+that the other does not.
+
+The first build of W1 and W2 disagreed on it: the core asked `mine.scope`, which the daemon did not have, and
+the two sides answered `mine.append`, `mine.read` and `mine.status` in different shapes. The owner ruled on
+2026-12-26 that this plan is the contract, and that the side which deviates from it is corrected. Where the
+plan said nothing, the decisions are those marked *Decided 2026-12-26* below.
+
+**Common to every method.**
+
+- **A scope** is named by `scope`, its id (64 lower-case hex digits), or by `shareKey`, the repository's
+  share key. The daemon hashes a `shareKey` under the space key and never keeps it. Giving both, or neither,
+  is `bad-params`.
+- **An op as the daemon hands it to the core** is `{scope, device, seq, op, at: {atMs, c}, chat, payload}`.
+  `at` is nested, as in the op of [§4.3](#43-the-log). `op` is its hash in hex. `chat` is null for the
+  person's own hand.
+- **The payload is one JSON object**, never text holding JSON. *Decided 2026-12-26:* §4.3 says the sealed
+  payload opens to one JSON object, so the socket carries it as one. The daemon refuses anything else with
+  `bad-params`. It never interprets the object's fields.
+- **Errors** are the daemon's application errors: `no-space` (a daemon without the space), `not-enrolled`,
+  `revoked`, `no-profile-key` (the space key is not here yet), `too-large` (a payload over 64 KiB, a signal
+  over 16 KiB) and `bad-params`.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `mine.append` | `{scope \| shareKey, payload, chat?}` | the op, as above |
+| `mine.read` | `{scope \| shareKey, after?: {device: seq}, limit?}` | `{scope, ops, cursor, floors, more, gaps, hidden, unreadable}` |
+| `mine.signal` | `{scope \| shareKey, payload: string, to?}` | `{scope, devices}`: the devices it was sent to |
+| `mine.status` | `{scope? \| shareKey?}` | `{enabled, version, holdsKey, scope?, scopes, retention, peers, framesReceived}` |
+| `mine.configure` | `{retention, dryRun?}` | `{retention, dropped}`, or `{retention, wouldDrop}` with `dryRun` |
+| `mine.clear` | `{scope \| shareKey}` | `{scope, dropped}` |
+
+- **`mine.read`.**
+  - `ops` come in clock order across authors: at most `limit`, which is 500 when absent. A `limit` above
+    2,048 is lowered to 2,048, and one below 1 is raised to 1. This is paging, not a limit.
+  - `cursor` is each author's position after this page. It passes what this device does not hold: a gap,
+    an op that does not open, or an author whose ops were all read. The core sends it back as `after`.
+  - `floors` is each author's floor here, the lowest seq this device still holds.
+  - `more` says that ops wait above the page.
+  - `gaps` lists the seqs the cursor passed that this device does not hold: `[{device, from, to}]`.
+  - `hidden` counts a revoked author's ops, which are left out: `[{device, ops}]`.
+  - `unreadable` counts the ops that did not open.
+- **`mine.status`.**
+  - `scopes` lists every scope this device holds. With `scope` or `shareKey`, it lists only that one, and
+    it is empty when this device holds nothing of it yet.
+  - Each scope is `{scope, bytes, ops, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp:
+    [{device, author, have, of}]}`. `authors` uses the plan's own words, floor and head.
+  - In `catchingUp`, `device` is the device being pulled from, `author` is whose ops are pulled, and `have`
+    and `of` are seqs.
+  - `scope` is the scope a `shareKey` names. *Decided 2026-12-26:* this is how the core learns a
+    repository's scope id. There is no `mine.scope` method: W1's list of methods did not have one, and the
+    daemon is the only party that holds the space key.
+  - `peers` is `[{device, name, online, space}]`.
+  - A daemon without the space answers `enabled: false`, `version: null`, no scopes, every retention null
+    and no peers, instead of an error, so a status read never fails.
+- **`mine.configure`.** `dryRun` changes nothing and says how many ops the retention would drop now, on
+  this device, across every scope. The person's `POST /me/my-devices/settings/preview` asks this before the
+  person confirms switching retention on.
+- **Events.**
+  - `mine.changed {scope, devices, from}`: `devices` are the authors with new ops (empty after a clear or
+    retention), and `from` is the device that sent them.
+  - `mine.signal {scope, device, deviceName, payload}`.
+- **`presence.list`.** Each device carries `mine`: the space version its daemon announced on the live
+  session (`Status.mine`). It is null for a device that is off, or that has not announced the space. The
+  core shows such a device as needing an update only when it is on and `mine` is null.
 
 ## 5. Messages, presence and claims under the same boundary
 

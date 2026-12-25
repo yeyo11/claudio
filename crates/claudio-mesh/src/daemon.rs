@@ -440,6 +440,8 @@ const MINE_WANTS: usize = 8;
 struct PeerMine {
     /// It announced the space (`Ctl::Status.mine`): only then does it get `Mine*` frames
     on: bool,
+    /// The version it announced, which `presence.list` says as `mine`
+    version: Option<u8>,
     /// Its signals, through the project signal's token bucket
     budget: Option<SignalBudget>,
     /// `(scope, author)` to what is asked of it
@@ -1973,6 +1975,16 @@ impl Daemon {
             peers.iter().map(|(dev, p)| (dev.clone(), (p.since_ms, p.rtt_ms, p.conn.clone()))).collect()
         };
         let seen = self.last_seen.lock().unwrap().clone();
+        // The space each live session announced: a device on whose daemon announced none shows as
+        // needing an update (plan §4.6). A leaf lock, read on its own
+        let announced: HashMap<String, u8> = self
+            .mine_peers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, m)| m.on)
+            .filter_map(|(d, m)| m.version.map(|v| (d.clone(), v)))
+            .collect();
         let devices: Vec<Value> = view
             .devices
             .values()
@@ -1996,6 +2008,7 @@ impl Daemon {
                     // How the device is reached now: through a relay is slow (plan §7.6d)
                     "via": p.map(|(_, _, conn)| if self.relayed(conn) { "relay" } else { "direct" }),
                     "addrs": k.map(|k| k.addrs.clone()).unwrap_or_default(),
+                    "mine": p.and_then(|_| announced.get(&d.device).copied()),
                 })
             })
             .collect();
@@ -2611,8 +2624,8 @@ impl Daemon {
             Ctl::ProfileKey { key } => self.on_profile_key(device, key),
             Ctl::Status { api, capacity, kind, mine } => {
                 self.fwd.set_peer_status(device, forward::PeerStatus { api, capacity, kind });
-                if mine.is_some_and(|v| v >= 1) {
-                    self.mine_announced(device);
+                if let Some(v) = mine.filter(|v| *v >= 1) {
+                    self.mine_announced(device, v);
                 }
                 if let Some(k) = kind {
                     let mut id = self.id.lock().unwrap();
@@ -2963,6 +2976,7 @@ impl Daemon {
         let key = ctx.key()?;
         let scope = ctx.scope(&p.scope, &p.share_key)?;
         let (sk, sc) = (ctx.sk.clone(), scope.clone());
+        let payload = p.payload.clone();
         let op = self
             .mine
             .run(move |s| s.append(&key, &sk, &sc, p.chat, &p.payload, now_ms()))
@@ -2972,14 +2986,8 @@ impl Daemon {
                 "bad-params" => RpcError::params(msg),
                 r => RpcError::app(r, msg),
             })?;
-        let out = json!({
-            "scope": scope,
-            "op": op.hash(),
-            "device": op.device,
-            "seq": op.seq,
-            "atMs": op.at_ms,
-            "c": op.c,
-        });
+        // The op as `mine.read` hands it: the core keeps it at once, with no read of its own
+        let out = mine::op_json(&op, payload);
         // On disk (synced) before it leaves the device: a crash after it left would sign its seq again
         self.mine_send(&scope, &ctx.me, vec![op], None);
         self.emit("mine.changed", json!({"scope": scope, "devices": [ctx.me], "from": ctx.me}));
@@ -3034,7 +3042,16 @@ impl Daemon {
     async fn mine_status(&self, p: MineStatusParams) -> RpcResult {
         let frames = self.mine_frames.load(Ordering::Relaxed);
         if !self.cfg.mine {
-            return Ok(json!({"enabled": false, "framesReceived": frames}));
+            // The same shape as a daemon with the space, so a status read never fails (plan §4.6)
+            return Ok(json!({
+                "enabled": false,
+                "version": null,
+                "holdsKey": false,
+                "scopes": [],
+                "retention": mine::Retention::default(),
+                "peers": [],
+                "framesReceived": frames,
+            }));
         }
         let (devices, me, key) = {
             let id = self.id.lock().unwrap();
@@ -3065,16 +3082,43 @@ impl Daemon {
                 .collect();
             (announced, wants)
         };
-        let (mut v, catch_up) = self
+        // The scope a call names, when it names one: its id, or the share key hashed under the space key
+        let named = match (&p.scope, &p.share_key) {
+            (None, None) => None,
+            (Some(s), None) if mine::is_id(s) => Some(s.clone()),
+            (Some(_), None) => return Err(RpcError::params("a scope is 64 lower-case hex digits")),
+            (None, Some(k)) if !k.is_empty() && k.len() <= 2048 => {
+                let k = key.as_ref().map(|key| mine::scope_id(key, k)).ok_or_else(|| {
+                    RpcError::app(
+                        "no-profile-key",
+                        "this device has not received the person's profile key yet",
+                    )
+                })?;
+                Some(k)
+            }
+            _ => return Err(RpcError::params("give a scope or a shareKey, not both")),
+        };
+        let only = named.clone();
+        let mut v = self
             .mine
             .run(move |s| {
-                let catch_up: Vec<Value> = wants
-                    .into_iter()
-                    .map(|(peer, sc, au, target)| {
-                        json!({"peer": peer, "scope": sc, "device": au, "have": s.head(&sc, &au), "target": target})
-                    })
-                    .collect();
-                (s.status(), catch_up)
+                let mut v = s.status();
+                // Each catch-up under the scope it fills: who it pulls from, whose ops, how far
+                if let Some(scopes) = v["scopes"].as_array_mut() {
+                    scopes.retain(|sc| only.as_ref().is_none_or(|o| sc["scope"] == json!(o)));
+                    for sc in scopes.iter_mut() {
+                        let id = sc["scope"].as_str().unwrap_or_default().to_string();
+                        let running: Vec<Value> = wants
+                            .iter()
+                            .filter(|(_, wsc, _, _)| *wsc == id)
+                            .map(|(peer, _, au, target)| {
+                                json!({"device": peer, "author": au, "have": s.head(&id, au), "of": target})
+                            })
+                            .collect();
+                        sc["catchingUp"] = json!(running);
+                    }
+                }
+                v
             })
             .await
             .map_err(bad_state)?;
@@ -3086,12 +3130,12 @@ impl Daemon {
             })
             .collect();
         v["enabled"] = json!(true);
+        v["version"] = json!(MINE_VERSION);
         v["holdsKey"] = json!(key.is_some());
         v["framesReceived"] = json!(frames);
         v["peers"] = json!(peers);
-        v["catchUp"] = json!(catch_up);
-        if let (Some(k), Some(share)) = (&key, &p.share_key) {
-            v["scope"] = json!(mine::scope_id(k, share));
+        if let Some(sc) = named {
+            v["scope"] = json!(sc);
         }
         Ok(v)
     }
@@ -3194,13 +3238,14 @@ impl Daemon {
 
     /// A device of mine announced the space on this session: it gets the summary, and from now on
     /// the space's frames.
-    fn mine_announced(self: &Arc<Self>, device: &str) {
+    fn mine_announced(self: &Arc<Self>, device: &str, version: u8) {
         if !self.cfg.mine {
             return;
         }
         {
             let mut mp = self.mine_peers.lock().unwrap();
             let m = mp.entry(device.to_string()).or_default();
+            m.version = Some(version);
             if m.on {
                 return;
             }
@@ -3760,6 +3805,8 @@ struct MineSignalParams {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MineStatusParams {
+    #[serde(default)]
+    scope: Option<String>,
     #[serde(default)]
     share_key: Option<String>,
 }

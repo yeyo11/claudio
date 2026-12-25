@@ -169,6 +169,22 @@ fn a_post_reaches_my_other_device_and_no_byte_of_it_reaches_another_person() {
     let secret = "only-for-my-devices-7f3a";
     let out = post(&mut j1, secret);
     assert_eq!((out["scope"].as_str(), out["seq"].as_u64()), (Some(scope.as_str()), Some(1)));
+    // The op as the plan's protocol table has it (§4.6): `at` nested, the payload one JSON object
+    assert!(out["at"]["atMs"].as_u64().unwrap() > 0 && out["at"]["c"].is_u64(), "{out}");
+    assert_eq!(
+        (out["chat"].as_str(), &out["payload"]),
+        (Some("chat-1"), &json!({"kind": "post", "text": secret}))
+    );
+    let refused = j1.call_err("mine.append", json!({"scope": scope, "payload": "{\"kind\":\"post\"}"}));
+    assert_eq!(refused["data"]["reason"], json!("bad-params"), "{refused}");
+    // presence.list says which of my devices announced the space
+    until("J2 announces the space in J1's presence", 10 * SECOND, || {
+        j1.call("presence.list", json!({}))["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["device"] == json!(j2_id) && d["mine"] == json!(1))
+    });
     let (ev, at) = j2.events.wait("mine.changed", 10 * SECOND, |p| p["scope"] == json!(scope));
     eprintln!("TIMING mine_post_to_other_device {:.1}", ms(at - t0));
     assert_eq!(ev["devices"], json!([j1_id]));
@@ -180,7 +196,14 @@ fn a_post_reaches_my_other_device_and_no_byte_of_it_reaches_another_person() {
         (Some(j1_id.as_str()), Some("chat-1"), Some(1))
     );
     assert_eq!(op["op"], out["op"]);
+    assert_eq!(op["at"], out["at"]);
+    assert_eq!(op["scope"], json!(scope));
     assert_eq!(r["cursor"][&j1_id], json!(1));
+    assert_eq!(r["floors"][&j1_id], json!(1));
+    let st = j2.call("mine.status", json!({"scope": scope}));
+    assert_eq!((st["version"].clone(), st["scope"].clone()), (json!(1), json!(scope)), "{st}");
+    assert_eq!(st["scopes"][0]["authors"], json!([{"device": j1_id, "floor": 1, "head": 1, "ops": 1}]));
+    assert_eq!(st["scopes"][0]["catchingUp"], json!([]));
     // Read again from the cursor: nothing new
     let again = j2.call("mine.read", json!({"scope": scope, "after": r["cursor"]}));
     assert_eq!(again["ops"], json!([]));
@@ -414,7 +437,13 @@ fn a_peer_without_the_space_gets_no_frame_and_its_session_stays_up() {
     until("J2 holds the posts", 10 * SECOND, || texts(&mut j2).len() == 20);
     std::thread::sleep(2 * SECOND);
     // The old daemon got no frame of the space, and its session never dropped
-    assert_eq!(old.call("mine.status", json!({})), json!({"enabled": false, "framesReceived": 0}));
+    let st = old.call("mine.status", json!({}));
+    assert_eq!((st["enabled"].clone(), st["framesReceived"].clone()), (json!(false), json!(0)), "{st}");
+    // The same shape as a daemon with the space (plan §4.6), and nothing in it
+    assert_eq!(
+        (st["version"].clone(), st["scopes"].clone(), st["peers"].clone()),
+        (json!(null), json!([]), json!([]))
+    );
     let e = old.call_err("mine.read", json!({"shareKey": SHARE_KEY}));
     assert_eq!(reason(&e), "no-space");
     assert!(online(&mut j1, &old_id) && online(&mut old, &j1.id()));

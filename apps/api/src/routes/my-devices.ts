@@ -11,6 +11,7 @@ import type {
   MyDevicesSeen,
   MyDevicesSent,
   MyDevicesSettings,
+  MyDevicesSettingsPreview,
   MyDevicesThread,
   OwnDevicesWakePolicy,
 } from '@claudio/shared';
@@ -60,6 +61,8 @@ export const myDevicesChannelRoutes: FastifyPluginAsync<{ core: Core }> = async 
   app.get('/me/my-devices/settings', (): MyDevicesSettings => space.getSettings());
 
   app.put<{ Body: unknown }>('/me/my-devices/settings', (req): Promise<MyDevicesSettings> => space.setSettings(req.body));
+
+  app.post<{ Body: unknown }>('/me/my-devices/settings/preview', (req): Promise<MyDevicesSettingsPreview> => space.previewSettings(req.body));
 
   app.get('/me/my-devices/wake', (): OwnDevicesWakePolicy => core.meshCoordination.ownDevicesPolicy());
 
