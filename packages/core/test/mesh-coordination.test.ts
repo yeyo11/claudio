@@ -425,7 +425,7 @@ test('every channel write is a plain post op the 0.23 daemon already takes, so a
   }
 });
 
-test("a chat posts and replies as itself, never text with Claudio's mark, and at most 30 times an hour", async () => {
+test("a chat posts and replies as itself, never text with Claudio's mark, and at most `postsPerHour` times an hour once the person sets it", async () => {
   const r = rig();
   try {
     const root = '1'.repeat(64);
@@ -440,6 +440,7 @@ test("a chat posts and replies as itself, never text with Claudio's mark, and at
     const now = Date.now();
     const earlier = Array.from({ length: 20 }, (_, i): MeshProjectPost => ({ op: (0x100 + i).toString(16).padStart(64, 'a'), by: { person: JOSE, device: 'dj', chat: 'c-in' }, atMs: now - 1000 - i, text: `p${String(i)}` }));
     r.read([], 'member', [cpost('1', CT, 'one'), ...earlier, cpost('2', now - 10, 'other chat', { person: JOSE, device: 'dj', chat: 'c-other' }), cpost('3', now - 2 * 60 * 60_000, 'old', { person: JOSE, device: 'dj', chat: 'c-in' })]);
+    await r.coordination.setWakePolicy('local-1', { postsPerHour: 30 });
     for (let i = 0; i < 9; i += 1) await r.coordination.post('c-in', { text: `post ${String(i)}` });
     await assert.rejects(r.coordination.post('c-in', { text: 'one too many' }), { statusCode: 429, reason: 'channel.too-many' });
     // The view the agent reads: the newest threads, each with its last replies
@@ -775,6 +776,28 @@ test('For you reads a log of 20,000 messages in time that follows its length', a
     // The last answer, wherever it stands in the log, settles all that came before it and none after
     r.read([toPerson('f', JOSE, ANA, T + 15_000), toPerson('e', JOSE, ANA, T), ...sent]);
     assert.equal(r.coordination.forYouMessages().length, 5_001);
+  } finally {
+    await r.close();
+  }
+});
+
+// The owner's rule that no usage limit is on by default: the channel's posts per hour are a setting of
+// the project's coordination policy, off until the person sets a number
+test("a chat's posts are not capped by default; `postsPerHour` caps each chat once the person sets it, and null switches it off again", async () => {
+  const r = rig();
+  try {
+    r.read([], 'member', []);
+    assert.equal(r.coordination.wakePolicy('local-1').postsPerHour ?? null, null, 'off by default');
+    for (let i = 0; i < 500; i += 1) await r.coordination.post('c-in', { text: `post ${String(i)}` });
+    await r.coordination.setWakePolicy('local-1', { postsPerHour: 2 });
+    // What it posted before the cap was set counts too: it is the last hour's
+    await assert.rejects(r.coordination.post('c-in', { text: 'one too many' }), { statusCode: 429, reason: 'channel.too-many' });
+    await r.coordination.setWakePolicy('local-1', { postsPerHour: null });
+    assert.equal(r.coordination.wakePolicy('local-1').postsPerHour ?? null, null);
+    await r.coordination.post('c-in', { text: 'free again' });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { postsPerHour: 0 }), { statusCode: 400 });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { postsPerHour: 1.5 }), { statusCode: 400 });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { postsPerHour: 'many' }), { statusCode: 400 });
   } finally {
     await r.close();
   }

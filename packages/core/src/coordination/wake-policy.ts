@@ -6,12 +6,16 @@ import type { MeshWakePolicy, PermissionMode } from '@claudio/shared';
  * asked before any CLI call: a refusal costs microseconds and starts nothing.
  */
 
+/**
+ * No budget is on by default (the owner's rule: a usage limit exists only as a setting the person
+ * switches on). The quota guard stays: it protects the account the person pays for from Claude's own
+ * limits, which Claudio does not set.
+ */
 export const DEFAULT_WAKE_POLICY: MeshWakePolicy = {
   mode: 'off',
   people: [],
-  dailyCap: 20,
-  // One idle timeout: a wake keeps its run slot that long after the turn
-  minIntervalMs: 10 * 60_000,
+  dailyCap: null,
+  minIntervalMs: null,
   quotaGuard: 0.85,
   allowBypass: false,
 };
@@ -87,8 +91,9 @@ export function decideWake(input: WakeInput): WakeDecision {
   // Never written into a running turn, which would absorb it at its next tool result
   if (chat.state === 'busy' || chat.state === 'starting' || chat.state === 'leaving') return { action: 'queue', reason: 'busy' };
   if (input.queuedAhead > 0) return { action: 'queue', reason: 'queued-ahead' };
-  if (input.wokenToday >= policy.dailyCap) return { action: 'queue', reason: 'daily-cap' };
-  if (input.sinceLastWakeMs !== null && input.sinceLastWakeMs < policy.minIntervalMs) {
+  // The budgets count only once the person switched them on
+  if (policy.dailyCap !== null && input.wokenToday >= policy.dailyCap) return { action: 'queue', reason: 'daily-cap' };
+  if (policy.minIntervalMs !== null && input.sinceLastWakeMs !== null && input.sinceLastWakeMs < policy.minIntervalMs) {
     return { action: 'queue', reason: 'interval', retryInMs: policy.minIntervalMs - input.sinceLastWakeMs };
   }
   const respawn = chat.state === 'no-process';

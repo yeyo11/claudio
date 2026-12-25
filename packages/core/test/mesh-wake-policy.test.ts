@@ -54,6 +54,16 @@ test('a chat in bypassPermissions is woken only when the person allowed it', () 
   assert.deepEqual(decideWake(input({ chat, policy: { ...DEFAULT_WAKE_POLICY, mode: 'members', allowBypass: true } })), { action: 'wake', respawn: false });
 });
 
+// The owner's rule: no usage limit is on by default. Both budgets are settings the person switches on
+test('with no daily cap and no interval (the default), 1,000 wakes in a day and back-to-back wakes all go', () => {
+  assert.equal(DEFAULT_WAKE_POLICY.dailyCap, null);
+  assert.equal(DEFAULT_WAKE_POLICY.minIntervalMs, null);
+  assert.equal(DEFAULT_WAKE_POLICY.quotaGuard, 0.85, 'the quota guard protects the account and stays on');
+  const policy = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const };
+  assert.deepEqual(decideWake(input({ policy, wokenToday: 1_000, sinceLastWakeMs: 0 })), { action: 'wake', respawn: false });
+  assert.deepEqual(decideWake(input({ policy, wokenToday: 1_000, sinceLastWakeMs: 0, quota: { account: 'acc-1', utilization: 0.9, out: false } })), { action: 'queue', reason: 'quota' });
+});
+
 test('the daily cap counts per recipient person and queues at the cap', () => {
   const policy = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const, dailyCap: 20 };
   assert.equal(decideWake(input({ policy, wokenToday: 19 })).action, 'wake');
@@ -81,6 +91,7 @@ test('the quota guard reads the account the turn would run on', () => {
 
 test('who sent it is judged before the chat, and the chat before the budgets', () => {
   const everything = input({
+    policy: { ...DEFAULT_WAKE_POLICY, mode: 'members', dailyCap: 20 },
     sender: { person: 'eve', member: false, revoked: true },
     chat: { state: 'busy', permissionMode: 'manual' },
     wokenToday: 99,

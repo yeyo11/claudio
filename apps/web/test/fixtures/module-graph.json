@@ -404,7 +404,7 @@
   "WaitLine [WaitActions, WaitLine, WaitView, WaitWhen, ruleWords]",
   "Waiting [BounceMark, WaitingBadge, WaitingState, verifierOf]",
   "WaitingNotice [WaitingNotice]",
-  "WakeCard [WakeCard, wakeErrorWords, wakeSummary]",
+  "WakeCard [SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, WakeBudget, WakeCard, budgetValue, wakeBudgets, wakeErrorWords, wakeSummary]",
   "WebhooksSection [WebhooksSection]",
   "WhatIsSent [PRIVACY_DOCS, WhatIsSent]",
   "WidgetBoundary [WidgetBoundary, WidgetFailure]",

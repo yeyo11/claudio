@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-25T18:30:00Z
 tags:
     - mesh
     - agents
@@ -129,10 +129,10 @@ no process). The checks, in order:
 6. the chat is busy, starting or leaving → queue: **never written to a busy process**, which would
    absorb it at its next tool result and share the person's result;
 7. a message waits ahead of it → queue;
-8. the daily cap per recipient person is reached (20 by default, counted from local midnight) →
-   queue;
-9. the chat was woken less than the minimum interval ago (10 min by default, one idle timeout,
-   since a wake keeps a slot that long) → queue with `retryInMs`;
+8. the person set a daily cap per recipient person and it is reached (counted from local midnight;
+   none by default, 20 suggested) → queue;
+9. the person set a minimum interval and the chat was woken less than that ago (none by default; 10
+   min suggested, one idle timeout, since a wake keeps a slot that long) → queue with `retryInMs`;
 10. a respawn finds no run slot → queue;
 11. the account the turn would run on is out or at the quota guard (0.85 by default) → queue.
 
@@ -473,10 +473,11 @@ act for the token's own chat only). That is the only level where `mesh_send` and
 allowed ahead of time. An `ask` run's writes each ask the person; a `read` run has none. Each post or
 message is at most 32 KiB, and goes to the project's log, which every member reads.
 
-**Rates.** `mesh_post` is capped at 30 posts an hour per chat (`CHANNEL_POSTS_PER_HOUR`).
-`mesh_send` has no cap unless the person sets one: `sendsPerHour` in the project's coordination
-policy (`PUT /projects/:id/sharing/wake`, beside the wake fields), absent or null by default, answers
-429 `messages.too-many` past that many messages from one chat in an hour.
+**Rates.** Neither `mesh_post` nor `mesh_send` has a cap unless the person sets one, in the project's
+coordination policy (`PUT /projects/:id/sharing/wake`, beside the wake fields): `postsPerHour`
+answers 429 `channel.too-many` past that many posts from one chat in an hour (30 is the suggested
+value), and `sendsPerHour` 429 `messages.too-many` past that many messages. Both are absent or null by
+default, and null switches one off again.
 
 **What the agent is told.** The paragraph of its level (`meshPrompt`) is added to a worker's first
 prompt and to a flow run's first prompt in a new chat. `MESH_COORDINATION`
@@ -585,8 +586,9 @@ whose shell already runs any command unasked ([Workers and flow runs](#workers-a
   kept for a relaunch; the worker's prompt), `worker-mesh-tools.test.ts` (a worker's and a flow
   run's process through the real core and the fake CLI: by shell, by stage, the project's no, a
   viewer, a second process after unsharing), `placement-devices.test.ts` (the no travels with a
-  placed task; every task field carried or kept), `mesh-coordination.test.ts` (`sendsPerHour`, off
-  by default), `project-settings.test.ts` (`flow.meshTools`, `orchestrations.meshTools`),
+  placed task; every task field carried or kept), `mesh-coordination.test.ts` (`sendsPerHour`
+  and `postsPerHour`, off by default: 500 posts in an hour go), `mesh-wake-policy.test.ts` (no daily
+  cap and no interval by default: 1,000 wakes in a day go, the quota guard still holds), `project-settings.test.ts` (`flow.meshTools`, `orchestrations.meshTools`),
   `apps/api/test/orchestration-mesh-tools.test.ts` (a chat's token sends `false` only, and never
   drops one) and `apps/web/test/mesh-tools-switch.test.tsx` (the switches and the form's condition).
 
@@ -608,9 +610,11 @@ whose shell already runs any command unasked ([Workers and flow runs](#workers-a
   shell, so `mesh_send` and `mesh_post` are allowed ahead of time only where the shell already runs
   any command unasked, a stage that judges gets nothing, and the prompt is read from the same answer
   as the toolset.
-- **No cap on `mesh_send` by default.** The owner's rule: no usage limit is on unless the person
-  switches it on. `sendsPerHour` is that switch; a message's 32 KiB bound protects from corrupt data
-  and stays.
+- **No cap on `mesh_send` or `mesh_post`, and no wake budget, by default.** The owner's rule: no usage
+  limit is on unless the person switches it on. `sendsPerHour`, `postsPerHour`, `dailyCap` and
+  `minIntervalMs` are those switches, each null until the person sets a number; a message's or a
+  post's 32 KiB bound protects from corrupt data and stays, and so does the quota guard, which
+  protects the account the person pays for from Claude's own limits.
 - **The person's no is never dropped by omission** (M3): a chat's token that replaces a graph's tasks
   or a schedule's target must keep a `false` it found, and the project's `orchestrations.meshTools`
   says no once for every graph.
@@ -621,8 +625,8 @@ whose shell already runs any command unasked ([Workers and flow runs](#workers-a
   drops the field and applies its own default, on.
 - **A chat moved to another provider** at a limit keeps the paragraph of its first prompt, but its
   process there gets no tools: its calls fail as unknown tools.
-- **The project switches** (`orchestrations.meshTools`, `flow.meshTools`) and `sendsPerHour` have no
-  screen yet.
+- **The project switches** (`orchestrations.meshTools`, `flow.meshTools`), `sendsPerHour` and
+  `postsPerHour` have no screen yet.
 - **A flow run's start** is not refused when another chat of the same person holds its item, as
   Work on it and a graph's launch are; its claim is refused with a notice instead.
 - **The live switch** (`PUT /chats/:id/claudio-mcp`) pushes the `claudio` toolset alone: switched

@@ -102,11 +102,13 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   check((await tab.text('[data-testid=me-wake-row]')).includes('Nobody'), 'nobody wakes them by default');
   await tab.click('[data-testid=me-wake-open]', undefined, 400);
   await tab.click('[data-testid=me-wake-editor] [role=radio]', 'The members', 300);
+  check(!(await tab.eval(`return document.querySelector('[data-testid=me-wake-daily-cap] [role=switch]').getAttribute('aria-checked') === 'true'`)), 'no daily cap is on by default');
+  check(!(await tab.eval(`return !!document.querySelector('[data-testid=me-wake-daily-cap] input, [data-testid=me-wake-interval] input')`)), 'no budget asks for a number until it is switched on');
   await tab.shot('mesh-wake-editor');
   await tab.click('[data-testid=me-wake-save]', undefined, 600);
-  await tab.waitFor(`return document.querySelector('[data-testid=me-wake-row]').innerText.includes('The members · 20')`, { label: 'the row says the new rule' });
+  await tab.waitFor(`return document.querySelector('[data-testid=me-wake-row]').innerText.trim().endsWith('The members')`, { label: 'the row says the new rule, with no daily cap' });
   check((await yeyo.api.get(`/projects/${pid}/sharing/wake`)).body.mode === 'members', 'the rule is kept');
-  // The oldest waiting message goes in first; the others keep waiting for the least time between wakes
+  // The oldest waiting message goes in first; the others wait for its turn to end, one turn at a time
   await until(async () => (await yeyo.api.get(`/chats/${chat.id}/mesh/inbox`)).body?.some((m) => m.state === 'delivered'), 'a waiting message delivered', 60_000);
   const delivered = (await yeyo.api.get(`/chats/${chat.id}/mesh/inbox`)).body.find((m) => m.state === 'delivered');
   await tab.goto(`/chats/${chat.id}`, 2000);

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-20T02:00:00Z
+updated_at: 2026-12-25T18:30:00Z
 tags:
     - mesh
     - agents
@@ -69,9 +69,12 @@ Under the default wake rule (nobody) messages wait in the chat's inbox.
 ## Who wakes my agents (10.6 C)
 
 On Tú, "Quién despierta a mis agentes" (`pages/me/WakeCard.tsx`): a row per shared project with its
-rule in a few words ("Nadie", "Los miembros · 20 al día", "Rubén · 5 al día"), opening an editor (a
-`Dialog`, a `Sheet` on a phone): who (nadie, los miembros, algunas personas), wakes a day, the least
-minutes between two, the quota guard and whether a chat in `bypassPermissions` may be woken.
+rule in a few words ("Nadie", "Los miembros", "Rubén · 5 al día" once a daily cap is on), opening an
+editor (a `Dialog`, a `Sheet` on a phone): who (nadie, los miembros, algunas personas), the quota guard,
+whether a chat in `bypassPermissions` may be woken, and two budgets, wakes a day and the least minutes
+between two. Each budget is a `Switch`, off by default under the owner's rule that no usage limit is on
+unless the person turns it on (the card says so); switched on, it fills the suggested value (20 a day,
+10 minutes) in a number field, and switched off it saves `null`.
 `GET` / `PUT /projects/:id/sharing/wake`. The card is absent while the person shares no project.
 
 ## Backend added for these screens

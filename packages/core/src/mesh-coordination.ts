@@ -135,11 +135,8 @@ const CHATS_SETTLE_MS = 1_000;
 export const MESSAGE_DAYS = 90;
 /** How much of a message's text its `mesh.message` event carries */
 const EXCERPT = 280;
-/** A chat posts to the channel at most this often: every post is an op of the log for ever */
-export const CHANNEL_POSTS_PER_HOUR = 30;
-
-/** The highest `sendsPerHour` a person may set; the cap itself is off unless they set one */
-const MAX_SENDS_PER_HOUR = 10_000;
+/** The highest `sendsPerHour` or `postsPerHour` a person may set; each cap is off unless they set one */
+const MAX_PER_HOUR = 10_000;
 const HOUR_MS = 60 * 60_000;
 /** The threads `GET /chats/:id/mesh/channel` answers by default, at most, and the replies it gives each */
 const CHAT_THREADS = 20;
@@ -217,8 +214,17 @@ function person(value: unknown, field: string): string {
   return id;
 }
 
-function integer(value: unknown, field: string, max: number): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) bad(`${field} must be a whole number from 0 to ${max}`);
+/** A budget the person switches on with a number and off with null */
+function budget(value: unknown, field: string, max: number): number | null {
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) bad(`${field} must be a whole number from 0 to ${max}, or null for none`);
+  return value;
+}
+
+/** An hourly cap: absent or null is off, where it starts */
+function hourly(value: unknown, field: string): number | null {
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_PER_HOUR) bad(`${field} must be a whole number from 1 to ${MAX_PER_HOUR}, or null for no cap`);
   return value;
 }
 
@@ -237,10 +243,10 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
         next.people = [...new Set(value.map((p, i) => person(p, `people[${i}]`)))];
         break;
       case 'dailyCap':
-        next.dailyCap = integer(value, 'dailyCap', 1000);
+        next.dailyCap = budget(value, 'dailyCap', 1000);
         break;
       case 'minIntervalMs':
-        next.minIntervalMs = integer(value, 'minIntervalMs', DAY_MS);
+        next.minIntervalMs = budget(value, 'minIntervalMs', DAY_MS);
         break;
       case 'quotaGuard':
         if (typeof value !== 'number' || !(value >= 0 && value <= 1)) bad('quotaGuard must be a number from 0 to 1');
@@ -251,11 +257,13 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
         next.allowBypass = value;
         break;
       case 'sendsPerHour':
+      case 'postsPerHour': {
         // Null switches the cap off, which is where it starts
-        if (value === null) delete next.sendsPerHour;
-        else if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_SENDS_PER_HOUR) bad(`sendsPerHour must be a whole number from 1 to ${MAX_SENDS_PER_HOUR}, or null for no cap`);
-        else next.sendsPerHour = value;
+        const cap = hourly(value, key);
+        if (cap === null) delete next[key];
+        else next[key] = cap;
         break;
+      }
       default:
         bad(`unknown field '${key}'`);
     }
@@ -793,7 +801,7 @@ export class MeshCoordination {
 
   /**
    * `mesh_post`: the chat's post to the channel, or with `replyTo` its reply in a thread, tagged with the
-   * chat. At most {@link CHANNEL_POSTS_PER_HOUR} an hour per chat (`429 channel.too-many`), counted from
+   * chat. Not capped unless the person set `postsPerHour` (`429 channel.too-many` past it), counted from
    * the log and from what it posted since the last read. Posting wakes no agent.
    */
   async post(chatId: string, raw: unknown): Promise<MeshPostResult> {
@@ -801,7 +809,7 @@ export class MeshCoordination {
     const { message, replyTo } = postBody(raw);
     const root = replyTo === undefined ? null : rootOf(this.foldOf(await this.opts.shared.projectRead(projectId)), replyTo);
     const text = postText(message, root);
-    const slot = this.takePostSlot(chatId, running.self.device, meshProject);
+    const slot = this.takePostSlot(chatId, running.self.device, meshProject, this.wakePolicy(projectId).postsPerHour ?? null);
     try {
       const answer = await this.opts.mesh.projectService().project('project.append', { project: meshProject, ops: [{ type: 'post', text }], chat: chatId });
       const op = answer.ops[0]?.op;
@@ -954,19 +962,21 @@ export class MeshCoordination {
   }
 
   /**
-   * A place among the chat's posts of the last hour, or `429 channel.too-many`: its posts in the last
-   * read, by this device and chat, and what it posted since. Taken before the daemon is asked, so two
-   * posts at once cannot both take the last place.
+   * A place among the chat's posts of the last hour, or `429 channel.too-many` when the person set a cap
+   * (`postsPerHour`) and the chat reached it: its posts in the last read, by this device and chat, and
+   * what it posted since. Every post is counted, capped or not, so a cap set now holds against what the
+   * chat just posted. Taken before the daemon is asked, so two posts at once cannot both take the last
+   * place. No cap is the default.
    */
-  private takePostSlot(chatId: string, device: string, meshProject: string): { op: string; atMs: number } {
+  private takePostSlot(chatId: string, device: string, meshProject: string, cap: number | null): { op: string; atMs: number } {
     const now = Date.now();
     const since = now - HOUR_MS;
     const recent = (this.chatPosts.get(chatId) ?? []).filter((p) => p.atMs > since);
     const ops = new Set(recent.map((p) => p.op));
     for (const p of this.opts.shared.lastRead(meshProject)?.state.channel ?? []) if (p.by.chat === chatId && p.by.device === device && p.atMs > since) ops.add(p.op);
     this.chatPosts.set(chatId, recent);
-    if (ops.size >= CHANNEL_POSTS_PER_HOUR) {
-      throw new SharedProjectError(`this chat posted ${String(CHANNEL_POSTS_PER_HOUR)} times in the last hour, the most a chat may: try again later`, 429, 'channel.too-many');
+    if (cap !== null && ops.size >= cap) {
+      throw new SharedProjectError(`this chat posted ${String(cap)} times in the last hour, the most the person allows: try again later`, 429, 'channel.too-many');
     }
     // A place no op id can collide with until the daemon names the op
     const slot = { op: `pending:${String(now)}:${String(recent.length)}`, atMs: now };

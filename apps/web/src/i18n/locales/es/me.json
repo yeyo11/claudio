@@ -328,6 +328,7 @@
     },
     "people": "Personas que pueden despertarlos",
     "noMembers": "Todavía no hay más miembros.",
+    "limitsNote": "Ningún límite está activo salvo que lo actives.",
     "dailyCap": "Despertares al día",
     "dailyCapHint": "Después, esperan a mañana",
     "interval": "Entre dos despertares, al menos",

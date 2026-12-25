@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-25T18:30:00Z
 tags:
     - rest-api
     - api
@@ -221,7 +221,7 @@ core's own a plain `code`.
 | POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too (none with the owner's own ticket); `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
 | GET | `/projects/:id/sharing` | `{ projectId, shared }`: null for a project that is not shared |
 | POST | `/projects/:id/sharing` | `{ remote? }`: shares the project through a git remote of its repository and sends its items as the first ops; `201` with the shared project. `409 no-remote`, `already-shared`, `mesh-no-person-key` |
-| DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. `409 owner` for the owner |
+| DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. An owner's device leaves only when it does not hold the person key and another live device of the owner holds the project: `409 owner` otherwise |
 | POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only. `person` the owner's own, with no `name` or `role`: a ticket for the owner's other devices (`role: owner`), which adds nobody |
 | GET | `/projects/:id/sharing/invites` | The owner's invites issued on this device that nobody redeemed and that have not expired, one per person, soonest to expire first |
 | DELETE | `/projects/:id/sharing/invites/:person` | The owner revokes a pending invite: the invitee is removed from the membership chain, since a signed ticket cannot be voided; `409 invite-redeemed` once they joined |
@@ -268,10 +268,10 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | GET | `/chats/:id/mesh/outbox` | `?limit=`: the messages the chat sent, newest first, under the id `mesh_send` answered, each `queued` (still in the outbox), `sent` (in the shared log, the recipient's devices all off, named in `offline`) or `delivered` (in the log, a device of theirs reachable) |
 | GET | `/mesh/inbox/waiting` | Every chat with messages waiting for its wake policy: how many and who sent them; `{ chats: [] }`, never `503`, while the mesh does not run. `mesh.inbox` says when a chat's inbox changed |
 | POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn; without `toChat` it waits for the person in *For you* and the bell |
-| POST | `/chats/:id/mesh/posts` | `{ text, replyTo? }`: a post to the channel, or a reply in the thread of `replyTo` (a reply's thread is its root's); `201` with `{ op, replyTo }`. `400 channel.reserved-text` for text starting with `claudio:`, `404 channel.no-such-post`, `429 channel.too-many` past 30 posts an hour from one chat ([mesh-channel.md](mesh-channel.md)) |
+| POST | `/chats/:id/mesh/posts` | `{ text, replyTo? }`: a post to the channel, or a reply in the thread of `replyTo` (a reply's thread is its root's); `201` with `{ op, replyTo }`. `400 channel.reserved-text` for text starting with `claudio:`, `404 channel.no-such-post`, `429 channel.too-many` past the person's `postsPerHour` from one chat in an hour, no cap unless they set one ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/chats/:id/mesh/channel` | `?limit=`: the channel of the chat's own shared project for its agent, the newest threads first (20 by default, 50 at most), each root with its last 20 replies (`omitted` counts the older ones) |
-| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass`, and `sendsPerHour`, the cap on each chat's messages, absent (no cap) unless the person sets one; `null` switches it off |
-| PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
+| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap` and `minIntervalMs` (`null`, no limit, unless the person sets one), `quotaGuard`, `allowBypass`, and `sendsPerHour` and `postsPerHour`, the caps on each chat's messages and channel posts, absent (no cap) unless the person sets one |
+| PUT | `/projects/:id/sharing/wake` | The fields that change, `null` switching a limit off; what waits in an inbox is asked about again |
 | GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
 | GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&filter=`: the channel, newest first: each thread's root as a `post` with its `replies` (`count`, `lastAt`, `people`, `unread`), `reactions` (20 distinct emoji at most, `reactionsOmitted` counting the rest) and `unread`, and one-line `event`s (a claim, a decision approved, an item done, a tracker's sync started, a member joined); `filter` is `all`, `people` or `agents`; `unread` and `lastSeen` are this person's ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/projects/:id/sharing/channel/:op` | A thread: the root of the post or reply `op`, and its newest 200 replies oldest first (`root.replies.count` is all of them, `omitted` the older ones left out); `404 channel.no-such-post` |
