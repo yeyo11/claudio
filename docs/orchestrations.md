@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - orchestration
     - planner
@@ -122,12 +122,17 @@ worktree. If a guard cannot run, the task fails before any CLI starts with
 ## Coordination in a shared project
 
 In a shared project every worker of the graph engine gets the coordination tools of Claudio's MCP
-server (the `mesh` toolset: the channel, its inbox, messages to other agents, presence and claims),
-allowed ahead of time, and its first prompt says when to use them. `meshTools: false` on the graph,
-or on a task, keeps them from it; a task's `true` gives them back under a graph's `false`. The
-review gate, the integrator, the fixers, the synthesis and the workflow engine never get them, and a
-chat's token may send `false` only. The launch form shows the switch, and one per task, only for a
-graph of a shared project. The whole rule is in
+server (the channel, its inbox, messages to other agents, presence and claims), and its first prompt
+says when to use them. How much of them follows one table by what the worker's shell may already do:
+a shell that runs any command unasked gets all six with the writes allowed ahead of time, one that
+asks gets the writes asking the person, and `plan` mode or a graph with no shell reads only.
+`meshTools: false` on the graph, or on a task, keeps them from it; a task's `true` gives them back
+under a graph's `false`; the project's `orchestrations.meshTools: false` keeps them from every graph
+of the project, whatever the graph says. The review gate, the integrator, the fixers, the synthesis
+and the workflow engine never get them. A chat's token may send `false` only, and cannot drop a
+`false` by leaving it out of a relaunch or a schedule's edit. A task placed on another device
+carries the choice. The launch form shows the switch, and one per task, only for a graph of a shared
+project whose settings did not say no. The whole rule is in
 [mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs).
 
 ## The review gate

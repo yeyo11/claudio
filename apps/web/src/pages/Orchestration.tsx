@@ -17,7 +17,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { modeLabel } from '@claudio/chat-ui/lib/wire-words';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, keys, useOrchestrations, useProjects } from '../api';
+import { api, keys, useOrchestrations, useProjects, useProjectSettings } from '../api';
 import { ActivityTicker } from '@claudio/ui/components/ActivityTicker';
 import { FabStandIn } from '../components/shell/Fab';
 import { Collapsible, Combobox, NumberInput, Select, Switch } from '@claudio/ui/components/controls';
@@ -43,7 +43,7 @@ import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { ALL_PROJECTS, inProject, useProjectScope } from '../lib/project-scope';
 import { layerTasks, liveTask, orchestrationProgress } from '../lib/orchestration-steps';
 import { canResume } from '../lib/orchestration-board';
-import { cleanTask, commandsText, draftOfVerification, EMPTY_VERIFICATION, meshToolsOfGraph, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
+import { cleanTask, commandsText, draftOfVerification, EMPTY_VERIFICATION, meshToolsApply, meshToolsOfGraph, verificationOf, type VerificationDraft } from '../lib/orchestration-v2';
 import { isEnrolled, useMeshStatus } from '../lib/api/me';
 import { useSharedProject } from '../lib/api/sharing';
 import { checksFromAddress } from './home/harness/checks';
@@ -118,7 +118,8 @@ function CreateForm({ onDone, template, boardDraft }: { onDone: () => void; temp
   const cwdPath = cwd.trim().replace(/\/+$/, '');
   const cwdProject = (projects.data ?? []).find((p) => cwdPath === p.path || cwdPath.startsWith(`${p.path}/`)) ?? null;
   const sharedProject = useSharedProject(cwdProject?.id ?? null, enrolled);
-  const meshApplies = engine === 'graph' && !!sharedProject;
+  const cwdSettings = useProjectSettings(sharedProject ? (cwdProject?.id ?? null) : null).data;
+  const meshApplies = meshToolsApply(engine, sharedProject, cwdSettings?.orchestrations);
 
   const applyDraft = (draft: OrchestrationSpec) => {
     setTasks(draft.tasks.map((t) => ({ ...t, dependsOn: t.dependsOn ?? [] })));

@@ -26106,6 +26106,13 @@
       "allowBypass": {
         "type": "boolean",
         "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+      },
+      "sendsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
       }
     },
     "required": [
@@ -26154,6 +26161,13 @@
       "allowBypass": {
         "type": "boolean",
         "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+      },
+      "sendsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
@@ -27909,6 +27923,10 @@
           },
           "limits": {
             "$ref": "#/components/schemas/TaskLimits"
+          },
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools as the entry device resolved the person's choice (the task's, else the graph's); absent takes this device's default. This device's own project no still holds."
           }
         },
         "required": [
@@ -30370,6 +30388,10 @@
       "lessons": {
         "$ref": "#/components/schemas/ProjectLessonsSettings",
         "description": "What lessons this project's runs are handed; a missing field takes the default"
+      },
+      "orchestrations": {
+        "$ref": "#/components/schemas/ProjectOrchestrationSettings",
+        "description": "What the project says of every orchestration launched in it, whoever launches it"
       }
     },
     "required": [
@@ -31104,6 +31126,16 @@
       "useGlobal"
     ],
     "description": "In the project's settings document (`ProjectSettings.lessons`)"
+  },
+  "ProjectOrchestrationSettings": {
+    "type": "object",
+    "properties": {
+      "meshTools": {
+        "type": "boolean",
+        "description": "The coordination tools of a shared project for the workers of this project's graphs (docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` leaves each graph and task to decide (on by default); `false` keeps them from every worker, a graph or task that says `true` included, so the person says no once. Only the person sets it (`PUT /projects/:id/settings`)."
+      }
+    },
+    "description": "A project's say over its orchestrations, over what each graph's spec sends"
   },
   "ProjectTemplate": {
     "type": "object",

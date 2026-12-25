@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-27T20:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - team
     - flow
@@ -945,10 +945,13 @@ Since orchestration 6 the phone screens follow their references more closely:
 
 ## Coordination in a shared project
 
-In a shared project every flow run, of every stage, gets the coordination tools of Claudio's MCP
-server (the `mesh` toolset), allowed ahead of time, and the first prompt of a new chat says when to
-use them. `flow.meshTools: false` in the project's settings keeps them from the project's runs; there
-is no screen for it yet. See [mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs).
+In a shared project the flow's runs get the coordination tools of Claudio's MCP server by stage, from
+the same table as the workers: the work stage with its whole shell gets all six, its writes allowed
+ahead of time (with a member's `commands` list it reads only); refine, which runs no command, reads
+only; verify, which judges, gets none and is not told of the channel. The first prompt of a new chat
+carries the paragraph of its level. `flow.meshTools: false` in the project's settings keeps them from
+the project's runs; there is no screen for it yet. See
+[mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs).
 
 ## Guards
 

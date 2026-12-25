@@ -1637,7 +1637,7 @@
     "synthesize": "Ejecutar un agente final que sintetice los resultados de todas las tareas",
     "worktree": "Dar a cada tarea su propio worktree de git y su rama",
     "meshTools": "Herramientas de coordinación para los workers",
-    "meshToolsHint": "Los workers leen el canal del proyecto y se escriben",
+    "meshToolsHint": "Los workers leen el canal del proyecto; los que pueden ejecutar cualquier comando también publican y se escriben",
     "askPermissions": "Preguntarme cuando un worker necesite permiso",
     "askPermissionsHint": "Las peticiones aparecen en la página de la ejecución del worker para que las permitas o deniegues. Sin esto, un worker no tiene a quién preguntar, así que todo lo que no esté en la lista de abajo se deniega automáticamente.",
     "tools": "Herramientas que pueden usar los workers",

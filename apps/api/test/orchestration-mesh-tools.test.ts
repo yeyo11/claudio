@@ -74,3 +74,56 @@ test("a chat's token may take the workers' mesh tools away but never give them; 
   assert.deepEqual(answerOf(await schedule(nightly({}, { meshTools: true }))), [403, 'chat-forbidden-field', 'target.spec.tasks[0].meshTools']);
   assert.equal((await schedule(nightly({ meshTools: false }, { meshTools: false }))).statusCode, 201);
 });
+
+// M3 of the review of the owner-devices and worker-mesh changes: a relaunch replaces the task list and a
+// schedule's edit its target whole, so a chat's token that leaves `meshTools` out would turn a task's
+// (or the graph's) no back into the default, on. It is refused; the person may still change either.
+test("a chat's token cannot drop the person's `meshTools: false` by leaving it out of a relaunch's tasks or a schedule's edit", async (t) => {
+  const { app, core, root } = await wrapper();
+  t.after(() => app.close());
+  const cwd = join(root, 'shop');
+  mkdirSync(cwd, { recursive: true });
+  const created = await app.inject({ method: 'POST', url: '/api/security/token', payload: '{}', headers: { 'content-type': 'application/json' } });
+  const { token: person } = created.json() as { token: string };
+  await app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'token' }), headers: { 'content-type': 'application/json' } });
+  const chat = core.security.chatTokens.mint('chat-43');
+  const asChat = (method: InjectOptions['method'], url: string, body: unknown) => app.inject(request({ authorization: `Bearer ${chat}` }, method, url, body));
+  const asPerson = (method: InjectOptions['method'], url: string, body: unknown) => app.inject(request({ authorization: `Bearer ${person}` }, method, url, body));
+
+  // A graph the person launched with a task that said no; it ends at once, its CLI missing
+  const launched = await asPerson('POST', '/api/orchestrations', {
+    name: 'g',
+    cwd,
+    worktree: false,
+    synthesize: false,
+    tasks: [
+      { id: 'quiet', name: 'quiet', prompt: 'p', meshTools: false },
+      { id: 'talks', name: 'talks', prompt: 'p' },
+    ],
+  });
+  assert.equal(launched.statusCode, 201, launched.body);
+  const id = (launched.json() as { id: string }).id;
+  await asPerson('POST', `/api/orchestrations/${id}/stop`, {});
+  for (let i = 0; i < 200 && core.orchestrator.get(id)?.status === 'running'; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.notEqual(core.orchestrator.get(id)?.status, 'running');
+
+  const tasks = (quiet: Record<string, unknown>) => [
+    { id: 'quiet', name: 'quiet', prompt: 'p2', ...quiet },
+    { id: 'talks', name: 'talks', prompt: 'p2' },
+  ];
+  assert.deepEqual(answerOf(await asChat('POST', `/api/orchestrations/${id}/relaunch`, { tasks: tasks({}) })), [403, 'chat-forbidden-field', 'tasks[0].meshTools']);
+  assert.notEqual((await asChat('POST', `/api/orchestrations/${id}/relaunch`, { tasks: tasks({ meshTools: false }) })).statusCode, 403, 'kept, it passes');
+  assert.notEqual((await asPerson('POST', `/api/orchestrations/${id}/relaunch`, { tasks: tasks({}) })).statusCode, 403, 'the person may change it');
+
+  // A schedule the person made, with the graph's no and a task's
+  const spec = (graphNo: boolean, taskNo: boolean) => ({ name: 'nightly', cwd, ...(graphNo ? { meshTools: false } : {}), tasks: [{ id: 'a', name: 'a', prompt: 'p', ...(taskNo ? { meshTools: false } : {}) }] });
+  const made = await asPerson('POST', '/api/schedules', { name: 'nightly', cron: '0 3 * * *', enabled: false, target: { kind: 'orchestration', spec: spec(true, true) } });
+  assert.equal(made.statusCode, 201, made.body);
+  const scheduleId = (made.json() as { id: string }).id;
+  const edit = (body: unknown) => asChat('PATCH', `/api/schedules/${scheduleId}`, body);
+  assert.deepEqual(answerOf(await edit({ target: { kind: 'orchestration', spec: spec(false, true) } })), [403, 'chat-forbidden-field', 'target.spec.meshTools']);
+  assert.deepEqual(answerOf(await edit({ target: { kind: 'orchestration', spec: spec(true, false) } })), [403, 'chat-forbidden-field', 'target.spec.tasks[0].meshTools']);
+  assert.equal((await edit({ target: { kind: 'orchestration', spec: spec(true, true) } })).statusCode, 200);
+  assert.equal((await edit({ enabled: false })).statusCode, 200, 'an edit that leaves the target alone keeps it');
+  assert.equal((await asPerson('PATCH', `/api/schedules/${scheduleId}`, { target: { kind: 'orchestration', spec: spec(false, false) } })).statusCode, 200, 'the person may');
+});

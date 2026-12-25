@@ -2112,7 +2112,8 @@ test('the choice is kept on the graph and its tasks, so a relaunch and a templat
 test('a worker of a shared project is told the coordination tools exist and when to use them; one of a project that is not shared is not', async () => {
   const { db, repo, runs, orchestrator } = retryGraph();
   orchestrator.sharedProject = (cwd) => cwd === repo;
-  const started = orchestrator.create(graphOf(repo, [{ id: 'api', prompt: 'FAKE-WRITE api.txt server' }, { id: 'docs', prompt: 'FAKE-WRITE docs.txt words' }], { synthesize: false, tasks: [
+  // A shell that runs any command unasked gets the writes too (MESH_TOOLSET_TABLE), and its paragraph names them
+  const started = orchestrator.create(graphOf(repo, [{ id: 'api', prompt: 'FAKE-WRITE api.txt server' }, { id: 'docs', prompt: 'FAKE-WRITE docs.txt words' }], { synthesize: false, allowedTools: ['Bash'], tasks: [
     { id: 'api', name: 'api', prompt: 'FAKE-WRITE api.txt server' },
     { id: 'docs', name: 'docs', prompt: 'FAKE-WRITE docs.txt words', meshTools: false },
   ] }));

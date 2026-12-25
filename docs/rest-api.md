@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - rest-api
     - api
@@ -270,7 +270,7 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn; without `toChat` it waits for the person in *For you* and the bell |
 | POST | `/chats/:id/mesh/posts` | `{ text, replyTo? }`: a post to the channel, or a reply in the thread of `replyTo` (a reply's thread is its root's); `201` with `{ op, replyTo }`. `400 channel.reserved-text` for text starting with `claudio:`, `404 channel.no-such-post`, `429 channel.too-many` past 30 posts an hour from one chat ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/chats/:id/mesh/channel` | `?limit=`: the channel of the chat's own shared project for its agent, the newest threads first (20 by default, 50 at most), each root with its last 20 replies (`omitted` counts the older ones) |
-| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
+| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass`, and `sendsPerHour`, the cap on each chat's messages, absent (no cap) unless the person sets one; `null` switches it off |
 | PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
 | GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
 | GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&filter=`: the channel, newest first: each thread's root as a `post` with its `replies` (`count`, `lastAt`, `people`, `unread`), `reactions` (20 distinct emoji at most, `reactionsOmitted` counting the rest) and `unread`, and one-line `event`s (a claim, a decision approved, an item done, a tracker's sync started, a member joined); `filter` is `all`, `people` or `agents`; `unread` and `lastSeen` are this person's ([mesh-channel.md](mesh-channel.md)) |

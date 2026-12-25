@@ -1,4 +1,4 @@
-import type { Effort, Orchestration, OrchestrationPullRequest, OrchestrationTaskState, ReviewGateSpec, ReviewGateState, VerificationSpec } from '@claudio/shared';
+import type { Effort, Orchestration, OrchestrationEngine, OrchestrationPullRequest, ProjectOrchestrationSettings, OrchestrationTaskState, ReviewGateSpec, ReviewGateState, VerificationSpec } from '@claudio/shared';
 
 // The spec a graph is read back as, and the rules for starting one over, are the server's too: they
 // live in @claudio/shared so a schedule filled here starts what a relaunch there would.
@@ -10,6 +10,16 @@ export { canRelaunch, canRerun, cleanTask, limitsOf, rerunBlockedByPullRequest, 
  */
 export function meshToolsOfGraph(on: boolean): { meshTools?: false } {
   return on ? {} : { meshTools: false };
+}
+
+/**
+ * Whether the launch form offers the coordination tools at all: a graph of the graph engine (the
+ * workflow engine runs its tasks inside one session), in a project shared on this device, whose
+ * settings did not say no for every graph (`orchestrations.meshTools: false`, which no graph undoes).
+ * `shared` is undefined while it is being read.
+ */
+export function meshToolsApply(engine: OrchestrationEngine, shared: object | null | undefined, orchestrations: ProjectOrchestrationSettings | undefined): boolean {
+  return engine === 'graph' && !!shared && orchestrations?.meshTools !== false;
 }
 
 /** A task's own choice, kept only where it differs from the graph's: absent follows the graph */
