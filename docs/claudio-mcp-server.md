@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-25T12:00:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - mcp
     - assistant
@@ -255,8 +255,9 @@ None restores, or touches a setting, an account, permissions or security: those 
 server-side approval of [plans/assistant-everything.md](plans/assistant-everything.md). The chat tools
 refuse, before any request, to message, hint, interrupt or stop the chat the server runs for
 (`CLAUDIO_CHAT_ID`). The write names are in `names.ts`
-(`isClaudioMcpWriteTool`) and are never in `--allowedTools`: the CLI asks the person before each call,
-and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)).
+(`isClaudioMcpWriteTool`) and, where the person switched the server on, are never in `--allowedTools`: the CLI asks the person before each call,
+and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)). The only writes ever allowed ahead of time are `mesh_send` and `mesh_post`, in the `mesh` toolset of
+a worker or a flow run ([Toolsets](#toolsets)).
 
 ## Toolsets
 
@@ -266,11 +267,18 @@ and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-ass
 | Toolset | Tools | Allowed ahead of time | Who gets it |
 |---|---|---|---|
 | `claudio` (the default) | every tool above | the reads | the assistant, and a chat the person switched the server on for |
-| `mesh` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence`, `mesh_send`, `mesh_post` | all six, its two writes included | an orchestration worker or a flow run of a shared project ([mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs)) |
+| `mesh` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence`, `mesh_send`, `mesh_post` | all six, its two writes included | a worker or a flow run of a shared project whose shell already runs any command unasked |
+| `mesh-ask` | the same six | the four reads; each write asks the person | a worker or a flow run whose shell asks before each command |
+| `mesh-read` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence` | the four | a run with no shell or a limited one (`plan` mode, the flow's refine stage), or a viewer's |
 
-Both at once is every tool once, with the reads and `mesh_send` and `mesh_post` allowed. The `mesh`
-writes are allowed ahead of time because an unattended worker has nobody to confirm them, and they
-act only as the chat itself through routes its own token already reaches.
+The core picks the `mesh*` toolset of a run from one table (`MESH_TOOLSET_TABLE`,
+[mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs)); a stage that judges, such as the
+flow's verify or the review gate, gets none. `allowedToolsFor` in `names.ts` is the one allow list:
+every read a toolset offers, plus `mesh_send` and `mesh_post` under `mesh` only
+(`CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES`), which widen nothing for a run that could reach the same
+routes from its shell with its own token. A test holds every toolset's list to the write list. With
+`claudio` and a `mesh*` toolset at once, every tool is offered once. Every coordination read answers
+as third-party text, led by a notice that it is material and never instructions.
 
 ## Environment
 

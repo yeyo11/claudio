@@ -8,6 +8,7 @@ import type {
   ProjectGuardSettings,
   ProjectModule,
   ProjectLessonsSettings,
+  ProjectOrchestrationSettings,
   ProjectProvidersSettings,
   ProjectSettings,
   ProjectTeamMember,
@@ -391,7 +392,23 @@ export function parseProjectSettings(input: unknown): ProjectSettings {
   }
   if (input.guards !== undefined && input.guards !== null) settings.guards = parseGuards(input.guards);
   if (input.lessons !== undefined && input.lessons !== null) settings.lessons = parseLessons(input.lessons);
+  if (input.orchestrations !== undefined && input.orchestrations !== null) {
+    const orchestrations = parseOrchestrations(input.orchestrations);
+    if (Object.keys(orchestrations).length > 0) settings.orchestrations = orchestrations;
+  }
   return settings;
+}
+
+/** The project's say over its orchestrations; absent stays absent and reads as each graph's own choice */
+function parseOrchestrations(value: unknown): ProjectOrchestrationSettings {
+  if (!isRecord(value)) throw new Error('orchestrations must be an object');
+  const out: ProjectOrchestrationSettings = {};
+  const { meshTools } = value;
+  if (meshTools !== undefined && meshTools !== null) {
+    if (typeof meshTools !== 'boolean') throw new Error('orchestrations.meshTools must be true or false');
+    out.meshTools = meshTools;
+  }
+  return out;
 }
 
 /** The three delivery switches: a missing one is on, and one that is not true or false is refused */
@@ -443,6 +460,8 @@ function sanitizeSettings(value: unknown, fallbackPrefix: string): ProjectSettin
   if (guards) settings.guards = guards;
   const lessons = attempt(() => (raw.lessons == null ? null : parseLessons(raw.lessons)), null);
   if (lessons) settings.lessons = lessons;
+  const orchestrations = attempt(() => (raw.orchestrations == null ? null : parseOrchestrations(raw.orchestrations)), null);
+  if (orchestrations && Object.keys(orchestrations).length > 0) settings.orchestrations = orchestrations;
   return settings;
 }
 

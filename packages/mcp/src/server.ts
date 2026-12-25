@@ -1,5 +1,5 @@
 import { ApiError, type ApiClient } from './client.ts';
-import { CLAUDIO_MCP_MESH_TOOL_NAMES, type ClaudioMcpToolset } from './names.ts';
+import { toolNamesOf, type ClaudioMcpToolset } from './names.ts';
 import { DEFAULT_HINT, render } from './render.ts';
 import { validate } from './schema.ts';
 import { TOOLS, type Tool } from './tools.ts';
@@ -50,10 +50,8 @@ export function internalError(line: string): string | undefined {
  */
 export function toolsFor(toolsets: readonly ClaudioMcpToolset[]): Tool[] {
   const all = [...TOOLS, ...WRITE_TOOLS, ...OWNER_TOOLS];
-  if (toolsets.includes('claudio')) return all;
-  // `mesh` alone: only the coordination, which the catalogue already holds
-  const mesh: readonly string[] = CLAUDIO_MCP_MESH_TOOL_NAMES;
-  return toolsets.includes('mesh') ? all.filter((tool) => mesh.includes(tool.name)) : [];
+  const offered = new Set(toolsets.flatMap((toolset) => toolNamesOf(toolset)));
+  return all.filter((tool) => offered.has(tool.name));
 }
 
 export function createServer(options: { api: ApiClient; version: string; tools?: readonly Tool[] }): Server {

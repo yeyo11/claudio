@@ -137,6 +137,9 @@ export const MESSAGE_DAYS = 90;
 const EXCERPT = 280;
 /** A chat posts to the channel at most this often: every post is an op of the log for ever */
 export const CHANNEL_POSTS_PER_HOUR = 30;
+
+/** The highest `sendsPerHour` a person may set; the cap itself is off unless they set one */
+const MAX_SENDS_PER_HOUR = 10_000;
 const HOUR_MS = 60 * 60_000;
 /** The threads `GET /chats/:id/mesh/channel` answers by default, at most, and the replies it gives each */
 const CHAT_THREADS = 20;
@@ -247,6 +250,12 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
         if (typeof value !== 'boolean') bad('allowBypass must be true or false');
         next.allowBypass = value;
         break;
+      case 'sendsPerHour':
+        // Null switches the cap off, which is where it starts
+        if (value === null) delete next.sendsPerHour;
+        else if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_SENDS_PER_HOUR) bad(`sendsPerHour must be a whole number from 1 to ${MAX_SENDS_PER_HOUR}, or null for no cap`);
+        else next.sendsPerHour = value;
+        break;
       default:
         bad(`unknown field '${key}'`);
     }
@@ -345,6 +354,8 @@ export class MeshCoordination {
   private readonly rings = new RingLimit();
   /** What each chat of this device posted lately, before a read shows it: the hourly bound counts them */
   private readonly chatPosts = new Map<string, Array<{ op: string; atMs: number }>>();
+  /** When each chat sent its messages in the last hour, for the cap the person may set (`sendsPerHour`) */
+  private readonly chatSends = new Map<string, number[]>();
 
   constructor(private readonly opts: MeshCoordinationOptions) {
     this.policies = this.read();
@@ -761,11 +772,12 @@ export class MeshCoordination {
   }
 
   async send(chatId: string, raw: unknown): Promise<MeshSendResult> {
-    const { running, meshProject } = this.context(chatId, true);
+    const { running, projectId, meshProject } = this.context(chatId, true);
     const b = body(raw);
     const to = person(b.to, 'to');
     const message = text(b.text, 'text', MAX_TEXT);
     if (!this.opts.shared.isMember(meshProject, to)) throw new SharedProjectError('to: that person is not a member of this shared project', 409, 'not-a-member');
+    this.takeSendSlot(chatId, this.wakePolicy(projectId).sendsPerHour ?? null);
     // The chat's agent as Claudio started it, never a name the agent chose: data the receiver shows and quotes
     const agent = agentNameOf(this.opts.chats.agentOf?.(chatId) ?? null);
     if (b.toChat === undefined) {
@@ -924,6 +936,21 @@ export class MeshCoordination {
     if (!this.opts.shared.person() || !this.opts.mesh.status.identity?.deviceId) throw new SharedProjectError('the mesh is not running on an enrolled device', 503, 'mesh-unavailable');
     const refusal = this.opts.shared.policy(projectId)?.refusal;
     if (refusal) throw new SharedProjectError(refusal.message, refusal.statusCode, refusal.statusCode === 503 ? 'mesh-unavailable' : 'forbidden');
+  }
+
+  /**
+   * Counts a chat's message, and refuses it with `429 messages.too-many` when the person set a cap
+   * (`sendsPerHour`) and the chat reached it in the last hour. Every message is counted, capped or not,
+   * so a cap set now holds against what the chat just sent. No cap is the default.
+   */
+  private takeSendSlot(chatId: string, cap: number | null): void {
+    const since = Date.now() - HOUR_MS;
+    const recent = (this.chatSends.get(chatId) ?? []).filter((at) => at > since);
+    if (cap !== null && recent.length >= cap) {
+      this.chatSends.set(chatId, recent);
+      throw new SharedProjectError(`this chat sent ${String(cap)} messages in the last hour, the most the person allows: try again later`, 429, 'messages.too-many');
+    }
+    this.chatSends.set(chatId, [...recent, Date.now()]);
   }
 
   /**

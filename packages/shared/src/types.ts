@@ -2461,6 +2461,19 @@ export interface ProjectSettings {
   guards?: ProjectGuardSettings;
   /** What lessons this project's runs are handed; a missing field takes the default */
   lessons?: ProjectLessonsSettings;
+  /** What the project says of every orchestration launched in it, whoever launches it */
+  orchestrations?: ProjectOrchestrationSettings;
+}
+
+/** A project's say over its orchestrations, over what each graph's spec sends */
+export interface ProjectOrchestrationSettings {
+  /**
+   * The coordination tools of a shared project for the workers of this project's graphs
+   * (docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` leaves each graph and task to
+   * decide (on by default); `false` keeps them from every worker, a graph or task that says `true`
+   * included, so the person says no once. Only the person sets it (`PUT /projects/:id/settings`).
+   */
+  meshTools?: boolean;
 }
 
 /**
@@ -9833,6 +9846,11 @@ export interface PlaceTaskRequest {
     model?: string;
     effort?: Effort;
     limits?: TaskLimits;
+    /**
+     * The coordination tools as the entry device resolved the person's choice (the task's, else the
+     * graph's); absent takes this device's default. This device's own project no still holds.
+     */
+    meshTools?: boolean;
   };
 }
 
@@ -13099,6 +13117,12 @@ export interface MeshWakePolicy {
   quotaGuard: number;
   /** A chat in `bypassPermissions` is woken only when the person allowed it here */
   allowBypass: boolean;
+  /**
+   * The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which
+   * it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the
+   * person's to switch on.
+   */
+  sendsPerHour?: number | null;
 }
 
 /**

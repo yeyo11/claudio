@@ -1,3 +1,4 @@
+import type { MeshRunRef } from './coordination/toolset.ts';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -899,6 +900,8 @@ export class ChatService {
     extraMcpServers?: Record<string, Record<string, unknown>>,
     /** Only the OpenAI-compatible routes pass it, for a chat that is not confined: kept to compare a continuation's values */
     apiAsked?: ApiChatPolicy,
+    /** Only core's flow launch passes it: a flow run's row of the coordination table (`NewChat.meshRun`) */
+    meshRun?: MeshRunRef,
   ): Promise<ChatSummary> {
     // The name before the rename is dropped too, so a stored or replayed old body cannot carry it in
     const {
@@ -910,6 +913,7 @@ export class ChatService {
       apiPolicy: _policy,
       apiAsked: _asked,
       apiAttachments: _files,
+      meshRun: _meshRun,
       ...rest
     } = body as typeof body & {
       claudioAssistant?: unknown;
@@ -920,6 +924,7 @@ export class ChatService {
       apiPolicy?: unknown;
       apiAsked?: unknown;
       apiAttachments?: unknown;
+      meshRun?: unknown;
     };
     // A workspace is reached by its id only, so only as a confined API chat: no folder may name one
     // Headless refuses a folder that is, holds or is inside the root; the full profile only one that
@@ -971,7 +976,16 @@ export class ChatService {
         guards !== undefined
           ? guards
           : ((await this.deps.guardsForChat?.(resolve(request.cwd ?? this.deps.config.workspaceDir), { policy: request.policy ?? null, confined: !!request.confine || !!claudioAssistant })) ?? null);
-      started = this.deps.runtime.start({ purpose: 'person', ...request, ...(effort ? { effort } : {}), ...chosen, ...(toolConfig ? { toolConfig } : {}), ...(plan ? { guards: plan } : {}), provider });
+      started = this.deps.runtime.start({
+        purpose: 'person',
+        ...request,
+        ...(effort ? { effort } : {}),
+        ...chosen,
+        ...(toolConfig ? { toolConfig } : {}),
+        ...(plan ? { guards: plan } : {}),
+        ...(meshRun ? { meshRun } : {}),
+        provider,
+      });
       onStart?.(started);
     } catch (err) {
       throw startFailure(err);

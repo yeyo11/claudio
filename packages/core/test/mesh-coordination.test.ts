@@ -779,3 +779,25 @@ test('For you reads a log of 20,000 messages in time that follows its length', a
     await r.close();
   }
 });
+
+// M4 of the review of the owner-devices and worker-mesh changes, under the owner's rule that no usage
+// limit is on by default: a cap on a chat's mesh_send exists only as a setting of the project's
+// coordination policy, off until the person sets a number
+test("a chat's messages are not capped by default; `sendsPerHour` caps each chat once the person sets it, and null switches it off again", async () => {
+  const r = rig();
+  try {
+    r.read();
+    assert.equal(r.coordination.wakePolicy('local-1').sendsPerHour ?? null, null, 'off by default');
+    for (let i = 0; i < 40; i += 1) await r.coordination.send('c-in', { to: ANA, text: `note ${String(i)}` });
+    await r.coordination.setWakePolicy('local-1', { sendsPerHour: 2 });
+    // What it sent before the cap was set counts too: it is the last hour's
+    await assert.rejects(r.coordination.send('c-in', { to: ANA, text: 'one too many' }), { statusCode: 429, reason: 'messages.too-many' });
+    await assert.rejects(r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'to a chat too' }), { statusCode: 429, reason: 'messages.too-many' });
+    await r.coordination.setWakePolicy('local-1', { sendsPerHour: null });
+    await r.coordination.send('c-in', { to: ANA, text: 'free again' });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { sendsPerHour: 0 }), { statusCode: 400 });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { sendsPerHour: 'many' }), { statusCode: 400 });
+  } finally {
+    await r.close();
+  }
+});
