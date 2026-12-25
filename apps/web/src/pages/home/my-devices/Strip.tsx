@@ -26,7 +26,7 @@ function ChatLine({ chat, self }: { chat: MyDevicesChat; self: boolean }) {
   // A title is the chat's first prompt, often cut: the whole of it is in the tooltip. The link stretches
   // over its row, so the target is the row's height and not one line of small text
   const title = self ? (
-    <Tooltip content={chat.title}>
+    <Tooltip content={whereText ? `${chat.title} · ${whereText}` : chat.title}>
       <Link to={`/chats/${encodeURIComponent(chat.chat)}`} className="md-chat-title">
         {chat.title}
       </Link>
@@ -97,8 +97,10 @@ export function Strip({ presence, projectName }: { presence: MyDevicesPresence; 
             {presence.claims.map((claim) => (
               <li key={claim.topic} className="md-claim">
                 <Tag {...ICON_SM} aria-hidden />
-                <span className="mono md-claim-topic">{claim.topic}</span>
-                <span className="muted">· {claim.mine ? t('strip.claimMine') : t('strip.claimHeld', { device: claim.deviceName })}</span>
+                <span className="md-claim-body">
+                  <span className="mono md-claim-topic">{claim.topic}</span>
+                  <span className="muted">{claim.mine ? t('strip.claimMine') : t('strip.claimHeld', { device: claim.deviceName })}</span>
+                </span>
               </li>
             ))}
           </ul>

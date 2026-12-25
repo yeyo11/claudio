@@ -371,13 +371,13 @@
       "title": "Historial",
       "everything": "Guardar todo: el historial se conserva hasta que lo borres.",
       "maxAgeDays": "Guardar {{n}} días",
-      "maxAgeDaysHint": "Lo anterior se borra en este dispositivo; tus otros dispositivos conservan el suyo",
+      "maxAgeDaysHint": "Lo anterior se borra aquí; tus otros dispositivos lo conservan",
       "maxAgeDaysLabel": "Días de historial que guardar",
       "maxOpsPerScope": "Guardar {{n}} publicaciones por repositorio",
-      "maxOpsPerScopeHint": "A partir de ahí, lo más antiguo se borra primero, solo en este dispositivo",
+      "maxOpsPerScopeHint": "Después, lo más antiguo se borra primero, solo aquí",
       "maxOpsPerScopeLabel": "Publicaciones que guardar por repositorio",
       "maxScopes": "Guardar {{n}} repositorios",
-      "maxScopesHint": "A partir de ahí, el repositorio con la escritura más antigua pierde aquí su historial",
+      "maxScopesHint": "Después, el repositorio menos reciente pierde aquí su historial",
       "maxScopesLabel": "Repositorios que guardar",
       "confirmTitle": "¿Borrar historial en este dispositivo?",
       "confirm": "Activar y borrar",
@@ -389,11 +389,11 @@
     "agents": {
       "title": "Agentes",
       "postsPerHour": "Publicaciones por hora y chat",
-      "postsPerHourHint": "A partir de ahí, la siguiente publicación del chat se rechaza hasta que pase la hora",
+      "postsPerHourHint": "Después, se rechazan hasta la hora siguiente",
       "messagesPerHour": "Mensajes por hora y chat",
-      "messagesPerHourHint": "A partir de ahí, el siguiente mensaje del chat se rechaza hasta que pase la hora",
+      "messagesPerHourHint": "Después, se rechazan hasta la hora siguiente",
       "topicClaims": "Reservas de tema activas",
-      "topicClaimsHint": "A partir de ahí, una reserva nueva se rechaza y se le dice al agente por qué"
+      "topicClaimsHint": "Después, una reserva nueva se rechaza"
     }
   },
   "advanced": {

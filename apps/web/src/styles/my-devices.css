@@ -176,12 +176,25 @@ a.md-chat-title::after {
 
 .md-claim {
   display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   max-width: 100%;
   color: var(--fg);
+}
+
+/* The icon keeps the first line; the topic wraps beside it, and who holds it follows, under it when narrow */
+.md-claim > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.md-claim-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  min-width: 0;
 }
 
 .md-claim-topic {
@@ -202,6 +215,7 @@ a.md-chat-title::after {
   flex-wrap: nowrap;
 }
 
-.ch-phone .md-chat {
+/* Only a row that holds a link is a target */
+.ch-phone .md-chat:has(a) {
   min-height: var(--touch);
 }

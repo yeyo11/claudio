@@ -3374,16 +3374,20 @@ a.md-chat-title::after { content: ''; position: absolute; inset: 0; }
 .md-claims { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 .md-claims-label { color: var(--fg-2); }
 .md-claim-list { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
-.md-claim { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--fg); }
+.md-claim { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; color: var(--fg); }
+.md-claim > svg { flex: none; margin-top: 2px; }
+.md-claim-body { display: flex; flex: 1 1 0; flex-wrap: wrap; column-gap: 8px; min-width: 0; }
 .md-claim-topic { min-width: 0; overflow-wrap: anywhere; }
 .md-catchup { margin: 0; color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .ch-phone .md-devices { flex-direction: column; flex-wrap: nowrap; }
-.ch-phone .md-chat { min-height: var(--touch); }
+.ch-phone .md-chat:has(a) { min-height: var(--touch); }
 /* The settings card on Tú: three groups of the wake card's rows */
 .me-md-rule { margin: 0; color: var(--fg); }
 .me-md-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .me-md-group + .me-md-group { padding-top: 12px; border-top: 1px solid var(--line); }
-.me-md-legend { margin-bottom: 4px; padding: 0; color: var(--fg); font-size: var(--fs-body); font-weight: var(--fw-strong); }
+.me-md-legend { margin-bottom: 4px; padding: 0; color: var(--fg-2); font-size: var(--fs-small); font-weight: var(--fw-strong); }
+.me-md-row { display: grid; grid-template-columns: minmax(0, 1fr) 168px; }
+.me-md-row .number-input { width: 100%; }
 /* ---------- end of My devices ---------- */
 
 /* ---------- Harnesses: the project's Harness tab and the apply review (docs/plans/harnesses.md §10.3) ----------

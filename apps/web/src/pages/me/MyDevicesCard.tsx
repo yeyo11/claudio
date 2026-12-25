@@ -95,7 +95,7 @@ function LimitRow({
   const on = stored !== null;
   return (
     <div
-      className="me-wake-row"
+      className="me-wake-row me-md-row"
       data-testid={testid}
       data-on={on || undefined}
       // A typed number saves when focus leaves the row, not at every key

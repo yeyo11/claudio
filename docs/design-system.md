@@ -2818,6 +2818,10 @@ are in `mesh-previews/my-devices-*.png` for the owner's review. Classes in
   when on, filled with the suggestion. The rule "Ningún límite está activo salvo que lo actives tú" is a
   plain sentence in `--fg`. "Guardar todo" is said while no retention is on; turning one on asks first.
 - Nothing here moves but the ring spinner of a working chat: no energy border, no `--live` text.
+- **Open review debt.** The browser invariants (I1–I11, axe, layout shift, the keyboard walk) have run
+  on the Tú card but not on the tab: the dev wrapper cannot show it until the fake daemon serves
+  `mine.*` and `e2e/ui/routes.mjs` has a seeded route for it (W5). Until `/ui-review` passes on the real
+  tab, the screen is not reviewed; the strip was measured alone (no overflow at 320, 44 px link rows).
 
 ### Messages across devices and people, claims and waiting messages in a chat
 

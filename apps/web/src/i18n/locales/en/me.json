@@ -371,13 +371,13 @@
       "title": "History",
       "everything": "Keep everything: the history stays until you clear it.",
       "maxAgeDays": "Keep {{n}} days",
-      "maxAgeDaysHint": "Older posts are dropped on this device; your other devices keep theirs",
+      "maxAgeDaysHint": "Older posts go from this device; your others keep theirs",
       "maxAgeDaysLabel": "Days of history to keep",
       "maxOpsPerScope": "Keep {{n}} posts per repository",
       "maxOpsPerScopeHint": "Past it, the oldest go first, on this device only",
       "maxOpsPerScopeLabel": "Posts to keep per repository",
       "maxScopes": "Keep {{n}} repositories",
-      "maxScopesHint": "Past it, the repository written to least recently loses its history here",
+      "maxScopesHint": "Past it, the least recent repository loses its history here",
       "maxScopesLabel": "Repositories to keep",
       "confirmTitle": "Drop history on this device?",
       "confirm": "Turn on and drop",
@@ -389,11 +389,11 @@
     "agents": {
       "title": "Agents",
       "postsPerHour": "Posts per hour per chat",
-      "postsPerHourHint": "Past it, the chat's next post is refused until the hour moves on",
+      "postsPerHourHint": "Past it, posts are refused until the next hour",
       "messagesPerHour": "Messages per hour per chat",
-      "messagesPerHourHint": "Past it, the chat's next message is refused until the hour moves on",
+      "messagesPerHourHint": "Past it, messages are refused until the next hour",
       "topicClaims": "Live topic claims",
-      "topicClaimsHint": "Past it, a new claim is refused, and the agent is told why"
+      "topicClaimsHint": "Past it, a new claim is refused"
     }
   },
   "advanced": {

@@ -756,9 +756,30 @@
 .me-md-legend {
   margin-bottom: 4px;
   padding: 0;
-  color: var(--fg);
-  font-size: var(--fs-body);
+  color: var(--fg-2);
+  font-size: var(--fs-small);
   font-weight: var(--fw-strong);
+}
+
+/* The number's column is kept on every row, on or off, so switching one on never rewraps its words
+   nor moves the rows below; the fields line up on its right edge */
+.me-md-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+}
+
+.me-md-row .number-input {
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .me-md-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .me-md-row .number-input {
+    width: auto;
+  }
 }
 
 .me-md-everything {
