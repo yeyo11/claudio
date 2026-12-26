@@ -19,10 +19,19 @@ static SEQ: AtomicU64 = AtomicU64::new(0);
 /// A scratch directory removed when the test ends.
 pub struct Scratch(pub PathBuf);
 
+/// Where scratch directories go: `/tmp`, not `TMPDIR`. The daemons' sockets live in them, and a Unix
+/// socket's path holds at most 107 bytes (`sun_path`): under a long TMPDIR, such as an agent
+/// session's, binding failed and so did every test that starts a daemon. `TMPDIR` only where there
+/// is no `/tmp`.
+pub fn scratch_root() -> PathBuf {
+    let tmp = Path::new("/tmp");
+    if tmp.is_dir() { tmp.to_path_buf() } else { std::env::temp_dir() }
+}
+
 impl Scratch {
     pub fn new(tag: &str) -> Self {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("cm-{tag}-{}-{n}", std::process::id()));
+        let dir = scratch_root().join(format!("cm-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)

@@ -8,9 +8,11 @@ const SCREEN = '[data-testid=unreachable]';
 const BANNER = '[data-testid=reload-banner]';
 const API = ['*/api/*'];
 
-// Blocking URLs fails new requests only: the events stream already open keeps answering, and each
-// answer is the server there, which would end the screen by itself. So the page's streams are kept
-// where the outage can cut them too
+// Blocking URLs fails new requests only: the events stream already open keeps answering, and so
+// does a call sent just before the block, and each answer is the server there, which ends the screen
+// by itself (an outage over a menu once lost its screen that way, and the Escape that followed closed
+// the menu). So the page's streams are kept where the outage can cut them, and its calls are counted
+// until they have their answer
 const TRACK_STREAMS = `(() => {
   const Native = window.EventSource;
   window.__claudioStreams = [];
@@ -19,6 +21,15 @@ const TRACK_STREAMS = `(() => {
       super(...args);
       window.__claudioStreams.push(this);
     }
+  };
+  const nativeFetch = window.fetch;
+  window.__claudioCalls = 0;
+  window.fetch = function (...args) {
+    window.__claudioCalls++;
+    const call = nativeFetch.apply(this, args);
+    const done = () => void window.__claudioCalls--;
+    call.then(done, done);
+    return call;
   };
 })();`;
 
@@ -42,10 +53,14 @@ export default async ({ page, check }) => {
   const screenGone = (label) => page.waitFor(`return !document.querySelector(${JSON.stringify(SCREEN)})`, { label, timeout: 30000 });
 
   const untrack = await page.onNewDocument(TRACK_STREAMS);
-  /** The server going away: no new request gets an answer, and the open stream is cut */
+  /**
+   * The server going away: no new request gets an answer, the open stream is cut, and the calls sent
+   * before the block have had theirs (a new call fails at once), so nothing answers from now on
+   */
   const outage = async () => {
     const lift = await page.blockUrls(API);
     await page.eval(`for (const stream of window.__claudioStreams ?? []) stream.close(); return true`);
+    await page.waitFor(`return window.__claudioCalls === 0`, { label: 'the calls sent before the outage to have their answer' });
     return lift;
   };
   await page.goto('/', 1500);

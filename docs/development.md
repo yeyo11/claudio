@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-23T22:00:00Z
+updated_at: 2026-12-26T12:00:00Z
 tags:
     - development
     - e2e
@@ -167,6 +167,8 @@ hooks in `.githooks/` run the gates: commit light, push complete.
 | | `test-api`, `test-accounts`, `test-mcp` | one package each |
 | | `test-web` | web, ui, chat-ui and shared |
 | | `test-others` | every other package of `pnpm test` (the desktop today), then its tail: the fake CLI's tests and the root scripts' tests |
+| | `mesh` | the mesh daemon (`crates/claudio-mesh`): `cargo fmt --check`, clippy with warnings as errors and `cargo test`, as CI's `mesh` job; only when the crate changes |
+| | `mesh-daemon` | a debug build of the daemon, then the core's and the API's tests that start it (`scripts/unit-tests.mjs daemon`: the files that read `CLAUDIO_MESH_TEST_BIN`, which skip without it in `test-core-*` and `test-api`) |
 | | `e2e-runner` | `pnpm build`, then the e2e runner's own tests, the harness's split by name over four processes (`scripts/runner-tests.mjs --jobs 4`) |
 | | `ci-checks` | `scripts/ci-checks.mjs --only fast`: the OpenAPI drift, the `docs/status.md` counts, the unit split and its coverage of these gates, the e2e timings table, the build, and the API bundle: built into a scratch directory, checked for files it reaches for and does not ship, and started to call what it loads lazily ([decisions/test-the-bundle.md](decisions/test-the-bundle.md)) |
 | on demand | `e2e` | the browser suite ([decisions/e2e-through-sluice.md](decisions/e2e-through-sluice.md)) |

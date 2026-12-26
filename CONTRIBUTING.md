@@ -91,7 +91,8 @@ pull request (`.github/workflows/e2e.yml`, six shards). The `run-e2e` skill has 
 
 - a commit runs `lint` and `typecheck`, what `verify` runs with no gate list;
 - a push runs every pre-push gate side by side: the unit tests per package (`test-core-1`,
-  `test-core-2`, `test-api`, `test-accounts`, `test-mcp`, `test-web`, `test-others`), the e2e
+  `test-core-2`, `test-api`, `test-accounts`, `test-mcp`, `test-web`, `test-others`), the mesh
+  daemon's rustfmt, clippy and tests (`mesh`) and the tests that start it (`mesh-daemon`), the e2e
   runner's own tests (`e2e-runner`) and `ci-checks` (`scripts/ci-checks.mjs --only fast`).
 
 Verify the pre-push gates once, before you push, not on every commit. Each test gate covers only

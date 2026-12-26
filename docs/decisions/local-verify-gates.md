@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T10:00:00Z
-updated_at: 2026-12-17T12:30:00Z
+updated_at: 2026-12-26T12:00:00Z
 tags:
     - decision
     - sluice
@@ -227,6 +227,35 @@ Expected saving: 300-600 CPU-seconds, worth 20-40 s of a cold tree's wall time, 
 days and the same flake risk as phase 2. Short of that, the target holds for what a push usually
 is: a branch that changes one or two packages reruns only their gates, and a cache hit covers the
 rest.
+
+## The mesh daemon's gates (2026-12-26)
+
+The Rust daemon (`crates/claudio-mesh`) had no gate: CI's `mesh` job ran its rustfmt, clippy and
+tests, and a push from here reached CI without them. The tests of the core and the API that start the
+real daemon take its binary from `CLAUDIO_MESH_TEST_BIN` and skip without one under `CI=1`, which
+every test gate sets, so they never ran here either. Two pre-push gates close both:
+
+| Gate | Runs | Scope | Weight |
+|---|---|---|---|
+| `mesh` | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, in the crate | `paths = ["crates/claudio-mesh"]`: only a change to the crate | 6 |
+| `mesh-daemon` | `cargo build --locked` (debug), then `node scripts/unit-tests.mjs daemon --concurrency 2`: the test files of core and api that read `CLAUDIO_MESH_TEST_BIN`, with it pointing at that build | `test-api`'s exclusion list: docs and UI changes skip it | 6 |
+
+- Pre-push, like the other test gates, so a commit never waits for a Rust build. `CARGO_BUILD_JOBS=6`
+  holds cargo to the weight; cargo takes every core by default.
+- Both build into the worktree's `crates/claudio-mesh/target`, so the second build is incremental
+  and the two serialize on cargo's lock when the hook starts them side by side. A worktree that is
+  done can delete its `target` to give the disk back.
+- `daemon` passes the variable to those files only. Every other test must not find a binary, as in
+  CI (`.github/workflows/ci.yml`, `mesh-build`). It fails when no file reads the variable, so a
+  rename cannot leave the gate passing on nothing.
+- The keys add `cargo --version` and `rustc --version`. CI pins the toolchain
+  (`.github/actions/mesh-rust`); here it is whatever rustup has.
+- The crate's tests keep their scratch directories, and the daemons' sockets in them, under `/tmp`
+  rather than `TMPDIR`: a Unix socket's path holds at most 107 bytes, and an agent session's TMPDIR
+  made the longest of them 108 (`tests/common/mod.rs`, checked by a test in `tests/forward.rs`).
+
+Measured on 2026-12-26 on a warm target: `mesh` 130 s (207 tests), `mesh-daemon` 106 s (4 core and 8
+API tests, none skipped).
 
 ## Related
 

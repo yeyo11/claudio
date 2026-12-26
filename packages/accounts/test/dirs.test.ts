@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -136,7 +136,8 @@ describe('the store keeps the links in sync', () => {
     const a = await first.add({ kind: 'login' });
     // The person's own fix of 2026-11-13: a link the record does not know of
     const accountDir = join(dataDir, 'accounts', a.id);
-    rmSync(join(accountDir, 'agents'), { force: true });
+    // A link to a directory: unlink it, as the store does. Node 24's rmSync refuses one with EISDIR
+    unlinkSync(join(accountDir, 'agents'));
     writeFileSync(join(defaultDir, 'CLAUDE.md'), 'x');
     symlinkSync(join(defaultDir, 'CLAUDE.md'), join(accountDir, 'CLAUDE.md'));
     const stored = JSON.parse(readFileSync(join(dataDir, 'accounts.json'), 'utf8')) as { accounts: { links: string[] }[] };
