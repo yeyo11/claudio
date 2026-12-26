@@ -72,17 +72,20 @@ export function TopBar({
         )}
         {projectTab && project ? (
           <>
-            <Link to="/projects" className="crumb-page muted ellipsis">
+            {/* Only the project's name gives way, and it carries its whole (I3); the words around it keep theirs */}
+            <Link to="/projects" className="crumb-page muted">
               {projectsLabel}
             </Link>
             <span className="crumb-sep" aria-hidden>
               /
             </span>
-            <span className="crumb-page muted ellipsis">{project.name}</span>
+            <span className="crumb-page muted ellipsis" title={project.name}>
+              {project.name}
+            </span>
             <span className="crumb-sep" aria-hidden>
               /
             </span>
-            {projectTab === 'team' ? <TeamCrumbs projectId={project.id} search={search} /> : <span className="crumb-page ellipsis">{t(`home:tabs.${projectTab}`)}</span>}
+            {projectTab === 'team' ? <TeamCrumbs projectId={project.id} search={search} /> : <span className="crumb-page">{t(`home:tabs.${projectTab}`)}</span>}
           </>
         ) : assistantProject ? (
           <AssistantCrumbs projectId={assistantProject} projectsLabel={projectsLabel} />
