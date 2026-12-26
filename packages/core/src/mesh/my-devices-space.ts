@@ -698,6 +698,16 @@ export class MyDevicesSpace {
     return self;
   }
 
+  /**
+   * Whether the space is there for this device now, asked without waiting (a process about to spawn
+   * cannot): enrolled, running, and the person has another device that is not revoked, as the device
+   * list last read says. What decides whether a run is handed the `own_*` tools (`ownAccess`).
+   */
+  hasOtherDevice(): boolean {
+    const self = this.self;
+    return self !== null && this.devices.some((d) => d.device !== self.device && d.revoked === null);
+  }
+
   /** The space appears once this device is enrolled and the person has another device that is not revoked */
   private notAlone(self: Self): void {
     if (!this.devices.some((d) => d.device !== self.device && d.revoked === null)) {

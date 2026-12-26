@@ -133,7 +133,7 @@ export type ClaudioMcpToolName = ClaudioMcpReadToolName | ClaudioMcpWriteToolNam
 
 /**
  * Which tools a server process offers, from `CLAUDIO_MCP_TOOLSETS` (comma separated): `claudio` is the
- * assistant's reads and writes; the `mesh*` toolsets are only the coordination of a shared project, and
+ * assistant's reads and writes, the `own_*` tools left out; the `mesh*` toolsets are only the coordination of a shared project, and
  * the `own*` toolsets only the private space between the person's own devices
  * (docs/my-devices-channel.md), what an orchestration worker or a flow run is given
  * (docs/mesh-coordination.md#workers-and-flow-runs), at the level the core's table decides
@@ -214,7 +214,11 @@ export function toolNamesOf(toolset: ClaudioMcpToolset): readonly string[] {
   if (toolset === 'mesh-read') return CLAUDIO_MCP_MESH_READ_TOOL_NAMES;
   if (toolset === 'own' || toolset === 'own-ask') return CLAUDIO_MCP_OWN_TOOL_NAMES;
   if (toolset === 'own-read') return CLAUDIO_MCP_OWN_READ_TOOL_NAMES;
-  return [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES];
+  // The `own_*` tools come only with an `own*` toolset: the core adds `own-ask` to `claudio` where the
+  // chat's repository has a scope and the person has another device, so a chat that would only ever be
+  // answered `404 my-devices.no-scope` or `409 my-devices.alone` is never offered them
+  const own: readonly string[] = CLAUDIO_MCP_OWN_TOOL_NAMES;
+  return [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].filter((name) => !own.includes(name));
 }
 
 /** The writes a toolset allows ahead of time: only `mesh` and `own` allow any */

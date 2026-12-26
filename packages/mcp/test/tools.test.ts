@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { allowedToolsFor, CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_OWN_TOOLS, CLAUDIO_MCP_MESH_READ_TOOLS, CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_TOOLSET_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
+import { allowedToolsFor, CLAUDIO_MCP_OWN_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_OWN_TOOL_NAMES, CLAUDIO_MCP_OWN_TOOLS, CLAUDIO_MCP_MESH_READ_TOOLS, CLAUDIO_MCP_MESH_TOOL_NAMES, CLAUDIO_MCP_MESH_TOOLS, CLAUDIO_MCP_OWNER_TOOL_NAMES, CLAUDIO_MCP_PRE_ALLOWED_WRITE_NAMES, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_READ_TOOL_NAMES, CLAUDIO_MCP_TOOLSET_NAMES, CLAUDIO_MCP_WRITE_TOOL_NAMES, toolsetsFrom } from '../src/names.ts';
 import { createClient } from '../src/client.ts';
 import { createServer, internalError, toolsFor } from '../src/server.ts';
 import { TOOLS, seg } from '../src/tools.ts';
@@ -40,8 +40,14 @@ test('the catalogue is the list of names, and every tool has a description and a
   assert.equal(JSON.parse((await server.handleLine('{not json')) ?? '').error.code, -32700);
 });
 
-test('the toolsets: `claudio` is every tool, the default when unset, and an unknown name offers nothing', () => {
-  assert.deepEqual(toolsFor(['claudio']).map((t) => t.name), [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES]);
+test('the toolsets: `claudio` is every tool but the own_* ones, the default when unset, and an unknown name offers nothing', () => {
+  const own: readonly string[] = CLAUDIO_MCP_OWN_TOOL_NAMES;
+  assert.deepEqual(
+    toolsFor(['claudio']).map((t) => t.name),
+    [...CLAUDIO_MCP_READ_TOOL_NAMES, ...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].filter((n) => !own.includes(n)),
+  );
+  // The private space joins only through an own* toolset the core decides on (a scope, another device)
+  assert.deepEqual(toolsFor(['claudio', 'own-ask']).filter((t) => own.includes(t.name)).map((t) => t.name), [...CLAUDIO_MCP_OWN_TOOL_NAMES]);
   assert.deepEqual(toolsetsFrom(undefined), ['claudio']);
   assert.deepEqual(toolsetsFrom(''), ['claudio']);
   assert.deepEqual(toolsetsFrom('claudio, claudio'), ['claudio']);
@@ -275,7 +281,7 @@ test('what is allowed ahead of time is every read a toolset offers, plus mesh_se
     for (const tool of offered) if (!writes.has(tool)) assert.ok(allowed.includes(tool), `${toolset}: ${tool}`);
     for (const tool of allowed) assert.ok(offered.includes(tool), `${toolset}: ${tool} is allowed but not offered`);
   }
-  assert.deepEqual(allowedToolsFor(['claudio']), [...CLAUDIO_MCP_READ_TOOLS]);
+  assert.deepEqual(allowedToolsFor(['claudio']), CLAUDIO_MCP_READ_TOOLS.filter((t) => t !== 'mcp__claudio__own_read'));
   assert.deepEqual(allowedToolsFor(['mesh-read']), [...CLAUDIO_MCP_MESH_READ_TOOLS]);
   assert.deepEqual(allowedToolsFor(['mesh-ask']), [...CLAUDIO_MCP_MESH_READ_TOOLS]);
   assert.deepEqual(allowedToolsFor(['mesh']), [...CLAUDIO_MCP_MESH_TOOLS]);

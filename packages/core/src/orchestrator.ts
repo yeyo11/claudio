@@ -124,7 +124,7 @@ import type { DecisionOutcome } from './decisions/engine.ts';
 import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisions/points.ts';
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
 import { escapeMentions } from './prompt-data.ts';
-import { meshAccess, meshPrompt, shellOf, type MeshAccess, type MeshRunRole } from './coordination/toolset.ts';
+import { coordinationPrompt, meshAccess, ownAccess, shellOf, type MeshAccess, type MeshRunRole } from './coordination/toolset.ts';
 import { DELEGATION, designSources, frontend, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
 import { MAX_CONTINUATIONS, type DecisionBaseline, type LimitWait, type ProviderMove, type RunEvent } from '@claudio/shared';
 import { rulesFor } from './tool-policy.ts';
@@ -756,6 +756,13 @@ export class Orchestrator {
    * all. Set by Core; none is a member who said nothing.
    */
   meshStance: ((cwd: string) => { writes: boolean; orchestrations: boolean }) | null = null;
+
+  /**
+   * Whether the private space between the person's own devices is there for a working directory's
+   * repository: it has a scope (a remote) and the person has another device (`ownAccessFor`). Set by
+   * Core; none is never.
+   */
+  ownReady: ((cwd: string) => boolean) | null = null;
 
   /** Guards the runs that can run commands or write files (docs/plans/guards.md). Set by Core; none leaves every run unguarded. */
   guards: GuardLauncher | null = null;
@@ -1602,8 +1609,8 @@ export class Orchestrator {
       );
     }
     // The same answer that gives the process its toolset: a worker is never told of tools it lacks
-    const mesh = meshPrompt(this.meshAccessFor(orch.id, task.id));
-    if (mesh) parts.push(mesh);
+    const coordination = coordinationPrompt(this.meshAccessFor(orch.id, task.id), this.ownAccessFor(orch.id, task.id));
+    if (coordination) parts.push(coordination);
     parts.push(this.workerTask(orch, task));
     return parts.join('\n\n');
   }
@@ -1621,8 +1628,7 @@ export class Orchestrator {
     const orch = this.items.get(orchestrationId);
     if (!orch) return 'none';
     const task = orch.tasks.find((t) => t.id === taskId);
-    const role: MeshRunRole =
-      (orch.engine ?? 'graph') !== 'graph' || taskId === WORKFLOW_LEAD ? 'workflow' : taskId === REVIEW_CHAT_ROLE ? 'review' : task ? 'worker' : 'after-workers';
+    const role = this.meshRole(orch, taskId);
     const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
     return meshAccess({
       role,
@@ -1632,6 +1638,35 @@ export class Orchestrator {
       provider,
       writes: stance.writes,
     });
+  }
+
+  /**
+   * What the worker of a task gets of the private space between the person's own devices, by the
+   * `own_*` column of the same table (`OWN_TOOLSET_TABLE`): the same row and shell as
+   * {@link meshAccessFor}, and the same no from the person (the project's `orchestrations.meshTools`,
+   * the task's or the graph's `meshTools`). No shared project is needed: the repository's scope and
+   * another device of the person's are.
+   */
+  ownAccessFor(orchestrationId: string, taskId: string, provider = 'claude-code'): MeshAccess {
+    const orch = this.items.get(orchestrationId);
+    if (!orch) return 'none';
+    const task = orch.tasks.find((t) => t.id === taskId);
+    const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
+    const ready = this.ownReady?.(orch.cwd) ?? false;
+    return ownAccess({
+      role: this.meshRole(orch, taskId),
+      shell: shellOf({ permissionMode: orch.permissionMode, allowedTools: orch.allowedTools, prompts: orch.permissionPrompts }),
+      scoped: ready,
+      ownDevices: ready,
+      personSaysNo: !stance.orchestrations || !(task?.meshTools ?? orch.meshTools ?? true),
+      provider,
+    });
+  }
+
+  /** A run's row of the table: a worker of the graph engine, the review gate, the workflow engine, or what runs after the workers */
+  private meshRole(orch: Orchestration, taskId: string): MeshRunRole {
+    const task = orch.tasks.find((t) => t.id === taskId);
+    return (orch.engine ?? 'graph') !== 'graph' || taskId === WORKFLOW_LEAD ? 'workflow' : taskId === REVIEW_CHAT_ROLE ? 'review' : task ? 'worker' : 'after-workers';
   }
 
   /** Whether the worker of a task gets any coordination tool ({@link meshAccessFor}) */

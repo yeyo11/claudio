@@ -48,7 +48,7 @@ test('the five own_* tools: own_read with the reads, the four writes with the wr
   // §6.2: in a chat with both families, own_* comes first in the tool list
   assert.ok(reads.indexOf('own_read') < reads.indexOf('mesh_claims'));
   assert.ok(writes.indexOf('own_release') < writes.indexOf('mesh_claim'));
-  const listed = toolsFor(['claudio']).map((t) => t.name);
+  const listed = toolsFor(['claudio', 'own-ask']).map((t) => t.name);
   for (const name of CLAUDIO_MCP_OWN_TOOL_NAMES) assert.ok(listed.indexOf(name) < listed.indexOf(name === 'own_read' ? 'mesh_claims' : 'mesh_claim'), name);
 });
 
