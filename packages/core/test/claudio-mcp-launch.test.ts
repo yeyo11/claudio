@@ -7,6 +7,9 @@ import { chatMcpSync, claudioMcpSync, dynamicClaudioServer, MCP_ENTRY_ENV } from
 import { buildArgs } from '../src/providers/claude-code/args.ts';
 import { tempConfig } from './helpers.ts';
 
+/** The reads of the `claudio` toolset: every read but `own_read`, which comes only with an `own*` toolset */
+const CLAUDIO_READS = CLAUDIO_MCP_READ_TOOLS.filter((tool) => !tool.endsWith('__own_read'));
+
 /*
  * How Claudio's own MCP server is handed to a chat: the assistant's file, the file of a chat the
  * person switched the server on for (joined to the servers it chose), and the entry pushed to a live
@@ -27,7 +30,7 @@ test('the default toolset is not named in the server env, and allows its reads',
   const { dataDir } = tempConfig();
   const plain = claudioMcpSync(base(dataDir));
   assert.equal(serversOf(plain.mcp.config).claudio?.env.CLAUDIO_MCP_TOOLSETS, undefined);
-  assert.deepEqual(plain.allowedTools, [...CLAUDIO_MCP_READ_TOOLS]);
+  assert.deepEqual(plain.allowedTools, [...CLAUDIO_READS]);
 });
 
 test("a chat that chose no server gets an added file; one that chose some gets its servers and Claudio's in one strict file", () => {
@@ -57,7 +60,7 @@ test("Claudio's server switched on for a chat joins its file with every tool, an
   assert.equal(serversOf(on.mcpConfig).claudio?.env.CLAUDIO_MCP_TOOLSETS, undefined, 'the default toolset is not named');
   assert.equal(serversOf(on.mcpConfig).claudio?.env.CLAUDIO_CHAT_ID, '${CLAUDIO_CHAT_ID}');
   // A read under dontAsk, or in a chat whose prompts go nowhere, would be denied otherwise (report §4.4)
-  assert.deepEqual(on.allowedTools, [...CLAUDIO_MCP_READ_TOOLS], "its writes ask as the chat's mode says");
+  assert.deepEqual(on.allowedTools, [...CLAUDIO_READS], "its writes ask as the chat's mode says");
   assert.equal(on.allowedTools.some((tool) => CLAUDIO_MCP_WRITE_TOOLS.includes(tool)), false);
 });
 
@@ -83,6 +86,6 @@ test("a worker's `mesh` toolset is named in the server env and allowed whole ahe
   // The person's own switch on top keeps its rule for every other write: those still ask
   const both = chatMcpSync({ ...base(dataDir), toolsets: ['claudio', 'mesh'] }, null);
   assert.equal(serversOf(both.mcpConfig).claudio?.env.CLAUDIO_MCP_TOOLSETS, 'claudio,mesh');
-  assert.deepEqual(both.allowedTools, [...new Set([...CLAUDIO_MCP_READ_TOOLS, ...CLAUDIO_MCP_MESH_TOOLS])]);
+  assert.deepEqual(both.allowedTools, [...new Set([...CLAUDIO_READS, ...CLAUDIO_MCP_MESH_TOOLS])]);
   assert.deepEqual(both.allowedTools.filter((tool) => CLAUDIO_MCP_WRITE_TOOLS.includes(tool)).sort(), ['mcp__claudio__mesh_post', 'mcp__claudio__mesh_send']);
 });

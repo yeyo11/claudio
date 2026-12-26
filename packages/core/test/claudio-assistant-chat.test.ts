@@ -8,6 +8,9 @@ import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_WRITE_TOOL_NAMES } from '@claudio/m
 import { Core } from '../src/index.ts';
 import { tempConfig } from './helpers.ts';
 
+/** The reads of the `claudio` toolset: every read but `own_read`, which comes only with an `own*` toolset */
+const CLAUDIO_READS = CLAUDIO_MCP_READ_TOOLS.filter((tool) => !tool.endsWith('__own_read'));
+
 // The Claudio assistant's chat through the real core and the fake CLI: a real process given the real
 // flags at every start, resume, fork and restart.
 
@@ -71,7 +74,7 @@ function assertConfined(argv: string, language: 'English' | 'Spanish' = 'English
   assert.ok(args.includes('--setting-sources='), 'no settings file');
   assert.ok(args.includes('--strict-mcp-config'), 'only the claudio server');
   assert.equal(args.filter((a) => a.startsWith('--mcp-config=')).length, 1);
-  assert.ok(args.includes(`--allowedTools=${CLAUDIO_MCP_READ_TOOLS.join(',')}`), 'the read tools and nothing else');
+  assert.ok(args.includes(`--allowedTools=${CLAUDIO_READS.join(',')}`), 'the read tools and nothing else');
   assert.ok(!args.includes('--add-dir'), 'no uploads directory');
   assert.ok(!args.includes('--allow-dangerously-skip-permissions'), 'never to be switched to bypass');
   assert.match(argv, /--permission-mode manual/);
@@ -116,7 +119,7 @@ test('an assistant chat starts confined, on sonnet, in the project in scope, wit
     assert.equal(env?.url, API);
     assert.ok(env?.token, 'the per-chat API token the MCP server calls the API with');
     assert.deepEqual((await core.chats.get(chat.id))?.claudioAssistant, { projectId: project.id, language: 'es' });
-    assert.equal(core.runtime.get(chat.id)?.tools?.allowedTools.length, CLAUDIO_MCP_READ_TOOLS.length);
+    assert.equal(core.runtime.get(chat.id)?.tools?.allowedTools.length, CLAUDIO_READS.length);
   } finally {
     cleanup(core);
     rmSync(dir, { recursive: true, force: true });
