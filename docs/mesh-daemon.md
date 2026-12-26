@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-26T12:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -263,6 +263,13 @@ confirmation of its own core. Revocation
 protects against a lost device without the person key; a lost person key means a new person (plan
 §3.2), as before.
 
+**Limit, accepted by the owner for this release (2026-12-26):** a revocation travels only between
+the person's own devices. Other members of a shared project never learn of it, so a revoked device
+of a project's owner still acts as owner on their devices. Replicated revocations are the next piece
+of work. A revoked device also keeps the space key of the "My devices" space (every device that
+received the profile key derives it), so it can open any sealed op it later obtains, such as a copy
+of another device's disk.
+
 ## Recovery
 
 **(a) The recovery file.** `identity.exportRecoveryFile {passphrase}` returns a JSON document once
@@ -524,7 +531,9 @@ payloads their meaning.
   repository. Each method takes either `scope` (64 hex digits) or `shareKey`, which the daemon hashes
   and never keeps; `mine.status {shareKey}` answers the scope id.
 - **The space key** is `blake3::derive_key("claudio-mesh 2027 mine key v1", profile key)`: every
-  device that holds the profile key has it, with no new handover. It is never written.
+  device that holds the profile key has it, with no new handover. It is never written. It seals the
+  payloads; scope ids are hashed under a key of their own, `blake3::derive_key("claudio-mesh 2027
+  mine scope v1", space key)`, so sealing and naming never share a key.
 - **An op** is `{v, scope, device, seq, prev, atMs, c, chat, sealed, sig}`. `device` wrote it and
   signed it over `claudio-mesh/mine-op`; `seq` and `prev` (the hash of the author's op of seq − 1 in
   that scope) make one chain per author and scope; `atMs` and `c` are a hybrid logical clock; `chat`
@@ -537,13 +546,20 @@ payloads their meaning.
   (frames of `[length u32 LE][postcard]`, appended and synced before the call returns, so an op of
   this device is on disk before it leaves it) and its `<device>.idx` (the author's head, floor and
   gaps, and the offset of every 1,024th op, so "from seq N" is a seek). `state.json` keeps the clock,
-  each author's head and floor per scope, and the retention in force. No key and no plaintext. The
-  space runs on a thread of its own, so no lock is held and no runtime worker waits while a file is
-  read or written. On start each log is checked again: each frame must follow the chain, and the
-  signature of the last op of each run (before a gap, and at the end) must verify, which through the
-  chain vouches for every op before it. What does not check out is cut off at the first op that
-  fails; a missing or unreadable `.idx` is rebuilt from the log; a temporary file a crash left
-  mid-rewrite is removed, its log whole.
+  each author's head and floor per scope, the forks found, and the retention in force. No key and no
+  plaintext. The space runs on a thread of its own, so no lock is held and no runtime worker waits
+  while a file is read or written. On start every log is checked again from its first byte, not only
+  past what its `.idx` covers: each frame must read, follow the chain, and the signature of the last
+  op of each run (before a gap, and at the end) must verify, which through the chain vouches for
+  every op before it. What does not check out is cut off at the first op that fails; an `.idx` that
+  differs from what the log holds is written again; a temporary file a crash left mid-rewrite is
+  removed, its log whole. No author's head falls below the one `state.json` keeps: what a cut took
+  becomes a gap, which `mine.read` reports, so this device never signs a seq it may already have sent.
+- **A write that fails** (a full disk, a failed sync) is cut back off the log at once, so the log
+  never holds bytes memory does not know, the op takes no seq and the call fails with `bad-state`.
+  When even the cut fails, that log takes no more writes (its own ops or a peer's) until the daemon
+  starts again and its scan cuts what was left. `mine.read` never moves a cursor past a frame it
+  could not read: it stops before it, and the next start cuts the damage and reports it as a gap.
 - **Head and floor.** For each author the head is the highest seq held or ever held (and its hash),
   the floor the lowest still held. Clearing or retention drops ops and keeps the head, so a summary
   never asks again for what was dropped and the author's next op chains to that head.
@@ -553,6 +569,27 @@ payloads their meaning.
   taken, and what lies between is asked for. A device whose head is below a peer's floor
   (`head < floor − 1`) takes the first op that peer serves as an anchor, on its signature, and checks
   the chain from there; the read reports the gap ("older posts were cleared").
+- **Clocks.** An op whose clock is more than 10 minutes ahead of this device's wall clock is refused
+  (it is taken once the time comes and it is offered again), and an op's clock more than 60 s ahead
+  is never taken on as this device's own: the project log's two bounds (`MAX_FUTURE_MS`,
+  `hlc::MAX_DRIFT_MS`). One device with a wrong clock does not drag the others into the future.
+- **A restored device holds its writes** (the owner's ruling on the review's M1). A device restored
+  from a backup, or a data directory copied to a second machine, would sign a second op at a seq
+  its chain already used. So every start holds `mine.append` (`held`, and `mine.status` says
+  `held: true`) until this run has caught up with another device of the person: that device's
+  summary came whole, and every op of this device's own chain it named above this device's head was
+  taken. The ops a restored device lost come back that way, and it goes on from them. A device that
+  had no other device of the person when it started (a first device, or one not enrolled yet) is not
+  held, nor one whose other devices were all revoked. `mine.held {held: false}` says when writes go.
+  The core holds a write until then.
+- **Forks are found and reported, never resolved.** Two ops one author signed at the same seq (the
+  hold did not apply, or a copied directory ran beside its original) are found when an op arrives
+  at a seq held here with another hash, when an op names another op than the head as its `prev`,
+  or when a peer's summary gives another hash for a head this device holds (the daemon then asks for
+  that op, and its signature proves the fork). Each scope in `mine.status` lists them as `forks:
+  [{device, seq, here, there, atMs}]` (the first found per author, kept across restarts), and the
+  other op is never taken. A device that finds a fork of its own chain writes no more in that scope
+  (`forked`): enrolling it again as a new device starts a new chain.
 - **A revoked device's ops** are kept, summarised, served and relayed like any other, and left out of
   `mine.read` (`hidden: [{device, ops}]`) and of `mine.changed`, whatever order the revocation and the
   op arrived in, as the profile does. Every device thus ends with the same ops and shows the same
@@ -561,12 +598,19 @@ payloads their meaning.
 - **Sync.** A daemon announces the space with `Ctl::Status.mine` (a trailing field, read as
   `trailing`), and the four frames go only to a peer that announced it: a daemon of before would end
   the session on a variant it cannot decode. Once a peer announced it:
-  - each side sends `MineSummary {scopes: [(scope, [(device, floor, head)])]}`, at most 256 scopes a
-    frame;
+  - each side sends `MineSummary {scopes: [(scope, [(device, floor, head, head hash)])], last}`, at
+    most 256 scopes a frame, the last one marked (a single empty frame when it holds nothing), so the
+    other knows when it has heard it all;
   - for each author whose head there is above its own, a device asks `MineWant {scope, device,
     after}` (eight at a time per peer); the peer answers `MineOps {scope, device, ops, more: Some(_)}`
     with at most 512 ops and about 3 MiB, and the asker asks again from its new head while `more`. A
     slow device is never flooded, and a dropped session resumes from the asker's own head;
+  - **back-pressure:** a session reads on at once, so the frames a peer sends wait for the space's
+    thread behind a gate instead of an open queue: at most 12 `MineOps` of one peer (and 32 of all
+    peers together) and 16 `MineWant`s of one peer (64 together) wait at a time. A `MineOps` past it
+    is dropped and what it carried is asked for again by a want; a `MineWant` past it is dropped (an
+    honest peer keeps eight in flight). A peer's catch-ups are capped at 32,768 `(scope, author)`
+    pairs. A device of mine that floods costs this daemon at most those frames' memory;
   - a new op goes at once to every peer that announced the space as `MineOps {more: None}`, and what
     is new on a device goes on to its other peers, so a device reaches a third one it has no session
     with. A new op that does not follow the head is dropped and fetched by a want;
@@ -574,8 +618,9 @@ payloads their meaning.
     most 16 KiB, through the project signal's token bucket (a burst of 256, 16 a second per session),
     never logged and never relayed.
 - **Bounds, always on** (they bound one item or one frame, never use): a sealed payload of 64 KiB, a
-  chat id of 256 bytes, 512 ops and about 3 MiB per `MineOps`, 256 scopes per `MineSummary`, the
-  signal's 16 KiB and bucket. The text bound (32 KiB) and the topic's shape are the core's, which
+  chat id of 256 bytes, 512 ops and about 3 MiB per `MineOps`, 256 scopes per `MineSummary`, about
+  4 MiB of ops per `mine.read` answer (always at least one op, with `more`), so a page of long posts
+  stays far under the core's 8 MiB line, the signal's 16 KiB and bucket. The text bound (32 KiB) and the topic's shape are the core's, which
   reads the payload.
 - **Retention, off by default.** Nothing is dropped unless the core sets it with `mine.configure`:
   `retention: {maxAgeDays, maxOpsPerScope, maxScopes}`, each a positive integer or null for off. When
@@ -583,9 +628,11 @@ payloads their meaning.
   scopes the least recently written goes whole. It is applied when set and every 10 minutes after,
   per device, and `dryRun: true` says how many ops it would drop now. A rewrite goes to a temporary
   file renamed over the log, so a crash leaves one or the other.
-- **Version skew.** A daemon started with `CLAUDIO_MESH_NO_SPACE` set stands in for one of before the
-  space in tests: it neither announces nor reads it, and counts the space frames it receives
-  (`mine.status` → `framesReceived`).
+- **Version skew.** The space's frames are at version 2 (the summary's head hash and `last`); a daemon
+  speaks the space only with a peer that announced at least its own version, so a build of version
+  1 (never released) is treated as one without the space. A daemon started with
+  `CLAUDIO_MESH_NO_SPACE` set stands in for one of before the space in tests: it neither announces
+  nor reads it, and counts the space frames it receives (`mine.status` → `framesReceived`).
 
 ## The JSON-RPC API
 
@@ -622,10 +669,10 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `profile.switches` | — | `{plugins, mcpServers, userFiles, settings, claudioSettings, secrets: {item: bool}, confirmed: {item: op}}` |
 | `profile.setSwitches` | any of the five kinds, `secrets` (merged; secret items only) | the switches |
 | `profile.confirm` | `item`, `op` (null withdraws) | the switches |
-| `mine.append` | `scope` or `shareKey`, `chat?`, `payload` (one JSON object, at most 64 KiB; anything else is `bad-params`) | the op as `mine.read` hands it, `{scope, device, seq, op, at: {atMs, c}, chat, payload}`, once it is on disk and sent to the devices that have the space |
-| `mine.read` | `scope` or `shareKey`, `after?` (`{device: seq}`, the core's cursor), `limit?` (500 by default, brought into 1 to 2,048) | `{scope, ops: [{scope, device, seq, op, at: {atMs, c}, chat, payload}], cursor, floors, more, gaps: [{device, from, to}], hidden: [{device, ops}], unreadable}`: ops in clock order; `cursor` is the next call's `after`; `floors` is each author's lowest seq held here; `gaps` are seqs this device no longer or never held that the cursor passed |
+| `mine.append` | `scope` or `shareKey`, `chat?`, `payload` (one JSON object, at most 64 KiB; anything else is `bad-params`) | the op as `mine.read` hands it, `{scope, device, seq, op, at: {atMs, c}, chat, payload}`, once it is on disk and sent to the devices that have the space; `held` until this run caught up with another device of the person, `forked` in a scope where this device's own chain forked |
+| `mine.read` | `scope` or `shareKey`, `after?` (`{device: seq}`, the core's cursor), `limit?` (500 by default, brought into 1 to 2,048) | `{scope, ops: [{scope, device, seq, op, at: {atMs, c}, chat, payload}], cursor, floors, more, gaps: [{device, from, to}], hidden: [{device, ops}], unreadable}`: ops in clock order; `cursor` is the next call's `after`; `floors` is each author's lowest seq held here; `gaps` are seqs this device no longer or never held that the cursor passed; a page stops at about 4 MiB of ops (always at least one) with `more`, and the cursor never passes a frame that did not read |
 | `mine.signal` | `scope` or `shareKey`, `payload` (at most 16 KiB), `to?` (one device) | `{scope, devices}`: the devices it was sent to |
-| `mine.status` | `scope?` or `shareKey?` | `{enabled, version, holdsKey, scope?, scopes: [{scope, ops, bytes, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp: [{device, author, have, of}]}], retention, peers: [{device, name, online, space}], framesReceived}`; a scope named (by id, or by share key hashed under the space key) lists only that scope and answers it as `scope`, which is how the core learns a repository's scope id; in `catchingUp`, `device` is the device pulled from and `author` whose ops; a daemon without the space answers the same shape with `enabled: false`, `version: null` and nothing in it |
+| `mine.status` | `scope?` or `shareKey?` | `{enabled, held, version, holdsKey, scope?, scopes: [{scope, ops, bytes, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp: [{device, author, have, of}], forks: [{device, seq, here, there, atMs}]}], retention, peers: [{device, name, online, space}], framesReceived}`; `held` says this device holds its writes until it has caught up with another of the person's devices; `forks` lists, per author, the first seq at which it signed two ops; a scope named (by id, or by share key hashed under the space key) lists only that scope and answers it as `scope`, which is how the core learns a repository's scope id; in `catchingUp`, `device` is the device pulled from and `author` whose ops; a daemon without the space answers the same shape with `enabled: false`, `version: null` and nothing in it |
 | `mine.configure` | `retention: {maxAgeDays?, maxOpsPerScope?, maxScopes?}` (null for off), `dryRun?` | `{dropped, retention}`, or `{wouldDrop, retention}` with `dryRun` |
 | `mine.clear` | `scope` or `shareKey` | `{scope, dropped}`: this device's copy goes, each author's head stays |
 | `capacity.report` | `cpus`, `load1`, `memTotalBytes`, `memAvailableBytes`, `runSlots`, `runsActive` | `{}` |
@@ -638,7 +685,9 @@ Error reasons: `bad-params`, `bad-state`, `locked`, `state-mismatch`, `not-enrol
 `no-person-key`, `no-such-request`, `wrong-code`, `no-such-device`, `device-offline`,
 `wrong-passphrase`, `bad-file`, `enrol-unreachable`, `enrol-failed`, `bind-failed`,
 `no-profile-key` (the profile's and the space's methods before another device handed the profile key
-over). The space adds `no-space` (a daemon without it), `revoked` and `too-large`.
+over). The space adds `no-space` (a daemon without it), `revoked`, `too-large`, `held` (writes held
+until this run caught up with another device) and `forked` (this device's own chain forked in that
+scope).
 Signatures add `not-the-core` (a request to sign from another process than the core's),
 `no-capability` (a confirmation or a key read without the capability's proof, or from another
 process), `no-such-signature`, `wrong-wrap-key`, `signature-denied`, `signature-expired`,
@@ -652,7 +701,8 @@ Events (notifications whose method is the event's name): `identity.keys {}` (the
 them with `identity.readKeys`), `signing.pending {id, kind, summary, data, atMs, expiresMs}`,
 `signing.resolved {id, kind, outcome}`, `profile.changed {items, from}` (ops from another device, or a revocation, changed these
 items here), `mine.changed {scope, devices, from}` (ops of these authors are new in the scope, or a
-clear, a retention or a revocation changed it: read from the cursor again), `mine.signal {scope,
+clear, a retention or a revocation changed it: read from the cursor again), `mine.held {held:
+false, from}` (this run caught up with `from`: writes to the space go), `mine.signal {scope,
 device, deviceName, payload}`,
 `identity.revoked`, `devices.changed`, `enrol.request {device, name, address, expiresMs}`,
 `enrol.resolved {device, name, outcome}`, `enrol.completed {person, personName, device,
@@ -905,7 +955,7 @@ test turns that off.
 The daemon's unit tests check that any data counts as a sign of life and that a relay path's
 window is 15 s (`Liveness`).
 
-`tests/mine.rs` adds four integration tests for the "My devices" space, with real daemons on
+`tests/mine.rs` adds six integration tests for the "My devices" space, with real daemons on
 loopback:
 
 - Jose on two devices and Ana on one, sharing a project with a live session: a post reaches Jose's
@@ -921,7 +971,11 @@ loopback:
   and relays it, and the device that knows keeps it and leaves it out; once the revocation reaches the
   relay, it closes the session and leaves the op out too;
 - a daemon without the space (`CLAUDIO_MESH_NO_SPACE`) gets no frame of it and keeps its session, and its
-  `mine.status` has the shape of one with the space, empty.
+  `mine.status` has the shape of one with the space, empty;
+- a device whose `mine/` is restored from a backup while its other device is off says `held: true`
+  and refuses `mine.append` with `held`; once the other device is back it takes the two ops it lost,
+  `mine.held` fires, it writes op 4 on that chain and neither device reports a fork;
+- 300 posts of 32 KiB come back from `mine.read` (asked 512 at a time) in pages under 6 MiB a line.
 
 `apps/api/test/my-devices-daemon.test.ts` runs the same space through real cores over these daemons, and
 runs every `mine.*` call against the fake daemon too, failing when the two answer different fields or
@@ -931,7 +985,15 @@ types ([mesh-fake-daemon.md](mesh-fake-daemon.md#my-devices)).
 out in either order, the run check, the anchor above a floor, a clear that keeps the head, retention
 by age, by count and by scope each off by default (10,000 ops older than 30 days stay with no
 `mine.configure`), an atomic rewrite, the `.idx` rebuilt when missing or bad, a forged op cut on
-load, 300 scopes in two summary frames and a catch-up in pages of 512. `wire.rs` checks that a
+load, 300 scopes in two summary frames and a catch-up in pages of 512. The security review of
+2026-12-26 added: a read page of 300 long posts cut at about 4 MiB; an injected short write and an
+injected failed sync that leave the log as it was and take no seq; a log whose cut fails refusing
+further writes until it opens again; a head that never falls below `state.json`'s after a lost tail;
+a garbled frame inside what the `.idx` covers that stops the cursor and is cut at start as a gap; a
+restored device's second op reported as a fork on both sides and across a restart; an op from 2099
+refused and a clock never dragged forward; the scope key apart from the sealing key; and the gate's
+bounds. A daemon test holds the space's thread and floods one device's `MineOps`: at most 12 jobs
+wait, and another device still gets through. `wire.rs` checks that a
 `Status` with the space and one without it are read both ways.
 
 `forward.rs` and `capacity.rs` have unit tests of their own. The timings are in

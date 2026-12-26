@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T12:00:00Z
-updated_at: 2026-12-26T12:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - plan
     - mesh
@@ -475,14 +475,17 @@ plan said nothing, the decisions are those marked *Decided 2026-12-26* below.
   `bad-params`. It never interprets the object's fields.
 - **Errors** are the daemon's application errors: `no-space` (a daemon without the space), `not-enrolled`,
   `revoked`, `no-profile-key` (the space key is not here yet), `too-large` (a payload over 64 KiB, a signal
-  over 16 KiB) and `bad-params`.
+  over 16 KiB), `bad-params`, and, for `mine.append` only, `held` (this run has not caught up with another
+  device of the person yet) and `forked` (this device's own chain forked in that scope). *Decided
+  2026-12-26 (the owner's ruling 4 on the security review):* a device restored from a backup, or a copied
+  data directory, holds its writes until it has caught up; a fork that happens anyway is reported.
 
 | Method | Params | Result |
 | --- | --- | --- |
 | `mine.append` | `{scope \| shareKey, payload, chat?}` | the op, as above |
 | `mine.read` | `{scope \| shareKey, after?: {device: seq}, limit?}` | `{scope, ops, cursor, floors, more, gaps, hidden, unreadable}` |
 | `mine.signal` | `{scope \| shareKey, payload: string, to?}` | `{scope, devices}`: the devices it was sent to |
-| `mine.status` | `{scope? \| shareKey?}` | `{enabled, version, holdsKey, scope?, scopes, retention, peers, framesReceived}` |
+| `mine.status` | `{scope? \| shareKey?}` | `{enabled, held, version, holdsKey, scope?, scopes, retention, peers, framesReceived}` |
 | `mine.configure` | `{retention, dryRun?}` | `{retention, dropped}`, or `{retention, wouldDrop}` with `dryRun` |
 | `mine.clear` | `{scope \| shareKey}` | `{scope, dropped}` |
 
@@ -496,19 +499,26 @@ plan said nothing, the decisions are those marked *Decided 2026-12-26* below.
   - `gaps` lists the seqs the cursor passed that this device does not hold: `[{device, from, to}]`.
   - `hidden` counts a revoked author's ops, which are left out: `[{device, ops}]`.
   - `unreadable` counts the ops that did not open.
+  - A page also stops at about 4 MiB of serialised ops, always past one, with `more`: a catch-up over long
+    posts stays far under the core's 8 MiB line. The cursor never passes a frame that did not read; the
+    daemon's next start cuts that damage and reports what it took in `gaps`.
 - **`mine.status`.**
   - `scopes` lists every scope this device holds. With `scope` or `shareKey`, it lists only that one, and
     it is empty when this device holds nothing of it yet.
   - Each scope is `{scope, bytes, ops, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp:
-    [{device, author, have, of}]}`. `authors` uses the plan's own words, floor and head.
+    [{device, author, have, of}], forks: [{device, seq, here, there, atMs}]}`. `authors` uses the plan's
+    own words, floor and head. `forks` lists, per author, the first seq at which it signed two ops (`here`
+    the hash held on this device, `there` the other); empty when there is none.
+  - `held` is true while this device holds its writes to the space until it has caught up with another of
+    the person's devices. The tab says so, and the core keeps a write until it goes.
   - In `catchingUp`, `device` is the device being pulled from, `author` is whose ops are pulled, and `have`
     and `of` are seqs.
   - `scope` is the scope a `shareKey` names. *Decided 2026-12-26:* this is how the core learns a
     repository's scope id. There is no `mine.scope` method: W1's list of methods did not have one, and the
     daemon is the only party that holds the space key.
   - `peers` is `[{device, name, online, space}]`.
-  - A daemon without the space answers `enabled: false`, `version: null`, no scopes, every retention null
-    and no peers, instead of an error, so a status read never fails.
+  - A daemon without the space answers `enabled: false`, `held: false`, `version: null`, no scopes, every
+    retention null and no peers, instead of an error, so a status read never fails.
 - **`mine.configure`.** `dryRun` changes nothing and says how many ops the retention would drop now, on
   this device, across every scope. The person's `POST /me/my-devices/settings/preview` asks this before the
   person confirms switching retention on.
@@ -516,6 +526,7 @@ plan said nothing, the decisions are those marked *Decided 2026-12-26* below.
   - `mine.changed {scope, devices, from}`: `devices` are the authors with new ops (empty after a clear or
     retention), and `from` is the device that sent them.
   - `mine.signal {scope, device, deviceName, payload}`.
+  - `mine.held {held: false, from}`: this run caught up with `from`, and writes to the space go.
 - **`presence.list`.** Each device carries `mine`: the space version its daemon announced on the live
   session (`Status.mine`). It is null for a device that is off, or that has not announced the space. The
   core shows such a device as needing an update only when it is on and `mine` is null.
