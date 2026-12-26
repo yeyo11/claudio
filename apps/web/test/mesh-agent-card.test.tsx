@@ -151,7 +151,7 @@ test("the bell's limit and the claims cap per member are on when absent, off whe
   }
   // The card says whom these limits protect from, and that they start on
   assert.match(i18n.getFixedT('en', 'me')('wake.limitsNote'), /other people's agents.*on by default/);
-  assert.match(i18n.getFixedT('es', 'me')('wake.limitsNote'), /agentes de otras personas.*activos por defecto/);
+  assert.match(i18n.getFixedT('es', 'me')('wake.limitsNote'), /agentes de otras personas.*activos de forma predeterminada/);
 });
 
 // ---------- long names, several holders and the waiting messages (the UI review's B6, B7, X2 B) ----------

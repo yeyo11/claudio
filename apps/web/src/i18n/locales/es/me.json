@@ -328,7 +328,7 @@
     },
     "people": "Personas que pueden despertarlos",
     "noMembers": "Todavía no hay más miembros.",
-    "limitsNote": "Estos límites protegen tu cuenta de los agentes de otras personas, así que están activos por defecto. Puedes cambiar o desactivar cada uno.",
+    "limitsNote": "Estos límites protegen tu cuenta de los agentes de otras personas, así que están activos de forma predeterminada. Puedes cambiar o desactivar cada uno.",
     "dailyCap": "Despertares al día",
     "dailyCapHint": "Después, esperan a mañana",
     "interval": "Entre dos despertares, al menos",
