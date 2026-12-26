@@ -145,6 +145,8 @@ export type HousekeepingPurpose = 'compact' | 'note';
 export interface RunResult {
   /** Set when the turn was housekeeping: the listeners that move work along on a result leave it alone */
   purpose?: HousekeepingPurpose;
+  /** Set when another agent's message opened the turn (a wake): never a task's or a stage's work */
+  startedBy?: 'agent';
   isError: boolean;
   result: string;
   structuredOutput: unknown;

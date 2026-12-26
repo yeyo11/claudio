@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - status
     - project-state
@@ -307,7 +307,7 @@ alone; usage counts are opt-in ([telemetry.md](telemetry.md),
 | [`plans/ci-flaky-tests-2026-11-09.md`](plans/ci-flaky-tests-2026-11-09.md) | Landed with #105: the CI's flaky tests fixed at their causes, two real orchestrator races among them |
 | [`plans/agent-messages.md`](plans/agent-messages.md) | Landed (#106), with the follow-ups #108, #110, #111, #113, #114 and #116: messages between agents, a composer for subagents and Claudio's own messages as notes. See [Outcome](plans/agent-messages.md#outcome) |
 | [`plans/claudio-site.md`](plans/claudio-site.md) | Built (2026-12-24), not deployed: the public website in `apps/site`, every page in English and Spanish, with a recording of the real app per feature, the API reference generated from the OpenAPI export, the changelog read from `CHANGELOG.md` and install commands checked against the repository. Two of its tests fail on the merge, and the Cloudflare Pages project and its DNS record wait for the owner. See [site.md](site.md) and the plan's [Outcome](plans/claudio-site.md#outcome) |
-| [`plans/my-devices-channel.md`](plans/my-devices-channel.md) | Built on its branch (2026-12-25, W1–W5), not merged and not whole: the real daemon and the core disagree on the `mine.*` shapes, and W3's tools are not yet wired into workers and flow runs (see the plan's status). A private space between one person's own devices, keyed by repository and carried only on the device ALPN, so their agents coordinate without the project channel every member reads. The owner's decisions: wake between one's own devices on by default, no usage limit active by default (each cap and retention is a setting to switch on), `mesh_send` to one's own chat through the project allowed; work items W1–W5 |
+| [`plans/my-devices-channel.md`](plans/my-devices-channel.md) | Built on its branch (2026-12-25, W1–W5), not merged: the daemon, the core and the fake speak one `mine.*` protocol, the `own_*` tools are wired into workers, flow runs and chats, and the independent security review's must-fix findings are closed with the owner's rulings (see the plan's status). A private space between one person's own devices, keyed by repository and carried only on the device ALPN, so their agents coordinate without the project channel every member reads. The owner's decisions: wake between one's own devices on by default, no usage limit active by default on the person's own agents (each cap and retention is a setting to switch on) while the limits on what other people can cause stay on, `mesh_send` to one's own chat through the project allowed; work items W1–W5 |
 
 A plan is the source of truth for the orchestration that executes it: where a task prompt and the
 plan disagree, the plan wins.

@@ -175,7 +175,7 @@ import type { ProviderDriver, SessionInit } from './providers/driver.ts';
 import { ClaudeCodeDriver } from './providers/claude-code/driver.ts';
 import { CodeHostDetector } from './hosts/detector.ts';
 import { CodeHostsSettingsStore } from './hosts/settings.ts';
-import { TrackersSettingsStore } from './trackers/settings.ts';
+import { DEFAULT_MESH_CALLS, TrackersSettingsStore } from './trackers/settings.ts';
 import { TrackerError, TrackerImportService, type TrackerAccess } from './trackers/import.ts';
 import { TrackerSyncService } from './trackers/sync.ts';
 import { MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from './trackers/mesh-bridge.ts';
@@ -1092,6 +1092,7 @@ export class Core {
     this.runtime.assistantLaunch = (marker) => this.assistantChatLaunch(marker);
     this.runtime.chatMcpLaunch = (chat) => this.chatMcpLaunch(chat);
     this.runtime.meshToolsOf = (chat) => this.coordinationAccessOf(chat);
+    this.runtime.taskWakeRole = (orchestrationId, taskId) => this.orchestrator.wakeRoleFor(orchestrationId, taskId);
     this.runtime.claudioServer = (chat) => this.claudioServer(chat);
     this.workspaces = new Workspaces({
       sql: this.db.connection,
@@ -2150,7 +2151,7 @@ export class Core {
     });
     this.sharedMemory.start();
     this.meshTrackerSync = new MeshTrackerSync({
-      callLimits: () => this.trackersSettings.get().meshCalls ?? { memberPerHour: null, itemPerHour: null },
+      callLimits: () => this.trackersSettings.get().meshCalls ?? { ...DEFAULT_MESH_CALLS },
       shared: this.sharedProjects,
       mesh: this.mesh,
       items: this.workItems,
@@ -2196,6 +2197,8 @@ export class Core {
       observe: (listener) => this.events.observe(listener),
       emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
+      // Built just below; a message before it exists has no loop to count towards yet
+      ownChatsWoke: (projectId, from, to) => (this.myDevices as MyDevicesSpace | undefined)?.ownChatsWoke(projectId, from, to),
     });
     // A chat's process gone: its claims go at once, not after the TTL
     this.runtime.on('chat-process-exited', (chatId: string) => this.meshCoordination.chatExited(chatId));

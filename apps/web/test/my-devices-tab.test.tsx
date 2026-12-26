@@ -92,6 +92,9 @@ const page = (extra: Partial<MyDevicesPage> = {}): MyDevicesPage => ({
   hidden: [],
   presence,
   size: { bytes: 2_400_000, ops: 18_000 },
+  held: false,
+  waitingWrites: 0,
+  forks: [],
   ...extra,
 });
 
@@ -242,7 +245,7 @@ for (const lang of ['en', 'es'] as const) {
   test(`a project with no remote, and a person alone, say why the space does not open in ${lang}`, async () => {
     setLanguage(lang);
     await i18n.changeLanguage(lang);
-    const draw = (why: 'no-scope' | 'alone') =>
+    const draw = (why: 'no-scope' | 'alone' | 'no-space') =>
       renderToStaticMarkup(
         <MemoryRouter>
           <Unavailable why={why} />
@@ -252,6 +255,24 @@ for (const lang of ['en', 'es'] as const) {
     const alone = draw('alone');
     assert.ok(alone.includes(lang === 'en' ? 'This space opens once you link another of your devices.' : 'Este espacio se abre cuando vinculas otro de tus dispositivos.'));
     assert.ok(alone.includes('href="/me"'));
+    // L2 of the security review: a daemon without the space is not "add a remote"
+    const old = draw('no-space');
+    assert.ok(old.includes(lang === 'en' ? 'Update Claudio on this device' : 'Actualiza Claudio en este dispositivo'));
+    assert.ok(!old.includes(lang === 'en' ? 'Add a remote' : 'Añade un remoto'));
+  });
+}
+
+// The owner's ruling 4: a device restored from a backup holds its writes until it caught up, and a fork
+// that happens anyway is told on the tab, never silent
+for (const lang of ['en', 'es'] as const) {
+  test(`the tab in ${lang} says when this device holds its writes, and names a device whose history forked`, async () => {
+    const quiet = await render(lang);
+    assert.ok(!quiet.includes('data-testid="my-devices-held"') && !quiet.includes('data-testid="my-devices-fork"'), 'nothing said when all is well');
+    const html = await render(lang, { page: page({ held: true, waitingWrites: 2, forks: [{ device: RATI, deviceName: 'PC-Rati', seq: 7, at: ago(1) }] }) });
+    assert.ok(html.includes('data-testid="my-devices-held"'));
+    assert.ok(html.includes('data-testid="my-devices-fork"'));
+    const words = lang === 'en' ? ['catches up with another of your devices', '2 posts or messages wait', 'PC-Rati', 'forked'] : ['se ponga al día con otro de tus dispositivos', '2 publicaciones o mensajes esperan', 'PC-Rati', 'se bifurcó'];
+    for (const w of words) assert.ok(html.includes(w), w);
   });
 }
 
@@ -276,6 +297,7 @@ test("an agent's chat links only when it runs on this device, and a refusal read
   assert.equal(postRefusal(new Error('boom')), 'fallback');
   assert.equal(myDevicesUnavailable(new ApiRequestError('x', 404, undefined, 'my-devices.no-scope')), 'no-scope');
   assert.equal(myDevicesUnavailable(new ApiRequestError('x', 409, undefined, 'my-devices.alone')), 'alone');
+  assert.equal(myDevicesUnavailable(new ApiRequestError('x', 503, undefined, 'my-devices.no-space')), 'no-space');
   assert.equal(myDevicesUnavailable(new Error('x')), null);
   // A post drawn alone, as the thread panel draws it
   setLanguage('en');

@@ -9,6 +9,7 @@ import {
   type MyDevicesCleared,
   type MyDevicesDevice,
   type MyDevicesFilter,
+  type MyDevicesFork,
   type MyDevicesMessage,
   type MyDevicesPage,
   type MyDevicesPost,
@@ -35,7 +36,7 @@ import { SharedProjectError } from '../shared-projects.ts';
 import { MyDevicesSettingsStore, parseMyDevicesSettings } from './my-devices-settings.ts';
 import { TopicClaims, type TopicEntry } from './my-devices-claims.ts';
 import { isTopic, MAX_CHAT_ID, MAX_PAYLOAD_BYTES, MAX_TEXT, MAX_TOPIC, MyDevicesStore, PAYLOAD_VERSION, type MinePosition, type MineRow } from './my-devices-store.ts';
-import type { MeshDeviceList, MeshMethods, MeshPresence } from './protocol.ts';
+import { MeshError, type MeshDeviceList, type MeshMethods, type MeshMineOp, type MeshPresence } from './protocol.ts';
 import type { MeshMineMethod, MeshServiceEvent } from './service.ts';
 import { LOOP_WAKES, LOOP_WINDOW_MS, WakeLoopDetector } from '../coordination/wake-loop.ts';
 
@@ -83,6 +84,11 @@ const NOTE_DAYS = 90;
 const EXCERPT = 280;
 const FILTERS: readonly MyDevicesFilter[] = ['all', 'me', 'agents'];
 const OP = /^[0-9a-f]{64}$/;
+/**
+ * How long a project's scope is trusted before its share key is read again: a remote changed since (L3 of
+ * the security review) moves the project to its new repository's space within this
+ */
+const SCOPE_TTL_MS = 60_000;
 
 /** What the space needs of the chats */
 export interface MyDevicesChats {
@@ -224,6 +230,18 @@ function unavailable(): SharedProjectError {
   return new SharedProjectError('the mesh is not running on an enrolled device', 503, 'mesh-unavailable');
 }
 
+function noSpace(): SharedProjectError {
+  return new SharedProjectError("this device's mesh daemon has no private space between your devices: update Claudio on this device", 503, 'my-devices.no-space');
+}
+
+function forked(): SharedProjectError {
+  return new SharedProjectError(
+    "this device's own history in this repository forked (it was restored from a backup, or its data was copied to another machine, and wrote before it caught up): it writes no more here. Enrol it again as a new device in Devices",
+    409,
+    'my-devices.forked',
+  );
+}
+
 /** A peer's chat as a signal gives it: believed within each field's bound, or dropped */
 function chatOf(value: unknown, device: string): MyDevicesChat | null {
   if (!isRecord(value)) return null;
@@ -303,8 +321,18 @@ export class MyDevicesSpace {
   private clock: HybridClock | null = null;
   private devices: MeshDeviceList['devices'] = [];
   private offs: Array<() => void> = [];
-  /** Each local project's scope, once resolved; a project without a remote is asked again next time */
-  private readonly scopes = new Map<string, string>();
+  /** Each local project's scope, the share key it was read from and when; a project without a remote is asked again next time */
+  private readonly scopes = new Map<string, { scope: string; key: string; at: number }>();
+  /** The daemon has the space: null until a status says, false for a daemon without it (L2) */
+  private spaceEnabled: boolean | null = null;
+  /** The daemon holds this device's writes until it caught up with another device (the owner's ruling 4) */
+  private held = false;
+  /** Sending the writes kept while held, one pass at a time */
+  private flushing: Promise<void> | null = null;
+  /** Delivering stored messages that have no ack yet, one pass at a time */
+  private redelivering: Promise<void> | null = null;
+  /** Message ops this core acked in this run: their ack may not be read back yet */
+  private readonly ackedHere = new Set<string>();
   /** What the other devices said, by scope and then device */
   private readonly heard = new Map<string, Map<string, Heard>>();
   /** This device's topic claims, by scope and topic */
@@ -329,7 +357,12 @@ export class MyDevicesSpace {
   start(): void {
     if (this.offs.length) return;
     this.offs.push(this.opts.mesh.onEvent((event) => this.meshEvent(event)));
-    this.renewTimer = setInterval(() => this.announceAll(), this.opts.renewMs ?? Math.min(CHATS_RENEW_MS, CLAIM_RENEW_MS));
+    this.renewTimer = setInterval(() => {
+      this.announceAll();
+      // What waits is tried again now and then: a message whose delivery failed, a write the daemon held
+      void this.redeliver();
+      void this.flushHeld();
+    }, this.opts.renewMs ?? Math.min(CHATS_RENEW_MS, CLAIM_RENEW_MS));
     this.renewTimer.unref();
     this.up();
   }
@@ -375,7 +408,7 @@ export class MyDevicesSpace {
     const self = this.self;
     if (!self) return [];
     const byScope = new Map<string, string>();
-    for (const [projectId, scope] of this.scopes) if (!byScope.has(scope)) byScope.set(scope, projectId);
+    for (const [projectId, { scope }] of this.scopes) if (!byScope.has(scope)) byScope.set(scope, projectId);
     return this.store.notes(this.now() - NOTE_DAYS * DAY_MS).flatMap((row) => {
       const projectId = byScope.get(row.scope);
       if (!projectId || row.payload.kind !== 'note' || this.revoked().includes(row.device)) return [];
@@ -409,6 +442,9 @@ export class MyDevicesSpace {
       hidden: this.store.hidden(scope, revoked).map((h) => ({ device: h.device, deviceName: this.deviceName(h.device), count: h.count })),
       presence: await this.presence(scope, null, status),
       size: { bytes: status?.bytes ?? 0, ops: status?.ops ?? 0 },
+      held: this.held,
+      waitingWrites: this.store.heldCount(scope),
+      forks: (status?.forks ?? []).map((f): MyDevicesFork => ({ device: f.device, deviceName: this.deviceName(f.device), seq: f.seq, at: isoTime(f.atMs) })),
     };
   }
 
@@ -526,13 +562,14 @@ export class MyDevicesSpace {
       if (b.device !== undefined) bad('device names where a chat runs: give toChat with it');
       const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'note', text: message, ...(agent ? { agent } : {}) }, chatId);
       // A note is for the person, and waits for nobody's ack
-      return { id: op.op, delivered: true, audience: 'my-devices' };
+      return op ? { id: op.op, delivered: true, audience: 'my-devices' } : { id: null, delivered: false, audience: 'my-devices', held: true };
     }
     if (typeof b.toChat !== 'string' || !b.toChat || b.toChat.length > MAX_CHAT_ID) bad(`toChat must be a chat id of at most ${String(MAX_CHAT_ID)} characters`);
     const toChat = b.toChat;
     if (toChat === chatId) bad('toChat is this chat: write to another of your chats');
     const toDevice = this.deviceFor(scope, toChat, b.device, self);
     const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'message', toChat, toDevice, text: message, ...(agent ? { agent } : {}) }, chatId);
+    if (!op) return { id: null, delivered: false, audience: 'my-devices', held: true };
     this.wokeEachOther(scope, chatId, toChat);
     await this.fold(scope);
     return { id: op.op, delivered: this.store.acked(scope, op.op, toDevice), audience: 'my-devices' };
@@ -625,11 +662,20 @@ export class MyDevicesSpace {
   private async catchUpAll(): Promise<void> {
     try {
       const status = await this.opts.mesh.mine('mine.status', {});
+      this.noteStatus(status);
       const scopes = new Set([...this.store.scopes(), ...status.scopes.map((s) => s.scope)]);
       for (const scope of scopes) await this.fold(scope);
     } catch (error) {
       this.opts.log?.(`my devices: the space was not read: ${errorMessage(error)}`);
     }
+    await this.redeliver();
+    await this.flushHeld();
+  }
+
+  /** What a status says of the space as a whole: whether the daemon has it, and whether it holds writes */
+  private noteStatus(status: MeshMethods['mine.status']['result']): void {
+    this.spaceEnabled = status.enabled;
+    this.held = status.held === true;
   }
 
   private async refreshDevices(): Promise<void> {
@@ -667,6 +713,15 @@ export class MyDevicesSpace {
         case 'mine.signal':
           this.signal(event.params.scope, event.params.device, event.params.payload);
           break;
+        case 'mine.held':
+          // Caught up with another device: what was written meanwhile goes now, in order
+          this.held = event.params.held;
+          if (!this.held) {
+            void this.flushHeld();
+            // and the acks it could not write meanwhile
+            void this.redeliver();
+          }
+          break;
         case 'presence.online':
           // A device that just reached this one hears its chats and claims now, not at the next renewal
           this.chatsChanged();
@@ -685,17 +740,30 @@ export class MyDevicesSpace {
   /** The scope of a local project: its repository's share key, hashed by the daemon; null without a remote */
   async scopeOf(projectId: string): Promise<string | null> {
     const known = this.scopes.get(projectId);
-    if (known) return known;
+    const now = this.monotonic();
+    if (known && now - known.at < SCOPE_TTL_MS) return known.scope;
     const path = this.opts.projectPath(projectId);
     if (!path) return null;
     const key = await (this.opts.keyOf ?? defaultKeyOf)(path);
-    if (!key) return null;
+    if (!key) {
+      this.scopes.delete(projectId);
+      return null;
+    }
+    // The same remote: the same scope, trusted for another while
+    if (known && known.key === key) {
+      known.at = now;
+      return known.scope;
+    }
     // Only the daemon holds the space key the scope is hashed under
     if (!this.self) throw unavailable();
     // The status of a share key names its scope (docs/plans/my-devices-channel.md §4.6)
     const answer = await this.opts.mesh.mine('mine.status', { shareKey: key });
+    this.noteStatus(answer);
+    // A daemon without the space names no scope: the person is told to update it, not to add a remote (L2)
+    if (!answer.enabled) throw noSpace();
     const scope = answer.scope ?? null;
-    if (scope) this.scopes.set(projectId, scope);
+    if (scope) this.scopes.set(projectId, { scope, key, at: now });
+    else this.scopes.delete(projectId);
     return scope;
   }
 
@@ -712,7 +780,8 @@ export class MyDevicesSpace {
    */
   hasOtherDevice(): boolean {
     const self = this.self;
-    return self !== null && this.devices.some((d) => d.device !== self.device && d.revoked === null);
+    // A daemon without the space would answer every call `no-space`: nothing is offered until a status says it has it
+    return self !== null && this.spaceEnabled === true && this.devices.some((d) => d.device !== self.device && d.revoked === null);
   }
 
   /** The space appears once this device is enrolled and the person has another device that is not revoked */
@@ -763,27 +832,94 @@ export class MyDevicesSpace {
     const agent = chatId ? this.agentOf(chatId) : null;
     if (b.replyTo === undefined) {
       const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'post', text: message, ...(agent ? { agent } : {}) }, chatId);
-      return { op: op.op, replyTo: null };
+      return op ? { op: op.op, replyTo: null } : { op: null, replyTo: null, held: true };
     }
     await this.fold(scope);
     const node = this.store.node(scope, opOf(b.replyTo, 'replyTo'));
     const root = node?.kind === 'reply' ? node.ref : node?.kind === 'post' ? node.op : null;
     if (!root || !this.store.node(scope, root)) throw noSuchPost();
     const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'reply', to: root, text: message, ...(agent ? { agent } : {}) }, chatId);
-    return { op: op.op, replyTo: root };
+    return op ? { op: op.op, replyTo: root } : { op: null, replyTo: root, held: true };
   }
 
-  /** Appends an op of this device's, and keeps it here at once */
-  private async append(scope: string, payload: Record<string, unknown>, chatId: string | null): Promise<MeshMethods['mine.append']['result']> {
+  /**
+   * Appends an op of this device's, and keeps it here at once. Null when the daemon holds this device's
+   * writes (the owner's ruling 4): the write is kept here and sent once it lets go, except an ack, which
+   * the next delivery pass writes again. A device whose own chain forked is refused, with what to do
+   */
+  private async append(scope: string, payload: Record<string, unknown>, chatId: string | null): Promise<MeshMineOp | null> {
     if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > MAX_PAYLOAD_BYTES) throw new SharedProjectError(`the op is larger than ${String(MAX_PAYLOAD_BYTES)} bytes: split the text`, 400, 'my-devices.too-large');
-    const op = await this.opts.mesh.mine('mine.append', { scope, payload, ...(chatId ? { chat: chatId } : {}) });
+    // Behind writes already kept, so they go in the order they were made
+    if (payload.kind !== 'ack' && this.store.heldWrites().length > 0) {
+      this.keep(scope, chatId, payload);
+      return null;
+    }
+    let op: MeshMineOp;
+    try {
+      op = await this.opts.mesh.mine('mine.append', { scope, payload, ...(chatId ? { chat: chatId } : {}) });
+    } catch (error) {
+      if (error instanceof MeshError && error.reason === 'held') {
+        this.held = true;
+        if (payload.kind !== 'ack') this.keep(scope, chatId, payload);
+        return null;
+      }
+      if (error instanceof MeshError && error.reason === 'forked') throw forked();
+      throw error;
+    }
+    await this.took(scope, op);
+    return op;
+  }
+
+  /** A write kept while the daemon holds them */
+  private keep(scope: string, chatId: string | null, payload: Record<string, unknown>): void {
+    this.store.hold(scope, chatId, payload, new Date(this.now()).toISOString());
+    this.tell(scope, 'posts');
+  }
+
+  /** An op this device wrote: kept as a row at once, and told */
+  private async took(scope: string, op: MeshMineOp): Promise<void> {
     // The cursor moves only past ops read in order: with any missing, the op waits for the fold its
     // `mine.changed` starts. Never awaited here, since an ack is written from inside a fold
     const cursor = this.store.cursor(scope)[op.device] ?? 0;
     if (op.seq === cursor + 1) await this.processRows(this.store.insert(scope, [op], {}, {}), false);
     else void this.fold(scope);
-    if (payload.kind !== 'ack') this.tell(scope, payload.kind === 'claim' || payload.kind === 'release' ? 'claims' : 'posts');
-    return op;
+    const kind = op.payload.kind;
+    if (kind !== 'ack') this.tell(scope, kind === 'claim' || kind === 'release' ? 'claims' : 'posts');
+  }
+
+  /** Sends the writes kept while the daemon held them, oldest first; stops at the first it holds again */
+  private flushHeld(): Promise<void> {
+    if (this.flushing) return this.flushing;
+    const run = (async () => {
+      try {
+        for (const write of this.store.heldWrites()) {
+          if (!this.self) return;
+          let op: MeshMineOp;
+          try {
+            op = await this.opts.mesh.mine('mine.append', { scope: write.scope, payload: write.payload, ...(write.chat ? { chat: write.chat } : {}) });
+          } catch (error) {
+            if (error instanceof MeshError && error.reason === 'held') this.held = true;
+            else this.opts.log?.(`my devices: a kept write was not sent: ${errorMessage(error)}`);
+            return;
+          }
+          this.store.dropHeld(write.id);
+          await this.took(write.scope, op);
+          if (op.payload.kind === 'message') this.wokeEachOther(write.scope, write.chat ?? '', typeof op.payload.toChat === 'string' ? op.payload.toChat : '');
+        }
+      } catch (error) {
+        this.opts.log?.(`my devices: kept writes were not sent: ${errorMessage(error)}`);
+      }
+    })();
+    return this.single('flushing', run);
+  }
+
+  /** Keeps one pass of a kind running at a time, and forgets it once it ends */
+  private single(kind: 'flushing' | 'redelivering', run: Promise<void>): Promise<void> {
+    this[kind] = run;
+    void run.finally(() => {
+      if (this[kind] === run) this[kind] = null;
+    });
+    return run;
   }
 
   /** Reads the scope from the cursor, a page at a time, one fold per scope at a time */
@@ -807,6 +943,8 @@ export class MyDevicesSpace {
       await this.processRows(rows, true);
       if (!page.more || !page.ops.length) break;
     }
+    // A message whose delivery did not finish before is tried again with every read
+    void this.redeliver();
     if (!added) return;
     const { retention } = this.settings.get();
     if (retention.maxAgeDays !== null || retention.maxOpsPerScope !== null || retention.maxScopes !== null) this.store.prune(retention, this.now());
@@ -832,8 +970,17 @@ export class MyDevicesSpace {
     const toChat = row.payload.toChat;
     if (!this.opts.chats.exists(toChat)) return;
     const projectId = this.opts.chats.projectOf(toChat);
+    if (!projectId) return;
+    let scope: string | null;
+    try {
+      scope = await this.scopeOf(projectId);
+    } catch (error) {
+      // The daemon or git did not answer now: the row stays unacked, and the next delivery pass tries again (M3)
+      this.opts.log?.(`my devices: a message waits for its chat's repository to be read: ${errorMessage(error)}`);
+      return;
+    }
     // Only a chat of the repository the message came through, as a member's message reaches only its project's chats
-    if (!projectId || (await this.scopeOf(projectId).catch(() => null)) !== row.scope) return;
+    if (scope !== row.scope) return;
     const inbox = new MeshInbox(this.opts.db.connection);
     const { duplicate } = inbox.receive(
       {
@@ -850,13 +997,48 @@ export class MyDevicesSpace {
       new Date(this.now()).toISOString(),
       row.scope,
     );
-    if (!this.store.acked(row.scope, row.op, self.device)) {
-      await this.append(row.scope, { v: PAYLOAD_VERSION, kind: 'ack', message: row.op }, null).catch((error: unknown) => this.opts.log?.(`my devices: the ack was not written: ${errorMessage(error)}`));
+    if (!this.ackedHere.has(row.op) && !this.store.acked(row.scope, row.op, self.device)) {
+      const acked = await this.append(row.scope, { v: PAYLOAD_VERSION, kind: 'ack', message: row.op }, null).catch((error: unknown) => {
+        this.opts.log?.(`my devices: the ack was not written: ${errorMessage(error)}`);
+        return null;
+      });
+      if (acked) this.ackedHere.add(row.op);
     }
     if (duplicate) return;
-    this.wokeEachOther(row.scope, row.chat ?? '', toChat);
+    // A message between two chats of this device was counted when it was sent (M4): once per wake
+    if (row.device !== self.device) this.wokeEachOther(row.scope, row.chat ?? '', toChat);
     this.opts.wake(toChat);
     this.opts.emit?.({ type: 'mesh.inbox', title: 'Messages from other agents changed', chatId: toChat });
+  }
+
+  /**
+   * Delivers the stored messages to this device's chats that it has not acked: a scope that could not be
+   * read, a core that stopped between keeping the row and the inbox (M3 of the security review). The
+   * inbox keeps each once, so a message already there is only acked
+   */
+  private redeliver(): Promise<void> {
+    if (this.redelivering) return this.redelivering;
+    const run = (async () => {
+      try {
+        const self = this.self;
+        if (!self) return;
+        for (const row of this.store.unacked(self.device)) {
+          if (row.payload.kind !== 'message' || this.ackedHere.has(row.op) || this.revoked().includes(row.device) || !this.opts.chats.exists(row.payload.toChat)) continue;
+          await this.receiveMessage(row, self);
+        }
+      } catch (error) {
+        this.opts.log?.(`my devices: waiting messages were not delivered: ${errorMessage(error)}`);
+      }
+    })();
+    return this.single('redelivering', run);
+  }
+
+  /**
+   * A message between two of the person's own chats went through a shared project (`mesh_send`): it wakes
+   * by the same own-devices policy, so it counts towards the same loop notice (M4)
+   */
+  ownChatsWoke(projectId: string, from: string, to: string): void {
+    this.wokeEachOther(this.scopes.get(projectId)?.scope ?? '', from, to, projectId);
   }
 
   /**
@@ -864,12 +1046,12 @@ export class MyDevicesSpace {
    * (what this device's chats send, and what reaches them). A loop is told once, by the device that holds
    * the first of the two chat ids, so the person gets one notice; nothing is paused.
    */
-  private wokeEachOther(scope: string, from: string, to: string): void {
+  private wokeEachOther(scope: string, from: string, to: string, projectId?: string): void {
     if (this.opts.waking && !this.opts.waking()) return;
     const loop = this.loops.record(from, to);
     if (!loop || !this.opts.chats.exists(loop.chats[0])) return;
     const chats = loop.chats.map((chat) => this.chatNamed(scope, chat));
-    this.opts.emit?.({ type: 'mesh.wake-loop', title: 'Two of your chats keep waking each other', projectId: this.projectOfScope(scope), chats, wakes: LOOP_WAKES, windowMs: LOOP_WINDOW_MS });
+    this.opts.emit?.({ type: 'mesh.wake-loop', title: 'Two of your chats keep waking each other', projectId: projectId ?? this.projectOfScope(scope), chats, wakes: LOOP_WAKES, windowMs: LOOP_WINDOW_MS });
   }
 
   /** A chat's title and device as this device knows them: its own, or what another device last said */
@@ -913,7 +1095,7 @@ export class MyDevicesSpace {
   }
 
   private projectOfScope(scope: string): string | null {
-    for (const [projectId, s] of this.scopes) if (s === scope) return projectId;
+    for (const [projectId, known] of this.scopes) if (known.scope === scope) return projectId;
     return null;
   }
 
@@ -994,7 +1176,9 @@ export class MyDevicesSpace {
 
   private async status(scope: string): Promise<MeshMethods['mine.status']['result']['scopes'][number] | null> {
     try {
-      return (await this.opts.mesh.mine('mine.status', { scope })).scopes.find((s) => s.scope === scope) ?? null;
+      const status = await this.opts.mesh.mine('mine.status', { scope });
+      this.noteStatus(status);
+      return status.scopes.find((s) => s.scope === scope) ?? null;
     } catch (error) {
       this.opts.log?.(`my devices: the space's status was not read: ${errorMessage(error)}`);
       return null;
@@ -1034,7 +1218,7 @@ export class MyDevicesSpace {
     };
   }
 
-  /** This device's chats open in a repository: each running, or touched within three minutes of a signal's life, newest first */
+  /** This device's chats open in a repository: each running, or touched in the last 7 days, live ones first, then newest first */
   private localChats(scope: string): MyDevicesChat[] {
     const self = this.self;
     if (!self) return [];
@@ -1043,7 +1227,7 @@ export class MyDevicesSpace {
     const cutoff = this.now() - 7 * DAY_MS;
     for (const id of chats.ids()) {
       const projectId = chats.projectOf(id);
-      if (!projectId || this.scopes.get(projectId) !== scope) continue;
+      if (!projectId || this.scopes.get(projectId)?.scope !== scope) continue;
       const summary = chats.summaryOf?.(id) ?? null;
       const live = chats.live(id);
       const at = summary ? Date.parse(summary.updatedAt) : 0;

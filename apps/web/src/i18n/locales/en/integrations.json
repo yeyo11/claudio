@@ -68,7 +68,7 @@
   "tracker": {
     "calls": {
       "title": "Shared projects",
-      "body": "How many tracker calls other members may make on your account when this device syncs a shared project's tracker. Off by default: then only the tracker's own rate limits stop a flood, counted against your account.",
+      "body": "How many tracker calls other members may make on your account when this device syncs a shared project's tracker. These limits protect your account from other people, so they are on by default; turned off, only the tracker's own rate limits stop a flood, counted against your account.",
       "memberPerHour": "Calls per member, every hour",
       "memberPerHourHint": "After that, their asks wait for the next hour",
       "itemPerHour": "Calls per item, every hour",

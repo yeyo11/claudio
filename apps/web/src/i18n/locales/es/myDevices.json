@@ -53,7 +53,13 @@
     "claims": "Reservas de tema",
     "claimHeld": "La tiene {{device}}",
     "claimMine": "La tiene este dispositivo",
-    "catchingUp": "Poniéndose al día con {{device}}: {{have}} de {{of}}"
+    "catchingUp": "Poniéndose al día con {{device}}: {{have}} de {{of}}",
+    "held": "Este dispositivo guarda lo que escribe aquí hasta que se ponga al día con otro de tus dispositivos, para que una copia de seguridad restaurada nunca escriba dos veces.",
+    "heldWaiting_one": "{{n}} publicación o mensaje espera y se envía entonces.",
+    "heldWaiting_other": "{{n}} publicaciones o mensajes esperan y se envían entonces.",
+    "fork": "El historial de {{device}} se bifurcó en este repositorio: volvió a escribir desde una copia antigua de sus datos. Vuelve a vincularlo como dispositivo nuevo.",
+    "forkSelf": "El historial de este dispositivo se bifurcó en este repositorio: volvió a escribir desde una copia antigua de sus datos y ya no escribe aquí. Vuelve a vincularlo como dispositivo nuevo.",
+    "unknownDevice": "un dispositivo retirado"
   },
   "menu": {
     "label": "Opciones de Mis dispositivos",
@@ -107,6 +113,8 @@
     "noScope": "Añade un remoto para que tus otros dispositivos encuentren este repositorio.",
     "aloneTitle": "Solo este dispositivo",
     "alone": "Este espacio se abre cuando vinculas otro de tus dispositivos.",
+    "noSpaceTitle": "Claudio necesita actualizarse en este dispositivo",
+    "noSpace": "Actualiza Claudio en este dispositivo: la versión que ejecuta aún no tiene el espacio privado entre tus dispositivos.",
     "openMe": "Ir a Tú"
   },
   "errors": {

@@ -328,7 +328,7 @@
     },
     "people": "People who may wake them",
     "noMembers": "Nobody else is a member yet.",
-    "limitsNote": "No limit is on unless you turn it on.",
+    "limitsNote": "These limits protect your account from other people's agents, so they are on by default. You can change or turn off each one.",
     "dailyCap": "Wakes a day",
     "dailyCapHint": "After that, they wait until tomorrow",
     "interval": "Between two wakes, at least",
@@ -358,7 +358,7 @@
   "myDevices": {
     "title": "My devices",
     "body": "The private space between your own devices, where your agents coordinate per repository. These settings are for this device.",
-    "rule": "No limit is on unless you turn it on.",
+    "rule": "Your own agents have no limit unless you turn one on.",
     "loadFailed": "The settings of My devices could not be read.",
     "failed": "The setting was not saved",
     "failedBody": "Something went wrong. Try again in a moment.",
@@ -391,6 +391,8 @@
       "dropAge": "On this device, everything in My devices older than {{n}} days is dropped now, in every repository, and from then on as it ages.",
       "dropOps": "On this device, each repository keeps its newest {{n}} posts, replies and messages, and the older ones are dropped now.",
       "dropScopes": "On this device, only the {{n}} repositories written to most recently keep their history; the history of the others is dropped now.",
+      "dropsCount": "{{n}} posts, replies and messages are deleted on this device now.",
+      "dropsNothing": "Nothing is deleted on this device now.",
       "othersKeep": "Your other devices keep their copy."
     },
     "agents": {

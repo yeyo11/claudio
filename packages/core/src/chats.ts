@@ -18,7 +18,7 @@ import { executionOutcome } from './chat-model.ts';
 import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-fold.ts';
 import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
 import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, type ClaudioMcpToolset } from '@claudio/mcp';
-import { coordinationToolsets, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
+import { coordinationToolsets, shellOf, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
 import { EnvironmentIndex } from './environments.ts';
 import type { AssistantChatOptions, ChatMcpLaunch, ClaudioMcpIdentity } from './claudio-mcp.ts';
 import { chatsFromRuns, LEGACY_PROVIDER, type LegacyRun, type StoredChat } from './chat-records.ts';
@@ -65,7 +65,7 @@ import { providerLimitOf } from './providers/limits.ts';
 import { noTotals, type SessionTotals } from './session-totals.ts';
 import { classOfChat, classOfStart, InteractiveHold, QUEUE_YIELD_PREFIX, type StartClass } from './admission-queue.ts';
 import type { WakeChatView } from './coordination/wake.ts';
-import type { WakeChatState } from './coordination/wake-policy.ts';
+import { WAKE_ROLE_TABLE, type WakeChatState, type WakeRole } from './coordination/wake-policy.ts';
 import { admissionLimitsFrom, readSystemLoad } from './system-load.ts';
 import { PROVIDER_MANIFESTS, ProviderRegistry } from './providers/registry.ts';
 import type { SessionStore } from './sessions.ts';
@@ -416,6 +416,12 @@ export class ChatManager extends EventEmitter {
    * they are then; nothing a request sends decides it. Core sets it; none gives them to nobody.
    */
   meshToolsOf: ((chat: MeshChatView) => CoordinationAccess) | null = null;
+  /**
+   * What a graph's chat is for waking (`WAKE_ROLE_TABLE`): its row, and for a worker whether its task
+   * still runs and whether the person switched its coordination off. Core sets it; without it, a graph's
+   * chat is never woken.
+   */
+  taskWakeRole: ((orchestrationId: string, taskId: string) => WakeRole) | null = null;
   /**
    * The `claudio` server a live process is handed with `mcp_set_servers`: all of Claudio's tools when
    * `claudio`, else null.
@@ -1855,9 +1861,26 @@ export class ChatManager extends EventEmitter {
     return {
       state,
       permissionMode: chat.permissionMode,
+      role: this.wakeRole(chat),
+      anyCommand: shellOf({ permissionMode: chat.permissionMode, allowedTools: chat.opts.allowedTools }) === 'free',
       admission: state === 'no-process' ? this.roomForWorker() : { room: true },
       quota: { account, utilization: limits?.utilization ?? null, out: isOut(limits, Date.now()) },
     };
+  }
+
+  /** What the chat is for waking: one a person opened, a graph's by its task, a flow stage, or another run Claudio started */
+  private wakeRole(chat: LiveChat): WakeRole {
+    const { opts } = chat;
+    if (opts.claudioAssistant || opts.confine || opts.internal || chat.origin === 'internal') return 'other';
+    if (opts.purpose === 'orchestration') {
+      const { orchestrationId, orchestrationTaskId } = chat.meta;
+      return orchestrationId && orchestrationTaskId ? (this.taskWakeRole?.(orchestrationId, orchestrationTaskId) ?? 'worker-finished') : 'other';
+    }
+    if (opts.purpose === 'flow') {
+      const role = opts.meshRun?.role;
+      return role && role.startsWith('flow-') && role in WAKE_ROLE_TABLE ? (role as WakeRole) : 'other';
+    }
+    return opts.purpose === 'person' || opts.purpose === undefined ? 'interactive' : 'other';
   }
 
   /**

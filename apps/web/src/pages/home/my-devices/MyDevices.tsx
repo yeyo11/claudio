@@ -132,6 +132,10 @@ export function Unavailable({ why }: { why: MyDevicesUnavailable }) {
         <Empty illustration="projects" title={t('unavailable.noScopeTitle')}>
           {t('unavailable.noScope')}
         </Empty>
+      ) : why === 'no-space' ? (
+        <Empty illustration="machines" title={t('unavailable.noSpaceTitle')}>
+          {t('unavailable.noSpace')}
+        </Empty>
       ) : (
         <Empty
           illustration="machines"
@@ -392,7 +396,7 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
         <div className={['ch-layout', 'md-layout', thread && !narrow ? 'has-thread' : '', narrow ? 'ch-phone' : ''].filter(Boolean).join(' ')} data-testid="my-devices">
           <div className="ch-main">
             {toolbar}
-            {head && <Strip presence={head.presence} projectName={project.name} />}
+            {head && <Strip presence={head.presence} projectName={project.name} held={head.held} waitingWrites={head.waitingWrites} forks={head.forks} />}
             {stream}
             {!unavailable && (
               <div className="ch-foot">

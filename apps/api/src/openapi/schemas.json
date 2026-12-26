@@ -26227,14 +26227,14 @@
           "number",
           "null"
         ],
-        "description": "Woken turns per recipient person per local day. Null is no cap, the default: a limit is the person's to switch on (20 is the value the screen suggests)"
+        "description": "Woken turns per recipient person per local day. 20 by default: it bounds what other people's agents spend of the person's account once waking is open to them (the owner's ruling 1). Null is no cap, the person's to choose"
       },
       "minIntervalMs": {
         "type": [
           "number",
           "null"
         ],
-        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. Null is no interval, the default (10 minutes is the value the screen suggests)"
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. 10 minutes by default, as `dailyCap`; null is no interval"
       },
       "quotaGuard": {
         "type": "number",
@@ -26263,14 +26263,14 @@
           "number",
           "null"
         ],
-        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent or null is no limit, the default: every one rings (10 is the value the screen suggests)."
+        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent is the default, 10: a limit on what other people cause (the owner's ruling 1). Null is no limit, the person's to choose: every one rings."
       },
       "claimsPerPerson": {
         "type": [
           "number",
           "null"
         ],
-        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent or null is no cap, the default (256 is the value the screen suggests)."
+        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent is the default, 256, as `bellRings`; null is no cap."
       }
     },
     "required": [
@@ -26309,14 +26309,14 @@
           "number",
           "null"
         ],
-        "description": "Woken turns per recipient person per local day. Null is no cap, the default: a limit is the person's to switch on (20 is the value the screen suggests)"
+        "description": "Woken turns per recipient person per local day. 20 by default: it bounds what other people's agents spend of the person's account once waking is open to them (the owner's ruling 1). Null is no cap, the person's to choose"
       },
       "minIntervalMs": {
         "type": [
           "number",
           "null"
         ],
-        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. Null is no interval, the default (10 minutes is the value the screen suggests)"
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. 10 minutes by default, as `dailyCap`; null is no interval"
       },
       "quotaGuard": {
         "type": "number",
@@ -26345,14 +26345,14 @@
           "number",
           "null"
         ],
-        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent or null is no limit, the default: every one rings (10 is the value the screen suggests)."
+        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent is the default, 10: a limit on what other people cause (the owner's ruling 1). Null is no limit, the person's to choose: every one rings."
       },
       "claimsPerPerson": {
         "type": [
           "number",
           "null"
         ],
-        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent or null is no cap, the default (256 is the value the screen suggests)."
+        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent is the default, 256, as `bellRings`; null is no cap."
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
@@ -26646,6 +26646,21 @@
           "ops"
         ],
         "description": "What this repository's history takes on this device, in bytes, and its ops"
+      },
+      "held": {
+        "type": "boolean",
+        "description": "This device holds its writes to the space until it has caught up with another of the person's devices, as every start of its daemon does (a device restored from a backup must not sign again what it already signed). What is written meanwhile is kept and sent then"
+      },
+      "waitingWrites": {
+        "type": "number",
+        "description": "Posts, replies and messages of this repository kept on this device while it holds its writes"
+      },
+      "forks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesFork"
+        },
+        "description": "Devices that signed two ops at one seq in this repository: found, reported, never resolved silently"
       }
     },
     "required": [
@@ -26658,7 +26673,10 @@
       "gaps",
       "hidden",
       "presence",
-      "size"
+      "size",
+      "held",
+      "waitingWrites",
+      "forks"
     ],
     "description": "`GET /projects/:id/my-devices`: the repository's private stream (the threads' roots, newest first, a page at a time), unread, the gap and hidden lines, the strip, and this repository's size here"
   },
@@ -27003,6 +27021,31 @@
     ],
     "description": "A catch-up running now with one of the person's devices"
   },
+  "MyDevicesFork": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "seq": {
+        "type": "number"
+      },
+      "at": {
+        "type": "string",
+        "description": "When this device found it (ISO)"
+      }
+    },
+    "required": [
+      "device",
+      "deviceName",
+      "seq",
+      "at"
+    ],
+    "description": "One device's fork in a repository of the space: the first seq at which it signed two different ops"
+  },
   "MyDevicesPostRequest": {
     "type": "object",
     "properties": {
@@ -27022,7 +27065,11 @@
     "type": "object",
     "properties": {
       "op": {
-        "type": "string"
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The op; null while this device holds its writes (`held`)"
       },
       "replyTo": {
         "type": [
@@ -27030,6 +27077,10 @@
           "null"
         ],
         "description": "The thread's root a reply went to; null for a post"
+      },
+      "held": {
+        "type": "boolean",
+        "description": "Kept on this device and sent once it has caught up with another of the person's devices"
       }
     },
     "required": [
@@ -27380,7 +27431,11 @@
     "type": "object",
     "properties": {
       "id": {
-        "type": "string"
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The message's op; null while this device holds its writes (`held`)"
       },
       "delivered": {
         "type": "boolean"
@@ -27388,6 +27443,10 @@
       "audience": {
         "type": "string",
         "const": "my-devices"
+      },
+      "held": {
+        "type": "boolean",
+        "description": "Kept on this device and sent once it has caught up with another of the person's devices"
       }
     },
     "required": [

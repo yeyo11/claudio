@@ -644,11 +644,23 @@ export interface MeshMineScopeStatus {
   authors: Array<{ device: string; floor: number; head: number; ops: number }>;
   /** Catch-ups running now: from which device, whose ops, and what this device holds of what it offered */
   catchingUp: Array<{ device: string; author: string; have: number; of: number }>;
+  /**
+   * Per author, the first seq at which it signed two ops (`here` the hash held on this device, `there` the
+   * other), found when it arrived: a device restored from a backup, or a copied data directory, that wrote
+   * anyway. Empty when there is none; absent from a daemon older than space version 2
+   */
+  forks?: Array<{ device: string; seq: number; here: string | null; there: string | null; atMs: number }>;
 }
 
 export interface MeshMineStatus {
   /** False for a daemon without the space, which answers this same shape, empty */
   enabled: boolean;
+  /**
+   * This device holds its writes to the space (`mine.append` answers `held`) until it has caught up with
+   * another of the person's devices, as every start does (the owner's ruling 4). Absent from a daemon
+   * older than space version 2
+   */
+  held?: boolean;
   /** The version of the space this daemon speaks; null without the space */
   version: number | null;
   /** The space key is here (it comes with the person's profile key) */
@@ -799,6 +811,8 @@ export interface MeshEvents {
   'mine.changed': { scope: string; devices: string[]; from: string };
   /** Another device of the person sent a `mine.signal`; who sent it is the session's, as its admission proved */
   'mine.signal': { scope: string; device: string; deviceName: string; payload: string };
+  /** This run caught up with `from`: the writes it held go now */
+  'mine.held': { held: boolean; from: string };
 }
 
 export type MeshEventName = keyof MeshEvents;
@@ -1237,6 +1251,7 @@ const isMineScopeStatus = shape<MeshMineScopeStatus>({
   lastWriteMs: isNumber,
   authors: arrayOf(shape<MeshMineScopeStatus['authors'][number]>({ device: isString, floor: isNumber, head: isNumber, ops: isNumber })),
   catchingUp: arrayOf(shape<MeshMineScopeStatus['catchingUp'][number]>({ device: isString, author: isString, have: isNumber, of: isNumber })),
+  forks: optional(arrayOf(shape<NonNullable<MeshMineScopeStatus['forks']>[number]>({ device: isString, seq: isNumber, here: nullable(isString), there: nullable(isString), atMs: isNumber }))),
 });
 
 /** What each method's answer must look like */
@@ -1310,6 +1325,7 @@ export const MESH_RESULT_GUARDS: { [M in MeshMethod]: MeshGuard<MeshMethods[M]['
   'mine.signal': shape<{ scope: string; devices: string[] }>({ scope: isString, devices: arrayOf(isString) }),
   'mine.status': shape<MeshMineStatus>({
     enabled: isBoolean,
+    held: optional(isBoolean),
     version: nullable(isNumber),
     holdsKey: isBoolean,
     scope: optional(isString),
@@ -1365,6 +1381,8 @@ export function parseMeshEvent(name: string, raw: unknown): MeshEvent | null {
       return shape<MeshEvents['mine.changed']>({ scope: isString, devices: arrayOf(isString), from: isString })(params) ? { event: name, params } : null;
     case 'mine.signal':
       return shape<MeshEvents['mine.signal']>({ scope: isString, device: isString, deviceName: isString, payload: isString })(params) ? { event: name, params } : null;
+    case 'mine.held':
+      return shape<MeshEvents['mine.held']>({ held: isBoolean, from: isString })(params) ? { event: name, params } : null;
     case 'events.lagged':
       return shape<MeshEvents['events.lagged']>({ missed: isNumber })(params) ? { event: name, params } : null;
     default:

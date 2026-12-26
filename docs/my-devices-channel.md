@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - mesh
     - devices
@@ -28,8 +28,11 @@ in [claudio-mcp-server.md](claudio-mcp-server.md).
 
 ## The rule: no limit is on by default
 
-No usage limit is active by default. Every limit below is a setting the person switches on, filled with
-a suggested value when they do. A stored `null` means off. Only the bounds on one item or one frame stay,
+The space is the person's own agents talking to each other, so, by the owner's ruling 1, no usage limit
+is active by default here: the limits on what *other people* can cause (tracker calls, the bell, claims
+per member, wake budgets once waking is open to members) are on by default, and they live in the shared
+projects' settings ([mesh-coordination.md](mesh-coordination.md#decisions-taken-in-this-round)). Every
+limit below is a setting the person switches on, filled with a suggested value when they do. A stored `null` means off. Only the bounds on one item or one frame stay,
 because they protect against corrupt or hostile data and never count use.
 
 | What | Kind | Default | Suggested when switched on |
@@ -51,7 +54,10 @@ The retention and limits are in `my-devices.json` in the core's data directory, 
 /me/my-devices/settings`. The core hands the retention to the daemon with `mine.configure`, and applies it
 to its own rows. Before the person confirms switching retention on, `POST /me/my-devices/settings/preview`
 takes the same body and answers `{retention, wouldDrop}`: how many ops this device would delete now, every
-repository together, counted by the daemon's `mine.configure` dry run. Nothing is saved or deleted. A limit switched on answers `429 my-devices.too-many` to the chat that reaches it, and the
+repository together, counted by the daemon's `mine.configure` dry run. Nothing is saved or deleted. The
+Tú page's My devices card asks it before its confirmation dialog, which opens with that count ("1,234
+posts, replies and messages are deleted on this device now", or "Nothing is deleted…"); when the preview
+fails the dialog still says what goes, without a number. A limit switched on answers `429 my-devices.too-many` to the chat that reaches it, and the
 message names the setting. The hourly caps count the chat's ops in the space's own log over the last hour,
 so a restart does not reset them.
 
@@ -61,6 +67,13 @@ A scope is one repository, identified the way sharing identifies it: `shareKeyFo
 `origin`, then the only remote, normalised as host and path). Two clones of one repository on two devices,
 and two worktrees on one device, are the same scope. A project whose repository has no remote has no scope:
 its routes answer `404 my-devices.no-scope`, "Add a remote so your other devices find this repository".
+A daemon without the space (one older than the space) answers `mine.status` with `enabled: false` and
+names no scope: the routes then answer `503 my-devices.no-space` ("update Claudio on this device"), not
+"add a remote", and the `own_*` tools are not offered until a status says the daemon has the space (L2
+of the security review).
+
+A project's scope is trusted for a minute; then its share key is read again, so a project whose remote
+changed moves to the new repository's space within that (L3).
 
 The scope id is a keyed hash of the share key under the space key, which only the daemon holds. The core
 asks for it with `mine.status {shareKey}`, which answers it as `scope`. The daemon keeps no key it was
@@ -81,12 +94,16 @@ The core's guards (`MESH_RESULT_GUARDS` in `protocol.ts`), the daemon and the fa
 | `mine.append {scope, payload, chat?}` | appends one op of this device's; `payload` is one JSON object, never text; answers the op |
 | `mine.read {scope, after?, limit?}` | the ops above `after` (the last page's `cursor`), at most `limit` (500, brought into 1 to 2,048): `{scope, ops, cursor, floors, more, gaps, hidden, unreadable}` |
 | `mine.signal {scope, payload, to?}` | an ephemeral message to the person's other devices that announced the space: `{scope, devices}` |
-| `mine.status {scope? \| shareKey?}` | `{enabled, version, holdsKey, scope?, scopes: [{scope, bytes, ops, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp: [{device, author, have, of}]}], retention, peers, framesReceived}` |
+| `mine.status {scope? \| shareKey?}` | `{enabled, held, version, holdsKey, scope?, scopes: [{scope, bytes, ops, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp: [{device, author, have, of}], forks: [{device, seq, here, there, atMs}]}], retention, peers, framesReceived}` |
 | `mine.configure {retention, dryRun?}` | the retention in force here, each value `null` unless switched on: `{retention, dropped}`, or `{retention, wouldDrop}` with `dryRun` |
 | `mine.clear {scope}` | drops the scope's ops here, keeping each author's head: `{scope, dropped}` |
 
-Events: `mine.changed {scope, devices, from}` when new ops were stored, and `mine.signal {scope, device,
-deviceName, payload}` from another device. An op reaches the core as `{scope, device, seq, op, at: {atMs,
+Events: `mine.changed {scope, devices, from}` when new ops were stored, `mine.signal {scope, device,
+deviceName, payload}` from another device, and `mine.held {held: false, from}` when this run caught up
+with another device and its writes go. `mine.append` answers the errors `held` (this run has not caught up
+yet) and `forked` (this device's own chain forked in that scope). A `mine.read` page stops at about 4 MiB
+of ops as well as at `limit`, always past one, with `more`, so a page may bring fewer than the core asked
+for and the core goes on while `more` says so. The space speaks version 2 since the security review. An op reaches the core as `{scope, device, seq, op, at: {atMs,
 c}, chat, payload}`, verified and opened, with a revoked author left out. The core moves its cursor to the
 page's `cursor`, so it never asks again for what the daemon does not hold. `MeshPresence.mine` is the
 version of the space a device's daemon announced on the live session; null for one that is off or does
@@ -124,6 +141,24 @@ core change; a kind this version does not know is stored and skipped.
   it acks it with an `ack` op, once, and the wake service decides the turn under `ownDevices`. The
   sender's answer says `delivered` once the ack is read. A message without `device` goes to the device
   whose last signal listed the chat.
+- **Delivery is retried from the rows** (M3 of the security review). The ack is what says a message
+  reached the inbox, so every stored message to this device that it has not acked
+  (`MyDevicesStore.unacked`) is delivered again: after every read of the space, at start, when the daemon
+  lets writes go, and every minute. A scope that could not be read (the daemon or git did not answer) is
+  "try again", never "not this repository"; a core that stopped between keeping the row and the inbox
+  delivers it at the next pass. The inbox keeps each message once, so a second pass only acks.
+- **Held writes** (the owner's ruling 4). Every start of the daemon holds this device's writes to the
+  space until it has caught up with another of the person's devices, so a device restored from a backup,
+  or a copied data directory, never signs again a seq it already signed. The core keeps what is written
+  meanwhile in `my_devices_held`, in order, answers the post or message with `held: true` (and a null op
+  or id), and sends it all at `mine.held`, or at the next minute; an ack is not kept, the next delivery
+  pass writes it. A first device, or one with no other device in the list at start, is not held. The tab
+  says "This device holds what it writes here until it catches up…", with how many writes wait.
+- **Forks.** A fork that happens anyway is found by the daemon (a different hash at a held seq, a `prev`
+  that does not match, or a summary's head hash) and listed in `mine.status` per scope. The page carries
+  it as `forks: [{device, deviceName, seq, at}]` and the tab names the device, never silently. A device
+  whose own chain forked writes no more in that scope: `mine.append` answers `forked` and the core
+  `409 my-devices.forked`, telling the person to enrol it again as a new device.
 - **Notes** to the person reach *For you* (`notesForYou`, for 90 days, under a local project of their
   repository) and ring the bell as `mesh.message`.
 - **Presence.** Each device sends one `mine.signal` per repository with all its open chats there (title,
@@ -142,7 +177,15 @@ core change; a kind this version does not know is stored and skipped.
 `ownDevices` in `mesh-wake.json` is on by default: `{mode: 'wake', dailyCap: null, minIntervalMs: null,
 allowBypass: false}`. See [mesh-coordination.md](mesh-coordination.md#the-policy) for how `decideWake` takes
 it. With no budget, a wake loop between two of the person's agents is bounded by the chat being idle, the
-run slots and the quota guard; `mode: 'off'` stops it.
+run slots and the quota guard; `mode: 'off'` stops it. The quota guard does nothing while the account's
+use is unknown.
+
+Only interactive chats and workers whose task still runs are woken (the owner's ruling 2,
+`WAKE_ROLE_TABLE`, quoted in [mesh-coordination.md](mesh-coordination.md#the-policy)): to a finished
+task's chat, a flow stage, or a chat that reviews or judges, a message waits in the inbox. A turn another
+agent's message started never becomes a task's result. A chat that runs any shell command unasked
+(`bypassPermissions`, or `Bash` whole in its allow list) is woken only when the person allows it with
+`allowBypass` (the owner's ruling 3).
 
 On the Tú page's My devices card the two budgets apply only while waking is on. Switched off there,
 their rows are hidden but keep their room until the card is left (`wakeRows` in
@@ -159,8 +202,11 @@ delayed because of it.
 
 - **What counts.** `WakeLoopDetector` (`packages/core/src/coordination/wake-loop.ts`) watches, per pair of
   chats, the messages between them that wake one: on each device, what its chats send to another of the
-  person's chats (`own_send` with `toChat`) and what reaches its chats from one. It counts only while
-  waking is on: with `mode: 'off'` no message wakes a chat, so there is no loop.
+  person's chats (`own_send` with `toChat`, and `mesh_send` to the person's own chat through a shared
+  project, which wakes by the same policy) and what reaches its chats from another device. A message
+  between two chats of one device is counted once, when it is sent (M4 of the security review: counted
+  twice, it reset the run at every step and the notice never fired). It counts only while waking is on:
+  with `mode: 'off'` no message wakes a chat, so there is no loop.
 - **Repeatedly** is the same two chats alternating **8 times in a row within 10 minutes**
   (`LOOP_WAKES`, `LOOP_WINDOW_MS`). A legitimate exchange is a question and its answer (2 wakes),
   sometimes a follow-up and its answer (4); 8 is each agent answering the other four times with the
@@ -173,6 +219,12 @@ delayed because of it.
   so the person gets one notice; it is a `message` notification at `high` priority and `warn` tone,
   which opens the repository's My devices tab and carries the action (`NotificationDraft.action:
   'stop-own-waking'`, a button in the notification panel).
+
+**What the notice does not catch**, plainly: a ring of three or more chats (each pair alternates less
+than eight times); a chat that sends two messages in a row, which starts the count again; and a loop whose
+turns take longer than about 75 seconds each, so that eight wakes do not fit in ten minutes. Such loops
+are bounded only by what bounds any wake: the chat being idle, the run slots, the quota guard, and the
+person's own budgets if they switched them on.
 
 `mesh_send` to another chat of the person's own through a shared project stays allowed, and its answer
 says `audience: "project-members"` with a `notice` that every member's device keeps it in clear.
@@ -216,8 +268,39 @@ says `audience: "project-members"` with a `notice` that every member's device ke
   a queued message when it is back. The retention preview counts what it would delete and saves nothing.
   A second test runs every `mine.*` call, the events and `presence.list` against the real daemon and the
   fake, with the same checks, and fails when the two answer a different field or type.
+- `packages/core/test/my-devices-space.test.ts`, the security review's findings: two chats on one device
+  looping are told once (M4), and a `mesh_send` between own chats counts; a message whose scope lookup
+  failed once is delivered later from its row and acked (M3); a daemon without the space answers
+  `503 my-devices.no-space` and offers no tool (L2); a changed remote moves the project's scope (L3); a
+  post written while the daemon holds writes is kept, sent at `mine.held`, and the page says `held`; a
+  fork is on the page and a forked device's write is `409 my-devices.forked`.
+- `apps/api/test/my-devices-daemon.test.ts` also covers, with real daemons: 300 posts of 32 KiB written
+  while B was off, all read by B's core at its catch-up (H1); a message that wakes B's interactive chat
+  (delivered, `woke`); Ana with a second device on the same repository, whose scope is not Jose's and
+  between whose space and Jose's nothing crosses, in either direction, in any daemon or file. The
+  protocol probe expects version 2, `held` and `forks`; the comparison with the fake checks every element
+  of every array, and null against a type, strictly; it is skipped with the real test when there is no
+  daemon to build, and fails when the real half should have run and did not. It covers no full disk, no
+  restored backup and no revocation through the cores: the daemon's own tests (`crates/claudio-mesh`)
+  cover the first two.
+- `apps/web/test/my-devices-tab.test.tsx`: the tab says when this device holds its writes, and names a
+  device whose history forked, in both languages. `apps/web/test/my-devices-card.test.tsx`: the
+  retention's confirmation starts with the count the preview gave.
 - `apps/api/test/my-devices.test.ts`: `404 my-devices.no-scope`; a chat's token refused on the person's
   routes; the settings and wake routes default to off and wake, and round-trip.
+
+## Revoked devices
+
+Truthfully, for this release (the owner's ruling 5):
+
+- **A revoked device keeps the space key.** Every enrolled device that received the person's profile key
+  holds the space key, and revoking it cannot take that back: it can still open any sealed op it obtains
+  later, such as a backup of another device. Reads leave a revoked author's ops out wherever they came
+  from (an unaware device may still relay them), and `hidden` counts them.
+- **A revoked device of a project's owner still acts as owner on other members' devices.** The owner's
+  revocation is in the owner's own device list; other members' devices do not hold it, so they still
+  accept that device's ops as the owner's until revocations are replicated to them. The owner accepted
+  this for this release; replicated revocations are being built next.
 
 ## Known gaps
 

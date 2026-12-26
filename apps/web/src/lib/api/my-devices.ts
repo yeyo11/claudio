@@ -39,13 +39,14 @@ export const myDevicesKeys = {
 /** How many threads a page of the stream holds */
 export const MY_DEVICES_PAGE = 30;
 
-/** Why the space cannot open for this project: no remote to find it by, or no other device of the person's yet */
-export type MyDevicesUnavailable = 'no-scope' | 'alone';
+/** Why the space cannot open for this project: no remote to find it by, no other device of the person's yet, or a daemon without the space */
+export type MyDevicesUnavailable = 'no-scope' | 'alone' | 'no-space';
 
 export function myDevicesUnavailable(error: unknown): MyDevicesUnavailable | null {
   if (!(error instanceof ApiRequestError)) return null;
   if (error.code === 'my-devices.no-scope') return 'no-scope';
   if (error.code === 'my-devices.alone') return 'alone';
+  if (error.code === 'my-devices.no-space') return 'no-space';
   return null;
 }
 

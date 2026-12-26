@@ -1,5 +1,5 @@
-import type { MyDevicesChat, MyDevicesDevice, MyDevicesPresence } from '@claudio/shared';
-import { CircleAlert, Tag } from 'lucide-react';
+import type { MyDevicesChat, MyDevicesDevice, MyDevicesFork, MyDevicesPresence } from '@claudio/shared';
+import { CircleAlert, Hourglass, Tag } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Tooltip } from '@claudio/ui/components/controls';
@@ -80,7 +80,21 @@ function DeviceRow({ device }: { device: MyDevicesDevice }) {
   );
 }
 
-export function Strip({ presence, projectName }: { presence: MyDevicesPresence; projectName: string }) {
+export function Strip({
+  presence,
+  projectName,
+  held = false,
+  waitingWrites = 0,
+  forks = [],
+}: {
+  presence: MyDevicesPresence;
+  projectName: string;
+  /** This device holds its writes until it caught up with another of the person's (the owner's ruling 4) */
+  held?: boolean;
+  waitingWrites?: number;
+  /** Devices whose history forked in this repository: told, never silent */
+  forks?: MyDevicesFork[];
+}) {
   const { t } = useTranslation('myDevices');
   const devices = orderDevices(presence.devices);
   return (
@@ -111,6 +125,26 @@ export function Strip({ presence, projectName }: { presence: MyDevicesPresence; 
           {t('strip.catchingUp', { device: c.deviceName, have: formatNumber(c.have), of: formatNumber(c.of) })}
         </p>
       ))}
+      {held && (
+        <p className="md-state small tone-warn" role="status" data-testid="my-devices-held">
+          <Hourglass {...ICON_SM} aria-hidden />
+          <span>
+            {t('strip.held')}
+            {waitingWrites > 0 && ` ${t('strip.heldWaiting', { count: waitingWrites, n: formatNumber(waitingWrites) })}`}
+          </span>
+        </p>
+      )}
+      {forks.map((fork) => (
+        <p key={fork.device} className="md-state small tone-bad" role="alert" data-testid="my-devices-fork">
+          <CircleAlert {...ICON_SM} aria-hidden />
+          <span>{t(fork.device === forkSelf(presence) ? 'strip.forkSelf' : 'strip.fork', { device: fork.deviceName || t('strip.unknownDevice') })}</span>
+        </p>
+      ))}
     </section>
   );
+}
+
+/** This device's id in the strip, to word a fork of its own history as one */
+function forkSelf(presence: MyDevicesPresence): string | null {
+  return presence.devices.find((d) => d.self)?.device ?? null;
 }

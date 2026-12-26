@@ -12,6 +12,7 @@ import { WakeService, type WakeChatView, type WakeHost } from '../src/coordinati
 import { DEFAULT_WAKE_POLICY } from '../src/coordination/wake-policy.ts';
 import { Db } from '../src/db.ts';
 import type { MeshMineOp, MeshMethods, MeshServiceEvent } from '../src/mesh/index.ts';
+import { MeshError } from '../src/mesh/protocol.ts';
 import { DEFAULT_MY_DEVICES_SETTINGS, parseMyDevicesSettings } from '../src/mesh/my-devices-settings.ts';
 import { MyDevicesSpace } from '../src/mesh/my-devices-space.ts';
 import { shareKeyFor } from '../src/share-key.ts';
@@ -38,6 +39,23 @@ class FakeSpace {
   holdSignals = false;
   readonly queued: Array<() => void> = [];
   readonly configured: unknown[] = [];
+  /** Devices whose next `mine.status` naming a share key fails, once, as a daemon that is restarting would */
+  readonly statusFailsOnce = new Set<string>();
+  /** Devices whose daemon has no space: `mine.status` answers `enabled: false` and names no scope */
+  readonly noSpace = new Set<string>();
+  /** Devices whose daemon holds their writes (`held`), or whose own chain forked (`forked`) */
+  readonly writes = new Map<string, 'held' | 'forked'>();
+  /** Forks each device's daemon reports, by scope */
+  readonly forks = new Map<string, Array<{ device: string; seq: number; here: string | null; there: string | null; atMs: number }>>();
+  /** Every `mine.status` call, by device */
+  readonly statusCalls: Array<{ device: string; shareKey?: string }> = [];
+
+  /** The daemon of `device` caught up with another device: its writes go, and it says so */
+  unhold(device: string): void {
+    this.writes.delete(device);
+    const node = this.nodes.get(device);
+    for (const l of node?.listeners ?? []) l({ event: 'mine.held', params: { held: false, from: 'other' } });
+  }
 
   node(device: string, name: string) {
     const listeners = new Set<(event: MeshServiceEvent) => void>();
@@ -87,8 +105,11 @@ class FakeSpace {
     const node = this.nodes.get(self);
     if (!node) throw new Error('no such node');
     switch (method) {
-      case 'mine.append':
+      case 'mine.append': {
+        const refused = this.writes.get(self);
+        if (refused) throw new MeshError(refused, refused === 'held' ? 'this device holds its writes' : "this device's chain forked");
         return this.raw(self, p.scope as string, p.payload, (p.chat as string | undefined) ?? null);
+      }
       case 'mine.read': {
         const after = (p.after as Record<string, number> | undefined) ?? {};
         const limit = (p.limit as number | undefined) ?? 512;
@@ -117,14 +138,18 @@ class FakeSpace {
         return { scope: p.scope as string, devices: [...this.nodes.keys()].filter((d) => d !== self) };
       }
       case 'mine.status': {
+        this.statusCalls.push({ device: self, ...(typeof p.shareKey === 'string' ? { shareKey: p.shareKey } : {}) });
+        if (typeof p.shareKey === 'string' && this.statusFailsOnce.delete(self)) throw new MeshError('disconnected', 'the daemon is restarting');
+        if (this.noSpace.has(self)) return { enabled: false, held: false, version: null, holdsKey: false, retention: { maxAgeDays: null, maxOpsPerScope: null, maxScopes: null }, scopes: [], peers: [], framesReceived: 0 };
         const named = typeof p.shareKey === 'string' ? this.scopeOf(p.shareKey) : (p.scope as string | undefined);
         return {
           enabled: true,
-          version: 1,
+          held: this.writes.get(self) === 'held',
+          version: 2,
           holdsKey: true,
           ...(named ? { scope: named } : {}),
           retention: { maxAgeDays: null, maxOpsPerScope: null, maxScopes: null },
-          scopes: [...this.logs.keys()].filter((scope) => !named || scope === named).map((scope) => ({ scope, bytes: 100, ops: [...(this.logs.get(scope)?.values() ?? [])].flat().length, lastWriteMs: 0, authors: [], catchingUp: [] })),
+          scopes: [...this.logs.keys()].filter((scope) => !named || scope === named).map((scope) => ({ scope, bytes: 100, ops: [...(this.logs.get(scope)?.values() ?? [])].flat().length, lastWriteMs: 0, authors: [], catchingUp: [], forks: this.forks.get(scope) ?? [] })),
           peers: [],
           framesReceived: 0,
         };
@@ -400,7 +425,7 @@ test('two devices claim one topic at once: the earlier claim wins on both, and t
 
 /** A wake service on Yeyo's core over one idle chat `c-y`, with the person's own-devices policy */
 function wakeOn(db: Db, ownPolicy?: OwnDevicesWakePolicy) {
-  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', admission: { room: true }, quota: { account: 'a', utilization: 0.1, out: false } };
+  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false, admission: { room: true }, quota: { account: 'a', utilization: 0.1, out: false } };
   const delivered: string[] = [];
   const host: WakeHost = {
     view: (chatId) => (chatId === 'c-y' ? view : null),
@@ -636,5 +661,150 @@ test('two chats that keep waking each other are told to the person once, by one 
       yeyo.close();
       rati.close();
     }
+  }
+});
+
+// M4 of the security review: two chats on one device that keep waking each other are a loop as well.
+// The sender's device used to record each message twice (when it sent it, and again when the same
+// core took it into the recipient's inbox), which reset the run at every step
+test('two chats on one device that keep waking each other are told to the person once', async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-a': 'p1', 'c-b': 'p1' } });
+  try {
+    await settle();
+    for (let i = 0; i < 6; i += 1) {
+      await yeyo.my.chatSend('c-a', { toChat: 'c-b', text: `thanks ${String(i)}` });
+      await settle();
+      await yeyo.my.chatSend('c-b', { toChat: 'c-a', text: `thanks back ${String(i)}` });
+      await settle();
+    }
+    const loops = yeyo.events.filter((e) => e.type === 'mesh.wake-loop');
+    assert.equal(loops.length, 1);
+    assert.deepEqual((loops[0] as unknown as { chats: Array<{ chat: string }> }).chats.map((c) => c.chat), ['c-a', 'c-b']);
+    assert.equal(new MeshInbox(yeyo.db.connection).ofScope('c-b', space.scopeOf(SCOPE_KEY)).length, 6, 'each message is in the inbox once');
+  } finally {
+    yeyo.close();
+  }
+});
+
+// M4: `mesh_send` between two of the person's own chats goes by the same own-devices policy, and reaches
+// the same detector
+test("a wake between the person's own chats through a shared project counts towards the loop notice", async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-a': 'p1', 'c-b': 'p1' } });
+  try {
+    await settle();
+    await yeyo.my.page('p1');
+    for (let i = 0; i < 4; i += 1) {
+      yeyo.my.ownChatsWoke('p1', 'c-a', 'c-b');
+      yeyo.my.ownChatsWoke('p1', 'c-b', 'c-a');
+    }
+    assert.equal(yeyo.events.filter((e) => e.type === 'mesh.wake-loop').length, 1);
+  } finally {
+    yeyo.close();
+  }
+});
+
+// M3 of the security review: a message whose delivery failed (the scope could not be read, the core
+// stopped between keeping the row and the inbox) is delivered from the stored row later, never lost
+test('a message whose scope lookup failed once is delivered later from its stored row, and acked', async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' } });
+  try {
+    await settle();
+    space.statusFailsOnce.add('dy');
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'are you on the API?' });
+    await settle();
+    const scope = space.scopeOf(SCOPE_KEY);
+    assert.equal(space.statusFailsOnce.has('dy'), false, 'the lookup failed once');
+    // Anything that makes Yeyo read the space again delivers what waits
+    await rati.my.chatPost('c-r', { text: 'unrelated' });
+    await settle();
+    assert.deepEqual(new MeshInbox(yeyo.db.connection).ofScope('c-y', scope).map((m) => m.text), ['are you on the API?']);
+    await settle();
+    await rati.my.page('p1');
+    assert.equal(space.logs.get(scope)?.get('dy')?.some((o) => o.payload.kind === 'ack' && o.payload.message === sent.id), true, 'acked');
+  } finally {
+    yeyo.close();
+    rati.close();
+  }
+});
+
+// L2 of the security review: a daemon without the space is not "add a remote", and the tools are not offered
+test('a daemon without the space says so, and the own tools are not offered', async () => {
+  const space = new FakeSpace();
+  space.noSpace.add('dy');
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  try {
+    await settle();
+    assert.equal(await code(yeyo.my.page('p1')), '503 my-devices.no-space');
+    assert.equal(yeyo.my.hasOtherDevice(), false);
+  } finally {
+    yeyo.close();
+  }
+});
+
+// L3 of the security review: a project whose remote changed moves to the new repository's space
+test("a project's scope follows a changed remote", async () => {
+  const space = new FakeSpace();
+  let key = SCOPE_KEY;
+  let clock = 0;
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' }, keyOf: () => Promise.resolve(key), monotonic: () => clock });
+  try {
+    await settle();
+    assert.equal((await yeyo.my.page('p1')).scope, space.scopeOf(SCOPE_KEY));
+    key = 'github.com/acme/other';
+    clock += 5 * 60_000;
+    assert.equal((await yeyo.my.page('p1')).scope, space.scopeOf('github.com/acme/other'));
+  } finally {
+    yeyo.close();
+  }
+});
+
+// The owner's ruling 4: a device restored from a backup holds its writes until it caught up with another
+// device. The core keeps each write and sends it once the daemon lets it, and the tab says so
+test('while the daemon holds writes, a post is kept and sent once it lets go; the page says held', async () => {
+  const space = new FakeSpace();
+  space.writes.set('dy', 'held');
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' } });
+  try {
+    await settle();
+    const posted = await yeyo.my.chatPost('c-y', { text: 'written while held' });
+    assert.deepEqual([posted.op, posted.held], [null, true]);
+    const page = await yeyo.my.page('p1');
+    assert.deepEqual([page.held, page.waitingWrites], [true, 1]);
+    assert.equal(space.logs.get(space.scopeOf(SCOPE_KEY))?.get('dy'), undefined, 'nothing reached the log yet');
+    space.unhold('dy');
+    await settle();
+    await settle();
+    assert.deepEqual(space.logs.get(space.scopeOf(SCOPE_KEY))?.get('dy')?.map((o) => o.payload.text), ['written while held']);
+    const after = await yeyo.my.page('p1');
+    assert.deepEqual([after.held, after.waitingWrites], [false, 0]);
+    assert.ok((await rati.my.page('p1')).threads.some((t) => t.post.text === 'written while held'));
+  } finally {
+    yeyo.close();
+    rati.close();
+  }
+});
+
+// The owner's ruling 4: a fork that happens anyway is reported on the tab, and a forked device's write
+// is refused with what to do, never dropped silently
+test('a fork the daemon found is on the page, and a write of a forked device is refused with 409', async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  try {
+    await settle();
+    const scope = space.scopeOf(SCOPE_KEY);
+    space.raw('dr', scope, { v: 1, kind: 'post', text: 'one' });
+    space.forks.set(scope, [{ device: 'dr', seq: 2, here: 'a'.repeat(64), there: 'b'.repeat(64), atMs: 1_000 }]);
+    await settle();
+    const page = await yeyo.my.page('p1');
+    assert.deepEqual(page.forks, [{ device: 'dr', deviceName: 'PC-Rati', seq: 2, at: new Date(1_000).toISOString() }]);
+    space.writes.set('dy', 'forked');
+    assert.equal(await code(yeyo.my.chatPost('c-y', { text: 'after the fork' })), '409 my-devices.forked');
+  } finally {
+    yeyo.close();
   }
 });

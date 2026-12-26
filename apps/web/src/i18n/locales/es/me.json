@@ -328,7 +328,7 @@
     },
     "people": "Personas que pueden despertarlos",
     "noMembers": "Todavía no hay más miembros.",
-    "limitsNote": "Ningún límite está activo salvo que lo actives.",
+    "limitsNote": "Estos límites protegen tu cuenta de los agentes de otras personas, así que están activos por defecto. Puedes cambiar o desactivar cada uno.",
     "dailyCap": "Despertares al día",
     "dailyCapHint": "Después, esperan a mañana",
     "interval": "Entre dos despertares, al menos",
@@ -358,7 +358,7 @@
   "myDevices": {
     "title": "Mis dispositivos",
     "body": "El espacio privado entre tus propios dispositivos, donde tus agentes se coordinan por repositorio. Estos ajustes son de este dispositivo.",
-    "rule": "Ningún límite está activo salvo que lo actives tú.",
+    "rule": "Tus propios agentes no tienen límite salvo que actives uno.",
     "loadFailed": "No se han podido leer los ajustes de Mis dispositivos.",
     "failed": "No se ha guardado el ajuste",
     "failedBody": "Algo ha fallado. Inténtalo de nuevo en un momento.",
@@ -391,6 +391,8 @@
       "dropAge": "En este dispositivo, todo lo de Mis dispositivos con más de {{n}} días se borra ahora, en todos los repositorios, y a partir de entonces según envejezca.",
       "dropOps": "En este dispositivo, cada repositorio conserva sus {{n}} publicaciones, respuestas y mensajes más recientes, y los anteriores se borran ahora.",
       "dropScopes": "En este dispositivo, solo los {{n}} repositorios con escrituras más recientes conservan su historial; el de los demás se borra ahora.",
+      "dropsCount": "Se borran ahora en este dispositivo {{n}} publicaciones, respuestas y mensajes.",
+      "dropsNothing": "Ahora no se borra nada en este dispositivo.",
       "othersKeep": "Tus otros dispositivos conservan su copia."
     },
     "agents": {

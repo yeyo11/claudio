@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - mesh
     - agents
@@ -126,23 +126,51 @@ no process). The checks, in order:
 4. the mode is `off` (the default) → queue, the message stays for `mesh_inbox`; `listed` and the
    sender not listed → reject. A message from another of the recipient person's own chats, on any of
    their devices, goes by the person's `ownDevices` policy instead (below), whichever path it came by;
-5. the chat is in `bypassPermissions` and the person did not allow it → queue;
-6. the chat is busy, starting or leaving → queue: **never written to a busy process**, which would
+5. the chat's role is not one a message may wake (`WAKE_ROLE_TABLE`, below) → queue with reason
+   `role`: it waits in the inbox for its agent to read, and never starts a turn;
+6. the chat runs any shell command unasked, by `bypassPermissions` or by `Bash` whole in its allow list
+   (`anyCommand`, the same `free` shell as `shellOf`), and the person did not allow it with `allowBypass`
+   → queue. The owner's ruling 3 on M5 of the security review: the envelope frames another agent's text,
+   but framing is advice to the model, not a barrier, so such a chat is treated exactly as
+   `bypassPermissions`;
+7. the chat is busy, starting or leaving → queue: **never written to a busy process**, which would
    absorb it at its next tool result and share the person's result;
-7. a message waits ahead of it → queue;
-8. the person set a daily cap per recipient person and it is reached (counted from local midnight;
-   none by default, 20 suggested) → queue;
-9. the person set a minimum interval and the chat was woken less than that ago (none by default; 10
-   min suggested, one idle timeout, since a wake keeps a slot that long) → queue with `retryInMs`;
-10. a respawn finds no run slot → queue;
-11. the account the turn would run on is out or at the quota guard (0.85 by default) → queue.
+8. a message waits ahead of it → queue;
+9. the daily cap per recipient person is reached (counted from local midnight; 20 by default, null is
+   the person's no limit) → queue;
+10. the chat was woken less than the minimum interval ago (10 minutes by default, one idle timeout,
+    since a wake keeps a slot that long; null is none) → queue with `retryInMs`;
+11. a respawn finds no run slot → queue;
+12. the account the turn would run on is out or at the quota guard (0.85 by default) → queue.
 
-**Policies saved before the rule.** Until 2026-12-25 every per-project policy was saved with a daily cap
-of 20 and an interval of 10 minutes, whether or not the person chose them. A policy in `mesh-wake.json`
-whose `dailyCap` is exactly 20 **and** whose `minIntervalMs` is exactly 600,000 reads as both budgets
-off (`withoutOldFactoryBudgets` in `mesh-coordination.ts`); the file is rewritten that way at the next
-save. A policy with any other value in either field was changed by hand and is read as stored. The
-rest of the policy (mode, people, quota guard, `allowBypass`) is never touched.
+**Which chats a message may wake.** The owner's ruling 2 on H4 of the security review. One table in the
+code, `WAKE_ROLE_TABLE` (`wake-policy.ts`), with a test that holds it; this is it:
+
+| Role (`WakeRole`) | What it is | A message |
+| --- | --- | --- |
+| `interactive` | a chat a person opened | wakes it |
+| `worker` | a graph worker whose task still runs | wakes it |
+| `worker-finished` | a graph worker whose task ended | waits in the inbox |
+| `worker-tools-off` | a worker whose coordination the person switched off (`meshTools: false` on the task, the graph or the project) | waits in the inbox |
+| `flow-refine`, `flow-work`, `flow-verify` | a stage of the flow | waits in the inbox |
+| `review` | the review gate's chats | waits in the inbox |
+| `after-workers` | the integrator, the fixers, the synthesis | waits in the inbox |
+| `workflow` | the workflow engine's lead and its subagents | waits in the inbox |
+| `other` | any other run Claudio starts by itself (the planner, a schedule, housekeeping) | waits in the inbox |
+
+`ChatManager.wakeView` gives each chat its role (`Orchestrator.wakeRoleFor` for a graph's chat, the
+recorded `meshRun` for a flow stage). A turn a message started in a finished worker would have been taken
+for the task's work, a stage's turn is the stage's result, and other agents' words have no place in a
+verdict. And whatever starts such a turn anyway (a person sending the message on by hand), a turn that
+another agent's message opened is never a task's result: its `RunResult` carries `startedBy: 'agent'`,
+and `Orchestrator.follow` leaves the task's result, status, cost, commit and the graph's integration as
+they were.
+
+**Policy files.** `mesh-wake.json` is written with `v: 2` since the security review's H3; 0.26.1 and the
+first builds of the private space wrote `v: 1`. Neither is rewritten on read: every budget a file holds
+is the person's, 0.26.1's 20 a day and 10 minutes included, which are the defaults again under the
+owner's ruling 1. A limit absent from a stored policy (`bellRings`, `claimsPerPerson`) reads as its
+default; null is the person's choice of none, kept across restarts.
 
 **Between the person's own devices** ([my-devices-channel.md](my-devices-channel.md)) the policy is
 `ownDevices` in `mesh-wake.json`, beside the per-project policies, and read by `GET`/`PUT
@@ -151,9 +179,12 @@ with both budgets `null`. A device with no `ownDevices` entry reads `{mode: 'wak
 minIntervalMs: null, allowBypass: false}` (`DEFAULT_OWN_DEVICES_WAKE_POLICY`). For such a message
 `decideWake` skips the membership and listed checks, reads `off` and the two budgets from `ownDevices`,
 counts the daily cap over the wakes by the person's own chats only (`MeshInbox.wokenFromOwnSince`), and
-keeps every check that never counts use: a busy chat, a message ahead, `bypassPermissions` without
-`allowBypass`, a free run slot, and the account's quota guard at 0.85. The project's own budgets are for
-other people and never apply to it.
+keeps every check that never counts use: the chat's role, a busy chat, a message ahead,
+`bypassPermissions` or a free shell without `allowBypass`, a free run slot, and the account's quota
+guard at 0.85. The project's own budgets are for other people and never apply to it. A `mesh_send`
+between two of the person's own chats goes by this policy too, so it reaches the same loop notice
+([my-devices-channel.md](my-devices-channel.md#a-wake-loop)): counted on the device that sent it and on
+the person's device that received it.
 
 `ChatManager.wakeView(id)` gives the policy its view of the chat without changing anything:
 
@@ -237,9 +268,10 @@ chat's model and the CLI retried on another, possibly for the session): the chat
   the project by its last read membership (a viewer, or someone removed) is dropped, and each read of
   the projection drops the claims of such a person. The keeper already ignores a claim whose signer
   is not its holder, and its table remembers at most 4,096 lapsed holders. The live claims one member
-  holds in a project are not capped by default; the person can switch a cap on (`claimsPerPerson` in the
-  project's coordination policy, 256 suggested, 128 working chats), past which more of that member's
-  claims in the project are ignored on this device.
+  holds in a project are capped at 256 by default (`claimsPerPerson` in the project's coordination
+  policy, 128 working chats; the owner's ruling 1, since it bounds what another person causes here),
+  past which more of that member's claims in the project are ignored on this device; the person may
+  change it or switch it off.
 - **Messages are the log's.** The log is their outbox: signed, carried live or through the git refs
   until the recipient's device has it, and an op whose author was no member never reaches the
   projection. `send` resolves once the daemon appended the op, and the outbox row is acked then; a
@@ -621,8 +653,12 @@ whose shell already runs any command unasked ([Workers and flow runs](#workers-a
   run's process through the real core and the fake CLI: by shell, by stage, the project's no, a
   viewer, a second process after unsharing), `placement-devices.test.ts` (the no travels with a
   placed task; every task field carried or kept), `mesh-coordination.test.ts` (`sendsPerHour`
-  and `postsPerHour`, off by default: 500 posts in an hour go), `mesh-wake-policy.test.ts` (no daily
-  cap and no interval by default: 1,000 wakes in a day go, the quota guard still holds), `project-settings.test.ts` (`flow.meshTools`, `orchestrations.meshTools`),
+  and `postsPerHour`, off by default: 500 posts in an hour go; the limits against other people on by
+  default, and the person's null kept across a reopen in a `v: 2` file), `mesh-wake-policy.test.ts`
+  (20 a day and 10 minutes by default; with both null 1,000 wakes in a day go, the quota guard still
+  holds; the table of wakeable roles; a free shell treated as `bypassPermissions`),
+  `orchestrator.test.ts` (another agent's message to a finished worker changes neither the task nor
+  the integration), `project-settings.test.ts` (`flow.meshTools`, `orchestrations.meshTools`),
   `apps/api/test/orchestration-mesh-tools.test.ts` (a chat's token sends `false` only, and never
   drops one) and `apps/web/test/mesh-tools-switch.test.tsx` (the switches and the form's condition).
 
@@ -644,13 +680,25 @@ whose shell already runs any command unasked ([Workers and flow runs](#workers-a
   shell, so `mesh_send` and `mesh_post` are allowed ahead of time only where the shell already runs
   any command unasked, a stage that judges gets nothing, and the prompt is read from the same answer
   as the toolset.
-- **No cap on `mesh_send` or `mesh_post`, and no wake budget, by default.** The owner's rule: no usage
-  limit is on unless the person switches it on. `sendsPerHour`, `postsPerHour`, `dailyCap` and
-  `minIntervalMs` are those switches, each null until the person sets a number; a message's or a
-  post's 32 KiB bound protects from corrupt data and stays, and so does the quota guard, which
-  protects the account the person pays for from Claude's own limits.
+- **Limits by whom they protect from** (the owner's ruling 1 on M6 of the security review). A limit
+  on what **other people** can cause is on by default, with the value it always had; a limit on the
+  person's **own agents** is off until the person switches it on. The cards say which is which.
+
+  | Limit | Protects from | Default |
+  | --- | --- | --- |
+  | Tracker calls other members make on the owner's accounts (`trackers.json` `meshCalls`) | other people | on: 60 per member, 6 per item, an hour |
+  | Wake budgets of a shared project (`dailyCap`, `minIntervalMs`) | other people, once waking is open to them | on: 20 a day, 10 minutes |
+  | The bell per member (`bellRings`) | other people | on: 10 in ten minutes |
+  | Live claims per member (`claimsPerPerson`) | other people | on: 256 |
+  | `mesh_send` per hour (`sendsPerHour`), `mesh_post` per hour (`postsPerHour`) | the person's own chats | off |
+  | Own-devices wake budgets, the space's retention and its caps per chat | the person's own agents | off |
+
+  A message's or a post's 32 KiB bound protects from corrupt data and stays, and so does the quota
+  guard, which protects the account the person pays for from Claude's own limits.
 - **The person's no is never dropped by omission** (M3): a chat's token that replaces a graph's tasks
-  or a schedule's target must keep a `false` it found, and the project's `orchestrations.meshTools`
+  or a schedule's target must keep a `false` it found, and while the old graph held a task's no, a task
+  under an id the old graph did not have on must send `false` too, so renaming the task drops nothing
+  (M8 of the security review), and the project's `orchestrations.meshTools`
   says no once for every graph.
 
 ## Known gaps

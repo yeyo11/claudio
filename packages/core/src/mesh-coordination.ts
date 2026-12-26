@@ -147,8 +147,16 @@ const CHAT_REPLIES = 20;
 const OP = /^[0-9a-f]{64}$/;
 const FILTERS: readonly SharedProjectChannelFilter[] = ['all', 'people', 'agents'];
 
+/**
+ * The version `mesh-wake.json` is written with. 1: what 0.26.1 and the first builds of the private space
+ * wrote; 2: since the security review's H3, so a later migration can tell the files apart. Neither is
+ * rewritten on read: a budget a file holds is the person's (the owner's ruling 1 keeps 0.26.1's 20 a
+ * day and 10 minutes, which are the defaults again), and a limit absent from it reads as its default.
+ */
+const WAKE_FILE_VERSION = 2;
+
 interface WakeFile {
-  v: 1;
+  v: typeof WAKE_FILE_VERSION;
   projects: Record<string, MeshWakePolicy>;
   /** Messages between the person's own chats on their own devices (docs/my-devices-channel.md); its default when absent */
   ownDevices?: OwnDevicesWakePolicy;
@@ -190,6 +198,12 @@ export interface MeshCoordinationOptions {
   chats: CoordinationChats;
   /** Every event: chats and orchestration nodes starting on items */
   observe(listener: (event: ClaudioEvent) => void): () => void;
+  /**
+   * A message between two of the person's own chats went through a shared project (`mesh_send`), sent
+   * from this device or received from another of the person's: it wakes by the own-devices policy, so it
+   * counts towards the loop notice the private space keeps (M4 of the security review)
+   */
+  ownChatsWoke?(projectId: string, from: string, to: string): void;
   /** Where a change to a shared project's live claims or presence is told (`mesh.project`, `live`) */
   emit?(event: ClaudioEventInput): void;
   log?(message: string): void;
@@ -266,10 +280,8 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
         break;
       case 'bellRings':
       case 'claimsPerPerson': {
-        // Null switches the limit off, which is where it starts
-        const cap = budget(value, key, MAX_PER_HOUR);
-        if (cap === null || cap === 0) delete next[key];
-        else next[key] = cap;
+        // Null switches the limit off and is kept as the person's: absent, the default (on) stands
+        next[key] = budget(value, key, MAX_PER_HOUR) || null;
         break;
       }
       case 'sendsPerHour':
@@ -854,6 +866,7 @@ export class MeshCoordination {
     const toChat = text(b.toChat, 'toChat', 256);
     // To another chat of this person's own: allowed (the owner's Q6), never rerouted, and the answer says what it meant
     const sent = await running.wake.send({ project: meshProject, to: { person: to, chat: toChat }, from: { chat: chatId, agent }, text: message });
+    if (to === running.self.person) this.opts.ownChatsWoke?.(projectId, chatId, toChat);
     return { ...sent, audience: 'project-members', ...(to === running.self.person ? { notice: OWN_CHAT_THROUGH_PROJECT } : {}) };
   }
 
@@ -880,9 +893,9 @@ export class MeshCoordination {
     }
   }
 
-  /** The bell's limit per member the person switched on for a project, or null: every ring rings */
+  /** The bell's limit per member for a project: on by default (ruling 1), null when the person switched it off */
   private bellRingsOf(projectId: string): number | null {
-    return this.policies[projectId]?.bellRings ?? null;
+    return (this.policies[projectId] ?? DEFAULT_WAKE_POLICY).bellRings ?? null;
   }
 
   wakePolicy(projectId: string): MeshWakePolicy {
@@ -913,7 +926,7 @@ export class MeshCoordination {
   }
 
   private async writeWake(): Promise<void> {
-    const file: WakeFile = { v: 1, projects: this.policies, ownDevices: this.ownDevices };
+    const file: WakeFile = { v: WAKE_FILE_VERSION, projects: this.policies, ownDevices: this.ownDevices };
     await writeAtomic(join(this.opts.dataDir, MESH_WAKE_FILE), `${JSON.stringify(file, null, 2)}\n`);
   }
 
@@ -1252,7 +1265,8 @@ export class MeshCoordination {
       clock,
       capOf: (project) => {
         const local = this.opts.shared.localProjectOf(project);
-        return (local ? this.policies[local]?.claimsPerPerson : null) ?? null;
+        // On by default (ruling 1): another member's claims are what it bounds
+        return ((local ? this.policies[local] : undefined) ?? DEFAULT_WAKE_POLICY).claimsPerPerson ?? null;
       },
       notice: (chatId: string, noticeText: string, data: ClaimLostNotice) => this.opts.chats.notice(chatId, noticeText, { ...data }),
     });
@@ -1271,6 +1285,12 @@ export class MeshCoordination {
       member: (project, who) => this.opts.shared.isMember(project, who),
       revoked: (device) => this.revokedDevices.has(device),
       changed: (chatId) => this.opts.emit?.({ type: 'mesh.inbox', title: 'Messages from other agents changed', chatId }),
+      received: (message, signer) => {
+        // From another device of the person's: one counted when it was sent there, and here once it arrives
+        if (signer.person !== self.person || signer.device === self.device) return;
+        const local = this.opts.shared.localProjectOf(message.project);
+        if (local) this.opts.ownChatsWoke?.(local, message.from.chat, message.to.chat);
+      },
     });
     transport.onChats((signer, message) => {
       if (this.directory.apply(signer, message)) this.liveChanged([message.project]);
@@ -1461,7 +1481,7 @@ export class MeshCoordination {
       const out: Record<string, MeshWakePolicy> = {};
       for (const [projectId, policy] of Object.entries(isRecord(raw.projects) ? raw.projects : {})) {
         try {
-          out[projectId] = withoutOldFactoryBudgets(parseWakePolicy(policy, DEFAULT_WAKE_POLICY));
+          out[projectId] = parseWakePolicy(policy, DEFAULT_WAKE_POLICY);
         } catch {
           // A policy a `PUT` would refuse is dropped: the default, off, stands in for it
         }
@@ -1477,18 +1497,6 @@ export class MeshCoordination {
       return { projects: {}, ownDevices: ownDefault };
     }
   }
-}
-
-/**
- * The budgets every policy was saved with before the owner's rule (no usage limit on by default): a
- * stored policy whose daily cap and interval are exactly those values never had them chosen, so both
- * read as off. A policy whose values differ was changed by hand and is kept as it is.
- */
-export const OLD_FACTORY_WAKE_BUDGETS = { dailyCap: 20, minIntervalMs: 10 * 60_000 } as const;
-
-export function withoutOldFactoryBudgets(policy: MeshWakePolicy): MeshWakePolicy {
-  if (policy.dailyCap !== OLD_FACTORY_WAKE_BUDGETS.dailyCap || policy.minIntervalMs !== OLD_FACTORY_WAKE_BUDGETS.minIntervalMs) return policy;
-  return { ...policy, dailyCap: null, minIntervalMs: null };
 }
 
 /** What an event says of the bell: nothing while each ring is its own */
