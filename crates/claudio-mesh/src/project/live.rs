@@ -91,8 +91,9 @@ pub enum Frame {
 
 /// The largest signal payload: a claim message is a few hundred bytes
 pub const MAX_SIGNAL: usize = 16 * 1024;
-/// The signals one session may burst: a person's renewals all go at once, one per claim, and the
-/// core keeps at most 256 claims per person
+/// The signals one session may burst: a person's renewals all go at once, one per claim. The
+/// core's limit of 256 claims per person is on by default but the person may switch it off, so this
+/// bucket, not that limit, is what bounds a member's signals here
 pub const SIGNAL_BURST: f64 = 256.0;
 /// The signals one session may send per second past its burst: a renewal a minute per claim is far
 /// below it, and a member flooding signals costs this device and its core no more than this

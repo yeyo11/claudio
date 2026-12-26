@@ -91,11 +91,13 @@ pub enum Ctl {
         #[serde(default, deserialize_with = "trailing")]
         mine: Option<u8>,
     },
-    /// The space held, per scope and author: `(device, floor, head)`. Sent once the peer announced
-    /// the space, at most [`mine::SUMMARY_SCOPES`] scopes a frame; the peer asks for what lies
-    /// above its own head with [`Ctl::MineWant`].
+    /// The space held, per scope and author: `(device, floor, head, head hash)`. Sent once the peer
+    /// announced the space, at most [`mine::SUMMARY_SCOPES`] scopes a frame, the last one marked
+    /// `last` (a single empty one when nothing is held); the peer asks for what lies above its own
+    /// head with [`Ctl::MineWant`], and for the op at a head whose hash differs from its own.
     MineSummary {
         scopes: Vec<ScopeSummary>,
+        last: bool,
     },
     /// One author's ops in one scope above `after`, asked for a page at a time.
     MineWant {
@@ -119,8 +121,8 @@ pub enum Ctl {
     },
 }
 
-/// One scope of a [`Ctl::MineSummary`]: its id and, per author, `(device, floor, head)`.
-pub type ScopeSummary = (Id, Vec<(Id, u64, u64)>);
+/// One scope of a [`Ctl::MineSummary`]: its id and, per author, `(device, floor, head, head hash)`.
+pub type ScopeSummary = (Id, Vec<(Id, u64, u64, Id)>);
 
 /// What kind of machine a device is: what its mark draws on the person's other devices. Its core
 /// detects it (`CLAUDIO_DEVICE_KIND`, the headless profile, a battery, the desktop app) and says it
@@ -324,7 +326,7 @@ mod tests {
             })
             .unwrap();
             match postcard::from_bytes::<Ctl>(&new).unwrap() {
-                Ctl::Status { kind: k, mine: m, .. } => assert_eq!((k, m), (kind, Some(1))),
+                Ctl::Status { kind: k, mine: m, .. } => assert_eq!((k, m), (kind, Some(mine::MINE_VERSION))),
                 f => panic!("{f:?}"),
             }
             // A daemon of before the space reads the new frame, kind and all, and leaves the rest

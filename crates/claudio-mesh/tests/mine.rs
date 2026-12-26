@@ -183,7 +183,7 @@ fn a_post_reaches_my_other_device_and_no_byte_of_it_reaches_another_person() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|d| d["device"] == json!(j2_id) && d["mine"] == json!(1))
+            .any(|d| d["device"] == json!(j2_id) && d["mine"] == json!(2))
     });
     let (ev, at) = j2.events.wait("mine.changed", 10 * SECOND, |p| p["scope"] == json!(scope));
     eprintln!("TIMING mine_post_to_other_device {:.1}", ms(at - t0));
@@ -201,7 +201,7 @@ fn a_post_reaches_my_other_device_and_no_byte_of_it_reaches_another_person() {
     assert_eq!(r["cursor"][&j1_id], json!(1));
     assert_eq!(r["floors"][&j1_id], json!(1));
     let st = j2.call("mine.status", json!({"scope": scope}));
-    assert_eq!((st["version"].clone(), st["scope"].clone()), (json!(1), json!(scope)), "{st}");
+    assert_eq!((st["version"].clone(), st["scope"].clone()), (json!(2), json!(scope)), "{st}");
     assert_eq!(st["scopes"][0]["authors"], json!([{"device": j1_id, "floor": 1, "head": 1, "ops": 1}]));
     assert_eq!(st["scopes"][0]["catchingUp"], json!([]));
     // Read again from the cursor: nothing new
@@ -454,4 +454,111 @@ fn a_peer_without_the_space_gets_no_frame_and_its_session_stays_up() {
         .filter(|v| v["method"] == json!("presence.offline") && v["params"]["device"] == json!(old_id))
         .collect();
     assert!(drops.is_empty(), "{drops:?}");
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+fn forks(n: &mut Node) -> Vec<Value> {
+    n.call("mine.status", json!({}))["scopes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["forks"].as_array().cloned().unwrap_or_default())
+        .collect()
+}
+
+/// Review M1 and the owner's ruling 4: a device restored from a backup wrote at once and signed a
+/// second op at a seq it had already used, and the others dropped every later post of it. Now it
+/// holds its writes until it has caught up with another of the person's devices, and then goes on
+/// from the ops it had lost.
+#[test]
+fn a_device_restored_from_a_backup_holds_its_writes_until_it_caught_up_with_another() {
+    let s = Scratch::new("mine-restore");
+    let ports = [free_port(), free_port()];
+    let mut j1 = start(&s, "J1", &ports[0]);
+    j1.create_person("Jose");
+    let mut j2 = start(&s, "J2", &ports[1]);
+    add_device(&mut j1, &mut j2);
+    until("J1 sees J2 with the space", 10 * SECOND, || {
+        let st = j1.call("mine.status", json!({}));
+        st["peers"].as_array().unwrap().iter().any(|p| p["space"] == json!(true))
+    });
+    assert_eq!(j1.call("mine.status", json!({}))["held"], json!(false));
+    post(&mut j1, "p1");
+    until("J2 holds p1", 10 * SECOND, || texts(&mut j2) == ["p1"]);
+    j1.stop();
+    let backup = s.0.join("J1-mine-backup");
+    copy_dir(&j1.data.join("mine"), &backup);
+    restart(&mut j1);
+    until("J1 caught up with J2 after a plain restart", 20 * SECOND, || {
+        j1.call("mine.status", json!({}))["held"] == json!(false)
+    });
+    post(&mut j1, "p2");
+    post(&mut j1, "p3");
+    until("J2 holds p3", 10 * SECOND, || texts(&mut j2).len() == 3);
+
+    // J1's disk comes back from the backup while J2 is off
+    j2.stop();
+    j1.stop();
+    std::fs::remove_dir_all(j1.data.join("mine")).unwrap();
+    copy_dir(&backup, &j1.data.join("mine"));
+    restart(&mut j1);
+    let st = j1.call("mine.status", json!({}));
+    assert_eq!(st["held"], json!(true), "{st}");
+    let e = j1.call_err(
+        "mine.append",
+        json!({"shareKey": SHARE_KEY, "chat": "chat-1", "payload": {"kind": "post", "text": "too-soon"}}),
+    );
+    assert_eq!(e["data"]["reason"], json!("held"), "{e}");
+
+    // J2 comes back: J1 takes the ops it lost from it, then writes again from there
+    j1.events.clear();
+    restart(&mut j2);
+    until("J1 caught up with J2", 30 * SECOND, || j1.call("mine.status", json!({}))["held"] == json!(false));
+    j1.events.wait("mine.held", 10 * SECOND, |p| p["held"] == json!(false));
+    assert_eq!(texts(&mut j1), ["p1", "p2", "p3"]);
+    let out = post(&mut j1, "p4");
+    assert_eq!(out["seq"], json!(4));
+    until("J2 holds p4", 10 * SECOND, || texts(&mut j2) == ["p1", "p2", "p3", "p4"]);
+    assert!(forks(&mut j1).is_empty() && forks(&mut j2).is_empty());
+}
+
+/// Review H1: a page of `mine.read` was cut by count only, so a catch-up over long posts made one
+/// answer line larger than the core's 8 MiB limit, and the core dropped its socket on every fold.
+#[test]
+fn a_read_of_three_hundred_long_posts_comes_in_lines_the_core_can_take() {
+    let s = Scratch::new("mine-long");
+    let mut j1 = start(&s, "J1", "127.0.0.1:0");
+    j1.create_person("Jose");
+    let long = "z".repeat(32 << 10);
+    for i in 0..300 {
+        post(&mut j1, &format!("{i:03}{long}"));
+    }
+    let mut after = json!({});
+    let mut got = 0;
+    let mut pages = 0;
+    loop {
+        let r = j1.call("mine.read", json!({"shareKey": SHARE_KEY, "after": after, "limit": 512}));
+        let line = serde_json::to_vec(&r).unwrap().len();
+        assert!(line < 6 << 20, "an answer of {line} bytes");
+        got += r["ops"].as_array().unwrap().len();
+        pages += 1;
+        after = r["cursor"].clone();
+        if r["more"] != json!(true) {
+            break;
+        }
+    }
+    assert_eq!(got, 300);
+    assert!(pages >= 3, "{pages} pages");
 }
