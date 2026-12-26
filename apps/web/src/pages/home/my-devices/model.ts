@@ -112,9 +112,11 @@ export function myDevicesRows(
 }
 
 /** The page's lines and strip, from the newest page asked: the first one, which the refreshes keep current */
-export function pageHead(pages: readonly MyDevicesPage[] | undefined): Pick<MyDevicesPage, 'gaps' | 'hidden' | 'presence' | 'size' | 'unread'> | null {
+export function pageHead(pages: readonly MyDevicesPage[] | undefined): Pick<MyDevicesPage, 'gaps' | 'hidden' | 'presence' | 'size' | 'unread' | 'held' | 'waitingWrites' | 'forks'> | null {
   const first = pages?.[0];
-  return first ? { gaps: first.gaps, hidden: first.hidden, presence: first.presence, size: first.size, unread: first.unread } : null;
+  return first
+    ? { gaps: first.gaps, hidden: first.hidden, presence: first.presence, size: first.size, unread: first.unread, held: first.held, waitingWrites: first.waitingWrites, forks: first.forks }
+    : null;
 }
 
 // ---------- The presence strip ----------

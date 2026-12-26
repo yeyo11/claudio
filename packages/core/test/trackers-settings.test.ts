@@ -45,14 +45,19 @@ describe('TrackersSettingsStore', () => {
     assert.equal(read.trackers['gitlab-issues'].enabled, false);
   });
 
-  // The owner's rule: what other members may spend on this device's tracker account is not limited until the person says so
-  it("has no limit on other members' tracker calls by default, keeps the ones switched on, and refuses a bad one", async () => {
+  // The owner's ruling 1 (M6 of the security review): what other members make this device spend of its
+  // tracker accounts is limited by default, 60 calls per member and 6 per item an hour; null is the
+  // person's choice of no limit, kept across a reopen; a file with no limit written reads the defaults
+  it("limits other members' tracker calls by default, keeps the person's null, and refuses a bad value", async () => {
     const { dir, store: s } = store();
-    assert.deepEqual(s.get().meshCalls, { memberPerHour: null, itemPerHour: null });
-    const saved = await s.set({ meshCalls: { memberPerHour: 60, itemPerHour: 6 } });
-    assert.deepEqual(saved.meshCalls, { memberPerHour: 60, itemPerHour: 6 });
-    assert.deepEqual(new TrackersSettingsStore({ dataDir: dir }).get().meshCalls, { memberPerHour: 60, itemPerHour: 6 });
-    assert.deepEqual((await s.set({ meshCalls: { memberPerHour: null, itemPerHour: 6 } })).meshCalls, { memberPerHour: null, itemPerHour: 6 });
+    assert.deepEqual(s.get().meshCalls, { memberPerHour: 60, itemPerHour: 6 });
+    await writeFile(join(dir, 'trackers.json'), JSON.stringify({ trackers: {} }));
+    assert.deepEqual(new TrackersSettingsStore({ dataDir: dir }).get().meshCalls, { memberPerHour: 60, itemPerHour: 6 }, 'a file of 0.26.1, with no field');
+    const saved = await s.set({ meshCalls: { memberPerHour: 30 } });
+    assert.deepEqual(saved.meshCalls, { memberPerHour: 30, itemPerHour: 6 });
+    const off = await s.set({ meshCalls: { memberPerHour: null, itemPerHour: null } });
+    assert.deepEqual(off.meshCalls, { memberPerHour: null, itemPerHour: null });
+    assert.deepEqual(new TrackersSettingsStore({ dataDir: dir }).get().meshCalls, { memberPerHour: null, itemPerHour: null });
     for (const meshCalls of [[], { memberPerHour: 0 }, { itemPerHour: 2.5 }, { memberPerHour: 'lots' }]) await assert.rejects(s.set({ meshCalls }), Error, JSON.stringify(meshCalls));
   });
 

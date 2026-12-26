@@ -127,7 +127,7 @@ test('the wake rule reads in a few words', () => {
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['c'], dailyCap: null }), names), 'Rubén');
 });
 
-test('the wake budgets are off until the person switches one on, which fills the suggestion; off saves null', () => {
+test('a stored wake budget of null is off, and switching it on fills the suggestion; off saves null', () => {
   const budgets = wakeBudgets({ dailyCap: null, minIntervalMs: null });
   assert.deepEqual(budgets, { dailyCap: { on: false, value: SUGGESTED_DAILY_CAP }, minutes: { on: false, value: SUGGESTED_INTERVAL_MINUTES } });
   assert.equal(budgetValue(budgets.dailyCap, SUGGESTED_DAILY_CAP), null, 'off saves null');
@@ -137,17 +137,21 @@ test('the wake budgets are off until the person switches one on, which fills the
   for (const lang of ['en', 'es'] as const) assert.ok(i18n.getFixedT(lang, 'me')('wake.limitsNote').length > 10, `the rule in words, ${lang}`);
 });
 
-// The owner's rule for what other members may do: the bell's limit and the claims cap, off until switched on
-test("the bell's limit and the claims cap per member are off when absent or null, and switched on fill the suggestion", () => {
-  assert.deepEqual(memberLimit(undefined, SUGGESTED_BELL_RINGS), { on: false, value: 10 });
+// The owner's ruling 1 (M6 of the security review): the limits on what other members may cause are on by
+// default; absent from a stored policy, the default (on) stands; the person's null is off
+test("the bell's limit and the claims cap per member are on when absent, off when the person said null", () => {
+  assert.deepEqual(memberLimit(undefined, SUGGESTED_BELL_RINGS), { on: true, value: 10 });
   assert.deepEqual(memberLimit(null, SUGGESTED_CLAIMS_PER_PERSON), { on: false, value: 256 });
-  assert.equal(budgetValue(memberLimit(undefined, SUGGESTED_BELL_RINGS), SUGGESTED_BELL_RINGS), null, 'off saves null');
-  assert.equal(budgetValue({ ...memberLimit(undefined, SUGGESTED_BELL_RINGS), on: true }, SUGGESTED_BELL_RINGS), 10);
+  assert.equal(budgetValue(memberLimit(null, SUGGESTED_BELL_RINGS), SUGGESTED_BELL_RINGS), null, 'off saves null');
+  assert.equal(budgetValue(memberLimit(undefined, SUGGESTED_BELL_RINGS), SUGGESTED_BELL_RINGS), 10);
   assert.deepEqual(memberLimit(4, SUGGESTED_BELL_RINGS), { on: true, value: 4 });
   for (const lang of ['en', 'es'] as const) {
     const t = i18n.getFixedT(lang, 'me');
     for (const key of ['wake.othersTitle', 'wake.bellRings', 'wake.bellRingsHint', 'wake.bellRingsLabel', 'wake.claimsPerPerson', 'wake.claimsPerPersonHint'] as const) assert.notEqual(t(key), key, `${key}, ${lang}`);
   }
+  // The card says whom these limits protect from, and that they start on
+  assert.match(i18n.getFixedT('en', 'me')('wake.limitsNote'), /other people's agents.*on by default/);
+  assert.match(i18n.getFixedT('es', 'me')('wake.limitsNote'), /agentes de otras personas.*activos de forma predeterminada/);
 });
 
 // ---------- long names, several holders and the waiting messages (the UI review's B6, B7, X2 B) ----------

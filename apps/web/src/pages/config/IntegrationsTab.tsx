@@ -26,7 +26,7 @@ export const SUGGESTED_TRACKER_CALLS = { memberPerHour: 60, itemPerHour: 6 } as 
 
 /** The document with one call limit changed; the trackers are kept as they are */
 export function withMeshCalls(settings: TrackersSettings, key: keyof TrackerMeshCalls, value: number | null): TrackersSettings {
-  return { ...settings, meshCalls: { ...(settings.meshCalls ?? { memberPerHour: null, itemPerHour: null }), [key]: value } };
+  return { ...settings, meshCalls: { ...(settings.meshCalls ?? SUGGESTED_TRACKER_CALLS), [key]: value } };
 }
 
 const entryOf = (settings: CodeHostsSettings, id: CodeHostId) => settings.hosts[id] ?? { enabled: true, binaryPath: null };
@@ -298,7 +298,7 @@ export function IntegrationsTab() {
               label={t(`tracker.calls.${key}`)}
               hint={t(`tracker.calls.${key}Hint`)}
               numberLabel={t(`tracker.calls.${key}`)}
-              stored={currentTrackers.meshCalls?.[key] ?? null}
+              stored={currentTrackers.meshCalls ? currentTrackers.meshCalls[key] : SUGGESTED_TRACKER_CALLS[key]}
               suggested={SUGGESTED_TRACKER_CALLS[key]}
               max={100_000}
               onSave={(value) => saveTrackers.mutate(withMeshCalls(currentTrackers, key, value))}

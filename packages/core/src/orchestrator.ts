@@ -125,6 +125,7 @@ import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisi
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
 import { escapeMentions } from './prompt-data.ts';
 import { coordinationPrompt, meshAccess, ownAccess, shellOf, type MeshAccess, type MeshRunRole } from './coordination/toolset.ts';
+import type { WakeRole } from './coordination/wake-policy.ts';
 import { DELEGATION, designSources, frontend, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
 import { MAX_CONTINUATIONS, type DecisionBaseline, type LimitWait, type ProviderMove, type RunEvent } from '@claudio/shared';
 import { rulesFor } from './tool-policy.ts';
@@ -1669,6 +1670,23 @@ export class Orchestrator {
     return (orch.engine ?? 'graph') !== 'graph' || taskId === WORKFLOW_LEAD ? 'workflow' : taskId === REVIEW_CHAT_ROLE ? 'review' : task ? 'worker' : 'after-workers';
   }
 
+  /**
+   * What a graph's chat is for waking (`WAKE_ROLE_TABLE`, the owner's ruling 2): a worker whose task still
+   * runs; one whose task ended, or whose coordination the person switched off (the project's
+   * `orchestrations.meshTools: false`, the task's or the graph's `meshTools: false`), is never woken; nor
+   * is the review gate's chat, what runs after the workers, or the workflow engine's.
+   */
+  wakeRoleFor(orchestrationId: string, taskId: string): WakeRole {
+    const orch = this.items.get(orchestrationId);
+    if (!orch) return 'worker-finished';
+    const role = this.meshRole(orch, taskId);
+    if (role !== 'worker') return role === 'review' || role === 'after-workers' || role === 'workflow' ? role : 'other';
+    const task = orch.tasks.find((t) => t.id === taskId);
+    const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
+    if (!stance.orchestrations || !(task?.meshTools ?? orch.meshTools ?? true)) return 'worker-tools-off';
+    return task?.status === 'running' ? 'worker' : 'worker-finished';
+  }
+
   /** Whether the worker of a task gets any coordination tool ({@link meshAccessFor}) */
   meshToolsFor(orchestrationId: string, taskId: string): boolean {
     return this.meshAccessFor(orchestrationId, taskId) !== 'none';
@@ -2833,8 +2851,10 @@ ${quoted}
    * that only heard the first result left that work out of its status, its cost and its branch.
    */
   private follow(chatId: string, result: RunResult): void {
-    // A compaction or a note turn on a worker's chat is not the task's work
-    if (result.purpose) return;
+    // A compaction or a note turn on a worker's chat is not the task's work; nor is a turn another
+    // agent's message started (the owner's ruling 2): a "thanks" from another device never changes a
+    // delivered result, its cost, its branch or the graph's integration
+    if (result.purpose || result.startedBy === 'agent') return;
     const orch = [...this.items.values()].find((o) => o.engine === 'graph' && o.tasks.some((t) => t.runId === chatId));
     const task = orch?.tasks.find((t) => t.runId === chatId);
     // The result of a running task is settle's to record

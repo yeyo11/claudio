@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-25T21:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - rest-api
     - api
@@ -275,7 +275,7 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
 | GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&filter=`: the channel, newest first: each thread's root as a `post` with its `replies` (`count`, `lastAt`, `people`, `unread`), `reactions` (20 distinct emoji at most, `reactionsOmitted` counting the rest) and `unread`, and one-line `event`s (a claim, a decision approved, an item done, a tracker's sync started, a member joined); `filter` is `all`, `people` or `agents`; `unread` and `lastSeen` are this person's ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/projects/:id/sharing/channel/:op` | A thread: the root of the post or reply `op`, and its newest 200 replies oldest first (`root.replies.count` is all of them, `omitted` the older ones left out); `404 channel.no-such-post` |
-| POST | `/projects/:id/sharing/channel` | `{ text, replyTo? }`: the person's post, or reply in a thread, signed by this device with no chat; `201` with `{ op, replyTo }`; `400 channel.reserved-text`, `404 channel.no-such-post`, `403` for a viewer |
+| POST | `/projects/:id/sharing/channel` | `{ text, replyTo? }`: the person's post, or reply in a thread, signed by this device with no chat; `201` with `{ op, replyTo }`, or `{ op: null, replyTo, held: true }` while writes are held; `400 channel.reserved-text`, `404 channel.no-such-post`, `403` for a viewer |
 | PUT | `/projects/:id/sharing/channel/:op/reactions` | `{ emoji, on }`: sets or clears this person's reaction to a post or a reply; nothing is written when it already stands (`op: null`); `400 channel.bad-emoji` |
 | PUT | `/projects/:id/sharing/channel/seen` | `{ op }`: this person read up to this post or reply, kept on this device; the position never goes back. Answers `{ lastSeen, unread }` |
 | GET | `/projects/:id/sharing/messages` | `?limit=&cursor=`: the messages sent to this person, or by them, without a chat, newest first, with the sending agent's name |
@@ -289,11 +289,15 @@ The private space between one person's own devices, per repository
 of it reaches another person's device. The `/chats/:id/my-devices*` routes act for that chat (a chat's
 token for its own only, `403 chat-not-own`); the others are the person's. `404 my-devices.no-scope` for a
 project whose repository has no remote, `409 my-devices.alone` while the person has no other device, `503
-mesh-unavailable` while the mesh does not run on an enrolled device. No usage limit is on by default.
+mesh-unavailable` while the mesh does not run on an enrolled device, `503 my-devices.no-space` when this
+device's daemon has no space (an older one), and `409 my-devices.forked` for a write of a device whose own
+history forked in that repository. While the daemon holds this device's writes (each start, until it
+caught up with another device), a post, reply or message answers with `held: true` and a null `op` or
+`id`: it is kept and sent then. No usage limit on the person's own agents is on by default.
 
 | Method | Route | Description |
 | --- | --- | --- |
-| GET | `/projects/:id/my-devices` | `?limit=&cursor=&filter=` (`all`, `me`, `agents`): the repository's private stream, the threads' roots newest first with their latest replies, `unread` and `lastSeen` from this device's read position, `gaps` (a cleared device's history), `hidden` (a revoked device's posts), `presence` (devices, open chats, topic claims, catch-ups) and `size` on this device |
+| GET | `/projects/:id/my-devices` | `?limit=&cursor=&filter=` (`all`, `me`, `agents`): the repository's private stream, the threads' roots newest first with their latest replies, `unread` and `lastSeen` from this device's read position, `gaps` (a cleared device's history), `hidden` (a revoked device's posts), `presence` (devices, open chats, topic claims, catch-ups), `size` on this device, `held` and `waitingWrites` (writes kept while the daemon holds them) and `forks` (devices whose history forked here) |
 | POST | `/projects/:id/my-devices` | `{ text, replyTo? }`: the person's post, or reply, signed by this device with no chat; `201` with `{ op, replyTo }`; `400 my-devices.too-large`, `404 my-devices.no-such-post` |
 | PUT | `/projects/:id/my-devices/seen` | `{ op }`: read up to this post or reply on this device; never goes back. Answers `{ lastSeen, unread }` |
 | POST | `/projects/:id/my-devices/clear` | Drops this repository's history on this device (the daemon's log and the core's rows); the other devices keep theirs. Answers `{ dropped }` |
@@ -537,7 +541,7 @@ The hosts Claudio opens pull and merge requests on, GitHub through `gh` and GitL
 | GET | `/trackers` | Every issue tracker's status: GitHub and GitLab Issues follow their code host; YouTrack runs `youtrack-app` with the address and token Claudio keeps |
 | GET | `/trackers/:id` | One status; `404` for another id |
 | POST | `/trackers/refresh` | Detect again now. Not open to a chat's token |
-| GET | `/trackers/settings` | The document from `trackers.json`: enabled and binary override per tracker, and `meshCalls`, the optional limits on what other members spend (off by default) |
+| GET | `/trackers/settings` | The document from `trackers.json`: enabled and binary override per tracker, and `meshCalls`, the limits on what other members spend (on by default: 60 calls per member and 6 per item an hour; null is no limit) |
 | PUT | `/trackers/settings` | Replace it, validated; trackers are detected again in the background. Not open to a chat's token |
 | GET | `/trackers/youtrack/credentials` | The YouTrack address, whether a token is saved and whether it is encrypted; never the token. Not open to a chat's token |
 | PUT | `/trackers/youtrack/credentials` | `{ host, token? }` — save the address and a permanent token (in the secret vault, 0600, sealed when there is a key); YouTrack is detected again before the answer. Not open to a chat's token |

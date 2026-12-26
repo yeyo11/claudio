@@ -55,14 +55,15 @@ export const intervalChange = (minutes: number | null): UpdateOwnDevicesWakePoli
 export const keepsEverything = (settings: MyDevicesSettings): boolean => Object.values(settings.retention).every((v) => v === null);
 
 /**
- * What turning a retention on drops, said before it applies. No route serves yet how many ops this
- * device would drop, so the sentence says what goes, in every repository on this device, and that the
- * other devices keep their copy.
+ * What turning a retention on drops, said before it applies: how many ops this device would delete now,
+ * as the daemon's dry run counted them (`POST /me/my-devices/settings/preview`), when it answered; what
+ * goes, in every repository on this device; and that the other devices keep their copy.
  */
-export function retentionNotice(t: TFunction<'me'>, key: RetentionKey, value: number): string {
+export function retentionNotice(t: TFunction<'me'>, key: RetentionKey, value: number, wouldDrop?: number | null): string {
   const n = formatNumber(value);
   const what = key === 'maxAgeDays' ? t('myDevices.history.dropAge', { n }) : key === 'maxOpsPerScope' ? t('myDevices.history.dropOps', { n }) : t('myDevices.history.dropScopes', { n });
-  return `${what} ${t('myDevices.history.othersKeep')}`;
+  const count = wouldDrop === undefined || wouldDrop === null || wouldDrop === 0 ? null : t('myDevices.history.dropsCount', { count: wouldDrop, n: formatNumber(wouldDrop) });
+  return [count, what, t('myDevices.history.othersKeep')].filter((part): part is string => part !== null).join(' ');
 }
 
 /**
@@ -75,6 +76,9 @@ export function wakeRows(mode: OwnDevicesWakePolicy['mode'], switchedOffHere: bo
   if (mode === 'wake') return 'shown';
   return switchedOffHere ? 'kept' : 'gone';
 }
+
+/** Whether turning a retention on asks first: not when the daemon's dry run counted nothing to delete */
+export const retentionAsks = (wouldDrop: number | null): boolean => wouldDrop !== 0;
 
 /** Whether saving this retention can drop something now: it goes on, or it tightens */
 export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
@@ -197,9 +201,14 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
       save.mutate(settingsChange('retention', key, value));
       return;
     }
-    void confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value), confirmLabel: t('myDevices.history.confirm'), danger: true }).then((ok) => {
-      if (ok) save.mutate(settingsChange('retention', key, value));
-    });
+    // The daemon counts what would go now; a preview that fails still lets the person decide on the sentence
+    void myDevicesSettingsApi
+      .preview(settingsChange('retention', key, value))
+      .then((preview) => preview.wouldDrop, () => null)
+      .then((wouldDrop) => (retentionAsks(wouldDrop) ? confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value, wouldDrop), confirmLabel: t('myDevices.history.confirm'), danger: true }) : true))
+      .then((ok) => {
+        if (ok) save.mutate(settingsChange('retention', key, value));
+      });
   };
   const limit = (key: LimitKey) => (value: number | null) => save.mutate(settingsChange('limits', key, value));
   const r = settings.retention;

@@ -280,9 +280,9 @@ export function deviceForbidden(method: string, path: string): ForwardRefusal | 
 /**
  * The reads a device actor makes that the target's audit records too, as it records every write:
  * what holds the person's work or credentials whole (transcripts and exports, accounts, Claude's
- * sign-in, uploads, memory, config files).
+ * sign-in, uploads, memory, config files, the private space between the person's devices).
  */
-const SENSITIVE_READS = /^\/api\/(?:placement\/tasks\/[^/]+|chats\/[^/]+(?:\/(?:export|transcript|stream|messages|media\/[^/]+\/[^/]+))?|accounts(?:\/.*)?|auth(?:\/.*)?|uploads\/[^/]+\/content|projects\/[^/]+\/(?:export|lessons\/export)|eval-runs\/[^/]+\/export|memory(?:\/.*)?|config\/files(?:\/.*)?)$/;
+const SENSITIVE_READS = /^\/api\/(?:placement\/tasks\/[^/]+|chats\/[^/]+(?:\/(?:export|transcript|stream|messages|my-devices|media\/[^/]+\/[^/]+))?|accounts(?:\/.*)?|auth(?:\/.*)?|uploads\/[^/]+\/content|projects\/[^/]+\/(?:export|lessons\/export|my-devices(?:\/[^/]+)?)|eval-runs\/[^/]+\/export|memory(?:\/.*)?|config\/files(?:\/.*)?)$/;
 
 export function sensitiveRead(method: string, path: string): boolean {
   return (method === 'GET' || method === 'HEAD') && SENSITIVE_READS.test(path.split('?')[0] ?? path);

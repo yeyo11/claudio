@@ -550,6 +550,37 @@ test('a task whose run was stopped and then continued to a result delivers that 
   db.close();
 });
 
+// H4 of the security review, with the owner's ruling 2: a message from another agent to a finished
+// worker never wakes it, and a turn such a message started anyway is never the task's work: the
+// delivered result, its status, its cost, its commit and the graph's integration stay as they were
+test("another agent's message to a finished worker changes neither the task nor the graph's integration", async () => {
+  const config = { ...tempConfig(), claudeBin: FAKE_CLAUDE };
+  const db = new Db(config);
+  const repo = repoWithCommit();
+  const runs = new ChatManager(config, db);
+  const orchestrator = new Orchestrator(config, runs, db);
+  runs.taskWakeRole = (orchestrationId, taskId) => orchestrator.wakeRoleFor(orchestrationId, taskId);
+
+  const started = orchestrator.create({ name: 'done', cwd: repo, worktree: true, tasks: [{ id: 'one', name: 'One', prompt: 'FAKE-WRITE one.txt delivered' }] });
+  const orch = await until(() => orchestrator.get(started.id), (o) => o?.status === 'completed' && o.integration?.status === 'merged', 'the graph to finish and integrate');
+  const task = orch?.tasks.find((t) => t.id === 'one');
+  const runId = task?.runId;
+  assert.ok(runId);
+  const before = structuredClone({ task, integration: orch?.integration, status: orch?.status, costUsd: orch?.costUsd });
+  assert.equal(runs.wakeView(runId)?.role, 'worker-finished', 'the wake policy sees a finished task');
+
+  // Delivered anyway, as a wake is: its turn runs, writes, and ends with a result of its own
+  await runs.exited(runId);
+  const next = runs.nextResult(runId);
+  runs.sendMessage(runId, 'FAKE-WRITE thanks.txt thanks', [], undefined, undefined, { source: 'agent', words: 'thanks' });
+  const result = await next;
+  assert.equal(result.startedBy, 'agent');
+  await new Promise((r) => setTimeout(r, 300));
+  const after = orchestrator.get(started.id);
+  assert.deepEqual(structuredClone({ task: after?.tasks.find((t) => t.id === 'one'), integration: after?.integration, status: after?.status, costUsd: after?.costUsd }), before);
+  db.close();
+});
+
 // ---------- retrying, blocking and deciding ----------
 
 /** A worktree graph over the fake CLI, which is what the tests below are about. */

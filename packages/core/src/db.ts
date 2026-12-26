@@ -2181,6 +2181,16 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      seen_at TEXT NOT NULL
    );
    ALTER TABLE mesh_inbox ADD COLUMN scope TEXT;`,
+  // Writes to the private space the daemon held: a device restored from a backup, or a copied data
+  // directory, holds them until it caught up with another of the person's devices (the owner's ruling 4).
+  // Kept here in order, and sent when the daemon lets them go, so nothing a chat or the person wrote is lost
+  `CREATE TABLE my_devices_held (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     scope      TEXT NOT NULL,
+     chat       TEXT,
+     payload    TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );`,
 ];
 
 /**

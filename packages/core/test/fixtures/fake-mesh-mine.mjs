@@ -15,7 +15,8 @@
 // what the e2e spec checks on that person's side. What it approximates: no sealing, no signatures and
 // no anchor rule (an op is a line of the author's file), no revocation (`hidden` is empty, `unreadable`
 // 0), no catch-up between devices (they share the files, so every op is there at once; `catchingUp` is
-// empty), and retention is kept, counted by a dry run, but not applied. A clear is this device's floors,
+// empty, a start holds no writes, `held` is false, and no fork can happen, `forks` is empty), and
+// retention is kept, counted by a dry run, but not applied. A clear is this device's floors,
 // kept in its own state file.
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ import { join } from 'node:path';
 import { isOnline, locked, postSignal, readDevice, readSignals, signalCursorNow } from './fake-mesh-shared.mjs';
 
 /** The version of the space the fake speaks, as `Status.mine` announces it */
-export const MINE_VERSION = 1;
+export const MINE_VERSION = 2;
 /** Protocol bounds, as the daemon keeps them: they protect against corrupt data, they are no usage limit */
 const MAX_PAYLOAD = 64 * 1024;
 const MAX_SIGNAL = 16 * 1024;
@@ -153,7 +154,7 @@ export function mineSpace(ctx) {
       // The floor is the lowest seq held, head + 1 when none is, as the daemon keeps it
       return { device, floor: kept[0]?.seq ?? head + 1, head, ops: kept.length };
     });
-    return { scope, bytes, ops: count, lastWriteMs, authors, catchingUp: [] };
+    return { scope, bytes, ops: count, lastWriteMs, authors, catchingUp: [], forks: [] };
   };
   const retention = () => st().mineRetention ?? RETENTION_OFF;
   /** How many ops a retention would drop now, as the daemon plans it: whole scopes beyond the count, then age, then the oldest beyond the ops per scope */
@@ -247,7 +248,7 @@ export function mineSpace(ctx) {
     'mine.status': (p) => {
       const s = st();
       const peers = otherDevicesOf(dir, s.person, self).map((d) => ({ device: d.device, name: d.name, online: isOnline(d), space: isOnline(d) && d.mine !== null }));
-      const base = { enabled: true, version: MINE_VERSION, holdsKey: Boolean(s.person), retention: retention(), peers, framesReceived: 0 };
+      const base = { enabled: true, held: false, version: MINE_VERSION, holdsKey: Boolean(s.person), retention: retention(), peers, framesReceived: 0 };
       if (p.scope === undefined && p.shareKey === undefined) return { ...base, scopes: s.person ? scopes().map(scopeStatus) : [] };
       const scope = owned(p);
       return { ...base, scope, scopes: authorsOf(scope).length ? [scopeStatus(scope)] : [] };
