@@ -289,7 +289,9 @@ async function probe(a: ProbeSide, b: ProbeSide): Promise<Record<string, unknown
 
     // presence.list says which device announced the space
     const seen = (await a.w.core.mesh.projectService().presence()).find((d: MeshPresence) => d.device === b.device);
-    out['presence.list device'] = seen;
+    // The fields the plan's table names for the space; the rest of a presence row (addresses, the API range
+    // of forwarding, capacity) is the device protocol's, which the fake does not speak
+    out['presence.list device'] = seen ? { device: seen.device, name: seen.name, online: seen.online, mine: seen.mine } : null;
     assert.deepEqual([seen?.online, seen?.mine], [true, 2]);
 
     // Retention: a dry run counts, and changes nothing; off drops nothing
@@ -451,7 +453,17 @@ test("one person's two devices share a private space over the real daemons, and 
   await until("the message in B's chat's inbox", () => inboxOf(b, chatB.id, scope).some((m) => m.text === message && m.from.device.id === joseA.device));
   // A real wake: B's chat is an interactive one, idle, so the message starts a turn of its own
   await until("the message woke B's chat", () => inboxOf(b, chatB.id, scope).some((m) => m.text === message && m.state === 'delivered' && m.woke), 60_000);
-  const acked = async (op: string | null) => op !== null && (await mineOf(a)('mine.read', { scope })).ops.some((o) => o.device === joseB.device && o.payload.kind === 'ack' && o.payload.message === op);
+  // Every page: the log holds long posts by then, and a page stops at about 4 MiB
+  const acked = async (op: string | null): Promise<boolean> => {
+    if (op === null) return false;
+    let after: Record<string, number> | undefined;
+    for (;;) {
+      const page = await mineOf(a)('mine.read', { scope, ...(after ? { after } : {}) });
+      if (page.ops.some((o) => o.device === joseB.device && o.payload.kind === 'ack' && o.payload.message === op)) return true;
+      if (!page.more || !page.ops.length) return false;
+      after = page.cursor;
+    }
+  };
   await until("B's ack on A", () => acked(sent.id));
 
   // ---- Ana: her core has no space without a second device, her daemon got no frame of Jose's, and no

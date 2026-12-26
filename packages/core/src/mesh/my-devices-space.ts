@@ -331,6 +331,8 @@ export class MyDevicesSpace {
   private flushing: Promise<void> | null = null;
   /** Delivering stored messages that have no ack yet, one pass at a time */
   private redelivering: Promise<void> | null = null;
+  /** A second pass asked for while one runs, by kind */
+  private readonly queued = new Map<'flushing' | 'redelivering', Promise<void>>();
   /** Message ops this core acked in this run: their ack may not be read back yet */
   private readonly ackedHere = new Set<string>();
   /** What the other devices said, by scope and then device */
@@ -889,7 +891,7 @@ export class MyDevicesSpace {
 
   /** Sends the writes kept while the daemon held them, oldest first; stops at the first it holds again */
   private flushHeld(): Promise<void> {
-    if (this.flushing) return this.flushing;
+    if (this.flushing) return this.again('flushing', () => this.flushHeld());
     const run = (async () => {
       try {
         for (const write of this.store.heldWrites()) {
@@ -911,6 +913,22 @@ export class MyDevicesSpace {
       }
     })();
     return this.single('flushing', run);
+  }
+
+  /**
+   * A pass asked for while one of its kind runs: it runs once more after it, since what it would see (an
+   * ack the daemon now lets through, a row just kept) may have changed after the running one read it
+   */
+  private again(kind: 'flushing' | 'redelivering', next: () => Promise<void>): Promise<void> {
+    const queued = this.queued.get(kind);
+    if (queued) return queued;
+    const running = this[kind] ?? Promise.resolve();
+    const after = running.then(() => {
+      this.queued.delete(kind);
+      return next();
+    });
+    this.queued.set(kind, after);
+    return after;
   }
 
   /** Keeps one pass of a kind running at a time, and forgets it once it ends */
@@ -1017,7 +1035,7 @@ export class MyDevicesSpace {
    * inbox keeps each once, so a message already there is only acked
    */
   private redeliver(): Promise<void> {
-    if (this.redelivering) return this.redelivering;
+    if (this.redelivering) return this.again('redelivering', () => this.redeliver());
     const run = (async () => {
       try {
         const self = this.self;
