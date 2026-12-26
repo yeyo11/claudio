@@ -284,9 +284,11 @@ export function IntegrationsTab() {
         {trackerRows}
       </section>
       {currentTrackers && (
-        <section className="card prov-card tracker-calls" data-testid="tracker-calls">
-          <fieldset className="me-md-group">
-          <legend className="me-md-legend">{t('tracker.calls.title')}</legend>
+        <section className="card prov-card tracker-calls" aria-labelledby="tracker-calls-title" data-testid="tracker-calls">
+          <h4 id="tracker-calls-title" className="tracker-calls-title">
+            {t('tracker.calls.title')}
+          </h4>
+          <fieldset className="me-md-group" aria-labelledby="tracker-calls-title">
           <p className="small muted">{t('tracker.calls.body')}</p>
           {(['memberPerHour', 'itemPerHour'] as const).map((key) => (
             <LimitRow

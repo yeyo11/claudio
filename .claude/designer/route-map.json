@@ -2,6 +2,8 @@
   "$comment": "Which screen a source file renders, for the ui-invariants-fast hook and the ui-reviewer agent. Keys are repo-relative paths or folder prefixes (ending in /); the longest match wins. A shared file (packages/ui, base styles) maps to Home, the screen with the most of the shell on it.",
   "apps/web/src/pages/Home.tsx": "/",
   "apps/web/src/pages/home/": "/",
+  "apps/web/src/pages/home/my-devices/": "/?project={project}&view=my-devices",
+  "apps/web/src/styles/my-devices.css": "/?project={project}&view=my-devices",
   "apps/web/src/pages/dashboard/": "/",
   "apps/web/src/styles/dashboard.css": "/",
   "apps/web/src/insights.css": "/",

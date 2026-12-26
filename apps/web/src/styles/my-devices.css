@@ -130,6 +130,14 @@
   white-space: nowrap;
 }
 
+/* On a phone a tooltip never opens and a tap follows the link: the whole title wraps instead */
+@media (max-width: 767px) {
+  .md-chat-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 a.md-chat-title:hover {
   color: var(--accent);
   text-decoration: underline;
