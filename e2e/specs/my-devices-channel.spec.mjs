@@ -163,7 +163,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
   // ---------- 6. the settings card, every limit off ----------
   await his.goto('/me', 1500);
   await his.waitFor(`return !!document.querySelector('[data-testid=me-my-devices] [data-testid=me-my-devices-claims]')`, { label: 'the My devices card', timeout: 30_000 });
-  check((await his.text('[data-testid=me-my-devices-rule]')).includes('No limit is on unless you turn it on'), 'the card states the rule');
+  check((await his.text('[data-testid=me-my-devices-rule]')).includes('Your own agents have no limit unless you turn one on'), 'the card states the rule');
   check(await his.eval(`return document.querySelector('[data-testid=me-my-devices-wake-mode]')?.dataset.on === 'true'`), 'the waking is on by default');
   const rows = ['daily-cap', 'interval', 'max-age', 'max-ops', 'max-scopes', 'posts', 'messages', 'claims'];
   const states = await his.eval(
