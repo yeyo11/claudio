@@ -190,7 +190,9 @@ function RoleNote({ shared }: { shared: SharedProject }) {
 function MemberRow({ project, shared, member, canEdit, holdsKey, onOwnDevices }: { project: Project; shared: SharedProject; member: SharedProjectMember; canEdit: boolean; holdsKey: boolean; onOwnDevices: () => void }) {
   const { t } = useTranslation('sharing');
   const devices = t('people.devices', { count: member.devices.length, n: formatNumber(member.devices.length) });
-  const facts = `${t('people.since', { date: formatDate(member.addedAt) })} · ${devices}`;
+  // Devices the member revoked and this device shuts out (replicated revocations)
+  const revoked = member.devices.filter((d) => d.revoked).length;
+  const facts = [t('people.since', { date: formatDate(member.addedAt) }), devices, ...(revoked > 0 ? [t('people.revokedDevices', { count: revoked, n: formatNumber(revoked) })] : [])].join(' · ');
   return (
     <li className="people-row" data-testid="people-member" data-person={member.person}>
       <PersonMark person={member.person} name={member.name} size={32} me={member.me} />

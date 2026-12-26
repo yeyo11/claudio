@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T20:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -263,10 +263,14 @@ confirmation of its own core. Revocation
 protects against a lost device without the person key; a lost person key means a new person (plan
 §3.2), as before.
 
-**Limit, accepted by the owner for this release (2026-12-26):** a revocation travels only between
-the person's own devices. Other members of a shared project never learn of it, so a revoked device
-of a project's owner still acts as owner on their devices. Replicated revocations are the next piece
-of work. A revoked device also keeps the space key of the "My devices" space (every device that
+**Shared projects:** the revocation is replicated into every shared project the person is a member
+of: each of the person's devices publishes a record (the person's signed list, the revoked device's
+last seq it held there, signed by the publishing device), and every member's daemon of this version
+or later refuses the revoked device's live sessions, leaves out its ops past that head and seals
+nothing more to it ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)). A member's
+daemon of 0.26.1 does not, until it updates.
+
+**Limit:** a revoked device also keeps the space key of the "My devices" space (every device that
 received the profile key derives it), so it can open any sealed op it later obtains, such as a copy
 of another device's disk.
 

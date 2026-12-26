@@ -10432,8 +10432,11 @@ export interface SharedProjectMember {
   role: SharedProjectRole | null;
   addedAt: string;
   removedAt: string | null;
-  /** The devices of theirs whose operations this device holds */
-  devices: Array<{ device: string; name: string }>;
+  /**
+   * The devices of theirs whose operations this device holds. `revoked`: they revoked it, and this
+   * device enforces it (refuses its sessions, leaves out what it wrote after, seals nothing to it)
+   */
+  devices: Array<{ device: string; name: string; revoked?: boolean }>;
   /** This device's person */
   me: boolean;
 }

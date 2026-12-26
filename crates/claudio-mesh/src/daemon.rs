@@ -146,6 +146,9 @@ pub struct Config {
     pub mine: bool,
     /// How often a retention the person switched on is applied again (it is applied at once when set)
     pub mine_retention_every: Duration,
+    /// Whether this daemon replicates device revocations in shared projects and announces it. Off
+    /// only to stand in for a daemon of 0.26.1 in version-skew tests (`CLAUDIO_MESH_NO_REVOCATIONS`)
+    pub revocations: bool,
 }
 
 impl Config {
@@ -191,6 +194,7 @@ impl Config {
             write_hook: None,
             mine: std::env::var_os("CLAUDIO_MESH_NO_SPACE").is_none(),
             mine_retention_every: Duration::from_secs(600),
+            revocations: std::env::var_os("CLAUDIO_MESH_NO_REVOCATIONS").is_none(),
         }
     }
 }
@@ -1448,6 +1452,8 @@ impl Daemon {
             }
             if !revoked.is_empty() {
                 self.sync.live.recheck(self);
+                // Every member's daemon of each shared project learns it, and enforces it there
+                self.publish_revocations();
             }
         }
         self.emit("devices.changed", json!({}));
@@ -2950,6 +2956,103 @@ impl Daemon {
             self.project_changed(&c);
         }
         Some(rep)
+    }
+
+    // ---- replicated device revocations ----------------------------------------------------
+
+    /// Whether this daemon replicates revocations (it announces it in every project hello).
+    pub(crate) fn revocations_on(&self) -> bool {
+        self.cfg.revocations
+    }
+
+    /// This device's record of its person's revocations, into every shared project where the person
+    /// is a member and the record held there does not carry the whole list yet: stored, sent live to
+    /// the members' daemons that read it, and pushed to the refs by the next round. Cheap when there
+    /// is nothing new, so the dial loop calls it every tick (a project joined later, a start).
+    pub(crate) fn publish_revocations(&self) {
+        if !self.cfg.revocations {
+            return;
+        }
+        let list = {
+            let id = self.id.lock().unwrap();
+            match &id.list {
+                Some(l) if !l.view().revoked.is_empty() => l.clone(),
+                _ => return,
+            }
+        };
+        let Ok(me) = self.project_me() else { return };
+        let published: Vec<(String, project::revocation::Taken, Option<project::Changed>)> = self
+            .with_projects(|ps| {
+                let mut out = Vec::new();
+                for id in ps.ids() {
+                    let Some(p) = ps.get_mut(&id) else { continue };
+                    let Some(rec) = p.my_revocation(&me, &list) else { continue };
+                    let t = p.take_revocations(vec![rec]);
+                    let changed = t.changed.then(|| project::Changed {
+                        project: id.clone(),
+                        hash: p.hash(),
+                        items: Vec::new(),
+                        rebuilt: true,
+                        ops: Vec::new(),
+                        entries: Vec::new(),
+                    });
+                    out.push((id, t, changed));
+                }
+                out
+            });
+        for (project, t, changed) in published {
+            self.after_revocations(&project, t, changed, None);
+        }
+    }
+
+    /// Revocation records of a project from a live peer or a ref: checked, stored and enforced.
+    /// Answers how many were new here, how many were refused and how many of those did not check
+    /// out; `None` for a project not held.
+    pub(crate) fn project_revocations_in(
+        &self,
+        project: &str,
+        records: Vec<project::revocation::Record>,
+        from: Option<&str>,
+    ) -> Option<(usize, usize, usize)> {
+        let (t, changed) = self.with_projects(|ps| {
+            let p = ps.get_mut(project)?;
+            let t = p.take_revocations(records);
+            let changed = t.changed.then(|| project::Changed {
+                project: project.to_string(),
+                hash: p.hash(),
+                items: Vec::new(),
+                rebuilt: true,
+                ops: Vec::new(),
+                entries: Vec::new(),
+            });
+            Some((t, changed))
+        })?;
+        let counts = (t.added.len(), t.refused.len(), t.forged);
+        self.after_revocations(project, t, changed, from);
+        Some(counts)
+    }
+
+    /// New records held: passed on live, the sessions of revoked devices closed, the board announced
+    /// when a cut changed it, and the refs written again soon.
+    fn after_revocations(
+        &self,
+        project: &str,
+        t: project::revocation::Taken,
+        changed: Option<project::Changed>,
+        from: Option<&str>,
+    ) {
+        for r in &t.refused {
+            eprintln!("claudio-mesh: project {}: refused a revocation: {r}", &project[..8]);
+        }
+        if t.added.is_empty() {
+            return;
+        }
+        self.sync.live.send_revocations(self, project, &t.added, from);
+        self.sync.live.recheck(self);
+        self.sync.mark_dirty(project);
+        if let Some(c) = changed {
+            self.project_changed(&c);
+        }
     }
 
     // ---- the "My devices" space -----------------------------------------------------------

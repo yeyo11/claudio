@@ -4,7 +4,8 @@
 //!
 //! - the **devices of members** this device has heard of, from the log's certificates, the refs'
 //!   rosters, live sessions and the invite, with where they were last reachable;
-//! - the **audience**: the devices a batch is sealed to, every known device of every current member;
+//! - the **audience**: the devices a batch is sealed to, every known device of every current member
+//!   but the devices their person revoked;
 //! - the state of the refs: what this device pushed and to whom it was sealed, and the commit read
 //!   last of every other device's ref.
 //!
@@ -86,6 +87,12 @@ pub struct State {
     /// host's words. The same push is not tried again until something new is written.
     #[serde(default)]
     pub refused: Option<Refusal>,
+    /// The commit this device last pushed to its person's ref of revocations, and the devices that
+    /// blob was sealed to
+    #[serde(default)]
+    pub revocations_tip: Option<String>,
+    #[serde(default)]
+    pub revocations_sealed_to: BTreeSet<String>,
     /// A local change not pushed yet, since when
     #[serde(skip)]
     pub dirty_since: Option<Instant>,
@@ -306,8 +313,11 @@ impl Sync {
                     devices.insert(dev, me.person.clone());
                 }
             }
-            // A device of this person that was revoked reads nothing new
-            devices.retain(|dev, person| *person != me.person || !revoked.contains(dev));
+            // A device of this person that was revoked reads nothing new, and neither does a device
+            // of any member that the project holds a revocation of (`super::revocation`)
+            devices.retain(|dev, person| {
+                (*person != me.person || !revoked.contains(dev)) && !p.revoked_device(person, dev)
+            });
             devices.insert(me.device.clone(), me.person.clone());
             certs.insert(me.device.clone(), me.cert.clone());
             let roster = certs

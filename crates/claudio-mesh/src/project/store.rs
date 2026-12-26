@@ -5,6 +5,7 @@
 //!   <project id>/            0700
 //!     meta.json              0600  name, remote, peers, clock: this device's, not replicated
 //!     members.log            0600  membership entries, appended
+//!     revocations.json       0600  members' device revocations held (`super::revocation`)
 //!     ops/                   0700
 //!       <device id>.log      0600  that device's ops, appended in seq order
 //! ```
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::hlc::Hlc;
 use super::members::{Entry, TicketPeer};
 use super::op::Op;
+use super::revocation::Record;
 use crate::writer::{Writer, write_atomic};
 
 pub const PROJECTS_DIR: &str = "projects";
@@ -113,6 +115,19 @@ impl Disk {
 
     pub fn save_meta(&self, meta: &Meta) -> Result<()> {
         self.writer.save_json(self.dir.join(META), meta.clone(), true).0
+    }
+
+    /// The revocation records kept; each is checked again when taken back.
+    pub fn load_revocations(&self) -> Result<Vec<Record>> {
+        match std::fs::read(self.dir.join(super::revocation::FILE)) {
+            Ok(b) => serde_json::from_slice(&b).context("reading a project's revocations.json"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e).context("reading a project's revocations.json"),
+        }
+    }
+
+    pub fn save_revocations(&self, records: &[Record]) -> Result<()> {
+        self.writer.save_json(self.dir.join(super::revocation::FILE), records.to_vec(), true).0
     }
 
     fn frames<T: Serialize>(items: &[T]) -> Result<Vec<u8>> {
