@@ -42,6 +42,12 @@ export interface NotificationDraft {
   permissionId: string | null;
   /** Another draft with the same key inside this window is dropped; 0 keeps the key unique forever */
   dedupeMs: number;
+  /**
+   * One thing the notification can do where it is shown: `stop-own-waking` switches off waking between
+   * the person's own devices (`PUT /me/my-devices/wake` with `mode: 'off'`), the loop notice's action.
+   * Absent for every other notification.
+   */
+  action?: 'stop-own-waking';
 }
 
 /** As much of a stored notification as {@link settlesWaiting} needs to recognise one. */
@@ -95,6 +101,9 @@ export interface NotificationText {
   meshChannelReply?(name: string): string;
   /** A channel post or reply names the person with `@`; optional for the same reason */
   meshChannelMention?(name: string): string;
+  /** Two of the person's chats keep waking each other; optional, with the English below standing in */
+  wakeLoop?(first: string, second: string): string;
+  wakeLoopBody?(): string;
   /** A member past the ring limit: one line for everything more they write in the next minutes */
   meshMessageMany?(name: string): string;
   meshChannelMany?(name: string): string;
@@ -106,6 +115,8 @@ export interface NotificationText {
 }
 
 const meshMessageEnglish = (name: string): string => `${name} wrote to you`;
+const wakeLoopEnglish = (first: string, second: string): string => `${first} and ${second} keep waking each other`;
+const wakeLoopBodyEnglish = (): string => 'Two of your chats keep answering each other. Nothing was paused: stop waking if you want it to end.';
 const meshMessageAgentEnglish = (name: string, agent: string): string => `${name}'s agent ${agent} wrote to you`;
 
 const meshChannelReplyEnglish = (name: string): string => `${name} replied in a thread of yours`;
@@ -550,6 +561,24 @@ export function notificationsFor(event: ClaudioEvent, text: NotificationText = e
               : (text.meshMessage ?? meshMessageEnglish)(name),
           body: many ? '' : event.excerpt,
           href: forYouMessageHref(event.messageId),
+        }),
+      ];
+    }
+
+    case 'mesh.wake-loop': {
+      // Told once per loop by one device (docs/my-devices-channel.md); a chat without a title is named by its id
+      const name = (c: { chat: string; title: string } | undefined): string => (c ? c.title || c.chat.slice(0, 8) : '');
+      return [
+        draft(event, {
+          key: `mesh-wake-loop:${event.chats.map((c) => c.chat).join('|')}`,
+          dedupeMs: event.windowMs,
+          kind: 'message',
+          priority: 'high',
+          tone: 'warn',
+          title: (text.wakeLoop ?? wakeLoopEnglish)(name(event.chats[0]), name(event.chats[1])),
+          body: (text.wakeLoopBody ?? wakeLoopBodyEnglish)(),
+          href: event.projectId ? `/?project=${encodeURIComponent(event.projectId)}&view=my-devices` : '/me#my-devices',
+          action: 'stop-own-waking',
         }),
       ];
     }

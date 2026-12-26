@@ -82,6 +82,9 @@
     "reply": "Reply"
   },
   "notificationPanel": {
+    "stopWaking": "Stop waking",
+    "stopWakingDone": "Waking between your devices is off",
+    "stopWakingFailed": "Waking was not switched off",
     "title": "Notifications",
     "markAllRead": "Mark all read",
     "clear": "Clear",
@@ -300,6 +303,8 @@
     }
   },
   "notificationText": {
+    "wakeLoop": "{{first}} and {{second}} keep waking each other",
+    "wakeLoopBody": "Two of your chats keep answering each other. Nothing was paused: stop waking if you want it to end.",
     "waitingPermission": "{{name}} needs your approval to use {{tool}}",
     "waitingQuestion": "{{name}} is asking you a question",
     "waitingPlan": "{{name}} has a plan for you to approve",

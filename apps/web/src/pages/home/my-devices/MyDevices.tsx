@@ -183,10 +183,13 @@ export function useTabMenu(projectId: string, projectName: string, size: MyDevic
         : { id: 'wake', label: t('menu.stopWaking'), icon: BellOff, onSelect: () => setWake.mutate('off') },
     );
   if (size) {
-    entries.push({ id: 'size', label: t('menu.size', { size: formatBytes(size.bytes), n: formatNumber(size.ops) }), icon: HardDrive, disabled: true });
+    // Two lines, the count under the size: one line did not fit the menu's width in either language
+    entries.push({ id: 'size', label: t('menu.size', { size: formatBytes(size.bytes) }), meta: t('menu.sizeOps', { n: formatNumber(size.ops) }), icon: HardDrive, disabled: true });
     entries.push({
       id: 'clear',
+      // The label short and where it acts under it: one line of both did not fit a menu nor a phone's sheet
       label: t('menu.clear'),
+      meta: t('menu.clearWhere'),
       icon: Trash2,
       destructive: true,
       onSelect: () => {

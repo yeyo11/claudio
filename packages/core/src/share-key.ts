@@ -102,3 +102,18 @@ export async function shareKeyFor(projectPath: string, opts: ShareKeyOptions = {
   const key = prefix ? `${base}#${clean(prefix)}` : base;
   return key.slice(0, MAX_LENGTH);
 }
+
+/**
+ * Whether `shareKeyFor` would find a remote with a host for this repository, asked without waiting: a
+ * process about to spawn cannot. Only the remote's URL is read; an SSH alias is not resolved, since a
+ * host it names is a host either way.
+ */
+export function hasHostedRemote(projectPath: string): boolean {
+  const name = preferredRemote(listRemotes(projectPath));
+  if (!name) return false;
+  try {
+    return parseRemote(git(projectPath, ['remote', 'get-url', name], 10_000)) !== null;
+  } catch {
+    return false;
+  }
+}

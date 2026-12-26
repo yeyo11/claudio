@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-25T20:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mcp
     - assistant
@@ -267,7 +267,7 @@ refuse, before any request, to message, hint, interrupt or stop the chat the ser
 (`isClaudioMcpWriteTool`) and, where the person switched the server on, are never in `--allowedTools`: the CLI asks the person before each call,
 and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)). The only writes ever allowed ahead of time are `mesh_send` and `mesh_post`, in the `mesh` toolset of
 a worker or a flow run, and the four `own_*` writes, in the `own` toolset of the same runs
-([Toolsets](#toolsets)). In an interactive chat (`claudio`) every `own_*` write asks the person.
+([Toolsets](#toolsets)). In an interactive chat (`claudio` with `own-ask`) every `own_*` write asks the person.
 
 ## Toolsets
 
@@ -276,12 +276,12 @@ a worker or a flow run, and the four `own_*` writes, in the `own` toolset of the
 
 | Toolset | Tools | Allowed ahead of time | Who gets it |
 |---|---|---|---|
-| `claudio` (the default) | every tool above | the reads | the assistant, and a chat the person switched the server on for |
+| `claudio` (the default) | every tool above but the five `own_*` | the reads | the assistant, and a chat the person switched the server on for |
 | `mesh` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence`, `mesh_send`, `mesh_post` | all six, its two writes included | a worker or a flow run of a shared project whose shell already runs any command unasked |
 | `mesh-ask` | the same six | the four reads; each write asks the person | a worker or a flow run whose shell asks before each command |
 | `mesh-read` | `mesh_claims`, `mesh_inbox`, `mesh_channel`, `mesh_presence` | the four | a run with no shell or a limited one (`plan` mode, the flow's refine stage), or a viewer's |
 | `own` | `own_read`, `own_post`, `own_send`, `own_claim`, `own_release` | all five, its four writes included | where the table gives `mesh`, in a repository with a scope on a device whose person has another one |
-| `own-ask` | the same five | `own_read`; each write asks the person | where the table gives `mesh-ask` |
+| `own-ask` | the same five | `own_read`; each write asks the person | where the table gives `mesh-ask`, and beside `claudio` in a chat the person switched the server on for, under the same conditions as `own` |
 | `own-read` | `own_read` | `own_read` | where the table gives `mesh-read` (a viewer of a shared project keeps the `own` level its row gives: a project role does not apply) |
 
 The core picks the `mesh*` toolset of a run from one table (`MESH_TOOLSET_TABLE`,
@@ -305,12 +305,21 @@ space first, and `coordinationPrompt` builds the run's paragraph from the same t
 writes in both, how to choose (`OWN_OR_MESH`, §6.2): `own_*` is the default, `mesh_*` only for what the
 other members must read. A run without the tools gets neither the toolset nor the paragraph.
 
-Status: the table, the toolsets and the paragraph are in place, but the core's launch does not read the
-`own_*` column yet (`meshAccessOf` in `packages/core/src/index.ts`, `Orchestrator.meshAccessFor` and the
-worker's prompt in `orchestrator.ts`, the flow's prompt in `index.ts`, and `claudioMcpOf` in `chats.ts`,
-which hands one coordination toolset): until it does, a worker or a flow run gets only its `mesh*`
-toolset and paragraph. An interactive chat the person switched the server on for already has the five
-tools through `claudio`, each write confirmed by the person.
+The core reads both columns at every process (`coordinationAccessOf` in `packages/core/src/index.ts`):
+an orchestration worker by `Orchestrator.ownAccessFor` beside `meshAccessFor`, with the same row, shell
+and no from the person (the project's `orchestrations.meshTools`, the graph's or the task's
+`meshTools`); a flow run by the row its launch recorded, under the project's `flow.meshTools`. The
+worker's first prompt and the flow run's take `coordinationPrompt` of the same two answers, so a run is
+never told of tools it lacks. Whether the space is there is asked without waiting, since a process is
+about to spawn: the repository has a remote with a host (`hasHostedRemote`, `share-key.ts`) and the
+device list last read names another unrevoked device of the person's (`MyDevicesSpace.hasOtherDevice`).
+
+`claudio` leaves the five `own_*` tools out: an interactive chat the person switched the server on for
+gets them as `own-ask` beside it, only under those same conditions, so a chat in a repository without a
+remote, or on a device with no other, is never offered tools that would only answer `404
+my-devices.no-scope` or `409 my-devices.alone`. The same holds when the server is switched on in a live
+chat (`mcp_set_servers`). `packages/core/test/worker-own-tools.test.ts` launches real workers, flow
+stages and chats with the fake CLI and reads their `--mcp-config`, `--allowedTools` and first prompt.
 
 ## Environment
 

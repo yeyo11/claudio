@@ -82,6 +82,9 @@
     "reply": "Responder"
   },
   "notificationPanel": {
+    "stopWaking": "Dejar de despertar",
+    "stopWakingDone": "Despertar entre tus dispositivos está desactivado",
+    "stopWakingFailed": "No se ha desactivado el despertar",
     "title": "Notificaciones",
     "markAllRead": "Marcar todas como leídas",
     "clear": "Vaciar",
@@ -300,6 +303,8 @@
     }
   },
   "notificationText": {
+    "wakeLoop": "{{first}} y {{second}} no dejan de despertarse",
+    "wakeLoopBody": "Dos de tus chats no dejan de responderse. No se ha pausado nada: deja de despertar si quieres que acabe.",
     "waitingPermission": "{{name}} necesita tu aprobación para usar {{tool}}",
     "waitingQuestion": "{{name}} te está haciendo una pregunta",
     "waitingPlan": "{{name}} tiene un plan para que lo apruebes",

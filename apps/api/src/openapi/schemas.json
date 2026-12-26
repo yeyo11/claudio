@@ -9265,6 +9265,9 @@
         "$ref": "#/components/schemas/MeshMyDevicesEvent"
       },
       {
+        "$ref": "#/components/schemas/MeshWakeLoopEvent"
+      },
+      {
         "$ref": "#/components/schemas/TerminalChangedEvent"
       },
       {
@@ -15661,6 +15664,73 @@
       "type"
     ],
     "description": "The private space of one of the person's repositories changed here (docs/my-devices-channel.md): new posts or messages (`posts`), the devices' open chats (`presence`), the topic claims (`claims`), or its history was cleared on this device (`cleared`). `projectId` is the local project of that repository when one is open here. Read `GET /projects/:id/my-devices` again. Like every `mesh.*` event it reaches only the owner's stream."
+  },
+  "MeshWakeLoopEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.wake-loop"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "device": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "chat",
+            "title",
+            "device"
+          ]
+        },
+        "description": "The two chats, each with its title and the device it runs on, as this device last knew them"
+      },
+      "wakes": {
+        "type": "number",
+        "description": "Wakes back and forth that made it a loop, and the window they fell in"
+      },
+      "windowMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "at",
+      "chats",
+      "id",
+      "projectId",
+      "title",
+      "type",
+      "wakes",
+      "windowMs"
+    ],
+    "description": "Two chats of the person's own devices keep waking each other back and forth (docs/my-devices-channel.md, the loop notice): told once per loop, by the device that holds the first of the two chat ids, so the person gets one notice. Nothing was paused; `Stop waking` is the person's (`PUT /me/my-devices/wake` with `mode: 'off'`)."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -26187,6 +26257,20 @@
           "null"
         ],
         "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
+      },
+      "bellRings": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent or null is no limit, the default: every one rings (10 is the value the screen suggests)."
+      },
+      "claimsPerPerson": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent or null is no cap, the default (256 is the value the screen suggests)."
       }
     },
     "required": [
@@ -26255,6 +26339,20 @@
           "null"
         ],
         "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
+      },
+      "bellRings": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent or null is no limit, the default: every one rings (10 is the value the screen suggests)."
+      },
+      "claimsPerPerson": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent or null is no cap, the default (256 is the value the screen suggests)."
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
@@ -39530,6 +39628,10 @@
           "gitlab-issues",
           "youtrack"
         ]
+      },
+      "meshCalls": {
+        "$ref": "#/components/schemas/TrackerMeshCalls",
+        "description": "Absent reads as both limits off"
       }
     },
     "required": [
@@ -39556,6 +39658,28 @@
       "binaryPath"
     ],
     "description": "What a person chose for one tracker."
+  },
+  "TrackerMeshCalls": {
+    "type": "object",
+    "properties": {
+      "memberPerHour": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "itemPerHour": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "memberPerHour",
+      "itemPerHour"
+    ],
+    "description": "How many tracker calls other members of a shared project may make this device spend on its own tracker account, in an hour (docs/mesh-trackers.md): per member and per item. Null is no limit, the default (the owner's rule: no usage limit is on unless the person turns it on; 60 and 6 suggested). Off, only the tracker's own rate limits stop a flood, and the account they answer for is this one."
   },
   "YoutrackCredentialsStatus": {
     "type": "object",

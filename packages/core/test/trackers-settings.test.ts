@@ -45,6 +45,17 @@ describe('TrackersSettingsStore', () => {
     assert.equal(read.trackers['gitlab-issues'].enabled, false);
   });
 
+  // The owner's rule: what other members may spend on this device's tracker account is not limited until the person says so
+  it("has no limit on other members' tracker calls by default, keeps the ones switched on, and refuses a bad one", async () => {
+    const { dir, store: s } = store();
+    assert.deepEqual(s.get().meshCalls, { memberPerHour: null, itemPerHour: null });
+    const saved = await s.set({ meshCalls: { memberPerHour: 60, itemPerHour: 6 } });
+    assert.deepEqual(saved.meshCalls, { memberPerHour: 60, itemPerHour: 6 });
+    assert.deepEqual(new TrackersSettingsStore({ dataDir: dir }).get().meshCalls, { memberPerHour: 60, itemPerHour: 6 });
+    assert.deepEqual((await s.set({ meshCalls: { memberPerHour: null, itemPerHour: 6 } })).meshCalls, { memberPerHour: null, itemPerHour: 6 });
+    for (const meshCalls of [[], { memberPerHour: 0 }, { itemPerHour: 2.5 }, { memberPerHour: 'lots' }]) await assert.rejects(s.set({ meshCalls }), Error, JSON.stringify(meshCalls));
+  });
+
   it('refuses what is not a settings document', async () => {
     const { store: s } = store();
     for (const input of [null, [], 'x', { trackers: [] }, { trackers: { nope: {} } }, { trackers: { jira: {} } }, { trackers: { youtrack: 'on' } }, { trackers: { youtrack: { enabled: 'yes' } } }, { trackers: { youtrack: { binaryPath: 'youtrack-app' } } }]) {

@@ -51,8 +51,12 @@ export const BUILD_TOOLS: readonly string[] = ['Edit', 'MultiEdit', 'Write', 'No
 /** Tools that hand work to another agent. */
 export const HELP_TOOLS: readonly string[] = ['Agent', 'Task', 'SendMessage', 'Workflow'];
 
-/** The last segment of the MCP tools that message or wake other agents of the mesh. */
-export const HELP_MCP_TOOLS: readonly string[] = ['mesh_send', 'mesh_post', 'mesh_wake'];
+/**
+ * The last segment of the MCP tools that message, wake or coordinate with other agents: the mesh's,
+ * and the private space between the person's own devices (`own_*`, docs/my-devices-channel.md), whose
+ * `own_post` and `own_send` would otherwise read as file writes by their verb. `own_read` is a read.
+ */
+export const HELP_MCP_TOOLS: readonly string[] = ['mesh_send', 'mesh_post', 'mesh_wake', 'own_post', 'own_send', 'own_claim', 'own_release'];
 
 /**
  * Tools whose call is a message written to another agent, and the last segment of the MCP ones. Its
@@ -60,7 +64,7 @@ export const HELP_MCP_TOOLS: readonly string[] = ['mesh_send', 'mesh_post', 'mes
  * the answer: the step stays on screen when its turn folds.
  */
 export const MESSAGE_TOOLS: readonly string[] = ['SendMessage'];
-export const MESSAGE_MCP_TOOLS: readonly string[] = ['mesh_send'];
+export const MESSAGE_MCP_TOOLS: readonly string[] = ['mesh_send', 'own_send'];
 
 /** Tools that stop and wait for the person. */
 export const WAIT_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode'];
