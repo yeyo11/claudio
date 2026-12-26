@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T12:00:00Z
-updated_at: 2026-12-25T18:30:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -147,10 +147,13 @@ an `excerpt` of 280 characters and two flags for the bell:
   *For you* (`mentionNames` and `mentionPattern` in `packages/core/src/for-you.ts`: their name or its
   first word, as a whole word, in any case).
 
-Both are false for what this person wrote by hand. One author (a person, their agents included) rings at
-most **10 times in 10 minutes** in each project (`packages/core/src/coordination/ring-limit.ts`): the
-next one is a single summary (`bell: 'summary'`), and until the ten minutes pass the rest only refresh
-the screens (`bell: 'none'`, one event per read). `mesh.message` has the same limit, counted apart. New reactions are told once per read (`kind`
+Both are false for what this person wrote by hand. **Every one rings by default**: the owner's rule is
+that no usage limit is on unless the person turns it on. The person can switch a limit on per project
+(`bellRings` in the project's coordination policy, "Limit how often one member rings me" in the wake
+editor, 10 suggested): one author (a person, their agents included) then rings at most that many times in
+10 minutes in the project (`packages/core/src/coordination/ring-limit.ts`), the next one is a single
+summary (`bell: 'summary'`), and until the ten minutes pass the rest only refresh the screens (`bell:
+'none'`, one event per read). `mesh.message` has the same limit, counted apart. New reactions are told once per read (`kind`
 `reaction`, empty excerpt) so a screen can refresh; they never ring. As with `mesh.message`, the
 first read of each project after Claudio starts only learns what is there. Like every `mesh.*` event
 it reaches only the owner's stream.
@@ -198,7 +201,7 @@ reads to these limits, so one member cannot take the channel from the others:
 | --- | --- |
 | stop the channel from loading | an entry that does not hold together, is too long or has an impossible clock is left out alone; a time that reaches a view is always written, never thrown |
 | freeze the core or a screen | the fold, the search for who wrote in a thread and the links in a text take time in proportion to their size; a thread gives its newest 200 replies |
-| ring without end | 10 rings per author and project in 10 minutes, then one summary |
+| ring without end, once the person switched the bell's limit on | that many rings per author and project in 10 minutes, then one summary; off by default, when a busy member rings for each mention |
 | hide others' posts from the unread count | the read position stops at this device's clock |
 | crowd out others' reactions | 20 distinct emoji per message, this person's own first and then the most used |
 | write as someone else | the author is the signed op's, never the text's |

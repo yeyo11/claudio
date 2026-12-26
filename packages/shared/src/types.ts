@@ -8147,9 +8147,22 @@ export interface TrackerSettingsEntry {
   binaryPath: string | null;
 }
 
+/**
+ * How many tracker calls other members of a shared project may make this device spend on its own
+ * tracker account, in an hour (docs/mesh-trackers.md): per member and per item. Null is no limit, the
+ * default (the owner's rule: no usage limit is on unless the person turns it on; 60 and 6 suggested).
+ * Off, only the tracker's own rate limits stop a flood, and the account they answer for is this one.
+ */
+export interface TrackerMeshCalls {
+  memberPerHour: number | null;
+  itemPerHour: number | null;
+}
+
 /** `trackers.json` in the data directory. */
 export interface TrackersSettings {
   trackers: Record<TrackerId, TrackerSettingsEntry>;
+  /** Absent reads as both limits off */
+  meshCalls?: TrackerMeshCalls;
 }
 
 /** The columns a project can map to a tracker status; GitHub and GitLab only act on `done` (close, reason completed). */
@@ -10807,6 +10820,22 @@ export interface MeshMyDevicesEvent extends ClaudioEventBase {
 }
 
 /**
+ * Two chats of the person's own devices keep waking each other back and forth (docs/my-devices-channel.md,
+ * the loop notice): told once per loop, by the device that holds the first of the two chat ids, so the
+ * person gets one notice. Nothing was paused; `Stop waking` is the person's (`PUT /me/my-devices/wake`
+ * with `mode: 'off'`).
+ */
+export interface MeshWakeLoopEvent extends ClaudioEventBase {
+  type: 'mesh.wake-loop';
+  projectId: string | null;
+  /** The two chats, each with its title and the device it runs on, as this device last knew them */
+  chats: Array<{ chat: string; title: string; device: string }>;
+  /** Wakes back and forth that made it a loop, and the window they fell in */
+  wakes: number;
+  windowMs: number;
+}
+
+/**
  * How an event past the ring limit (ten rings per author and shared project in ten minutes) treats the
  * bell: `summary` rings once for this one and all that follow, `none` only refreshes the screens. An
  * event without it rings by its own rules.
@@ -12021,6 +12050,7 @@ export type ClaudioEvent =
   | MeshMessageEvent
   | MeshChannelEvent
   | MeshMyDevicesEvent
+  | MeshWakeLoopEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -13149,6 +13179,17 @@ export interface MeshWakePolicy {
    * past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default.
    */
   postsPerHour?: number | null;
+  /**
+   * The most times one member rings this person's bell in the project in ten minutes (a reply in their
+   * thread, a mention, a message to them); past it, one summary and then silence until the window
+   * moves. Absent or null is no limit, the default: every one rings (10 is the value the screen suggests).
+   */
+  bellRings?: number | null;
+  /**
+   * The most live claims one member holds in the project as this device sees them; past it, more are
+   * ignored here. Absent or null is no cap, the default (256 is the value the screen suggests).
+   */
+  claimsPerPerson?: number | null;
 }
 
 /**

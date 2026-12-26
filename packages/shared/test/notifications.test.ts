@@ -365,3 +365,27 @@ test('a member past the ring limit rings once for all that follows, and then onl
   assert.deepEqual([channel.title, channel.body], ['Ana is writing a lot in the channel', '']);
   assert.deepEqual([...notificationsFor(message('none')), ...notificationsFor(mention('none'))], []);
 });
+
+// The loop notice (docs/my-devices-channel.md): one notification naming both chats, with Stop waking
+test('two chats waking each other make one warning that names both, opens the My devices tab and carries Stop waking', () => {
+  const loop: ClaudioEvent = {
+    type: 'mesh.wake-loop',
+    ...base('l'),
+    projectId: 'p 1',
+    chats: [
+      { chat: 'c-r', title: 'Fix the cart', device: 'PC-Rati' },
+      { chat: 'c-y', title: '', device: 'PC-Yeyo' },
+    ],
+    wakes: 8,
+    windowMs: 600_000,
+  };
+  const told = only(notificationsFor(loop));
+  assert.deepEqual([told.kind, told.priority, told.tone, told.action], ['message', 'high', 'warn', 'stop-own-waking']);
+  assert.equal(told.title, 'Fix the cart and c-y keep waking each other', 'a chat with no title is named by its id');
+  assert.match(told.body, /Nothing was paused/);
+  assert.equal(told.href, '/?project=p%201&view=my-devices');
+  assert.equal(told.dedupeMs, 600_000);
+  assert.equal(only(notificationsFor({ ...loop, projectId: null } as ClaudioEvent)).href, '/me#my-devices');
+  // No other notification carries an action
+  assert.equal(only(notificationsFor({ type: 'mesh.message', ...base('m'), projectId: 'p1', meshProject: 'mp', direction: 'in', messageId: 'id-1', from: { person: 'a'.repeat(64), name: 'Ana' }, agent: null, excerpt: 'hi' })).action, undefined);
+});

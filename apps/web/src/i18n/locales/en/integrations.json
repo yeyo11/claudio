@@ -66,6 +66,14 @@
     "link": "How to sign in to another host"
   },
   "tracker": {
+    "calls": {
+      "title": "Shared projects",
+      "body": "How many tracker calls other members may make on your account when this device syncs a shared project's tracker. Off by default: then only the tracker's own rate limits stop a flood, counted against your account.",
+      "memberPerHour": "Calls per member, every hour",
+      "memberPerHourHint": "After that, their asks wait for the next hour",
+      "itemPerHour": "Calls per item, every hour",
+      "itemPerHourHint": "After that, a column that keeps moving is not synced until the hour passes"
+    },
     "title": "Issue trackers",
     "total_one": "{{count}} tracker",
     "total_other": "{{count}} trackers",

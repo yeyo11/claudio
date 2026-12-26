@@ -790,6 +790,18 @@
   }
 }
 
+/* The waking budgets: switched off on the card they keep their room, hidden and out of reach, so the
+   card does not shrink under the pointer (wakeRows in MyDevicesCard.tsx) */
+.me-md-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.me-md-rows.is-off {
+  visibility: hidden;
+}
+
 .me-md-everything {
   display: grid;
   margin: 0 0 4px;

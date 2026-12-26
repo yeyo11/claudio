@@ -264,6 +264,14 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
         if (typeof value !== 'boolean') bad('allowBypass must be true or false');
         next.allowBypass = value;
         break;
+      case 'bellRings':
+      case 'claimsPerPerson': {
+        // Null switches the limit off, which is where it starts
+        const cap = budget(value, key, MAX_PER_HOUR);
+        if (cap === null || cap === 0) delete next[key];
+        else next[key] = cap;
+        break;
+      }
       case 'sendsPerHour':
       case 'postsPerHour': {
         // Null switches the cap off, which is where it starts
@@ -872,6 +880,11 @@ export class MeshCoordination {
     }
   }
 
+  /** The bell's limit per member the person switched on for a project, or null: every ring rings */
+  private bellRingsOf(projectId: string): number | null {
+    return this.policies[projectId]?.bellRings ?? null;
+  }
+
   wakePolicy(projectId: string): MeshWakePolicy {
     this.sharedProject(projectId);
     return this.policies[projectId] ?? { ...DEFAULT_WAKE_POLICY, people: [] };
@@ -1097,7 +1110,7 @@ export class MeshCoordination {
       if (mention === undefined) mention = mentionPattern(mentionNames(this.opts.mesh.status.identity?.personName));
       const repliesToMyThread = other && node.root !== node.op && thread !== undefined && inMyThread(thread, node);
       const mentionsMe = other && mention !== null && mention.test(node.text);
-      const ring = repliesToMyThread || mentionsMe ? this.rings.take(`channel|${read.meshProject}|${node.by.person}`) : null;
+      const ring = repliesToMyThread || mentionsMe ? this.rings.take(`channel|${read.meshProject}|${node.by.person}`, this.bellRingsOf(read.projectId)) : null;
       if (ring === 'each' || ring === 'summary') tell(node, ring, repliesToMyThread, mentionsMe);
       else quiet = { node, ring, repliesToMyThread, mentionsMe };
     }
@@ -1158,7 +1171,7 @@ export class MeshCoordination {
       if (m.toChat !== null || (m.to !== me && m.by.person !== me) || seen.has(m.op)) continue;
       seen.add(m.op);
       if (!known) continue;
-      const ring = m.to === me ? this.rings.take(`message|${read.meshProject}|${m.by.person}`) : null;
+      const ring = m.to === me ? this.rings.take(`message|${read.meshProject}|${m.by.person}`, this.bellRingsOf(read.projectId)) : null;
       if (ring === 'each' || ring === 'summary') tell(m, ring);
       else quiet = { m, ring };
     }
@@ -1237,6 +1250,10 @@ export class MeshCoordination {
     const keeper = new ClaimKeeper({
       transport,
       clock,
+      capOf: (project) => {
+        const local = this.opts.shared.localProjectOf(project);
+        return (local ? this.policies[local]?.claimsPerPerson : null) ?? null;
+      },
       notice: (chatId: string, noticeText: string, data: ClaimLostNotice) => this.opts.chats.notice(chatId, noticeText, { ...data }),
     });
     const sql = this.opts.db.connection;
@@ -1444,7 +1461,7 @@ export class MeshCoordination {
       const out: Record<string, MeshWakePolicy> = {};
       for (const [projectId, policy] of Object.entries(isRecord(raw.projects) ? raw.projects : {})) {
         try {
-          out[projectId] = parseWakePolicy(policy, DEFAULT_WAKE_POLICY);
+          out[projectId] = withoutOldFactoryBudgets(parseWakePolicy(policy, DEFAULT_WAKE_POLICY));
         } catch {
           // A policy a `PUT` would refuse is dropped: the default, off, stands in for it
         }
@@ -1460,6 +1477,18 @@ export class MeshCoordination {
       return { projects: {}, ownDevices: ownDefault };
     }
   }
+}
+
+/**
+ * The budgets every policy was saved with before the owner's rule (no usage limit on by default): a
+ * stored policy whose daily cap and interval are exactly those values never had them chosen, so both
+ * read as off. A policy whose values differ was changed by hand and is kept as it is.
+ */
+export const OLD_FACTORY_WAKE_BUDGETS = { dailyCap: 20, minIntervalMs: 10 * 60_000 } as const;
+
+export function withoutOldFactoryBudgets(policy: MeshWakePolicy): MeshWakePolicy {
+  if (policy.dailyCap !== OLD_FACTORY_WAKE_BUDGETS.dailyCap || policy.minIntervalMs !== OLD_FACTORY_WAKE_BUDGETS.minIntervalMs) return policy;
+  return { ...policy, dailyCap: null, minIntervalMs: null };
 }
 
 /** What an event says of the bell: nothing while each ring is its own */

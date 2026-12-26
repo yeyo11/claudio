@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-25T21:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mesh
     - agents
@@ -137,6 +137,13 @@ no process). The checks, in order:
 10. a respawn finds no run slot → queue;
 11. the account the turn would run on is out or at the quota guard (0.85 by default) → queue.
 
+**Policies saved before the rule.** Until 2026-12-25 every per-project policy was saved with a daily cap
+of 20 and an interval of 10 minutes, whether or not the person chose them. A policy in `mesh-wake.json`
+whose `dailyCap` is exactly 20 **and** whose `minIntervalMs` is exactly 600,000 reads as both budgets
+off (`withoutOldFactoryBudgets` in `mesh-coordination.ts`); the file is rewritten that way at the next
+save. A policy with any other value in either field was changed by hand and is read as stored. The
+rest of the policy (mode, people, quota guard, `allowBypass`) is never touched.
+
 **Between the person's own devices** ([my-devices-channel.md](my-devices-channel.md)) the policy is
 `ownDevices` in `mesh-wake.json`, beside the per-project policies, and read by `GET`/`PUT
 /me/my-devices/wake`: `{mode: 'wake' | 'off', dailyCap, minIntervalMs, allowBypass}`, **on by default**
@@ -229,8 +236,10 @@ chat's model and the CLI retried on another, possibly for the session): the chat
   a third member cannot make a chat give its claim up. A signal from a person who does not write in
   the project by its last read membership (a viewer, or someone removed) is dropped, and each read of
   the projection drops the claims of such a person. The keeper already ignores a claim whose signer
-  is not its holder, and its table holds at most 256 live claims per person
-  (`MAX_CLAIMS_PER_PERSON`) and 4,096 lapsed holders.
+  is not its holder, and its table remembers at most 4,096 lapsed holders. The live claims one member
+  holds in a project are not capped by default; the person can switch a cap on (`claimsPerPerson` in the
+  project's coordination policy, 256 suggested, 128 working chats), past which more of that member's
+  claims in the project are ignored on this device.
 - **Messages are the log's.** The log is their outbox: signed, carried live or through the git refs
   until the recipient's device has it, and an op whose author was no member never reaches the
   projection. `send` resolves once the daemon appended the op, and the outbox row is acked then; a
@@ -443,7 +452,14 @@ checks it through the real core and the fake Claude: by permission mode (plan mo
 flow stage, for a viewer, and for a second process of the same chat after the project stopped being
 shared.
 
-**When it is asked.** `ChatManager.meshToolsOf`, set by `Core` (`meshAccessOf`), is asked at every
+**The private space's column.** The same rows carry the `own_*` tools of the space between the
+person's own devices (`OWN_TOOLSET_TABLE`, [claudio-mcp-server.md](claudio-mcp-server.md#toolsets)):
+`ChatManager.meshToolsOf` answers both accesses, a worker's from `Orchestrator.ownAccessFor` and a flow
+run's from the row its launch recorded, under the same no from the person. No shared project is
+needed; a repository with a remote and another device of the person's are. The worker's and the flow
+run's first prompt carry `coordinationPrompt` of both answers.
+
+**When it is asked.** `ChatManager.meshToolsOf`, set by `Core` (`coordinationAccessOf`), is asked at every
 process of a chat, from the settings as they are then, so a project that stops being shared, or a
 person who says no, takes the tools away at the next process; nothing a request body sends decides
 it. A worker's row comes from its graph (`Orchestrator.meshAccessFor`, from the graph's permission

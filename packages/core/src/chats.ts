@@ -18,7 +18,7 @@ import { executionOutcome } from './chat-model.ts';
 import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-fold.ts';
 import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
 import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, type ClaudioMcpToolset } from '@claudio/mcp';
-import { meshToolset, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
+import { coordinationToolsets, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
 import { EnvironmentIndex } from './environments.ts';
 import type { AssistantChatOptions, ChatMcpLaunch, ClaudioMcpIdentity } from './claudio-mcp.ts';
 import { chatsFromRuns, LEGACY_PROVIDER, type LegacyRun, type StoredChat } from './chat-records.ts';
@@ -85,6 +85,17 @@ export interface MeshChatView {
   provider: string;
   /** A flow run's row of the table, as its launch recorded it */
   meshRun: MeshRunRef | null;
+  /** The person switched Claudio's server on for the chat: an interactive chat's way to the `own_*` tools */
+  claudioMcp: boolean;
+}
+
+/**
+ * What `meshToolsOf` answers: the run's access to the shared project's coordination (`mesh`) and to the
+ * private space between the person's own devices (`own`), both read from the one table.
+ */
+export interface CoordinationAccess {
+  mesh: MeshAccess;
+  own: MeshAccess;
 }
 
 export type { AdoptedChat, ChatConfinement, ChatPulse, ChatRuntime, ExecutionExtras, NewChat, PermissionHost, ResolvedTools, RunMeta, RunningCommand, RunResult } from './live-chat.ts';
@@ -396,15 +407,15 @@ export class ChatManager extends EventEmitter {
    * none: all of Claudio's tools when the person switched them on for the chat (`claudioMcp`). Core
    * sets it. `mcpConfig` is the file of the servers the chat chose.
    */
-  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; mesh: ClaudioMcpToolset | null }) => ChatMcpLaunch | null) | null = null;
+  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; coordination: readonly ClaudioMcpToolset[] }) => ChatMcpLaunch | null) | null = null;
   /**
-   * What a process gets of the coordination tools of a shared project (a `mesh*` toolset of Claudio's
+   * What a process gets of the coordination tools (a `mesh*` and an `own*` toolset of Claudio's
    * server), by the one table (coordination/toolset.ts, docs/mesh-coordination.md#workers-and-flow-runs):
-   * an orchestration worker or a flow run whose project is shared and whose person did not say no.
-   * Asked at every process, from the settings as they are then; nothing a request sends decides it.
-   * Core sets it; none gives them to nobody.
+   * an orchestration worker or a flow run whose project is shared, or whose repository has a scope in
+   * the private space, and whose person did not say no. Asked at every process, from the settings as
+   * they are then; nothing a request sends decides it. Core sets it; none gives them to nobody.
    */
-  meshToolsOf: ((chat: MeshChatView) => MeshAccess) | null = null;
+  meshToolsOf: ((chat: MeshChatView) => CoordinationAccess) | null = null;
   /**
    * The `claudio` server a live process is handed with `mcp_set_servers`: all of Claudio's tools when
    * `claudio`, else null.
@@ -2602,16 +2613,22 @@ export class ChatManager extends EventEmitter {
     if (!this.chatMcpLaunch || opts.claudioAssistant || opts.confine || opts.apiPolicy || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
     const claudioMcp = opts.toolConfig?.claudioMcp === true;
     try {
-      const access =
-        this.meshToolsOf?.({
-          cwd: chat.cwd,
-          purpose: opts.purpose ?? null,
-          orchestrationId: chat.meta.orchestrationId ?? null,
-          orchestrationTaskId: chat.meta.orchestrationTaskId ?? null,
-          provider: chat.provider ?? LEGACY_PROVIDER,
-          meshRun: opts.meshRun ?? null,
-        }) ?? 'none';
-      return this.chatMcpLaunch({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, mcpConfig: opts.mcp?.config ?? null, claudioMcp, mesh: meshToolset(access) });
+      const access = this.meshToolsOf?.({
+        cwd: chat.cwd,
+        purpose: opts.purpose ?? null,
+        orchestrationId: chat.meta.orchestrationId ?? null,
+        orchestrationTaskId: chat.meta.orchestrationTaskId ?? null,
+        provider: chat.provider ?? LEGACY_PROVIDER,
+        meshRun: opts.meshRun ?? null,
+        claudioMcp,
+      }) ?? { mesh: 'none', own: 'none' };
+      return this.chatMcpLaunch({
+        dir: chat.workingDir ?? chat.cwd,
+        permissionMode: chat.permissionMode,
+        mcpConfig: opts.mcp?.config ?? null,
+        claudioMcp,
+        coordination: coordinationToolsets(access.mesh, access.own),
+      });
     } catch (err) {
       // The chat runs without them rather than not at all
       const why = errorMessage(err);

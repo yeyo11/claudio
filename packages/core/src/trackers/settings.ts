@@ -7,9 +7,18 @@ import { TRACKER_IDS } from './ids.ts';
 import { isRecord } from '@claudio/shared';
 
 
-/** Every tracker on, searching for its binary: what an absent file reads as. */
+/** Every tracker on, searching for its binary, and no limit on what other members spend: what an absent file reads as. */
 export function defaultTrackersSettings(ids: readonly TrackerId[] = TRACKER_IDS): TrackersSettings {
-  return { trackers: Object.fromEntries(ids.map((id) => [id, { enabled: true, binaryPath: null }])) as TrackersSettings['trackers'] };
+  return { trackers: Object.fromEntries(ids.map((id) => [id, { enabled: true, binaryPath: null }])) as TrackersSettings['trackers'], meshCalls: { memberPerHour: null, itemPerHour: null } };
+}
+
+/** The most a call limit may be set to: far past any tracker's own hourly allowance */
+const MAX_CALLS_PER_HOUR = 100_000;
+
+function callLimit(value: unknown, field: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_CALLS_PER_HOUR) throw new Error(`meshCalls.${field} must be a whole number from 1 to ${String(MAX_CALLS_PER_HOUR)}, or null for no limit`);
+  return value;
 }
 
 /**
@@ -61,6 +70,10 @@ export class TrackersSettingsStore {
   private parse(input: unknown): TrackersSettings {
     if (!isRecord(input)) throw new Error('settings must be an object');
     const result = defaultTrackersSettings(this.ids);
+    if (input.meshCalls !== undefined && input.meshCalls !== null) {
+      if (!isRecord(input.meshCalls)) throw new Error('meshCalls must be an object');
+      result.meshCalls = { memberPerHour: callLimit(input.meshCalls.memberPerHour, 'memberPerHour'), itemPerHour: callLimit(input.meshCalls.itemPerHour, 'itemPerHour') };
+    }
     if (input.trackers === undefined) return result;
     if (!isRecord(input.trackers)) throw new Error('trackers must be an object');
     for (const [id, entry] of Object.entries(input.trackers)) {

@@ -10,7 +10,7 @@ import type { HostResult } from '../src/hosts/exec.ts';
 import { MeshError, type MeshMethods, type MeshProjectAppend, type MeshProjectAuthor, type MeshProjectHistoryEntry, type MeshProjectItem, type MeshProjectMember, type MeshProjectPolicy, type MeshProjectPost, type MeshServiceEvent } from '../src/mesh/index.ts';
 import { SHARED_PROJECTS_FILE, SharedProjectError, SharedProjects } from '../src/shared-projects.ts';
 import { TrackerImportService, type TrackerAccess } from '../src/trackers/import.ts';
-import { ITEM_CALLS_PER_HOUR, MeshTrackerSync, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from '../src/trackers/mesh-bridge.ts';
+import { MeshTrackerSync, SUGGESTED_ITEM_CALLS_PER_HOUR, NOT_READY_ROUTE, sharedProjectIdsOnDisk } from '../src/trackers/mesh-bridge.ts';
 import { ackField, ASK_FIELD, externalField } from '../src/trackers/mesh-sync.ts';
 import { TrackerSyncService } from '../src/trackers/sync.ts';
 import { youtrackIssueUrl } from '../src/trackers/youtrack/adapter.ts';
@@ -230,6 +230,8 @@ interface Device {
   offsetMs: number;
   /** What the host says of a change request, when this device asks */
   onHost: { merged: boolean } | null;
+  /** The limits this device's person switched on for what other members spend (`meshCalls`) */
+  callLimits: { memberPerHour: number | null; itemPerHour: number | null };
   logs: string[];
   settle(): Promise<void>;
 }
@@ -262,7 +264,7 @@ function device(hub: Hub, youtrack: FakeYoutrack, person: string, deviceId: stri
   let shared: SharedProjects | null = null;
   let bridge: MeshTrackerSync | null = null;
   const items = new WorkItemService({ db, project: () => ({ keyPrefix: person === JOSE ? 'JOS' : 'ANA', columnLimits: {} }), emit, shared: (projectId) => shared?.policy(projectId) ?? null });
-  const self = { configured, tracker: TRACKER, offsetMs: 0, onHost: { merged: true }, logs: [] as string[] } as Device;
+  const self = { configured, tracker: TRACKER, offsetMs: 0, onHost: { merged: true }, callLimits: { memberPerHour: null, itemPerHour: null }, logs: [] as string[] } as Device;
   const project = (projectId: string): { path: string; tracker: ProjectTrackerSettings | null } | null => (projectId === 'p1' ? { path: '/p', tracker: self.configured ? self.tracker : null } : null);
   const access = (): Promise<TrackerAccess> => Promise.resolve(youtrack.access(deviceId));
   const sync = new TrackerSyncService({ items, project, access, shared: (projectId) => bridge?.route(projectId) ?? null });
@@ -294,6 +296,7 @@ function device(hub: Hub, youtrack: FakeYoutrack, person: string, deviceId: stri
     mergeOnHost: () => Promise.resolve(self.onHost ? { merged: self.onHost.merged, host: 'github' as const, closed: null } : null),
     now: () => Date.now() + self.offsetMs,
     takeoverJitterMs: 0,
+    callLimits: () => self.callLimits,
     log: (line) => self.logs.push(line),
   });
   const s = shared;
@@ -518,14 +521,29 @@ test('M2: a merge asked of the owner closes nothing until the host confirms the 
   await stopAll(s.both);
 });
 
-test("M4: a member's flapping column spends the owner's account within the item's budget, then stops", async () => {
+// The owner's rule: no limit on what other members spend unless the owner of the sync switches it on
+test("with no call limit, the default, every move of a member's flapping column is written to the tracker", async () => {
   const s = await imported();
   for (let n = 0; n < 10; n += 1) {
     s.ana.items.move(s.anaItem, { status: n % 2 === 0 ? 'in_progress' : 'in_review' });
     await until(`move ${String(n)} on Jose's board`, () => s.jose.items.get(s.joseItem).status === (n % 2 === 0 ? 'in_progress' : 'in_review'), s.both);
   }
   await quiet(s.both);
-  assert.ok(s.youtrack.writes.length <= ITEM_CALLS_PER_HOUR, `${String(s.youtrack.writes.length)} writes`);
+  assert.ok(s.youtrack.writes.length > SUGGESTED_ITEM_CALLS_PER_HOUR, `${String(s.youtrack.writes.length)} writes`);
+  assert.ok(!s.jose.logs.some((l) => l.includes('refused, over budget')), 'nothing refused');
+  assert.notEqual(s.jose.items.get(s.joseItem).issues?.[0]?.syncReason, 'rate-limited');
+  await stopAll(s.both);
+});
+
+test("M4: with the item's call limit switched on, a member's flapping column spends the owner's account within it, then stops", async () => {
+  const s = await imported();
+  s.jose.callLimits = { memberPerHour: null, itemPerHour: SUGGESTED_ITEM_CALLS_PER_HOUR };
+  for (let n = 0; n < 10; n += 1) {
+    s.ana.items.move(s.anaItem, { status: n % 2 === 0 ? 'in_progress' : 'in_review' });
+    await until(`move ${String(n)} on Jose's board`, () => s.jose.items.get(s.joseItem).status === (n % 2 === 0 ? 'in_progress' : 'in_review'), s.both);
+  }
+  await quiet(s.both);
+  assert.ok(s.youtrack.writes.length <= SUGGESTED_ITEM_CALLS_PER_HOUR, `${String(s.youtrack.writes.length)} writes`);
   assert.ok(s.jose.logs.some((l) => l.includes('refused, over budget') && l.includes(ANA)), 'the refusal names the member');
   assert.ok(s.jose.logs.some((l) => l.startsWith('tracker sync audit: writing move to in_progress') && l.includes(ANA)), 'each write names who asked for it');
   assert.equal(s.jose.items.get(s.joseItem).issues?.[0]?.syncReason, 'rate-limited');

@@ -173,6 +173,7 @@ const EVENT_TYPES: Record<ClaudioEventType, true> = {
   'mesh.message': true,
   'mesh.channel': true,
   'mesh.my-devices': true,
+  'mesh.wake-loop': true,
   'terminal.changed': true,
   'dashboard.layout': true,
   'webhook.changed': true,
@@ -580,6 +581,9 @@ export function targetsFor(event: ClaudioEvent): Target[] {
       // The private space between the person's devices (docs/my-devices-channel.md): the My devices tab of
       // that repository's project, its stream, threads and figure; every project's when none is open here
       return [[event.projectId ? myDevicesKeys.project(event.projectId) : myDevicesKeys.all, NOW]];
+    case 'mesh.wake-loop':
+      // A notice for the person: it changes nothing a query holds
+      return [];
     case 'terminal.changed':
       // The terminal's own view reads this feed; no cached query depends on it yet
       return [];

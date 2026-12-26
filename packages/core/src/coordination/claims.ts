@@ -17,11 +17,13 @@ export const CLAIM_TTL_MS = 180_000;
 /** What delivery may take on top of the TTL before an observer lets the claim go */
 export const CLAIM_GRACE_MS = 15_000;
 /**
- * The most live claims one person holds in this device's table: a chat holds an item and its
- * branch, so this is 128 working chats. A member's flood of claims on made-up targets stops here
- * instead of growing the table for as long as each one's TTL.
+ * What the screen suggests when the person switches on a cap on the live claims one member holds in a
+ * project (`MeshWakePolicy.claimsPerPerson`): a chat holds an item and its branch, so this is 128
+ * working chats. Off by default (the owner's rule: no usage limit is on unless the person turns it on);
+ * switched on, a member's flood of claims on made-up targets stops there instead of growing the table
+ * for as long as each one's TTL.
  */
-export const MAX_CLAIMS_PER_PERSON = 256;
+export const SUGGESTED_CLAIMS_PER_PERSON = 256;
 /** The most lapsed holders remembered, the oldest forgotten first */
 export const MAX_LAPSED = 4096;
 
@@ -75,6 +77,8 @@ export class ClaimTable {
     /** This device's monotonic clock, in ms */
     private readonly monotonic: () => number,
     private readonly graceMs: number = CLAIM_GRACE_MS,
+    /** The cap the person switched on for a shared project's claims per member, or null for none (the default) */
+    private readonly capOf: (project: string) => number | null = () => null,
   ) {}
 
   /** In how long `entry` lapses here unless it is renewed; zero or less once it has */
@@ -96,10 +100,10 @@ export class ClaimTable {
     return null;
   }
 
-  /** How many live claims `person` holds here, the lapsed ones dropped on the way */
-  private heldBy(person: string, at: number): number {
+  /** How many live claims `person` holds here in `project`, the lapsed ones dropped on the way */
+  private heldBy(person: string, project: string, at: number): number {
     let n = 0;
-    for (const [key, entry] of this.entries) if (entry.holder.person === person && this.live(key, at)) n += 1;
+    for (const [key, entry] of this.entries) if (entry.holder.person === person && entry.target.project === project && this.live(key, at)) n += 1;
     return n;
   }
 
@@ -115,7 +119,8 @@ export class ClaimTable {
     }
     const incoming: ClaimEntry = { target: message.target, holder: message.holder, since: message.since, ttlMs: message.ttlMs, receivedAt: at };
     if (!current) {
-      if (this.heldBy(message.holder.person, at) >= MAX_CLAIMS_PER_PERSON) return { kind: 'ignored' };
+      const cap = this.capOf(message.target.project);
+      if (cap !== null && this.heldBy(message.holder.person, message.target.project, at) >= cap) return { kind: 'ignored' };
       this.entries.set(key, incoming);
       // The lapsed holder came back before anyone took it: nothing is left to remember. Someone else
       // taking it keeps the memory, for when the lapsed holder's renewal arrives

@@ -443,14 +443,15 @@ export class RateBudget {
   private readonly taken = new Map<string, number[]>();
 
   constructor(
-    private readonly limit: number,
+    private readonly limit: number | null,
     private readonly windowMs: number,
   ) {}
 
-  /** Takes one for `key` at `now`; false when its window is full */
-  take(key: string, now: number): boolean {
+  /** Takes one for `key` at `now` under `limit` (the constructor's by default; null is none); false when its window is full */
+  take(key: string, now: number, limit: number | null = this.limit): boolean {
+    if (limit === null) return true;
     const recent = (this.taken.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    if (recent.length >= this.limit) {
+    if (recent.length >= limit) {
       this.taken.set(key, recent);
       return false;
     }

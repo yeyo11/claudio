@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T01:00:00Z
-updated_at: 2026-12-20T00:30:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -150,11 +150,25 @@ project's tracker.
   but the owner's credentials are not lent to it: such a link is neither read nor written, and reads
   `failed` with `forbidden` on its chip. Since every write is preceded by a read of the issue in the
   owner's own scope, a link the owner did not make is verified by the tracker before it is written.
-- **Budget.** Another member's act spends the owner's account only within 6 tracker calls per item
-  and 60 per member in an hour (`ITEM_CALLS_PER_HOUR`, `MEMBER_CALLS_PER_HOUR`), whether a move (a
-  column that flaps between In progress and In review) or an ask; one pass does at most 10 asks. Over
-  budget, the issue reads `failed` with `rate-limited`. Every such write, and every refusal, is a log
-  line naming the member who asked (`tracker sync audit: …`).
+- **Budget: off by default.** By the owner's rule (no usage limit is on unless the person turns it
+  on), another member's act spends the owner's account with no limit of Claudio's. The owner can switch
+  two limits on, in Settings → Connections → Trackers → Shared projects (`meshCalls` in
+  `trackers.json`, `GET`/`PUT /trackers/settings`): tracker calls per item in an hour (6 suggested,
+  `SUGGESTED_ITEM_CALLS_PER_HOUR`) and per member in an hour (60 suggested,
+  `SUGGESTED_MEMBER_CALLS_PER_HOUR`), counting a move (a column that flaps between In progress and In
+  review) and an ask alike. Over a limit, the issue reads `failed` with `rate-limited`. One pass does at
+  most 10 asks either way: that bounds one pass's work, not use. Every such write, and every refusal, is
+  a log line naming the member who asked (`tracker sync audit: …`).
+
+  **What switching them off risks.** With no limit, nothing of Claudio's stops a member whose column
+  flaps, or whose device asks again and again, from making the owner's device call GitHub, GitLab or
+  YouTrack for every move. Those services have rate limits of their own (GitHub's REST API allows an
+  authenticated account a fixed number of requests an hour; GitLab and a YouTrack server set theirs),
+  and they count against the **owner's** account, for every use of that account, not only the sync:
+  once a member's flood reaches the service's limit, the owner's own `gh`/`glab` commands, imports and
+  syncs, in every project, are refused by the service until its window resets, and a service may
+  treat sustained bursts as abuse. Switching the limits on keeps a member's share of the owner's
+  allowance bounded.
 
 ## Change requests of a shared project
 

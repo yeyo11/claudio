@@ -14,7 +14,7 @@ import { meshEnvelope } from '../../../packages/core/src/coordination/envelope';
 import i18n, { setLanguage } from '../src/i18n';
 import { ApiRequestError } from '../src/api';
 import { ClaimChip, claimsOnChat, PartOfClaim, waitingNames, WaitingList, type ChatMesh } from '../src/pages/chat/MeshParts';
-import { budgetValue, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, wakeBudgets, wakeErrorWords, wakeSummary } from '../src/pages/me/WakeCard';
+import { budgetValue, memberLimit, SUGGESTED_BELL_RINGS, SUGGESTED_CLAIMS_PER_PERSON, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, wakeBudgets, wakeErrorWords, wakeSummary } from '../src/pages/me/WakeCard';
 
 // The agent message card across devices and people, the claims a chat shows and the wake rule in words
 // (docs/mesh-agent-card.md). The round trips are e2e/specs/mesh-agent-messages.spec.mjs.
@@ -135,6 +135,19 @@ test('the wake budgets are off until the person switches one on, which fills the
   assert.equal(budgetValue({ on: true, value: undefined }, SUGGESTED_INTERVAL_MINUTES), 10, 'an emptied field saves the suggestion');
   assert.deepEqual(wakeBudgets({ dailyCap: 5, minIntervalMs: 120_000 }), { dailyCap: { on: true, value: 5 }, minutes: { on: true, value: 2 } });
   for (const lang of ['en', 'es'] as const) assert.ok(i18n.getFixedT(lang, 'me')('wake.limitsNote').length > 10, `the rule in words, ${lang}`);
+});
+
+// The owner's rule for what other members may do: the bell's limit and the claims cap, off until switched on
+test("the bell's limit and the claims cap per member are off when absent or null, and switched on fill the suggestion", () => {
+  assert.deepEqual(memberLimit(undefined, SUGGESTED_BELL_RINGS), { on: false, value: 10 });
+  assert.deepEqual(memberLimit(null, SUGGESTED_CLAIMS_PER_PERSON), { on: false, value: 256 });
+  assert.equal(budgetValue(memberLimit(undefined, SUGGESTED_BELL_RINGS), SUGGESTED_BELL_RINGS), null, 'off saves null');
+  assert.equal(budgetValue({ ...memberLimit(undefined, SUGGESTED_BELL_RINGS), on: true }, SUGGESTED_BELL_RINGS), 10);
+  assert.deepEqual(memberLimit(4, SUGGESTED_BELL_RINGS), { on: true, value: 4 });
+  for (const lang of ['en', 'es'] as const) {
+    const t = i18n.getFixedT(lang, 'me');
+    for (const key of ['wake.othersTitle', 'wake.bellRings', 'wake.bellRingsHint', 'wake.bellRingsLabel', 'wake.claimsPerPerson', 'wake.claimsPerPersonHint'] as const) assert.notEqual(t(key), key, `${key}, ${lang}`);
+  }
 });
 
 // ---------- long names, several holders and the waiting messages (the UI review's B6, B7, X2 B) ----------

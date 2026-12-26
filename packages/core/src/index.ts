@@ -143,7 +143,7 @@ import { LAN_TLS_CAPABILITY } from './lan-tls.ts';
 import { ContextControl } from './context-control.ts';
 import { ChatNotes } from './context-notes.ts';
 import { ChatService, ChatStartError, type Placement, type RunningCounts } from './chat-service.ts';
-import { ChatManager, type ChatConfinement, type ChatRuntime, type GuardSubject, type MeshChatView, type RunResult } from './chats.ts';
+import { ChatManager, type ChatConfinement, type ChatRuntime, type CoordinationAccess, type GuardSubject, type MeshChatView, type RunResult } from './chats.ts';
 import { Connectors } from './connectors.ts';
 import { ProjectDocsError, ProjectDocsService } from './project-docs.ts';
 import type { TranscriptSummary } from './cli-facts.ts';
@@ -208,7 +208,8 @@ import { listParam, MemoryIndex, MemorySearchError, type MemorySearchQuery } fro
 import { EMPTY_SECTION, type LessonSection } from './lessons/render.ts';
 import { escapeMentions } from './prompt-data.ts';
 import { PASTED_NOTE } from './prompt-rules.ts';
-import { commandsOf, meshAccess, meshPrompt, shellOf, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
+import { commandsOf, coordinationPrompt, meshAccess, ownAccess, shellOf, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
+import { hasHostedRemote } from './share-key.ts';
 import { LessonService } from './lessons/service.ts';
 import { LessonStore } from './lessons/store.ts';
 import { MemoryProposalService } from './memory-proposals.ts';
@@ -1090,7 +1091,7 @@ export class Core {
     this.runtime.permissions = this.permissions;
     this.runtime.assistantLaunch = (marker) => this.assistantChatLaunch(marker);
     this.runtime.chatMcpLaunch = (chat) => this.chatMcpLaunch(chat);
-    this.runtime.meshToolsOf = (chat) => this.meshAccessOf(chat);
+    this.runtime.meshToolsOf = (chat) => this.coordinationAccessOf(chat);
     this.runtime.claudioServer = (chat) => this.claudioServer(chat);
     this.workspaces = new Workspaces({
       sql: this.db.connection,
@@ -1327,6 +1328,11 @@ export class Core {
       const project = this.projectOf(resolve(cwd)).project;
       if (!project) return { writes: true, orchestrations: true };
       return { writes: this.meshWrites(project.id), orchestrations: this.projectSettingsStore.stored(project.id, project.name)?.orchestrations?.meshTools !== false };
+    };
+    // Whether a graph's repository has a scope in the private space and the person another device (`ownAccessFor`)
+    this.orchestrator.ownReady = (cwd) => {
+      const project = this.projectOf(resolve(cwd)).project;
+      return project !== null && this.ownReadyFor(project.id);
     };
     this.push.decisions = this.decisions;
     this.push.recentRisk = (runId) => {
@@ -2144,6 +2150,7 @@ export class Core {
     });
     this.sharedMemory.start();
     this.meshTrackerSync = new MeshTrackerSync({
+      callLimits: () => this.trackersSettings.get().meshCalls ?? { memberPerHour: null, itemPerHour: null },
       shared: this.sharedProjects,
       mesh: this.mesh,
       items: this.workItems,
@@ -2238,6 +2245,7 @@ export class Core {
         },
       },
       wake: (chatId) => this.meshCoordination.wakeChat(chatId),
+      waking: () => this.meshCoordination.ownDevicesPolicy().mode === 'wake',
       emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
     });
@@ -2867,11 +2875,11 @@ export class Core {
 
   /**
    * Claudio's own server for a process of a chat that is not the assistant: all of Claudio's tools
-   * when the person switched them on for the chat, which then obey the chat's permission mode, and a
-   * `mesh*` toolset for a worker or a flow run of a shared project (`meshAccessOf`).
+   * when the person switched them on for the chat, which then obey the chat's permission mode, and the
+   * coordination toolsets the one table gives it (`coordinationAccessOf`): `own*` and `mesh*`.
    */
-  private chatMcpLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; mesh: ClaudioMcpToolset | null }): ChatMcpLaunch | null {
-    const toolsets: ClaudioMcpToolset[] = [...(chat.claudioMcp ? (['claudio'] as const) : []), ...(chat.mesh ? [chat.mesh] : [])];
+  private chatMcpLaunch(chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; coordination: readonly ClaudioMcpToolset[] }): ChatMcpLaunch | null {
+    const toolsets: ClaudioMcpToolset[] = [...(chat.claudioMcp ? (['claudio'] as const) : []), ...chat.coordination];
     if (!toolsets.length) return null;
     return chatMcpSync({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, chat.mcpConfig);
   }
@@ -2883,6 +2891,48 @@ export class Core {
    * launch recorded, both capped by the project as it is now. Every other chat, the graph's other runs
    * included, gets none.
    */
+  private coordinationAccessOf(chat: MeshChatView): CoordinationAccess {
+    return { mesh: this.meshAccessOf(chat), own: this.ownAccessOf(chat) };
+  }
+
+  /**
+   * What a process gets of the private space between the person's own devices, by the `own_*` column
+   * of the same table (`OWN_TOOLSET_TABLE`, docs/plans/my-devices-channel.md §6.1): a worker and a flow
+   * run by their row, and an interactive chat the person switched Claudio's server on for gets the five
+   * with every write asking (`ask`). Only where the repository has a scope and the person has another
+   * device: elsewhere every call would be answered `404 my-devices.no-scope` or `409 my-devices.alone`.
+   */
+  private ownAccessOf(chat: MeshChatView): MeshAccess {
+    if (chat.purpose === 'orchestration') {
+      return chat.orchestrationId !== null && chat.orchestrationTaskId !== null ? this.orchestrator.ownAccessFor(chat.orchestrationId, chat.orchestrationTaskId, chat.provider) : 'none';
+    }
+    const project = this.projectOf(resolve(chat.cwd)).project;
+    if (!project) return 'none';
+    if (chat.purpose === 'flow') return chat.meshRun ? this.flowOwnAccess(project.id, chat.meshRun, chat.provider) : 'none';
+    // A person's chat (`person`, or none recorded); the other runs Claudio starts by itself get nothing here
+    if ((chat.purpose !== null && chat.purpose !== 'person') || !chat.claudioMcp || chat.provider !== LEGACY_PROVIDER) return 'none';
+    return this.ownReadyFor(project.id) ? 'ask' : 'none';
+  }
+
+  /** A flow run's access to the private space: its row of the `own_*` column, unless its flow said no */
+  private flowOwnAccess(projectId: string, run: MeshRunRef, provider: string = LEGACY_PROVIDER): MeshAccess {
+    const project = this.projectStore.get(projectId);
+    if (!project) return 'none';
+    return ownAccess({
+      ...run,
+      scoped: hasHostedRemote(project.path),
+      ownDevices: this.myDevices.hasOtherDevice(),
+      personSaysNo: this.projectSettingsStore.stored(projectId, project.name)?.flow?.meshTools === false,
+      provider,
+    });
+  }
+
+  /** The private space is there for a project's repository: it has a scope, and the person has another device */
+  private ownReadyFor(projectId: string): boolean {
+    const path = this.projectStore.get(projectId)?.path;
+    return path !== undefined && this.myDevices.hasOtherDevice() && hasHostedRemote(path);
+  }
+
   private meshAccessOf(chat: MeshChatView): MeshAccess {
     if (chat.purpose === 'orchestration') {
       return chat.orchestrationId !== null && chat.orchestrationTaskId !== null ? this.orchestrator.meshAccessFor(chat.orchestrationId, chat.orchestrationTaskId, chat.provider) : 'none';
@@ -2911,7 +2961,10 @@ export class Core {
   /** The same server for a live process, handed over with `mcp_set_servers`; null when it gets none. */
   private claudioServer(chat: { dir: string; permissionMode: PermissionMode; claudio: boolean } & ClaudioMcpIdentity): Record<string, unknown> | null {
     if (!chat.claudio) return null;
-    return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION }, { chatId: chat.chatId, token: chat.token });
+    // As at a launch: the `own_*` tools join, every write asking, only where the private space is there
+    const project = this.projectOf(resolve(chat.dir)).project;
+    const toolsets: ClaudioMcpToolset[] = ['claudio', ...(project && this.ownReadyFor(project.id) ? (['own-ask'] as const) : [])];
+    return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, { chatId: chat.chatId, token: chat.token });
   }
 
   async setCredentials(credentials: StoredCredentials): Promise<SystemInfo> {
@@ -3759,7 +3812,7 @@ export class Core {
       role: `flow-${run.stage}`,
       shell: shellOf({ permissionMode: launch.permissionMode, allowedTools: launch.allowedTools, commands: commandsOf(launch.policy.commands.allow), prompts: 'none' }),
     };
-    const meshParagraph = meshPrompt(this.flowMeshAccess(item.projectId, meshRun));
+    const meshParagraph = coordinationPrompt(this.flowMeshAccess(item.projectId, meshRun), this.flowOwnAccess(item.projectId, meshRun));
     if (!launch.resumeChatId && meshParagraph) prompt = `${prompt}\n\n${meshParagraph}`;
     // Guarded or not by the stage's override, the project and the global settings; a guard that cannot run fails the run before a chat exists
     const guards = await this.guardLauncher.prepare({

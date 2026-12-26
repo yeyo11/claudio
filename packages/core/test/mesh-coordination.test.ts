@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { MeshClaimTarget } from '@claudio/shared';
 import { CHANNEL_MARK, channelEnvelope } from '../src/coordination/channel.ts';
-import { CLAIM_TTL_MS, ClaimTable, MAX_CLAIMS_PER_PERSON } from '../src/coordination/claims.ts';
+import { CLAIM_GRACE_MS, CLAIM_TTL_MS, ClaimTable, SUGGESTED_CLAIMS_PER_PERSON } from '../src/coordination/claims.ts';
 import type { WakeChatView, WakeHost } from '../src/coordination/wake.ts';
 import { COORDINATION_VERSION, type ClaimMessage } from '../src/coordination/transport.ts';
 import { Db } from '../src/db.ts';
 import { messageIdOf } from '../src/coordination/daemon-transport.ts';
 import type { ClaudioEventInput } from '../src/events.ts';
 import type { MeshProjectMember, MeshProjectMembers, MeshProjectMessage, MeshProjectPost, MeshProjectState, MeshServiceEvent } from '../src/mesh/index.ts';
-import { MeshCoordination } from '../src/mesh-coordination.ts';
+import { MESH_WAKE_FILE, MeshCoordination } from '../src/mesh-coordination.ts';
 import { SharedProjectError, type SharedProjectRead, type SharedProjects } from '../src/shared-projects.ts';
 import { TRACKER_SYNC_MARK } from '../src/trackers/mesh-sync.ts';
 import { tempConfig } from './helpers.ts';
@@ -70,7 +70,7 @@ function state(messages: MeshProjectMessage[], channel: MeshProjectPost[] = []):
  * Jose's core: chat `c-in` works in the local project shared as P, `c-other` in a project that is
  * not shared, `c-none` in none. Ana and Bea are members of P on other devices.
  */
-function rig() {
+function rig(dataDir: string = mkdtempSync(join(tmpdir(), 'claudio-coordination-'))) {
   const listeners = new Set<(event: MeshServiceEvent) => void>();
   const readers = new Set<(read: SharedProjectRead) => void>();
   let last: { state: MeshProjectState; members: MeshProjectMembers } | null = null;
@@ -114,7 +114,7 @@ function rig() {
   } as unknown as SharedProjects;
   const db = new Db(tempConfig());
   const coordination = new MeshCoordination({
-    dataDir: mkdtempSync(join(tmpdir(), 'claudio-coordination-')),
+    dataDir,
     db,
     mesh: {
       onEvent: (listener) => {
@@ -207,12 +207,20 @@ test("a viewer's claim is not heard, and a removed member's claims go at the nex
   }
 });
 
-test("one member's flood of claims stops at the bound, and the others still claim", () => {
+test('with no cap, the default, a member holds as many live claims as they take', () => {
   const table = new ClaimTable(() => 0);
   const ana = { person: ANA, device: 'da', chat: 'c-ana' };
-  const taken = Array.from({ length: MAX_CLAIMS_PER_PERSON * 4 }, (_, i) => table.apply(claim(ana, `flood/${String(i)}`)).kind).filter((k) => k === 'taken').length;
-  assert.equal(taken, MAX_CLAIMS_PER_PERSON);
-  assert.equal(table.list().length, MAX_CLAIMS_PER_PERSON);
+  const n = SUGGESTED_CLAIMS_PER_PERSON * 4;
+  assert.equal(Array.from({ length: n }, (_, i) => table.apply(claim(ana, `flood/${String(i)}`)).kind).filter((k) => k === 'taken').length, n);
+});
+
+test("with the cap switched on, one member's flood of claims stops there, and the others still claim", () => {
+  const cap = SUGGESTED_CLAIMS_PER_PERSON;
+  const table = new ClaimTable(() => 0, CLAIM_GRACE_MS, (project) => (project === P ? cap : null));
+  const ana = { person: ANA, device: 'da', chat: 'c-ana' };
+  const taken = Array.from({ length: cap * 4 }, (_, i) => table.apply(claim(ana, `flood/${String(i)}`)).kind).filter((k) => k === 'taken').length;
+  assert.equal(taken, cap);
+  assert.equal(table.list().length, cap);
   const target: MeshClaimTarget = { project: P, kind: 'branch', name: 'feat/jose' };
   assert.equal(table.apply({ ...claim({ person: JOSE, device: 'dj', chat: 'c-in' }, 'feat/jose'), target }).kind, 'taken');
   // A renewal of what Ana holds still goes through
@@ -691,10 +699,25 @@ test('this device says its open chats of each shared project to its members, and
   }
 });
 
-test('a burst of posts tells the screens once, and one that rings does so ten times and then once for the rest', async () => {
+test('a burst of posts tells the screens once, and one that rings rings each time with no limit', async () => {
   const r = rig();
   try {
     r.read();
+    const op = (n: number) => n.toString(16).padStart(64, '0');
+    const posts = (from: number, count: number, text: string): MeshProjectPost[] => Array.from({ length: count }, (_, i) => ({ ...cpost('0', CT + from + i, text), op: op(from + i) }));
+    r.read([], 'member', posts(1, 50, 'hey @Jose'));
+    const bells = r.events.flatMap((e) => (e.type === 'mesh.channel' ? [e.bell] : []));
+    assert.deepEqual(bells, Array.from({ length: 50 }, () => undefined), 'fifty rings: the limit is off by default');
+  } finally {
+    await r.close();
+  }
+});
+
+test('with the bell limit switched on, a burst that rings does so ten times and then once for the rest', async () => {
+  const r = rig();
+  try {
+    r.read();
+    await r.coordination.setWakePolicy('local-1', { bellRings: 10 });
     const op = (n: number) => n.toString(16).padStart(64, '0');
     const posts = (from: number, count: number, text: string): MeshProjectPost[] => Array.from({ length: count }, (_, i) => ({ ...cpost('0', CT + from + i, text), op: op(from + i) }));
     const quiet = posts(1, 500, 'nothing for you');
@@ -716,6 +739,7 @@ test('messages to this person ring by the same limit, and one with an impossible
   const r = rig();
   try {
     r.read();
+    await r.coordination.setWakePolicy('local-1', { bellRings: 10 });
     const sent = Array.from({ length: 30 }, (_, i): MeshProjectMessage => ({ ...message('0', ''), op: (i + 1).toString(16).padStart(64, '0'), toChat: null, atMs: i === 29 ? 9e15 : CT + i }));
     r.read(sent);
     const bells = r.events.flatMap((e) => (e.type === 'mesh.message' ? [e.bell] : []));
@@ -854,6 +878,48 @@ test('the own-devices wake policy is on with no budget by default, round-trips, 
     assert.deepEqual(await r.coordination.setOwnDevicesPolicy({ mode: 'off', dailyCap: null }), { mode: 'off', dailyCap: null, minIntervalMs: 120_000, allowBypass: false });
     for (const raw of [{ mode: 'members' }, { dailyCap: 0 }, { minIntervalMs: -1 }, { allowBypass: 'yes' }, { other: 1 }]) {
       await assert.rejects(r.coordination.setOwnDevicesPolicy(raw), { statusCode: 400 }, JSON.stringify(raw));
+    }
+  } finally {
+    await r.close();
+  }
+});
+
+// The owner's ruling: a policy saved before "no usage limit on by default" carries the old factory
+// budgets (20 a day, 10 minutes) although nobody chose them; read now, it has none. One the person
+// changed by hand keeps what they set
+test('a stored wake policy with exactly the old factory budgets reads as unlimited, and one changed by hand is kept', async () => {
+  const policy = (dailyCap: number | null, minIntervalMs: number | null) => ({ mode: 'members', people: [], dailyCap, minIntervalMs, quotaGuard: 0.85, allowBypass: false });
+  for (const [stored, expected] of [
+    [policy(20, 600_000), { dailyCap: null, minIntervalMs: null }],
+    [policy(20, 300_000), { dailyCap: 20, minIntervalMs: 300_000 }],
+    [policy(25, 600_000), { dailyCap: 25, minIntervalMs: 600_000 }],
+    [policy(20, null), { dailyCap: 20, minIntervalMs: null }],
+  ] as const) {
+    const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+    writeFileSync(join(dataDir, MESH_WAKE_FILE), JSON.stringify({ v: 1, projects: { 'local-1': stored } }));
+    const r = rig(dataDir);
+    try {
+      const read = r.coordination.wakePolicy('local-1');
+      assert.deepEqual({ dailyCap: read.dailyCap, minIntervalMs: read.minIntervalMs }, expected, JSON.stringify(stored));
+      assert.equal(read.mode, 'members', 'the rest of the policy is the person\'s, untouched');
+    } finally {
+      await r.close();
+    }
+  }
+});
+
+test("the bell's limit and the claims cap are off in a project's policy until the person sets them, and null switches each off again", async () => {
+  const r = rig();
+  try {
+    const first = r.coordination.wakePolicy('local-1');
+    assert.equal(first.bellRings ?? null, null);
+    assert.equal(first.claimsPerPerson ?? null, null);
+    const on = await r.coordination.setWakePolicy('local-1', { bellRings: 10, claimsPerPerson: 256 });
+    assert.deepEqual([on.bellRings, on.claimsPerPerson], [10, 256]);
+    const off = await r.coordination.setWakePolicy('local-1', { bellRings: null, claimsPerPerson: null });
+    assert.equal('bellRings' in off || 'claimsPerPerson' in off, false);
+    for (const raw of [{ bellRings: -1 }, { claimsPerPerson: 1.5 }, { bellRings: 'ten' }]) {
+      await assert.rejects(r.coordination.setWakePolicy('local-1', raw), { statusCode: 400 }, JSON.stringify(raw));
     }
   } finally {
     await r.close();

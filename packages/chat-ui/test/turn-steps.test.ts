@@ -105,6 +105,12 @@ test('each tool of the table of §1.2 has its kind', () => {
     ['Workflow', {}, 'help'],
     ['mcp__mesh__mesh_send', {}, 'help'],
     ['mcp__mesh__mesh_post', {}, 'help'],
+    // The private space between the person's own devices: its writes coordinate, they write no file
+    ['mcp__claudio__own_read', {}, 'understand'],
+    ['mcp__claudio__own_post', { text: 'x' }, 'help'],
+    ['mcp__claudio__own_send', { toChat: 'c2', text: 'x' }, 'help'],
+    ['mcp__claudio__own_claim', { topic: 'contract:types.ts' }, 'help'],
+    ['mcp__claudio__own_release', { topic: 'contract:types.ts' }, 'help'],
     ['AskUserQuestion', {}, 'wait'],
     ['ExitPlanMode', {}, 'wait'],
     ['PushNotification', {}, 'deliver'],
@@ -692,6 +698,10 @@ test('a step that sent a message to another agent stays on screen when its turn 
   assert.ok(!kinds(only).includes('turn-fold'));
   // Another server's tool of the same name is a message too: the server is never matched by its prefix
   assert.equal(model([person('go'), ...call('x1', 'mcp__other__mesh_send', {}), say('Sent.')]).turns[0]?.foldable, false);
+  // A message to another of the person's own chats, through the private space, is words sent to someone too
+  const own = model([person('go'), ...call('r1', 'Read', { file_path: '/repo/a.ts' }), ...call('o1', 'mcp__claudio__own_send', { toChat: 'c2', text: 'Done with types.ts' }), say('Told them.')]);
+  assert.deepEqual(shape(own), ['understand:r1', 'help:o1']);
+  assert.equal(own.turns[0]?.hidden.includes(stepsOf(own)[1]?.key ?? ''), false);
   // A mesh wake carries no words, so it folds like any step
   assert.equal(model([person('go'), ...call('w1', 'mcp__claudio__mesh_wake', {}), say('Woken.')]).turns[0]?.foldable, true);
 });

@@ -20,6 +20,7 @@ import {
   shownValue,
   SUGGESTED,
   switchValue,
+  wakeRows,
 } from '../src/pages/me/MyDevicesCard';
 
 // The My devices card on the Tú page (plan docs/plans/my-devices-channel.md §6.3, W4c): every limit off
@@ -81,6 +82,19 @@ test('waking switched off hides its budgets', async () => {
   const html = await render('en', OFF, { ...WAKE, mode: 'off' });
   assert.deepEqual(switches(html).slice(0, 1), [false]);
   assert.ok(!html.includes('Limit wakes a day'));
+  assert.ok(!html.includes('me-my-devices-wake-budgets'), 'found off, they take no room');
+});
+
+// The layout question the previous run left: hidden without a jump under the pointer
+test('waking switched off on the card hides its budgets but keeps their room until the card is left', async () => {
+  assert.equal(wakeRows('wake', false), 'shown');
+  assert.equal(wakeRows('wake', true), 'shown', 'switched on again, they are back');
+  assert.equal(wakeRows('off', true), 'kept', 'switched off here: hidden, their room kept');
+  assert.equal(wakeRows('off', false), 'gone', 'found off: no room');
+  const css = readFileSync(new URL('../src/styles/me.css', import.meta.url), 'utf8');
+  assert.match(css, /\.me-md-rows\.is-off \{\s*visibility: hidden;/, 'kept rows are not seen, focusable or read');
+  const html = await render('en');
+  assert.ok(html.includes('data-rows="shown"'));
 });
 
 test('switching a limit on saves the suggested value, and off saves null', () => {

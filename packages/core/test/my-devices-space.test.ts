@@ -155,6 +155,7 @@ interface CoreOptions {
   wake?: (chatId: string) => void;
   agentOf?: (chatId: string) => string | null;
   devices?: Array<{ device: string; name: string; revoked?: boolean }>;
+  waking?: () => boolean;
 }
 
 const PERSON_DEVICES: Array<{ device: string; name: string; revoked?: boolean }> = [
@@ -207,6 +208,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
       opts.wake?.(chatId);
     },
     emit: (event) => void events.push(event as never),
+    ...(opts.waking ? { waking: opts.waking } : {}),
     ...(opts.monotonic ? { monotonic: opts.monotonic } : {}),
     renewMs: 3_600_000,
   });
@@ -589,5 +591,50 @@ test('the space needs another device and a running mesh; bounds on one item stay
     assert.equal(await code(alone.my.chatPost('c-y', { text: 'hi', replyTo: 'f'.repeat(64) })), '404 my-devices.no-such-post');
   } finally {
     alone.close();
+  }
+});
+
+// The owner's loop notice: two of the person's chats waking each other back and forth are told once,
+// by one device, and nothing is cut
+test('two chats that keep waking each other are told to the person once, by one device, and every message still arrives', async () => {
+  for (const waking of [true, false]) {
+    const space = new FakeSpace();
+    const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' }, waking: () => waking });
+    const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, waking: () => waking });
+    try {
+      await settle();
+      const loops = () => [...yeyo.events, ...rati.events].filter((e) => e.type === 'mesh.wake-loop');
+      // A question, its answer, a follow-up and its answer: a legitimate exchange is no loop
+      for (let i = 0; i < 2; i += 1) {
+        await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: `question ${String(i)}` });
+        await settle();
+        await yeyo.my.chatSend('c-y', { toChat: 'c-r', device: 'dr', text: `answer ${String(i)}` });
+        await settle();
+      }
+      assert.equal(loops().length, 0, 'four wakes back and forth are an exchange');
+      for (let i = 2; i < 12; i += 1) {
+        await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: `thanks ${String(i)}` });
+        await settle();
+        await yeyo.my.chatSend('c-y', { toChat: 'c-r', device: 'dr', text: `thanks back ${String(i)}` });
+        await settle();
+      }
+      const scope = space.scopeOf(SCOPE_KEY);
+      assert.equal(new MeshInbox(yeyo.db.connection).ofScope('c-y', scope).length, 12, 'nothing was cut');
+      assert.equal(new MeshInbox(rati.db.connection).ofScope('c-r', scope).length, 12);
+      if (!waking) {
+        assert.equal(loops().length, 0, 'with waking off no chat wakes another: there is no loop to tell');
+        continue;
+      }
+      assert.equal(loops().length, 1, 'once while the loop lasts, from one device');
+      assert.equal(rati.events.filter((e) => e.type === 'mesh.wake-loop').length, 1, 'the device holding the first chat id tells it');
+      const told = loops()[0] as unknown as { chats: Array<{ chat: string; title: string; device: string }>; projectId: string };
+      assert.deepEqual(told.chats.map((c) => c.chat), ['c-r', 'c-y']);
+      assert.equal(told.chats[0]?.title, 'Title of c-r');
+      assert.equal(told.chats[0]?.device, 'PC-Rati');
+      assert.equal(told.projectId, 'p1');
+    } finally {
+      yeyo.close();
+      rati.close();
+    }
   }
 });

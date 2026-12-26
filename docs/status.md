@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-25T21:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - status
     - project-state
@@ -22,9 +22,9 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all eleven `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 2,405 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 14,419 lines of `packages/shared/src/types.ts` |
+| Source | 2,408 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 14,460 lines of `packages/shared/src/types.ts` |
 | REST | 58 route files, documented as OpenAPI 3.1 at `/openapi.json` |
-| Tests | 866 unit and integration test files, plus 122 browser specs under `e2e/specs/` |
+| Tests | 868 unit and integration test files, plus 122 browser specs under `e2e/specs/` |
 | Website | `apps/site`, the public website in English and Spanish: home, features with recordings of the real app, install, the API reference, guides, best practices and the changelog, a static export meant for Cloudflare Pages at `claudio.josegarrido.dev`. Built, not yet deployed; see [site.md](site.md) and [plans/claudio-site.md](plans/claudio-site.md#outcome) |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; `site`, which builds the website and tests its pages; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
@@ -194,12 +194,12 @@ alone; usage counts are opt-in ([telemetry.md](telemetry.md),
   plain unreachable screen. No e2e covers the restarting state.
 - **Two cards of the board.** CLD-4 (`terminal.spec.mjs` fails on CI, on `main` as well; in review) and
   CLD-5 (the `workflow-limits` R10 test is flaky on a loaded runner; in the backlog).
-- **My devices, not whole on its branch** ([plans/my-devices-channel.md](plans/my-devices-channel.md)).
-  Everything of W1–W5 is built and each side's tests pass, the browser spec on the fake daemon
-  included, but the daemon (`crates/claudio-mesh`) and the core answer and ask `mine.*` in different
-  shapes (`mine.scope`, `append`, `read`, `status`, and `mine` in `presence.list`), so the space does
-  not run against the real daemon yet; W3's `own_*` tools still need wiring into the core's workers,
-  flow runs and chat prompts.
+- **My devices, on its branch** ([plans/my-devices-channel.md](plans/my-devices-channel.md)). The
+  daemon, the core and the fake daemon speak one `mine.*` protocol, proven with real daemons and cores
+  (`apps/api/test/my-devices-daemon.test.ts`); the `own_*` tools reach workers, flow runs and chats by
+  the coordination table, and two chats waking each other are told to the person once, never cut. Not
+  run between two real machines, nor through a relay; the whole browser suite runs once on the merged
+  branch.
 - **The server-side approval of writes and the handoff** of
   [plans/assistant-everything.md](plans/assistant-everything.md) (D1–D6, D9, D19–D21) are not built;
   the rest of that plan landed in #72 and #77. They wait for a design round of their own
