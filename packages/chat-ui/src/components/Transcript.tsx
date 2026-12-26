@@ -43,8 +43,12 @@ import { firstHidden, focusRow, joinedRows, liveStep, NarrationRow, openForFocus
 
 const loadMarkdown = () => import('@claudio/ui/components/Markdown');
 const Markdown = lazy(loadMarkdown);
-/** Starts loading the renderer, so the first answer on the page is never drawn as raw text first. */
-export const preloadMarkdown = (): void => void loadMarkdown();
+/**
+ * Starts loading the renderer, so the first answer on the page is never drawn as raw text first.
+ * Its failure is not reported: an aborted preload says nothing about the build, and `lazy` loads it
+ * again when the renderer is drawn (see `warmChatsCode` in apps/web/src/App.tsx).
+ */
+export const preloadMarkdown = (): void => void loadMarkdown().catch(() => undefined);
 
 /**
  * Markdown the way chat apps show it: GFM tables and task lists, highlighted code, safe links. The

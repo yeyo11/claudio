@@ -79,6 +79,11 @@ const WorkItemChangesReview = lazyPage(() => loadChangesReview().then((m) => m.W
 // Loaded ahead of a visit too: the list is where most visits go after the landing page
 const loadChats = () => import('./pages/Chats');
 const Chats = lazyPage(() => loadChats().then((m) => m.Chats));
+// Nobody waits for the code warmed up ahead of a visit, so its failure is not thrown: a service
+// worker stopped with the request in flight aborts it (docs/plans/e2e-blank-page.md), and left
+// unhandled that reached the console as an uncaught error. A visit loads the code again through
+// `lazyPage`, which tells a chunk that is really gone.
+const warmChatsCode = () => void loadChats().catch(() => undefined);
 const NewChat = lazyPage(() => import('./pages/NewChat').then((m) => m.NewChat));
 const Orchestration = lazyPage(() => import('./pages/Orchestration').then((m) => m.Orchestration));
 const OrchestrationDetail = lazyPage(() => import('./pages/OrchestrationDetail').then((m) => m.OrchestrationDetail));
@@ -256,19 +261,18 @@ function Shell() {
   // top bar's project) start loading then, so the page opens with its rows instead of a skeleton.
   // The code alone is also fetched once the browser is idle; the list is not, being the heaviest read.
   const warmChats = useCallback(() => {
-    void loadChats();
+    warmChatsCode();
     // Before the scope is known the page would not read this entry, but the one of its project
     if (!settled) return;
     const filter = { ...listRequest({ internal: false, workers: false }), ...(project ? { project: project.id } : {}) };
     void queryClient.prefetchQuery({ ...chatListQuery(filter), staleTime: PREFETCH_FRESH_MS });
   }, [queryClient, project, settled]);
   useEffect(() => {
-    const load = () => void loadChats();
     if (typeof requestIdleCallback === 'function') {
-      const idle = requestIdleCallback(load, { timeout: 5000 });
+      const idle = requestIdleCallback(warmChatsCode, { timeout: 5000 });
       return () => cancelIdleCallback(idle);
     }
-    const timer = setTimeout(load, 2000);
+    const timer = setTimeout(warmChatsCode, 2000);
     return () => clearTimeout(timer);
   }, []);
 

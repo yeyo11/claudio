@@ -98,6 +98,34 @@ export default async ({ page, api, check }) => {
   }
   page.takeErrors();
 
+  // ---- A warm-up that fails ----
+  // The shell loads the Chats code ahead of a visit, once the browser is idle. That load can fail
+  // for reasons that say nothing about the build: the service worker answering it may be stopped
+  // with the request in flight (docs/plans/e2e-blank-page.md), which aborts it. Nobody is waiting
+  // for that code yet, so its failure must not reach the console as an uncaught error (which failed
+  // reviews.spec.mjs at random); a visit to Chats loads it again and handles a real failure itself.
+  // Blocking the file stands in for the abort (of the file itself or, as the worker's is, of one of
+  // the files it imports from the worker's shell).
+  await page.goto('/', 0);
+  const chats = await page.waitFor(
+    `return performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname).find((p) => /^\\/assets\\/Chats-[\\w-]+\\.js$/.test(p)) ?? null`,
+    { label: 'the shell warming the Chats code up' },
+  );
+  const unblockChats = await page.blockUrls([`*${chats}`]);
+  try {
+    await page.goto('/', 0);
+    await page.waitFor(`return document.querySelector('main')?.innerText.trim().length > 10`, { label: 'home page with the Chats code blocked' });
+    // Idle callbacks run in the order they were asked for, so once this one ran the shell's warm-up
+    // has started; the same import, settled here, settles the shell's in the same task
+    const settled = await page.eval(`return new Promise((resolve) => requestIdleCallback(() => import(${JSON.stringify(chats)}).then(() => 'loaded', () => 'failed').then(resolve), { timeout: 6000 }))`);
+    check(settled === 'failed', `the blocked Chats code failed to load (${settled})`);
+    const warmErrors = page.takeErrors();
+    check(warmErrors.length === 0, `a failed warm-up reaches the console:\n  ${warmErrors.join('\n  ')}`);
+  } finally {
+    await unblockChats();
+  }
+  page.takeErrors();
+
   // ---- A page whose module graph never loads ----
   // What the CI's blank pages were: the worker went away with the entry's preloaded chunks in flight,
   // the browser aborted them, and the entry never ran (docs/plans/e2e-blank-page.md). A chunk of the
