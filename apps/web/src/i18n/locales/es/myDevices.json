@@ -59,7 +59,7 @@
     "heldWaiting_other": "{{n}} publicaciones o mensajes esperan y se envían entonces.",
     "fork": "El historial de {{device}} se bifurcó en este repositorio: volvió a escribir desde una copia antigua de sus datos. Vuelve a vincularlo como dispositivo nuevo.",
     "forkSelf": "El historial de este dispositivo se bifurcó en este repositorio: volvió a escribir desde una copia antigua de sus datos y ya no escribe aquí. Vuelve a vincularlo como dispositivo nuevo.",
-    "unknownDevice": "un dispositivo retirado"
+    "forkGone": "Un dispositivo que ya no está en tu lista volvió a escribir en este repositorio desde una copia antigua de sus datos; sus publicaciones desde entonces pueden diferir entre tus dispositivos."
   },
   "menu": {
     "label": "Opciones de Mis dispositivos",
@@ -120,6 +120,7 @@
   "errors": {
     "loadFailed": "No se ha podido leer Mis dispositivos.",
     "retry": "Reintentar",
+    "forked": "El historial de este dispositivo se bifurcó en este repositorio y ya no escribe aquí: vuelve a vincularlo como dispositivo nuevo.",
     "tooLong": "El texto es demasiado largo: divídelo en varias publicaciones.",
     "fallback": "No se ha podido enviar. Inténtalo de nuevo en un momento."
   }

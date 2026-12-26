@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-25T22:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - design-system
     - web
@@ -2788,7 +2788,7 @@ Built from plan §6.3 ([plans/my-devices-channel.md](plans/my-devices-channel.md
 reuses the Canal tab's language and adds no new visual idea; screenshots of every state, both themes,
 are in `mesh-previews/my-devices-*.png` for the owner's review. Classes in
 `apps/web/src/styles/my-devices.css`, `me.css` and `claudio-ds.css`: `.md-private`, `.md-strip`,
-`.md-device*`, `.md-chat*`, `.md-claim*`, `.md-catchup`, and on Tú `.me-md-*`.
+`.md-device*`, `.md-chat*`, `.md-claim*`, `.md-catchup`, `.md-state`, and on Tú `.me-md-*`.
 
 - **The tab**: Mis dispositivos (`LockKeyhole`), after Canal when the project is shared and in its place
   when it is not, for a git project on an enrolled device whose person has another device. Its figure is
@@ -2812,11 +2812,19 @@ are in `mesh-previews/my-devices-*.png` for the owner's review. Classes in
   disabled item that only informs), and Borrar el historial…, destructive, behind a confirmation that
   says how many ops and bytes it drops here and that the other devices keep their copy.
 - **Empty and unavailable**: `Empty` with `chats` for an empty space, `projects` for a repository with
-  no remote, `machines` (and "Ir a Tú") for a person with one device.
+  no remote, `machines` (and "Ir a Tú") for a person with one device, and `machines` for a device whose
+  Claudio is too old to have the space (`no-space`: "Claudio necesita actualizarse en este dispositivo").
+- **Held writes and forks** (`.md-state`, under the catch-up lines of the strip): a line of `--fg` text at
+  `--fs-small` with its status icon in the tone's `--dot`. A fork is `.tone-bad` with `CircleAlert` and
+  comes first ("El historial de PC-Rati se bifurcó…", `role="alert"`); writes held until this device
+  caught up are `.tone-warn` with `Hourglass` and the count that waits (`role="status"`). Shown only while
+  they hold, never as decoration.
 - **Settings on Tú** (`MyDevicesCard`, beside "Who wakes my agents"): three fieldsets, Despertar,
   Historial and Agentes, each row the wake card's `.me-wake-row`: a `Switch` that reveals a `NumberInput`
-  when on, filled with the suggestion. The rule "Ningún límite está activo salvo que lo actives tú" is a
-  plain sentence in `--fg`. "Guardar todo" is said while no retention is on; turning one on asks first.
+  when on, filled with the suggestion. The rule "Tus propios agentes no tienen límite salvo que actives uno" is a
+  plain sentence in `--fg`. "Guardar todo" is said while no retention is on; turning one on asks first,
+  with the count the daemon's dry run gave ("Se borran ahora en este dispositivo 1.234 publicaciones…"),
+  and saves at once, asking nothing, when that count is zero.
 - Nothing here moves but the ring spinner of a working chat: no energy border, no `--live` text.
 - **Open review debt.** The browser invariants (I1–I11, axe, layout shift, the keyboard walk) have run
   on the Tú card but not on the tab: the dev wrapper cannot show it until the fake daemon serves

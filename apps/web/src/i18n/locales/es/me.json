@@ -391,8 +391,8 @@
       "dropAge": "En este dispositivo, todo lo de Mis dispositivos con más de {{n}} días se borra ahora, en todos los repositorios, y a partir de entonces según envejezca.",
       "dropOps": "En este dispositivo, cada repositorio conserva sus {{n}} publicaciones, respuestas y mensajes más recientes, y los anteriores se borran ahora.",
       "dropScopes": "En este dispositivo, solo los {{n}} repositorios con escrituras más recientes conservan su historial; el de los demás se borra ahora.",
-      "dropsCount": "Se borran ahora en este dispositivo {{n}} publicaciones, respuestas y mensajes.",
-      "dropsNothing": "Ahora no se borra nada en este dispositivo.",
+      "dropsCount_one": "Se borra ahora en este dispositivo {{n}} publicación, respuesta o mensaje.",
+      "dropsCount_other": "Se borran ahora en este dispositivo {{n}} publicaciones, respuestas y mensajes.",
       "othersKeep": "Tus otros dispositivos conservan su copia."
     },
     "agents": {

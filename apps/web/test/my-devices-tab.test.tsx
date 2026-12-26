@@ -294,6 +294,7 @@ test("an agent's chat links only when it runs on this device, and a refusal read
   assert.equal(ownChatPath(agentRati), null);
   assert.equal(ownChatPath(hand), null);
   assert.equal(postRefusal(new ApiRequestError('x', 400, undefined, 'my-devices.too-large')), 'tooLong');
+  assert.equal(postRefusal(new ApiRequestError('x', 409, undefined, 'my-devices.forked')), 'forked');
   assert.equal(postRefusal(new Error('boom')), 'fallback');
   assert.equal(myDevicesUnavailable(new ApiRequestError('x', 404, undefined, 'my-devices.no-scope')), 'no-scope');
   assert.equal(myDevicesUnavailable(new ApiRequestError('x', 409, undefined, 'my-devices.alone')), 'alone');

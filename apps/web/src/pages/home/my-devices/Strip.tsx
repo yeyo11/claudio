@@ -125,6 +125,12 @@ export function Strip({
           {t('strip.catchingUp', { device: c.deviceName, have: formatNumber(c.have), of: formatNumber(c.of) })}
         </p>
       ))}
+      {forks.map((fork) => (
+        <p key={fork.device} className="md-state small tone-bad" role="alert" data-testid="my-devices-fork">
+          <CircleAlert {...ICON_SM} aria-hidden />
+          <span>{fork.device === forkSelf(presence) ? t('strip.forkSelf') : fork.deviceName ? t('strip.fork', { device: fork.deviceName }) : t('strip.forkGone')}</span>
+        </p>
+      ))}
       {held && (
         <p className="md-state small tone-warn" role="status" data-testid="my-devices-held">
           <Hourglass {...ICON_SM} aria-hidden />
@@ -134,12 +140,6 @@ export function Strip({
           </span>
         </p>
       )}
-      {forks.map((fork) => (
-        <p key={fork.device} className="md-state small tone-bad" role="alert" data-testid="my-devices-fork">
-          <CircleAlert {...ICON_SM} aria-hidden />
-          <span>{t(fork.device === forkSelf(presence) ? 'strip.forkSelf' : 'strip.fork', { device: fork.deviceName || t('strip.unknownDevice') })}</span>
-        </p>
-      ))}
     </section>
   );
 }

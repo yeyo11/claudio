@@ -391,8 +391,8 @@
       "dropAge": "On this device, everything in My devices older than {{n}} days is dropped now, in every repository, and from then on as it ages.",
       "dropOps": "On this device, each repository keeps its newest {{n}} posts, replies and messages, and the older ones are dropped now.",
       "dropScopes": "On this device, only the {{n}} repositories written to most recently keep their history; the history of the others is dropped now.",
-      "dropsCount": "{{n}} posts, replies and messages are deleted on this device now.",
-      "dropsNothing": "Nothing is deleted on this device now.",
+      "dropsCount_one": "{{n}} post, reply or message is deleted on this device now.",
+      "dropsCount_other": "{{n}} posts, replies and messages are deleted on this device now.",
       "othersKeep": "Your other devices keep their copy."
     },
     "agents": {

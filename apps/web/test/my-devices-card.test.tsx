@@ -15,6 +15,7 @@ import {
   keepsEverything,
   MyDevicesCard,
   retentionDrops,
+  retentionAsks,
   retentionNotice,
   settingsChange,
   shownValue,
@@ -126,7 +127,11 @@ test('a retention that would drop history says what goes before it applies; loos
   assert.ok(retentionNotice(en, 'maxScopes', 256).includes('only the 256 repositories'));
   // The daemon's dry run counted what goes, before the person confirms (POST /me/my-devices/settings/preview)
   assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000, 1_234).startsWith('1,234 posts, replies and messages are deleted on this device now.'));
-  assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000, 0).startsWith('Nothing is deleted on this device now.'));
+  assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000, 1).startsWith('1 post, reply or message is deleted on this device now.'));
+  // A preview that counts nothing to delete asks nothing: the setting is saved at once (the UI review's R5)
+  assert.equal(retentionAsks(0), false);
+  assert.equal(retentionAsks(3), true);
+  assert.equal(retentionAsks(null), true, 'a preview that failed still asks');
   const es = i18n.getFixedT('es', 'me');
   assert.ok(retentionNotice(es, 'maxAgeDays', 30).includes('con más de 30 días se borra ahora'));
   assert.match(retentionNotice(es, 'maxAgeDays', 30, 1_234), /^Se borran ahora en este dispositivo 1.234 publicaciones, respuestas y mensajes\./);

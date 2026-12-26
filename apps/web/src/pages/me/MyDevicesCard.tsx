@@ -62,7 +62,7 @@ export const keepsEverything = (settings: MyDevicesSettings): boolean => Object.
 export function retentionNotice(t: TFunction<'me'>, key: RetentionKey, value: number, wouldDrop?: number | null): string {
   const n = formatNumber(value);
   const what = key === 'maxAgeDays' ? t('myDevices.history.dropAge', { n }) : key === 'maxOpsPerScope' ? t('myDevices.history.dropOps', { n }) : t('myDevices.history.dropScopes', { n });
-  const count = wouldDrop === undefined || wouldDrop === null ? null : wouldDrop === 0 ? t('myDevices.history.dropsNothing') : t('myDevices.history.dropsCount', { n: formatNumber(wouldDrop) });
+  const count = wouldDrop === undefined || wouldDrop === null || wouldDrop === 0 ? null : t('myDevices.history.dropsCount', { count: wouldDrop, n: formatNumber(wouldDrop) });
   return [count, what, t('myDevices.history.othersKeep')].filter((part): part is string => part !== null).join(' ');
 }
 
@@ -76,6 +76,9 @@ export function wakeRows(mode: OwnDevicesWakePolicy['mode'], switchedOffHere: bo
   if (mode === 'wake') return 'shown';
   return switchedOffHere ? 'kept' : 'gone';
 }
+
+/** Whether turning a retention on asks first: not when the daemon's dry run counted nothing to delete */
+export const retentionAsks = (wouldDrop: number | null): boolean => wouldDrop !== 0;
 
 /** Whether saving this retention can drop something now: it goes on, or it tightens */
 export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
@@ -202,7 +205,7 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
     void myDevicesSettingsApi
       .preview(settingsChange('retention', key, value))
       .then((preview) => preview.wouldDrop, () => null)
-      .then((wouldDrop) => confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value, wouldDrop), confirmLabel: t('myDevices.history.confirm'), danger: true }))
+      .then((wouldDrop) => (retentionAsks(wouldDrop) ? confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value, wouldDrop), confirmLabel: t('myDevices.history.confirm'), danger: true }) : true))
       .then((ok) => {
         if (ok) save.mutate(settingsChange('retention', key, value));
       });

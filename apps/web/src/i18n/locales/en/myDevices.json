@@ -59,7 +59,7 @@
     "heldWaiting_other": "{{n}} posts or messages wait and go then.",
     "fork": "The history of {{device}} forked in this repository: it wrote again from an older copy of its data. Link it again as a new device.",
     "forkSelf": "This device’s history forked in this repository: it wrote again from an older copy of its data, and it writes no more here. Link it again as a new device.",
-    "unknownDevice": "a removed device"
+    "forkGone": "A device no longer in your list wrote again from an older copy of its data in this repository; its posts after that point may differ between your devices."
   },
   "menu": {
     "label": "My devices options",
@@ -120,6 +120,7 @@
   "errors": {
     "loadFailed": "My devices could not be read.",
     "retry": "Try again",
+    "forked": "This device's history forked in this repository, so it writes no more here: link it again as a new device.",
     "tooLong": "The text is too long: split it into several posts.",
     "fallback": "It could not be sent. Try again in a moment."
   }

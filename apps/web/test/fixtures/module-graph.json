@@ -211,7 +211,7 @@
   "MoreActions [MoreActions, sheetSections]",
   "MyDeviceMark [MyDeviceMark]",
   "MyDevices [ProjectMyDevices, Unavailable, clearBody, useTabMenu]",
-  "MyDevicesCard [LimitKey, LimitRow, MyDevicesCard, RetentionKey, SUGGESTED, intervalChange, keepsEverything, retentionDrops, retentionNotice, settingsChange, shownValue, switchValue, wakeRows]",
+  "MyDevicesCard [LimitKey, LimitRow, MyDevicesCard, RetentionKey, SUGGESTED, intervalChange, keepsEverything, retentionAsks, retentionDrops, retentionNotice, settingsChange, shownValue, switchValue, wakeRows]",
   "NewChat [NewChat]",
   "NewProject [NewProject]",
   "NewTask [NewTask, NewTaskProps, creatableBoards]",

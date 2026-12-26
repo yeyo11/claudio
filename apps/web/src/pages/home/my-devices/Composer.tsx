@@ -9,8 +9,10 @@ import { StableLabel } from '../channel/Picker';
 import { useMyDevicesScope } from './context';
 
 /** Why a post was refused, in the person's words: the text bound, else a sentence of ours, never the server's English */
-export function postRefusal(error: unknown): 'tooLong' | 'fallback' {
-  return error instanceof ApiRequestError && error.code === 'my-devices.too-large' ? 'tooLong' : 'fallback';
+export function postRefusal(error: unknown): 'tooLong' | 'forked' | 'fallback' {
+  if (!(error instanceof ApiRequestError)) return 'fallback';
+  // A device whose own history forked writes no more here: trying again never works
+  return error.code === 'my-devices.too-large' ? 'tooLong' : error.code === 'my-devices.forked' ? 'forked' : 'fallback';
 }
 
 /**
