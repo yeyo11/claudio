@@ -499,6 +499,16 @@ function TaskBody({ orch, task, inspected, onInspect }: { orch: Orchestration; t
           <div className="alert-body">{task.error}</div>
         </div>
       )}
+      {/* Its turn ended, but its work is not in: the hooks refused Claudio's commit, or its branch did not merge */}
+      {task.attention && (
+        <div className="alert alert-warn small" role="status">
+          <CircleAlert className="alert-icon" {...ICON_SM} />
+          <div className="alert-body">
+            <span className="strong">{t(task.attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>{' '}
+            <span className="break">{task.attention.message}</span>
+          </div>
+        </div>
+      )}
       {placedElsewhere(task) && <PlacementWhy placement={task.placement} />}
       <Collapsible className="fold" title={t('board.prompt')}>
         <div className="prose small">{task.prompt}</div>

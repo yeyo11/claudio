@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ChangedFile, ChangedFileStatus, Commit } from '@claudio/shared';
 
@@ -770,15 +770,122 @@ export async function branchHeadAsync(repo: string, branch: string): Promise<str
   }
 }
 
+/**
+ * Merges `branch` into the checkout at `dir` with the repository's own hooks, as a person's merge
+ * would run them. Answers the conflicted paths, or null once merged. A merge the hooks refused
+ * (`pre-merge-commit`, `commit-msg`) throws {@link CommitRefusedError} and stays in progress for the
+ * caller to abort.
+ */
 export async function mergeAsync(dir: string, branch: string, message: string): Promise<string[] | null> {
   try {
-    await gitAsyncText(dir, ['merge', '--no-ff', '--no-edit', '-m', message, branch], 120_000);
+    await gitAsyncText(dir, ['merge', '--no-ff', '--no-edit', '-m', message, branch], HOOK_TIMEOUT_MS);
     return null;
   } catch (err) {
     const paths = await conflictedPathsAsync(dir);
-    if (paths.length === 0) throw err; // not a conflict: a missing branch, a dirty tree…
-    return paths;
+    if (paths.length > 0) return paths;
+    // Everything merged cleanly and only the commit was not made: the hooks said no
+    if (await mergeInProgressAsync(dir)) throw new CommitRefusedError(hookOutput(err, 'merge'));
+    throw err; // not a conflict: a missing branch, a dirty tree…
   }
+}
+
+/** How long a commit of Claudio's waits for the repository's hooks, which may run a linter or a type check. */
+export const HOOK_TIMEOUT_MS = 10 * 60_000;
+
+/** A commit the repository's own hooks refused; `output` is what they said. */
+export class CommitRefusedError extends Error {
+  constructor(readonly output: string) {
+    super(`the repository's hooks refused the commit: ${output}`);
+    this.name = 'CommitRefusedError';
+  }
+}
+
+/** What a failed `git commit` or `git merge` said, without the `git <verb>:` prefix of {@link gitFailure}. */
+function hookOutput(err: unknown, verb: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.startsWith(`git ${verb}: `) ? message.slice(`git ${verb}: `.length).trim() : message.trim();
+}
+
+/**
+ * {@link commitAllAsync} with the repository's hooks: what Claudio commits in a person's repository
+ * passes the same `pre-commit` and `commit-msg` a person's commit would, never `--no-verify`. A
+ * refusal throws {@link CommitRefusedError} and leaves the work uncommitted (staged) where it was.
+ */
+export async function commitAllWithHooksAsync(dir: string, message: string): Promise<string | null> {
+  if (!existsSync(dir)) return null;
+  await gitAsyncText(dir, ['add', '-A']);
+  try {
+    await gitAsyncText(dir, [...DIFF_SAFE, 'diff', '--no-textconv', '--no-ext-diff', '--cached', '--quiet']);
+    return null; // nothing staged
+  } catch {
+    /* there are changes */
+  }
+  const before = await headCommitAsync(dir).catch(() => null);
+  try {
+    await gitAsyncText(dir, [...(await identityAsync(dir)), 'commit', '-q', '-m', message], HOOK_TIMEOUT_MS);
+  } catch (err) {
+    const after = await headCommitAsync(dir).catch(() => null);
+    if (after === before) throw new CommitRefusedError(hookOutput(err, 'commit'));
+    throw err;
+  }
+  return headCommitAsync(dir);
+}
+
+/**
+ * How a repository wants its commit messages written, as far as Claudio can tell: Conventional
+ * Commits when a commitlint or cocogitto configuration says so, or when its recent history is written
+ * that way; otherwise `plain`, git's own style (a subject line, then a body), which is the fallback.
+ * `source` names what decided it (a file, `history`), null for the fallback. A `commit-msg` hook is
+ * not read: it runs on every commit Claudio makes, and a refusal is reported as the hook's.
+ */
+export interface CommitConvention {
+  style: 'conventional' | 'plain';
+  source: string | null;
+}
+
+const CONVENTION_FILES = [
+  'commitlint.config.js',
+  'commitlint.config.cjs',
+  'commitlint.config.mjs',
+  'commitlint.config.ts',
+  'commitlint.config.cts',
+  'commitlint.config.mts',
+  '.commitlintrc',
+  '.commitlintrc.json',
+  '.commitlintrc.yaml',
+  '.commitlintrc.yml',
+  '.commitlintrc.js',
+  '.commitlintrc.cjs',
+  '.commitlintrc.mjs',
+  '.commitlintrc.ts',
+  'cog.toml',
+];
+
+/** A Conventional Commits header: `type(scope)!: subject` */
+export const CONVENTIONAL_HEADER = /^[a-z]+(\([^)]+\))?!?: \S/;
+
+export async function commitConventionAsync(dir: string): Promise<CommitConvention> {
+  let root = dir;
+  try {
+    root = await topLevelAsync(dir);
+  } catch {
+    return { style: 'plain', source: null };
+  }
+  for (const file of CONVENTION_FILES) if (existsSync(join(root, file))) return { style: 'conventional', source: file };
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { commitlint?: unknown };
+    if (pkg.commitlint) return { style: 'conventional', source: 'package.json' };
+  } catch {
+    /* none, or not JSON */
+  }
+  try {
+    const subjects = (await gitAsyncText(root, ['log', '--no-merges', '-n', '20', '--format=%s'], 10_000)).split('\n').filter(Boolean);
+    const conventional = subjects.filter((s) => CONVENTIONAL_HEADER.test(s)).length;
+    if (subjects.length >= 3 && conventional / subjects.length >= 0.8) return { style: 'conventional', source: 'history' };
+  } catch {
+    /* no history yet */
+  }
+  return { style: 'plain', source: null };
 }
 
 export async function abortMergeAsync(dir: string): Promise<void> {

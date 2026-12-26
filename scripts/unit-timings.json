@@ -232,6 +232,7 @@
     "test/orchestrator-guards.test.ts": 3.6,
     "test/orchestrator-recovery.test.ts": 20.7,
     "test/orchestrator-shutdown.test.ts": 4.8,
+    "test/orchestrator-truth.test.ts": 4.2,
     "test/orchestrator.test.ts": 27.8,
     "test/own-toolset.test.ts": 0.5,
     "test/parked-holds.test.ts": 5.6,

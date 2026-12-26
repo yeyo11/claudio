@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - orchestration
     - planner
@@ -285,6 +285,52 @@ wait (`LimitWait`) on it ([accounts.md](accounts.md#choosing-and-switching)).
   it stops the process so `limitedTail` still knows the account after a restart),
   `accounts-rotation.test.ts`, and
   `apps/web/test/orchestration-board.test.ts`.
+
+## What a task's status tells
+
+Four defects seen on real runs in December 2026 set these rules (`packages/core/src/orchestrator.ts`,
+tests in `packages/core/test/orchestrator-truth.test.ts`):
+
+- **Completed means the process ended with a result.** A turn that ends "successfully" with no text
+  and no structured output delivered nothing: it is a failure (`the process ended without a
+  result…`), tried again in its chat while attempts remain, then `failed`. The same holds for a
+  workflow agent whose answer is empty and for a task placed on another device. When the turn came
+  after the account refused it at its usage limit (a rejected `rate_limit_event`, then an empty
+  "success"), the chat reads it as a turn that died at the limit (`chat-fold.ts`), and the task is
+  held by the rotation as any limited task: moved to an account with room, or waiting for the reset,
+  then replayed ([A task held at a usage limit](#a-task-held-at-a-usage-limit)).
+- **The status follows the process really running.** When Claudio itself stops a worker's process
+  because its account ran out mid-turn (a credits stop, a refused subagent), the stop's end is not
+  the task's: the chat is at its limit, and the task follows the turn the rotation replays, on
+  another account or after the reset. Before, it read `failed` ("the process ended without a
+  result") while the chat went on and committed the work by itself.
+- **Checks over an unchanged branch say so.** When the integration branch has no change from the
+  graph's base commit, `verification.unchanged` is true and the report starts by saying that the
+  checks ran over the base; the verification card shows it as a warning.
+- **Claudio's commits pass the repository's hooks.** The commit of what a worker left uncommitted,
+  the integration's merges and the fixers' commits run the repository's `pre-commit`,
+  `commit-msg` and `pre-merge-commit` hooks, never `--no-verify`. A refusal is not bypassed: the
+  work stays uncommitted (staged) in the worktree, the task is `failed` with
+  `attention: { kind: 'commit-refused', message }` carrying the hooks' words, and the synthesis is
+  told to say so. Retry sends the worker back to its chat with that message, to commit it the
+  repository's way. Messages follow the repository's convention when one is detected
+  (`commitConventionAsync` in `packages/core/src/git.ts`): a commitlint configuration
+  (`commitlint.config.*`, `.commitlintrc*`, a `commitlint` key in `package.json`), a cocogitto
+  `cog.toml`, or a history whose last 20 non-merge subjects are at least 80 % Conventional Commits.
+  Then a task's commit reads `chore: keep what task <id> left uncommitted` and a merge
+  `chore: merge task <id>`. **The fallback**, when nothing is detected, is git's plain style: the
+  task's title as the subject, and `Merge task <id>: <title>`; a `commit-msg` hook is not read for a
+  style, it only runs, and its refusal is reported.
+- **A task whose branch did not merge is not done for the graph.** When the integration ends
+  `conflicted` (the integrator could not merge a branch, or the hooks refused a merge commit), each
+  task left out carries `attention` (`merge-conflict` with its `paths`, or `commit-refused`), the
+  integration's `error` names each task with why, and the graph ends `failed` with that in
+  `orch.error`; the page says "The integration failed this graph". An integration that could not
+  run fails the graph the same way. Integrating again clears the old `merge-conflict` marks.
+- **No integration or synthesis on a full disk.** Each checks the free space first (512 MB, on the
+  repository's and the data directory's filesystems): below it, the integration fails at once with
+  `not enough free disk space to start the integration: …`, and the synthesis is not started, its
+  `finalResult` saying why, instead of losing the report to `ENOSPC` half way.
 
 ## The workflow engine
 
