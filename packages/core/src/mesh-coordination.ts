@@ -1444,7 +1444,7 @@ export class MeshCoordination {
       const out: Record<string, MeshWakePolicy> = {};
       for (const [projectId, policy] of Object.entries(isRecord(raw.projects) ? raw.projects : {})) {
         try {
-          out[projectId] = parseWakePolicy(policy, DEFAULT_WAKE_POLICY);
+          out[projectId] = withoutOldFactoryBudgets(parseWakePolicy(policy, DEFAULT_WAKE_POLICY));
         } catch {
           // A policy a `PUT` would refuse is dropped: the default, off, stands in for it
         }
@@ -1460,6 +1460,18 @@ export class MeshCoordination {
       return { projects: {}, ownDevices: ownDefault };
     }
   }
+}
+
+/**
+ * The budgets every policy was saved with before the owner's rule (no usage limit on by default): a
+ * stored policy whose daily cap and interval are exactly those values never had them chosen, so both
+ * read as off. A policy whose values differ was changed by hand and is kept as it is.
+ */
+export const OLD_FACTORY_WAKE_BUDGETS = { dailyCap: 20, minIntervalMs: 10 * 60_000 } as const;
+
+export function withoutOldFactoryBudgets(policy: MeshWakePolicy): MeshWakePolicy {
+  if (policy.dailyCap !== OLD_FACTORY_WAKE_BUDGETS.dailyCap || policy.minIntervalMs !== OLD_FACTORY_WAKE_BUDGETS.minIntervalMs) return policy;
+  return { ...policy, dailyCap: null, minIntervalMs: null };
 }
 
 /** What an event says of the bell: nothing while each ring is its own */
