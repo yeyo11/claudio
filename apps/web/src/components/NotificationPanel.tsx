@@ -15,6 +15,7 @@ import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { NotificationPreferences } from './NotificationPreferences';
 import { useToast } from '@claudio/ui/components/Toast';
 import { OtherDevicesWaiting, type OtherWaiting } from './devices/OtherDevicesWaiting';
+import { myDevicesSettingsApi, myDevicesSettingsKeys } from '../lib/api/my-devices-settings';
 
 function iconFor(n: AppNotification): LucideIcon {
   switch (n.kind) {
@@ -75,6 +76,33 @@ function PermissionAnswer({ notification, chatId, requestId, describedBy }: { no
   );
 }
 
+/**
+ * The loop notice's one action (docs/my-devices-channel.md): switch waking between the person's own
+ * devices off, where they read that two chats keep waking each other. Nothing was paused before it.
+ */
+function StopWaking({ notification, describedBy }: { notification: AppNotification; describedBy: string }) {
+  const { t } = useTranslation('components');
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const stop = useMutation({
+    mutationFn: () => myDevicesSettingsApi.setWake({ mode: 'off' }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(myDevicesSettingsKeys.wake, next);
+      toast.dismissKey(notification.key);
+      markRead(notification.id);
+      toast.success(t('notificationPanel.stopWakingDone'));
+    },
+    onError: (err) => toast.error(t('notificationPanel.stopWakingFailed'), err),
+  });
+  return (
+    <div className="notif-actions" role="group" aria-label={notification.title}>
+      <button type="button" className="btn btn-small" aria-describedby={describedBy} disabled={stop.isPending || stop.isSuccess} onClick={() => stop.mutate()} data-testid="notif-stop-waking">
+        {t('notificationPanel.stopWaking')}
+      </button>
+    </div>
+  );
+}
+
 function NotificationItem({ n, onOpen }: { n: AppNotification; onOpen: (n: AppNotification) => void }) {
   const { t } = useTranslation('components');
   const titleId = useId();
@@ -105,6 +133,7 @@ function NotificationItem({ n, onOpen }: { n: AppNotification; onOpen: (n: AppNo
         {!n.read && <span className="notif-dot" aria-hidden />}
       </button>
       {n.kind === 'waiting' && !n.resolved && n.runId && n.permissionId && <PermissionAnswer notification={n} chatId={n.runId} requestId={n.permissionId} describedBy={titleId} />}
+      {n.action === 'stop-own-waking' && <StopWaking notification={n} describedBy={titleId} />}
     </li>
   );
 }

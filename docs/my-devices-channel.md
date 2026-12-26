@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-26T12:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mesh
     - devices
@@ -144,6 +144,30 @@ allowBypass: false}`. See [mesh-coordination.md](mesh-coordination.md#the-policy
 it. With no budget, a wake loop between two of the person's agents is bounded by the chat being idle, the
 run slots and the quota guard; `mode: 'off'` stops it.
 
+### A wake loop
+
+Decided by the owner on 2026-12-26: a loop is **told, never cut**. When two chats of the person's own
+devices wake each other back and forth repeatedly, the person gets one notice naming the two chats, with
+a **Stop waking** action (`PUT /me/my-devices/wake` with `mode: 'off'`). Nothing is paused, refused or
+delayed because of it.
+
+- **What counts.** `WakeLoopDetector` (`packages/core/src/coordination/wake-loop.ts`) watches, per pair of
+  chats, the messages between them that wake one: on each device, what its chats send to another of the
+  person's chats (`own_send` with `toChat`) and what reaches its chats from one. It counts only while
+  waking is on: with `mode: 'off'` no message wakes a chat, so there is no loop.
+- **Repeatedly** is the same two chats alternating **8 times in a row within 10 minutes**
+  (`LOOP_WAKES`, `LOOP_WINDOW_MS`). A legitimate exchange is a question and its answer (2 wakes),
+  sometimes a follow-up and its answer (4); 8 is each agent answering the other four times with the
+  person nowhere in it, which is what two agents acknowledging each other's acknowledgements look like.
+  One chat waking the other twice in a row starts the count again, and an exchange whose turns take
+  real work spreads past the window.
+- **Once.** The loop is told once while it lasts; it is over when the pair has been quiet for 10
+  minutes, and a new loop is told again. Of the two devices, only the one that holds the first of the
+  two chat ids tells it (`mesh.wake-loop {projectId, chats: [{chat, title, device}], wakes, windowMs}`),
+  so the person gets one notice; it is a `message` notification at `high` priority and `warn` tone,
+  which opens the repository's My devices tab and carries the action (`NotificationDraft.action:
+  'stop-own-waking'`, a button in the notification panel).
+
 `mesh_send` to another chat of the person's own through a shared project stays allowed, and its answer
 says `audience: "project-members"` with a `notice` that every member's device keeps it in clear.
 
@@ -163,6 +187,16 @@ says `audience: "project-members"` with a `notice` that every member's device ke
   default own-devices policy; an own-device daily cap switched on; a note in For you and the bell; with no
   settings, 500 posts, 500 messages and 1,000 topic claims from one chat; each limit switched on refusing
   at its value and off again; settings validation; a revoked device's posts hidden; clear.
+- `packages/core/test/wake-loop.test.ts`: a four-wake exchange is no loop, eight in a row are, told
+  once while it lasts and again after a quiet window; one direction, a slow exchange or a self message
+  never are. `my-devices-space.test.ts`: two cores whose chats answer each other twelve times each tell
+  it once, from the device with the first chat id, every message still arriving; with waking off,
+  never. `packages/shared/test/notifications.test.ts`: the notice names both chats and carries Stop
+  waking.
+- `packages/core/test/worker-own-tools.test.ts`, with the fake CLI: a worker by its row (a whole shell
+  `own`, none `own-read`), both families in a shared project with the private space first, the flow's
+  refine `own-read`, work `own`, verify nothing, the person's no, and an interactive chat with Claudio
+  switched on given `own-ask` only in a repository with a remote.
 - `packages/core/test/mesh-wake-policy.test.ts`: an own-device message wakes with no stored policy; 1,000
   wakes a day with both budgets `null`; the always-on checks; each budget switched on.
 - `packages/core/test/mesh-coordination.test.ts`: `mesh_send` to the person's own chat answers

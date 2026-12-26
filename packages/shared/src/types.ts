@@ -10820,6 +10820,22 @@ export interface MeshMyDevicesEvent extends ClaudioEventBase {
 }
 
 /**
+ * Two chats of the person's own devices keep waking each other back and forth (docs/my-devices-channel.md,
+ * the loop notice): told once per loop, by the device that holds the first of the two chat ids, so the
+ * person gets one notice. Nothing was paused; `Stop waking` is the person's (`PUT /me/my-devices/wake`
+ * with `mode: 'off'`).
+ */
+export interface MeshWakeLoopEvent extends ClaudioEventBase {
+  type: 'mesh.wake-loop';
+  projectId: string | null;
+  /** The two chats, each with its title and the device it runs on, as this device last knew them */
+  chats: Array<{ chat: string; title: string; device: string }>;
+  /** Wakes back and forth that made it a loop, and the window they fell in */
+  wakes: number;
+  windowMs: number;
+}
+
+/**
  * How an event past the ring limit (ten rings per author and shared project in ten minutes) treats the
  * bell: `summary` rings once for this one and all that follow, `none` only refreshes the screens. An
  * event without it rings by its own rules.
@@ -12034,6 +12050,7 @@ export type ClaudioEvent =
   | MeshMessageEvent
   | MeshChannelEvent
   | MeshMyDevicesEvent
+  | MeshWakeLoopEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent

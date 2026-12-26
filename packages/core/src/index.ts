@@ -2245,6 +2245,7 @@ export class Core {
         },
       },
       wake: (chatId) => this.meshCoordination.wakeChat(chatId),
+      waking: () => this.meshCoordination.ownDevicesPolicy().mode === 'wake',
       emit: (event) => this.events.emit(event),
       log: (message) => console.warn(message),
     });

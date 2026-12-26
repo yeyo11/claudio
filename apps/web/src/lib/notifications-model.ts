@@ -90,6 +90,8 @@ const text: NotificationText = {
   meshChannelMany: (name) => i18n.t('components:notificationText.meshChannelMany', { name }),
   meshChannelReply: (name) => i18n.t('components:notificationText.meshChannelReply', { name }),
   meshChannelMention: (name) => i18n.t('components:notificationText.meshChannelMention', { name }),
+  wakeLoop: (first, second) => i18n.t('components:notificationText.wakeLoop', { first, second }),
+  wakeLoopBody: () => i18n.t('components:notificationText.wakeLoopBody'),
   serverText,
 };
 
@@ -212,6 +214,7 @@ function parseItem(value: unknown): AppNotification | null {
     read: value.read === true,
     resolved: value.resolved === true,
     permissionId: stringOrNull(value.permissionId),
+    ...(value.action === 'stop-own-waking' ? { action: 'stop-own-waking' as const } : {}),
   };
 }
 

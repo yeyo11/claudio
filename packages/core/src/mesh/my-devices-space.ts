@@ -37,6 +37,7 @@ import { TopicClaims, type TopicEntry } from './my-devices-claims.ts';
 import { isTopic, MAX_CHAT_ID, MAX_PAYLOAD_BYTES, MAX_TEXT, MAX_TOPIC, MyDevicesStore, PAYLOAD_VERSION, type MinePosition, type MineRow } from './my-devices-store.ts';
 import type { MeshDeviceList, MeshMethods, MeshPresence } from './protocol.ts';
 import type { MeshMineMethod, MeshServiceEvent } from './service.ts';
+import { LOOP_WAKES, LOOP_WINDOW_MS, WakeLoopDetector } from '../coordination/wake-loop.ts';
 
 /*
  * The private space between one person's own devices, in the core (docs/my-devices-channel.md). The daemon
@@ -115,6 +116,8 @@ export interface MyDevicesSpaceOptions {
   chats: MyDevicesChats;
   /** A message reached a chat's inbox: the wake service asks the `ownDevices` policy now */
   wake(chatId: string): void;
+  /** Whether messages between the person's own chats wake them now (`ownDevices.mode`); the loop notice only counts then */
+  waking?(): boolean;
   emit?(event: ClaudioEventInput): void;
   log?(message: string): void;
   /** Wall clock in ms */
@@ -310,6 +313,8 @@ export class MyDevicesSpace {
   private readonly released = new Map<string, Array<{ topic: string; chat: string }>>();
   private readonly folding = new Map<string, Promise<void>>();
   private round = 0;
+  /** Two of the person's chats waking each other back and forth: told once, never cut */
+  private readonly loops: WakeLoopDetector;
   private renewTimer: NodeJS.Timeout | null = null;
   private settleTimer: NodeJS.Timeout | null = null;
 
@@ -318,6 +323,7 @@ export class MyDevicesSpace {
     this.store = new MyDevicesStore(opts.db.connection);
     this.monotonic = opts.monotonic ?? (() => performance.now());
     this.topics = new TopicClaims(this.monotonic);
+    this.loops = new WakeLoopDetector({ now: this.monotonic });
   }
 
   start(): void {
@@ -527,6 +533,7 @@ export class MyDevicesSpace {
     if (toChat === chatId) bad('toChat is this chat: write to another of your chats');
     const toDevice = this.deviceFor(scope, toChat, b.device, self);
     const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'message', toChat, toDevice, text: message, ...(agent ? { agent } : {}) }, chatId);
+    this.wokeEachOther(scope, chatId, toChat);
     await this.fold(scope);
     return { id: op.op, delivered: this.store.acked(scope, op.op, toDevice), audience: 'my-devices' };
   }
@@ -847,8 +854,32 @@ export class MyDevicesSpace {
       await this.append(row.scope, { v: PAYLOAD_VERSION, kind: 'ack', message: row.op }, null).catch((error: unknown) => this.opts.log?.(`my devices: the ack was not written: ${errorMessage(error)}`));
     }
     if (duplicate) return;
+    this.wokeEachOther(row.scope, row.chat ?? '', toChat);
     this.opts.wake(toChat);
     this.opts.emit?.({ type: 'mesh.inbox', title: 'Messages from other agents changed', chatId: toChat });
+  }
+
+  /**
+   * One chat's message wakes another of the person's: the detector hears both directions on each device
+   * (what this device's chats send, and what reaches them). A loop is told once, by the device that holds
+   * the first of the two chat ids, so the person gets one notice; nothing is paused.
+   */
+  private wokeEachOther(scope: string, from: string, to: string): void {
+    if (this.opts.waking && !this.opts.waking()) return;
+    const loop = this.loops.record(from, to);
+    if (!loop || !this.opts.chats.exists(loop.chats[0])) return;
+    const chats = loop.chats.map((chat) => this.chatNamed(scope, chat));
+    this.opts.emit?.({ type: 'mesh.wake-loop', title: 'Two of your chats keep waking each other', projectId: this.projectOfScope(scope), chats, wakes: LOOP_WAKES, windowMs: LOOP_WINDOW_MS });
+  }
+
+  /** A chat's title and device as this device knows them: its own, or what another device last said */
+  private chatNamed(scope: string, chat: string): { chat: string; title: string; device: string } {
+    if (this.opts.chats.exists(chat)) return { chat, title: (this.opts.chats.summaryOf?.(chat)?.title ?? '').slice(0, MAX_CHAT_TITLE), device: this.self?.deviceName ?? '' };
+    for (const [device, heard] of this.heard.get(scope) ?? []) {
+      const found = heard.chats.find((c) => c.chat === chat);
+      if (found) return { chat, title: found.title, device: this.deviceName(device) };
+    }
+    return { chat, title: '', device: '' };
   }
 
   /** A note from one of the person's agents: For you, and the bell */
