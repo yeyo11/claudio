@@ -2269,7 +2269,7 @@ fn the_creating_device_is_listed_with_the_owner_and_an_older_project_heals_at_it
     let project = v["project"].as_str().unwrap().to_string();
     assert_eq!(changed.unwrap().ops.len(), 1, "the certificate travels like any op");
     let (members, _) = pj.call("project.members", json!({"project": project}), Ok(&j), 1_001).unwrap();
-    let listed = json!([{"device": j.device, "name": "Jose", "seq": 1}]);
+    let listed = json!([{"device": j.device, "name": "Jose", "seq": 1, "revoked": false}]);
     assert_eq!(owners_devices(&members), listed);
     // On disk too: the daemon started again lists it
     let again = Projects::open(&dir);

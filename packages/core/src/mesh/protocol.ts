@@ -394,7 +394,12 @@ export interface MeshProjectMember {
   role: MeshProjectRole | null;
   addedMs: number;
   removedMs: number | null;
-  devices: { device: string; name: string; seq: number }[];
+  /**
+   * `revoked`: the member revoked this device, by a revocation this daemon holds and enforces (its
+   * sessions refused, its later operations left out, nothing sealed to it). A daemon of 0.26.1 sends
+   * no such field: it enforces no other person's revocations.
+   */
+  devices: { device: string; name: string; seq: number; revoked?: boolean }[];
 }
 
 /** One entry of the membership chain, signed by the owner */
@@ -1138,7 +1143,7 @@ const isProjectMembers = shape<MeshProjectMembers>({
       role: nullable(isProjectRole),
       addedMs: isNumber,
       removedMs: nullable(isNumber),
-      devices: arrayOf(shape<MeshProjectMember['devices'][number]>({ device: isString, name: isString, seq: isNumber })),
+      devices: arrayOf(shape<MeshProjectMember['devices'][number]>({ device: isString, name: isString, seq: isNumber, revoked: optional(isBoolean) })),
     }),
   ),
   entries: arrayOf(

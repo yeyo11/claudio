@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T20:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -224,10 +224,11 @@ Claudio is left out.
   tab's own row has **Join my other devices**, which signs it and shows the ticket as text or QR; the
   other device opens it from Projects → Join a shared project. The dialog says two things before it
   signs: the other device needs this version of Claudio or a newer one (0.26.1 cannot read the
-  ticket, and a newer core answers `409 update-needed` for a ticket it cannot read), and **a lost or
-  revoked device of the owner is shut out by the owner's own devices, not by other members'**: there
-  it keeps writing as the owner, approving decisions and creating items, and nothing removes it
-  ([mesh-projects.md](mesh-projects.md#limits)). Handing the ticket out accepts that limit.
+  ticket, and a newer core answers `409 update-needed` for a ticket it cannot read), and **a lost and
+  revoked device of the owner is shut out by every member's device on this version or a newer
+  one**; a member on an older version still lets it write as the owner until they update
+  ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)). The join screen of the
+  owner's own ticket says to revoke a lost device from another one, for the same reason.
 - **Join** (`POST /shared-projects/join`). The core reads the ticket first (`project.ticket`), so it
   can refuse before anything is stored:
   - the ticket is someone else's (`not-invitee`) or expired (`ticket-expired`);
@@ -386,8 +387,10 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   arrives later is not paired with it. "Created before joining" compares the shared item's hybrid
   clock with this device's clock when it joined, and "changed last" the row's time with the shared
   item's: clocks far apart decide them wrongly.
-- **A lost or revoked device of the owner keeps acting as the owner on other members' devices**
-  ([mesh-projects.md](mesh-projects.md#limits)); the owner's own devices shut it out.
+- **A lost and revoked device of the owner keeps acting as the owner on the devices of members whose
+  Claudio is 0.26.1**, until they update; every member's device of this version or later shuts it
+  out ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)). The People tab counts a
+  member's devices that this device holds as revoked (`devices[].revoked` of the shared project).
 - **Removal reaches the removed person** only if their daemon hears the owner's entry; until then
   their own board still lets them write, and their ops are kept and excluded everywhere else.
 - **Team roles among the assignees** are not shared: a role is a device's own team.
@@ -473,7 +476,9 @@ What held, checked and left as it is:
   so a resent or re-read op reaches the agent once. A claim's HLC is held to the skew bound.
 - **Removed members and revoked devices.** The daemon closes a removed member's sessions and hears no
   frame of theirs; their later ops never count; the wake policy rejects a queued message whose
-  sender is no member at decision time, and one from a revoked device of the person's own.
+  sender is no member at decision time, and one from a revoked device of the person's own. A device
+  any member revoked is refused live by the daemon once it holds the revocation, and its later ops
+  never count there.
 - **Prompt injection.** The only path that hands another member's words to the CLI as a message is
   the wake envelope (`meshEnvelope`): a header in Claudio's voice, the text as JSON in a fence
   longer than any run of backticks in it, and every `@` in the text and in the names written `\u0040`

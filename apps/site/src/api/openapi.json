@@ -23739,6 +23739,9 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "revoked": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -23746,7 +23749,7 @@
                 "name"
               ]
             },
-            "description": "The devices of theirs whose operations this device holds"
+            "description": "The devices of theirs whose operations this device holds. `revoked`: they revoked it, and this device enforces it (refuses its sessions, leaves out what it wrote after, seals nothing to it)"
           },
           "me": {
             "type": "boolean",

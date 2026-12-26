@@ -220,9 +220,14 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
               </div>
             </dl>
             {own ? (
-              <p className="small muted" data-testid="join-own">
-                {t('join.ownDevices')}
-              </p>
+              <>
+                <p className="small muted" data-testid="join-own">
+                  {t('join.ownDevices')}
+                </p>
+                <p className="small muted" data-testid="join-own-revoke">
+                  {t('join.ownRevoke')}
+                </p>
+              </>
             ) : mine.length > 0 ? (
               <>
                 <div className="alert alert-warn join-shares" data-testid="join-shares">
