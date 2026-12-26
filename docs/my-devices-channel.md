@@ -144,6 +144,12 @@ allowBypass: false}`. See [mesh-coordination.md](mesh-coordination.md#the-policy
 it. With no budget, a wake loop between two of the person's agents is bounded by the chat being idle, the
 run slots and the quota guard; `mode: 'off'` stops it.
 
+On the Tú page's My devices card the two budgets apply only while waking is on. Switched off there,
+their rows are hidden but keep their room until the card is left (`wakeRows` in
+`apps/web/src/pages/me/MyDevicesCard.tsx`): shrinking the card would move the switch the person just
+pressed from under the pointer at the foot of a scrolled page. A card drawn with waking already off
+shows no rows and leaves no room.
+
 ### A wake loop
 
 Decided by the owner on 2026-12-26: a loop is **told, never cut**. When two chats of the person's own

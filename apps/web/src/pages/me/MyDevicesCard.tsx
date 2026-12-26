@@ -65,6 +65,17 @@ export function retentionNotice(t: TFunction<'me'>, key: RetentionKey, value: nu
   return `${what} ${t('myDevices.history.othersKeep')}`;
 }
 
+/**
+ * The waking budgets' rows, which apply only while waking is on. Switched off on this card, they are
+ * hidden but keep their room until the card is left (`kept`): the card would otherwise shrink under the
+ * pointer, and at the foot of a scrolled page the switch the person just pressed would move from under
+ * it. Found off when the card is drawn, they take no room (`gone`).
+ */
+export function wakeRows(mode: OwnDevicesWakePolicy['mode'], switchedOffHere: boolean): 'shown' | 'kept' | 'gone' {
+  if (mode === 'wake') return 'shown';
+  return switchedOffHere ? 'kept' : 'gone';
+}
+
 /** Whether saving this retention can drop something now: it goes on, or it tightens */
 export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
 
@@ -128,17 +139,24 @@ function Waking({ wake }: { wake: OwnDevicesWakePolicy }) {
     onSuccess: (next) => client.setQueryData(myDevicesSettingsKeys.wake, next),
   });
   const minutes = wake.minIntervalMs === null ? null : Math.round(wake.minIntervalMs / MINUTE_MS);
+  const [switchedOff, setSwitchedOff] = useState(false);
+  const rows = wakeRows(wake.mode, switchedOff);
   return (
     <fieldset className="me-md-group" data-testid="me-my-devices-waking">
       <legend className="me-md-legend">{t('myDevices.waking.title')}</legend>
-      <Switch className="check me-wake-switch" checked={wake.mode === 'wake'} onChange={(on) => save.mutate({ mode: on ? 'wake' : 'off' })}>
+      <Switch className="check me-wake-switch" checked={wake.mode === 'wake'} onChange={(on) => {
+          if (!on) setSwitchedOff(true);
+          save.mutate({ mode: on ? 'wake' : 'off' });
+        }}
+      >
         <span className="me-wake-text" data-testid="me-my-devices-wake-mode" data-on={wake.mode === 'wake' || undefined}>
           <span>{t('myDevices.waking.mode')}</span>
           <span className="small muted">{t('myDevices.waking.modeHint')}</span>
         </span>
       </Switch>
-      {wake.mode === 'wake' && (
-        <>
+      {rows !== 'gone' && (
+        // Hidden, its room kept: not seen, not focusable, not read, and nothing below it moves
+        <div className={rows === 'kept' ? 'me-md-rows is-off' : 'me-md-rows'} aria-hidden={rows === 'kept' || undefined} data-testid="me-my-devices-wake-budgets" data-rows={rows}>
           <LimitRow
             label={t('myDevices.waking.dailyCap')}
             hint={t('myDevices.waking.dailyCapHint')}
@@ -159,7 +177,7 @@ function Waking({ wake }: { wake: OwnDevicesWakePolicy }) {
             onSave={(value) => save.mutate(intervalChange(value))}
             testid="me-my-devices-interval"
           />
-        </>
+        </div>
       )}
       {save.error ? <ErrorBox error={t('myDevices.failedBody')} title={t('myDevices.failed')} /> : null}
     </fieldset>
