@@ -4,7 +4,7 @@ import { ClockSkewError, type HybridClock } from './hlc.ts';
 import type { MeshInbox, MeshOutbox } from './inbox.ts';
 import { meshEnvelope } from './envelope.ts';
 import { COORDINATION_VERSION, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
-import { decideWake, type WakeChatState, type WakeDecision } from './wake-policy.ts';
+import { decideWake, type WakeChatState, type WakeDecision, type WakeRole } from './wake-policy.ts';
 
 /*
  * Messages between agents, both ways (docs/mesh-coordination.md). Sending: the outbox keeps each
@@ -18,6 +18,10 @@ import { decideWake, type WakeChatState, type WakeDecision } from './wake-policy
 export interface WakeChatView {
   state: WakeChatState;
   permissionMode: PermissionMode;
+  /** What the chat is, for `WAKE_ROLE_TABLE` (wake-policy.ts) */
+  role: WakeRole;
+  /** Its shell runs any command unasked */
+  anyCommand: boolean;
   /** Asked without taking a slot, as a worker's start; meaningful when `state` is `no-process` */
   admission: { room: boolean; reason?: string };
   /** The account the turn would run on, and how much of it is used */
@@ -50,6 +54,8 @@ export interface WakeDeps {
   revoked: (device: string) => boolean;
   /** A chat's inbox rows changed: a message arrived, or one was delivered or refused */
   changed?: (chatId: string) => void;
+  /** A message reached the inbox for the first time, before the policy is asked */
+  received?: (message: WakeMessage, signer: MeshSigner) => void;
   /** Wall clock in ms */
   now?: () => number;
   /** How often waiting messages are asked about again while any wait */
@@ -144,6 +150,7 @@ export class WakeService {
     }
     const { duplicate } = this.deps.inbox.receive(message, signer, iso(this.now()));
     if (duplicate) return;
+    this.deps.received?.(message, signer);
     this.evaluate(message.to.chat);
     this.deps.changed?.(message.to.chat);
   }
@@ -200,7 +207,7 @@ export class WakeService {
       sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id) },
       ownDevice,
       ...(ownPolicy ? { ownDevices: ownPolicy } : {}),
-      chat: view ? { state: view.state, permissionMode: view.permissionMode } : { state: 'gone', permissionMode: 'manual' },
+      chat: view ? { state: view.state, permissionMode: view.permissionMode, role: view.role, anyCommand: view.anyCommand } : { state: 'gone', permissionMode: 'manual', role: 'other', anyCommand: false },
       // The head is asked first, so nothing waits ahead of it
       queuedAhead: 0,
       // The person's own devices have a budget of their own, which counts only their wakes

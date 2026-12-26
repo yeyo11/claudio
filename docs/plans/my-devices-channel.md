@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T12:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - plan
     - mesh
@@ -21,8 +21,11 @@ on the fake daemon of [mesh-fake-daemon.md](../mesh-fake-daemon.md#my-devices)) 
   [§4.6](#46-the-socket-protocol-between-the-core-and-the-daemon) is now the contract.
   `apps/api/test/my-devices-daemon.test.ts` proves it with real daemons and real cores, and checks that the
   fake answers the same shapes.
-- **W3's tools are not handed to workers and flow runs**, and the §6.2 paragraph is not in their prompts:
-  the core's wiring (`index.ts`, `orchestrator.ts`, `chats.ts`) was outside W3's files.
+- ~~**W3's tools are not handed to workers and flow runs**~~. Wired on 2026-12-26: workers, flow runs and
+  interactive chats get them by the coordination table, with the §6.2 paragraph.
+- ~~The independent security review's must-fix findings~~ (2026-12-26): closed in the daemon and the
+  core with the owner's rulings 1 to 5, each with a test that failed without its change
+  ([my-devices-channel.md](../my-devices-channel.md), [mesh-coordination.md](../mesh-coordination.md#the-policy)).
 - **The tab's browser review** (`/ui-review /?view=my-devices`), which needed the fake's second device.
 - The security review, `/ui-review` and the run between real machines listed after the work items.
 
@@ -259,8 +262,10 @@ The space does not share that gap, because nobody but the person's own devices e
     person clears the scope.
 - **What a revoked device can still read** is whatever it already held: its daemon's log and its core's
   rows. From the revocation on, every device that learns of it refuses it, so it gets nothing new.
-  - If it held the person key, it still holds the space key: the limit of
-    [revocation](../mesh-daemon.md#revocation) and of the profile key, kept by [Q13](#decisions).
+  - It still holds the space key: every enrolled device that received the profile key holds it, whether
+    or not it held the person key. The limit of [revocation](../mesh-daemon.md#revocation) and of the
+    profile key, kept by [Q13](#decisions); it can open any sealed op it obtains later, such as a backup
+    of another device.
   - With no git path, there is no copy on a remote for it to fetch later. That is better than the project
     channel, where the remote keeps what a removed member could read.
 - **Tests (W1):**
@@ -810,15 +815,16 @@ After the merge, before the release:
 - **A repository with several remotes** (a fork and its upstream) resolves to the remote sharing would
   pick, so two devices with different remote names for one repository still meet. Two devices that see
   different repositories as `upstream` do not.
-- **The space key outlives a revocation** for a device that held the person key. That is the same limit as
-  the profile's, and it does not get worse here ([Q13](#decisions)).
-- **The project's own caps today.** The project channel's limit on a chat's posts and the per-project wake
-  budgets are on by default today, which the owner's standing rule does not allow:
-  - 30 posts an hour per chat ([mesh-channel.md](../mesh-channel.md));
-  - `dailyCap` 20 and `minIntervalMs` 10 minutes in `DEFAULT_WAKE_POLICY`.
-
-  They are outside this plan's files, and turning them into settings is a change of its own. This plan does
-  not rely on them.
+- **The space key outlives a revocation** for every enrolled device that received the profile key. That is
+  the same limit as the profile's, and it does not get worse here ([Q13](#decisions)).
+- **A revoked device of a project's owner still acts as owner on other members' devices**, which do not
+  hold the owner's own revocation. The owner accepted it for this release (ruling 5 on the security
+  review); replicated revocations are being built next.
+- **The project's own caps.** The owner's ruling 1 on the security review (2026-12-26) classifies each
+  limit by whom it protects from: those on what other people can cause (tracker calls, wake budgets once
+  waking is open to members, the bell, claims per member) are on by default with the values they always
+  had; those on the person's own agents (`mesh_post` and `mesh_send` per hour, everything in this space)
+  are off. See [mesh-coordination.md](../mesh-coordination.md#decisions-taken-in-this-round).
 
 ## 10. Left out
 

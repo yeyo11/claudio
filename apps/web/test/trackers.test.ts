@@ -51,12 +51,13 @@ test('settings entries default to on and are replaced one at a time', () => {
   assert.deepEqual(withTrackerEntry(limited, 'youtrack', { enabled: true, binaryPath: null }).meshCalls, { memberPerHour: 60, itemPerHour: null });
 });
 
-test("the limits on other members' tracker calls change one at a time, off by default, and keep the trackers", () => {
+// The owner's ruling 1: these limits protect the person's tracker accounts from other people, and start on
+test("the limits on other members' tracker calls change one at a time, on by default, and keep the trackers", () => {
   const base = { trackers: { 'github-issues': { enabled: true, binaryPath: null } } } as TrackersSettings;
-  const on = withMeshCalls(base, 'itemPerHour', SUGGESTED_TRACKER_CALLS.itemPerHour);
-  assert.deepEqual(on.meshCalls, { memberPerHour: null, itemPerHour: 6 });
-  assert.deepEqual(on.trackers, base.trackers);
-  assert.deepEqual(withMeshCalls(on, 'itemPerHour', null).meshCalls, { memberPerHour: null, itemPerHour: null });
+  const off = withMeshCalls(base, 'itemPerHour', null);
+  assert.deepEqual(off.meshCalls, { memberPerHour: 60, itemPerHour: null }, 'the other one keeps its default');
+  assert.deepEqual(off.trackers, base.trackers);
+  assert.deepEqual(withMeshCalls(off, 'itemPerHour', SUGGESTED_TRACKER_CALLS.itemPerHour).meshCalls, { memberPerHour: 60, itemPerHour: 6 });
 });
 
 test('only the done column writes to GitHub and GitLab', () => {

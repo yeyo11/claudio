@@ -15,6 +15,7 @@ import {
   keepsEverything,
   MyDevicesCard,
   retentionDrops,
+  retentionAsks,
   retentionNotice,
   settingsChange,
   shownValue,
@@ -54,9 +55,9 @@ async function render(lang: 'en' | 'es', settings: MyDevicesSettings = OFF, wake
 const switches = (html: string): boolean[] => [...html.matchAll(/role="switch" aria-checked="(true|false)"/g)].map((m) => m[1] === 'true');
 
 for (const lang of ['en', 'es'] as const) {
-  test(`in ${lang}, every limit is off by default, waking is on, and the copy states the rule`, async () => {
+  test(`in ${lang}, every limit on the person's own agents is off by default, waking is on, and the copy states the rule`, async () => {
     const html = await render(lang);
-    assert.ok(html.includes(lang === 'en' ? 'No limit is on unless you turn it on.' : 'Ningún límite está activo salvo que lo actives tú.'));
+    assert.ok(html.includes(lang === 'en' ? 'Your own agents have no limit unless you turn one on.' : 'Tus propios agentes no tienen límite salvo que actives uno.'));
     assert.ok(html.includes(lang === 'en' ? 'Keep everything: the history stays until you clear it.' : 'Guardar todo: el historial se conserva hasta que lo borres.'));
     // Waking, its two budgets, three retentions and three agent limits
     assert.deepEqual(switches(html), [true, false, false, false, false, false, false, false, false], 'only waking is on');
@@ -124,8 +125,16 @@ test('a retention that would drop history says what goes before it applies; loos
   );
   assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000).includes('newest 20,000'));
   assert.ok(retentionNotice(en, 'maxScopes', 256).includes('only the 256 repositories'));
+  // The daemon's dry run counted what goes, before the person confirms (POST /me/my-devices/settings/preview)
+  assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000, 1_234).startsWith('1,234 posts, replies and messages are deleted on this device now.'));
+  assert.ok(retentionNotice(en, 'maxOpsPerScope', 20_000, 1).startsWith('1 post, reply or message is deleted on this device now.'));
+  // A preview that counts nothing to delete asks nothing: the setting is saved at once (the UI review's R5)
+  assert.equal(retentionAsks(0), false);
+  assert.equal(retentionAsks(3), true);
+  assert.equal(retentionAsks(null), true, 'a preview that failed still asks');
   const es = i18n.getFixedT('es', 'me');
   assert.ok(retentionNotice(es, 'maxAgeDays', 30).includes('con más de 30 días se borra ahora'));
+  assert.match(retentionNotice(es, 'maxAgeDays', 30, 1_234), /^Se borran ahora en este dispositivo 1.234 publicaciones, respuestas y mensajes\./);
 });
 
 test('the card uses the tokens only, in both themes', () => {

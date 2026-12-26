@@ -114,6 +114,13 @@ test("a chat's token cannot drop the person's `meshTools: false` by leaving it o
   assert.deepEqual(answerOf(await asChat('POST', `/api/orchestrations/${id}/relaunch`, { tasks: tasks({}) })), [403, 'chat-forbidden-field', 'tasks[0].meshTools']);
   assert.notEqual((await asChat('POST', `/api/orchestrations/${id}/relaunch`, { tasks: tasks({ meshTools: false }) })).statusCode, 403, 'kept, it passes');
   assert.notEqual((await asPerson('POST', `/api/orchestrations/${id}/relaunch`, { tasks: tasks({}) })).statusCode, 403, 'the person may change it');
+  // M8 of the security review: renaming the task that said no, and leaving the field out, is the same drop
+  const renamed = [
+    { id: 'quiet-2', name: 'quiet', prompt: 'p2' },
+    { id: 'talks', name: 'talks', prompt: 'p2' },
+  ];
+  assert.deepEqual(answerOf(await asChat('POST', `/api/orchestrations/${id}/relaunch`, { tasks: renamed })), [403, 'chat-forbidden-field', 'tasks[0].meshTools']);
+  assert.notEqual((await asChat('POST', `/api/orchestrations/${id}/relaunch`, { tasks: [{ ...renamed[0], meshTools: false }, renamed[1]] })).statusCode, 403, 'a new task that says no passes');
 
   // A schedule the person made, with the graph's no and a task's
   const spec = (graphNo: boolean, taskNo: boolean) => ({ name: 'nightly', cwd, ...(graphNo ? { meshTools: false } : {}), tasks: [{ id: 'a', name: 'a', prompt: 'p', ...(taskNo ? { meshTools: false } : {}) }] });
@@ -123,6 +130,7 @@ test("a chat's token cannot drop the person's `meshTools: false` by leaving it o
   const edit = (body: unknown) => asChat('PATCH', `/api/schedules/${scheduleId}`, body);
   assert.deepEqual(answerOf(await edit({ target: { kind: 'orchestration', spec: spec(false, true) } })), [403, 'chat-forbidden-field', 'target.spec.meshTools']);
   assert.deepEqual(answerOf(await edit({ target: { kind: 'orchestration', spec: spec(true, false) } })), [403, 'chat-forbidden-field', 'target.spec.tasks[0].meshTools']);
+  assert.deepEqual(answerOf(await edit({ target: { kind: 'orchestration', spec: { ...spec(true, false), tasks: [{ id: 'b', name: 'a', prompt: 'p' }] } } })), [403, 'chat-forbidden-field', 'target.spec.tasks[0].meshTools'], 'a task renamed');
   assert.equal((await edit({ target: { kind: 'orchestration', spec: spec(true, true) } })).statusCode, 200);
   assert.equal((await edit({ enabled: false })).statusCode, 200, 'an edit that leaves the target alone keeps it');
   assert.equal((await asPerson('PATCH', `/api/schedules/${scheduleId}`, { target: { kind: 'orchestration', spec: spec(false, false) } })).statusCode, 200, 'the person may');

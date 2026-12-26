@@ -281,6 +281,37 @@ export class MyDevicesStore {
     });
   }
 
+  /**
+   * Messages to `device` it has not acked: those whose delivery did not finish (the scope could not be
+   * read, the core stopped between keeping the row and the inbox), oldest first
+   */
+  unacked(device: string, limit = 200): MineRow[] {
+    const rows = prepared(
+      this.sql,
+      "SELECT m.* FROM my_devices_ops m WHERE m.kind = 'message' AND json_extract(m.body, '$.toDevice') = ? AND NOT EXISTS (SELECT 1 FROM my_devices_ops a WHERE a.scope = m.scope AND a.kind = 'ack' AND a.ref = m.op AND a.device = ?) ORDER BY m.at_ms, m.op LIMIT ?",
+    ).all(device, device, limit) as unknown as Row[];
+    return rows.flatMap((r) => rowOf(r) ?? []);
+  }
+
+  /** Keeps a write the daemon held, to send when it lets it go */
+  hold(scope: string, chat: string | null, payload: Record<string, unknown>, at: string): void {
+    prepared(this.sql, 'INSERT INTO my_devices_held (scope, chat, payload, created_at) VALUES (?, ?, ?, ?)').run(scope, chat, JSON.stringify(payload), at);
+  }
+
+  /** The writes held, in the order they were made */
+  heldWrites(): Array<{ id: number; scope: string; chat: string | null; payload: Record<string, unknown> }> {
+    const rows = prepared(this.sql, 'SELECT id, scope, chat, payload FROM my_devices_held ORDER BY id').all() as Array<{ id: number; scope: string; chat: string | null; payload: string }>;
+    return rows.map((r) => ({ id: r.id, scope: r.scope, chat: r.chat, payload: JSON.parse(r.payload) as Record<string, unknown> }));
+  }
+
+  heldCount(scope: string): number {
+    return Number((prepared(this.sql, 'SELECT COUNT(*) AS n FROM my_devices_held WHERE scope = ?').get(scope) as { n: number }).n);
+  }
+
+  dropHeld(id: number): void {
+    prepared(this.sql, 'DELETE FROM my_devices_held WHERE id = ?').run(id);
+  }
+
   /** Notes to the person since `sinceMs`, newest first */
   notes(sinceMs: number): MineRow[] {
     const rows = prepared(this.sql, "SELECT * FROM my_devices_ops WHERE kind = 'note' AND at_ms >= ? ORDER BY at_ms DESC, op DESC").all(sinceMs) as unknown as Row[];

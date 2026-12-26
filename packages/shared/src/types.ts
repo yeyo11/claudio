@@ -13155,13 +13155,14 @@ export interface MeshWakePolicy {
   /** Person ids allowed under `listed` */
   people: string[];
   /**
-   * Woken turns per recipient person per local day. Null is no cap, the default: a limit is the
-   * person's to switch on (20 is the value the screen suggests)
+   * Woken turns per recipient person per local day. 20 by default: it bounds what other people's agents
+   * spend of the person's account once waking is open to them (the owner's ruling 1). Null is no cap,
+   * the person's to choose
    */
   dailyCap: number | null;
   /**
    * Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout.
-   * Null is no interval, the default (10 minutes is the value the screen suggests)
+   * 10 minutes by default, as `dailyCap`; null is no interval
    */
   minIntervalMs: number | null;
   /** Use (0..1) of the account the turn would run on at which wakes wait */
@@ -13182,12 +13183,13 @@ export interface MeshWakePolicy {
   /**
    * The most times one member rings this person's bell in the project in ten minutes (a reply in their
    * thread, a mention, a message to them); past it, one summary and then silence until the window
-   * moves. Absent or null is no limit, the default: every one rings (10 is the value the screen suggests).
+   * moves. Absent is the default, 10: a limit on what other people cause (the owner's ruling 1). Null
+   * is no limit, the person's to choose: every one rings.
    */
   bellRings?: number | null;
   /**
    * The most live claims one member holds in the project as this device sees them; past it, more are
-   * ignored here. Absent or null is no cap, the default (256 is the value the screen suggests).
+   * ignored here. Absent is the default, 256, as `bellRings`; null is no cap.
    */
   claimsPerPerson?: number | null;
 }
@@ -13538,6 +13540,25 @@ export interface MyDevicesPage {
   presence: MyDevicesPresence;
   /** What this repository's history takes on this device, in bytes, and its ops */
   size: { bytes: number; ops: number };
+  /**
+   * This device holds its writes to the space until it has caught up with another of the person's
+   * devices, as every start of its daemon does (a device restored from a backup must not sign again what
+   * it already signed). What is written meanwhile is kept and sent then
+   */
+  held: boolean;
+  /** Posts, replies and messages of this repository kept on this device while it holds its writes */
+  waitingWrites: number;
+  /** Devices that signed two ops at one seq in this repository: found, reported, never resolved silently */
+  forks: MyDevicesFork[];
+}
+
+/** One device's fork in a repository of the space: the first seq at which it signed two different ops */
+export interface MyDevicesFork {
+  device: string;
+  deviceName: string;
+  seq: number;
+  /** When this device found it (ISO) */
+  at: string;
 }
 
 /** `POST /projects/:id/my-devices` and `POST /chats/:id/my-devices/posts`: a post, or with `replyTo` a reply in that thread */
@@ -13547,9 +13568,12 @@ export interface MyDevicesPostRequest {
 }
 
 export interface MyDevicesPosted {
-  op: string;
+  /** The op; null while this device holds its writes (`held`) */
+  op: string | null;
   /** The thread's root a reply went to; null for a post */
   replyTo: string | null;
+  /** Kept on this device and sent once it has caught up with another of the person's devices */
+  held?: boolean;
 }
 
 /** `PUT /projects/:id/my-devices/seen` */
@@ -13579,9 +13603,12 @@ export interface MyDevicesSendRequest {
  * person, and never waits for one). The audience is the person's own devices only.
  */
 export interface MyDevicesSent {
-  id: string;
+  /** The message's op; null while this device holds its writes (`held`) */
+  id: string | null;
   delivered: boolean;
   audience: 'my-devices';
+  /** Kept on this device and sent once it has caught up with another of the person's devices */
+  held?: boolean;
 }
 
 /** `own_claim`: a free key the person's agents agree on (`contract:types.ts`), 1 to 200 characters */

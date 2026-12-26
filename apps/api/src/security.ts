@@ -1090,8 +1090,8 @@ function meshToolsIn(spec: unknown, where: string): string | null {
 }
 
 /**
- * Where a new graph leaves out a `meshTools: false` the old one held: the graph's own, or a task's of
- * the same id. `true` is refused before (`meshToolsIn`); what is not sent is the default, on, so leaving
+ * Where a new graph leaves out a `meshTools: false` the old one held: the graph's own, or a task's, by
+ * its id or under a new one (a task the old graph did not have on). `true` is refused before (`meshToolsIn`); what is not sent is the default, on, so leaving
  * the field out would undo the person's no. Null when nothing is dropped.
  */
 function droppedNo(old: { meshTools?: boolean; tasks?: ReadonlyArray<{ id: string; meshTools?: boolean }> }, sent: unknown, where: string, graphToo: boolean): string | null {
@@ -1099,11 +1099,15 @@ function droppedNo(old: { meshTools?: boolean; tasks?: ReadonlyArray<{ id: strin
   const { meshTools, tasks } = sent as { meshTools?: unknown; tasks?: unknown };
   if (graphToo && old.meshTools === false && meshTools !== false) return `${where}meshTools`;
   if (!Array.isArray(tasks)) return null;
-  const no = new Set((old.tasks ?? []).filter((task) => task.meshTools === false).map((task) => task.id));
+  const oldTasks = old.tasks ?? [];
+  if (!oldTasks.some((task) => task.meshTools === false)) return null;
+  // A task is the person's no unless it is one the old graph had on: renaming the task that said no
+  // (a new id) and leaving the field out is the same drop as keeping its id (M8 of the security review)
+  const on = new Set(oldTasks.filter((task) => task.meshTools !== false).map((task) => task.id));
   const index = tasks.findIndex((task: unknown) => {
     if (task === null || typeof task !== 'object') return false;
     const { id, meshTools: own } = task as { id?: unknown; meshTools?: unknown };
-    return typeof id === 'string' && no.has(id) && own !== false;
+    return !(typeof id === 'string' && on.has(id)) && own !== false;
   });
   return index === -1 ? null : `${where}tasks[${index}].meshTools`;
 }

@@ -53,7 +53,13 @@
     "claims": "Topic claims",
     "claimHeld": "{{device}} holds it",
     "claimMine": "This device holds it",
-    "catchingUp": "Catching up with {{device}}: {{have}} of {{of}}"
+    "catchingUp": "Catching up with {{device}}: {{have}} of {{of}}",
+    "held": "This device holds what it writes here until it catches up with another of your devices, so a restored backup never writes twice.",
+    "heldWaiting_one": "{{n}} post or message waits and goes then.",
+    "heldWaiting_other": "{{n}} posts or messages wait and go then.",
+    "fork": "The history of {{device}} forked in this repository: it wrote again from an older copy of its data. Link it again as a new device.",
+    "forkSelf": "This device’s history forked in this repository: it wrote again from an older copy of its data, and it writes no more here. Link it again as a new device.",
+    "forkGone": "A device no longer in your list wrote again from an older copy of its data in this repository; its posts after that point may differ between your devices."
   },
   "menu": {
     "label": "My devices options",
@@ -107,11 +113,14 @@
     "noScope": "Add a remote so your other devices find this repository.",
     "aloneTitle": "Only this device",
     "alone": "This space opens once you link another of your devices.",
+    "noSpaceTitle": "Claudio needs an update on this device",
+    "noSpace": "Update Claudio on this device: the version it runs does not have the private space between your devices yet.",
     "openMe": "Go to Me"
   },
   "errors": {
     "loadFailed": "My devices could not be read.",
     "retry": "Try again",
+    "forked": "This device's history forked in this repository, so it writes no more here: link it again as a new device.",
     "tooLong": "The text is too long: split it into several posts.",
     "fallback": "It could not be sent. Try again in a moment."
   }

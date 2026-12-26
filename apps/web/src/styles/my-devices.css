@@ -216,6 +216,22 @@ a.md-chat-title::after {
   font-variant-numeric: tabular-nums;
 }
 
+/* Held writes (warn) and a forked history (bad): the colour with an icon and words */
+.md-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.md-state svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dot);
+}
+
 /* A phone: the devices stack, and the strip's links stay a finger's size */
 /* One column, not wrapped: a wrapped column sizes each line to its widest row and spills out */
 .ch-phone .md-devices {

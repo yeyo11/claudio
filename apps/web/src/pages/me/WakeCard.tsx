@@ -27,12 +27,12 @@ import { waitStates } from './WaitLabel';
 const DEFAULT_GUARD = 0.85;
 const MINUTE_MS = 60_000;
 /**
- * What a budget fills in when the person switches it on. No budget is on by default (the owner's
- * rule: a usage limit exists only as a setting the person turns on)
+ * The wake budgets' defaults, which the server fills in (the owner's ruling 1: limits on what other
+ * people's agents can start are on by default), and what one switched back on fills in
  */
 export const SUGGESTED_DAILY_CAP = 20;
 export const SUGGESTED_INTERVAL_MINUTES = 10;
-/** What the bell's limit per member (in ten minutes) and the claims cap per member fill in when switched on */
+/** The bell's limit per member (in ten minutes) and the claims cap per member: on by default, as the server has them */
 export const SUGGESTED_BELL_RINGS = 10;
 export const SUGGESTED_CLAIMS_PER_PERSON = 256;
 
@@ -50,9 +50,9 @@ export function wakeBudgets(policy: Pick<MeshWakePolicy, 'dailyCap' | 'minInterv
   };
 }
 
-/** A limit of what other members may do (`bellRings`, `claimsPerPerson`): off where absent or null */
+/** A limit of what other members may do (`bellRings`, `claimsPerPerson`): on by default where absent, off where the person saved null */
 export function memberLimit(stored: number | null | undefined, suggested: number): WakeBudget {
-  return { on: stored !== undefined && stored !== null, value: stored ?? suggested };
+  return { on: stored !== null, value: stored ?? suggested };
 }
 
 /** What a budget saves: null while off, else its number (the suggestion for an emptied field) */

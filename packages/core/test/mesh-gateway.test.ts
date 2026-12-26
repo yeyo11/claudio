@@ -186,3 +186,9 @@ test("another device's reads of transcripts, exports, accounts and Claude's sign
   for (const path of ['/api/chats', '/api/me', '/api/projects', '/api/orchestrations']) assert.equal(sensitiveRead('GET', path), false, path);
   assert.equal(sensitiveRead('POST', '/api/accounts'), false, 'writes are audited anyway');
 });
+
+// L4 of the security review: the private space between the person's devices is read only by them, and
+// another device's read of it is recorded in this device's audit log like a transcript's
+test("another device's reads of the private space are audited", () => {
+  for (const path of ['/api/projects/p/my-devices', '/api/projects/p/my-devices/' + 'a'.repeat(64), '/api/chats/abc/my-devices']) assert.equal(sensitiveRead('GET', path), true, path);
+});

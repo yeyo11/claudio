@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-19T01:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -150,12 +150,12 @@ project's tracker.
   but the owner's credentials are not lent to it: such a link is neither read nor written, and reads
   `failed` with `forbidden` on its chip. Since every write is preceded by a read of the issue in the
   owner's own scope, a link the owner did not make is verified by the tracker before it is written.
-- **Budget: off by default.** By the owner's rule (no usage limit is on unless the person turns it
-  on), another member's act spends the owner's account with no limit of Claudio's. The owner can switch
-  two limits on, in Settings → Connections → Trackers → Shared projects (`meshCalls` in
-  `trackers.json`, `GET`/`PUT /trackers/settings`): tracker calls per item in an hour (6 suggested,
-  `SUGGESTED_ITEM_CALLS_PER_HOUR`) and per member in an hour (60 suggested,
-  `SUGGESTED_MEMBER_CALLS_PER_HOUR`), counting a move (a column that flaps between In progress and In
+- **Budget: on by default.** By the owner's ruling 1 on the security review (2026-12-26), a limit on
+  what other people can cause is on by default, and this one bounds what another member spends of the
+  owner's tracker accounts. Two limits, in Settings → Connections → Trackers → Shared projects
+  (`meshCalls` in `trackers.json`, `GET`/`PUT /trackers/settings`; `DEFAULT_MESH_CALLS`): tracker calls
+  per item in an hour (6) and per member in an hour (60). A file of 0.26.1, with no `meshCalls`, reads
+  both; the owner may change either, or switch it off with null, which is kept. They count a move (a column that flaps between In progress and In
   review) and an ask alike. Over a limit, the issue reads `failed` with `rate-limited`. One pass does at
   most 10 asks either way: that bounds one pass's work, not use. Every such write, and every refusal, is
   a log line naming the member who asked (`tracker sync audit: …`).

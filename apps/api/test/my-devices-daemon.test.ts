@@ -232,7 +232,8 @@ async function probe(a: ProbeSide, b: ProbeSide): Promise<Record<string, unknown
     const named = await ma('mine.status', { shareKey: PROBE_KEY });
     out['mine.status {shareKey}'] = named;
     assert.match(named.scope ?? '', /^[0-9a-f]{64}$/);
-    assert.deepEqual([named.enabled, named.version, named.holdsKey, named.scopes], [true, 1, true, []]);
+    assert.deepEqual([named.enabled, named.version, named.holdsKey, named.scopes], [true, 2, true, []]);
+    assert.equal(named.held, false, 'the first device holds no write: it has nothing to catch up on');
     const scope = named.scope ?? '';
     assert.equal((await mb('mine.status', { shareKey: PROBE_KEY })).scope, scope, 'one scope for the repository on both devices');
     await until('B announced the space to A', async () => (await ma('mine.status', {})).peers.some((p) => p.device === b.device && p.online && p.space));
@@ -266,7 +267,7 @@ async function probe(a: ProbeSide, b: ProbeSide): Promise<Record<string, unknown
     assert.equal(status.scopes.length, 1);
     const held = status.scopes[0];
     assert.ok(held);
-    assert.deepEqual([held.scope, held.ops, held.authors, held.catchingUp], [scope, 1, [{ device: a.device, floor: 1, head: 1, ops: 1 }], []]);
+    assert.deepEqual([held.scope, held.ops, held.authors, held.catchingUp, held.forks], [scope, 1, [{ device: a.device, floor: 1, head: 1, ops: 1 }], [], []]);
     assert.ok(held.bytes > 0 && held.lastWriteMs > 0);
     out['mine.status {}'] = await mb('mine.status', {});
 
@@ -288,8 +289,10 @@ async function probe(a: ProbeSide, b: ProbeSide): Promise<Record<string, unknown
 
     // presence.list says which device announced the space
     const seen = (await a.w.core.mesh.projectService().presence()).find((d: MeshPresence) => d.device === b.device);
-    out['presence.list device'] = seen;
-    assert.deepEqual([seen?.online, seen?.mine], [true, 1]);
+    // The fields the plan's table names for the space; the rest of a presence row (addresses, the API range
+    // of forwarding, capacity) is the device protocol's, which the fake does not speak
+    out['presence.list device'] = seen ? { device: seen.device, name: seen.name, online: seen.online, mine: seen.mine } : null;
+    assert.deepEqual([seen?.online, seen?.mine], [true, 2]);
 
     // Retention: a dry run counts, and changes nothing; off drops nothing
     const dry = await mb('mine.configure', { retention: { maxAgeDays: null, maxOpsPerScope: 1, maxScopes: null }, dryRun: true });
@@ -319,10 +322,10 @@ async function probe(a: ProbeSide, b: ProbeSide): Promise<Record<string, unknown
 
 type Skeleton = string | Skeleton[] | { [key: string]: Skeleton };
 
-/** What a value looks like: its keys and types, with ids (64 hex digits) as keys folded into one */
+/** What a value looks like: its keys and types, every element of an array, with ids (64 hex digits) as keys folded into one */
 function skeleton(value: unknown): Skeleton {
   if (value === null) return 'null';
-  if (Array.isArray(value)) return value.length ? [skeleton(value[0])] : [];
+  if (Array.isArray(value)) return value.map(skeleton);
   if (typeof value === 'object') {
     const out: Record<string, Skeleton> = {};
     for (const [key, v] of Object.entries(value as Record<string, unknown>)) out[/^[0-9a-f]{64}$/.test(key) ? '<id>' : key] = skeleton(v);
@@ -331,12 +334,16 @@ function skeleton(value: unknown): Skeleton {
   return typeof value;
 }
 
-/** Where two skeletons differ: a field one side has and the other lacks, or another type. Null matches any type: a nullable field */
+/**
+ * Where two skeletons differ: a field one side has and the other lacks, another type, null on one side
+ * only, or arrays of another length; every element is compared, since the probe makes the same calls
+ * on both sides and an empty list on one side would hide what the other answers
+ */
 function drift(path: string, real: Skeleton, fake: Skeleton, out: string[]): void {
-  if (real === 'null' || fake === 'null') return;
   if (Array.isArray(real) || Array.isArray(fake)) {
     if (!Array.isArray(real) || !Array.isArray(fake)) out.push(`${path}: an array on one side only`);
-    else if (real[0] !== undefined && fake[0] !== undefined) drift(`${path}[]`, real[0], fake[0], out);
+    else if (real.length !== fake.length) out.push(`${path}: ${String(real.length)} elements on the real daemon, ${String(fake.length)} on the fake`);
+    else real.forEach((r, i) => drift(`${path}[${String(i)}]`, r, fake[i] ?? 'missing', out));
     return;
   }
   if (typeof real === 'object' || typeof fake === 'object') {
@@ -444,7 +451,19 @@ test("one person's two devices share a private space over the real daemons, and 
   const sent = sentRes.body as MyDevicesSent;
   assert.equal(sent.audience, 'my-devices');
   await until("the message in B's chat's inbox", () => inboxOf(b, chatB.id, scope).some((m) => m.text === message && m.from.device.id === joseA.device));
-  const acked = async (op: string) => (await mineOf(a)('mine.read', { scope })).ops.some((o) => o.device === joseB.device && o.payload.kind === 'ack' && o.payload.message === op);
+  // A real wake: B's chat is an interactive one, idle, so the message starts a turn of its own
+  await until("the message woke B's chat", () => inboxOf(b, chatB.id, scope).some((m) => m.text === message && m.state === 'delivered' && m.woke), 60_000);
+  // Every page: the log holds long posts by then, and a page stops at about 4 MiB
+  const acked = async (op: string | null): Promise<boolean> => {
+    if (op === null) return false;
+    let after: Record<string, number> | undefined;
+    for (;;) {
+      const page = await mineOf(a)('mine.read', { scope, ...(after ? { after } : {}) });
+      if (page.ops.some((o) => o.device === joseB.device && o.payload.kind === 'ack' && o.payload.message === op)) return true;
+      if (!page.more || !page.ops.length) return false;
+      after = page.cursor;
+    }
+  };
   await until("B's ack on A", () => acked(sent.id));
 
   // ---- Ana: her core has no space without a second device, her daemon got no frame of Jose's, and no
@@ -457,8 +476,42 @@ test("one person's two devices share a private space over the real daemons, and 
   assert.deepEqual(holding(ana.root, message), [], "the message is in Ana's files");
   assert.notDeepEqual(holding(b.root, secret), [], "the post is in none of B's files: the check finds nothing anywhere");
 
-  // ---- B is switched off; A writes meanwhile, and messages B's chat; B, back, catches up on all of it
+  // ---- Ana gets a second device, with a clone of the same repository: her own space, a scope that is
+  // not Jose's, and nothing crosses between the two persons' spaces either way
+  const anaQr = await until("Ana's QR payload", async () => (await ana.get<MeshStatus>('/api/me')).identity?.qr);
+  const ana2 = await wrapper('Ana2', found.bin);
+  assert.equal((await ana.send('POST', '/api/devices/enrol/open', {})).status, 200);
+  const ana2Start = await ana2.send('POST', '/api/devices/enrol/start', { qr: anaQr, deviceName: 'Ana2' });
+  assert.equal(ana2Start.status, 200, ana2Start.text);
+  const ana2Started = ana2Start.body as MeshEnrolStarted;
+  await until("the request on Ana's device", async () => (await ana.get<MeshEnrolRequest[]>('/api/devices/enrol/pending')).some((r) => r.device === ana2Started.deviceId));
+  const ana2Approved = await ana.send('POST', '/api/devices/enrol/approve', { device: ana2Started.deviceId, code: ana2Started.code });
+  assert.equal(ana2Approved.status, 200, ana2Approved.text);
+  assert.equal((await identity(ana2)).person, anaId.person, 'one person, two devices');
+  await until("the profile key on Ana's second device", async () => (await mineOf(ana2)('mine.status', {})).holdsKey);
+  const onAna2 = await checkout(ana2, join(scratch, 'ana2-app'), remote, 'App (Ana 2)');
+  const anaSecret = 'only-for-anas-devices-9b3f';
+  await until("Ana's post", async () => (await ana.send('POST', `/api/projects/${onAna.id}/my-devices`, { text: anaSecret })).status === 201);
+  const anaPage2 = await until("Ana's post on her second device", async () => {
+    const res = await ana2.send('GET', `/api/projects/${onAna2.id}/my-devices`);
+    const page = res.body as MyDevicesPage;
+    return res.status === 200 && texts(page).includes(anaSecret) ? page : null;
+  }, 60_000);
+  assert.notEqual(anaPage2.scope, scope, "one repository, two persons: Ana's scope is not Jose's");
+  assert.equal(texts(anaPage2).includes(secret), false, "Jose's post is in Ana's space");
+  assert.equal(texts(await a.get<MyDevicesPage>(`/api/projects/${onA.id}/my-devices`)).includes(anaSecret), false, "Ana's post is in Jose's space");
+  for (const w of [a, b]) assert.equal((await mineOf(w)('mine.status', {})).scopes.some((held) => held.scope === anaPage2.scope), false, "a daemon of Jose's holds Ana's scope");
+  for (const w of [ana, ana2]) assert.equal((await mineOf(w)('mine.status', {})).scopes.some((held) => held.scope === scope), false, "a daemon of Ana's holds Jose's scope");
+  for (const w of [ana, ana2]) assert.deepEqual([...holding(w.root, secret), ...holding(w.root, message)], [], "Jose's words are in Ana's files");
+  for (const w of [a, b]) assert.deepEqual(holding(w.root, anaSecret), [], "Ana's words are in Jose's files");
+  await ana2.close();
+
+  // ---- B is switched off; A writes meanwhile, and messages B's chat; B, back, catches up on all of it.
+  // Among it 300 posts of 32 KiB (H1 of the security review): more than the core's 8 MiB line in one
+  // page, which the daemon now cuts at about 4 MiB
   await b.close();
+  const LONG = 300;
+  for (let i = 0; i < LONG; i += 1) assert.equal((await a.send('POST', `/api/projects/${onA.id}/my-devices`, { text: `long-${String(i)} ${'x'.repeat(32_000)}` })).status, 201);
   const whileOff = ['written while B was off 1', 'written while B was off 2', 'written while B was off 3'];
   for (const text of whileOff) assert.equal((await a.send('POST', `/api/projects/${onA.id}/my-devices`, { text })).status, 201);
   const queued = (await a.send('POST', `/api/chats/${chatA.id}/my-devices/messages`, { toChat: chatB.id, device: joseB.device, text: 'while you were off' })).body as MyDevicesSent;
@@ -466,8 +519,11 @@ test("one person's two devices share a private space over the real daemons, and 
   b = await wrapper('B', found.bin);
   await until('B caught up on what A wrote while it was off', async () => {
     const page = await b.get<MyDevicesPage>(`/api/projects/${onB.id}/my-devices`);
-    return whileOff.every((t) => texts(page).includes(t)) && texts(page).includes(secret);
-  }, 60_000);
+    return whileOff.every((t) => texts(page).includes(t));
+  }, 120_000);
+  const longRows = (b.core.db.connection.prepare("SELECT COUNT(*) AS n FROM my_devices_ops WHERE kind = 'post' AND body LIKE '%long-%'").get() as { n: number }).n;
+  assert.equal(longRows, LONG, 'every long post reached B');
+  assert.equal((await b.send('GET', `/api/projects/${onB.id}/my-devices/${(posted.body as { op: string }).op}`)).status, 200, 'and what it held before');
   await until("the queued message in B's chat's inbox", () => inboxOf(b, chatB.id, scope).some((m) => m.text === 'while you were off'), 60_000);
   await until("B's ack of the queued message on A", () => acked(queued.id), 60_000);
 
@@ -485,7 +541,7 @@ test("one person's two devices share a private space over the real daemons, and 
   writeFileSync(releaseA, 'go');
 });
 
-test('the fake daemon answers the protocol as the real daemon does', { timeout: 120_000 }, async () => {
+test('the fake daemon answers the protocol as the real daemon does', { timeout: 120_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
   // Two devices of one person on the fake, as the browser suite runs them (docs/mesh-fake-daemon.md)
   const store = join(scratch, 'fake-store');
   mkdirSync(join(store, 'bin'), { recursive: true });
@@ -504,7 +560,8 @@ test('the fake daemon answers the protocol as the real daemon does', { timeout: 
   const fakeProbe = await probe({ w: fa, device: ida.device, name: 'A' }, { w: fb, device: idb.device, name: 'B' });
   await fa.close();
   await fb.close();
-  if (!realProbe) return;
+  // Without the real daemon's half there is nothing to compare: the test fails rather than pass empty
+  assert.ok(realProbe, "the real daemon's half did not run: its test failed, or ran after this one");
   const differences: string[] = [];
   for (const name of new Set([...Object.keys(realProbe), ...Object.keys(fakeProbe)])) drift(name, skeleton(realProbe[name]), skeleton(fakeProbe[name]), differences);
   assert.deepEqual(differences, [], 'the fake and the real daemon answer the same shapes');

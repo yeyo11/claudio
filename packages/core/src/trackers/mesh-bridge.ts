@@ -51,8 +51,8 @@ import type { MergedNotice, MergedOutcome, SharedTrackerRoute } from './sync.ts'
 /**
  * What the screen suggests when the person switches on a limit on the tracker calls other members may
  * make the owner spend in an hour (`trackers.json`'s `meshCalls`): per member, and per item, where a
- * column that flaps stops. Both off by default, the owner's rule; off, only the tracker's own rate
- * limits stop a flood (docs/mesh-trackers.md).
+ * column that flaps stops. Both on by default with these values (the owner's ruling 1: limits on what
+ * other people can cause); switched off, only the tracker's own rate limits stop a flood (docs/mesh-trackers.md).
  */
 export const SUGGESTED_MEMBER_CALLS_PER_HOUR = 60;
 export const SUGGESTED_ITEM_CALLS_PER_HOUR = 6;
@@ -108,7 +108,7 @@ export interface MeshTrackersOptions {
   renewMs?: number;
   /** How often every shared project is looked at with no read to prompt it; 10 minutes by default */
   tickMs?: number;
-  /** The limits the person switched on for what other members spend (`trackers.json`'s `meshCalls`); none by default */
+  /** The limits on what other members spend (`trackers.json`'s `meshCalls`): on by default, null where the person switched one off */
   callLimits?(): TrackerMeshCalls;
   log?(message: string): void;
 }

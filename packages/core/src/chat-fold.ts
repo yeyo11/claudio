@@ -468,7 +468,17 @@ function foldResult(host: ChatHost, chat: LiveChat, event: Extract<DriverEvent, 
   const stopReason = event.stopReason ?? chat.stopReason;
   // The next turn's reason is its own
   chat.stopReason = null;
-  chat.lastResult = { isError, result: event.text, structuredOutput: event.structuredOutput, costUsd: chat.costUsd, ...(cause ? { cause } : {}), ...(stopReason ? { stopReason } : {}), ...(purpose ? { purpose } : {}) };
+  const byAgent = chat.turnMessages[0]?.source === 'agent';
+  chat.lastResult = {
+    isError,
+    result: event.text,
+    structuredOutput: event.structuredOutput,
+    costUsd: chat.costUsd,
+    ...(cause ? { cause } : {}),
+    ...(stopReason ? { stopReason } : {}),
+    ...(purpose ? { purpose } : {}),
+    ...(byAgent ? { startedBy: 'agent' as const } : {}),
+  };
   // An interrupted turn ends as an error by the agent's own count, but nothing went wrong
   if (isError && !chat.interruptRequested) chat.error = event.failure;
   chat.interruptRequested = false;
