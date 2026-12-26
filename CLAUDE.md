@@ -52,8 +52,8 @@ never sets it, nor `SLUICE_JOB`.
 **Nothing reaches CI untested: commit light, push complete.** Before a commit, `verify` with no gate
 list runs `lint` and `typecheck`, what the pre-commit hook checks. Before a push, verify the pre-push
 gates once, on the tree you push: the unit tests per package (`test-core-1`, `test-core-2`,
-`test-api`, `test-accounts`, `test-mcp`, `test-web`, `test-others`), the e2e runner's own tests
-(`e2e-runner`) and `ci-checks` (`scripts/ci-checks.mjs --only fast`, what CI's `static` job runs).
+`test-api`, `test-accounts`, `test-mcp`, `test-web`, `test-others`), the mesh daemon's checks and
+its real-daemon tests (`mesh`, `mesh-daemon`), the e2e runner's own tests (`e2e-runner`) and `ci-checks` (`scripts/ci-checks.mjs --only fast`, what CI's `static` job runs).
 The pre-push hook runs the same list and refuses a push whose tree has no pass. Don't run them on every
 commit: a commit nobody pushes doesn't need them, and a docs-only change is a cache hit for every test
 gate ([docs/decisions/local-verify-gates.md](docs/decisions/local-verify-gates.md)). The hooks are

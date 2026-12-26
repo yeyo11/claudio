@@ -8,6 +8,8 @@
 //   node scripts/unit-tests.mjs api                           one package on its own (also `site`, after its build)
 //   node scripts/unit-tests.mjs rest                          every other package, then the root's tail
 //   node scripts/unit-tests.mjs docs                          only the test files that read docs/ (DOC_TESTS)
+//   node scripts/unit-tests.mjs daemon                        the core's and the API's real-daemon tests, against
+//                                                             the mesh daemon's debug build (the `mesh-daemon` gate)
 //   node scripts/unit-tests.mjs --check                       the parts cover `pnpm test`, the table every file,
 //                                                             the local gates every part, and DOC_TESTS every
 //                                                             test file that reads docs
@@ -175,11 +177,32 @@ function record(name, paths) {
 }
 
 /** A package's own test command over `files`, as `pnpm run` would start it, with `flags` before the files. */
-function runFiles(dir, command, files, flags) {
+function runFiles(dir, command, files, flags, env = {}) {
   const [cmd, ...args] = command;
   // What `pnpm run` would put on PATH for the package's script: its own bins, then the root's
   const PATH = [join(dir, 'node_modules/.bin'), join(ROOT, 'node_modules/.bin'), process.env.PATH].join(delimiter);
-  run(cmd, [...args, ...flags, ...files], { cwd: dir, env: { ...process.env, PATH } });
+  run(cmd, [...args, ...flags, ...files], { cwd: dir, env: { ...process.env, ...env, PATH } });
+}
+
+// The tests that start the real mesh daemon (crates/claudio-mesh) take its binary from this variable
+// and skip without one under CI=1, so in the `core` and `api` gates they skip: those gates build no
+// Rust. The `mesh-daemon` gate builds the daemon and runs them here, the files of the core and the
+// API that read the variable. Only those files get it: any other test must not find a binary.
+const DAEMON_BIN_ENV = 'CLAUDIO_MESH_TEST_BIN';
+const DAEMON_BUILD = 'crates/claudio-mesh/target/debug/claudio-mesh';
+
+function runDaemon(concurrency) {
+  const bin = process.env[DAEMON_BIN_ENV] || join(ROOT, DAEMON_BUILD);
+  if (!existsSync(bin)) fail(`no claudio-mesh binary at ${bin}: build it first (cargo build --locked --manifest-path crates/claudio-mesh/Cargo.toml)`);
+  for (const part of [PARTS.core, PARTS.api]) {
+    const dir = join(ROOT, part.dir);
+    const { command, globs } = packageTest(part);
+    const files = expandGlobs(dir, globs).filter((f) => readFileSync(join(dir, f), 'utf8').includes(DAEMON_BIN_ENV));
+    // A rename of the variable would otherwise leave the gate passing on nothing
+    if (files.length === 0) fail(`no test file of ${part.pkg} reads ${DAEMON_BIN_ENV}`);
+    console.log(`\n== ${part.pkg}: ${files.length} real-daemon test file(s), against ${bin}`);
+    runFiles(dir, command, files, concurrencyFlags(concurrency), { [DAEMON_BIN_ENV]: bin });
+  }
 }
 
 const concurrencyFlags = (concurrency) => (concurrency ? [`--test-concurrency=${concurrency}`] : []);
@@ -254,9 +277,10 @@ if (first === '--check') check();
 else if (first === '--record') record(rest[0], rest.slice(1));
 else if (first === 'rest') runRest();
 else if (first === 'docs') runDocs();
+else if (first === 'daemon') runDaemon(concurrency);
 else if (first && (first in GROUPS || first === 'others')) runGroup(first, concurrency);
 else if (first && PARTS[first]) {
   const part = PARTS[first];
   if (part.split) runSplit(first, part, rest[0], timingsOut, concurrency);
   else runPackage(part.pkg, concurrency);
-} else fail(`usage: node scripts/unit-tests.mjs <${[...Object.keys(PARTS), 'rest', 'docs', ...Object.keys(GROUPS), 'others'].join('|')}> [k/N] [--concurrency <n>] [--timings <file>] | --check | --record <part> <file>...`);
+} else fail(`usage: node scripts/unit-tests.mjs <${[...Object.keys(PARTS), 'rest', 'docs', 'daemon', ...Object.keys(GROUPS), 'others'].join('|')}> [k/N] [--concurrency <n>] [--timings <file>] | --check | --record <part> <file>...`);

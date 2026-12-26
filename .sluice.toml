@@ -6,8 +6,9 @@
 #
 # The layout (docs/decisions/local-verify-gates.md):
 # - a commit verifies lint and typecheck (`pre-commit`, what `verify` runs with no gate list);
-# - a push verifies the unit tests, one gate per package or part (`test-*`), the e2e runner's own
-#   tests (`e2e-runner`) and the fast CI checks (`ci-checks`), all `pre-push`; .githooks/pre-push runs
+# - a push verifies the unit tests, one gate per package or part (`test-*`), the mesh daemon's checks
+#   and its real-daemon tests (`mesh`, `mesh-daemon`), the e2e runner's own tests (`e2e-runner`) and
+#   the fast CI checks (`ci-checks`), all `pre-push`; .githooks/pre-push runs
 #   them side by side, and `node scripts/unit-tests.mjs --check` (in `ci-checks`) fails when a part,
 #   the hook or [queue] gates leaves one out;
 # - `e2e`, the browser suite, runs on demand only.
@@ -228,6 +229,41 @@ paths = [
   "packages/core/package.json", "packages/core/tsconfig.json",
 ]
 
+# The mesh daemon (crates/claudio-mesh), as CI's `mesh` job checks it: rustfmt, clippy with warnings as
+# errors and the crate's own tests. Only a change to the crate reruns it, and its build output stays in
+# the worktree's crates/claudio-mesh/target (a cold test build is minutes; the next is incremental).
+# CARGO_BUILD_JOBS holds cargo to the weight: by default it takes every core.
+[gates.mesh]
+cmd = "cd crates/claudio-mesh && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked"
+weight = 6
+timeout = "30m"
+hooks = ["pre-push"]
+key_inputs = ["cargo --version", "rustc --version"]
+env = { CARGO_BUILD_JOBS = "6" }
+paths = ["crates/claudio-mesh"]
+
+# The tests of the core and the API that start the real daemon: they read its binary from
+# CLAUDIO_MESH_TEST_BIN and skip without one under CI=1, which is how the `test-core-*` and `test-api`
+# gates run them. This one builds the daemon (a debug build, beside `mesh`'s in the same target) and
+# runs only those files against it (`node scripts/unit-tests.mjs daemon`), as CI's unit-core and
+# unit-api jobs do with the release binary. Scoped like `test-api`, the crate included.
+[gates.mesh-daemon]
+cmd = "cargo build --locked --manifest-path crates/claudio-mesh/Cargo.toml && node scripts/unit-tests.mjs daemon --concurrency 2"
+weight = 6
+timeout = "30m"
+hooks = ["pre-push"]
+key_inputs = ["node --version", "pnpm --version", "cargo --version", "rustc --version"]
+key_files = ["node_modules/.modules.yaml"]
+key_env = ["NODE_OPTIONS", "NODE_ENV"]
+env = { CI = "1", CARGO_BUILD_JOBS = "6" }
+paths_ignore = [
+  ".github", ".claude", ".githooks", "*.md", "apps/site",
+  "docs/plans", "docs/decisions", "docs/reports", "docs/qa", "docs/media", "docs/design-system",
+  "packages/ui", "packages/chat-ui", "apps/desktop",
+  "apps/web/src/components", "apps/web/src/pages", "apps/web/src/lib", "apps/web/src/styles",
+  "apps/web/src/*.ts", "apps/web/src/*.tsx", "apps/web/src/*.css", "apps/web/test", "apps/web/scripts",
+]
+
 # What CI's `static` job checks besides lint and typecheck, in seconds: the OpenAPI drift, the
 # docs/status.md counts, the unit split and its coverage of these gates, the e2e timings table and
 # the build (scripts/ci-checks.mjs --only fast, the same script and group CI calls). Unscoped: the
@@ -268,7 +304,7 @@ env = { E2E_SHARDS = "2", E2E_SHOTS = "e2e-shots", E2E_TIMEOUT = "2400000", npm_
 [queue]
 # A merge train runs lint and typecheck as well as the pre-push gates (Sluice adds those on its own;
 # they are listed so the train's set reads here in full). Not e2e: CI runs it on the pull request.
-gates = ["lint", "typecheck", "test-core-1", "test-core-2", "test-api", "test-accounts", "test-mcp", "test-web", "test-others", "test-site", "e2e-runner", "ci-checks"]
+gates = ["lint", "typecheck", "test-core-1", "test-core-2", "test-api", "test-accounts", "test-mcp", "test-web", "test-others", "test-site", "mesh", "mesh-daemon", "e2e-runner", "ci-checks"]
 # A merge train verifies in a fresh worktree without node_modules: install once, before the gates
 # (Sluice 0.6.0; a failure is attributed by installing the target alone, josegarridodigio/sluice#3)
 prepare = "pnpm install --frozen-lockfile --prefer-offline"
