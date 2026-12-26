@@ -2150,6 +2150,7 @@ export class Core {
     });
     this.sharedMemory.start();
     this.meshTrackerSync = new MeshTrackerSync({
+      callLimits: () => this.trackersSettings.get().meshCalls ?? { memberPerHour: null, itemPerHour: null },
       shared: this.sharedProjects,
       mesh: this.mesh,
       items: this.workItems,

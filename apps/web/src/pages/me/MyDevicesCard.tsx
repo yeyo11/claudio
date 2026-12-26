@@ -68,7 +68,8 @@ export function retentionNotice(t: TFunction<'me'>, key: RetentionKey, value: nu
 /** Whether saving this retention can drop something now: it goes on, or it tightens */
 export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
 
-function LimitRow({
+/** One optional limit: a switch with its words, and its number beside it, whose room is kept while off. Saves at once */
+export function LimitRow({
   label,
   hint,
   numberLabel,

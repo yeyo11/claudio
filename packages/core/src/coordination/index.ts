@@ -50,4 +50,4 @@ export {
   type ChannelViewContext,
 } from './channel.ts';
 export { ChannelReads } from './channel-reads.ts';
-export { RING_WINDOW_MS, RINGS_MAX, RingLimit, type Ring } from './ring-limit.ts';
+export { RING_WINDOW_MS, RingLimit, SUGGESTED_RINGS, type Ring } from './ring-limit.ts';

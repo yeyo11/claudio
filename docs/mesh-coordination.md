@@ -236,8 +236,10 @@ chat's model and the CLI retried on another, possibly for the session): the chat
   a third member cannot make a chat give its claim up. A signal from a person who does not write in
   the project by its last read membership (a viewer, or someone removed) is dropped, and each read of
   the projection drops the claims of such a person. The keeper already ignores a claim whose signer
-  is not its holder, and its table holds at most 256 live claims per person
-  (`MAX_CLAIMS_PER_PERSON`) and 4,096 lapsed holders.
+  is not its holder, and its table remembers at most 4,096 lapsed holders. The live claims one member
+  holds in a project are not capped by default; the person can switch a cap on (`claimsPerPerson` in the
+  project's coordination policy, 256 suggested, 128 working chats), past which more of that member's
+  claims in the project are ignored on this device.
 - **Messages are the log's.** The log is their outbox: signed, carried live or through the git refs
   until the recipient's device has it, and an op whose author was no member never reaches the
   projection. `send` resolves once the daemon appended the op, and the outbox row is acked then; a

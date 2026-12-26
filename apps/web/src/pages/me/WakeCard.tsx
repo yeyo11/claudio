@@ -32,6 +32,9 @@ const MINUTE_MS = 60_000;
  */
 export const SUGGESTED_DAILY_CAP = 20;
 export const SUGGESTED_INTERVAL_MINUTES = 10;
+/** What the bell's limit per member (in ten minutes) and the claims cap per member fill in when switched on */
+export const SUGGESTED_BELL_RINGS = 10;
+export const SUGGESTED_CLAIMS_PER_PERSON = 256;
 
 /** A budget's value as the editor holds it: whether it is on, and the number it keeps while off */
 export interface WakeBudget {
@@ -45,6 +48,11 @@ export function wakeBudgets(policy: Pick<MeshWakePolicy, 'dailyCap' | 'minInterv
     dailyCap: { on: policy.dailyCap !== null, value: policy.dailyCap ?? SUGGESTED_DAILY_CAP },
     minutes: { on: policy.minIntervalMs !== null, value: policy.minIntervalMs !== null ? Math.round(policy.minIntervalMs / MINUTE_MS) : SUGGESTED_INTERVAL_MINUTES },
   };
+}
+
+/** A limit of what other members may do (`bellRings`, `claimsPerPerson`): off where absent or null */
+export function memberLimit(stored: number | null | undefined, suggested: number): WakeBudget {
+  return { on: stored !== undefined && stored !== null, value: stored ?? suggested };
 }
 
 /** What a budget saves: null while off, else its number (the suggestion for an emptied field) */
@@ -82,6 +90,8 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
   const [minutes, setMinutes] = useState<WakeBudget>(() => wakeBudgets(policy).minutes);
   const [guard, setGuard] = useState(policy.quotaGuard < 1);
   const [allowBypass, setAllowBypass] = useState(policy.allowBypass);
+  const [bellRings, setBellRings] = useState<WakeBudget>(() => memberLimit(policy.bellRings, SUGGESTED_BELL_RINGS));
+  const [claims, setClaims] = useState<WakeBudget>(() => memberLimit(policy.claimsPerPerson, SUGGESTED_CLAIMS_PER_PERSON));
   const guardValue = policy.quotaGuard < 1 ? policy.quotaGuard : DEFAULT_GUARD;
   const save = useMutation({
     mutationFn: (body: UpdateMeshWakePolicyRequest) => sharingApi.setWake(shared.projectId, body),
@@ -100,6 +110,8 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
       minIntervalMs: interval === null ? null : interval * MINUTE_MS,
       quotaGuard: guard ? guardValue : 1,
       allowBypass,
+      bellRings: budgetValue(bellRings, SUGGESTED_BELL_RINGS),
+      claimsPerPerson: budgetValue(claims, SUGGESTED_CLAIMS_PER_PERSON),
     });
   };
   const title = t('wake.editTitle', { project: shared.name });
@@ -166,6 +178,29 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
           </Switch>
         </>
       )}
+      {/* What other members may do apply whoever may wake: always shown, below what the mode hides */}
+      <div className="me-wake-field" data-testid="me-wake-others">
+        <span className="me-wake-label">{t('wake.othersTitle')}</span>
+        {mode === 'off' && <p className="small muted me-wake-limits">{t('wake.limitsNote')}</p>}
+        <div className="me-wake-row" data-testid="me-wake-bell-rings">
+          <Switch className="check me-wake-switch" checked={bellRings.on} onChange={(on) => setBellRings((b) => ({ ...b, on }))}>
+            <span className="me-wake-text">
+              <span>{t('wake.bellRings')}</span>
+              <span className="small muted">{t('wake.bellRingsHint')}</span>
+            </span>
+          </Switch>
+          {bellRings.on && <NumberInput value={bellRings.value} onChange={(value) => setBellRings((b) => ({ ...b, value }))} min={1} max={10_000} aria-label={t('wake.bellRingsLabel')} />}
+        </div>
+        <div className="me-wake-row" data-testid="me-wake-claims">
+          <Switch className="check me-wake-switch" checked={claims.on} onChange={(on) => setClaims((b) => ({ ...b, on }))}>
+            <span className="me-wake-text">
+              <span>{t('wake.claimsPerPerson')}</span>
+              <span className="small muted">{t('wake.claimsPerPersonHint')}</span>
+            </span>
+          </Switch>
+          {claims.on && <NumberInput value={claims.value} onChange={(value) => setClaims((b) => ({ ...b, value }))} min={1} max={10_000} aria-label={t('wake.claimsPerPerson')} />}
+        </div>
+      </div>
       {save.error ? <ErrorBox error={wakeErrorWords(t, tSharing, save.error)} title={t('wake.failed')} /> : null}
     </form>
   );

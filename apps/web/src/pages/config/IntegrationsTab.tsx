@@ -1,4 +1,4 @@
-import type { CodeHostId, CodeHostsSettings, CodeHostStatus, TrackerId, TrackersSettings, TrackerStatus } from '@claudio/shared';
+import type { CodeHostId, CodeHostsSettings, CodeHostStatus, TrackerId, TrackerMeshCalls, TrackersSettings, TrackerStatus } from '@claudio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, TerminalSquare } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -19,6 +19,15 @@ import { SettingsSection } from './groups/Section';
 import { sectionLabel } from './settingsGroups';
 import { WebhooksSection } from './WebhooksSection';
 import { YoutrackAccess } from './YoutrackAccess';
+import { LimitRow } from '../me/MyDevicesCard';
+
+/** What each limit on other members' tracker calls fills in when switched on (docs/mesh-trackers.md) */
+export const SUGGESTED_TRACKER_CALLS = { memberPerHour: 60, itemPerHour: 6 } as const;
+
+/** The document with one call limit changed; the trackers are kept as they are */
+export function withMeshCalls(settings: TrackersSettings, key: keyof TrackerMeshCalls, value: number | null): TrackersSettings {
+  return { ...settings, meshCalls: { ...(settings.meshCalls ?? { memberPerHour: null, itemPerHour: null }), [key]: value } };
+}
 
 const entryOf = (settings: CodeHostsSettings, id: CodeHostId) => settings.hosts[id] ?? { enabled: true, binaryPath: null };
 
@@ -274,6 +283,27 @@ export function IntegrationsTab() {
       <section className={`card${nothing ? '' : ' grad-border'} prov-card`} aria-label={t('tracker.title')}>
         {trackerRows}
       </section>
+      {currentTrackers && (
+        <section className="card prov-card tracker-calls" data-testid="tracker-calls">
+          <fieldset className="me-md-group">
+          <legend className="me-md-legend">{t('tracker.calls.title')}</legend>
+          <p className="small muted">{t('tracker.calls.body')}</p>
+          {(['memberPerHour', 'itemPerHour'] as const).map((key) => (
+            <LimitRow
+              key={key}
+              label={t(`tracker.calls.${key}`)}
+              hint={t(`tracker.calls.${key}Hint`)}
+              numberLabel={t(`tracker.calls.${key}`)}
+              stored={currentTrackers.meshCalls?.[key] ?? null}
+              suggested={SUGGESTED_TRACKER_CALLS[key]}
+              max={100_000}
+              onSave={(value) => saveTrackers.mutate(withMeshCalls(currentTrackers, key, value))}
+              testid={`tracker-calls-${key}`}
+            />
+          ))}
+          </fieldset>
+        </section>
+      )}
     </>
   );
 
