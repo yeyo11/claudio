@@ -176,12 +176,12 @@ function sameDevices() {
 function presence() {
   return state.devices
     .filter((d) => d.device !== selfId && !d.revoked)
-    .map((d) => ({ device: d.device, name: d.name, online: d.online, sinceMs: d.online ? d.sinceMs : null, lastSeenMs: d.lastSeenMs, rttMs: d.online ? 12 : null, addrs: [], apiVersion: null, kind: d.kind ?? null }))
+    .map((d) => ({ device: d.device, name: d.name, online: d.online, sinceMs: d.online ? d.sinceMs : null, lastSeenMs: d.lastSeenMs, rttMs: d.online ? 12 : null, addrs: [], apiVersion: null, capacity: null, via: d.online ? 'direct' : null, kind: d.kind ?? null, mine: null }))
     .concat(
       sameDevices().map((d) => {
         const online = isOnline(d);
         // A device of the store says it takes part in the space unless it was written with `mine: null`
-        return { device: d.device, name: d.name, online, sinceMs: online ? (d.sinceMs ?? Date.now()) : null, lastSeenMs: d.beatMs ?? null, rttMs: online ? 12 : null, addrs: [], apiVersion: null, kind: d.kind ?? null, mine: d.mine === null ? null : MINE_VERSION };
+        return { device: d.device, name: d.name, online, sinceMs: online ? (d.sinceMs ?? Date.now()) : null, lastSeenMs: d.beatMs ?? null, rttMs: online ? 12 : null, addrs: [], apiVersion: null, capacity: null, via: online ? 'direct' : null, kind: d.kind ?? null, mine: online && d.mine !== null ? MINE_VERSION : null };
       }),
     );
 }

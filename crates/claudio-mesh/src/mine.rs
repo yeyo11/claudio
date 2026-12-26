@@ -215,6 +215,20 @@ pub fn open(key: &SpaceKey, op: &Op) -> Result<Value> {
     Ok(serde_json::from_slice(&plain)?)
 }
 
+/// An op as the socket hands it to the core, opened (docs/plans/my-devices-channel.md §4.6): `at`
+/// nested as in the op itself, and the payload as the one JSON object it seals.
+pub fn op_json(op: &Op, payload: Value) -> Value {
+    json!({
+        "scope": op.scope,
+        "device": op.device,
+        "seq": op.seq,
+        "op": op.hash(),
+        "at": {"atMs": op.at_ms, "c": op.c},
+        "chat": op.chat,
+        "payload": payload,
+    })
+}
+
 /// The optional retention, each part off (`None`) unless the person switched it on.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -879,7 +893,9 @@ impl Space {
     ) -> Result<Value> {
         let limit = limit.clamp(1, MAX_READ);
         let Some(s) = self.scopes.get(scope) else {
-            return Ok(json!({"ops": [], "cursor": {}, "more": false, "gaps": [], "hidden": []}));
+            return Ok(
+                json!({"ops": [], "cursor": {}, "floors": {}, "more": false, "gaps": [], "hidden": [], "unreadable": 0}),
+            );
         };
         struct Cur<'a> {
             device: &'a str,
@@ -926,22 +942,16 @@ impl Space {
             c.to = op.seq;
             c.next = c.frames.as_mut().and_then(|f| f.next_op().map(|(_, _, o)| o));
             match open(key, &op) {
-                Ok(payload) => ops.push(json!({
-                    "device": op.device,
-                    "seq": op.seq,
-                    "op": op.hash(),
-                    "atMs": op.at_ms,
-                    "c": op.c,
-                    "chat": op.chat,
-                    "payload": payload,
-                })),
+                Ok(payload) => ops.push(op_json(&op, payload)),
                 Err(_) => unreadable += 1,
             }
         }
         let mut cursor = serde_json::Map::new();
+        let mut floors = serde_json::Map::new();
         let mut gaps = Vec::new();
         let mut more = false;
         for c in &mut curs {
+            floors.insert(c.device.to_string(), json!(c.a.floor));
             if c.next.is_some() {
                 more = true;
             } else {
@@ -968,6 +978,7 @@ impl Space {
         Ok(json!({
             "ops": ops,
             "cursor": cursor,
+            "floors": floors,
             "more": more,
             "gaps": gaps,
             "hidden": hidden_out,

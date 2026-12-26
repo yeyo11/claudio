@@ -27107,6 +27107,24 @@
     },
     "description": "`PUT /me/my-devices/settings`: only the fields given change; null switches a limit off"
   },
+  "MyDevicesSettingsPreview": {
+    "type": "object",
+    "properties": {
+      "retention": {
+        "$ref": "#/components/schemas/MyDevicesRetention",
+        "description": "The retention the settings would put in force"
+      },
+      "wouldDrop": {
+        "type": "number",
+        "description": "Ops of the space this device would delete now, every repository together; 0 with retention off"
+      }
+    },
+    "required": [
+      "retention",
+      "wouldDrop"
+    ],
+    "description": "`POST /me/my-devices/settings/preview`: what saving these settings would delete on this device now, before the person confirms. The body is an `UpdateMyDevicesSettingsRequest`; nothing changes"
+  },
   "OwnDevicesWakePolicy": {
     "type": "object",
     "properties": {

@@ -1,6 +1,9 @@
 // The private space between one person's own devices, for the fake `claudio-mesh` daemon
 // (fake-mesh-daemon.mjs; docs/mesh-fake-daemon.md#my-devices). It answers the `mine.*` methods in the
-// shapes `packages/core/src/mesh/protocol.ts` validates, over the store every fake of one test shares:
+// shapes of the plan's protocol table (docs/plans/my-devices-channel.md §4.6), the same the real daemon
+// answers and `packages/core/src/mesh/protocol.ts` validates; apps/api/test/my-devices-daemon.test.ts
+// runs the same calls against both and fails when a field or a type differs. Over the store every fake
+// of one test shares:
 //
 //   mine/<scope>/<device>.jsonl   one author's ops in one repository's space, one JSON line each
 //   persons/<label>.json          a person several fakes are devices of (FAKE_MESH_PERSON), so two
@@ -10,9 +13,10 @@
 // same repository have two spaces, and a fake only ever reads the scopes of its own person: another
 // person's core is never told of an op of this space (no `mine.changed`, no `mine.signal`), which is
 // what the e2e spec checks on that person's side. What it approximates: no sealing, no signatures and
-// no anchor rule (an op is a line of the author's file), no catch-up between devices (they share the
-// files, so every op is there at once; `catchingUp` is empty), and retention is kept but not applied.
-// A clear is this device's floors, kept in its own state file.
+// no anchor rule (an op is a line of the author's file), no revocation (`hidden` is empty, `unreadable`
+// 0), no catch-up between devices (they share the files, so every op is there at once; `catchingUp` is
+// empty), and retention is kept, counted by a dry run, but not applied. A clear is this device's floors,
+// kept in its own state file.
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,8 +27,11 @@ export const MINE_VERSION = 1;
 /** Protocol bounds, as the daemon keeps them: they protect against corrupt data, they are no usage limit */
 const MAX_PAYLOAD = 64 * 1024;
 const MAX_SIGNAL = 16 * 1024;
+const MAX_SHARE_KEY = 2_048;
 const READ_DEFAULT = 500;
 const READ_MAX = 2_048;
+const DAY_MS = 86_400_000;
+const RETENTION_OFF = { maxAgeDays: null, maxOpsPerScope: null, maxScopes: null };
 const SCOPE_PREFIX = 'mine:';
 
 const hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -85,10 +92,17 @@ export function mineSpace(ctx) {
   const scopeOf = (key) => hex(`fake-mesh-mine:${person()}:${key}`);
   const scopeDir = (scope) => join(root, scope);
   const isScope = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  /** The scope a call names, by id or by share key, as the daemon takes it: one, never both */
+  const named = (p) => {
+    if (p.scope !== undefined && p.shareKey === undefined) return p.scope;
+    if (p.scope === undefined && typeof p.shareKey === 'string' && p.shareKey && p.shareKey.length <= MAX_SHARE_KEY) return scopeOf(p.shareKey);
+    refuse('bad-params', 'give either a scope or a shareKey');
+  };
   /** A scope of this person's: one that is not, or a malformed one, is refused as the daemon would */
-  const owned = (value) => {
+  const owned = (p) => {
     person();
-    if (!isScope(value)) refuse('bad-params', 'scope: 64 hexadecimal characters');
+    const value = named(p);
+    if (!isScope(value)) refuse('bad-params', 'a scope is 64 lower-case hex digits');
     const authors = authorsOf(value);
     const mine = myDevices();
     if (authors.some((a) => !mine.has(a))) refuse('no-such-scope', 'not a scope of your space');
@@ -123,88 +137,135 @@ export function mineSpace(ctx) {
     const mine = myDevices();
     return all.filter((s) => isScope(s) && authorsOf(s).some((a) => mine.has(a)) && authorsOf(s).every((a) => mine.has(a)));
   };
+  /** Each author's ops this device still holds: those at or above its floor here */
+  const keptOf = (scope, device) => opsOf(scope, device).filter((o) => o.seq >= (floorsOf(scope)[device] ?? 1));
   const scopeStatus = (scope) => {
-    const floors = floorsOf(scope);
     let bytes = 0;
     let count = 0;
+    let lastWriteMs = 0;
     const authors = authorsOf(scope).map((device) => {
       const ops = opsOf(scope, device);
-      const floor = floors[device] ?? 1;
-      const kept = ops.filter((o) => o.seq >= floor);
+      const kept = keptOf(scope, device);
       count += kept.length;
       bytes += kept.reduce((n, o) => n + Buffer.byteLength(JSON.stringify(o)), 0);
-      return { device, low: kept[0]?.seq ?? floor, high: ops.at(-1)?.seq ?? 0 };
+      for (const o of ops) lastWriteMs = Math.max(lastWriteMs, o.at.atMs);
+      const head = ops.at(-1)?.seq ?? 0;
+      // The floor is the lowest seq held, head + 1 when none is, as the daemon keeps it
+      return { device, floor: kept[0]?.seq ?? head + 1, head, ops: kept.length };
     });
-    return { scope, bytes, ops: count, authors, catchingUp: [] };
+    return { scope, bytes, ops: count, lastWriteMs, authors, catchingUp: [] };
   };
-  const retention = () => st().mineRetention ?? { maxAgeDays: null, maxOpsPerScope: null, maxScopes: null };
+  const retention = () => st().mineRetention ?? RETENTION_OFF;
+  /** How many ops a retention would drop now, as the daemon plans it: whole scopes beyond the count, then age, then the oldest beyond the ops per scope */
+  const wouldDrop = (r) => {
+    if (r.maxAgeDays === null && r.maxOpsPerScope === null && r.maxScopes === null) return 0;
+    const live = scopes()
+      .map((scope) => ({ scope, ops: authorsOf(scope).flatMap((d) => keptOf(scope, d)) }))
+      .filter((s) => s.ops.length)
+      .map((s) => ({ ...s, last: Math.max(...s.ops.map((o) => o.at.atMs)) }))
+      .sort((a, b) => b.last - a.last || (a.scope < b.scope ? -1 : 1));
+    let dropped = 0;
+    live.forEach((s, i) => {
+      if (r.maxScopes !== null && i >= r.maxScopes) {
+        dropped += s.ops.length;
+        return;
+      }
+      let left = s.ops;
+      if (r.maxAgeDays !== null) {
+        const cutoff = Date.now() - r.maxAgeDays * DAY_MS;
+        dropped += left.filter((o) => o.at.atMs < cutoff).length;
+        left = left.filter((o) => o.at.atMs >= cutoff);
+      }
+      if (r.maxOpsPerScope !== null && left.length > r.maxOpsPerScope) dropped += left.length - r.maxOpsPerScope;
+    });
+    return dropped;
+  };
   const myOnlineDevices = () => otherDevicesOf(dir, st().person, self).filter((d) => isOnline(d) && d.mine !== null).map((d) => d.device);
 
   const methods = {
-    'mine.scope': (p) => {
-      if (!Array.isArray(p.keys) || p.keys.some((k) => typeof k !== 'string' || !k)) refuse('bad-params', 'keys: an array of share keys');
-      return { scopes: p.keys.map((key) => ({ key, scope: scopeOf(key) })) };
-    },
     'mine.append': (p) => {
-      const scope = owned(p.scope);
-      const payload = typeof p.payload === 'string' ? p.payload : refuse('bad-params', 'payload: one JSON object, as text');
-      if (Buffer.byteLength(payload, 'utf8') > MAX_PAYLOAD) refuse('bad-params', 'a payload holds at most 64 KiB');
-      let parsed;
-      try {
-        parsed = JSON.parse(payload);
-      } catch {
-        parsed = null;
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) refuse('bad-params', 'payload: one JSON object');
-      const chat = typeof p.chat === 'string' && p.chat ? p.chat : null;
+      const scope = owned(p);
+      const payload = p.payload;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) refuse('bad-params', 'a payload is one JSON object');
+      const size = Buffer.byteLength(JSON.stringify(payload), 'utf8');
+      if (size > MAX_PAYLOAD) refuse('too-large', `a payload of ${size} bytes, at most ${MAX_PAYLOAD}`);
+      if (p.chat !== undefined && p.chat !== null && (typeof p.chat !== 'string' || !p.chat || Buffer.byteLength(p.chat, 'utf8') > 256)) refuse('bad-params', 'a chat id is 1 to 256 bytes');
+      const chat = typeof p.chat === 'string' ? p.chat : null;
       mkdirSync(scopeDir(scope), { recursive: true });
       const op = locked(dir, () => {
         const last = opsOf(scope, self).at(-1);
         const seq = (last?.seq ?? 0) + 1;
         // An author's clock never goes back, so its ops read in their order
         const atMs = Math.max(Date.now(), last?.at.atMs ?? 0);
-        const out = { scope, device: self, seq, op: hex(`${scope}:${self}:${seq}:${payload}:${randomBytes(8).toString('hex')}`), at: { atMs, c: last && last.at.atMs === atMs ? last.at.c + 1 : 0 }, chat, payload };
+        const out = { scope, device: self, seq, op: hex(`${scope}:${self}:${seq}:${JSON.stringify(payload)}:${randomBytes(8).toString('hex')}`), at: { atMs, c: last && last.at.atMs === atMs ? last.at.c + 1 : 0 }, chat, payload };
         appendFileSync(join(scopeDir(scope), `${self}.jsonl`), `${JSON.stringify(out)}\n`);
         return out;
       });
       seen.set(`${scope}/${self}`, opsOf(scope, self).length);
+      // The daemon tells its own core of its own write too
+      setImmediate(() => emit('mine.changed', { scope, devices: [self], from: self }));
       return op;
     },
     'mine.read': (p) => {
-      const scope = owned(p.scope);
+      const scope = owned(p);
       const after = p.after && typeof p.after === 'object' ? p.after : {};
-      const limit = p.limit === undefined ? READ_DEFAULT : Number(p.limit);
-      if (!Number.isInteger(limit) || limit < 1 || limit > READ_MAX) refuse('bad-params', `limit: 1 to ${READ_MAX}`);
-      const floors = floorsOf(scope);
+      if (p.limit !== undefined && !Number.isInteger(p.limit)) refuse('bad-params', 'limit: a whole number');
+      // Paging, not a limit: the daemon lowers or raises it into 1 to 2,048
+      const limit = Math.min(READ_MAX, Math.max(1, p.limit ?? READ_DEFAULT));
       const all = authorsOf(scope)
-        .flatMap((device) => opsOf(scope, device).filter((o) => o.seq >= (floors[device] ?? 1) && o.seq > (Number(after[device]) || 0)))
+        .flatMap((device) => keptOf(scope, device).filter((o) => o.seq > (Number(after[device]) || 0)))
         .sort((a, b) => a.at.atMs - b.at.atMs || a.at.c - b.at.c || (a.device < b.device ? -1 : a.device > b.device ? 1 : a.seq - b.seq));
-      return { ops: all.slice(0, limit), more: all.length > limit, floors: Object.fromEntries(authorsOf(scope).map((d) => [d, floors[d] ?? 1])) };
+      const page = all.slice(0, limit);
+      const cursor = {};
+      const floors = {};
+      const gaps = [];
+      for (const device of authorsOf(scope)) {
+        const from = Number(after[device]) || 0;
+        const status = scopeStatus(scope).authors.find((a) => a.device === device);
+        const floor = status?.floor ?? 1;
+        floors[device] = floor;
+        const read = page.filter((o) => o.device === device).map((o) => o.seq);
+        const unread = all.slice(limit).some((o) => o.device === device);
+        // Everything held was read: the cursor passes what this device does not hold, as the daemon's does
+        const to = unread ? Math.max(from, ...read) : Math.max(from, ...read, status?.head ?? 0);
+        if (to > 0) cursor[device] = to;
+        const lo = Math.max(1, from + 1);
+        const hi = Math.min(floor - 1, to);
+        if (lo <= hi) gaps.push({ device, from: lo, to: hi });
+      }
+      return { scope, ops: page, cursor, floors, more: all.length > limit, gaps, hidden: [], unreadable: 0 };
     },
     'mine.signal': (p) => {
-      const scope = owned(p.scope);
-      const payload = String(p.payload ?? '');
-      if (Buffer.byteLength(payload, 'utf8') > MAX_SIGNAL) refuse('bad-params', 'a signal holds at most 16 KiB');
+      const scope = owned(p);
+      if (typeof p.payload !== 'string') refuse('bad-params', 'payload: text');
+      const payload = p.payload;
+      if (Buffer.byteLength(payload, 'utf8') > MAX_SIGNAL) refuse('too-large', `a signal carries at most ${MAX_SIGNAL} bytes`);
       const s = st();
       postSignal(dir, { project: `${SCOPE_PREFIX}${scope}`, payload, to: s.person, from: { person: s.person, personName: s.personName ?? '', device: self, deviceName: s.deviceName ?? '' } });
-      return { devices: myOnlineDevices() };
+      return { scope, devices: myOnlineDevices() };
     },
     'mine.status': (p) => {
-      person();
-      const list = p.scope === undefined ? scopes() : [owned(p.scope)].filter((s) => authorsOf(s).length);
-      return { version: MINE_VERSION, scopes: list.map(scopeStatus), retention: retention() };
+      const s = st();
+      const peers = otherDevicesOf(dir, s.person, self).map((d) => ({ device: d.device, name: d.name, online: isOnline(d), space: isOnline(d) && d.mine !== null }));
+      const base = { enabled: true, version: MINE_VERSION, holdsKey: Boolean(s.person), retention: retention(), peers, framesReceived: 0 };
+      if (p.scope === undefined && p.shareKey === undefined) return { ...base, scopes: s.person ? scopes().map(scopeStatus) : [] };
+      const scope = owned(p);
+      return { ...base, scope, scopes: authorsOf(scope).length ? [scopeStatus(scope)] : [] };
     },
     'mine.configure': (p) => {
       person();
       const r = p.retention;
-      const ok = (v) => v === null || (Number.isInteger(v) && v > 0);
+      const ok = (v) => v === null || v === undefined || (Number.isInteger(v) && v > 0);
       if (!r || typeof r !== 'object' || !ok(r.maxAgeDays) || !ok(r.maxOpsPerScope) || !ok(r.maxScopes)) refuse('bad-params', 'retention: positive whole numbers, or null for off');
-      st().mineRetention = { maxAgeDays: r.maxAgeDays, maxOpsPerScope: r.maxOpsPerScope, maxScopes: r.maxScopes };
+      const next = { maxAgeDays: r.maxAgeDays ?? null, maxOpsPerScope: r.maxOpsPerScope ?? null, maxScopes: r.maxScopes ?? null };
+      if (p.dryRun === true) return { wouldDrop: wouldDrop(next), retention: next };
+      st().mineRetention = next;
       ctx.save();
-      return {};
+      // Kept, not applied: the fake drops nothing
+      return { dropped: 0, retention: next };
     },
     'mine.clear': (p) => {
-      const scope = owned(p.scope);
+      const scope = owned(p);
       const s = st();
       const before = floorsOf(scope);
       let dropped = 0;
@@ -217,8 +278,8 @@ export function mineSpace(ctx) {
       }
       s.mineFloors = { ...(s.mineFloors ?? {}), [scope]: next };
       ctx.save();
-      setImmediate(() => emit('mine.changed', { scope, devices: [] }));
-      return { dropped };
+      setImmediate(() => emit('mine.changed', { scope, devices: [], from: self }));
+      return { scope, dropped };
     },
   };
 
@@ -262,7 +323,8 @@ export function mineSpace(ctx) {
           if (author !== self) devices.push(author);
         }
       }
-      if (devices.length) emit('mine.changed', { scope, devices });
+      // Every op is in the shared files at once: the fake says it came from its author
+      if (devices.length) emit('mine.changed', { scope, devices, from: devices[0] });
     }
     // Signals of the person's other devices; another person's are never read here
     const read = readSignals(dir, signalCursor);

@@ -18,6 +18,7 @@ import {
   type MyDevicesSeen,
   type MyDevicesSent,
   type MyDevicesSettings,
+  type MyDevicesSettingsPreview,
   type MyDevicesThread,
   type SharedProjectMessage,
 } from '@claudio/shared';
@@ -31,7 +32,7 @@ import type { Db } from '../db.ts';
 import type { ClaudioEventInput } from '../events.ts';
 import { shareKeyFor } from '../share-key.ts';
 import { SharedProjectError } from '../shared-projects.ts';
-import { MyDevicesSettingsStore } from './my-devices-settings.ts';
+import { MyDevicesSettingsStore, parseMyDevicesSettings } from './my-devices-settings.ts';
 import { TopicClaims, type TopicEntry } from './my-devices-claims.ts';
 import { isTopic, MAX_CHAT_ID, MAX_PAYLOAD_BYTES, MAX_TEXT, MAX_TOPIC, MyDevicesStore, PAYLOAD_VERSION, type MinePosition, type MineRow } from './my-devices-store.ts';
 import type { MeshDeviceList, MeshMethods, MeshPresence } from './protocol.ts';
@@ -452,6 +453,17 @@ export class MyDevicesSpace {
     return next;
   }
 
+  /**
+   * `POST /me/my-devices/settings/preview`: how many ops the retention of these settings would delete on this
+   * device now, counted by the daemon's `mine.configure` dry run, so the person sees it before confirming
+   */
+  async previewSettings(raw: unknown): Promise<MyDevicesSettingsPreview> {
+    const { retention } = parseMyDevicesSettings(raw, this.settings.get());
+    if (!this.self) throw unavailable();
+    const answer = await this.opts.mesh.mine('mine.configure', { retention, dryRun: true });
+    return { retention, wouldDrop: answer.wouldDrop ?? 0 };
+  }
+
   // ---------- A chat's routes (the `own_*` tools) ----------
 
   /** `GET /chats/:id/my-devices` (`own_read`) */
@@ -673,8 +685,9 @@ export class MyDevicesSpace {
     if (!key) return null;
     // Only the daemon holds the space key the scope is hashed under
     if (!this.self) throw unavailable();
-    const answer = await this.opts.mesh.mine('mine.scope', { keys: [key] });
-    const scope = answer.scopes.find((s) => s.key === key)?.scope ?? null;
+    // The status of a share key names its scope (docs/plans/my-devices-channel.md §4.6)
+    const answer = await this.opts.mesh.mine('mine.status', { shareKey: key });
+    const scope = answer.scope ?? null;
     if (scope) this.scopes.set(projectId, scope);
     return scope;
   }
@@ -745,13 +758,12 @@ export class MyDevicesSpace {
 
   /** Appends an op of this device's, and keeps it here at once */
   private async append(scope: string, payload: Record<string, unknown>, chatId: string | null): Promise<MeshMethods['mine.append']['result']> {
-    const json = JSON.stringify(payload);
-    if (Buffer.byteLength(json, 'utf8') > MAX_PAYLOAD_BYTES) throw new SharedProjectError(`the op is larger than ${String(MAX_PAYLOAD_BYTES)} bytes: split the text`, 400, 'my-devices.too-large');
-    const op = await this.opts.mesh.mine('mine.append', { scope, payload: json, ...(chatId ? { chat: chatId } : {}) });
+    if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > MAX_PAYLOAD_BYTES) throw new SharedProjectError(`the op is larger than ${String(MAX_PAYLOAD_BYTES)} bytes: split the text`, 400, 'my-devices.too-large');
+    const op = await this.opts.mesh.mine('mine.append', { scope, payload, ...(chatId ? { chat: chatId } : {}) });
     // The cursor moves only past ops read in order: with any missing, the op waits for the fold its
     // `mine.changed` starts. Never awaited here, since an ack is written from inside a fold
     const cursor = this.store.cursor(scope)[op.device] ?? 0;
-    if (op.seq === cursor + 1) await this.processRows(this.store.insert(scope, [op], {}), false);
+    if (op.seq === cursor + 1) await this.processRows(this.store.insert(scope, [op], {}, {}), false);
     else void this.fold(scope);
     if (payload.kind !== 'ack') this.tell(scope, payload.kind === 'claim' || payload.kind === 'release' ? 'claims' : 'posts');
     return op;
@@ -773,7 +785,7 @@ export class MyDevicesSpace {
     let added = 0;
     for (;;) {
       const page = await this.opts.mesh.mine('mine.read', { scope, after: this.store.cursor(scope), limit: READ_PAGE });
-      const rows = this.store.insert(scope, page.ops, page.floors);
+      const rows = this.store.insert(scope, page.ops, page.floors, page.cursor);
       added += rows.length;
       await this.processRows(rows, true);
       if (!page.more || !page.ops.length) break;

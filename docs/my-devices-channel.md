@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-25T21:00:00Z
+updated_at: 2026-12-26T12:00:00Z
 tags:
     - mesh
     - devices
@@ -49,7 +49,9 @@ because they protect against corrupt or hostile data and never count use.
 
 The retention and limits are in `my-devices.json` in the core's data directory, per device: `GET`/`PUT
 /me/my-devices/settings`. The core hands the retention to the daemon with `mine.configure`, and applies it
-to its own rows. A limit switched on answers `429 my-devices.too-many` to the chat that reaches it, and the
+to its own rows. Before the person confirms switching retention on, `POST /me/my-devices/settings/preview`
+takes the same body and answers `{retention, wouldDrop}`: how many ops this device would delete now, every
+repository together, counted by the daemon's `mine.configure` dry run. Nothing is saved or deleted. A limit switched on answers `429 my-devices.too-many` to the chat that reaches it, and the
 message names the setting. The hourly caps count the chat's ops in the space's own log over the last hour,
 so a restart does not reset them.
 
@@ -61,8 +63,8 @@ and two worktrees on one device, are the same scope. A project whose repository 
 its routes answer `404 my-devices.no-scope`, "Add a remote so your other devices find this repository".
 
 The scope id is a keyed hash of the share key under the space key, which only the daemon holds. The core
-asks for it with `mine.scope {keys}`; the daemon keeps no key it was given, and no file or frame of the
-space names a repository.
+asks for it with `mine.status {shareKey}`, which answers it as `scope`. The daemon keeps no key it was
+given, and no file or frame of the space names a repository.
 
 The space appears once this device is enrolled and the person has another device that is not revoked:
 before that the routes answer `409 my-devices.alone`.
@@ -70,22 +72,25 @@ before that the routes answer `409 my-devices.alone`.
 ## The protocol the core speaks
 
 The daemon (W1) keeps each scope's log, sealed under the space key and signed per device, and carries it
-only on the device ALPN. The core sees these methods:
+only on the device ALPN. The plan's protocol table is the contract between the core and the daemon
+([plans/my-devices-channel.md §4.6](plans/my-devices-channel.md#46-the-socket-protocol-between-the-core-and-the-daemon)).
+The core's guards (`MESH_RESULT_GUARDS` in `protocol.ts`), the daemon and the fake daemon all follow it:
 
 | Method | What |
 | --- | --- |
-| `mine.scope {keys}` | `{scopes: [{key, scope}]}`: the scope id of each share key |
-| `mine.append {scope, payload, chat?}` | appends one op of this device's; answers the op |
-| `mine.read {scope, after?, limit?}` | the ops above `after` (author → highest seq held), at most `limit` (512): `{ops, more, floors}` |
-| `mine.signal {scope, payload}` | an ephemeral message to the person's other devices that announced the space |
-| `mine.status {scope?}` | `{version, scopes: [{scope, bytes, ops, authors, catchingUp}], retention}` |
-| `mine.configure {retention}` | the retention in force here, each value `null` unless switched on |
-| `mine.clear {scope}` | drops the scope's ops here, keeping each author's head: `{dropped}` |
+| `mine.append {scope, payload, chat?}` | appends one op of this device's; `payload` is one JSON object, never text; answers the op |
+| `mine.read {scope, after?, limit?}` | the ops above `after` (the last page's `cursor`), at most `limit` (500, brought into 1 to 2,048): `{scope, ops, cursor, floors, more, gaps, hidden, unreadable}` |
+| `mine.signal {scope, payload, to?}` | an ephemeral message to the person's other devices that announced the space: `{scope, devices}` |
+| `mine.status {scope? \| shareKey?}` | `{enabled, version, holdsKey, scope?, scopes: [{scope, bytes, ops, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp: [{device, author, have, of}]}], retention, peers, framesReceived}` |
+| `mine.configure {retention, dryRun?}` | the retention in force here, each value `null` unless switched on: `{retention, dropped}`, or `{retention, wouldDrop}` with `dryRun` |
+| `mine.clear {scope}` | drops the scope's ops here, keeping each author's head: `{scope, dropped}` |
 
-Events: `mine.changed {scope, devices}` when new ops were stored, and `mine.signal {scope, device,
+Events: `mine.changed {scope, devices, from}` when new ops were stored, and `mine.signal {scope, device,
 deviceName, payload}` from another device. An op reaches the core as `{scope, device, seq, op, at: {atMs,
-c}, chat, payload}`, verified and opened, with a revoked author left out. `MeshPresence.mine` is the
-version of the space a device's daemon announced; null for one that does not take part.
+c}, chat, payload}`, verified and opened, with a revoked author left out. The core moves its cursor to the
+page's `cursor`, so it never asks again for what the daemon does not hold. `MeshPresence.mine` is the
+version of the space a device's daemon announced on the live session; null for one that is off or does
+not take part, which the strip shows as needing an update while it is on.
 
 The daemon never reads `payload`: it is one JSON object of the core's, `{v: 1, kind, …}`. A new kind is a
 core change; a kind this version does not know is stored and skipped.
@@ -145,8 +150,8 @@ says `audience: "project-members"` with a `notice` that every member's device ke
 ## Routes
 
 [rest-api.md](rest-api.md#my-devices) lists them. The person's: `GET /projects/:id/my-devices`, `GET
-…/:op`, `POST …`, `PUT …/seen`, `POST …/clear`, `GET`/`PUT /me/my-devices/settings`, `GET`/`PUT
-/me/my-devices/wake`; a chat's token is refused there, reads included. The chat's (the `own_*` tools):
+…/:op`, `POST …`, `PUT …/seen`, `POST …/clear`, `GET`/`PUT /me/my-devices/settings`, `POST /me/my-devices/settings/preview`,
+`GET`/`PUT /me/my-devices/wake`; a chat's token is refused there, reads included. The chat's (the `own_*` tools):
 `GET /chats/:id/my-devices`, `POST …/posts`, `POST …/messages`, `POST …/claims`, `POST
 …/claims/release`, for its own chat only.
 
@@ -162,6 +167,15 @@ says `audience: "project-members"` with a `notice` that every member's device ke
   wakes a day with both budgets `null`; the always-on checks; each budget switched on.
 - `packages/core/test/mesh-coordination.test.ts`: `mesh_send` to the person's own chat answers
   `audience: "project-members"` with the notice; the own-devices policy round-trips.
+- `apps/api/test/my-devices-daemon.test.ts`, with real daemons and real cores: Jose's devices A and B, and
+  Ana's device, which shares a project with Jose so her daemon holds sessions with his. A post written
+  through A's API is read through B's. A's presence and its chat, and a topic claim of A's chat, are seen on
+  B, and the claim is refused to B's chat. A message from A's chat reaches B's chat's inbox, and B's ack
+  reaches A's daemon. Ana's core has no space (`409 my-devices.alone`), her daemon got no frame, and no file
+  of hers holds the post or the message, while B's files do. B, switched off, catches up on three posts and
+  a queued message when it is back. The retention preview counts what it would delete and saves nothing.
+  A second test runs every `mine.*` call, the events and `presence.list` against the real daemon and the
+  fake, with the same checks, and fails when the two answer a different field or type.
 - `apps/api/test/my-devices.test.ts`: `404 my-devices.no-scope`; a chat's token refused on the person's
   routes; the settings and wake routes default to off and wake, and round-trip.
 
@@ -170,7 +184,9 @@ says `audience: "project-members"` with a `notice` that every member's device ke
 - A chat's `orchestration` and `task` in presence are null: the core does not map a chat to its
   orchestration node here yet.
 - The envelope of a message delivered as a turn names the space as the project `my-devices:<scope>`.
-- The whole path with real daemons waits for W1; W5 adds `mine.*` to the fake daemon for the browser test.
+- `GET /chats/:id/mesh/inbox` answers `409 not-shared` for a chat whose project is not shared, so a message
+  of the space to such a chat is in its inbox but not listed there; `GET /chats/:id/my-devices` lists only
+  the queued ones.
 
 ## Related
 

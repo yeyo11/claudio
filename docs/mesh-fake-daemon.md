@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-25T20:00:00Z
+updated_at: 2026-12-26T12:00:00Z
 tags:
     - mesh
     - e2e
@@ -69,40 +69,43 @@ person's own API, uses `phantom.claim` for a system event, and makes Ana a viewe
 ## My devices
 
 The private space between one person's own devices ([my-devices-channel.md](my-devices-channel.md))
-is `fake-mesh-mine.mjs`, beside the fake: it answers `mine.scope`, `append`, `read`, `signal`,
-`status`, `configure` and `clear` in the shapes `packages/core/src/mesh/protocol.ts` validates, and
-tells the core `mine.changed`, `mine.signal`, `devices.changed` and `presence.online` / `offline`.
+is `fake-mesh-mine.mjs`, beside the fake. It answers `mine.append`, `read`, `signal`, `status`,
+`configure` and `clear` in the shapes of the plan's protocol table
+([plans/my-devices-channel.md §4.6](plans/my-devices-channel.md#46-the-socket-protocol-between-the-core-and-the-daemon)):
+the real daemon answers the same shapes, and `packages/core/src/mesh/protocol.ts` validates them. It tells
+the core `mine.changed {scope, devices, from}` (for its own writes too, as the daemon does), `mine.signal`,
+`devices.changed` and `presence.online` / `offline`.
 
 - **Two Claudios of one person.** A launcher made with a person label (`launcherOf(dir, { person })`,
   `meshPeerEnv(store, { person })`) sets `FAKE_MESH_PERSON`. The first of those fakes to create the
   person makes it (`persons/<label>.json` in the store); the others take the same person when their
   Claudio creates it with the same name. Each lists the others, by their heartbeat in the store, in
-  `devices.list` and in `presence.list`, with `mine: 1`, which is how the core knows they take part. A
-  store device written with `mine: null` plays one with an older daemon.
+  `devices.list` and in `presence.list`, with `mine: 1` while they are online, which is how the core knows
+  they take part. A store device written with `mine: null` plays one with an older daemon.
 - **Another device no Claudio runs.** `ownPhantomDevice(store, { person, personName }, name)` writes
   one, online, so a person alone on their Claudio still has a space (the spec gives Ana one).
 - **The log.** `mine/<scope>/<device>.jsonl`, one op per line, `{scope, device, seq, op, at, chat,
-  payload}`. A scope is a hash of the person and the share key, so two persons with clones of one
-  repository have two spaces, and a fake refuses a scope one of its person's devices did not write in
-  (`no-such-scope`). A read is every author's ops above the cursor, in clock order, with `more` and
-  each author's floor.
+  payload}`, the payload one JSON object. A scope is a hash of the person and the share key, which
+  `mine.status {shareKey}` answers as `scope`, so two persons with clones of one repository have two
+  spaces, and a fake refuses a scope one of its person's devices did not write in (`no-such-scope`). A read
+  is every author's ops above the cursor, in clock order, with `cursor`, `floors`, `more` and the `gaps` a
+  clear left; `hidden` is empty and `unreadable` 0.
 - **Signals** go through the store's `signals/`, marked `mine:<scope>` and addressed to the person;
   only the fakes of that person read them.
-- **What it approximates.** No sealing, signatures or anchor rule; no catch-up between devices, since
-  they share the files (`catchingUp` is always empty); retention is kept but not applied; a clear is
-  this device's floors, in its own state file.
+- **What it approximates.** No sealing, signatures, anchor rule or revocation; no catch-up between
+  devices, since they share the files (`catchingUp` is always empty); retention is kept and a dry run
+  counts what it would drop as the daemon plans it, but it is not applied (`dropped: 0`); a clear is this
+  device's floors, in its own state file; `framesReceived` is 0.
 
 `mineHolds(dir, text)` says whether any op of the store holds a text. The spec
 `my-devices-channel` uses it to check that the fake carried the post, and then that nothing on the
 other person's Claudio holds it.
 
-**What the fake does not prove.** The fake speaks the core's protocol, so a green spec does not show
-that the real daemon (`crates/claudio-mesh`, [mesh-daemon.md](mesh-daemon.md)) answers the same
-shapes. On 2026-12-25 it did not: the core asks `mine.scope`, which the daemon lacks (it takes a
-`shareKey` on each call instead), and the daemon's `mine.append`, `mine.read` and `mine.status`
-answers differ from what `protocol.ts` validates (flat `atMs`/`c` instead of `at`, no `floors`,
-other `status` fields), and its `presence.list` does not say `mine`. See the plan's
-[status](plans/my-devices-channel.md).
+**How it is kept honest.** `apps/api/test/my-devices-daemon.test.ts` runs the same `mine.*` calls, the
+events and the `presence.list` entry on two Claudios over the real daemon and on two over this fake, with
+the same checks on each answer. Then it compares the answers' shapes, key by key and type by type, and
+fails on a field one side has and the other lacks. Until 2026-12-26 the fake spoke the core's version of
+the protocol, which the real daemon did not, and a green browser spec hid that the space did not work.
 
 ## A pair for UI work
 

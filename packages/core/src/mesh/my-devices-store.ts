@@ -133,12 +133,13 @@ export class MyDevicesStore {
   /**
    * Keeps a page of ops, each once, and moves each author's cursor and floor. Answers the rows new here,
    * in the page's order. An op whose payload this version cannot read is skipped, and the cursor still
-   * moves past it.
+   * moves past it; the daemon's `cursor` moves it past what the daemon does not hold or could not open, so
+   * the next read does not ask for it again.
    */
-  insert(scope: string, ops: readonly MeshMineOp[], floors: Record<string, number>): MineRow[] {
+  insert(scope: string, ops: readonly MeshMineOp[], floors: Record<string, number>, cursor: Record<string, number>): MineRow[] {
     const added: MineRow[] = [];
     const insert = prepared(this.sql, 'INSERT OR IGNORE INTO my_devices_ops (scope, device, seq, op, at_ms, counter, chat, kind, ref, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    const cursor = prepared(
+    const advance = prepared(
       this.sql,
       'INSERT INTO my_devices_authors (scope, device, seq, floor) VALUES (?, ?, ?, COALESCE(?, 1)) ON CONFLICT (scope, device) DO UPDATE SET seq = MAX(seq, excluded.seq), floor = COALESCE(?, floor)',
     );
@@ -147,13 +148,15 @@ export class MyDevicesStore {
       for (const op of ops) {
         if (op.scope !== scope) continue;
         const floor = floors[op.device] ?? null;
-        cursor.run(scope, op.device, op.seq, floor, floor);
-        const payload = parsePayload(op.payload);
+        advance.run(scope, op.device, op.seq, floor, floor);
+        const body = JSON.stringify(op.payload);
+        const payload = parsePayload(body);
         if (!payload || (op.chat !== null && op.chat.length > MAX_CHAT_ID)) continue;
         const ref = payload.kind === 'reply' ? payload.to : payload.kind === 'ack' ? payload.message : payload.kind === 'claim' || payload.kind === 'release' ? payload.topic : null;
-        const result = insert.run(scope, op.device, op.seq, op.op, op.at.atMs, op.at.c, op.chat, payload.kind, ref, op.payload);
+        const result = insert.run(scope, op.device, op.seq, op.op, op.at.atMs, op.at.c, op.chat, payload.kind, ref, body);
         if (Number(result.changes) > 0) added.push({ scope, device: op.device, seq: op.seq, op: op.op, atMs: op.at.atMs, chat: op.chat, kind: payload.kind, ref, payload });
       }
+      for (const [device, seq] of Object.entries(cursor)) advance.run(scope, device, seq, floors[device] ?? null, floors[device] ?? null);
       for (const [device, floor] of Object.entries(floors)) prepared(this.sql, 'UPDATE my_devices_authors SET floor = ? WHERE scope = ? AND device = ?').run(floor, scope, device);
       this.sql.exec('COMMIT');
     } catch (error) {

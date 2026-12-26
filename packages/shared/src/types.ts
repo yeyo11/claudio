@@ -13363,6 +13363,17 @@ export interface UpdateMyDevicesSettingsRequest {
   limits?: Partial<MyDevicesLimits>;
 }
 
+/**
+ * `POST /me/my-devices/settings/preview`: what saving these settings would delete on this device now, before
+ * the person confirms. The body is an `UpdateMyDevicesSettingsRequest`; nothing changes
+ */
+export interface MyDevicesSettingsPreview {
+  /** The retention the settings would put in force */
+  retention: MyDevicesRetention;
+  /** Ops of the space this device would delete now, every repository together; 0 with retention off */
+  wouldDrop: number;
+}
+
 /** Who wrote in the space: always the person; `chat` (with its `agent`) when one of their agents did */
 export interface MyDevicesAuthor {
   device: string;

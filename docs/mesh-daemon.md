@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-25T20:00:00Z
+updated_at: 2026-12-26T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -510,7 +510,9 @@ A log of the person's own, beside the profile, keyed by repository and carried o
 person's own devices: the space behind the "My devices" tab and the `own_*` tools
 ([plans/my-devices-channel.md](plans/my-devices-channel.md), work item W1). Other people's devices
 never receive a byte of it: no op, no ciphertext, no metadata. This is the daemon's part
-(`src/mine.rs`, the frames in `src/wire.rs`, the wiring in `src/daemon.rs`); the core gives the
+(`src/mine.rs`, the frames in `src/wire.rs`, the wiring in `src/daemon.rs`). Its socket methods follow the
+plan's protocol table ([plans/my-devices-channel.md §4.6](plans/my-devices-channel.md#46-the-socket-protocol-between-the-core-and-the-daemon)),
+which the core's guards and the fake daemon follow too. The core gives the
 payloads their meaning.
 
 - **Who takes part.** Its frames go only on the device ALPN, after admission: a certificate of the
@@ -612,7 +614,7 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `devices.enrolDeny` | `device` | `{}` |
 | `devices.revoke` | `device`, `reason?` | `{}`, once the person confirmed it |
 | `devices.rename` | `device`, `name` | `{}`, once the person confirmed it |
-| `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs, apiVersion, capacity, kind}]}`; `apiVersion` and `capacity` are null while the device is off or its core has not said, `kind` (`desktop`, `laptop`, `server`) is the last one it said, null when it never did |
+| `presence.list` | — | `{devices: [{device, name, online, sinceMs, lastSeenMs, rttMs, addrs, apiVersion, capacity, via, kind, mine}]}`; `apiVersion` and `capacity` are null while the device is off or its core has not said, `kind` (`desktop`, `laptop`, `server`) is the last one it said, null when it never did; `mine` is the space version the live session announced (`Status.mine`), null while the device is off or announced none |
 | `presence.setKind` | `kind` (`desktop`, `laptop` or `server`) | `{}`; this device's kind, sent with its status. Kept in memory: the core says it each time the daemon runs enrolled |
 | `presence.ping` | `device` | `{rttMs}` or `device-offline` |
 | `profile.read` | — | `{items: [{item, kind, on, value, source, shared, overrides, conflict}], switches}`: `value` is the effective one here (`source` `shared` or `override`, null when removed); `shared`, each of `overrides` (with `forDevice`) and `conflict` are `{op, device, atMs, origin, removed, value, base}` |
@@ -620,10 +622,10 @@ stable `data.reason`; bad parameters use `-32602` (`bad-params`).
 | `profile.switches` | — | `{plugins, mcpServers, userFiles, settings, claudioSettings, secrets: {item: bool}, confirmed: {item: op}}` |
 | `profile.setSwitches` | any of the five kinds, `secrets` (merged; secret items only) | the switches |
 | `profile.confirm` | `item`, `op` (null withdraws) | the switches |
-| `mine.append` | `scope` or `shareKey`, `chat?`, `payload` (one JSON object, at most 64 KiB) | `{scope, op, device, seq, atMs, c}`, once it is on disk and sent to the devices that have the space |
-| `mine.read` | `scope` or `shareKey`, `after?` (`{device: seq}`, the core's cursor), `limit?` (500 by default, 2,048 at most) | `{scope, ops: [{device, seq, op, atMs, c, chat, payload}], cursor, more, gaps: [{device, from, to}], hidden: [{device, ops}], unreadable}`: ops in clock order; `cursor` is the next call's `after`; `gaps` are seqs this device no longer or never held that the cursor passed |
+| `mine.append` | `scope` or `shareKey`, `chat?`, `payload` (one JSON object, at most 64 KiB; anything else is `bad-params`) | the op as `mine.read` hands it, `{scope, device, seq, op, at: {atMs, c}, chat, payload}`, once it is on disk and sent to the devices that have the space |
+| `mine.read` | `scope` or `shareKey`, `after?` (`{device: seq}`, the core's cursor), `limit?` (500 by default, brought into 1 to 2,048) | `{scope, ops: [{scope, device, seq, op, at: {atMs, c}, chat, payload}], cursor, floors, more, gaps: [{device, from, to}], hidden: [{device, ops}], unreadable}`: ops in clock order; `cursor` is the next call's `after`; `floors` is each author's lowest seq held here; `gaps` are seqs this device no longer or never held that the cursor passed |
 | `mine.signal` | `scope` or `shareKey`, `payload` (at most 16 KiB), `to?` (one device) | `{scope, devices}`: the devices it was sent to |
-| `mine.status` | `shareKey?` | `{enabled, holdsKey, scope?, scopes: [{scope, ops, bytes, lastWriteMs, authors: [{device, floor, head, ops}]}], retention, peers: [{device, name, online, space}], catchUp: [{peer, scope, device, have, target}], framesReceived}`; `{enabled: false, framesReceived}` on a daemon without the space |
+| `mine.status` | `scope?` or `shareKey?` | `{enabled, version, holdsKey, scope?, scopes: [{scope, ops, bytes, lastWriteMs, authors: [{device, floor, head, ops}], catchingUp: [{device, author, have, of}]}], retention, peers: [{device, name, online, space}], framesReceived}`; a scope named (by id, or by share key hashed under the space key) lists only that scope and answers it as `scope`, which is how the core learns a repository's scope id; in `catchingUp`, `device` is the device pulled from and `author` whose ops; a daemon without the space answers the same shape with `enabled: false`, `version: null` and nothing in it |
 | `mine.configure` | `retention: {maxAgeDays?, maxOpsPerScope?, maxScopes?}` (null for off), `dryRun?` | `{dropped, retention}`, or `{wouldDrop, retention}` with `dryRun` |
 | `mine.clear` | `scope` or `shareKey` | `{scope, dropped}`: this device's copy goes, each author's head stays |
 | `capacity.report` | `cpus`, `load1`, `memTotalBytes`, `memAvailableBytes`, `runSlots`, `runsActive` | `{}` |
@@ -907,7 +909,9 @@ window is 15 s (`Liveness`).
 loopback:
 
 - Jose on two devices and Ana on one, sharing a project with a live session: a post reaches Jose's
-  other device (about 5 ms on loopback), a reply comes back and a signal arrives; Ana's daemon
+  other device (about 5 ms on loopback), in the shapes of the plan's protocol table (`at` nested, the
+  payload one JSON object, text refused, `floors`, `version`, `catchingUp` per scope, and `presence.list`
+  saying `mine: 1` for the device that announced the space), a reply comes back and a signal arrives; Ana's daemon
   receives no space frame, and no file under her data directory (her project log included) holds the
   text, the scope id, a slice of the sealed op or its hash; Jose's own disks hold no plaintext;
 - a device off while 1,500 ops are written catches up from a third device, with the writer off, in
@@ -916,7 +920,12 @@ loopback:
 - a revoked device is refused and gets nothing new; a device unaware of the revocation takes its op
   and relays it, and the device that knows keeps it and leaves it out; once the revocation reaches the
   relay, it closes the session and leaves the op out too;
-- a daemon without the space (`CLAUDIO_MESH_NO_SPACE`) gets no frame of it and keeps its session.
+- a daemon without the space (`CLAUDIO_MESH_NO_SPACE`) gets no frame of it and keeps its session, and its
+  `mine.status` has the shape of one with the space, empty.
+
+`apps/api/test/my-devices-daemon.test.ts` runs the same space through real cores over these daemons, and
+runs every `mine.*` call against the fake daemon too, failing when the two answer different fields or
+types ([mesh-fake-daemon.md](mesh-fake-daemon.md#my-devices)).
 
 `mine.rs`'s unit tests check sealing and opening, a tampered or foreign op, a revoked author left
 out in either order, the run check, the anchor above a floor, a clear that keeps the head, retention
