@@ -2826,10 +2826,9 @@ are in `mesh-previews/my-devices-*.png` for the owner's review. Classes in
   with the count the daemon's dry run gave ("Se borran ahora en este dispositivo 1.234 publicaciones…"),
   and saves at once, asking nothing, when that count is zero.
 - Nothing here moves but the ring spinner of a working chat: no energy border, no `--live` text.
-- **Open review debt.** The browser invariants (I1–I11, axe, layout shift, the keyboard walk) have run
-  on the Tú card but not on the tab: the dev wrapper cannot show it until the fake daemon serves
-  `mine.*` and `e2e/ui/routes.mjs` has a seeded route for it (W5). Until `/ui-review` passes on the real
-  tab, the screen is not reviewed; the strip was measured alone (no overflow at 320, 44 px link rows).
+- **Reviewed** (2026-12-26, `/ui-review`): the tab, the Tú card and the Shared projects card pass I1–I11
+  and axe at 320 to 1280 in both themes, on `mesh-dev`'s fake daemon. The held and fork notices were
+  reviewed on a substituted page answer, since the fake daemon never holds writes or forks.
 
 ### Messages across devices and people, claims and waiting messages in a chat
 
